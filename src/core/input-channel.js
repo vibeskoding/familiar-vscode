@@ -8,7 +8,8 @@
 //   5 never raw keys outside the frames (Left, Ctrl+Z, Ctrl+D, Ctrl+C: input-frames.js); /exit and /quit close the panel's tab instead of being typed; every other
 //     command is sent as typed (owner rule 2026-12-22: no artificial limits);
 //   6 the transcript is found again by session id on every read (`/clear` and `/cd` change it);
-//   7 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
+//   7 the only write into a session that waits is `answer` (decision D-9a): one key of the closed table of answer-keys.js, after two pre-flights;
+//   8 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
 //     session", never option 2), otherwise the terminal is revealed for that step (DV-3) and hidden again after.
 // Attach lifetime (owner rule 2026-12-22: Familiar never changes another client's layout): a shared session lays out at the smallest size
 // among its attached clients, so the terminal exists only while an operation of the session is in flight (a send, a stop, a mode press)
@@ -24,6 +25,7 @@ const frames = require('./input-frames');
 const logic = require('./composer-logic');
 const ids = require('./ids');
 const probes = require('./input-probe');
+const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES } = require('./input-delivery');
 
 /**
@@ -42,6 +44,9 @@ const OPEN_MS = 5000;
 const SEND_MAX_MS = 20000;
 /** The first listing of a send may be this old; the one right before the write is always fresh (the waiting rule). */
 const ROW_AGE_MS = 2000;
+/** While a turn runs and `keepWhileWorking` is on, the session is looked at this often to see whether its terminal may go (a listing this old will do). */
+const WATCH_MS = 3000;
+const WATCH_AGE_MS = 2000;
 const CONFIRM_MS = 1500;
 const POLL_MS = 100;
 const CLEAR_SETTLE_MS = 50;
@@ -51,6 +56,10 @@ const STEP_POLL_MS = 500;
 /** The bound of a terminal step: the user may take this long over a dialog. */
 const STEP_MAX_MS = 10 * 60 * 1000;
 const STOP_RETRY_MS = 1000;
+/** After an answer key is written: how long to wait for the call's result or for the row to leave the prompt. Past it the answer is `unconfirmed` and nothing is written again. */
+const ANSWER_CONFIRM_MS = 3000;
+/** The whole answer: row 3 s, open 5 s, settle 0.4 s, row and transcript 3 s each, confirm 3 s, with room to spare. */
+const ANSWER_MAX_MS = 18000;
 const TRACK_POLL_MS = 1000;
 
 const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor || ''));
@@ -76,10 +85,12 @@ class InputChannel {
    * resolves `{ jobId, cwd, state, waitingFor }` from a fresh `claude agents --json`, or undefined when no live job exists;
    * `checkText(sessionId, text)` resolves `{ ok, name?, cls? }` (input-commands.check against the session's own list);
    * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel.
+   * `keepWhileWorking`: keep a terminal that is wide (POSIX: it cannot shrink another client) while its session runs a turn, so Stop writes Esc
+   * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
   constructor({ openTerminal, probe, agentRow, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, now = Date.now,
-    sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
+    keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
     this.deps = { openTerminal, probe, agentRow, checkText, onDelivery, onStep };
     this.now = now;
     this.timers = timers;
@@ -93,9 +104,12 @@ class InputChannel {
     this.rewinding = new Set();
     this.matched = new Map();
     this.limits = new Map();
+    this.keepWhileWorking = keepWhileWorking;
+    this.watching = new Map();
     this.known = new Map();
     this.inflight = new Map();
     this.flushAfter = new Set();
+    this.answering = new Set();
     this.delivery = new DeliveryTracker((clientId, state) => this.report(clientId, state), { now });
   }
 
@@ -242,6 +256,7 @@ class InputChannel {
    * one stays). O(1).
    */
   async using(sessionId, task) {
+    this.unwatch(sessionId);
     this.holds.set(sessionId, (this.holds.get(sessionId) || 0) + 1);
     try {
       return await task();
@@ -258,7 +273,37 @@ class InputChannel {
     }
     this.holds.delete(sessionId);
     const entry = this.sessions.get(sessionId);
-    if (entry && !entry.pinned) this.drop(sessionId);
+    if (!entry || entry.pinned) return;
+    const known = this.known.get(sessionId);
+    if (this.keepWhileWorking && !this.disposed && !entry.terminal.isClosed() && (entry.expectWorking || (known && known.state === 'working'))) this.watch(sessionId);
+    else this.drop(sessionId);
+  }
+
+  /** Keep the terminal of a session whose turn runs, and look again in WATCH_MS. */
+  watch(sessionId) {
+    this.unwatch(sessionId);
+    this.watching.set(sessionId, this.timers.set(() => {
+      this.watching.delete(sessionId);
+      this.recheck(sessionId).catch(() => this.holds.get(sessionId) || this.drop(sessionId));
+    }, WATCH_MS));
+  }
+
+  unwatch(sessionId) {
+    const handle = this.watching.get(sessionId);
+    if (handle !== undefined) this.timers.clear(handle);
+    this.watching.delete(sessionId);
+  }
+
+  /** The turn may have ended: the terminal goes unless the session still works or waits, or an operation has taken it meanwhile. */
+  async recheck(sessionId) {
+    if (this.disposed || this.holds.get(sessionId)) return;
+    const row = await this.row(sessionId, { maxAgeMs: WATCH_AGE_MS });
+    const entry = this.sessions.get(sessionId);
+    if (this.disposed || this.holds.get(sessionId) || !entry || entry.pinned) return;
+    if (row && (row.state === 'working' || isWaiting(row)) && !entry.terminal.isClosed()) {
+      entry.expectWorking = false;
+      this.watch(sessionId);
+    } else this.drop(sessionId);
   }
 
   // ---------- sending ----------
@@ -369,6 +414,7 @@ class InputChannel {
     if (queued) {
       // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
       await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS);
+      entry.expectWorking = true;
       // A "send now" that came in while this message was still on its way goes out right behind it, through the same attach.
       if (this.flushAfter.delete(sessionId)) {
         put(frames.KEYS.sendNow);
@@ -379,6 +425,7 @@ class InputChannel {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS)) {
         if (clientId) this.delivery.seen(clientId);
+        entry.expectWorking = true;
         return { status: 'sent' };
       }
       if (attempt === 0) {
@@ -520,6 +567,46 @@ class InputChannel {
     }
   }
 
+  // ---------- answering a prompt (D-9a) ----------
+
+  /**
+   * The ONE write into a session that waits for an answer (decision D-9a). `planned` is `{ frame, precondition }` from `planAnswer`: the frame must
+   * be an entry of the closed table of answer-keys.js. `preflight({ maxAgeMs })` re-reads the session and resolves `{ ok, reason?, jobId? }`;
+   * it runs before anything is attached and again right before the byte is written, inside the session's chain, and the key goes out only when
+   * both say ok and the second one read the very job the terminal is attached to. `confirm()` resolves true once the prompt is gone; it is polled
+   * for ANSWER_CONFIRM_MS. One key per call, never repeated here: a key that is not confirmed ends `unconfirmed` and the caller must run a new
+   * pre-flight (a new call) to send another. One answer per session at a time. Resolves `{ status }`: `answered`, `unconfirmed` (written, not
+   * confirmed), `refused` with a `reason` (nothing written), `noLive` or `failed` (nothing written).
+   */
+  async answer(sessionId, planned, { preflight, confirm } = {}) {
+    if (!planned || !planned.precondition || !isAnswerFrame(planned.frame) || typeof preflight !== 'function' || typeof confirm !== 'function') return refused('frame');
+    if (this.answering.has(sessionId)) return refused('busy');
+    this.answering.add(sessionId);
+    const wrote = { done: false };
+    try {
+      const result = await this.using(sessionId, () => this.serial(sessionId, () => this.bounded((job) => this.answerHeld(sessionId, planned, { preflight, confirm }, job, wrote), ANSWER_MAX_MS)));
+      return result.status === 'failed' && wrote.done ? { status: 'unconfirmed' } : result;
+    } finally {
+      this.answering.delete(sessionId);
+    }
+  }
+
+  async answerHeld(sessionId, planned, { preflight, confirm }, job, wrote) {
+    const first = await preflight({ maxAgeMs: POLL_AGE_MS });
+    if (!first.ok) return refused(first.reason || 'stale');
+    const got = await this.ensure(sessionId, { maxAgeMs: POLL_AGE_MS });
+    if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
+    // The settle is over: read the prompt again, strictly fresh, right before the byte. The terminal must be attached to the job that was read.
+    const last = await preflight({ maxAgeMs: 0 });
+    if (!last.ok) return refused(last.reason || 'stale');
+    if (last.jobId !== got.entry.jobId) return refused('session');
+    if (job.cancelled) throw CANCELLED;
+    got.entry.terminal.write(planned.frame);
+    wrote.done = true;
+    const gone = await this.until(() => confirm(), ANSWER_CONFIRM_MS, POLL_MS);
+    return { status: gone ? 'answered' : 'unconfirmed' };
+  }
+
   // ---------- stopping and modes ----------
 
   /** Stop the turn: Esc, confirmed by an interrupt record or by the agent leaving `working`; Esc once more after 1 s. Resolves `stopped`, `unconfirmed` or `noLive`. */
@@ -532,7 +619,9 @@ class InputChannel {
    * is opened for it with the last known row if the listing hangs, and the open is bounded (OPEN_MS).
    */
   async stopHeld(sessionId) {
-    const attached = this.sessions.get(sessionId);
+    // An attached terminal, or one that is being opened, is used as it is: no listing is read first.
+    let attached = this.sessions.get(sessionId);
+    if (!attached && this.opening.has(sessionId)) attached = await this.opening.get(sessionId).catch(() => undefined);
     const got = attached && !attached.terminal.isClosed() ? { entry: attached } : await this.ensure(sessionId, { fallback: true });
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'unconfirmed';
     const wait = got.entry.readyAt - this.now();
@@ -681,6 +770,8 @@ class InputChannel {
       entry.resolve(false);
     }
     this.sleeping.clear();
+    for (const handle of this.watching.values()) this.timers.clear(handle);
+    this.watching.clear();
     for (const [handle, reject] of [...this.limits]) {
       this.timers.clear(handle);
       reject(new Error('the channel was disposed'));
@@ -691,5 +782,5 @@ class InputChannel {
 }
 
 module.exports = {
-  InputChannel, STATES, SETTLE_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
+  InputChannel, STATES, SETTLE_MS, CONFIRM_MS, ANSWER_CONFIRM_MS, ANSWER_MAX_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
 };

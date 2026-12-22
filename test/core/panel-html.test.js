@@ -66,9 +66,9 @@ test('the page carries the protocol version and the tokens, and no literal colou
   assert.deepEqual(tokens.literalColours(page.replace(tokens.toFixedCss(), '')), [], 'the only literals are the fixed colours per theme kind');
 });
 
-test('the header has the buttons in the contract order: title, pill, bookmark, history, add folder, new chat', () => {
+test('the header has the buttons in the contract order: title, add folder, pill, bookmark, history, new chat (Q-21: our add-folder button is outermost, the reference controls keep their places)', () => {
   const page = html();
-  const order = ['title', 'pill', 'bookmark', 'history', 'add-dir', 'new-chat'].map((id) => page.indexOf(` id="${id}"`));
+  const order = ['title', 'add-dir', 'pill', 'bookmark', 'history', 'new-chat'].map((id) => page.indexOf(` id="${id}"`));
   assert.ok(order.every((i) => i > 0), 'all present');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order');
   assert.equal(new Set(ids(page)).size, ids(page).length, 'ids are unique');
@@ -163,8 +163,8 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 27, 'five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log and the Agents popup\'s back arrow');
-  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'arrow-left']) assert.ok(icons.ICONS[name], name);
+  assert.equal(Object.keys(icons.ICONS).length, 30, 'five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, the diagram expand and copy-sheets glyphs and our own quote glyph and the Agents popup\'s back arrow');
+  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote', 'arrow-left']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 

@@ -20,11 +20,6 @@ function composerHtml(t) {
     <div class="cmp-chips" id="cmp-chips" hidden></div>
     <div class="cmp-sr" id="cmp-shell-live" role="status" aria-live="polite"></div>
     <div class="cmp-shell" id="cmp-shell" hidden>${use('terminal')}<span class="cmp-shell-label">${esc(t('cmp.shell'))}</span><span class="cmp-shell-note" id="cmp-shell-note"></span></div>
-    <div class="cmp-alist" id="cmp-alist" hidden>
-      <button type="button" class="cmp-alist-head" id="cmp-alist-head" aria-label="${esc(t('cmp.alist.collapse'))}" aria-expanded="true" aria-controls="cmp-alist-rows">${use('chevron-down')}<span class="cmp-alist-title">${esc(t('cmp.alist.toggle'))}</span><span class="cmp-alist-count" id="cmp-alist-count"></span></button>
-      <ul class="cmp-alist-rows" id="cmp-alist-rows" aria-label="${esc(t('cmp.alist.aria'))}"></ul>
-      <button type="button" class="cmp-alist-more" id="cmp-alist-more" aria-label="${esc(t('cmp.alist.less.aria'))}" aria-expanded="false" hidden></button>
-    </div>
     <textarea class="cmp-text" id="cmp-text" rows="1" spellcheck="false" autocomplete="off" aria-label="${esc(t('cmp.box.aria'))}" placeholder="${esc(t('cmp.placeholder'))}" data-placeholder="${esc(t('cmp.placeholder'))}" data-placeholder-queue="${esc(t('cmp.placeholder.queue'))}" aria-autocomplete="list" aria-controls="cmp-pop"></textarea>
     <div class="cmp-size" id="cmp-size" hidden></div>
     <div class="cmp-footer" id="cmp-footer">
@@ -38,7 +33,7 @@ function composerHtml(t) {
       ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' aria-haspopup="true"', text: use('shield-off', 'icon icon-off') + '<span class="cmp-mode-name" id="cmp-mode-name"></span><span class="cmp-mode-short" id="cmp-mode-short"></span>' })}
       ${button({ id: 'cmp-more', icon: 'ellipsis', label: t('cmp.more'), extra: ' hidden aria-haspopup="true"' })}
       ${button({ id: 'cmp-queue', icon: 'add', label: t('cmp.queue'), cls: 'cmp-btn cmp-action cmp-queue', extra: ' hidden', text: `<span class="cmp-queue-text">${esc(t('cmp.queue'))}</span>` })}
-      ${button({ id: 'cmp-stop', icon: 'stop-fill', label: t('cmp.stop'), cls: 'cmp-btn cmp-action cmp-stop', extra: ' hidden' })}
+      ${button({ id: 'cmp-stop', icon: 'stop-fill', label: t('cmp.stop'), cls: 'cmp-btn cmp-action cmp-stop', extra: ' hidden aria-keyshortcuts="Escape"' })}
       ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>

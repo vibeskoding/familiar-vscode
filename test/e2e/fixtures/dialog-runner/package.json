@@ -1,0 +1,11 @@
+{
+  "name": "familiar-e2e-dialog-runner",
+  "publisher": "familiar-e2e",
+  "displayName": "Dialog suite runner (Familiar end-to-end tests only)",
+  "description": "Runs test/e2e/dialog-suite inside a window that was NOT started with a test runner flag: VS Code refuses modal dialogs in a window with --extensionTestsPath (skipDialogs), so the tests that need a real modal run from this extension instead.",
+  "version": "0.0.0-e2e",
+  "private": true,
+  "engines": { "vscode": "^1.94.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"]
+}

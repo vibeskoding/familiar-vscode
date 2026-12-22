@@ -1,17 +1,19 @@
 'use strict';
 // The Familiar chat panel, composer side (epic E4): what the panel writes into a session goes through `claude attach <job id>` in a hidden
 // terminal, and the fake CLI records every byte. Checked here: one message is one bracketed paste plus CR; Stop is Esc; a waiting session is
-// never written to; a `!` command is the shell state of the box and the same frame; the mode picker asks the host first and presses once.
-// Contract rules: FC-SND-01/02/03/09, FC-SHL-01 to 05 and 11/12, FC-CMP-16, FC-TRN-21 (docs/chat-panel/contract/feature-contracts.md).
+// never written to; a `!` command is the shell state of the box and the same frame. The mode picker (FC-CMP-16) asks in a modal dialog, which this window cannot show:
+// its tests are in ../dialog-suite/panel-mode-dialog.e2e.js.
+// Contract rules: FC-SND-01/02/03/09, FC-SHL-01 to 05 and 11/12, FC-TRN-21 (docs/chat-panel/contract/feature-contracts.md).
 // Skipped with its reason until epic E4 is in the build (lib/features.js).
 const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
-const vscode = require('vscode');
 const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
 const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
+
+// Found by wave 3 QA on 6a469b7 (2026-12-22): the typed draft is cleared when Enter is pressed while the session waits (FC-SND-09 says it stays).
 
 const ESC = '\u001b';
 const CR = '\r';
@@ -76,19 +78,23 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     assert.doesNotMatch(await page.pageText(), /Not sent|Retry/, 'the message is not marked as failed');
   });
 
-  it('attaches only for the send: the fake attach ends once the message was taken, and the next message attaches again', async () => {
+  it('attaches only while it is needed: the fake attach ends after the message was taken and the turn can no longer be stopped, and the next message attaches again', async () => {
     await openSession(BILLING);
     const sendText = async (text) => {
       await page.setText(text);
       await waitFor('Send to be enabled', async () => sendEnabled(await composer(page)));
       await page.key('Enter');
     };
+    // The wide terminal stays while a turn may run (so Stop is immediate) and is released at the next look at the session: WATCH_MS (3 s) later.
+    const WATCH_AND_LISTING_MS = 3000 + 1500;
     await sendText('First message');
     await waitFor('the first paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
-    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach'), { timeoutMs: SEND_BOUND_MS });
-    const at = (kind) => Date.parse(session.attachLog().find((e) => e.kind === kind).at);
-    assert.ok(at('attach') < at('bytes') && at('bytes') < at('detach'), 'attach, then the bytes, then the end');
-    assert.ok(at('detach') - at('attach') < SETTLE_AND_CONFIRM_MS + 1500, 'it lived for the settle and the confirmation, not for an idle time');
+    const bytesAt = () => Date.parse(session.attachLog().find((e) => e.kind === 'bytes').at);
+    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()), { timeoutMs: SEND_BOUND_MS });
+    const attachAt = Date.parse(session.attachLog().find((e) => e.kind === 'attach').at);
+    const detachAt = Date.parse(session.attachLog().find((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()).at);
+    assert.ok(attachAt < bytesAt() && bytesAt() < detachAt, 'attach, then the bytes, then the end');
+    assert.ok(detachAt - attachAt < SETTLE_AND_CONFIRM_MS + WATCH_AND_LISTING_MS, 'it lived for the settle, the confirmation and one look at the session, not for an idle time');
     await sendText('Second message');
     await waitFor('the second paste', () => frames().filter((f) => f.frame === 'paste').length === 2, { timeoutMs: SEND_BOUND_MS });
     await waitFor('the second attach to end', () => session.attachLog().filter((e) => e.kind === 'detach').length === 2, { timeoutMs: SEND_BOUND_MS });
@@ -158,21 +164,26 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     });
 
     it('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
-      wait();
-      await openSession(LOGIN, { working: true });
-      await page.setText('Hello there');
-      await page.wait('the reason', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
-      await page.key('Enter');
-      assert.equal((await composer(page)).text, 'Hello there', 'the draft stays in the box (FC-SND-09: "the typed draft stays")');
-      const held = await composer(page);
-      assert.ok(held.send.hidden || held.send.disabled === 'true', `Send is disabled: ${JSON.stringify(held.send)}`);
-      assert.ok(held.queue.hidden || held.queue.disabled === 'true', `Queue is disabled: ${JSON.stringify(held.queue)}`);
-      ends();
-      await waitFor('the reason to go and the draft to be sendable', async () => {
-        const c = await composer(page);
-        return !REASON.test(await page.pageText()) && ((!c.send.hidden && c.send.disabled === 'false') || (!c.queue.hidden && c.queue.disabled === 'false'));
-      });
-      assert.equal((await composer(page)).text, 'Hello there', 'the held-back draft is still there');
+      try {
+        wait();
+        await openSession(LOGIN, { working: true });
+        await page.setText('Hello there');
+        await page.wait('the reason', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
+        await page.key('Enter');
+        assert.equal((await composer(page)).text, 'Hello there', 'the draft stays in the box (FC-SND-09: "the typed draft stays")');
+        const held = await composer(page);
+        assert.ok(held.send.hidden || held.send.disabled === 'true', `Send is disabled: ${JSON.stringify(held.send)}`);
+        assert.ok(held.queue.hidden || held.queue.disabled === 'true', `Queue is disabled: ${JSON.stringify(held.queue)}`);
+        ends();
+        await waitFor('the reason to go and the draft to be sendable', async () => {
+          const c = await composer(page);
+          return !REASON.test(await page.pageText()) && ((!c.send.hidden && c.send.disabled === 'false') || (!c.queue.hidden && c.queue.disabled === 'false'));
+        });
+        assert.equal((await composer(page)).text, 'Hello there', 'the held-back draft is still there');
+      } finally {
+        // Under the known-bug marker the failure ends the test at once; the held send is still being answered by the host, and its frame must not land in the next test.
+        await waitPast(SETTLE_AND_CONFIRM_MS, 'the host finishes the refused send before the next test resets');
+      }
     });
   });
 
@@ -260,99 +271,6 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
         return !c.shell && c.text === 'ls';
       });
       assert.deepEqual(attachActivity(), [], 'leaving the state writes nothing');
-    });
-  });
-
-  describe('the mode picker (FC-CMP-16)', () => {
-    const modeSeed = (t) => {
-      basicConversation(t);
-      t.permissionMode('default');
-    };
-    /** Opens the picker, clicks its one enabled row (the next step) and resolves that row's label. */
-    const pickNext = async () => {
-      await page.click('#cmp-mode');
-      const next = await page.wait('the next mode row', (d) => {
-        const row = [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false');
-        return row ? row.innerText.split('\n')[0].trim() : null;
-      });
-      await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false').click());
-      return next;
-    };
-    const dialog = () => session.cdp().evaluate(() => {
-      const box = document.querySelector('.monaco-dialog-box');
-      return box ? { kind: 'modal', text: box.innerText, buttons: [...box.querySelectorAll('.dialog-buttons .monaco-button')].map((b) => b.textContent.trim()) } : null;
-    });
-    /** The question the host asks: a modal dialog, or (what a non-modal host notification is) a notice with the question and its buttons. */
-    const question = async () => {
-      const modal = await dialog();
-      if (modal) return modal;
-      const [notice] = await session.ownNotices('Switch this session to');
-      return notice ? { kind: 'notice', text: notice.text, buttons: notice.buttons.map((b) => b.label) } : null;
-    };
-    const answer = async (asked, label) => {
-      if (asked.kind === 'notice') return session.clickNoticeButton('Switch this session to', label);
-      return session.cdp().evaluate((wanted) => {
-        const button = [...document.querySelectorAll('.monaco-dialog-box .dialog-buttons .monaco-button')].find((b) => b.textContent.trim() === wanted);
-        if (button) button.click();
-        return Boolean(button);
-      }, label);
-    };
-    /** Declines: Cancel on a modal; a notice has no cancel button, it is closed. */
-    const decline = async (asked) => {
-      const cancel = asked.buttons.find((b) => /cancel/i.test(b));
-      if (cancel) return answer(asked, cancel);
-      await vscode.commands.executeCommand('notifications.clearAll');
-      return true;
-    };
-    const configuration = () => vscode.workspace.getConfiguration('window');
-
-    // The host's modal is drawn in the page only with the custom dialog style (macOS defaults to native dialogs, which no test can read).
-    before(() => configuration().update('dialogStyle', 'custom', vscode.ConfigurationTarget.Global));
-    after(() => configuration().update('dialogStyle', undefined, vscode.ConfigurationTarget.Global));
-
-    // A step that was pressed is remembered per session (in the editor's state, across tabs and reloads: FC-CMP-16), so each test has its own session.
-    const readyPicker = async (row) => {
-      await openSession(row, { build: modeSeed });
-      await page.wait('a known mode', (d) => d.getElementById('cmp-mode-name').textContent.trim() !== '' && !/unknown/i.test(d.getElementById('cmp-mode-name').textContent));
-    };
-
-    it('asks through the host, naming the step, before any press: declining writes nothing, confirming presses once, and the picker locks (FC-CMP-16)', async () => {
-      await readyPicker(BILLING);
-      const step = await pickNext();
-      const asked = await waitFor('the host to ask', question);
-      assert.ok(asked.text.includes(step), `the question names the step "${step}": ${JSON.stringify(asked.text)}`);
-      assert.equal(await decline(asked), true);
-      await waitFor('the question to go', async () => !(await question()));
-      await waitPast(SETTLE_AND_CONFIRM_MS, 'a press that would be written takes up to 1 s to open its terminal');
-      assert.deepEqual(attachActivity(), [], 'declining wrote nothing');
-
-      await pickNext();
-      const again = await waitFor('the host to ask again', question);
-      const confirm = again.buttons.find((b) => !/cancel/i.test(b));
-      assert.ok(confirm, `a confirming button: ${JSON.stringify(again.buttons)}`);
-      assert.equal(await answer(again, confirm), true);
-      await waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS });
-      assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
-    });
-
-    it('asks in a modal dialog of the host, not in a notification the user can miss (FC-CMP-16: "a modal dialog of the host")', async () => {
-      await readyPicker(LOGIN);
-      await pickNext();
-      const asked = await waitFor('the host to ask', question);
-      assert.equal(asked.kind, 'modal', `the question is ${asked.kind}: ${JSON.stringify(asked.text)}`);
-      await decline(asked);
-    });
-
-    it('after one confirmed press the picker is locked: no row starts a second change and the reason says a change is in progress (FC-CMP-16)', async () => {
-      await readyPicker(LOGIN);
-      await pickNext();
-      const asked = await waitFor('the host to ask', question);
-      assert.equal(await answer(asked, asked.buttons.find((b) => !/cancel/i.test(b))), true);
-      await waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS });
-      await page.click('#cmp-mode');
-      assert.equal(await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].some((r) => r.getAttribute('aria-disabled') === 'false')), false, 'no row can start a second change');
-      assert.equal(frames().filter((f) => f.frame === 'cycleMode').length, 1, 'still one press');
-      await page.wait('the lock reason', (d) => /mode change is in progress/i.test(d.body.innerText));
     });
   });
 });

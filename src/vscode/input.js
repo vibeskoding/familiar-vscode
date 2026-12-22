@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
+const { AnswerGateway } = require('../core/answer-gateway');
 const probes = require('../core/input-probe');
 const { attachLaunch } = require('../core/attach-plan');
 const panelTrust = require('../core/panel-trust');
@@ -39,7 +40,7 @@ class PanelInput {
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
    * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal` and `platform` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -52,12 +53,34 @@ class PanelInput {
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
     this.channel = new InputChannel({
       openTerminal: openTerminal || ((target) => this.open(target)),
+      // Wide on POSIX (attach-plan): the terminal cannot shrink another client, so it may stay while a turn runs and Stop is then immediate.
+      keepWhileWorking: platform !== 'win32',
       probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
       agentRow: (sessionId) => this.agentRow(sessionId),
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
       onDelivery,
       onStep,
     });
+    // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
+    this.gateway = new AnswerGateway({
+      channel: this.channel,
+      enabled: () => this.keyAnswers(),
+      needs: (sessionId) => this.needs(sessionId),
+      cliVersion,
+    });
+    this.answers = { gateway: this.gateway, records: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), enabled: () => this.keyAnswers() };
+  }
+
+  /** The setting `familiar.cards.keyAnswers` (a user setting only: its scope is `machine`, so a workspace cannot turn it on). */
+  keyAnswers() {
+    return vscode.workspace.getConfiguration('familiar').get('cards.keyAnswers') === true;
+  }
+
+  /** The `needs` line of the session's job file (undocumented; one optional signal of the pre-flight), or undefined. */
+  async needs(sessionId) {
+    const row = await this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
+    const read = row && await sources.readJobState(this.configDir, row.jobId);
+    return read && read.job && typeof read.job.needs === 'string' ? read.job.needs : undefined;
   }
 
   /** The attached, hidden terminal of a job. Refused in Restricted Mode (a terminal runs the CLI in a folder). */

@@ -71,7 +71,7 @@ test('the page draws the user bubble, the group header sentence and figures, and
   const { page, done } = await open(t);
   try {
     assert.match((await text(page, '.tx-item.user .bubble-text'))[0], /^Please refactor the parser/);
-    assert.equal(await count(page, '.tx-item.user .bubble-chev'), 1, 'a long message shows the clamp chevron');
+    assert.equal(await count(page, '.tx-item.user .bubble-chev:not([hidden])'), 0, 'a three-line message is whole: no clamp chevron');
     assert.deepEqual(await text(page, '.group-head .sentence'), ['Read a file, ran a command, edited a file']);
     assert.deepEqual(await text(page, '.group-head .figs .add'), ['+1']);
     assert.deepEqual(await text(page, '.group-head .figs .del'), ['\u22121']);
@@ -225,7 +225,7 @@ test('code colouring: a language file is loaded only for a block that needs it, 
   }
 });
 
-test('FC-TRN-26: a diagram draws as an image on first sight and loads the library then; Source and Preview switch; the choice survives a redraw; a bad diagram selects Source with one error line', { skip }, async () => {
+test('FC-TRN-26: a diagram draws as an image on first sight and loads the library then; Show source and Show diagram switch; the choice survives a redraw; a bad diagram selects Source with one error line', { skip }, async () => {
   const t = new Transcript();
   t.user('draw');
   t.text('```mermaid\ngraph TD; A-->B;\n```\n\n```mermaid\ngraph TD; A-->\n```\n');
@@ -241,7 +241,7 @@ test('FC-TRN-26: a diagram draws as an image on first sight and loads the librar
     assert.equal(bad[0], 'source', 'a diagram that does not parse selects Source');
     assert.match(bad[1], /^Diagram error: .+/);
     assert.ok(bad[1].length <= 'Diagram error: '.length + 140, 'one line of at most 140 characters');
-    await click(page, 'figure.diagram [data-seg="source"]', 0);
+    await click(page, 'figure.diagram .diagram-toggle', 0);
     assert.equal(await page.evaluate("document.querySelectorAll('figure.diagram')[0].dataset.view"), 'source');
     assert.match((await text(page, 'figure.diagram .diagram-source'))[0], /graph TD; A-->B;/);
     // A re-render of the same item (a new window of items for it) keeps the choice.
@@ -254,32 +254,6 @@ test('FC-TRN-26: a diagram draws as an image on first sight and loads the librar
     assert.deepEqual(stand.calls.clips, ['graph TD; A-->B;'], 'Copy copies the source, never the picture');
   } finally {
     await done();
-  }
-});
-
-test('FC-TRN-26: a diagram of 201 nodes is held back with its message and a Show preview button; 200 draw at once', { skip }, async () => {
-  const flow = (n) => `graph LR\n${Array.from({ length: n }, (_, i) => `N${i}`).join('\n')}\n`;
-  const t = new Transcript();
-  t.user('big');
-  t.text(`\`\`\`mermaid\n${flow(201)}\`\`\`\n`);
-  const { page, done } = await open(t);
-  try {
-    await page.waitFor("document.querySelector('figure.diagram .diagram-status').dataset.state === 'gated'", { what: 'the gate', ms: 30000 });
-    assert.match((await text(page, 'figure.diagram .diagram-status'))[0], /^Large diagram \(201 nodes\)\. The preview may be slow\./);
-    assert.equal(await count(page, 'figure.diagram img'), 0);
-    assert.deepEqual(await text(page, 'figure.diagram .diagram-status button'), ['Show preview']);
-  } finally {
-    await done();
-  }
-  const exact = new Transcript();
-  exact.user('big');
-  exact.text(`\`\`\`mermaid\n${flow(200)}\`\`\`\n`);
-  const second = await open(exact);
-  try {
-    await second.page.waitFor("document.querySelector('figure.diagram img')", { what: 'the 200-node diagram', ms: 60000 });
-    assert.equal(await count(second.page, 'figure.diagram .diagram-status button'), 0);
-  } finally {
-    await second.done();
   }
 });
 
@@ -309,6 +283,34 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   }
 });
 
+test('a large record is drawn in pages: the first page at once, "Show more" until the end, the DOM stays small and nothing is refused', { skip }, async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.text(`BEGIN${'x'.repeat(3 * 1024 * 1024)}END`);
+  t.text('after the large item');
+  const { page, stand, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.tx-item.note.large .large-text')", { what: 'the first page', ms: 10000 });
+    assert.equal(await count(page, '.tx-item.large .large-text'), 1);
+    const before = await page.evaluate("document.querySelector('.large-text').textContent.length");
+    assert.ok(before > 1000 && before <= 70000, `a first page of ${before} characters`);
+    assert.match((await text(page, '.tx-item.large [data-act=\"large-more\"]'))[0], /^Show more \(.+ left\)$/);
+    const domBefore = await page.evaluate('document.getElementsByTagName("*").length');
+    for (let n = 0; n < 3; n += 1) {
+      const have = await page.evaluate("document.querySelector('.large-text').textContent.length");
+      await click(page, '.tx-item.large [data-act="large-more"]');
+      await page.waitFor(`document.querySelector('.large-text').textContent.length > ${have}`, { what: 'the next page', ms: 10000 });
+    }
+    assert.ok(await page.evaluate("document.querySelector('.large-text').textContent.length") > 3 * 60000, 'four pages are drawn');
+    assert.equal(await page.evaluate('document.getElementsByTagName("*").length'), domBefore, 'more pages add text, not elements');
+    assert.deepEqual(await text(page, '.tx-item.reply .md'), ['after the large item'], 'the rest draws');
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+    assert.equal(stand.calls.opens.length, 0);
+  } finally {
+    await done();
+  }
+});
+
 test('the working line shows with a verb and the elapsed time, hides, and the group of the running turn is open', { skip }, async () => {
   const t = new Transcript();
   t.user('go');
@@ -317,20 +319,17 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
   try {
     assert.match((await text(page, '.working .verb'))[0], /^.+\u2026$/);
     assert.match((await text(page, '.working .elapsed'))[0], /^[5-9]s$/);
-    assert.deepEqual(await text(page, '.working kbd'), ['Esc']);
+    assert.equal(await count(page, '.working kbd, .stop-hint'), 0, 'no keycap and no "to stop" text on the working line');
     const geometry = await page.evaluate(`(() => {
       const box = (selector) => document.querySelector('.working ' + selector).getBoundingClientRect();
-      const dots = box('.dots'); const verb = box('.verb'); const elapsed = box('.elapsed'); const hint = box('.stop-hint');
-      return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right, hintRight: hint.right, lineRight: document.querySelector('.working').getBoundingClientRect().right };
+      const dots = box('.dots'); const verb = box('.verb'); const elapsed = box('.elapsed');
+      return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right };
     })()`);
     const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
     assert.ok(Math.abs(rise - 29.8) < 2, `LC-143: last row centre to working line centre 29.8, got ${rise}`);
-    const keycap = await page.evaluate("(() => { const b = document.querySelector('.working kbd').getBoundingClientRect(); return [b.width, b.height]; })()");
-    assert.deepEqual(keycap, [26, 17], 'LC-060: keycap 26 x 17');
     assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
     assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
     assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
-    assert.ok(Math.abs(geometry.lineRight - geometry.hintRight) < 0.5, 'the stop hint is right-aligned');
     await page.evaluate("document.getElementById('tx-latest').hidden = false, document.getElementById('tx-dot').hidden = false, true");
     const button = await page.evaluate(`(() => { const b = document.getElementById('tx-latest').getBoundingClientRect(); const d = document.getElementById('tx-dot').getBoundingClientRect();
       return { size: b.width, dx: (d.left + d.width / 2) - (b.left + b.width / 2), dy: (b.top + b.height / 2) - (d.top + d.height / 2), centred: Math.abs((b.left + b.width / 2) - (() => { const c = document.getElementById('tx-spacer').getBoundingClientRect(); return c.left + c.width / 2; })()) }; })()`);
@@ -532,29 +531,6 @@ test('FC-TRN-21: the composer can draw a message that is not in the transcript y
   }
 });
 
-test('FC-CMP-13: a selection in the transcript offers Quote and hands the text to the composer; a selection elsewhere or none offers nothing', { skip }, async () => {
-  const { t } = sample();
-  const { page, done } = await open(t);
-  try {
-    await page.evaluate("window.__quotes = []; window.familiarComposer = { insertQuote: (text) => window.__quotes.push(text) }, true");
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true);
-    await page.evaluate("(() => { const p = document.querySelector('.md p'); getSelection().selectAllChildren(p); return true; })()");
-    await page.waitFor("!document.querySelector('.tx-quote').hidden", { what: 'the quote button' });
-    assert.deepEqual(await text(page, '.tx-quote'), ['Quote']);
-    await click(page, '.tx-quote');
-    const quotes = await page.evaluate('window.__quotes');
-    assert.equal(quotes.length, 1);
-    assert.match(quotes[0], /^Here is bold, code, a link and a table:$/);
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden && getSelection().isCollapsed"), true);
-    await page.evaluate("(() => { getSelection().selectAllChildren(document.querySelector('.header .title')); return true; })()");
-    await page.frames();
-    await page.frames();
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true, 'a selection outside the transcript offers nothing');
-  } finally {
-    await done();
-  }
-});
-
 test('the pinned prompt shows while its bubble is above the view and hides at the top', { skip }, async () => {
   const t = new Transcript();
   t.user('Pinned question about the parser');
@@ -615,6 +591,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
         bars: document.querySelectorAll('.pinned-bar').length, tag: bar.tagName, lines: Math.round(text.getBoundingClientRect().height / line),
         clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
+        chevron: !!bar.querySelector('.pinned-chev'),
         fade: getComputedStyle(bar.parentElement.querySelector('.pinned-mask'), '::after').backgroundImage,
         cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top) }; })(),
       };
@@ -623,6 +600,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
     assert.equal(m.tag, 'BUTTON');
     assert.equal(m.lines, 2, 'clamped to two lines');
     assert.equal(m.clipped, true, 'the overflow is cut');
+    assert.equal(m.chevron, true, 'a prompt cut to two lines shows the chevron');
     assert.equal(m.border, '0px', 'no second border under the header divider');
     assert.equal(m.anchor, 0, 'the anchor takes no room, so nothing shifts when it appears or leaves');
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
@@ -648,6 +626,14 @@ test('the next prompt pushes the sticky one out and then replaces it; only one i
     await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
     assert.equal(await count(page, '.pinned-bar'), 1);
     assert.equal(await page.evaluate(PUSH), 0);
+    const short = await page.evaluate(`(() => {
+      const bar = ${BAR}.getBoundingClientRect();
+      const wrap = ${BAR}.parentElement.getBoundingClientRect();
+      return { hugs: bar.width < wrap.width - 100, right: Math.round(wrap.right - bar.right), chevron: !!${BAR}.querySelector('.pinned-chev'), top: Math.round((wrap.top - document.getElementById('tx-scroller').getBoundingClientRect().top + 11.7 - bar.top + document.getElementById('tx-scroller').getBoundingClientRect().top) * 10) / 10 };
+    })()`);
+    assert.equal(short.hugs, true, 'a short prompt hugs its text');
+    assert.equal(short.right, 0, 'right-aligned on the column edge');
+    assert.equal(short.chevron, false, 'a prompt that fits shows no chevron');
   } finally {
     await done();
   }
@@ -671,7 +657,7 @@ test('the sticky prompt stays inside the transcript: the header and its popovers
   const { page, done, secondTop } = await openTwoAt(400);
   try {
     await scrollTo(page, secondTop + 200);
-    await page.waitFor(`${BAR}`, { what: 'the bar' });
+    await page.waitFor(`${BAR} && ${PUSH} === 0`, { what: 'the bar, in place' });
     const m = await page.evaluate(`(() => {
       const bar = ${BAR}.getBoundingClientRect();
       const head = document.querySelector('.header');
@@ -745,7 +731,6 @@ test('integration: no raw copy key ever shows in the page, before the copy arriv
     await click(page, '.group-head');
     await page.frames();
     assert.doesNotMatch(await everyString(page, 'body *:not(script)'), RAW_KEY, 'after the copy arrived and the items are drawn');
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').textContent"), 'Quote');
   } finally {
     await page.close();
   }
@@ -757,7 +742,8 @@ test('appsec F-1: a reply of 5,000 nested quote marks does not blank the list: i
   t.text('Reply A before');
   t.text('> '.repeat(5000));
   t.text('Reply B after');
-  const { page, done } = await open(t);
+  // A view tall enough for all three replies: what the list draws beyond the view is its own business (the overscan), not this test's.
+  const { page, done } = await open(t, { height: 2400 });
   try {
     const replies = await text(page, '.tx-item.reply .md');
     assert.equal(replies.length, 3);
@@ -802,8 +788,16 @@ test('shell mode: a command the user ran is a user-initiated row: $ and the comm
     assert.deepEqual(await text(page, '.shell-box .prompt'), ['$', '$']);
     assert.deepEqual(await text(page, '.shell-box code'), ['ls -la', 'true'], 'shown without the space the CLI left in front of it');
     assert.deepEqual(await text(page, '.shell-label'), ['Output', 'Errors'], 'the second command has no output at all, so no part is drawn');
+    assert.equal(await count(page, '.shell-part .out'), 0, 'both parts are closed by default (FC-SHL-11, E9-B3)');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('button.shell-label')].map((b) => b.getAttribute('aria-expanded'))"), ['false', 'false']);
+    await click(page, '.shell-part.err button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part.err .out')", { what: 'the Errors part, opened' });
+    assert.equal(await count(page, '.shell-part.err .out'), 1, 'the chevron opens the part');
+    assert.equal(await count(page, '.shell-part:not(.err) .out'), 0, 'the other part stays closed');
+    await click(page, '.shell-part:not(.err) button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part:not(.err) .out')", { what: 'the Output part, opened' });
     assert.match((await text(page, '.shell-part:not(.err) .out'))[0], /^line 0\n/);
-    assert.equal(await count(page, '.shell-part.err .out'), 1);
+    assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) button.shell-label').getAttribute('aria-expanded')"), 'true');
     assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) .out').classList.contains('clipped')"), true, 'long output is folded');
     assert.deepEqual(await text(page, '.shell-part [data-act="more-out"]'), ['8 more lines']);
     await click(page, '.shell-part [data-act="more-out"]');
@@ -821,6 +815,10 @@ test('shell mode: the output is untrusted: markup stays text, terminal escapes a
   t.add('user', { message: { role: 'user', content: `<bash-stdout>\u001b[31m<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>\u001b]0;title\u0007${'x'.repeat(5000)}</bash-stdout><bash-stderr>\u001b[0m</bash-stderr>` } });
   const { page, done } = await open(t);
   try {
+    await click(page, '.shell-part:not(.err) button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part:not(.err) .out')", { what: 'the Output part, opened' });
+    await click(page, '.shell-part.err button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part.err .out')", { what: 'the Errors part, opened' });
     assert.equal(await count(page, '.tx-item.shell img, .tx-item.shell script, .tx-item.shell [onerror]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
     const shown = (await text(page, '.shell-part:not(.err) .out'))[0];
@@ -867,24 +865,6 @@ test('appsec F-2: a diagram cannot switch on HTML labels or a font with a remote
       assert.doesNotMatch(svg, /url\(\s*['"]?https?:/i, 'no remote url in the style');
     }
     assert.deepEqual((await page.evaluate('window.__csp')).filter((v) => /^img-src/.test(v)), [], 'nothing asked the browser for a remote picture');
-  } finally {
-    await done();
-  }
-});
-
-test('appsec F-3: a reply of 400 diagrams draws at most 3 on its own, the rest wait behind Show preview, and the page stays responsive', { skip }, async () => {
-  const t = new Transcript();
-  t.user('many');
-  t.text(Array.from({ length: 400 }, (_, i) => `\`\`\`mermaid\ngraph TD; A${i}-->B${i};\n\`\`\``).join('\n\n'));
-  const { page, done } = await open(t);
-  try {
-    await new Promise((r) => setTimeout(r, 2500));
-    const drawn = await count(page, 'figure.diagram img');
-    assert.ok(drawn <= 3, `${drawn} drawn without a click`);
-    assert.ok((await count(page, 'figure.diagram .diagram-status[data-state="gated"]')) >= 1);
-    const started = Date.now();
-    await page.evaluate('1');
-    assert.ok(Date.now() - started < 200, 'the page answers');
   } finally {
     await done();
   }
@@ -1062,6 +1042,9 @@ test('a message over the window cap offers the whole message; a command over its
     await click(page, '[data-act="full-msg"]');
     await page.waitFor("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')", { what: 'the whole message', ms: 15000 });
     assert.equal(await count(page, '[data-act="full-msg"]'), 0);
+    // The view stays on the message the reader opened (the list holds its top); the command's group is at the end of the list.
+    await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight; return true; })()");
+    await page.waitFor("document.querySelector('.group-head')", { what: 'the group at the end' });
     await page.evaluate("document.querySelector('.group-head').click(), true");
     await page.frames();
     await page.evaluate("document.querySelector('.row .chev').click(), true");
@@ -1098,13 +1081,15 @@ test('Show the full text: a message to another agent, a hook text and a tool des
   }
 });
 
-test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order pill, bookmark, history, add folder, new session, and no Files edited button', { skip }, async () => {
+test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order add folder (ours, outermost), pill, bookmark, history, new session, and no Files edited button (Q-21)', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t, { width: 900 });
   try {
     await page.post({ type: 'init', state: { title: 'Docs sweep' }, diff: { added: '+589', removed: '−77', aria: 'a', tip: 't' }, controls: { addDir: 'enabled', newChat: 'enabled' } });
     const boxes = JSON.parse(await page.evaluate("JSON.stringify([...document.querySelectorAll('.header .actions > button')].map((b) => { const r = b.getBoundingClientRect(); return [b.id, r.width, r.height, r.left + r.width / 2]; }))"));
-    assert.deepEqual(boxes.map((b) => b[0]), ['bookmark', 'history', 'add-dir', 'new-chat']);
+    assert.deepEqual(boxes.map((b) => b[0]), ['bookmark', 'history', 'new-chat']);
+    const addDir = JSON.parse(await page.evaluate("JSON.stringify((() => { const r = document.getElementById('add-dir').getBoundingClientRect(); return [r.width, r.height, r.right <= document.getElementById('pill').getBoundingClientRect().left]; })())"));
+    assert.deepEqual(addDir, [28, 28, true], 'add folder is 28 square and left of the pill');
     for (const [id, width, height] of boxes) assert.deepEqual([width, height], [28, 28], `${id} is 28 square`);
     for (let i = 1; i < boxes.length; i += 1) assert.equal(boxes[i][3] - boxes[i - 1][3], 30, `${boxes[i][0]} is 30 from the one before`);
     assert.equal(await count(page, '#edited-files'), 0);
@@ -1338,7 +1323,7 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     const bubble = await box(page, '.bubble', 0);
     await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
     const icon = await box(page, '.rewind', 0);
-    assert.equal(await opacity(page, '.msg-acts', 0), '0');
+    assert.equal(await opacity(page, '.rewind', 0), '0');
     assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
     assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
@@ -1347,13 +1332,13 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await stand.idle();
     assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
-    await page.waitFor("getComputedStyle(document.querySelector('.msg-acts')).opacity === '1'", { what: 'the rewind icon on hover' });
+    await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
     const time = await box(page, '.tx-item.user > .msg-time', 0);
     assert.equal(Math.round(time.top - bubble.bottom), 9);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
-    await page.waitFor("getComputedStyle(document.querySelectorAll('.msg-acts')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
   } finally {
     await done();
   }
@@ -1365,7 +1350,7 @@ test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, 
     await page.evaluate("document.documentElement.style.setProperty('--vscode-descriptionForeground', 'rgb(157, 157, 157)'), document.documentElement.style.setProperty('--vscode-foreground', 'rgb(204, 204, 204)'), true");
     const geo = await page.evaluate(`(() => { const g = document.querySelector('.tx-item.group').getBoundingClientRect(); const b = document.querySelector('.badge').getBoundingClientRect(); const rows = [...document.querySelectorAll('.row')]; const edit = rows[1]; const blk = edit.querySelector('.block').getBoundingClientRect(); const next = rows[2].getBoundingClientRect(); return { w: b.width, right: b.right - g.left, ghost: getComputedStyle(document.querySelector('.chev.ghost')).opacity, meta: getComputedStyle(rows[2].querySelector('.meta')).color, gap: (next.top + next.height / 2) - blk.bottom }; })()`);
     assert.equal(geo.w, 58);
-    assert.equal(geo.right, 775);
+    assert.equal(geo.right, 767);
     assert.equal(geo.ghost, '0');
     assert.equal(geo.meta, 'rgb(157, 157, 157)');
     assert.ok(Math.abs(geo.gap - 25.5) < 0.6, `block bottom to next row centre ${geo.gap}`);
@@ -1385,9 +1370,9 @@ test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variab
     assert.equal(c.meta, 'rgb(152, 152, 153)', 'F5: fixed #989899 in a dark theme');
     assert.equal(c.queued, 'rgb(152, 152, 153)');
     assert.equal(c.label, 'rgb(152, 152, 153)', 'the kind label is the muted role, fixed #989899 in a dark theme (SR-04)');
-    assert.equal(c.ring, 'rgb(14, 112, 192)', 'F9: the stand-in activity colour, not the brand orange');
-    assert.equal(c.running, 'rgb(14, 112, 192)');
-    assert.match(c.halo, /^(rgba\(14, 112, 192, 0\.3\)|color\(srgb 0\.0549\d* 0\.439\d* 0\.752\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');
+    assert.equal(c.ring, 'rgb(255, 154, 31)', 'the activity role is the FIXED amber in a dark theme, not the brand orange');
+    assert.equal(c.running, 'rgb(255, 154, 31)');
+    assert.match(c.halo, /^(rgba\(255, 154, 31, 0\.3\)|color\(srgb 1 0\.60\d* 0\.12\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');
     assert.equal(c.rule, 'rgb(39, 40, 41)');
     assert.equal(c.done, 'rgb(137, 209, 133)');
     assert.equal(c.blocked, 'rgb(204, 167, 0)');
@@ -1397,9 +1382,21 @@ test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variab
   const light = await open(mixedGroup(), { working: WORKING, theme: 'vscode-light' });
   try {
     await light.page.evaluate(vars);
-    assert.equal((await light.page.evaluate(read)).meta, 'rgb(140, 140, 140)', 'other theme kinds keep the variable');
+    const lightColours = await light.page.evaluate(read);
+    assert.equal(lightColours.meta, 'rgb(140, 140, 140)', 'other theme kinds keep the variable');
+    assert.equal(lightColours.ring, 'rgb(186, 108, 0)', 'the activity role is the darker FIXED amber in a light theme');
   } finally {
     await light.done();
+  }
+  const contrast = await open(mixedGroup(), { working: WORKING, theme: 'vscode-dark vscode-high-contrast' });
+  try {
+    await contrast.page.evaluate(vars);
+    await contrast.page.evaluate("document.documentElement.style.setProperty('--vscode-contrastActiveBorder', 'rgb(243, 133, 24)'), true");
+    const contrastColours = await contrast.page.evaluate(read);
+    assert.equal(contrastColours.ring, 'rgb(243, 133, 24)', 'high contrast: the theme own contrast colour, not the amber');
+    assert.equal(contrastColours.running, 'rgb(243, 133, 24)');
+  } finally {
+    await contrast.done();
   }
 });
 

@@ -108,36 +108,42 @@ test('asking: Enter posts the trimmed question once; pending shows Answering and
   await t.done();
 });
 
-test('limits: 2,000 characters allow Ask, 2,001 refuse it and show the note; characters outside the BMP count once', { skip }, async () => {
+test('no length limit: 3,000 characters and a megabyte allow Ask, and there is no limit note; spaces only is empty', { skip }, async () => {
   const t = await open();
   await t.page.post(state());
-  await type(t.page, 'a'.repeat(2000));
+  await type(t.page, 'a'.repeat(3000));
   assert.equal(await askDisabled(t.page), 'false');
-  assert.equal(await count(t.page, '.sq-limit:not([hidden])'), 0);
-  await type(t.page, 'a'.repeat(2001));
-  assert.equal(await askDisabled(t.page), 'true');
-  assert.deepEqual(await text(t.page, '.sq-limit:not([hidden])'), ['A question can have up to 2,000 characters']);
-  await type(t.page, '\u{1F600}'.repeat(2000));
-  assert.equal(await askDisabled(t.page), 'false', '2,000 emoji are 4,000 UTF-16 units but 2,000 characters');
+  assert.equal(await count(t.page, '.sq-limit'), 0);
+  await type(t.page, '\u{1F600}'.repeat(3000));
+  assert.equal(await askDisabled(t.page), 'false');
+  await type(t.page, 'a'.repeat(1024 * 1024));
+  assert.equal(await askDisabled(t.page), 'false', 'a megabyte');
   await type(t.page, '   ');
   assert.equal(await askDisabled(t.page), 'true', 'spaces only is empty');
   await t.done();
 });
 
-test('21 exchanges asked: the host keeps 20; the popup shows the newest, five dimmed earlier ones and "14 older questions"; an earlier one opens in place, one at a time', { skip }, async () => {
+test('25 exchanges kept: the popup shows the newest, five dimmed earlier ones and a button "19 older questions" that adds five at a time; an earlier one opens in place, one at a time', { skip }, async () => {
   const t = await open();
-  const items = Array.from({ length: 20 }, (unused, i) => exchange(i + 2));
+  const items = Array.from({ length: 25 }, (unused, i) => exchange(i + 1));
   await t.page.post(state({ items }));
   assert.equal(await count(t.page, '.sq-earlier'), 5);
-  assert.deepEqual(await text(t.page, '.sq-older'), ['14 older questions']);
-  assert.deepEqual(await text(t.page, '.sq-question'), ['question 21']);
-  assert.deepEqual((await text(t.page, '.sq-earlier')).slice(0, 5), ['question 16', 'question 17', 'question 18', 'question 19', 'question 20']);
+  assert.deepEqual(await text(t.page, 'button.sq-older'), ['19 older questions']);
+  assert.deepEqual(await text(t.page, '.sq-question'), ['question 25']);
+  assert.deepEqual((await text(t.page, '.sq-earlier')).slice(0, 5), ['question 20', 'question 21', 'question 22', 'question 23', 'question 24']);
   await click(t.page, '.sq-earlier', 0);
-  assert.deepEqual(await text(t.page, '.sq-earlier-answer'), ['answer 16']);
+  assert.deepEqual(await text(t.page, '.sq-earlier-answer'), ['answer 20']);
   await click(t.page, '.sq-earlier', 2);
-  assert.deepEqual(await text(t.page, '.sq-earlier-answer'), ['answer 18'], 'one at a time');
+  assert.deepEqual(await text(t.page, '.sq-earlier-answer'), ['answer 22'], 'one at a time');
   await click(t.page, '.sq-earlier', 2);
   assert.equal(await count(t.page, '.sq-earlier-answer'), 0);
+  await click(t.page, 'button.sq-older');
+  assert.equal(await count(t.page, '.sq-earlier'), 10);
+  assert.deepEqual(await text(t.page, 'button.sq-older'), ['14 older questions']);
+  assert.equal((await text(t.page, '.sq-earlier'))[0], 'question 15');
+  for (let n = 0; n < 3; n += 1) await click(t.page, 'button.sq-older');
+  assert.equal(await count(t.page, '.sq-earlier'), 24, 'every earlier exchange is reachable');
+  assert.equal(await count(t.page, 'button.sq-older'), 0);
   await t.done();
 });
 

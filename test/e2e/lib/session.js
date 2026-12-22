@@ -160,6 +160,12 @@ function setAgent(id, patch) {
   }));
 }
 
+/**
+ * The calls to the fake CLI since reset() that DO something: not the listing, and not the read-only `claude -p /context` the panel makes for
+ * its context ring (no session is touched: `--no-session-persistence`). `{ at, args }` each.
+ */
+const actionCallsSinceReset = () => callsSinceReset().filter((c) => c.args[0] !== 'agents' && !(c.args[0] === '-p' && c.args[1] === '/context'));
+
 /** How many times Familiar has asked the fake CLI for the session list (every poll and refresh does). */
 const agentsCalls = () => cliCalls().filter((c) => c.args[0] === 'agents').length;
 
@@ -334,7 +340,7 @@ async function reset() {
 }
 
 module.exports = {
-  attachLog, setAgent, fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
+  attachLog, setAgent, fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, actionCallsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
   cdp: () => cdp,
   rows: (title) => workbench.paneRows(cdp, title),
   titles,

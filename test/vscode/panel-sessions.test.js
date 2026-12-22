@@ -8,6 +8,7 @@ const path = require('path');
 const { waitFor } = require('./harness');
 const { cleanup } = require('../core/helpers');
 const { setup, sid, DOCS, OTHER, NOW, MIN } = require('./panel-fixture');
+const { Transcript } = require('../core/transcript-fixture');
 
 test.after(cleanup);
 
@@ -51,6 +52,28 @@ test('history: the popover lists every folder, newest first, with the age and th
     assert.equal(t.fake.state.quickPicks.length, 0, 'no quick pick any more');
     for (const row of ready.rows) assert.deepEqual(Object.keys(row).sort(), ['folder', 'label', 'n', 'time'], 'no session id and no path reaches the page');
     assert.equal(JSON.stringify(answers(panel)).includes(sid(20)), false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('history: 250 sessions are listed 100 at a time; each page asked for adds rows of the same list, with no upper bound, and a row of a later page opens its session', async () => {
+  const projects = Array.from({ length: 250 }, (unused, i) => project(i + 1, `Session ${i}`, i + 1));
+  const t = setup({ rows: { projects, sessions: [] } });
+  try {
+    const panel = await t.open(1);
+    const first = await openHistory(panel);
+    assert.deepEqual([first.rows.length, first.total], [100, 250]);
+    const before = answers(panel).filter((m) => m.state === 'ready').length;
+    panel.send({ v: 1, type: 'history.query', query: '', rows: 200 });
+    await waitFor(() => answers(panel).filter((m) => m.state === 'ready').length > before, 'the second page');
+    assert.equal(lastReady(panel).rows.length, 200);
+    panel.send({ v: 1, type: 'history.query', query: '', rows: 100000 });
+    await waitFor(() => lastReady(panel).rows.length === 250, 'every session');
+    assert.equal(lastReady(panel).rows.at(-1).label, 'Session 249', 'the oldest session is listed');
+    panel.send({ v: 1, type: 'history.choose', n: 249 });
+    await waitFor(() => t.all.length === 2, 'the oldest session in a tab');
+    assert.equal(t.all[1].title, 'Session 249');
   } finally {
     t.cleanup();
   }
@@ -304,12 +327,13 @@ test('new session: the session starts with its own approval hook settings file, 
     assert.equal(args.length, 2, 'no --session-id: --bg ignores it');
     const draftId = path.basename(args[1], '.json');
     const settings = JSON.parse(fs.readFileSync(args[1], 'utf8'));
-    assert.deepEqual(Object.keys(settings).sort(), ['env', 'hooks'], 'Familiar\'s own file: hooks and two variables, no mode, nothing of the owner\'s');
+    assert.deepEqual(Object.keys(settings).sort(), ['hooks'], 'Familiar\'s own file: hooks only (no environment, no mode, nothing of the owner\'s)');
     assert.match(draftId, /^n[a-z0-9]+$/, 'named after the draft');
     assert.ok(path.resolve(args[1]).startsWith(path.resolve(t.context.globalStorageUri.fsPath)), 'under the extension\'s own storage');
     const tab = t.panels.entries.get(sid(501));
+    await waitFor(() => fs.existsSync(path.join(t.panels.cards.bindRoot, sid(501))), 'the link file');
     assert.equal(fs.readFileSync(path.join(t.panels.cards.bindRoot, sid(501)), 'utf8'), draftId, 'the session is linked to the folder made for it');
-    assert.equal(t.panels.cards.spoolDirOf(tab), path.join(t.panels.cards.spoolRoot, draftId));
+    assert.equal(await t.panels.cards.hasSettingsFile(tab), true, 'a reload still knows the session has the hook');
     assert.ok(t.panels.cards.recs.has(sid(501)) && !t.panels.cards.recs.has(draftId), 'the record follows the tab\'s new key');
   } finally {
     t.cleanup();
@@ -542,6 +566,71 @@ test('follow: when the job gets a new session id (/clear) the tab moves to it: s
     t.panels.sync();
     assert.equal(t.events.length, again, 'a redraw that changes nothing follows nothing');
     assert.equal(panel.got('init').length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+/** Write the transcript of session `n` where the host looks for it, from `texts` (one user turn each). */
+function writeTranscript(t, n, ...texts) {
+  const tr = new Transcript();
+  for (const text of texts) tr.user(text);
+  const file = path.join(t.configDir, 'projects', '-work-docs', `${sid(n)}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, tr.text_());
+  return file;
+}
+
+const lastInit = (panel) => panel.got('transcript.init').filter((m) => m.status !== 'loading').pop();
+const textsOf = (msg) => JSON.stringify(msg.items);
+
+test('follow: /clear into a NEW transcript file: the same tab stops reading the old file and shows the new conversation, live', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    writeTranscript(t, 1, 'Old question');
+    const panel = await t.open(1);
+    await waitFor(() => lastInit(panel), 'the first conversation');
+    assert.match(textsOf(lastInit(panel)), /Old question/);
+    const fresh = writeTranscript(t, 2, 'After the clear');
+    t.data.sessions = [job(1, { sessionId: sid(2) })];
+    t.panels.sync();
+    await waitFor(() => /After the clear/.test(textsOf(lastInit(panel))) && !/Old question/.test(textsOf(lastInit(panel))), 'the new conversation');
+    const tr = new Transcript();
+    tr.user('After the clear');
+    tr.user('Typed later');
+    fs.writeFileSync(fresh, tr.text_());
+    await waitFor(() => panel.got('transcript.append').some((m) => /Typed later/.test(JSON.stringify(m.items))) || /Typed later/.test(textsOf(lastInit(panel))), 'a record written after the follow');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('follow: /clear before the new transcript exists: the tab shows nothing of the old conversation, then the new file appears and is shown', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    writeTranscript(t, 1, 'Old question');
+    const panel = await t.open(1);
+    await waitFor(() => lastInit(panel), 'the first conversation');
+    t.data.sessions = [job(1, { sessionId: sid(2) })];
+    t.panels.sync();
+    await waitFor(() => lastInit(panel) && !/Old question/.test(textsOf(lastInit(panel))), 'the old conversation to go');
+    writeTranscript(t, 2, 'First after the clear');
+    await waitFor(() => /First after the clear/.test(textsOf(lastInit(panel))), 'the new file to be found');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('follow: /clear that truncates and rewrites the SAME transcript file: the tab shows the rewritten conversation', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    const file = writeTranscript(t, 1, 'Old question with a long text to make the file larger than its rewrite', 'Second old question');
+    const panel = await t.open(1);
+    await waitFor(() => lastInit(panel), 'the first conversation');
+    const tr = new Transcript();
+    tr.user('Short');
+    fs.writeFileSync(file, tr.text_());
+    await waitFor(() => /Short/.test(textsOf(lastInit(panel))) && !/Old question/.test(textsOf(lastInit(panel))), 'the rewritten conversation');
   } finally {
     t.cleanup();
   }

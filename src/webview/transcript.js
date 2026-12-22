@@ -4,13 +4,15 @@
 // text; the Markdown of a reply is rendered from a closed list of tags (markdown.js); a link is opened by the host after a check.
 // The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
 // hidden panel's page is destroyed and rebuilt from the host's index.
+const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
+const { mountSelectionBar } = require('./selection-bar');
 const { mountAgents } = require('./agents');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
-const { createItemRenderer } = require('./render');
+const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoDock } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
@@ -56,7 +58,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -69,6 +71,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       this.pics.set(key, { url: undefined });
       post('transcript.image', { epoch, item, n });
       return undefined;
+    },
+    /** Ask the host for the page of large record `rec` of item `item` that starts at byte `from`. */
+    askLarge(item, rec, from) {
+      post('transcript.large', { epoch, item, rec, from });
     },
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
@@ -104,12 +110,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   function build() {
     colourer = createColourer({ assets, nonce });
-    diagrams = createDiagrams({ assets, nonce, t });
+    diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
     agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
+      settle: fitBubble,
       want: (from, to) => post('transcript.want', { epoch, from, to }),
       onScroll: (scroll) => {
         remember({ scroll });
@@ -121,6 +128,32 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
         if (stick) el.dot.hidden = true;
       },
     });
+    // A new width wraps the text differently: the collapsed state of every drawn message is worked out again.
+    let width = el.rows.clientWidth;
+    new ResizeObserver(() => {
+      if (el.rows.clientWidth === width) return;
+      width = el.rows.clientWidth;
+      for (const node of list.drawn.values()) if (node.dataset.filled) fitBubble(node);
+      list.schedule();
+    }).observe(el.rows);
+  }
+
+  /**
+   * A user message collapses to two lines only when it renders to more than COLLAPSE_ABOVE_LINES lines at the current width (Q-24), counted after
+   * layout, so a short or wide message is never clamped and a narrow one is. Called on a drawn item (attached to the page) and again when the width changes.
+   * O(1) per bubble: one style read and one height read.
+   */
+  function fitBubble(node) {
+    const bubble = node.querySelector('.bubble');
+    const text = bubble && bubble.querySelector('.bubble-text');
+    if (!text) return;
+    const style = getComputedStyle(text);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
+    const many = Math.round(text.scrollHeight / line) > COLLAPSE_ABOVE_LINES;
+    bubble.classList.toggle('clampable', many);
+    if (!many) bubble.classList.remove('expanded');
+    const chev = bubble.querySelector('.bubble-chev');
+    if (chev) chev.hidden = !many;
   }
 
   /**
@@ -184,6 +217,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
+    const label = bar.querySelector('.pinned-text');
+    if (label.scrollHeight > label.clientHeight) {
+      bar.classList.add('clamped');
+      bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
+    }
   }
 
   // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049).
@@ -197,18 +235,28 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
 
+  let workingPhase;
+
   function renderWorking() {
-    tail.querySelector('.working')?.remove();
+    const kept = tail.querySelector('.working');
+    // An append that finds the line already drawn for the same phase leaves it alone: drawing it again re-rolled the verb and restarted the dots on every append.
+    if (kept && ui.working && workingPhase === ui.working.phase && tick !== undefined) {
+      if (tail.lastChild !== kept) tail.append(kept);
+      list.syncNow();
+      if (list.stick) list.scrollToEnd();
+      return;
+    }
+    kept?.remove();
     stopTimers();
     if (!ui.working) return;
+    workingPhase = ui.working.phase;
     const startedAt = ui.working.since || Date.now();
     const verbs = copy.verbs.length ? copy.verbs : FALLBACK_COPY.verbs;
     let verb = ui.working.phase === 'compact' ? t('work.compacting') : verbs[Math.floor(Math.random() * verbs.length)];
     const line = h('div', { class: 'working', role: 'status', 'aria-live': 'off' },
       h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'verb' }),
-      h('span', { class: 'elapsed' }),
-      h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: t('work.stopHint') })));
+      h('span', { class: 'elapsed' }));
     const verbText = line.querySelector('.verb');
     const elapsedText = line.querySelector('.elapsed');
     const paint = () => {
@@ -228,18 +276,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (verbTimer !== undefined) clearInterval(verbTimer);
     tick = undefined;
     verbTimer = undefined;
-  }
-
-  let editWaiting = -1;
-
-  /** Put the text of user message `item` into the box and start the rewind of the CLI (the user picks the point there). */
-  function startEdit(item) {
-    editWaiting = -1;
-    const composer = window.familiarComposer;
-    const text = ui.full.has(`${item}:msg`) ? ui.full.get(`${item}:msg`) : (list.itemAt(item) || {}).text;
-    if (typeof text !== 'string' || !composer || typeof composer.beginEdit !== 'function') return;
-    composer.beginEdit(text);
-    post('transcript.rewind', { epoch, item });
   }
 
   /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
@@ -263,8 +299,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
   }
 
+  /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
+  const pendingPics = new Map();
+
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
-  function setDelivery(clientId, state, text) {
+  function setDelivery(clientId, state, text, pics) {
     let bubble = ui.delivery.get(clientId);
     if (state === 'sent' || state === 'gone') {
       removeDelivery(clientId);
@@ -276,7 +315,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       placePending(bubble);
     }
     bubble.dataset.state = state;
-    if (typeof text === 'string') bubble.querySelector('.bubble-text').textContent = text;
+    if (isObject(pics)) pendingPics.set(clientId, pics);
+    if (typeof text === 'string') {
+      const box = bubble.querySelector('.bubble-text');
+      if (itemRenderer) box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId)));
+      else box.textContent = text;
+    }
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
     line.dataset.state = state;
@@ -294,6 +338,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    pendingPics.delete(clientId);
     renderQueueBar();
   }
 
@@ -320,11 +365,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       epoch = msg.epoch;
-      quoteButton.textContent = t('trn.quote');
       seq = 0;
       ui.full.clear();
       ui.pics.clear();
       ui.more.clear();
+      ui.large.clear();
       ui.limit.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
       ui.working = isObject(msg.working) ? msg.working : null;
@@ -365,7 +410,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
-      if (editWaiting === msg.item) startEdit(msg.item);
     },
     // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
     'transcript.imageData'(msg) {
@@ -379,6 +423,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
           box.replaceChildren(h('img', { class: 'thumb-img', src: url, alt: '' }));
         }
       });
+    },
+    'transcript.largePage'(msg) {
+      if (msg.epoch !== epoch) return;
+      const state = ui.large.get(msg.rec);
+      if (!state || state.next !== msg.from) return;
+      state.parts.push(msg.text);
+      state.next = msg.next;
+      state.total = msg.total;
+      state.waiting = false;
+      list.refresh(msg.item);
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -400,7 +454,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.working = isObject(msg.working) ? msg.working : null;
       ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
-      list.rows.querySelectorAll('.msg-act').forEach((node) => {
+      list.rows.querySelectorAll('.rewind').forEach((node) => {
         const off = Boolean(ui.working);
         const label = node.getAttribute('aria-label');
         if (off) node.setAttribute('aria-disabled', 'true');
@@ -485,6 +539,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    'shell-part': (target) => {
+      const key = `s${itemOf(target)}:${target.dataset.row}`;
+      if (ui.openGroups.has(key)) ui.openGroups.delete(key);
+      else ui.openGroups.add(key);
+      list.refresh(itemOf(target));
+    },
     notice: (target) => {
       const key = `n${itemOf(target)}`;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);
@@ -511,23 +571,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     rewind: (target) => {
       if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
     },
-    // Edit and resend (FC-TRN-20): the rewind goes the same terminal-step way, and the message text goes to the box; a refused rewind puts the box back.
-    // A message the window cut is read whole first, so the box never gets half of it.
-    edit: (target) => {
-      if (target.getAttribute('aria-disabled') === 'true') return;
-      const item = itemOf(target);
-      const entry = list.itemAt(item);
-      if (!entry) return;
-      if (ui.full.has(`${item}:msg`) || !entry.cut) startEdit(item);
-      else {
-        editWaiting = item;
-        post('transcript.full', { epoch, item, row: 0 });
-      }
-    },
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
     plan: (target) => post('transcript.plan', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
+    'view-image': (target) => post('transcript.view', { epoch, item: itemOf(target), n: Number(target.dataset.n) }),
     'full-msg': (target) => post('transcript.full', { epoch, item: itemOf(target), row: 0 }),
     'more-rows': (target) => {
       const index = itemOf(target);
@@ -542,6 +590,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       list.refresh(index);
     },
     open: (target) => post('transcript.open', { epoch, item: itemOf(target) }),
+    'large-more': (target) => {
+      const rec = Number(target.dataset.rec);
+      const state = ui.large.get(rec);
+      if (!state || state.waiting || state.next === undefined) return;
+      state.waiting = true;
+      target.setAttribute('aria-disabled', 'true');
+      ui.askLarge(itemOf(target), rec, state.next);
+    },
     'more-out': (target) => {
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
@@ -604,10 +660,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (act) act(target);
   });
 
-  // The icons of a user bubble exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icons follow it in the order.
+  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
   const reachBubble = (event) => {
     const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
-    if (bubble && !bubble.querySelector('.msg-acts') && !bubble.closest('.pending')) bubble.prepend(itemRenderer.userActs());
+    if (!bubble || bubble.closest('.pending')) return;
+    itemRenderer.reachUser(bubble, list.itemAt(Number(bubble.parentElement.dataset.i)));
   };
   el.scroller.addEventListener('mouseover', reachBubble);
   el.scroller.addEventListener('focusin', reachBubble);
@@ -617,43 +674,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.scroller.focus({ preventScroll: true });
   });
 
-  // ---------- quote (FC-CMP-13): a selection in the transcript can be put in the composer ----------
+  // ---------- selection toolbar: Copy, Quote (FC-CMP-13) and Side question for the text selected in the transcript ----------
 
-  // The label is set when the copy arrives (`transcript.init`): until then there is no string to show, and a raw key must never reach the page.
-  const quoteButton = h('button', { type: 'button', class: 'tx-quote', hidden: true });
-  root.append(quoteButton);
-  let quoteText = '';
-  let quotePending = false;
-
-  function updateQuote() {
-    quotePending = false;
-    const selection = window.getSelection();
-    const composer = window.familiarComposer;
-    const inside = selection && !selection.isCollapsed && el.rows.contains(selection.anchorNode) && el.rows.contains(selection.focusNode);
-    quoteText = inside ? selection.toString().trim() : '';
-    if (!quoteText || !composer || typeof composer.insertQuote !== 'function') {
-      quoteButton.hidden = true;
-      return;
-    }
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
-    const box = root.getBoundingClientRect();
-    quoteButton.textContent = t('trn.quote');
-    quoteButton.hidden = false;
-    quoteButton.style.top = `${Math.max(0, rect.bottom - box.top + 4)}px`;
-    quoteButton.style.left = `${Math.max(0, Math.min(rect.right - box.left, box.width - quoteButton.offsetWidth))}px`;
-  }
-
-  document.addEventListener('selectionchange', () => {
-    if (quotePending) return;
-    quotePending = true;
-    requestAnimationFrame(updateQuote);
-  });
-  // The selection is read before the click moves focus, so a click on the button never loses what was selected.
-  quoteButton.addEventListener('mousedown', (event) => event.preventDefault());
-  quoteButton.addEventListener('click', () => {
-    if (quoteText) window.familiarComposer.insertQuote(quoteText);
-    window.getSelection().removeAllRanges();
-    quoteButton.hidden = true;
+  let sideQuestion;
+  const token = (name) => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
+  const selectionBar = mountSelectionBar({
+    root, rows: el.rows, scroller: el.scroller, t, post,
+    composer: () => (window.familiarComposer && typeof window.familiarComposer.insertQuote === 'function' ? window.familiarComposer : undefined),
+    side: () => sideQuestion,
+    ensureIcon: panel.ensureIcon,
+    gap: token('sel-gap'), margin: token('sel-margin'),
   });
 
   // ---------- code size (OD-7), theme, lifecycle ----------
@@ -682,6 +712,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
+    selectionBar.dispose();
     themeWatcher.disconnect();
     fontWatcher.disconnect();
     list.dispose();
@@ -693,7 +724,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
-  mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  sideQuestion = mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
   mountAgents({
     panel, t, renderMarkdown, openRows: ui.openRows, sessionTitle: () => (document.getElementById('title') || {}).textContent || '',

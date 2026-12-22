@@ -1,0 +1,133 @@
+/* Familiar: the separate diagram panel (an editor tab). Our own design: the reference shows only the glyph that opens its panel. Only the custom
+   properties of src/core/panel-tokens.js and src/core/diagram-tokens.js are used: no literal colour, no literal measure (a 0 and 1-of-1 aside). */
+
+html,
+body.dgv {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--familiar-bg);
+  color: var(--familiar-fg);
+  font-family: var(--familiar-font-family);
+  font-size: var(--familiar-font-size);
+}
+
+.dgv-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.dgv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-dgv-bar-gap);
+  padding: var(--familiar-dgv-bar-pad);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-divider);
+  background: var(--familiar-widget-bg);
+}
+
+.dgv-group {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dgv-bar-gap);
+}
+
+.dgv-group[hidden] {
+  display: none;
+}
+
+.dgv-button {
+  min-height: var(--familiar-dgv-button-height);
+  padding: 0 var(--familiar-dgv-button-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-dgv-button-radius);
+  background: none;
+  color: var(--familiar-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dgv-button:hover:not(:disabled) {
+  background: var(--familiar-hover);
+}
+
+.dgv-button:active:not(:disabled) {
+  background: var(--familiar-pressed);
+}
+
+.dgv-button:disabled {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.dgv-button:focus-visible,
+.dgv-stage:focus-visible,
+.dgv-source:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.dgv-level {
+  min-width: var(--familiar-dgv-level-width);
+  color: var(--familiar-muted);
+  text-align: center;
+}
+
+.dgv-note {
+  padding: var(--familiar-dgv-bar-pad);
+  color: var(--familiar-error);
+}
+
+.dgv-note:empty {
+  display: none;
+}
+
+/* The stage scrolls (scrollbars pan) and the drawing is dragged with the pointer; its size is set by the script from the zoom. */
+.dgv-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  cursor: grab;
+  background: var(--familiar-dg-bg);
+}
+
+.dgv-stage.dragging {
+  cursor: grabbing;
+}
+
+.dgv-stage img {
+  display: block;
+  max-width: none;
+  margin: 0;
+  user-select: none;
+}
+
+.dgv-stage.dgv-centered {
+  display: flex;
+}
+
+/* A picture smaller than the stage sits in the middle (auto margins in a flex box stay safe when it is larger and scrolls). */
+.dgv-centered img {
+  flex: none;
+  margin: auto;
+}
+
+.dgv-stage img[hidden],
+.dgv-stage[hidden],
+.dgv-source[hidden] {
+  display: none;
+}
+
+.dgv-source {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: var(--familiar-dgv-source-pad);
+  overflow: auto;
+  background: var(--familiar-code-bg);
+  font-family: var(--familiar-code-font);
+  tab-size: 4;
+}

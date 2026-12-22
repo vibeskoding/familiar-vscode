@@ -41,7 +41,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 | Part | Decision | Why |
 |---|---|---|
-| Reader | Offset committed at the last line feed; each line classified from its first 2 KiB without `JSON.parse`; a line over 1 MiB keeps its head only and is drawn as a "Large item" (a tool result over the cap stays in its group). The active chain follows `parentUuid`; a user prompt or compaction whose parent is an older record is a rewind (a new branch), an assistant or tool record never is (parallel tool calls share a parent). | The spike measured about 265 MB/s; a rewrite or shrink is detected by size and the first 256 bytes and starts a new epoch. |
+| Reader | Offset committed at the last line feed; each line classified from its first 2 KiB without `JSON.parse`; a line over 1 MiB keeps its head only in the index and is drawn as a "Large item" in pages of 64 KiB read from the file on request, never refused (a tool result over the cap stays in its group and is paged the same way). The active chain follows `parentUuid`; a user prompt or compaction whose parent is an older record is a rewind (a new branch), an assistant or tool record never is (parallel tool calls share a parent). | The spike measured about 265 MB/s; a rewrite or shrink is detected by size and the first 256 bytes and starts a new epoch. |
 | Entries | A prompt, a reply text, a run of thinking, tool calls and results (one group), a compaction with its summary, an error, and an "unsupported item" only for a user or assistant record whose content cannot be read. The index draws an allow-list of record types (`user`, `assistant`, and the `system` compaction boundary; owner, 2026-12-22: no "Unsupported" rows for bookkeeping): every other type (titles, snapshots, queue operations, api requests, cost state, hooks, modes, links, and types a later CLI adds) is skipped, with or without a `message` field, and sidechains are never drawn. Injected text is never raw: a task notification, a slash command and a local command's output are one compact system line; a system reminder, a local command caveat and editor context blocks are cut out of prompts. In a tool result no hidden-tag block is ever deleted (a file or a page the agent read can end with one, the CLI's own included): each one stays reachable as a collapsed "System note" under its row. A malformed line is skipped. | Matches FC-TRN-04 and FC-TRN-24. One content block per assistant record is assumed (what the CLI writes); a record with mixed blocks is drawn by its first block. |
 | Messages | `transcript.*`, versioned and schema-checked; every reply carries the epoch and an append a sequence number, a gap makes the page say `ready` again. The page never sends a path or a session id. | The render spike section 4.2. |
 | Links | Only http, https and mailto, with no credentials, no control or bidi characters, at most 2,048 characters; checked in the page and again in the host. | Transcript text is untrusted. |
@@ -58,7 +58,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Records the index skips (system, attachment, progress, `isMeta`) never end a tool group; a group parses its first 200 records and counts the rest from the index; the page draws 100 rows | TL F-1, F-2 and F-10; a long agent turn is one group |
 | Shell mode (`!`): two user records, `<bash-input>` then `<bash-stdout><bash-stderr>`, are one user-initiated row. `shellRecord(content)` is a pure function of the content (for the shared corpus). The command is exact (the CLI strips only the `!`); the display trims one space. Stdout and stderr are two folded parts, an empty one is dropped, no exit status exists | Real CLI 2.1.348 shape from panel-e4 |
 | Text that comes from a transcript and is shown (file names, paths, commands, output, hook text, diff lines) shows escapes and bidi characters as `<U+XXXX>` tokens | Spoofing (appsec F-6) and terminal escapes in shell output |
-| Mermaid: the page's settings cannot be overridden by a diagram's own directive (`secure` list); a diagram is drawn when it is on screen, at most 3 per reply without a click; dense diagrams wait behind Show preview | Appsec F-2 and F-3 |
+| Mermaid: the page's settings cannot be overridden by a diagram's own directive (`secure` list); a diagram is drawn when it is on screen (the first limits of 3 per reply, 200 nodes and 500 ms were lifted on 2026-12-22, see the diagram box section) | Appsec F-2 and F-3 |
 | Code over 2,000 characters stays plain (the cost of one block grows with the square of its length: 4,000 characters took 400 ms on this machine) | Appsec F-4 |
 | Undo of a bookmark removal lasts 8 seconds; handlers failing tell the page once; a network or device path is never opened; a project folder that is a link is not followed | TL F-11, TL F-6, appsec F-8 and F-9 |
 | Browser tests moved to `test/page/`, run one file at a time, and fail instead of skipping when `FAMILIAR_REQUIRE_BROWSER=1` (CI) | TL F-8 |
@@ -72,9 +72,9 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Index of records | None. The reader indexes every record (about 100 bytes each: a 180 MB session is about 10 MB). The old stop at 2 million records is gone; `maxRecords` is a test seam only | Not applicable: nothing is cut |
 | A message in a window is cut at 200,000 characters; a command and a tool output at 4,000 | Window size | "Show the full message", "Show the full command" and "Show the full output" ask the host for the whole text (`transcript.full`, no limit; the 64 Mi character bound of a message is a sanity check against corruption) |
 | Code over 2,000 characters is not coloured | The cost of colouring grows with the square of the length | Nothing is hidden: the block shows as plain text |
-| A reply draws 3 diagrams on its own, a dense one (over 200 nodes or 150 connections) waits | One reply must not freeze the page | Every held-back diagram has Show preview; Source is always there |
+| Every diagram draws lazily, one at a time; there is no node, time or per-reply count limit (FC-CGP-06) | One reply must not freeze the page | Source is always there |
 | A table draws 50 rows | The DOM | "Show all {n} rows" brings in the rest (kept as text until asked for); Copy as Markdown copies the whole table |
-| Open on a record over 32 MiB reads the first 32 MiB | Memory | The editor tab shows that text and says at which byte of which file the whole record starts |
+| A large record (over 1 MiB) is drawn 64 KiB at a time; Open shows it whole | Memory: the host and the page hold one page, never the record | "Show more" always adds the next page; Open opens the session file itself at the record's line (`vscode.open`, which streams a large file), so no copy of the record is made. Verified in tests with a 200 MB record on disk; not checked in a live VS Code (the 50 MB limit is that of `openTextDocument`, which this does not use) |
 | An edit snippet shows 80 rows, a write preview 40 lines | One row of a group | "N more lines" says how many; Show in editor opens the whole change in the diff editor (E6) |
 | A message to another agent and a hook's text show 4,000 characters; a tool description 300 | Row size | "Show the full text" on each asks `transcript.full` with `part` `msg`, `hook` or `desc` (the row's command and output have `cmd` and `out`) |
 
@@ -103,6 +103,8 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 **Send now and take back (2026-12-22).** Neither waits behind a send. On a Queued message they act at once. A "send now" that arrives while its message is still on its way (Ctrl+Enter posts both) is remembered and goes out right behind the paste in the same attach; it is dropped when the last send in flight ends without queueing. Take back is no longer ordered with sends; a paste that lands between its Up and its clear would be cleared with it (unverified, rare). The typing path also no longer takes a process snapshot (`AgentsSource.listLight`), no longer stats the session folder synchronously (a 500 ms limit), and `spawnPlan` looks a bare program name up asynchronously with a 5 minute memory.
 
+**Stop, the footer and the disk (2026-12-22, QA N1, R2, B4, B5).** (1) On Linux and macOS the wide terminal is kept while a turn runs (it cannot shrink another client: 500 columns), looked at every 3 s and released when the session is neither working nor waiting, so Stop writes Esc at once, with no listing and no new attach; a terminal that is being opened is used as it is. On Windows (80 columns) the terminal still goes with the last operation, and Stop opens one (400 ms settle). (2) The page gets its first `composer.session` within 100 ms even when the CLI listing hangs: an optimistic state (live, not read-only, not working) when no state has been posted yet, replaced by the real one when the reads end. (3) The hook spool and the card spool use `fs.promises` only: a scan never overlaps itself (one runs, one more is owed), a failing disk is retried by the next tick, and a tab shows the terminal notice for at most 200 ms while its spool is found and started. (4) The session folder checks of the job commands and of New session use the 500 ms asynchronous stat.
+
 **Attach plan, security (2026-12-22).** `stty` runs as `PATH=/usr/bin:/bin stty ...`, for that command only, so a planted `stty` earlier in the user's PATH never runs; `exec "$@"` keeps the user's own PATH for the CLI. A message is confirmed in the transcript within 1.5 s or sent once more after Ctrl+U; a message typed while the agent works is written once and never repeated, because the CLI queues it and a second write would queue it twice. Commands are sent as typed (D-11); the session's own list (read without a model turn, only in a trusted window) feeds the slash menu and refuses nothing.
 
 **Decided by** the brief of E4 (2026-12-22).
@@ -130,6 +132,8 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 **Decision.** While the agents listing says `status: waiting`, a `waitingFor` value, or state `blocked`, the channel writes no paste, no CR, no Enter, no Ctrl+U and no Shift+Tab; a send is refused with reason `waiting`, the box keeps its text, and the composer says "The session is waiting for an answer" and offers the terminal step. The row is read again after the settle and before the second write of a retry. Esc (Stop) stays allowed. The `/add-dir` trust answer is Enter only when the session was not waiting before the paste and the row then says exactly `dialog open`.
 
 **Why.** Enter in a permission, plan, question or sandbox prompt picks the highlighted option; a message typed while one is open could approve it. Checked on the real CLI (2.1.348, own haiku session with a forced permission prompt, row `blocked` / `waiting` / `permission prompt`): send, Shift+Tab and add-dir wrote 0 bytes.
+
+**Amended 2026-12-22 by D-9a** (owner order): one narrow exception exists, an answer key written after a click on a card. Everything above stays for every other write.
 
 ## D-10. The command-list probe and the mode step are host decisions (2026-12-22)
 
@@ -184,7 +188,7 @@ A file is read only inside the session folder and its added folders (after `real
 | The 15 s Sending timeout, the 1.5 s confirm window and one resend | From the spike's rules and the contract (FC-TRN-21): how long to wait for the transcript, not how much may be sent. |
 | The image type check by first bytes; files the host wrote are deleted after Sent, with the panel, and swept at start | The file is written under an image extension; housekeeping, not a limit. |
 | Schema ceilings (a message up to 64 Mi characters, an image up to 256 Mi characters of base64, 100,000 items in a list) | A schema needs a ceiling so a runaway page cannot exhaust the editor's memory with one message; far above anything a person sends. |
-| Limits of the UI itself: the box grows to 40% of the panel height, 50 mention suggestions, 2,000 command names in the menu, 20 cached folders, 20,000 indexed files | Layout and cache bounds, not limits on what is sent. |
+| Limits of the UI itself: the box grows to 40% of the panel height, 50 ranked mention suggestions (typing narrows them), 20 cached folders | Layout and cache bounds, not limits on what is sent. Every command name and every file of the workspace is indexed. |
 | The 24 h forgetting of an unanswered mode press, the 60 s wait for a notification question | Staleness rules (the session probably ended; no answer is no decision). |
 
 ## D-14. E7: History, New session and following a session (2026-12-22)
@@ -216,7 +220,7 @@ A file is read only inside the session folder and its added folders (after `real
 | Diff pill | Counts the session's own edits from its transcript (D-18): no repository is read and there is no dash |
 | Commands the composer may offer | Unchanged: the static list (decision #24) |
 | Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
-| Refused on open | A session the Claude Code panel holds (see D-16), a session that runs where Familiar cannot identify it (a terminal, a window without Familiar), and an empty chat |
+| Refused on open | A session the Claude Code panel holds (see D-16) and an empty chat. A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens read-only (FC-SES-06, FC-OPN-04, Q-11, E9-B1): the tab shows the transcript and names the holder; the guard that refuses stays on Retry in Chat Panel and Attach to Terminal |
 | `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.officialPanel.enabled` is on |
 
 ## D-16. Two switches, and the Claude Code panel as a held session (2026-12-22)
@@ -386,6 +390,80 @@ The cards sit in their own region directly above the composer (with the Needs yo
 | Detail | Choosing a row opens its detail inside that row's own item (prompt and tool calls, or the output), so the popup stays one surface; a live output is patched in place and keeps its scroll position. | One level of chrome. |
 | Size | 200 rows are drawn, "Show earlier agents" adds 200 more; no row is refused. | Owner: no limits; the DOM stays bounded by the user's choice. |
 
+## D-bubble. The user bubble has one icon, Rewind to here (2026-12-22, reverses an earlier change)
+
+**Decision.** A user bubble carries one icon: Rewind to here (LC-037, glyph 16, centre 16 left of the bubble and 19 below its top, a hover box, dimmed at rest, shown on hover and on keyboard `:focus-visible`). A click starts the existing rewind: Esc twice and the terminal, where the CLI's own dialog asks what to rewind; while the agent works it is disabled with "Stop the turn first". The Edit and resend icon, the two-button column, the message menu idea and the `trn.edit` copy are removed.
+
+**Why.** The owner, 2026-12-22: the reference has one icon, and a second one under it was an extra nobody asked for ("don't invent extras"). It reverses the earlier decision of the same day (wave 3, ui-bubble) that added an Edit and resend icon under Rewind to satisfy FC-TRN-20.
+
+**What the user still has.** Rewinding through the CLI dialog. Whether the dialog puts the old prompt back into the CLI's own prompt box is the CLI's behaviour, which Familiar does not control or verify (UNVERIFIED here); Familiar's own box is not filled by it.
+
+**Also in this change (DOM budget, no visible change).** The icon and the time under a bubble are built when the pointer or focus first reaches it, a bubble is one tab stop (`tabindex 0`, contract focus ring) and the icon follows it in the tab order, and a short message is one element. The time stays available to a screen reader as the bubble's `aria-description`.
+
+**Undo.** `git revert` the commit "Bubble: one Rewind icon" (it removes `beginEdit` of the composer, `startEdit` of the transcript, `trn.edit`, the `.msg-acts` column).
+
+## D-9a. One answer key may reach a waiting session, after a click on its card (2026-12-22, owner order; amends D-9)
+
+**Owner order (2026-12-22, translated).** "The Familiar chat panel must be able to do approvals just like the terminal. Don't be silly. A user must not have to open the terminal just to approve." The plan is `docs/chat-panel/plan-e5b.md` with the evidence in `docs/chat-panel/spikes/confirmations.md`.
+
+**Decision (O-1 approved, narrowly).** A write into a waiting session is allowed only when all of these hold: it is caused by one click of the user on a card of that session that shows the exact request; it is one key from the closed table `ANSWER_KEYS` (`src/core/answer-keys.js`); the pre-flight of the answer gateway passed at that moment (a fresh row says the session waits for that kind of prompt, the transcript has exactly one unresolved call with the card's id and fingerprint, and for a digit the label layout was verified); it is sent once per card; it is never sent on a timer, on a retry that did not re-check, or from text of the page or of the session. Everything else in D-9 stays: no paste, no CR typed for a message, no Ctrl+U, no Shift+Tab into a waiting session; Esc (Stop) stays allowed. A card click is the user's answer to a question the CLI asked: it sends no text, no draft, no message and no slash command, so it is not an injected prompt (wave 3 rule). The setting `familiar.cards.keyAnswers` turns the gateway into a no-op.
+
+**Why.** Without it a prompt that is already open and has no hook request (after a reload, a session started elsewhere, a non-tool dialog) is answerable only in the terminal, which the owner rejected. Option (c) of the plan, any dialog and any key, stays refused.
+
+**Residual risk accepted (plan R-8).** A terminal user pressing in the same millisecond: the second key meets a closed dialog or the next prompt; the pre-flight and the verification after the key bound it, and it is documented.
+
+## D-9b. The other owner answers of E5b (2026-12-22, owner order, recorded by the orchestrator)
+
+| Id | Answer |
+|---|---|
+| O-2 | The 23 interactive TUI pages get a read-only mirror and a Close (Esc) button, not full answers. |
+| O-3 | A gate that exists before a session does (workspace trust, first run, custom API key, `/login`) gets a setup card that runs the step in a visible terminal titled for the step. No blind keys. |
+| O-4 | See D-9c. |
+
+## Mermaid box and separate diagram panel (2026-12-22, owner: "Mermaid, clean, can be enlarged in a separate panel")
+
+| Part | Decision | Why |
+|---|---|---|
+| Box | A rounded box (radius 7, 1 px border, fill a step lighter than the panel) with three actions at the top right: "Show source" (an underlined link that toggles the drawing and the source text in the same box and then says "Show diagram"), Expand and Copy (the source, never the picture). The drawing is centred at its own size and shrinks only to the box width. Measured from the reference (LC-279 to LC-285); the dark values are in `FIXED` (`dg-*`), every other theme kind resolves theme variables (unmeasured). | Owner directive: match the reference 1:1 by default |
+| Theme | One function (`src/webview/diagram-theme.js`) turns the `--familiar-dg-*` tokens, read from the computed style, into the Mermaid `base` theme variables and a short style text (rounded nodes, line widths, no shadow). | Mermaid needs real colours, not `var()`; one place for the dark, light and high-contrast kinds |
+| Limits lifted | No node, edge, time or per-reply limits, and Mermaid's own `maxTextSize` and `maxEdges` are raised to the largest safe integer (they are in the `secure` list, so a diagram cannot change them). The first inline zoom (1x to 8x) is gone: Expand is the way to see a diagram larger. | Owner directive: no artificial limits |
+| Timing | A diagram is drawn only when it is on screen and the browser is idle, one at a time, with a yield to the browser before the parse and before the draw; a drawn source and theme is cached (24 entries, a memory bound). A fence that is still open (a cut or streaming message) shows its source and is drawn once, after its closing fence. A render error shows the source and one line. **Known limit:** Mermaid draws on the main thread, so one very large diagram can hold the page while it is laid out; a worker cannot be used (the library needs a document) and an iframe would need `frame-src` in the policy. | A click between two diagrams is always handled |
+| Expand | The page posts `diagram.open { url, source }` only from a click (or Enter on the focused box). The host checks the address again (`isDiagramUrl`: the data prefix, an SVG start, encoded characters only), derives the tab title from the diagram (its front matter or `title` line, else its type, else "Diagram") and opens ONE `familiar.diagram` webview panel in an editor tab beside the chat (`ViewColumn.Beside`, current window). A second diagram **reuses** that tab (title and content replaced, tab revealed in its own column); closing the tab and expanding again opens a new one. | Reuse keeps the editor area calm; one tab per diagram is a follow-up if the owner wants it |
+| Panel page | `core/diagram-viewer.js` and `dist/webview/diagram-viewer.js`: the drawing in an `<img>` (so no script, style or link of a diagram can run), zoom out and in (buttons, plus and minus keys, Ctrl or Cmd with the wheel, 5% to 3200%: a bound the browser forces), the level, Fit (key 0), 100% (key 1), pan by dragging, scrollbars and arrow keys, Show source and Copy source (the host holds the source, so the page sends no text). Our own design: the reference shows only the glyph. | |
+| Panel CSP | `default-src 'none'; style-src <webview source> 'nonce-N'; script-src 'nonce-N'; base-uri 'none'; form-action 'none'; img-src data:` (the chat page's own `policy()` with the one widening `img-src data:`). No `connect-src`, `font-src`, `frame-src`, `blob:` or remote source. The script and the token style carry a fresh nonce per panel; no inline handler or style attribute. | As narrow as the chat page |
+
+## No count or size limit (owner rule 2026-12-22, FC-CGP-06): what was removed
+
+| Removed | Now |
+|---|---|
+| Side question: 20 kept exchanges, 2,000-character question, 300-character failure reason | Every exchange is kept in memory; the popup draws the newest, 5 earlier ones, and 5 more each press of the older-questions button. Only an empty question is not asked; the CLI's reason is shown whole |
+| A large record is not drawn above 1 MiB; Open reads at most 32 MiB | Drawn in 64 KiB pages with a Show more button; Open opens the session file at the record's line (no copy in memory) |
+| Picture thumbnails above 16 MiB fall back to the icon | The page shrinks any picture that fits one message (about 192 MiB) off its main thread |
+| History: 2,000 sessions kept, 5,000 transcripts scanned, 100 rows, a 200-character search | Every session is listed, 100 rows at a time with a Show more button; any search length |
+| Changes view: 1,000 files and a notice about the rest; drop of at most 500 sessions; 20,000 indexed files; 2,000 command names; 200-character chip names, queries and command text | No limit |
+
+Kept, each a technical safeguard that refuses nothing: syntax colouring of blocks up to 2,000 characters only (appsec F-4: one synchronous highlight call, cost grows with the square of the length; the contract says 4,000, the measured 400 ms at that size is why the code keeps 2,000; a longer block draws as plain code in the same box, and colouring in idle slices is not possible because highlight.js 11 has no incremental call and cutting a block would colour a multi-line comment or string wrongly), the one-line display cut of titles and labels in the trees and dialogs (`text.cleanDisplay`, 200 characters, a hygiene rule for untrusted text), and the wire ceilings of the protocol (64 Mi characters, 100,000 items) that only stop a corrupt message.
+
+## D-9c. Approval cards for terminal sessions: environment plugin, read-only notice, no global write (2026-12-22, owner order, orchestrator decisions O-4a to O-4d)
+
+**Owner order (2026-12-22, translated).** A write to the global settings file is allowed in principle, but it should be possible inside the extension, the way the vendor's extension does it. Spike: `docs/chat-panel/spikes/hook-in-extension.md`.
+
+| Id | Decision |
+|---|---|
+| O-4a | Accepted: sessions started in a terminal that Visual Studio Code opens get the approval hook through `CLAUDE_CODE_PLUGIN_DIRS` (CLI 2.1.280 and later), set with the extension's environment variable collection. The plugin folder is `terminal-plugin` in the extension's own storage; nothing is written to `~/.claude/settings.json` or any file the user maintains. |
+| O-4b | External terminals and the vendor's panel get a read-only card ("This request is waiting in the terminal where the session started"): the request is shown, nothing can be pressed, nothing is written. Reviewed again after a month. R5 (a write to the global settings file) is not built. |
+| O-4c | Minimum CLI 2.1.280. An older CLI gets no variable and one note. Windows gets none either: the hook is not built there (security finding F-4). |
+| O-4d | The setting `familiar.cards.terminalSessions` (machine scope, default off) and the first-run question (asked once, when the first panel tab opens) switch it on; it applies to new terminals only. The command **Familiar: Stop Approval Cards in Terminals** turns the setting off, clears the variable and removes the folder. |
+
+**AR-1 exception.** The lint of the copy tables refuses every string that names the terminal as the place to answer. The R4 line names the terminal as where the request waits, so it is one separate key, `card.terminal.waiting`, listed as the only exception in `test/core/copy-lint.test.js`; the test fails for a second exception, for a changed text and for use of the key outside the read-only card.
+
+**Acknowledgement (review F-10).** The hook of the terminal plugin is loaded by every `claude` run in an editor terminal, including scripts and `claude -p`. A window with no tab for the session cannot answer, and the CLI would have denied at once, so the plugin's hook carries an acknowledgement bound of 2 s (`TERMINAL_ACK_MS`, the last hook argument). The window that has a tab for the request's session writes a signed `ack/<id>` file when it draws the card (signature over `familiar-ack-v1`, the request id and the SHA-256 of the request bytes, so a forged ack, one for another request or other bytes, a decision signature and a link are all ignored); another window with no tab writes nothing. Without a valid ack within the bound the hook ends with no output (event reason `noack`) and removes its request, so the terminal or the `-p` default stays in charge. After an ack the wait is the usual 10 minutes. The bound is the only limit: a host that needs longer than 2 s to see the request loses the card for that request, and the terminal dialog answers it. Sessions Familiar starts itself keep the old behaviour (no bound, the hook waits for a window that returns), because they have no ack argument. A request that arrives while no tab exists (a closed tab, a reload) now falls open after 2 s for terminal sessions.
+
+**What stays until a terminal restarts.** The collection is not persistent: it lives while the extension is active. Disabling or uninstalling the extension, turning the setting off or running the stop command removes the variable from terminals opened afterwards. A terminal that was open keeps its value until it is restarted; its sessions then load a plugin folder that may be gone, which the CLI reports as a non-blocking hook error, and the terminal dialog stays in charge. The same holds for a hostile repository whose `disableAllHooks` is true: the hook does not run and the terminal dialog stays.
+
+**Not covered.** A session whose process was started outside an editor terminal, or by the vendor's panel (R4 only), a background job started with `/bg` from such a terminal (the variable is carried or not: not tested), and Windows.
+
+**Undo.** `git revert` the B6 commits; for a user: the stop command.
 **The popup's three views (2026-12-22, orchestrator decision A + B after the owner's eleven captures; contract section 19, LC-320 to LC-336).**
 
 | Part | Decision | Why |

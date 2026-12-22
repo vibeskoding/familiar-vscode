@@ -84,7 +84,7 @@ class Event {
 
 /** The page: elements by id from the real markup, the host's copy as a data block, and the script and its logic loaded. */
 function load({ stored, transcript = true } = {}) {
-  const page = { posted: [], saved: [], active: undefined, copied: 0, inserted: [] };
+  const page = { posted: [], saved: [], active: undefined, copied: 0, inserted: [], deleted: 0 };
   const html = composerHtml((key) => copy(key));
   const elements = new Map();
   for (const m of html.matchAll(/<(\w+)\b([^>]*)>/g)) {
@@ -121,11 +121,18 @@ function load({ stored, transcript = true } = {}) {
     get activeElement() { return page.active || null; },
     // `insertText` edits the box like the browser does (replaces the selection, moves the caret, fires `input`), and records that the box's undo history was kept; anything else is the copy command.
     execCommand: (command, ui, value) => {
-      if (command !== 'insertText') {
+      if (command !== 'insertText' && command !== 'delete') {
         page.copied += 1;
         return true;
       }
       const box = elements.get('cmp-text');
+      if (command === 'delete') {
+        box.value = box.value.slice(0, box.selectionStart) + box.value.slice(box.selectionEnd);
+        box.setSelectionRange(box.selectionStart, box.selectionStart);
+        page.deleted += 1;
+        box.emit('input');
+        return true;
+      }
       box.value = box.value.slice(0, box.selectionStart) + value + box.value.slice(box.selectionEnd);
       const caret = box.selectionStart + value.length;
       box.setSelectionRange(caret, caret);
@@ -479,13 +486,31 @@ test('after a Shift+Tab the footer says the mode is unknown, every row says to s
   t.el('mode').emit('click');
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.ok(rows.every((r) => r.attrs['aria-disabled'] === 'true'));
-  assert.equal(rows[0].title, 'Send a message to see the mode');
+  assert.equal(rows[0].title, 'A mode change is in progress');
   rows[1].emit('click');
   assert.equal(t.posted('composer.mode').length, 0);
   t.host(SESSION({ mode: null, modePending: false, modeNext: null }));
   assert.equal(t.el('mode-name').textContent, 'Mode unknown');
   t.host(SESSION({ mode: 'plan', modeNext: 'auto' }));
   assert.equal(t.el('mode-name').textContent, 'Plan only');
+});
+
+test('a waiting session (FC-SND-09): Send and Queue are disabled, the reason stays under the box until the wait ends, Stop stays enabled and the draft stays', () => {
+  const t = load();
+  live(t, { working: false, waiting: true });
+  t.el('text').value = 'Hello there';
+  t.el('text').emit('input');
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
+  assert.deepEqual([t.el('notice').hidden, t.el('notice').textContent, t.el('notice').dataset.tone], [false, 'Answer the request firstOpen terminal', 'wait']);
+  live(t, { working: true, waiting: true });
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'true');
+  assert.equal(t.el('stop').getAttribute('aria-disabled'), 'false');
+  assert.equal(t.el('text').value, 'Hello there');
+  t.key('Enter');
+  assert.deepEqual([t.posted('composer.send').length, t.el('text').value], [0, 'Hello there'], 'Enter posts nothing and the draft stays');
+  live(t, { working: true, waiting: false });
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'false', 'held-back actions return when the wait ends');
+  assert.equal(t.el('notice').hidden, true);
 });
 
 test('the model menu offers the model aliases and the effort levels; a choice posts only an enumerated value', () => {
@@ -575,6 +600,61 @@ test('the draft: text, caret and chips come back from the saved state after the 
   assert.equal(t.state().composer.text, 'half typed');
   const bad = load({ stored: { composer: { text: 5, attachments: 'x' } } });
   assert.equal(bad.el('text').value, '');
+});
+
+test('a draft typed while the session waits (FC-SND-09): typing stays allowed, Send and Queue stay disabled on every route, the draft is saved at once, and nothing replaces or clears it', () => {
+  const t = load();
+  live(t, { working: true, waiting: true });
+  assert.notEqual(t.el('text').getAttribute('readonly'), 'true');
+  assert.notEqual(t.el('text').getAttribute('aria-disabled'), 'true', 'the box itself is not disabled');
+  t.type('Hello there');
+  assert.equal(t.state().composer.text, 'Hello there', 'saved as it is typed, while waiting');
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'true');
+  t.type('Hello there, more');
+  assert.equal(t.state().composer.text, 'Hello there, more');
+  // Every route that would write: Enter, Ctrl+Enter, a click on Send or Queue, Send now.
+  t.key('Enter');
+  t.key('Enter', { ctrlKey: true });
+  t.el('queue').emit('click');
+  t.el('send').emit('click');
+  assert.deepEqual([t.posted('composer.send').length, t.posted('composer.sendNow').length], [0, 0], 'nothing is posted for a waiting session');
+  assert.equal(t.el('text').value, 'Hello there, more');
+  // The waiting note, a card appearing and a note from the host leave the text alone.
+  t.host({ v: V, type: 'composer.notice', text: 'Mode change sent. It shows here after your next message', tone: 'info' });
+  t.host({ v: V, type: 'card.init', notice: 'terminal' });
+  assert.equal(t.el('text').value, 'Hello there, more');
+  assert.equal(t.state().composer.text, 'Hello there, more');
+  // The wait ends: the held-back draft is still there and can be sent.
+  live(t, { working: true, waiting: false });
+  assert.equal(t.el('text').value, 'Hello there, more');
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'false');
+});
+
+test('a draft typed while the session waits survives a rebuilt page (a hidden tab restored, a reload): it comes back with the page still holding Send back', () => {
+  const first = load();
+  live(first, { waiting: true });
+  first.type('Half a thought');
+  const saved = first.state();
+  const second = load({ stored: saved });
+  assert.equal(second.el('text').value, 'Half a thought');
+  live(second, { waiting: true });
+  assert.equal(second.el('text').value, 'Half a thought');
+  assert.equal(second.el('send').getAttribute('aria-disabled'), 'true');
+  second.host({ v: V, type: 'init', state: { v: 2, title: 'x', bookmarksOpen: false }, diff: null, controls: {} });
+  assert.equal(second.el('text').value, 'Half a thought', 'the host init of a rebuilt page does not touch the box');
+  assert.equal(second.state().composer.text, 'Half a thought');
+});
+
+test('a send that went out just before the page learned the session waits comes back in front of what was typed since, and is saved', () => {
+  const t = load();
+  live(t);
+  t.type('first');
+  t.key('Enter');
+  const { clientId } = t.posted('composer.send')[0];
+  t.type('second');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.equal(t.el('text').value, 'first\nsecond');
+  assert.equal(t.state().composer.text, 'first\nsecond');
 });
 
 test('delivery: the transcript is told each state for a bubble this box made; Sent forgets it; a stranger\'s id is ignored; Retry posts the id', () => {
@@ -692,12 +772,13 @@ function pictureLoad() {
 }
 const png = (name = 'p.png') => ({ type: 'image/png', size: 3, name });
 const chipLabels = (t) => chipTexts(t);
-const thumbOf = (t, i) => t.el('chips').children[i].children[0];
+/** The picture of chip `i` (inside its view button). */
+const thumbOf = (t, i) => t.el('chips').children[i].children[0].children[0];
 
 test('a pasted picture is on screen at the moment of the paste: its token in the text, its chip, its thumbnail; the host has not answered yet', async () => {
   const t = pictureLoad();
   t.el('text').emit('paste', pasteOf([png()]));
-  assert.equal(t.el('text').value, '[Image #1]');
+  assert.equal(t.el('text').value, '[Image #1] ');
   assert.deepEqual(chipLabels(t), ['Image 1']);
   assert.equal(t.posted('composer.pasteImage').length, 0, 'nothing was sent yet, and nothing waited');
   await settle();
@@ -771,7 +852,7 @@ test('Send posts the pictures in the order of their tokens, the text as typed; a
   assert.deepEqual(sent.attachments, ['a3', 'a1']);
   assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['a2']);
   t.el('text').emit('paste', pasteOf([png()]));
-  assert.equal(t.el('text').value, '[Image #1]', 'a new message starts at 1');
+  assert.equal(t.el('text').value, '[Image #1] ', 'a new message starts at 1');
 });
 
 test('a send waits for the host to name a picture that is still on its way, then goes; a refused picture loses its chip and token', async () => {
@@ -795,7 +876,7 @@ test('a send waits for the host to name a picture that is still on its way, then
 test('a picture the page already dropped is dropped at the host too when its answer comes; a picked file the page never saw gets the next token', async () => {
   const t = pictureLoad();
   t.host({ v: V, type: 'composer.attached', id: 'p1', kind: 'image', name: 'Image 7' });
-  assert.equal(t.el('text').value, '[Image #1]');
+  assert.equal(t.el('text').value, '[Image #1] ');
   t.host({ v: V, type: 'composer.attached', id: 'ghost', kind: 'image', name: 'x', ref: 'rnone' });
   assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['ghost']);
   assert.deepEqual(chipLabels(t), ['Image 1']);
@@ -808,7 +889,7 @@ test('a paste whose files list is empty but whose items hold a file still attach
   const event = { clipboardData: { files: [], items: [{ kind: 'file', getAsFile: () => file }, { kind: 'string', getAsFile: () => null }], getData: () => '' }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
   t.el('text').emit('paste', event);
   assert.equal(event.defaultPrevented, true);
-  assert.equal(t.el('text').value, '[Image #1]');
+  assert.equal(t.el('text').value, '[Image #1] ');
   await settle();
   assert.equal(thumbOf(t, 0).tag, 'svg', 'HEIC does not decode here: the glyph stays, the chip and token are there');
   assert.equal(t.posted('composer.dropFile')[0].name, 'a.heic', 'a type the host does not know as an image goes as a file');
@@ -817,7 +898,63 @@ test('a paste whose files list is empty but whose items hold a file still attach
 test('the box keeps its own undo history: the token is inserted with insertText', () => {
   const t = pictureLoad();
   t.el('text').emit('paste', pasteOf([png()]));
-  assert.deepEqual(t.page.inserted, ['[Image #1]']);
+  assert.deepEqual(t.page.inserted, ['[Image #1] ']);
+});
+
+/** Two pictures pasted and named, the text 'a [Image #1] b [Image #2] c' with the caret at `caret`. */
+async function twoPictures(caret) {
+  const t = pictureLoad();
+  t.el('text').emit('paste', pasteOf([png(), png()]));
+  await settle();
+  t.posted('composer.pasteImage').forEach((m, i) => t.host({ v: V, type: 'composer.attached', id: `a${i + 1}`, kind: 'image', name: 'x', ref: m.ref }));
+  const text = 'a [Image #1] b [Image #2] c';
+  t.type(text, caret);
+  return t;
+}
+
+test('Backspace and Delete next to a token remove the whole token in one step of the box\'s own undo; the chip goes with it; the other token keeps its number', async () => {
+  const t = await twoPictures(12);
+  assert.equal(t.key('Backspace').defaultPrevented, true);
+  assert.equal(t.el('text').value, 'a b [Image #2] c', 'the token and one of the two spaces that met');
+  assert.equal(t.page.deleted, 1, 'one execCommand delete: one undo step');
+  assert.deepEqual(chipLabels(t), ['Image 2'], 'its chip is gone, the other keeps its number');
+  assert.equal(t.el('text').selectionStart, 2);
+  const u = await twoPictures(14);
+  assert.equal(u.key('Delete').defaultPrevented, false, 'a space after the caret: the browser deletes it');
+  const v = await twoPictures(15);
+  assert.equal(v.key('Delete').defaultPrevented, true, 'the caret just before the second token');
+  assert.equal(v.el('text').value, 'a [Image #1] b c');
+  const w = await twoPictures(20);
+  assert.equal(w.key('Backspace').defaultPrevented, true, 'inside a token');
+  assert.equal(w.el('text').value, 'a [Image #1] b c');
+});
+
+test('Ctrl+Backspace on the token (also after the space that follows it) and Ctrl+Delete remove the whole token; a word with no token is left to the browser', async () => {
+  const t = await twoPictures(13);
+  assert.equal(t.key('Backspace', { ctrlKey: true }).defaultPrevented, true);
+  assert.equal(t.el('text').value, 'a b [Image #2] c');
+  const u = await twoPictures(15);
+  assert.equal(u.key('Backspace', { ctrlKey: true }).defaultPrevented, false, 'the word before is "b": not a token');
+  const v = await twoPictures(14);
+  assert.equal(v.key('Delete', { ctrlKey: true }).defaultPrevented, true);
+  assert.equal(v.el('text').value, 'a [Image #1] b c');
+  const w = await twoPictures(2);
+  assert.equal(w.key('Delete', { ctrlKey: true }).defaultPrevented, true, 'at the start of the first token');
+  assert.equal(w.key('Backspace', { shiftKey: true }).defaultPrevented, false);
+  assert.equal(w.key('a').defaultPrevented, false);
+});
+
+test('a selection that covers part of a token grows to the whole token after the mouse or Shift+arrows; a plain selection stays; delete of a selection takes the tokens it touches', async () => {
+  const t = await twoPictures(0);
+  t.el('text').setSelectionRange(7, 18);
+  t.el('text').emit('mouseup', {});
+  assert.deepEqual([t.el('text').selectionStart, t.el('text').selectionEnd], [2, 25], 'from inside the first token to inside the second: both whole');
+  t.el('text').setSelectionRange(0, 1);
+  t.el('text').emit('keyup', { key: 'ArrowRight', shiftKey: true });
+  assert.deepEqual([t.el('text').selectionStart, t.el('text').selectionEnd], [0, 1]);
+  t.el('text').setSelectionRange(5, 8);
+  assert.equal(t.key('Backspace').defaultPrevented, true);
+  assert.equal(t.el('text').value, 'a  b [Image #2] c', 'a selection is deleted as it is, grown over the token');
 });
 
 // ---------- drag and drop ----------
@@ -883,7 +1020,7 @@ test('a thumbnail from the host replaces the glyph of its image chip; a picture 
   const drawn = [];
   const canvas = { getContext: () => ({ drawImage: (...args) => drawn.push(args) }), toDataURL: () => 'data:image/png;base64,TTT' };
   t.host({ v: V, type: 'composer.attached', id: 'i1', kind: 'image', name: 'Image 1' });
-  assert.equal(t.el('chips').children[0].children[0].tag, 'svg');
+  assert.equal(t.el('chips').children[0].children[0].children[0].tag, 'svg');
   const original = t.window.document.createElement;
   t.window.document.createElement = (tag) => (tag === 'canvas' ? canvas : original(tag));
   t.host({ v: V, type: 'composer.thumb', id: 'i1', mime: 'image/png', data: 'QUJD' });
@@ -891,7 +1028,7 @@ test('a thumbnail from the host replaces the glyph of its image chip; a picture 
   images[0].listeners.load();
   assert.deepEqual([canvas.width, canvas.height], [48, 42]);
   assert.equal(drawn.length, 1);
-  const thumb = t.el('chips').children[0].children[0];
+  const thumb = t.el('chips').children[0].children[0].children[0];
   assert.deepEqual([thumb.tag, thumb.getAttribute('src'), thumb.getAttribute('alt')], ['img', 'data:image/png;base64,TTT', '']);
   t.host({ v: V, type: 'composer.thumb', id: 'gone', mime: 'image/png', data: 'QUJD' });
   assert.equal(images.length, 1, 'no chip, no picture is even decoded');
@@ -946,56 +1083,15 @@ test('context chips alone do not enable Send: only text or an attachment does', 
 
 // ---------- quote ----------
 
-test('selecting transcript text offers Quote at the selection; choosing it quotes the text, clears the selection and removes the offer', () => {
+test('the composer no longer copies on select or draws a Quote button: the transcript owns the selection toolbar', () => {
   const t = load();
   live(t);
-  const up = () => t.document.mouseup.forEach((fn) => fn());
-  let cleared = 0;
-  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => 'first\nsecond', getRangeAt: () => ({ getBoundingClientRect: () => ({ right: 700, bottom: 300 }) }), removeAllRanges: () => { cleared += 1; } };
-  up();
-  const button = t.window.document.body.children[0];
-  assert.equal(button.textContent, 'Quote');
-  assert.deepEqual([button.style.left, button.style.top], ['700px', '306px']);
-  button.emit('click');
-  assert.equal(t.el('text').value, '> first\n> second\n\n');
-  assert.equal(cleared, 1);
+  t.page.selection = { isCollapsed: false, toString: () => 'some text', rangeCount: 1, anchorNode: {}, getRangeAt: () => ({ getBoundingClientRect: () => ({ right: 1, bottom: 1 }) }) };
+  (t.document.mouseup || []).forEach((fn) => fn());
+  (t.document.keyup || []).forEach((fn) => fn({ key: 'ArrowRight', shiftKey: true }));
+  assert.equal(t.page.copied || 0, 0);
+  assert.equal(t.el('notice').hidden, true);
   assert.equal(t.window.document.body.children.length, 0);
-});
-
-test('Quote is not offered for a collapsed or blank selection or text typed in the box, and Escape removes it', () => {
-  const t = load();
-  const up = () => t.document.mouseup.forEach((fn) => fn());
-  const range = { getBoundingClientRect: () => ({ right: 10, bottom: 10 }) };
-  t.page.selection = { isCollapsed: true, rangeCount: 1, anchorNode: {}, toString: () => 'x', getRangeAt: () => range };
-  up();
-  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => ' \n', getRangeAt: () => range };
-  up();
-  t.el('text').focus();
-  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => 'typed', getRangeAt: () => range };
-  up();
-  assert.equal(t.window.document.body.children.length, 0);
-  t.page.active = undefined;
-  up();
-  assert.equal(t.window.document.body.children.length, 1);
-  t.document.keydown.forEach((fn) => fn({ key: 'Escape' }));
-  assert.equal(t.window.document.body.children.length, 0);
-});
-
-test('copy on select: letting go of the mouse over selected page text copies it once; a collapsed selection, blank text or a field is left alone', () => {
-  const t = load();
-  const up = () => t.document.mouseup.forEach((fn) => fn());
-  t.page.selection = { isCollapsed: false, toString: () => 'some text' };
-  up();
-  assert.equal(t.page.copied, 1);
-  assert.equal(t.el('notice').textContent, 'Copied');
-  t.page.selection = { isCollapsed: true, toString: () => 'some text' };
-  up();
-  t.page.selection = { isCollapsed: false, toString: () => '   ' };
-  up();
-  t.el('text').focus();
-  t.page.selection = { isCollapsed: false, toString: () => 'in the field' };
-  up();
-  assert.equal(t.page.copied, 1);
 });
 
 test('quote: the transcript can put selected lines in the box with a quote prefix, a blank line and focus', () => {

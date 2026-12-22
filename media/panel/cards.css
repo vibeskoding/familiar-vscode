@@ -10,13 +10,31 @@
 }
 
 .crd-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-notice-gap);
   margin: 0;
-  /* The text starts where the composer's own text starts: its pad inside its border. */
-  padding: var(--familiar-crd-notice-pad-y) calc(var(--familiar-cmp-pad-x) + var(--familiar-divider-width));
+  /* The glyph's left edge is 12 inside the box's left edge (LC-245). */
+  padding: 0 var(--familiar-cmp-pad-x);
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
   line-height: var(--familiar-crd-notice-line);
   overflow-wrap: anywhere;
+}
+
+.crd-notice .crd-notice-glyph {
+  flex: none;
+  width: var(--familiar-crd-small-glyph-size);
+  height: var(--familiar-crd-small-glyph-size);
+}
+
+.crd-notice-text {
+  min-width: 0;
+}
+
+/* While the strip shows, its bottom edge is 6 above the composer box (LC-245). */
+.crd[data-notice="true"] {
+  padding-bottom: var(--familiar-crd-notice-clear);
 }
 
 .crd-list::-webkit-scrollbar,
@@ -138,6 +156,14 @@
   display: flex;
   gap: var(--familiar-crd-gap);
   margin: 0 0 var(--familiar-crd-chip-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  overflow-wrap: anywhere;
+}
+
+.crd-options-read {
+  margin: 0 0 var(--familiar-crd-chip-pad);
+  padding-inline-start: var(--familiar-crd-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
   overflow-wrap: anywhere;

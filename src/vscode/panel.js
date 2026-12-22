@@ -8,6 +8,7 @@
 // is the DiffPoller's business.
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
 const panelCopy = require('../core/panel-copy');
@@ -27,6 +28,7 @@ const { BookmarkPanes } = require('./panel-bookmarks');
 const { GitInfo } = require('./git-info');
 const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
+const { loadKeys } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelStatus } = require('./panel-status');
@@ -36,6 +38,8 @@ const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
+const { DiagramViewer } = require('./panel-diagram');
+const { ImageViewer } = require('./panel-image');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -96,7 +100,10 @@ class ChatPanels {
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.bookmarks = new Bookmarks(context.globalState);
+    // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
+    this.images = new ImageViewer({ extensionPath: context.extensionPath });
     this.transcripts = new Transcripts({
+      images: this.images,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
@@ -131,13 +138,15 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('history.open', (entry) => this.sessions.openHistory(entry))
-      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query))
+      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query, msg.rows))
       .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
       .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // ---- E3 ----
     this.transcripts.attach(this.router);
+    // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
+    this.diagrams = new DiagramViewer({ extensionPath: context.extensionPath }).register(this.router);
     new PanelSessionStates().attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
@@ -151,6 +160,7 @@ class ChatPanels {
       },
     }).attach(this.router);
     this.composer = new PanelComposer({
+      images: this.images,
       status: new PanelStatus({
         panels: { post: (entry, message) => this.post(entry, message) },
         git: new GitInfo(gitOptions),
@@ -176,8 +186,15 @@ class ChatPanels {
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), onEmit: (listener) => this.onDidEmit(listener) },
       storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
       hookDir: path.join(context.extensionPath, 'media', 'hook'),
+      configDir,
       life,
+      answers: input.answers,
     }).register(this.router);
+    // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
+    if (context.secrets && context.globalStorageUri) {
+      const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
+      fs.promises.mkdir(path.dirname(lockFile), { recursive: true, mode: 0o700 }).then(() => loadKeys(context.secrets, { lockFile })).then((keys) => this.cards.setKeys(keys), () => undefined);
+    }
   }
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
@@ -189,7 +206,6 @@ class ChatPanels {
       ...this.diffs.register(),
       this.events,
       // ---- E3 ----
-      ...this.transcripts.register(),
     ];
   }
 
@@ -389,7 +405,7 @@ class ChatPanels {
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);
     this.composer.onReady(entry).catch(NOOP);
-    this.cards.onReady(entry);
+    this.cards.onReady(entry).catch(NOOP);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
@@ -529,7 +545,11 @@ class ChatPanels {
     const rowsById = this.rowsOf(wanted);
     for (const entry of this.entries.values()) {
       const rows = rowsById.get(entry.state.sessionId);
-      if (!rows) continue;
+      if (!rows) {
+        // No listing row (a session of another terminal that the CLI does not list): the cards still look at its own session file.
+        this.cards.refresh(entry);
+        continue;
+      }
       // A session that was just started keeps the title of a new session until it has a name or a title of its own (FC-HDR-11).
       if (entry.unnamed && panelHistory.isNamed(rows)) entry.unnamed = false;
       if (!entry.unnamed) this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), entry.state.title));
@@ -542,7 +562,7 @@ class ChatPanels {
       }
       this.updateLive(entry, rows);
       this.composer.refresh(entry).catch(NOOP);
-      this.cards.refresh(entry);
+      this.cards.refresh(entry, rows);
     }
   }
 
@@ -617,6 +637,8 @@ class ChatPanels {
   dispose() {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
+    this.diagrams.dispose();
+    this.images.dispose();
     this.composer.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);

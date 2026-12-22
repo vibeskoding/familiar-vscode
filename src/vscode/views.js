@@ -46,7 +46,7 @@ const FAMILIAR_TAG = 'Familiar';
  * words, not by colour alone, and every row has a label for screen readers.
  */
 class SessionItem extends vscode.TreeItem {
-  constructor(session, section, folders, { opens = true, subpath = '', root, retry = false, familiar = false } = {}) {
+  constructor(session, section, folders, { opens = true, subpath = '', root, retry = false, familiar = false, assets } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
     const look = STATE_COLOURED.has(section) ? model.stateIconOf(session) : model.iconOf(session, folders);
     this.session = session;
@@ -56,7 +56,7 @@ class SessionItem extends vscode.TreeItem {
     this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' '), familiar ? FAMILIAR_TAG : ''].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath, familiar }), role: 'treeitem' };
     this.tooltip = tooltips.session(session, { extra: [...windowRow(session, section), ...(familiar ? [['Familiar panel', 'open in this window']] : [])] });
-    this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
+    this.iconPath = (look.asset && assets && assets[look.asset]) || new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
     this.contextValue = contextOf(session, section, folders, retry);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
   }
@@ -362,7 +362,7 @@ class BaseProvider {
   /** One session row of `section` for a folder group's item. */
   groupRow(section, g, { session, subpath }) {
     return new SessionItem(session, section, this.data.folders, {
-      opens: section !== 'archived', subpath, root: g.unknown ? undefined : g.root, retry: section !== 'archived' && this.retryOf(session), familiar: this.inFamiliar(session),
+      assets: this.data.statusAssets, opens: section !== 'archived', subpath, root: g.unknown ? undefined : g.root, retry: section !== 'archived' && this.retryOf(session), familiar: this.inFamiliar(session),
     });
   }
 
@@ -478,7 +478,7 @@ class ProjectsProvider extends BaseProvider {
     const open = this.data.sessions.filter(model.isOpenChat).sort(this.data.compare());
     if (!open.length) return undefined;
     const item = new NodeItem(this.nodeId('group:open'), 'Chat Panel', countText(open.length),
-      () => mapSliced(open, (s) => new SessionItem(s, 'active', this.data.folders, { familiar: this.inFamiliar(s) })), 'projects.openGroup',
+      () => mapSliced(open, (s) => new SessionItem(s, 'active', this.data.folders, { assets: this.data.statusAssets, familiar: this.inFamiliar(s) })), 'projects.openGroup',
       this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr());
     item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
     item.accessibilityInformation = { label: `Chat Panel, group, ${open.length} session${open.length === 1 ? '' : 's'} open in a chat panel`, role: 'treeitem' };
@@ -491,7 +491,7 @@ class ProjectsProvider extends BaseProvider {
    */
   *childrenGen(node) {
     const folders = yield* mapSliced(node.folders, (f) => this.folderItem(f));
-    const sessions = yield* mapSliced(node.sessions, (s) => new SessionItem(s, 'projects', this.data.folders, { retry: this.retryOf(s), familiar: this.inFamiliar(s) }));
+    const sessions = yield* mapSliced(node.sessions, (s) => new SessionItem(s, 'projects', this.data.folders, { assets: this.data.statusAssets, retry: this.retryOf(s), familiar: this.inFamiliar(s) }));
     return [...folders, ...sessions];
   }
 
@@ -540,7 +540,7 @@ class BackgroundProvider extends BaseProvider {
       const jobs = g.sessions.filter(isBackgroundRow);
       const item = new NodeItem(
         this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
-        () => mapSliced(g.sessions, (s) => new SessionItem(s, 'background', this.data.folders, { retry: this.retryOf(s), familiar: this.inFamiliar(s) })),
+        () => mapSliced(g.sessions, (s) => new SessionItem(s, 'background', this.data.folders, { assets: this.data.statusAssets, retry: this.retryOf(s), familiar: this.inFamiliar(s) })),
         customGroupContext(g.name, jobs), undefined, this.expandedOr());
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
       item.folder = { section: 'background', path: undefined, key: undefined, label: g.name, unknown: false, sessions: jobs };
@@ -562,7 +562,7 @@ class ArchivedProvider extends BaseProvider {
     const store = this.data.store();
     const archived = this.data.background().filter((s) => this.data.archived(s, store));
     if (this.data.groupBy() === 'folder') return yield* this.folderNodesGen(archived, 'archived', store.alias);
-    return yield* mapSliced(archived.sort(this.data.compare()), (s) => new SessionItem(s, 'archived', this.data.folders, { opens: false, familiar: this.inFamiliar(s) }));
+    return yield* mapSliced(archived.sort(this.data.compare()), (s) => new SessionItem(s, 'archived', this.data.folders, { assets: this.data.statusAssets, opens: false, familiar: this.inFamiliar(s) }));
   }
 }
 
@@ -581,7 +581,7 @@ class SearchProvider extends BaseProvider {
 
   *rootsGen() {
     return yield* mapSliced(this.results, ({ session, hits, count }) => {
-      const item = new SessionItem(session, 'search', this.data.folders, { retry: this.retryOf(session), familiar: this.inFamiliar(session) });
+      const item = new SessionItem(session, 'search', this.data.folders, { assets: this.data.statusAssets, retry: this.retryOf(session), familiar: this.inFamiliar(session) });
       item.id = this.nodeId(item.id);
       item.collapsibleState = !hits.length ? vscode.TreeItemCollapsibleState.None
         : (this.expandedOr() ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
@@ -606,4 +606,4 @@ class SearchProvider extends BaseProvider {
   }
 }
 
-module.exports = { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider, withPanelRows };
+module.exports = { SessionItem, ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider, withPanelRows };

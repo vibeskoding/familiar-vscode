@@ -8,14 +8,11 @@ const panelCopy = require('../core/panel-copy');
 const notify = require('./notify');
 
 const COMMAND = 'vscode.changes';
-/** The multi-file editor lists at most this many files; a count above it is said in a notification. */
-const MAX_FILES = 1000;
-
 /** The editor tab labelled `title`, if one is open. The tab input of a multi-file diff has no class at 1.94, so the label is what is left to match. O(tabs). */
 const findTab = (title) => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label === title);
 
 /**
- * Open `resources` (`[label, left, right]` triples, at most MAX_FILES) in a tab titled with `session` and `total`, the count of edited
+ * Open `resources` (`[label, left, right]` triples, one for every edited file) in a tab titled with `session` and `total`, the count of edited
  * files. A tab this view opened before (`previousTitle`) is closed first, so there is one changes tab per session: it is "focused and
  * refreshed" (FC-CHG-01) by being opened again with the current files. Resolves the title it opened, or undefined on a failure.
  */
@@ -29,8 +26,7 @@ async function openChanges({ resources, total, session, previousTitle }) {
     notify.error(panelCopy.copy('chg.error'));
     return undefined;
   }
-  if (total > resources.length) notify.info(panelCopy.copy('chg.capped', { n: resources.length }));
   return title;
 }
 
-module.exports = { COMMAND, MAX_FILES, openChanges, findTab };
+module.exports = { COMMAND, openChanges, findTab };

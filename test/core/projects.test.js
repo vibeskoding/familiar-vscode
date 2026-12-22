@@ -237,7 +237,11 @@ test('M4: file scans run at most 8 at a time across all project folders', async 
   assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
 });
 
-test('L-7: one cap over the whole listing keeps the newest transcripts; rows keep a one-line prompt of at most 200 characters', async () => {
+test('the listing has no cap unless a test sets one: every transcript is listed', () => {
+  assert.equal(new projects.ProjectsSource({ configDir: '/nonexistent' }).maxFiles, Infinity);
+});
+
+test('L-7: the test seam maxFiles keeps the newest transcripts; rows keep a one-line prompt of at most 200 characters', async () => {
   const f = fixture();
   const folders = ['a', 'b', 'c'].map((n) => path.join(repo, n));
   folders.forEach((cwd, k) => { for (let i = 1; i <= 60; i += 1) f.write(cwd, k * 100 + i, [first(cwd, `p${k}-${i}`)], T0 + (i * 3 + k) * 1000); });

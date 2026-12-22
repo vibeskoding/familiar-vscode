@@ -23,8 +23,10 @@ const MAX_LIST = 100000;
 const MAX_IMAGE_BASE64_CHARS = 2 ** 28;
 const MAX_ID_CHARS = 32;
 const MAX_CLIENT_ID_CHARS = 64;
-const MAX_QUERY_CHARS = 200;
-const MAX_COMMANDS = 2000;
+const MAX_QUERY_CHARS = MAX_SEND_CHARS;
+const MAX_COMMANDS = MAX_LIST;
+/** A file name on a chip: a wire bound far above any file name (255 bytes on the usual file systems). */
+const MAX_NAME_CHARS = 4096;
 const MAX_MENU_SECTIONS = 12;
 const MAX_MENTIONS = 50;
 const MAX_NOTICE_CHARS = 300;
@@ -54,7 +56,9 @@ const INBOUND = Object.freeze({
   'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
   // A drop: the `file:` URIs of what the editor handed over (the host checks each one), or the bytes of a file the page could only read.
   'composer.dropUris': { uris: { array: { string: MAX_URI_CHARS }, max: MAX_LIST } },
-  'composer.dropFile': { name: { string: 200 }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
+  'composer.dropFile': { name: { string: MAX_NAME_CHARS }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
+  // Open an attached picture in the separate image viewer: its id, and the ids of the message's pictures in token order (for Previous and Next).
+  'composer.view': { id: { string: MAX_ID_CHARS }, ids: { array: { string: MAX_ID_CHARS }, max: MAX_LIST } },
   'composer.unattach': { id: { string: MAX_ID_CHARS } },
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
@@ -72,20 +76,18 @@ const OUTBOUND = Object.freeze({
   'composer.session': {
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
-    modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
+    waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
     tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
-  // The running agents for the list above the text: `ms` is the elapsed time when the host read it (the page counts on from there), `tally` the formatted token count.
-  'composer.agents': { rows: { array: { shape: { name: { string: 300 }, task: { string: 600 }, ms: { optional: { int: [0, 9007199254740991] } }, tally: { optional: { string: 20 } } } }, max: MAX_LIST } },
   'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
-  'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
-  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 }, ref: { optional: { string: MAX_ID_CHARS } } },
+  'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS } } }, max: MAX_LIST } },
+  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
   // The editor context (null: no file is open): names and counts only, never a path. `key` changes with the file and the line range.
-  'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: 200 } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
+  'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: MAX_NAME_CHARS } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
   // The picture behind an image chip, to be shrunk to a thumbnail by the page and dropped.
   'composer.thumb': { id: { string: MAX_ID_CHARS }, mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
@@ -112,7 +114,7 @@ function cleanUnsent(raw) {
 /** One attachment chip of a saved draft: `{ id, kind, name }` or undefined. The path is not part of it. */
 function cleanChip(raw) {
   if (!isObject(raw) || typeof raw.id !== 'string' || !ATTACH_ID.test(raw.id) || !ATTACHMENT_KINDS.includes(raw.kind)) return undefined;
-  if (typeof raw.name !== 'string' || !raw.name || raw.name.length > 200) return undefined;
+  if (typeof raw.name !== 'string' || !raw.name || raw.name.length > MAX_NAME_CHARS) return undefined;
   return { id: raw.id, kind: raw.kind, name: raw.name };
 }
 

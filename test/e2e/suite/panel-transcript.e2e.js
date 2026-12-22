@@ -119,7 +119,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
         const g = await groupOf(page);
         return g && g.open && g.rows.length === 6 ? g : undefined;
       });
-      assert.deepEqual(open.rows.map((r) => r.kind), ['Read', 'Read', 'Command', 'Command', 'Command', 'Edit']);
+      assert.deepEqual(open.rows.map((r) => r.kind), ['Read', 'Read', 'Bash', 'Bash', 'Bash', 'Edit']);
       assert.deepEqual(open.rows.map((r) => r.open), [null, null, 'false', 'false', 'false', 'true'], 'reads have no chevron, commands start closed, the edit starts open');
       assert.ok(await page.inner((d) => d.querySelectorAll('.diff-row').length >= 3), 'the edit shows its snippet');
       assert.equal(await page.click('.collapse'), true, 'an opened group ends with a collapse link');

@@ -9,13 +9,22 @@ const { webviewCopy } = require('./panel-copy');
 const cardCopy = require('./card-copy');
 const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
-const { sprite } = require('./composer-icons');
+const { sprite, spareIcons, usedIcons } = require('./composer-icons');
 
 const NONCE_PATTERN = /^[A-Za-z0-9]{16,64}$/;
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /** `value` safe in element text and in a double-quoted attribute. O(length). */
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+/**
+ * The icon sprite holds only the icons the page's markup uses (about 14 of 67: a symbol and its path are 2 elements each, and the budget counts
+ * elements); the others travel as data in an attribute of the sprite (no extra element) and `ensureIcon` of panel.js adds a symbol when a script first draws it. O(length + icons).
+ */
+function withSprite(page) {
+  const used = usedIcons(page);
+  return page.replace('<!--sprite-->', () => sprite(used, JSON.stringify(spareIcons(used))));
+}
 
 /** `value` as JSON that is safe inside a script element: `<`, `>` and `&` and the two line separators are written as escapes, so no text can close the element. O(length). */
 const jsonForPage = (value) => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
@@ -77,12 +86,13 @@ function iconButton({ id, icon, label, extra = '' }) {
 
 /** The History popover: a search field, the list of sessions and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
 function historyPopover(t) {
-  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
+  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', 'show-more': 'hist.showMore', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
   const data = Object.entries(templates).map(([name, key]) => ` data-${name}="${escapeHtml(t(key))}"`).join('');
   return `<div class="history" id="history-pop" role="dialog" aria-label="${escapeHtml(t('hist.aria'))}" hidden${data}>
-      <div class="history-search-row">${svg('search')}<input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false" maxlength="200"></div>
+      <div class="history-search-row">${svg('search')}<input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false"></div>
       <ul class="history-list" id="history-list" role="listbox" aria-label="${escapeHtml(t('hist.aria'))}"></ul>
       <p class="history-status" id="history-status" role="status"></p>
+      <button type="button" class="history-more" id="history-more" hidden>${escapeHtml(t('hist.showMore'))}</button>
     </div>`;
 }
 
@@ -114,7 +124,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
     id: 'new-chat', icon: 'add', label: t('hdr.new.soon'),
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.new'))}" data-label-soon="${escapeHtml(t('hdr.new.soon'))}"`,
   });
-  return `<!DOCTYPE html>
+  const page = `<!DOCTYPE html>
 <html lang="${escapeHtml(lang)}">
 <head>
 <meta charset="utf-8">
@@ -126,16 +136,16 @@ ${toCss()}</style>
 <link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
 ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
-${sprite()}
+<!--sprite-->
 <div class="panel" id="panel" data-pane="closed">
   <header class="header">
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
+      ${addDir}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       <div class="actions">
         ${bookmark}
         ${history}
-        ${addDir}
         ${newChat}
       </div>
     </div>
@@ -163,6 +173,7 @@ ${copyBlock(nonce, cardCopy.webviewCopy())}
 ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;
+  return withSprite(page);
 }
 
 /**
@@ -183,4 +194,4 @@ function transcriptMarkup(transcript, copy) {
 `;
 }
 
-module.exports = { buildHtml, escapeHtml, policy, transcriptMarkup };
+module.exports = { buildHtml, escapeHtml, jsonForPage, policy, transcriptMarkup, sourceTokens, NONCE_PATTERN };

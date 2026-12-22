@@ -1,17 +1,17 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { themeOf, errorLine, nodeCount, MAX_NODES, MAX_ERROR_CHARS } = require('../../src/webview/diagram');
+const { isDark, errorLine, naturalSize, MAX_ERROR_CHARS } = require('../../src/webview/diagram');
 const { languageFor, LANGUAGES, ALIASES } = require('../../src/webview/languages');
 
 const body = (...classes) => ({ classList: { contains: (c) => classes.includes(c) } });
 
-test('themeOf: dark and high-contrast dark use the dark theme, light and high-contrast light the default', () => {
-  assert.equal(themeOf(body('vscode-dark')), 'dark');
-  assert.equal(themeOf(body('vscode-high-contrast')), 'dark');
-  assert.equal(themeOf(body('vscode-light')), 'default');
-  assert.equal(themeOf(body('vscode-high-contrast-light')), 'default');
-  assert.equal(themeOf(body()), 'default');
+test('isDark: dark and high-contrast dark are dark, light and high-contrast light are not', () => {
+  assert.equal(isDark(body('vscode-dark')), true);
+  assert.equal(isDark(body('vscode-high-contrast')), true);
+  assert.equal(isDark(body('vscode-light')), false);
+  assert.equal(isDark(body('vscode-high-contrast-light')), false);
+  assert.equal(isDark(body()), false);
 });
 
 test('errorLine: the first non-empty line of the parser message, cut at 140 characters; odd input gives an empty line', () => {
@@ -22,12 +22,14 @@ test('errorLine: the first non-empty line of the parser message, cut at 140 char
   assert.equal(errorLine(new Error('')), 'Error');
 });
 
-test('nodeCount: the size of the first database getter that answers (Map or object), else the number of non-empty lines; the gate is above 200', () => {
-  assert.equal(nodeCount({ db: { getVertices: () => new Map([['a', 1], ['b', 2]]) } }, 'x'), 2);
-  assert.equal(nodeCount({ db: { getActors: () => ({ a: 1, b: 2, c: 3 }) } }, 'x'), 3);
-  assert.equal(nodeCount({ db: { getVertices: () => new Map() } }, 'graph TD\n\nA-->B\n'), 2, 'an empty answer falls back to the line count');
-  assert.equal(nodeCount(undefined, 'a\nb\n\nc'), 3);
-  assert.equal(MAX_NODES, 200);
+test('naturalSize: the viewBox of the drawing gives its size; no viewBox, a cut escape or a zero size give nothing', () => {
+  const url = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  assert.deepEqual(naturalSize(url('<svg width="100%" viewBox="0 0 231.5 118">')), { width: 231.5, height: 118 });
+  assert.deepEqual(naturalSize(url('<svg viewBox="-8, -8, 50 60">')), { width: 50, height: 60 });
+  assert.equal(naturalSize(url('<svg width="10">')), undefined);
+  assert.equal(naturalSize(url('<svg viewBox="0 0 0 5">')), undefined);
+  assert.equal(naturalSize('data:image/svg+xml;charset=utf-8,%3Csvg%20viewBox%3D%220%200%2010%2020%22%3E').width, 10);
+  assert.equal(naturalSize('data:image/svg+xml;charset=utf-8,%E0%A4%A'), undefined);
 });
 
 test('languages: every build-list entry resolves to itself, every alias to a built language, unknown words to nothing', () => {

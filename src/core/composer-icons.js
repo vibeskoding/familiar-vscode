@@ -74,9 +74,23 @@ function symbol(name) {
   return `<symbol id="${PREFIX}${name}" viewBox="0 0 16 16"><path fill="currentColor"${rule} d="${icon.d}"/></symbol>`;
 }
 
-/** One hidden `<svg>` that holds every icon of the composer and the menu, so the page can draw any of them with `<use href="#ci-name">`. O(icons). */
-function sprite() {
-  return `<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">${Object.keys(ICONS).map(symbol).join('')}</svg>`;
+/** One hidden `<svg>` that holds the icons in `names` (default: every icon) and, in `spare` (JSON text), the data of the others, so the page can draw them with `<use href="#ci-name">`. O(icons). */
+function sprite(names = Object.keys(ICONS), spare) {
+  const data = spare === undefined ? '' : ` data-spare="${String(spare).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}"`;
+  return `<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false"${data}>${names.map(symbol).join('')}</svg>`;
+}
+
+/** The icon names `markup` refers to with `<use href="#ci-name">`, each once, in order of first use. O(length). */
+function usedIcons(markup) {
+  const found = new Set();
+  for (const match of String(markup).matchAll(/href="#ci-([\w-]+)"/g)) if (Object.hasOwn(ICONS, match[1])) found.add(match[1]);
+  return [...found];
+}
+
+/** The icons not in `used`, as `{ name: { d, evenodd? } }`: what a script needs to add a symbol when it first draws one. */
+function spareIcons(used) {
+  const have = new Set(used);
+  return Object.fromEntries(Object.entries(ICONS).filter(([name]) => !have.has(name)).map(([name, icon]) => [name, icon.evenodd ? { d: icon.d, evenodd: true } : { d: icon.d }]));
 }
 
 /** An inline icon that refers to the sprite: decorative, hidden from assistive technology. */
@@ -85,4 +99,4 @@ function use(name, className = 'icon') {
   return `<svg class="${className}" width="16" height="16" aria-hidden="true" focusable="false"><use href="#${PREFIX}${name}"/></svg>`;
 }
 
-module.exports = { ICONS, PREFIX, sprite, use };
+module.exports = { ICONS, PREFIX, sprite, usedIcons, spareIcons, use };

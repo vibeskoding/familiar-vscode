@@ -54,6 +54,8 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* The list keeps the view in place itself (heights above it change, rows stay in the DOM): the browser's own scroll anchoring would correct a second time. */
+  overflow-anchor: none;
   /* Body text follows the host's chat font settings (LC-030). Assumption: these variables may be missing in older hosts (engine 1.94
      minimum, not verified); the editor font is then the fallback. */
   font-family: var(--familiar-chat-font-family);
@@ -65,21 +67,25 @@
 }
 
 /* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
-.tx-scroller::-webkit-scrollbar {
+.tx-scroller::-webkit-scrollbar,
+.table-scroll::-webkit-scrollbar {
   width: var(--familiar-scrollbar-width);
   height: var(--familiar-scrollbar-width);
 }
 
-.tx-scroller::-webkit-scrollbar-button {
+.tx-scroller::-webkit-scrollbar-button,
+.table-scroll::-webkit-scrollbar-button {
   display: none;
 }
 
-.tx-scroller::-webkit-scrollbar-thumb {
+.tx-scroller::-webkit-scrollbar-thumb,
+.table-scroll::-webkit-scrollbar-thumb {
   border-radius: var(--familiar-scrollbar-width);
   background: var(--familiar-scrollbar-thumb);
 }
 
-.tx-scroller::-webkit-scrollbar-thumb:hover {
+.tx-scroller::-webkit-scrollbar-thumb:hover,
+.table-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--familiar-scrollbar-thumb-hover);
 }
 
@@ -130,10 +136,9 @@
   top: 0;
 }
 
-/* Pinned last prompt (FC-TRN-16, LC-243): a zero-height sticky anchor, so showing or hiding it never moves the rows. The wrap hangs
-   below it: an opaque mask over the whole strip (the top gap, the bar and its side margins, so no text shows around the rounded
-   corners) with a fading edge below, and the bar itself as an opaque two-line bubble without a border (the header already has the
-   divider). The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
+/* Stuck prompt (FC-TRN-16, LC-263 to LC-265): the user's own bubble held at the top, right-aligned on the column, hugging its text up to the
+   bubble cap, two lines at most. A zero-height sticky anchor, so showing or hiding it never moves the rows. An opaque mask covers the strip
+   behind it (the top gap and the side margins, so no text shows around the rounded corners); the text under the bubble is hidden for a few px, then fades in. The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
   top: 0;
@@ -147,7 +152,7 @@
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
   padding-top: var(--familiar-tx-pinned-top);
-  transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100% - var(--familiar-tx-pinned-clear))));
+  transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100%)));
 }
 
 .pinned-mask {
@@ -163,15 +168,17 @@
   position: absolute;
   inset-inline: 0;
   top: 100%;
-  height: calc(var(--familiar-tx-pinned-clear) + var(--familiar-tx-pinned-fade));
-  background: linear-gradient(var(--familiar-bg) var(--familiar-tx-pinned-clear), transparent);
+  height: var(--familiar-tx-pinned-fade);
+  background: linear-gradient(var(--familiar-bg) var(--familiar-tx-pinned-hold), transparent);
 }
 
 .pinned-bar {
   position: relative;
   display: block;
   box-sizing: border-box;
-  width: 100%;
+  width: fit-content;
+  max-width: var(--familiar-tx-bubble-max);
+  margin-inline-start: auto;
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border: 0;
   border-radius: var(--familiar-tx-bubble-radius);
@@ -195,6 +202,18 @@
   -webkit-line-clamp: var(--familiar-tx-pinned-lines);
 }
 
+/* Only a prompt cut to two lines shows the chevron, at the right end of line 2. */
+.pinned-bar.clamped .pinned-text {
+  padding-inline-end: var(--familiar-tx-action-glyph);
+}
+
+.pinned-chev {
+  position: absolute;
+  inset-inline-end: var(--familiar-tx-pinned-chev-end);
+  bottom: var(--familiar-tx-pinned-chev-bottom);
+  display: flex;
+}
+
 .tx-item {
   box-sizing: border-box;
   /* A block of its own: a margin of the last child stays inside the item, so the height the list measures is the height the item takes. */
@@ -212,6 +231,12 @@
   padding-top: var(--familiar-tx-turn-gap);
 }
 
+/* The 38 is the gap from a reply to a bubble; a bubble after a bubble is closer, and so is the first waiting message after a sent one (the tail is a sibling of the rows). */
+.tx-item.user + .tx-item.user,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  padding-top: var(--familiar-tx-user-gap);
+}
+
 .tx-item.reply {
   position: relative;
 }
@@ -224,8 +249,8 @@
   margin-inline-start: auto;
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
-  background: var(--familiar-widget-bg);
-  color: var(--familiar-text);
+  background: var(--familiar-bubble-bg);
+  color: var(--familiar-bubble-ink);
 }
 
 .bubble-text {
@@ -241,6 +266,10 @@
   -webkit-line-clamp: 2;
 }
 
+.bubble-chev[hidden] {
+  display: none;
+}
+
 .bubble-chev {
   position: absolute;
   inset-inline-end: var(--familiar-tx-chev-end);
@@ -250,6 +279,15 @@
 .bubble-chev svg {
   width: var(--familiar-tx-chev-size);
   height: var(--familiar-tx-chev-size);
+}
+
+.mention {
+  padding: var(--familiar-tx-mention-pad-y) var(--familiar-tx-mention-pad-x);
+  border-radius: var(--familiar-tx-mention-radius);
+  background: var(--familiar-mention-bg);
+  color: var(--familiar-mention-text);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .bubble-text.slash {
@@ -265,12 +303,25 @@
   margin-bottom: var(--familiar-tx-chips-gap);
 }
 
+/* The attachment chip is a button (it opens the picture larger): reset the button look, only on a button, so the inline-code chip of a table cell keeps its own padding. */
+/* (:where keeps the specificity of a bare class, so the rules of `.chip` below win.) */
+:where(button).chip {
+  padding-block: 0;
+  padding-inline-start: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
   gap: var(--familiar-tx-chip-pad-x);
   height: var(--familiar-tx-chip-row-height);
-  padding-inline-end: var(--familiar-tx-chip-pad-x);
+  padding-inline: var(--familiar-tx-chip-inset) var(--familiar-tx-chip-pad-x);
+  /* The text box breaks anywhere to fit; a chip must not shrink under its thumbnail and label (they overlapped). */
+  overflow-wrap: normal;
+  white-space: nowrap;
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-bg);
   color: var(--familiar-muted);
@@ -294,6 +345,14 @@
 }
 
 /* A chip inside the text sits on the text line like a word. */
+.chip:is(button):hover {
+  background: var(--familiar-hover);
+}
+
+.chip:is(button):focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .chip.inline {
   vertical-align: middle;
   margin-inline: 1px;
@@ -329,10 +388,15 @@
 }
 
 .delivery {
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-note-gap);
+  line-height: var(--familiar-tx-note-line);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
   text-align: end;
+}
+
+.delivery:empty {
+  display: none;
 }
 
 .delivery[data-state="failed"] {
@@ -349,9 +413,10 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--familiar-tx-chip-pad-x);
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-note-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
+  line-height: var(--familiar-tx-note-line);
 }
 
 /* ----- reply text (LC-030 to LC-032, LC-047) ----- */
@@ -590,6 +655,7 @@
   display: inline-block;
   box-sizing: border-box;
   max-width: 100%;
+  margin-inline-start: var(--familiar-tx-chip-gap);
   padding: var(--familiar-tx-chip-pad-y) var(--familiar-tx-chip-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-inline-code-border);
   border-radius: var(--familiar-tx-chip-radius);
@@ -601,9 +667,7 @@
 
 /* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
 .md li,
-.md blockquote,
-.md td,
-.md th {
+.md blockquote {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -612,16 +676,14 @@
   margin: 0;
 }
 
-figure.code,
-figure.diagram {
+figure.code {
   margin-inline: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-table-radius);
+  border-radius: var(--familiar-tx-code-radius);
   background: var(--familiar-code-bg);
 }
 
-.code-head,
-.diagram-head {
+.code-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -747,28 +809,53 @@ figure.code:focus-within .code-copy,
 
 /* ----- tables (LC-039, FC-TRN-25) ----- */
 
+/* The scroll box is the only wrapper. The table is as wide as its content needs, never wider than the column (shrink-to-fit), and lays out by content (auto layout): a column never gets less than its longest unbreakable word
+   (`overflow-wrap: normal`, so nothing breaks inside a word and a code chip counts whole), a short column keeps its natural width and the free
+   width goes to the long-text columns in proportion to their max-content width. A table whose minimum is wider than the column scrolls
+   inside this box; the transcript never scrolls sideways. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
 .table table {
-  width: 100%;
+  width: auto;
+  min-width: min-content;
+  table-layout: auto;
   border-collapse: separate;
   border-spacing: 0;
   border: var(--familiar-divider-width) solid var(--familiar-table-border);
   border-radius: var(--familiar-tx-table-radius);
   background: var(--familiar-table-fill);
+  color: var(--familiar-table-text);
 }
 
 .table th,
 .table td {
   padding: var(--familiar-tx-cell-pad-y) var(--familiar-tx-cell-pad-x);
-  border-top: var(--familiar-divider-width) solid var(--familiar-table-border);
+  border-top: var(--familiar-divider-width) solid var(--familiar-table-divider);
   text-align: start;
   vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.table code.inline {
+  max-width: none;
+  padding-inline: var(--familiar-tx-cell-chip-pad-x);
+  overflow-wrap: normal;
 }
 
 .table thead th {
   padding-block: var(--familiar-tx-th-pad-y);
   border-top: 0;
+  color: var(--familiar-table-head-text);
   font-weight: 600;
   vertical-align: bottom;
+}
+
+.table tbody tr:first-child td {
+  border-top-color: var(--familiar-table-head-divider);
 }
 
 .table .align-center {
@@ -777,6 +864,7 @@ figure.code:focus-within .code-copy,
 
 .table .align-right {
   text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The action line hangs below the table without taking room, so the next paragraph starts 12 clear of it (LC-242); "Show all rows" stays in the flow. */
@@ -788,33 +876,43 @@ figure.code:focus-within .code-copy,
   margin-block-start: var(--familiar-tx-table-after-gap);
 }
 
-.table-actions:not(:has([data-act="table-more"])) {
+/* The copy button is a small icon button inside the box, top right on the header row (the header row is 28 high, the button one action pitch):
+   it takes no room, so it never reaches the paragraph below. It shows on hover or focus within, and stays shown where there is no hover. */
+.table-copy {
   position: absolute;
-  inset-inline-end: 0;
-  top: 100%;
-  z-index: 1;
-  background: var(--familiar-bg);
-}
-
-.table-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--familiar-tx-bubble-pad-x);
-  padding-top: var(--familiar-tx-chip-pad-x);
-  font-size: var(--familiar-tx-small-size);
+  top: var(--familiar-tx-table-copy-inset);
+  inset-inline-end: var(--familiar-tx-table-copy-inset);
+  background: var(--familiar-table-fill);
   opacity: 0;
 }
 
-.table:hover .table-actions,
-.table:focus-within .table-actions,
-.table-actions:has([aria-expanded]) {
+.table-copy:hover {
+  background: var(--familiar-hover);
+}
+
+.table:hover .table-copy,
+.table:focus-within .table-copy,
+.table-copy:focus-visible {
   opacity: 1;
 }
 
-.table-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--familiar-tx-chip-pad-x);
+@media (hover: none) {
+  .table-copy {
+    opacity: 1;
+  }
+}
+
+/* "Show all rows" stays in the flow under the table. */
+.table-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--familiar-tx-chip-pad-x);
+  font-size: var(--familiar-tx-small-size);
+}
+
+/* A short hyphenated or slashed word (an id such as Q-D1) never breaks at its hyphen; the renderer marks only words of 24 characters or fewer. */
+.nb {
+  white-space: nowrap;
 }
 
 /* ----- response actions (LC-048) ----- */
@@ -851,41 +949,39 @@ figure.code:focus-within .code-copy,
   top: 100%;
 }
 
-/* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11, FC-TRN-20) ----- */
+/* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11) ----- */
 
-.msg-acts {
+.rewind {
   position: absolute;
   inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
   top: var(--familiar-tx-rewind-top);
-  display: flex;
-  flex-direction: column;
   opacity: 0;
   pointer-events: none;
 }
 
-/* The two icons share one column, so they can never overlap; they show on hover of the message or while one of them has keyboard focus (:has(:focus-visible), not :focus-within: a mouse click leaves focus on the button and must not pin the icons), and
-   at rest they take no clicks. Edit and resend (ours, FC-TRN-20) sits under Rewind to here. */
-.tx-item:hover .msg-acts,
-.bubble:focus-visible .msg-acts,
-.msg-acts:has(:focus-visible) {
+/* Shown on hover of the message and for the keyboard (the bubble or the icon with :focus-visible, never :focus: a click leaves focus on the button
+   and must not pin it); at rest it takes no clicks. */
+.tx-item:hover .rewind,
+.bubble:focus-visible .rewind,
+.rewind:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
-/* The ring is the contract's focus style, drawn inside the button, and only for the keyboard (:focus-visible); a mouse click leaves none. */
-.msg-act:focus:not(:focus-visible) {
+/* The ring is the contract's focus style, drawn inside the button, and only for the keyboard; a mouse click leaves none. */
+.rewind:focus:not(:focus-visible) {
   outline: none;
 }
 
-.msg-act:focus-visible {
+.rewind:focus-visible {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-.msg-act:hover {
+.rewind:hover {
   color: var(--familiar-fg);
 }
 
-.msg-act[aria-disabled="true"] {
+.rewind[aria-disabled="true"] {
   cursor: default;
   opacity: var(--familiar-disabled-opacity);
 }
@@ -1151,8 +1247,20 @@ figure.code:focus-within .code-copy,
   align-self: center;
   align-items: baseline;
   gap: var(--familiar-tx-meta-gap);
-  margin-inline-start: auto;
   font-size: var(--familiar-tx-small-size);
+}
+
+/* The chevron follows the last text (10 to the glyph after text, 6 after the meta, as in the group header, LC-140 and LC-200), the row stays the click target; a row with no meta draws none, and only the blocked badge keeps the column edge (LC-209). */
+.meta:empty {
+  display: none;
+}
+
+.meta:empty + .chev {
+  margin-inline-start: calc(var(--familiar-tx-chevron-gap-text) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap));
+}
+
+.row[data-state="blocked"] .meta {
+  margin-inline-start: auto;
 }
 
 .meta .muted,
@@ -1164,7 +1272,7 @@ figure.code:focus-within .code-copy,
 .chev {
   align-self: center;
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
-  margin-inline: calc(var(--familiar-tx-meta-gap) - var(--familiar-tx-action-pitch) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+  margin-inline: calc(var(--familiar-tx-chevron-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
 }
 
 .badge {
@@ -1374,7 +1482,9 @@ figure.code:focus-within .code-copy,
 .diff-row code {
   min-width: 0;
   flex: 1 1 auto;
-  padding-inline-end: var(--familiar-tx-block-pad-x);
+  /* The host's own stylesheet gives `code` 1px of vertical padding, which made a row 18 px: a row is exactly one code line (FC-CODE-01). */
+  padding-block: 0;
+  padding-inline: 0 var(--familiar-tx-block-pad-x);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1489,6 +1599,16 @@ figure.code:focus-within .code-copy,
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
+.tx-item.note.large {
+  flex-wrap: wrap;
+}
+
+.tx-item.note.large .large-text {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 0;
+}
+
 .notice-detail {
   margin: var(--familiar-tx-system-gap) 0 0 calc(var(--familiar-tx-system-glyph) + var(--familiar-tx-system-gap));
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
@@ -1566,30 +1686,6 @@ figure.code:focus-within .code-copy,
   background: var(--familiar-activity);
 }
 
-.stop-hint {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--familiar-tx-working-elapsed-gap);
-  margin-inline-start: auto;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-tx-small-size);
-  line-height: var(--familiar-tx-kbd-height);
-  white-space: nowrap;
-}
-
-.stop-hint kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: var(--familiar-tx-kbd-width);
-  padding-inline: 0;
-  height: var(--familiar-tx-kbd-height);
-  font-size: var(--familiar-tx-small-size);
-  line-height: 1;
-}
-
 kbd {
   padding: 0 var(--familiar-tx-chip-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-kbd-border);
@@ -1611,9 +1707,16 @@ kbd {
 }
 
 .row-diff {
+  order: 1;
   align-self: center;
+  margin-inline-end: calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
+}
+
+/* The open-in-editor button is drawn after the chevron (the chevron follows the text), the tab order is unchanged. */
+.row-diff + .chev {
+  margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
 }
 
 .row:hover .row-diff,
@@ -1650,26 +1753,98 @@ kbd {
   font-size: var(--familiar-tx-small-size);
 }
 
+button.shell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chevron-gap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--familiar-tx-small-size);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.shell-label .icon {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+button.shell-label:hover {
+  color: var(--familiar-fg);
+}
+
+button.shell-label:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .shell-part.err .out {
   color: var(--familiar-error);
 }
 
-.tx-quote {
-  position: absolute;
-  z-index: 3;
-  padding: 0 var(--familiar-tx-bubble-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-block-radius);
-  background: var(--familiar-widget-bg);
+.tx-selbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--familiar-sel-layer);
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-sel-button-gap);
+  box-sizing: border-box;
+  height: var(--familiar-sel-height);
+  padding: var(--familiar-sel-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
+  border-radius: var(--familiar-cmp-pop-radius);
+  background: var(--familiar-cmp-pop-bg);
+  box-shadow: var(--familiar-history-shadow) var(--familiar-cmp-pop-shadow);
   color: var(--familiar-fg);
-  font: inherit;
   font-size: var(--familiar-tx-small-size);
-  line-height: var(--familiar-tx-group-height);
+  white-space: nowrap;
+}
+
+.tx-selbar[hidden] {
+  display: none;
+}
+
+.tx-selbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-sel-button-gap);
+  height: 100%;
+  padding: 0 var(--familiar-sel-button-pad);
+  border: 0;
+  border-radius: var(--familiar-tx-block-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 
-.tx-quote:focus-visible {
+.tx-selbar-btn:hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.tx-selbar-btn:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.tx-selbar-glyph {
+  display: inline-flex;
+  color: var(--familiar-muted);
+}
+
+@container (max-width: 360px) {
+  .tx-selbar-label {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .tx-selbar {
+    border-color: ButtonText;
+  }
 }
 
 .tx-latest {
@@ -1709,35 +1884,49 @@ kbd {
   background: var(--familiar-activity);
 }
 
-/* ----- diagrams (FC-TRN-26) ----- */
+/* ----- diagrams (FC-TRN-26; the box and the drawing measured from the reference, rows LC-279 to LC-285) ----- */
 
-.diagram-head {
-  padding-block: var(--familiar-tx-chip-pad-x);
+figure.diagram {
+  position: relative;
+  box-sizing: border-box;
+  margin-inline: 0;
+  padding: var(--familiar-dg-pad-top) 0 var(--familiar-dg-pad-bottom);
+  border: var(--familiar-dg-border-width) solid var(--familiar-dg-border);
+  border-radius: var(--familiar-dg-radius);
+  background: var(--familiar-dg-bg);
 }
 
-.segments {
-  display: inline-flex;
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-chip-radius);
+/* The three actions sit inside the top padding, at the right: Show source, Expand, Copy. */
+.diagram-actions {
+  position: absolute;
+  top: var(--familiar-dg-action-top);
+  inset-inline-end: var(--familiar-dg-action-right);
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dg-action-gap);
 }
 
-.seg {
-  padding: 0 var(--familiar-tx-bubble-pad-x);
-  border: 0;
-  background: none;
-  color: var(--familiar-muted);
-  font: inherit;
-  font-size: var(--familiar-tx-small-size);
-  cursor: pointer;
+.diagram-toggle {
+  margin-inline-end: var(--familiar-dg-link-gap);
+  color: var(--familiar-dg-action);
+  font-size: var(--familiar-dg-link-size);
+  text-decoration: underline;
+  text-decoration-color: var(--familiar-dg-underline);
+  text-underline-offset: var(--familiar-dg-underline-offset);
+  margin-block: 0;
 }
 
-.seg[aria-pressed="true"] {
-  background: var(--familiar-widget-bg);
-  color: var(--familiar-fg);
+.diagram-icon {
+  color: var(--familiar-dg-action);
+}
+
+.diagram-icon .icon {
+  width: var(--familiar-dg-icon-size);
+  height: var(--familiar-dg-icon-size);
 }
 
 .diagram-status {
-  padding-inline: var(--familiar-tx-bubble-pad-x);
+  padding-inline: var(--familiar-dg-side-pad);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
 }
@@ -1750,24 +1939,16 @@ kbd {
   display: none;
 }
 
+/* The drawing keeps its own size and is centred; a wider one shrinks to the box (never stretched). */
 .diagram-box {
-  min-height: var(--familiar-tx-diagram-min);
-  max-height: var(--familiar-tx-diagram-max);
-  overflow: auto;
   text-align: center;
 }
 
 .diagram-box img {
   display: block;
   max-width: 100%;
-  max-height: var(--familiar-tx-diagram-max);
+  height: auto;
   margin-inline: auto;
-}
-
-/* Zoomed: the picture is scaled against the box width and the box scrolls (FC-TRN-26: 1x to 8x of the fit). */
-.diagram-box[data-zoomed] img {
-  max-width: none;
-  max-height: none;
 }
 
 figure.diagram[data-view="source"] .diagram-box,
@@ -1776,7 +1957,8 @@ figure.diagram[data-view="preview"] .diagram-source {
 }
 
 figure.diagram .diagram-source {
-  padding: 0 var(--familiar-tx-bubble-pad-x) var(--familiar-tx-bubble-pad-x);
+  margin: 0;
+  padding: 0 var(--familiar-dg-side-pad);
   overflow-x: auto;
 }
 

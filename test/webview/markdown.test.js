@@ -121,6 +121,27 @@ test('a mermaid fence is a diagram figure with its source as escaped text and no
   assert.doesNotMatch(html, /class="code"/);
 });
 
+test('a mermaid fence that is still open (a streaming reply, a cut message) is marked data-open; a closed one, with backticks or tildes, is not', () => {
+  assert.match(render('```mermaid\ngraph TD; A-->B;'), /<figure class="diagram" data-open>/);
+  assert.match(render('text\n\n```mermaid\ngraph TD;\n``'), /<figure class="diagram" data-open>/);
+  assert.doesNotMatch(render('```mermaid\ngraph TD; A-->B;\n```'), /data-open/);
+  assert.doesNotMatch(render('~~~mermaid\ngraph TD;\n~~~'), /data-open/);
+  assert.doesNotMatch(render('````mermaid\ngraph TD;\n```\n````'), /data-open/);
+  assert.match(render('````mermaid\ngraph TD;\n```'), /data-open/, 'a shorter fence does not close it');
+  assert.doesNotMatch(render('```mermaid\n```'), /data-open/, 'an empty closed fence');
+});
+
+test('fenceClosed: the closing line needs the opening character, at least its length and nothing after it', () => {
+  const { fenceClosed } = require('../../src/webview/markdown');
+  assert.equal(fenceClosed('```mermaid\nA\n```'), true);
+  assert.equal(fenceClosed('```mermaid\nA\n```\n'), true);
+  assert.equal(fenceClosed('```mermaid\nA\n~~~'), false);
+  assert.equal(fenceClosed('```mermaid\nA\n``` x'), false);
+  assert.equal(fenceClosed('```mermaid'), false);
+  assert.equal(fenceClosed(''), false);
+  assert.equal(fenceClosed(undefined), false);
+});
+
 test('a paragraph that is one bold phrase is a lead-in line; bold inside a longer line or with other text is not', () => {
   assert.equal(render('**Lead in**'), '<p class="lead-in"><strong>Lead in</strong></p>\n');
   assert.equal(render('**Lead in** and more'), '<p><strong>Lead in</strong> and more</p>\n');
@@ -149,7 +170,7 @@ test('a table carries its whole Markdown source for Copy as Markdown, escaped in
   const html = render('| a | b |\n|:-:|--:|\n| "1" | <x> |\n');
   assert.match(html, /data-md="\| a \| b \|\n\|:-:\|--:\|\n\| &quot;1&quot; \| &lt;x&gt; \|"/);
   assert.match(html, /<th class="align-center">a<\/th><th class="align-right">b<\/th>/);
-  assert.match(html, /<span>Copy as Markdown<\/span>/);
+  assert.match(html, /<button type="button" class="icon-button table-copy" data-act="table-copy" aria-label="Copy as Markdown" title="Copy as Markdown">/);
 });
 
 test('ordinary Markdown still works: lists, nested lists, emphasis, quotes, headings, task items as text', () => {

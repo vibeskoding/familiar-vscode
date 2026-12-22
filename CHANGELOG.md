@@ -6,7 +6,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+- Selecting text in the chat panel shows a small toolbar next to the end of the selection with Copy, Quote and Side question, reachable with Tab. Copy confirms in place; Side question opens the popup with the selected text as the quoted context (asking with no typed question asks the text itself). Selecting no longer copies by itself.
+- Mermaid diagrams in the chat panel are drawn in a clean rounded box with Show source, Expand and Copy; Expand opens the diagram in a separate editor tab with zoom, fit, 100%, pan, Copy source and Show source. The limits on the number and size of diagrams are gone.
+
+### Changed
+- The status column of the session tree is even: a working session shows a ring of the size and weight of the dot and ring bullets with a turning arc in Familiar's amber (a light and a dark file in `media/`), instead of the larger, thinner blue spinner. The row's description and screen-reader label still say "Working"; the arc stops under reduced motion.
+
 ### Fixed
+- Selected text in the chat panel no longer blinks or loses its selection while the transcript updates: a row that holds the selection is patched in place, rows are no longer all re-inserted when one is added, the working line is not redrawn on every update, and the browser's own scroll anchoring no longer fights the list's.
 - Pictures in the chat panel: a sent message shows its pictures as thumbnails (an image-only message no longer shows an empty "…" bubble with a chevron), and a pasted, dropped or picked picture shows a thumbnail in its chip at once, without waiting for the extension. The composer puts an `[Image #N]` token in the text at the caret, linked to the chip; deleting the token hides the chip, and a sent message shows the picture in place of its token. The page asks for the bytes only when it draws a picture, and keeps only a small thumbnail.
 - Pasted and dropped files are no longer deleted when their message is sent, when the tab closes or when the extension starts: they stay for as long as their session exists, and files of sessions that are gone are removed after 30 days.
 
@@ -18,8 +26,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The hand-off to the Claude Code panel is off by default and behind the new setting `familiar.officialPanel.enabled`: **Retry in Chat Panel**, **Send to Background**, the stop-and-continue flow with its pre-filled continue prompt, and what Familiar does when a Claude Code chat tab opens or closes (`familiar.keepOnClose`, `familiar.continueOnClose`, `familiar.autoHandoff`, `familiar.otherFolderOpen`). While a setting is off its commands leave the Command Palette and the menus, and anything that still runs one is refused with a note. Both settings are read on every use.
 - **New Session** and **New Session in Folder…** (and a new-session request from another window) open a new chat tab in the Familiar panel of this window while `familiar.officialPanel.enabled` is off; with it on they behave as before.
 - The command ids do not change; only where they show does.
+- A card in the chat panel can answer a permission, question or plan prompt that no hook reported (the session was already waiting): the new setting `familiar.cards.keyAnswers` (user settings only, off by default) lets a click write one fixed key into the session, after Familiar read the session again and confirmed that the same request is still open.
+- Approval cards for Claude Code sessions started in a terminal of this editor: the new setting `familiar.cards.terminalSessions` (user settings only, off by default) makes Familiar add one environment variable, `CLAUDE_CODE_PLUGIN_DIRS`, to the terminals it opens, pointing at a plugin folder in Familiar's own storage that carries the approval hook. Nothing is written to your own settings or any file you maintain. It takes effect for new terminals; the command **Familiar: Stop Approval Cards in Terminals** turns it off and removes the variable and the folder. Needs Claude Code CLI 2.1.280 or later; sessions in other terminals keep their terminal dialog.
+- The approval hook of terminal sessions waits for an answer only when a Familiar tab for the session shows the request: the panel acknowledges it within moments, and without an acknowledgement in 2 seconds the hook lets the terminal (or a `claude -p` run) decide, so scripts are not held up for ten minutes.
+- A session that waits in a terminal Familiar cannot answer (an external terminal, the Claude Code panel) shows a read-only card in its Familiar tab: the full request and the line "This request is waiting in the terminal where the session started". It has no button and writes nothing; it reads the CLI's own session file and the session's transcript.
 
-56 commands and 18 settings in total (4 commands and 5 settings added).
+57 commands and 20 settings in total (5 commands and 7 settings added).
 
 ### Fixed
 - Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).
@@ -36,6 +48,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 - The chat panel no longer shrinks the layout of a session in your terminal or on another device. It attaches to a session only while it sends (a burst of messages shares one attach), and on Linux and macOS with a wide terminal, so it is never the smallest client; on Windows the attach is 80 columns wide for the length of a send.
+- Send and Stop in the chat panel no longer wait on the CLI: the box is ready to type and send within 100 ms even when the session listing hangs, Stop writes Esc at once while a turn runs (Linux and macOS), and the approval-card folders and the session-folder checks no longer use blocking disk calls, so a slow disk or an unreachable folder cannot freeze Visual Studio Code.
 - A message from the chat panel now reaches the CLI about 0.6 s sooner: the attach waits 400 ms for the CLI to draw its first frame instead of 1 s (measured: a paste written earlier than about 85 ms is lost, 100 ms and more were never lost in 20 trials each); a paste that is lost anyway is caught and written again, and is never shown as Sent. Send now and Take back act at once and no longer wait behind a send, and the typing path no longer takes a process snapshot or a synchronous folder check.
 - Sending from the chat panel no longer waits on a slow or stuck CLI: the message shows as Sending at once and becomes Not sent, with Retry, when a step does not answer in time (a listing 3 s, opening the terminal 5 s, the whole send 20 s); Stop never waits behind a send; a send needs one listing of the sessions instead of two; and the program lookup of the CLI no longer scans PATH on every call, so an unreachable folder on PATH cannot freeze Visual Studio Code.
 - A conversation that Claude Code continued in a new session after compacting it no longer shows twice under the same name: the old session is grey with the word "continued" in Projects, and its stopped background job is hidden from Background.

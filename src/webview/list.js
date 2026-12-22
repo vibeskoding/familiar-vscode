@@ -8,13 +8,14 @@
 const { h } = require('./dom');
 const { Fenwick } = require('./fenwick');
 const { play } = require('./motion');
+const { morph, holdsSelection } = require('./morph');
 
-const OVERSCAN_PX = 1200;
+const OVERSCAN_PX = 1000;
 const STICK_PX = 8;
 const CACHE_MAX = 800;
 const PREFETCH = 30;
 const MAX_WANT = 60;
-const FRAME_BUDGET_MS = 8;
+const FRESH_BUDGET = 3;
 const MEASURE_EPSILON = 0.5;
 const SCROLL_SAVE_MS = 250;
 const PIN_SEARCH = 400;
@@ -23,10 +24,10 @@ class VirtualList {
   /**
    * `scroller`, `spacer`, `rows`: the page's three elements; `render(item)` makes one item's element; `want(from, to)` asks the host
    * for items; `onScroll(state)` gets `{ anchor, offset, stick }` shortly after the view moved; `onPin(item|undefined)` the prompt to
-   * pin at the top; `onStick(boolean)`. `clock` and `frame` are test seams.
+   * pin at the top; `onStick(boolean)`. `frame`, `delay` and `clearDelay` are test seams.
    */
-  constructor({ scroller, spacer, rows, render, want, onScroll, onPin, onStick, frame = (fn) => requestAnimationFrame(fn), delay = (fn, ms) => setTimeout(fn, ms), clearDelay = (id) => clearTimeout(id), clock = () => performance.now() }) {
-    Object.assign(this, { scroller, spacer, rows, render, want, onScroll, onPin, onStick, frame, delay, clearDelay, clock });
+  constructor({ scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle = () => undefined, frame = (fn) => requestAnimationFrame(fn), delay = (fn, ms) => setTimeout(fn, ms), clearDelay = (id) => clearTimeout(id) }) {
+    Object.assign(this, { scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle, frame, delay, clearDelay });
     this.n = 0;
     this.fen = new Fenwick([]);
     this.measured = new Uint8Array(0);
@@ -39,7 +40,10 @@ class VirtualList {
     this.syncing = false;
     this.disposed = false;
     this.revision = 0;
-    scroller.addEventListener('scroll', () => this.onScrolled());
+    this.hold = undefined;
+    this.watched = new Set();
+    this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => this.onResized(entries)) : undefined;
+    scroller.addEventListener('scroll', () => this.onScrolled(), { passive: true });
   }
 
   /** Replace everything (`transcript.init`): estimates for every item, the first window, and the scroll position to restore. */
@@ -98,7 +102,7 @@ class VirtualList {
       if (fresh) fresh.enter = true;
     }
     this.spacer.style.height = `${this.fen.total}px`;
-    this.syncNow();
+    // The rows are drawn once, on the next frame, however many appends arrive before it (a burst from the host costs one pass).
     if (wasStuck) this.scrollToEnd();
     else this.holdAnchor(anchor);
     this.schedule();
@@ -177,24 +181,31 @@ class VirtualList {
       return;
     }
     this.syncing = true;
-    const begun = this.clock();
     const top = this.scroller.scrollTop;
     const viewport = this.scroller.clientHeight;
     const firstVisible = this.fen.indexAt(top);
-    const first = this.fen.indexAt(top - OVERSCAN_PX);
-    const last = this.fen.indexAt(top + viewport + OVERSCAN_PX);
+    const { first, last } = this.span(firstVisible, this.fen.indexAt(top + viewport), this.fen.indexAt(top - OVERSCAN_PX), this.fen.indexAt(top + viewport + OVERSCAN_PX));
     const order = [];
     const missing = [];
     let refocus;
     const keep = new Set();
+    const fresh = [];
     for (let i = first; i <= last; i += 1) {
       const entry = this.cache.get(i);
       let el = this.drawn.get(i);
       if (entry) {
-        if (!el || el.__rev !== entry.rev) {
-          if (el && el.contains(document.activeElement)) refocus = { index: i, selector: selectorOf(document.activeElement) };
-          el = this.render(entry.item);
+        if (this.stale(i)) {
+          if (el && el.dataset.filled && holdsSelection(el)) {
+            // The reader holds a selection here: patch the drawn row in place so its nodes, and with them the selection, stay.
+            const fresh = this.render(entry.item);
+            if (fresh.tagName === el.tagName) morph(el, fresh);
+            else el = fresh;
+          } else {
+            if (el && el.contains(document.activeElement)) refocus = { index: i, selector: selectorOf(document.activeElement) };
+            el = this.render(entry.item);
+          }
           el.__rev = entry.rev;
+          fresh.push(el);
           el.dataset.filled = '1';
           if (entry.enter) el.classList.add('mo-enter');
           if (entry.fx) play(el, entry.fx);
@@ -208,26 +219,127 @@ class VirtualList {
       this.drawn.set(i, el);
       keep.add(i);
       order.push(el);
-      if (i > firstVisible + 1 && this.clock() - begun > FRAME_BUDGET_MS && i < last) {
-        this.schedule();
-        for (let k = i + 1; k <= last; k += 1) if (this.drawn.has(k)) keep.add(k);
-        break;
-      }
     }
     for (const i of this.drawn.keys()) if (!keep.has(i)) this.drawn.delete(i);
-    const current = Array.from(this.rows.children);
-    if (current.length !== order.length || current.some((el, k) => el !== order[k])) this.rows.replaceChildren(...order);
+    reconcile(this.rows, order);
     if (refocus && refocus.selector) {
       const target = this.drawn.get(refocus.index) && this.drawn.get(refocus.index).querySelector(refocus.selector);
       if (target) target.focus({ preventScroll: true });
     }
+    for (const el of fresh) this.settle(el);
     this.measure(order, first, firstVisible);
+    this.watch(order);
     this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
     this.spacer.style.height = `${this.fen.total}px`;
+    this.holdItem();
     if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
     this.syncing = false;
     this.request(missing, firstVisible);
     this.pin(firstVisible);
+  }
+
+  /**
+   * The item the reader just changed (a row opened, a group closed): its top stays where it was on screen, whatever happened to its height.
+   * Taken in `refresh` (not for an item wholly above the view), applied once the item is drawn again and measured, in the same pass, before the frame is painted. Stuck to the end, opening an item
+   * lets the stick go so the header stays; closing one that ends at the end of the list leaves the view there, the last line fully in view.
+   */
+  holdItem() {
+    const hold = this.hold;
+    if (!hold) return;
+    const entry = this.cache.get(hold.index);
+    const el = this.drawn.get(hold.index);
+    if (!entry || !el || el.__rev !== entry.rev) return;
+    this.hold = undefined;
+    const target = this.fen.prefix(hold.index) - hold.top;
+    const end = this.scroller.scrollHeight - this.scroller.clientHeight;
+    if (this.stick && target >= end - STICK_PX) return;
+    // The reader acted on this item: the view stays on it, even at the end (the stick is let go; it comes back when the view reaches the end again).
+    if (this.stick) {
+      this.stick = false;
+      this.onStick(false);
+    }
+    this.scroller.scrollTop = target;
+    // The browser clamps a position past the end without a scroll event: the view is at the end again, stuck to it.
+    if (this.distanceFromEnd() <= STICK_PX) {
+      this.stick = true;
+      this.onStick(true);
+    }
+  }
+
+  /** Observe the drawn elements, and only those: a height that changes by itself (a picture, a diagram, a table settling) is caught at once. */
+  watch(order) {
+    if (!this.observer) return;
+    const now = new Set(order);
+    for (const el of this.watched) {
+      if (now.has(el)) continue;
+      this.observer.unobserve(el);
+      this.watched.delete(el);
+    }
+    for (const el of order) {
+      if (this.watched.has(el)) continue;
+      this.observer.observe(el);
+      this.watched.add(el);
+    }
+  }
+
+  /**
+   * A drawn item changed height without a pass of ours (resize observers run after layout and before paint). Correct the tree and the scroll
+   * position by what changed above the view, now, so the first visible row does not move; the rest follows on the next pass.
+   */
+  onResized(entries) {
+    if (this.syncing || this.disposed || !this.n) return;
+    const firstVisible = this.fen.indexAt(this.scroller.scrollTop);
+    let shiftAbove = 0;
+    let changed = false;
+    for (const { target, borderBoxSize } of entries) {
+      const i = Number(target.dataset.i);
+      if (!target.dataset.filled || this.drawn.get(i) !== target) continue;
+      const height = borderBoxSize && borderBoxSize.length ? borderBoxSize[0].blockSize : target.getBoundingClientRect().height;
+      if (this.measured[i] && Math.abs(height - this.fen.heights[i]) <= MEASURE_EPSILON) continue;
+      if (i < firstVisible) shiftAbove += height - this.fen.heights[i];
+      this.fen.set(i, height);
+      this.measured[i] = 1;
+      changed = true;
+    }
+    if (!changed) return;
+    this.syncing = true;
+    this.spacer.style.height = `${this.fen.total}px`;
+    if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
+    else if (shiftAbove) this.scroller.scrollTop += shiftAbove;
+    this.syncing = false;
+    this.schedule();
+  }
+
+  /** Whether item `i` has to be drawn (again): it is loaded and its element is missing or older than its data. */
+  stale(i) {
+    const entry = this.cache.get(i);
+    if (!entry) return false;
+    const el = this.drawn.get(i);
+    return !el || el.__rev !== entry.rev;
+  }
+
+  /**
+   * The run of items to draw: always the items in the view, then outward through the overscan while at most FRESH_BUDGET items outside the
+   * view need a new element, so one frame never lays out a screen of new rows (a long frame). The rest comes on the next frame.
+   * O(overscan items).
+   */
+  span(firstVisible, lastVisible, wantFirst, wantLast) {
+    let first = firstVisible;
+    let last = lastVisible;
+    let fresh = 0;
+    const admit = (i) => {
+      if (!this.stale(i)) return true;
+      if (fresh >= FRESH_BUDGET) return false;
+      fresh += 1;
+      return true;
+    };
+    for (let moved = true; moved && (first > wantFirst || last < wantLast);) {
+      moved = false;
+      if (last < wantLast && admit(last + 1)) { last += 1; moved = true; }
+      if (first > wantFirst && admit(first - 1)) { first -= 1; moved = true; }
+    }
+    if (first > wantFirst || last < wantLast) this.schedule();
+    return { first, last };
   }
 
   /** One batched read of the drawn items' heights, then the tree is updated and the scroll position corrected by what changed above the view. */
@@ -314,6 +426,14 @@ class VirtualList {
     const entry = this.cache.get(index);
     if (!entry) return;
     entry.fx = fx;
+    const el = this.drawn.get(index);
+    // The first change of a pass fixes where the item's top is; a second one before the pass keeps it.
+    // An item wholly above the view is not held: what the reader is looking at stays instead (the correction in `measure`).
+    if (el && el.dataset.filled && !this.hold) {
+      const view = this.scroller.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      if (box.bottom > view.top) this.hold = { index, top: box.top - view.top };
+    }
     this.revision += 1;
     entry.rev = this.revision;
     this.schedule();
@@ -321,10 +441,34 @@ class VirtualList {
 
   dispose() {
     this.disposed = true;
+    if (this.observer) this.observer.disconnect();
     if (this.saving !== undefined) this.clearDelay(this.saving);
     this.rows.replaceChildren();
     this.drawn.clear();
     this.cache.clear();
+  }
+}
+
+/**
+ * Make the children of `parent` be `order` with the fewest moves: a node that is already in its place is never touched, so a selection inside it
+ * survives an item added or removed elsewhere (`replaceChildren` would detach and re-insert every row). O(children + order).
+ */
+function reconcile(parent, order) {
+  const wanted = new Set(order);
+  let at = parent.firstElementChild;
+  for (const el of order) {
+    while (at && !wanted.has(at)) {
+      const next = at.nextElementSibling;
+      at.remove();
+      at = next;
+    }
+    if (el === at) at = at.nextElementSibling;
+    else parent.insertBefore(el, at);
+  }
+  while (at) {
+    const next = at.nextElementSibling;
+    at.remove();
+    at = next;
   }
 }
 

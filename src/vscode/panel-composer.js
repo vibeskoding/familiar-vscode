@@ -21,6 +21,9 @@ const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
 
+/** A footer state that has not been posted when the CLI reads take this long is posted without them. */
+const FIRST_STATE_MS = 100;
+const nodeTimers = require('timers');
 const REFRESH_MS = 20000;
 const TRACK_MS = 1000;
 const INDEX_TTL_MS = 30000;
@@ -29,8 +32,8 @@ const EXCLUDE = '**/{node_modules,.git,dist,out,build,.cache,.venv,__pycache__}/
 const HELP_URL = 'https://code.claude.com/docs';
 const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
-/** An image above this is attached as it is but gets an icon, not a thumbnail: the picture would have to cross the page boundary only to be shrunk. */
-const THUMB_MAX_BYTES = 16 * 1024 * 1024;
+/** The most raw bytes whose base64 fits one message to the page (`composer.thumb`): the wire bound, not a rule; the page shrinks the picture off its main thread. */
+const THUMB_WIRE_BYTES = Math.floor((protocol.MAX_IMAGE_BASE64_CHARS * 3) / 4);
 /** The Memento key of `{ file name in the storage folder: session id }` for the files of sent messages. */
 const OWNERS_KEY = 'familiar.attachmentOwners';
 const DROP_DIR = /^drop-[0-9a-f]{16}$/;
@@ -75,9 +78,10 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
     this.panels = panels;
     this.memento = memento;
+    this.images = images;
     this.life = life;
     this.input = input;
     this.agentsCount = agentsCount;
@@ -115,6 +119,7 @@ class PanelComposer {
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
       .on('composer.dropUris', (e, m) => this.dropUris(e, m.uris))
       .on('composer.dropFile', (e, m) => this.dropFile(e, m))
+      .on('composer.view', (e, m) => this.viewImage(e, m))
       .on('composer.unattach', (e, m) => this.unattach(e, m.id))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
@@ -136,7 +141,7 @@ class PanelComposer {
   }
 
   note(entry, key, tone = 'error', vars) {
-    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(tone === 'wait' ? { action: 'terminal' } : {}) }));
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone }));
   }
 
   // ---------- keeping the footer current ----------
@@ -209,8 +214,35 @@ class PanelComposer {
     composer.pending.clear();
   }
 
-  /** Read the session and post what changed: the footer facts, and the menu built from them. At most one read per call; failures leave the last facts. */
-  async refresh(entry, { maxAgeMs } = {}) {
+  /**
+   * Read the session and post what changed: the footer facts, and the menu built from them. At most one read per call; failures leave the last
+   * facts. The page never waits for the CLI (audit N1): when no footer state has been posted yet and the reads take longer than FIRST_STATE_MS,
+   * an optimistic one that allows typing and sending goes out first, and the real one follows when the reads end.
+   */
+  async refresh(entry, options = {}) {
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    const composer = this.state(entry);
+    const run = this.readAndPost(entry, options);
+    if (!composer.facts) {
+      // A one-shot of 100 ms, not one of the panel's clocks: it is cleared the moment the reads end and holds nothing open.
+      const timer = nodeTimers.setTimeout(() => this.postOptimistic(entry), FIRST_STATE_MS);
+      run.then(() => nodeTimers.clearTimeout(timer), () => nodeTimers.clearTimeout(timer));
+    }
+    return run;
+  }
+
+  /** The footer state before the CLI has answered: nothing is known, so the box is live (typing and Send work) while the window is active. */
+  postOptimistic(entry) {
+    const composer = this.state(entry);
+    const sessionId = entry.state.sessionId;
+    if (composer.facts || this.disposed || entry.disposed || !entry.ready) return;
+    const payload = session.sessionPayload({ row: undefined, records: [], nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents: 0, tasks: 0, modePressAt: undefined, ringAt: this.ringAt(), holder: null, takeover: false });
+    payload.live = Boolean(sessionId) && this.active;
+    payload.working = false;
+    this.panels.post(entry, panelProtocol.message('composer.session', payload));
+  }
+
+  async readAndPost(entry, { maxAgeMs } = {}) {
     if (this.disposed || entry.disposed || !entry.ready) return;
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;
@@ -246,14 +278,13 @@ class PanelComposer {
     if (payload.live) this.loadCommands(entry).catch(NOOP);
   }
 
-  /** How many agents and background tasks run, and (with a status row) the list of the agents and the git facts posted when they changed. */
+  /** How many agents and background tasks run, and (with a status row) the git facts posted when they changed. */
   async agentFacts(entry) {
     if (!this.status) return { agents: await this.agentsCount(entry).catch(() => 0), tasks: 0 };
-    const read = await this.status.read(entry);
-    await this.status.pushAgents(entry, read);
+    const counts = await this.status.read(entry);
     this.status.pushGit(entry).catch(NOOP);
     this.status.watch(entry).catch(NOOP);
-    return read;
+    return counts;
   }
 
   /** The menu rows with the footer's facts; posted only when it changed. */
@@ -283,7 +314,7 @@ class PanelComposer {
       const list = await this.input.commands(sessionId);
       if (!list || entry.disposed) return;
       composer.registry = list.names;
-      const names = [...list.names].slice(0, protocol.MAX_COMMANDS);
+      const names = [...list.names];
       composer.lastCommands = names.join(' ');
       this.panels.post(entry, panelProtocol.message('composer.commands', { names }));
     } finally {
@@ -473,7 +504,7 @@ class PanelComposer {
   }
 
   /**
-   * One step of Shift+Tab, only from a mode the transcript showed, only to the next mode, and only after the HOST asked the user (a notification
+   * One step of Shift+Tab, only from a mode the transcript showed, only to the next mode, and only after the HOST asked the user (a modal dialog
    * the page cannot answer; nothing the page sends can stand for the answer). A press cannot be confirmed (the transcript shows the mode with the
    * next prompt), so the press is remembered in the editor's state and the mode is unknown until a prompt written after it shows the mode: no
    * second press from another click, another tab, a reload or another window.
@@ -489,12 +520,15 @@ class PanelComposer {
     composer.stepping = true;
     try {
       const question = copy('cmp.mode.modal', { mode: copy(`mode.${step.next}`) });
-      if (!(await notify.confirm(question, this.modeEffect(facts.mode, step.next), copy('cmp.mode.modal.button'), { life: this.life }))) return undefined;
+      if (!(await notify.confirm(question, this.modeEffect(facts.mode, step.next), copy('cmp.mode.modal.button'), { life: this.life, modal: true }))) return undefined;
       if (this.disposed || entry.disposed || composer.facts !== facts) return this.note(entry, 'cmp.note.mode.unknown');
       await this.setPress(sessionId, this.clock());
+      // The page shows "A mode change is in progress" and holds the picker from here, while the press is written.
+      this.refresh(entry).catch(NOOP);
       const result = await this.input.pressMode(sessionId);
       if (result !== 'sent') {
         await this.setPress(sessionId, undefined);
+        this.refresh(entry).catch(NOOP);
         if (result === 'waiting') {
           this.note(entry, 'cmp.note.waiting', 'wait');
           return this.offerTerminal(entry);
@@ -640,14 +674,38 @@ class PanelComposer {
     for (const entry of this.panels.entries.values()) if (entry.ready) this.postContext(entry);
   }
 
-  /** The picture of image chip `id` for the page to shrink to a thumbnail; larger than THUMB_MAX_BYTES, unreadable or not an image: no thumbnail, the icon stays. */
+  /** The picture of image chip `id` for the page to shrink to a thumbnail; only a file too big for one message (about 192 MiB), unreadable or not an image has no thumbnail and keeps the icon. */
   async sendThumb(entry, id, file) {
     const stat = await fs.promises.stat(file);
-    if (!stat.isFile() || stat.size > THUMB_MAX_BYTES) return;
+    if (!stat.isFile() || stat.size > THUMB_WIRE_BYTES) return;
     const bytes = await fs.promises.readFile(file);
     const extension = attachments.imageExtension(bytes);
     const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === extension);
     if (mime && !entry.disposed) this.panels.post(entry, panelProtocol.message('composer.thumb', { id, mime, data: bytes.toString('base64') }));
+  }
+
+  /**
+   * A click on the thumbnail of an attached picture: open it in the separate image viewer. `ids` are the message's pictures in token order; only
+   * ids of this panel's attached pictures count, the file is read here (any size) and checked by its first bytes, and the page never names a path.
+   */
+  viewImage(entry, msg) {
+    if (!this.images) return;
+    const items = this.state(entry).attachments.items;
+    const listed = [...new Set([...msg.ids, msg.id])].filter((id) => items.has(id) && items.get(id).kind === 'image');
+    const n = listed.indexOf(msg.id) + 1;
+    if (!n) return;
+    const load = async (k) => {
+      const file = items.get(listed[k - 1]) && items.get(listed[k - 1]).path;
+      const stat = file ? await fs.promises.stat(file).catch(() => undefined) : undefined;
+      if (!stat || !stat.isFile()) return undefined;
+      const bytes = await fs.promises.readFile(file);
+      const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === attachments.imageExtension(bytes));
+      return mime ? { mime, data: bytes.toString('base64') } : undefined;
+    };
+    this.images.open({ n, count: listed.length, load, back: () => {
+      if (entry.panel) entry.panel.reveal(undefined, false);
+      this.panels.post(entry, panelProtocol.message('composer.focus'));
+    } });
   }
 
   /** `+`: the file picker. Each pick must be a regular file within the size limit; the host keeps the path, the page gets an id and a name. */
@@ -745,7 +803,7 @@ class PanelComposer {
     const cwd = entry.state.cwd || this.folders()[0];
     const hit = this.indexes.get(cwd);
     if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit;
-    const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE, mentions.MAX_INDEXED).catch(() => []) : [];
+    const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE).catch(() => []) : [];
     const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath));
     const value = { at: this.clock(), files, dirs: mentions.foldersOf(files) };
     this.indexes.set(cwd, value);

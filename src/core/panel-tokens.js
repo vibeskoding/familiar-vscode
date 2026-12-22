@@ -17,25 +17,29 @@ const SIZES = Object.freeze({
   'target-min': '24px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
-  // Transcript column (LC-002, LC-004): capped near 775, the area minus about 25 on each side below the cap.
-  'column-max': '775px',
+  // Transcript column (LC-002, LC-004, LC-275): capped at 767 (the reference column measured 1.01 times narrower than the old 775), the area minus about 25 on each side below the cap.
+  'column-max': '767px',
   'column-margin': '25px',
   // Header (LC-010 to LC-023, LC-025).
-  'header-height': '36px',
-  'header-title-size': '13px',
+  // LC-276: the header block is 34.4 in the reference against 35.6 measured for our 36; LC-274: title 14, weight 600.
+  'header-height': '35px',
+  'header-title-size': '14px',
   'header-title-weight': '600',
-  'header-pill-height': '22px',
+  'header-pill-height': '23px',
   'header-pill-pad-x': '5px',
   'header-pill-radius': '4px',
   'header-pill-size': '12px',
   'header-figure-gap': '8px',
-  'header-pill-gap': '6px',
+  // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); the add-folder button sits left of the pill (Q-21): its 2 right margin
+  // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
+  'header-pill-gap': '4px',
+  'header-pill-gap-before': '2px',
   'header-button-size': '28px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
   'header-icon-size': '16px',
   // Distance of the last glyph centre from the column edge (LC-012), and with the pane open from the panel edge (LC-025).
-  'header-glyph-inset-column': '7px',
+  'header-glyph-inset-column': '6px',
   'header-glyph-inset-wide': '28px',
   'header-title-inset-wide': '11px',
   // Bookmarks pane (LC-120, LC-121).
@@ -82,6 +86,13 @@ const SIZES = Object.freeze({
   'tx-bubble-radius': '12px',
   'tx-reply-gap': '10px',
   'tx-turn-gap': '38px',
+  // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
+  // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
+  'tx-user-gap': '10px',
+  'tx-note-line': '14px',
+  'tx-note-gap': '4px',
+  // Space before a chip's thumbnail, so the picture sits inside the chip's fill and not on its edge.
+  'tx-chip-inset': '3px',
   'tx-time-gap': '9px',
   // Code text (OD-7): the starting size before the page measures the fonts (LC-233, UNVERIFIED), and the fixed pitch (LC-231).
   'tx-code-size': '11px',
@@ -91,15 +102,26 @@ const SIZES = Object.freeze({
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
-  'tx-table-radius': '9px',
-  'tx-cell-pad-y': '4.5px',
-  'tx-cell-pad-x': '11px',
+  'tx-table-radius': '7px',
+  'tx-code-radius': '8px',
+  // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
+  'tx-table-copy-inset': '1.5px',
+  'tx-cell-pad-y': '4px',
+  'tx-cell-chip-pad-x': '4px',
+  'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
+  // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
+  'tx-chip-gap': '-1px',
   'tx-chip-radius': '4px',
-  // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
+  // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
+  'tx-mention-radius': '4px',
+  'tx-mention-pad-x': '4px',
+  // 1.3 above and below the text's content area (14 high) gives the measured 16.7; an inline box's vertical padding does not move the lines.
+  'tx-mention-pad-y': '1.3px',
+  // Inline code chip height (LC-040), the th row of a table (LC-268: 27.2 high), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
-  'tx-th-pad-y': '3px',
+  'tx-th-pad-y': '3.4px',
   'tx-bubble-max': '85%',
   'tx-heading-xl': '1.4em',
   'tx-heading-lg': '1.25em',
@@ -110,7 +132,6 @@ const SIZES = Object.freeze({
   // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
   'tx-end-clear': '45px',
   'tx-table-after-gap': '12px',
-  'tx-pinned-clear': '6px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
@@ -172,17 +193,19 @@ const SIZES = Object.freeze({
   'tx-working-elapsed-slot': '8ch',
   'tx-working-dot': '4px',
   'tx-working-dot-dim': '0.5',
-  'tx-kbd-width': '26px',
-  'tx-kbd-height': '17px',
   // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text, 10 above and below.
   'tx-system-pad': '10px',
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  // The pinned prompt (our design, no capture: Q-20): two lines at most as a bubble, 8 below the header, text fades over 10 under it.
+  // The stuck prompt is the user's bubble held at the top (LC-263 to LC-265): two lines at most, 11.7 below the header divider, a chevron
+  // 17.3 from the right edge (centre); the text under it is hidden for 3.9, then ramps in linearly to full at 20.6 (sampled, LC-265).
   'tx-pinned-lines': '2',
-  'tx-pinned-top': '8px',
-  'tx-pinned-fade': '10px',
+  'tx-pinned-top': '11.7px',
+  'tx-pinned-hold': '3.9px',
+  'tx-pinned-fade': '20.6px',
+  'tx-pinned-chev-end': '10.3px',
+  'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   'tx-todo-head': '28px',
   'tx-todo-row': '22px',
@@ -190,8 +213,6 @@ const SIZES = Object.freeze({
   'tx-todo-ring': '1.5px',
   'tx-todo-max': '30vh',
   'tx-status-pad': '24px',
-  'tx-diagram-min': '120px',
-  'tx-diagram-max': '320px',
   // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
   'history-margin': '4%',
   'history-max-height': '320px',
@@ -202,6 +223,14 @@ const SIZES = Object.freeze({
   'history-radius': '9px',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
+  // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
+  'sel-height': '28px',
+  'sel-gap': '6px',
+  'sel-margin': '8px',
+  'sel-pad': '2px',
+  'sel-button-pad': '8px',
+  'sel-button-gap': '4px',
+  'sel-layer': '4',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */
@@ -212,8 +241,13 @@ const COLOURS = Object.freeze({
   text: 'var(--vscode-foreground)',
   'text-strong': 'var(--vscode-foreground)',
   'code-text': 'var(--vscode-foreground)',
+  'bubble-ink': 'var(--vscode-foreground)',
   'table-fill': 'var(--vscode-sideBar-background)',
   'table-border': 'var(--vscode-editorWidget-border)',
+  'table-divider': 'var(--vscode-editorWidget-border)',
+  'table-head-divider': 'var(--vscode-editorWidget-border)',
+  'table-text': 'var(--vscode-foreground)',
+  'table-head-text': 'var(--vscode-foreground)',
   'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
@@ -224,6 +258,10 @@ const COLOURS = Object.freeze({
   bg: 'var(--vscode-editor-background)',
   divider: 'var(--vscode-panel-border)',
   'pill-border': 'var(--vscode-editorWidget-border)',
+  // LC-276, LC-277: the header's own divider, the pill's edge and its added figure; measured values in FIXED (dark), these variables for the other kinds.
+  'header-divider': 'var(--vscode-panel-border)',
+  'header-pill-border': 'var(--vscode-editorWidget-border)',
+  'pill-added': 'var(--vscode-gitDecoration-addedResourceForeground)',
   added: 'var(--vscode-gitDecoration-addedResourceForeground)',
   removed: 'var(--vscode-gitDecoration-deletedResourceForeground)',
   hover: 'var(--vscode-toolbar-hoverBackground)',
@@ -236,11 +274,17 @@ const COLOURS = Object.freeze({
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours
   // (R7 of the render spike: the page has no token colours of the editor, the nearest theme variables are the symbol icon colours).
-  activity: 'var(--vscode-progressBar-background)',
+  // The activity role (running mark, working dots, running disc and halo): Familiar's amber in dark and light (FIXED); a high-contrast theme's own
+  // contrast colour, else the progress bar colour, for every other kind.
+  activity: 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
   'widget-bg': 'var(--vscode-editorWidget-background)',
+  // The sent bubble (LC-286) and a file mention in it (LC-272); in a dark theme the sampled values of FIXED replace these (the mention text is the link colour).
+  'bubble-bg': 'var(--vscode-editorWidget-background)',
+  'mention-bg': 'var(--vscode-textPreformat-background)',
+  'mention-text': 'var(--vscode-textLink-foreground)',
   'widget-border': 'var(--vscode-editorWidget-border)',
   // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
   'timeline-rule': 'var(--vscode-editorGroup-border)',
@@ -294,17 +338,28 @@ const PANE_OVERLAY_BELOW_PX = 640;
  */
 const FIXED = Object.freeze({
   'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
-    text: '#D6D6D6',
-    'text-strong': '#E9E9E9',
+    text: '#BFBFBF', // LC-291: plain running text is the foreground in four of five captures
+    'bubble-ink': '#D6D6D6', // LC-291: user bubble text is brighter than the running text
+    'bubble-bg': '#232425', // LC-286: ours #202122 was dE 0.9 off
+    'mention-bg': '#27343A', // LC-272, LC-286
+    'mention-text': '#73CAF3', // LC-286 (fixed)
+    'text-strong': '#D6D6D6', // LC-291: bold lead-ins
     'code-text': '#DEDEDE',
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
     meta: '#989899', // F5: ref meta text of a tool row
     'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
+    'header-divider': '#252526', // LC-276: the reference header divider; panel-border #2A2B2C is dE > 3 away
+    'header-pill-border': '#252526', // LC-276
+    'pill-added': '#86C69D', // LC-276: the added figure of the pill; gitDecoration #73C991 measured darker
     'table-fill': '#1C1D1E',
     'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
     'inline-code-text': '#F2F2F2',
     'table-border': '#323334',
+    'table-divider': '#333334', // LC-286: row dividers
+    'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
+    'table-text': '#BFBFBF',
+    'table-head-text': '#D6D6D6',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.
     'cmp-bypass-border': '#F75C66',
@@ -323,7 +378,21 @@ const FIXED = Object.freeze({
     'hl-variable': '#9CDCFE',
     'hl-property': '#9CDCFE',
     'hl-meta': '#4EC9B0',
+    // Mermaid box and drawing (colour-samples LC-285, pixel-sampled in 2026 Dark): no theme variable is within dE 3 of the edge grey or the underline.
+    'dg-bg': '#1C1D1E',
+    'dg-border': '#323334',
+    'dg-node-fill': '#2A2B2C',
+    'dg-node-border': '#7E7E7F',
+    'dg-text': '#BFBFBF',
+    'dg-line': '#7E7E7F',
+    'dg-actor-line': '#7E7E7F',
+    'dg-signal': '#BFBFBF',
+    'dg-action': '#989899',
+    'dg-underline': '#79797A',
     'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
+    // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
+    // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
+    activity: '#FF9A1F',
     // Agents popup (contract LC-336, sampled from the owner's captures 2026-12-22); each keeps its theme variable in agents-tokens COLOURS.
     'agt-surface': '#1D1E1F',
     'agt-border': '#373839',
@@ -355,6 +424,9 @@ const FIXED = Object.freeze({
     'hl-property': '#001080',
     'hl-meta': '#23758D',
     'hl-comment': '#008000',
+    // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
+    // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
+    activity: '#BA6C00',
   }),
 });
 
@@ -365,8 +437,9 @@ const motionTokens = require('./motion-tokens');
 const sessionTokens = require('./session-tokens');
 const sqTokens = require('./sq-tokens');
 const agentsTokens = require('./agents-tokens');
+const diagramTokens = require('./diagram-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS, ...diagramTokens.SIZES, ...diagramTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 

@@ -26,6 +26,7 @@ const SIZES = Object.freeze({
   'cmp-action-radius': '6px',
   'cmp-icon': '16px',
   'cmp-small-size': '12px',
+  'cmp-notice-line': '16px',
   'cmp-btn-size': '24px',
   'cmp-btn-radius': '4px',
   // Attachment chip (LC-085) and the size strip (LC-182).
@@ -78,11 +79,10 @@ const SIZES = Object.freeze({
   'cmp-agent-dot-gap': '1.5px',
   'cmp-agent-label-gap': '3px',
   'cmp-model-gap': '5px',
-  // Status row under the box (branch, pull request, background tasks, context) and the running agents' list above the text: 20 high, items 12 apart.
+  // Status row under the box (branch, pull request, background tasks, context): 20 high, items 12 apart.
   'cmp-status-height': '20px',
   'cmp-status-gap': '12px',
   'cmp-status-glyph': '12px',
-  'cmp-alist-row': '20px',
 });
 
 const COLOURS = Object.freeze({

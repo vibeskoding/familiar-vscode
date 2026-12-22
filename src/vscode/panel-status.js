@@ -1,12 +1,11 @@
 'use strict';
 // The composer's status row on the host side: the git branch of the session's folder (live, from the repository's `HEAD` through the editor's
-// file watcher), the pull request tied to that branch (asked of `gh`, asynchronously, for a trusted folder only), and the list of running agents
-// above the text (read once a second while the panel is seen and any agent may run). Nothing here blocks: every read is awaited off the message
-// handlers, every failure leaves the last facts, and each post is made only when what the page shows changed (the elapsed time of a running agent
-// is left out of that comparison: the page counts it). The page names an action ("copy", "pr"); the branch name and the URL stay here.
+// file watcher), the pull request tied to that branch (asked of `gh`, asynchronously, for a trusted folder only), and the counts of running agents
+// and background tasks (read once a second while the panel is seen, so the footer chip follows them). Nothing here blocks: every read is awaited
+// off the message handlers, every failure leaves the last facts, and each post is made only when what the page shows changed. The page names an
+// action ("copy", "pr"); the branch name and the URL stay here.
 // Complexity: a tick is O(bytes added to the transcripts) plus O(agents); a branch read is O(depth of the folder).
 const vscode = require('vscode');
-const panelFormat = require('../core/panel-format');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const panelTrust = require('../core/panel-trust');
@@ -27,20 +26,10 @@ function countsOf(rows) {
   return { agents, tasks };
 }
 
-/** The running agents as the list above the text shows them: name, task, elapsed time at the read, the formatted tally. O(n). */
-function listOf(rows) {
-  return rows.filter((r) => r.kind === 'agent' && r.state === 'running').map((r) => ({
-    name: r.label || 'agent',
-    task: r.task || '',
-    ...(Number.isFinite(r.ms) ? { ms: Math.floor(r.ms) } : {}),
-    ...(Number.isInteger(r.tokens) && r.tokens >= 0 ? { tally: panelFormat.tokens(r.tokens, copy) } : {}),
-  }));
-}
-
 class PanelStatus {
   /**
    * `panels`: `{ post(entry, message) }`; `git`: a `GitInfo`; `agentRows(entry, maxAgeMs)` resolves the Agents pane's rows; `folders()` the open
-   * folders; `onCounts(entry)` is called when the number of running agents or background tasks changed; `tickMs` the list's refresh period.
+   * folders; `onCounts(entry)` is called when the number of running agents or background tasks changed; `tickMs` the counts' refresh period.
    */
   constructor({ panels, git, agentRows, folders = () => [], onCounts = NOOP, tickMs = TICK_MS }) {
     this.panels = panels;
@@ -52,7 +41,7 @@ class PanelStatus {
   }
 
   state(entry) {
-    if (!entry.status) entry.status = { timer: undefined, watch: undefined, watchCwd: undefined, watching: false, branch: undefined, pr: null, gitSig: '', listSig: '', counts: { agents: 0, tasks: 0 }, busy: false };
+    if (!entry.status) entry.status = { timer: undefined, watch: undefined, watchCwd: undefined, watching: false, branch: undefined, pr: null, gitSig: '', counts: { agents: 0, tasks: 0 }, busy: false };
     return entry.status;
   }
 
@@ -64,29 +53,16 @@ class PanelStatus {
 
   // ---------- agents ----------
 
-  /** `{ agents, tasks, rows }` now; a read that fails gives the last counts and no rows (undefined: the last list stays). */
+  /** `{ agents, tasks }` now; a read that fails gives the last counts. */
   async read(entry, maxAgeMs = MAX_AGE_MS) {
     const rows = await this.agentRows(entry, maxAgeMs).catch(() => undefined);
-    if (!rows) return { ...this.state(entry).counts, rows: undefined };
+    if (!rows) return this.state(entry).counts;
     const counts = countsOf(rows);
     this.state(entry).counts = counts;
-    return { ...counts, rows };
+    return counts;
   }
 
-  /** Post the running agents when they changed. Resolves the counts. */
-  async pushAgents(entry, read) {
-    const st = this.state(entry);
-    const { rows } = read;
-    if (!rows) return;
-    const list = listOf(rows);
-    const sig = JSON.stringify(list.map((r) => ({ ...r, ms: undefined })));
-    if (sig !== st.listSig && !entry.disposed) {
-      st.listSig = sig;
-      this.panels.post(entry, panelProtocol.message('composer.agents', { rows: list }));
-    }
-  }
-
-  /** One tick: read, post the list, and ask for a full refresh when a count changed (the footer chip, the status row and the menu take them). */
+  /** One tick: read, and ask for a full refresh when a count changed (the footer chip, the status row and the menu take them). */
   async tick(entry) {
     const st = this.state(entry);
     if (st.busy || entry.disposed) return;
@@ -94,14 +70,13 @@ class PanelStatus {
     try {
       const before = st.counts;
       const read = await this.read(entry);
-      await this.pushAgents(entry, read);
       if (read.agents !== before.agents || read.tasks !== before.tasks) await this.onCounts(entry);
     } finally {
       st.busy = false;
     }
   }
 
-  /** Run the once-a-second read while the panel is seen. */
+  /** Run the once-a-second count read while the panel is seen. */
   start(entry) {
     const st = this.state(entry);
     this.stop(entry);
@@ -121,8 +96,7 @@ class PanelStatus {
   async onReady(entry) {
     const st = this.state(entry);
     st.gitSig = '';
-    st.listSig = '';
-    await Promise.all([this.pushGit(entry), this.pushAgents(entry, await this.read(entry, 0))]);
+    await this.pushGit(entry);
     this.watch(entry).catch(NOOP);
   }
 
@@ -197,4 +171,4 @@ class PanelStatus {
   }
 }
 
-module.exports = { PanelStatus, countsOf, listOf, TICK_MS };
+module.exports = { PanelStatus, countsOf, TICK_MS };

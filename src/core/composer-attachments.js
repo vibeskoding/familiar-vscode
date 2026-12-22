@@ -9,7 +9,6 @@ const logic = require('./composer-logic');
 
 const ID_BYTES = 6;
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
-const MAX_NAME_CHARS = 200;
 
 /** `image` for a picture file by its extension, else `file`. */
 const kindOf = (name) => (IMAGE_EXTENSIONS.has(path.extname(String(name)).toLowerCase()) ? 'image' : 'file');
@@ -24,8 +23,8 @@ function imageExtension(bytes) {
   return undefined;
 }
 
-/** A name for a chip: the file's base name on one line, at most 200 characters. */
-const nameOf = (file) => path.basename(String(file)).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, MAX_NAME_CHARS) || 'file';
+/** A name for a chip: the file's base name on one line. */
+const nameOf = (file) => path.basename(String(file)).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ') || 'file';
 
 /** The attachments of one panel (no limit on their number): `id -> { kind, name, path, own }` (`own`: the host wrote the file and removes it). */
 class AttachmentSet {

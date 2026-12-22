@@ -55,7 +55,6 @@ function assertRefused(t, { messages = 1 } = {}) {
 // ---------- the spike: every entry point, for a live interactive row of unknown home ----------
 
 for (const [entry, call] of [
-  ['Open (click)', (h, s) => h.open(s)],
   ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
   ['Attach', (h, s) => h.openInTerminal(s)],
 ]) {
@@ -122,6 +121,28 @@ test('Move already refuses a live terminal row (blockReason), unchanged by the g
   }
 });
 
+// Open (a click, FC-OPN-04 and Q-11): a holder Familiar cannot identify is no reason to refuse. The tab opens and shows the transcript;
+// the composer is read-only while the process holds the session (FC-SES-06), so nothing is typed into it and nothing forks.
+for (const [name, rowsFor] of [
+  ['a live terminal row', (cwd) => [live(cwd)]],
+  ['a stopped job row listed before a live terminal row', (cwd) => [stoppedJob(cwd), live(cwd)]],
+]) {
+  test(`Open on ${name} opens the Familiar tab: no notice, no terminal, no process started`, async () => {
+    const t = setup(({ cwd }) => rowsFor(cwd));
+    const panels = [];
+    t.handoff.deps.openInFamiliarPanel = async (s) => { panels.push(s); };
+    try {
+      await t.handoff.open(t.rows[0]);
+      assert.deepEqual(panels, [t.rows[0]]);
+      assert.deepEqual(t.calls, { window: [], terminal: [], claude: [], jobs: [], stopped: [] });
+      assert.deepEqual(t.fake.state.opened, []);
+      assert.equal(t.fake.state.messages.length, 0);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
 // ---------- X-1: every listed row of the session counts, whatever the order of the listing ----------
 
 const stoppedJob = (cwd) => ({ kind: 'background', id: 'ab12cd99', sessionId: SESSION_ID, cwd, name: 'Chat', state: 'stopped' });
@@ -132,7 +153,6 @@ const ORDERS = [
 
 for (const [order, rowsFor] of ORDERS) {
   for (const [entry, call] of [
-    ['Open', (h, s) => h.open(s)],
     ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
     ['Attach', (h, s) => h.openInTerminal(s)],
   ]) {
@@ -201,7 +221,6 @@ function withRows(rows) {
 }
 
 for (const [entry, call] of [
-  ['Open', (h, s) => h.open(s)],
   ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
   ['Attach', (h, s) => h.openInTerminal(s)],
 ]) {
@@ -414,7 +433,7 @@ const SHAPES = [
 ];
 
 for (const [name, chain, registered] of SHAPES) {
-  test(`recorded shape, ${name}: Open, Retry in Chat Panel and Attach never reach the chat panel or a terminal`, async () => {
+  test(`recorded shape, ${name}: Retry in Chat Panel and Attach never reach the chat panel or a terminal`, async () => {
     const t = setup([]);
     try {
       const [row] = await listedUnder(t, chain, { registered });
@@ -423,11 +442,11 @@ for (const [name, chain, registered] of SHAPES) {
       assert.equal(t.core.model.runsInUnknownPlace(row), true);
       t.handoff.deps.agents = { list: async () => [row] };
       t.handoff.deps.data = { sessions: [row] };
-      for (const call of [(s) => t.handoff.open(s), (s) => t.handoff.openInChatPanel(s), (s) => t.handoff.openInTerminal(s)]) await call(row);
+      for (const call of [(s) => t.handoff.openInChatPanel(s), (s) => t.handoff.openInTerminal(s)]) await call(row);
       assert.deepEqual(t.fake.state.opened, []);
       assert.deepEqual(t.calls.terminal, []);
       assert.deepEqual(t.calls.claude, []);
-      assert.equal(t.fake.state.messages.length, 3);
+      assert.equal(t.fake.state.messages.length, 2);
       for (const m of t.fake.state.messages) assert.match(m.message, NOTICE);
     } finally {
       t.cleanup();

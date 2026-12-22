@@ -361,7 +361,10 @@ test('mode: the host asks the user about every step and presses only after the a
     await waitFor(() => input.calls.press.length === 1, 'the press');
     const asked = t.fake.state.messages.find((m) => /Switch this session to Edit freely\?/.test(m.message));
     assert.ok(asked, 'the question names the step');
-    assert.match(asked.message, /Edits workspace files without asking/, 'and its effect');
+    assert.equal(asked.modal, true, 'a modal dialog of the host, not a notification (FC-CMP-16)');
+    assert.equal(asked.level, 'warning');
+    assert.match(asked.detail, /Edits workspace files without asking/, 'and its effect, as the dialog detail');
+    assert.deepEqual(asked.items, ['Switch']);
     await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
     assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], [null, null]);
     mode(t, panel, 'plan');
@@ -373,6 +376,21 @@ test('mode: the host asks the user about every step and presses only after the a
     await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
     assert.deepEqual([modeOf(panel).mode, modeOf(panel).modePending, modeOf(panel).modeNext], ['acceptEdits', false, 'plan']);
     assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'a prompt that shows the mode ends the lock');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: while the press is being written the page is already told a mode change is in progress (modePending), so the picker is held with its reason', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+  input.state.pressDelay = 300;
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => input.calls.press.length === 1, 'the press to start');
+    await waitFor(() => modeOf(panel).modePending, 'the lock to reach the page before the press ended');
+    assert.equal(modeOf(panel).modeNext, null, 'no second step can start');
   } finally {
     t.cleanup();
   }
@@ -483,12 +501,12 @@ test('mode: leaving Plan and Bypass go through the same question; Bypass is neve
     input.state.pressResult = 'noLive';
     mode(t, panel, 'auto');
     await waitFor(() => notices(panel).length === 2, 'a second note');
-    assert.match(t.fake.state.messages.find((m) => /Auto/.test(m.message)).message, /may be Bypass/, 'the question for leaving Plan names Bypass');
+    assert.match(t.fake.state.messages.find((m) => /Auto/.test(m.message)).detail, /may be Bypass/, 'the question for leaving Plan names Bypass');
     assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'the failed press released the lock');
     input.state.pressResult = 'waiting';
     mode(t, panel, 'auto');
     await waitFor(() => notices(panel).length === 3, 'the waiting note');
-    assert.equal(notices(panel)[2], 'The session is waiting for an answer. Answer it in the terminal first');
+    assert.equal(notices(panel)[2], 'Answer the request first');
     assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined);
   } finally {
     t.cleanup();
@@ -710,7 +728,7 @@ test('a send into a waiting session: the panel shows the waiting strip with the 
     panel.send({ v: 1, type: 'composer.send', text: 'looks fine', clientId: 'w1', attachments: [] });
     await waitFor(() => notices(panel).length > 0, 'the note');
     const strip = panel.got('composer.notice')[0];
-    assert.deepEqual([strip.text, strip.tone, strip.action], ['The session is waiting for an answer. Answer it in the terminal first', 'wait', 'terminal']);
+    assert.deepEqual([strip.text, strip.tone, strip.action], ['Answer the request first', 'wait', undefined]);
     assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['w1', 'waiting']]);
     assert.equal(t.fake.state.messages.length, 0, 'visible panel: no host notification');
     assert.equal(input.calls.reveal.length, 0);
@@ -803,6 +821,9 @@ test('the sweep deletes only old files of sessions that are gone: young files, f
   const t = setup({ input: makeInput() });
   try {
     const { sweepAttachments, ATTACHMENT_KEEP_DAYS } = require('../../src/vscode/panel-composer');
+    // The panels run their own sweep when they register, without waiting: let it end before the files of this test exist.
+    await flush();
+    await flush();
     const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
     fs.mkdirSync(path.join(storage, 'drop-0123456789abcdef'), { recursive: true });
     const old = (name, daysAgo) => {
@@ -1081,7 +1102,9 @@ test('drop: a file the page could only read is saved under its own name in a fol
     panel.send({ v: 1, type: 'composer.dropFile', name: 'notes.md', data: Buffer.from('hello').toString('base64') });
     panel.send({ v: 1, type: 'composer.dropFile', name: '../../evil.sh', data: Buffer.from('x').toString('base64') });
     await waitFor(() => panel.got('composer.attached').length === 2, 'two chips');
-    const [first, second] = panel.got('composer.attached');
+    // The two writes run side by side, so the chips can come in either order: find each by its name.
+    const first = panel.got('composer.attached').find((m) => m.name === 'notes.md');
+    const second = panel.got('composer.attached').find((m) => m.name !== 'notes.md');
     assert.deepEqual([first.kind, first.name], ['file', 'notes.md']);
     const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
     const [stored, evil] = entry.composer.attachments.paths([first.id, second.id]);
@@ -1094,6 +1117,18 @@ test('drop: a file the page could only read is saved under its own name in a fol
     panel.dispose();
     await flush();
     assert.ok(fs.existsSync(path.dirname(evil)), 'the second folder stays with the panel closed');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('thumbnail: a picture over the old 16 MiB limit still gets its thumbnail (the page shrinks it off its main thread)', async () => {
+  const { t, panel } = await open();
+  try {
+    const big = Buffer.concat([PNG, Buffer.alloc(17 * 1024 * 1024)]);
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: big.toString('base64') });
+    await waitFor(() => panel.got('composer.thumb').length === 1, 'the thumbnail of a 17 MiB picture', 10000);
+    assert.equal(panel.got('composer.thumb')[0].data.length, big.toString('base64').length);
   } finally {
     t.cleanup();
   }

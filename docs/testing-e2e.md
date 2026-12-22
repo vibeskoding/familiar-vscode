@@ -25,7 +25,7 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | One window at a time | The suite runs in one window; the reload check starts a second window after the first has ended |
 | Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
 | Result | Exit code 0 when every test passes. On a failure the run folder `.cache/e2e/run-*` is kept with `results.txt`, the VS Code logs, the calls the fake CLI received and a screenshot per failed test; on success it is removed |
-| Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check |
+| Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check; `FAMILIAR_E2E_ONLY=dialog` runs only the dialog suite |
 | Flake check | `FAMILIAR_E2E_REPEAT=10 FAMILIAR_E2E_ONLY=familiar node test/e2e/run.js` repeats the main journeys 10 times in one window; with `FAMILIAR_E2E_ONLY` set, `moving`, `inline-actions` and `remove-restore` repeat too (`FAMILIAR_E2E_ONLY=moving FAMILIAR_E2E_REPEAT=20`; `remove` takes about 35 s a round, so give it `FAMILIAR_E2E_SUITE_WATCHDOG_MS=1000000`). `npm run test:e2e` builds first; a direct `node test/e2e/run.js` does not |
 
 If the download is slow (the built-in downloader took more than 15 minutes for 347 MB on one machine, while `curl` of the
@@ -66,6 +66,7 @@ flowchart TD
 | Session | `test/e2e/lib/session.js` | Activates the extension and resets every test to the same start: fixture state, the synthetic Claude folder restored with its modification times, default settings, no search, no notice, no terminal, no leftover process, and the default sidebar drawn |
 | Tests | `test/e2e/suite/*.e2e.js` | Seven files, listed below. `suite/index.js` runs them with `node:test` inside the extension host |
 | Reload check | `test/e2e/reload-check.js` | Reload Window ends the extension host that runs the suite and the window quits with it, so it is checked in a second window without a test runner, driven from the launcher over DevTools: Show Familiar, open a node in each section, Developer: Reload Window from the command palette, read the three sections |
+| Dialog suite | `test/e2e/dialog-suite/`, `test/e2e/fixtures/dialog-runner/`, `runDialogSuite` in `run.js` | VS Code refuses every modal dialog in a window started with `--extensionTestsPath` (`skipDialogs()`: extension development and a tests location; log line "DialogService: refused to show dialog in tests", checked on 1.151.1 on 2026-12-22 by the effect: the host's question never appeared). The tests that need a real modal (the mode picker, FC-CMP-16) run in a third window without that flag: a manifest-only extension runs the same `suite/index.js` runner on startup and writes `dialog-done.json`; the dialog is read and answered over DevTools (`.monaco-dialog-box`, custom dialog style). A native OS dialog (macOS default style) cannot be read by any test |
 
 Why DevTools: the extension API cannot read what another extension's tree view shows, and Familiar exposes no test hook for
 rows, so rows are read from the rendered workbench. The selectors (`.part.sidebar .pane-header`, `.monaco-list-row`,
@@ -156,6 +157,33 @@ the feature was merged). All 22 tests and the reload check pass on the integrati
 ### The chat panel loads (`panel-loads.e2e.js`)
 
 One test opens a session in the Familiar chat panel (`familiar.openPanel`) in the real VS Code build and reads the page through its frame (`lib/webview.js`: DevTools lists the webview's frame, and an execution context reaches the inner frame the content is drawn in). It asserts that the header and its buttons are there, the first prompt and the reply are drawn, no raw copy key shows, no "could not load" notice appears and one panel tab is open. It exists because only a real webview host gives the extension a real `cspSource` (a list such as `'self' https://*.vscode-cdn.net`): the unit tests built the page with sources of their own and passed while every tab in VS Code showed "This session could not load". Run it alone with `FAMILIAR_E2E_ONLY=panel-loads` (about 1 s of test, 45 s with the window start). The fixture transcripts are CLI-shaped (a uuid and a parent for every record); a record without them can only be drawn as an unknown item.
+
+### The chat panel suites (epics E2 to E8, `panel-*.e2e.js` and `open-flow.e2e.js`)
+
+Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). The tags `e5` (approval cards), `e7b` (bookmarks) and `polish` skip today.
+
+| File | Covers | Needs |
+|---|---|---|
+| `open-flow.e2e.js` | Open goes to a Familiar tab of this window for any folder (this project, nested, parent, unrelated), tagged with the folder when it is outside; no question, no other window, no terminal; the needs-input notice buttons; `otherFolderOpen` no longer routes Open (D-15) | e2, e8 |
+| `panel-guard.e2e.js` | Fork guard: a session held by the Claude Code panel, by an unidentified process or by a terminal of this window is not opened a second time (D-5) | e2, e8 |
+| `panel-idle.e2e.js` | An idle session (`blocked`, `idle`, no `waitingFor`) accepts a send; `waitingFor` or `status: waiting` refuses and keeps the draft; no length limit (130,000 characters); `/exit` closes the tab and the session keeps running | e2, e3, e4, e8 |
+| `panel-send.e2e.js` | One bracketed paste plus CR per message; Stop is one Esc; Queue; a waiting session is never written to; `!` shell mode (enter, leave, send, transcript row); the mode picker asks the host before every press and locks | e2, e3, e4 |
+| `panel-sessions.e2e.js` | History (list, filter, keys, reuse of a tab), New session (`claude --bg`, no prompt), a tab follows `/clear` and `/cd` | e2, e3, e7 |
+| `panel-diffs.e2e.js`, `panel-changes.e2e.js` | Show in editor opens a diff; the diff pill counts the session's own edits (D-18) and opens the changes tab | e6 / e2 |
+| `panel-flags.e2e.js` | `familiar.attachInTerminal.enabled` and `familiar.officialPanel.enabled` default to off; commands, row menu and New Session follow them | e8 |
+| `panel-lifecycle.e2e.js` | Closing a tab stops, removes and restarts nothing; the conversation is the same in a new tab | e2, e3, e4 |
+| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; polish skips until it lands | e5 / e7b / polish |
+
+Open product bugs are kept as runnable reproductions wrapped in `knownBug({ bug, owner, added, expires })(it)(...)` (`test/e2e/lib/expect-fail.js`, unit-tested in `test/e2e/expect-fail.test.js`): while the bug is open the test passes and prints `# TODO <bug>`; when the bug is fixed the test **fails** ("now passes: remove the knownBug marker"); it also fails after its expiry date (at most 14 days after it was added). It is not `skip`, and not node:test's `todo` option, which the Node 20 runner of the floor refuses and which reports no unexpected pass. The stories are in `.cache/20261222_chat-panel/reviews/e9-bugs.md` (E9-B1 to B7).
+
+Harness notes learned on the way (all test-side):
+
+- The panel takes a session's folder from the listing Familiar holds, not from the `familiar.openPanel` argument: change the fake job's `cwd` (`session.setAgent`), refresh, and let two listings pass (`session.settle()`) before opening.
+- A webview in a tab that is not visible does not answer DevTools (`Runtime.evaluate timed out`, `DevTools connection closed`): after a command opens another editor in the group, open the panel again and connect again (`PanelPage.open`).
+- Synthetic key events have no default action: `PanelPage.press` sends a trusted key through `Input.dispatchKeyEvent` (a Backspace really deletes); `PanelPage.key` sends only the `keydown`.
+- VS Code adds its own `(N files)` to the label of a multi-file diff tab.
+- The panel's context ring runs `claude -p /context` (read-only, `--no-session-persistence`): side-effect checks use `session.actionCallsSinceReset()`, which leaves it out.
+- `FAMILIAR_E2E_ONLY` takes a comma list (`panel-sessions,panel-smoke`); the whole suite now takes longer than the old 5 minute watchdog, so set `FAMILIAR_E2E_SUITE_WATCHDOG_MS=1000000` for a full run.
 
 ## Runner choice
 
@@ -251,6 +279,17 @@ What a run does, with a timeout on every step and no secret:
    Familiar's `run`, `AgentsSource.list()` must return `[]` from `claude agents --json --all`, the process table must read this process
    with the operating system's own tool (`/proc`, `ps`, PowerShell), and a wrong path must reject with `ENOENT`.
 3. Runs the script again with no CLI installed and requires a non-zero exit, so the check is known to be able to fail.
+4. `node test/canary/hook-env.js <prefix>` (terminal approval cards, no account): renders Familiar's approval plugin, then asks the real
+   CLI `claude plugin list --json` with `CLAUDE_CODE_PLUGIN_DIRS` set to the value `src/core/plugin-env.js` builds (the platform's own
+   delimiter; a folder with a space). The plugin must pass `claude plugin validate` and be listed once, as scope `session`, for that
+   value and for each shape the editor's concatenation can give (a user folder after, before and on both sides of ours); it must not be
+   listed with no variable or with a relative folder. The same script runs again with no CLI and must fail. A hook fires only after a model
+   call, so this does not prove an answer; that is `test/canary/hook-live.js` (below).
+
+`test/canary/hook-live.js <launcher>` is a by-hand check with an account (not in CI): four transient `claude -p --model haiku` runs in a
+private `HOME`, each asking for one file write, with the real plugin and hook program and a `HookSpool` standing in for the window. Result
+of 2026-12-22 on Linux, CLI 2.1.348: window answers allow, the file is written; window answers no, it is not; a window with no tab (never acknowledges), the hook falls open after 2 s and the `-p`
+run denies; no window, the hook asks nobody and the `-p` run denies. It starts no background job and reads nothing of the real `~/.claude`.
 
 Run it locally (the download is about 250 to 320 MB; use a folder under `.cache/`):
 

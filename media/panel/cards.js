@@ -14,10 +14,12 @@
   const COPY = JSON.parse((byId('familiar-card-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
   const KINDS = ['permission', 'question', 'plan'];
-  const STATES = ['pending', 'sending', 'answered', 'elsewhere', 'expired', 'notSent'];
-  const OPEN_STATES = ['pending', 'sending', 'notSent'];
+  const STATES = ['pending', 'sending', 'answered', 'elsewhere', 'expired', 'notSent', 'checking', 'unconfirmed', 'stale', 'gone'];
+  const OPEN_STATES = ['pending', 'sending', 'notSent', 'checking', 'unconfirmed'];
+  /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */
+  const KEY_LABELS = { once: 'card.opt.once', no: 'card.opt.deny.stop', revise: 'card.plan.revise', skip: 'card.q.skip' };
   const MAX_CARDS = 100;
-  const NOTICES = { terminal: 'card.notice.terminal', bypass: 'card.notice.bypass' };
+  const NOTICES = { hookoff: 'card.notice.hookoff', bypass: 'card.notice.bypass' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
   /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */
@@ -57,6 +59,7 @@
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
     const use = document.createElementNS(SVG_NS, 'use');
+    if (shared.ensureIcon) shared.ensureIcon(name);
     use.setAttribute('href', `#ci-${name}`);
     svg.append(use);
     return svg;
@@ -66,7 +69,6 @@
   function toolGlyph(card) {
     if (card.kind === 'question') return 'question';
     if (card.kind === 'plan') return 'checklist';
-    if (card.terminalOnly) return 'terminal';
     const tool = text(card.toolName);
     if (tool === 'Bash') return 'terminal-cmd';
     if (EDIT_TOOLS.includes(tool) || card.canOpen === true) return 'edit';
@@ -75,7 +77,7 @@
     return 'tools';
   }
 
-  const STATE_GLYPHS = { answered: 'check', elsewhere: 'info', expired: 'history' };
+  const STATE_GLYPHS = { answered: 'check', elsewhere: 'info', expired: 'history', stale: 'history', gone: 'info' };
 
   const list = (value) => (Array.isArray(value) ? value : []);
   const text = (value) => (typeof value === 'string' ? value : '');
@@ -111,14 +113,27 @@
     return out;
   }
 
-  /** What an edit card adds under its preview: the note that the preview is cut (when it is), the editor button and the terminal button. */
+  /**
+   * What a card adds under its preview: the note that the preview is cut (when it is) and the editor button. A large request says how much is
+   * not shown and offers the whole text (AR-6); its grants stay off until the host reports that the text was opened.
+   */
   function editActions(card) {
     if (card.canOpen !== true) return [];
-    const buttons = [button(t('card.edit.open'), 'crd-btn', () => post1('card.open', card))];
-    if (card.partial === true) buttons.push(terminalAction(card));
-    const out = card.partial === true ? [h('p', { cls: 'crd-hint crd-partial', text: t('card.partial') })] : [];
-    return [...out, h('div', { cls: 'crd-actions' }, buttons)];
+    const large = isObject(card.large) ? card.large : undefined;
+    const open = button(large ? t('card.large.open') : t('card.edit.open'), 'crd-btn', () => post1('card.open', card));
+    const notes = [];
+    if (large) notes.push(h('p', { cls: 'crd-hint crd-large', text: `${text(large.text)}. ${t('card.large.title')}` }));
+    else if (card.partial === true) notes.push(h('p', { cls: 'crd-hint crd-partial', text: t('card.partial') }));
+    return [...notes, h('div', { cls: 'crd-actions' }, large ? [open, terminalAction(card)] : [open])];
   }
+
+  /** An optional way out of a request too long to read here; the answer itself is always given in the card (AR-1). */
+  function terminalAction(card) {
+    return button(t('act.openTerminal'), 'crd-btn', () => post1('card.terminal', card));
+  }
+
+  /** True while a large card's grants (Allow, Approve) must stay off: its full text was not opened yet. */
+  const locked = (card, key) => isObject(card.large) && card.large.locked === true && ['once', 'session', 'approve'].includes(key);
 
   function rowsBlock(rows, more, cls) {
     const block = h('div', { cls, attrs: { tabindex: '0' } });
@@ -145,6 +160,7 @@
     titleParts(title, card);
     const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), title]);
     if (card.state === 'sending') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.sending') })]));
+    else if (card.state === 'checking') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.checking') })]));
     return row;
   }
 
@@ -223,7 +239,7 @@
         item.append(h('kbd', { cls: 'crd-esc', text: t('card.esc'), attrs: { 'aria-hidden': 'true' } }));
         item.setAttribute('aria-keyshortcuts', 'Escape');
       }
-      item.disabled = busy;
+      item.disabled = busy || locked(card, option.key);
       return item;
     });
     out.push(h('div', { cls: 'crd-options', attrs: { role: 'group' } }, items), note.row, h('p', { cls: 'crd-hint', text: t('card.keys', { range: options.length > 1 ? `1-${options.length}` : '1' }) }));
@@ -238,7 +254,7 @@
         return;
       }
       const at = logic.optionForKey(event.key, options.length);
-      if (at >= 0 && idle(node, busy)) items[at].click();
+      if (at >= 0 && idle(node, busy) && !items[at].disabled) items[at].click();
       else if (event.key === 'Escape' && idle(node, busy)) choose(card, node, 'no');
     });
     return out;
@@ -288,16 +304,51 @@
     const open = button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card));
     const approve = button(t('card.plan.approve'), 'crd-btn crd-primary', () => choose(card, node, 'approve'));
     const revise = button(t('card.plan.revise'), 'crd-btn', () => choose(card, node, 'revise', { note: note.value }));
-    approve.disabled = busy;
+    approve.disabled = busy || locked(card, 'approve');
     revise.disabled = busy;
     node.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && event.target !== note && idle(node, busy)) choose(card, node, 'revise', { note: '' });
     });
-    return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), note, h('div', { cls: 'crd-actions' }, [open, approve, revise]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
+    const largeNote = isObject(card.large) ? [h('p', { cls: 'crd-hint crd-large', text: `${text(card.large.text)}. ${t('card.large.title')}` })] : [];
+    return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), ...largeNote, note, h('div', { cls: 'crd-actions' }, [open, approve, revise]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
   }
 
-  function terminalAction(card) {
-    return button(t('act.openTerminal'), 'crd-btn', () => post1('card.terminal', card));
+  /**
+   * The body of a card read from the session: its request is drawn by the parts above, then one button per choice the host offers in `keys`
+   * (a question's options and a plan's approval are not offered until their layout can be verified). The buttons stay off while the host checks
+   * that the same prompt is still open (`checking`) and while an answer is on its way; Esc is the first denying choice.
+   */
+  function waitingBody(card, node, busy) {
+    const out = [];
+    if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'), button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card)));
+    for (const q of list(card.questions)) {
+      if (!isObject(q)) continue;
+      out.push(h('p', { cls: 'crd-meta', text: text(q.question) }), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => h('li', { text: isObject(o) ? text(o.label) : '' }))));
+    }
+    const keys = list(card.keys).filter((key) => Object.prototype.hasOwnProperty.call(KEY_LABELS, key));
+    const buttons = keys.map((key) => {
+      const item = button(t(KEY_LABELS[key]), key === 'once' ? 'crd-btn crd-primary' : 'crd-btn', () => choose(card, node, key), { 'data-key': key });
+      item.disabled = busy || locked(card, key);
+      if (key !== 'once') item.setAttribute('aria-keyshortcuts', 'Escape');
+      return item;
+    });
+    out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
+    node.addEventListener('keydown', (event) => {
+      const deny = keys.find((key) => key !== 'once');
+      if (event.key === 'Escape' && deny && idle(node, busy)) choose(card, node, deny);
+    });
+    return out;
+  }
+
+  /** R4: a request that waits in a session this panel cannot answer. The request is drawn by the parts above; there is nothing to press. */
+  function terminalBody(card) {
+    const out = [h('p', { cls: 'crd-hint crd-terminal', text: t('card.terminal.waiting') })];
+    for (const q of list(card.questions)) {
+      if (!isObject(q)) continue;
+      out.push(h('p', { cls: 'crd-meta', text: text(q.question) }), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => h('li', { text: isObject(o) ? text(o.label) : '' }))));
+    }
+    if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
+    return out;
   }
 
   /** The card as the user answers it (pending, sending, or not sent). */
@@ -305,18 +356,14 @@
     const busy = card.state !== 'pending';
     const node = h('article', { cls: 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
     const header = head(card);
-    if (!card.terminalOnly) header.append(foldButton(card, node));
-    node.append(header);
-    if (card.terminalOnly) node.append(h('div', { cls: 'crd-actions' }, [terminalAction(card)]));
-    else {
-      node.append(...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
-      if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
-      node.append(...editActions(card), ...riskLine(card));
-      const body = card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
-      node.append(...body(card, node, busy));
-    }
-    if (card.state === 'notSent') {
-      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t('card.state.failed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
+    header.append(foldButton(card, node));
+    node.append(header, ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
+    node.append(...editActions(card), ...riskLine(card));
+    const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
+    node.append(...body(card, node, busy));
+    if (card.state === 'notSent' || card.state === 'unconfirmed') {
+      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
     }
     return node;
   }
@@ -329,7 +376,6 @@
     if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));
     node.append(...riskLine(card));
-    if (card.terminalOnly) node.append(h('div', { cls: 'crd-actions' }, [terminalAction(card)]));
     return node;
   }
 
@@ -365,11 +411,26 @@
   /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
   const visible = (node) => !el.list.clientHeight || node.offsetTop < el.list.scrollTop + el.list.clientHeight && node.offsetTop + node.offsetHeight > el.list.scrollTop;
 
+  let noticeWords = '';
+
+  /** The waiting strip: an info glyph and the text (LC-245), built only while it shows, so the page holds none of it at rest. */
+  function showNotice(words) {
+    el.region.setAttribute('data-notice', String(words !== ''));
+    if (noticeWords === words) return;
+    noticeWords = words;
+    el.notice.textContent = '';
+    if (!words) return;
+    const span = document.createElement('span');
+    span.className = 'crd-notice-text';
+    span.textContent = words;
+    el.notice.append(glyph('info', 'crd-notice-glyph'), span);
+  }
+
   function refresh() {
     const all = [...entries.values()];
     el.region.hidden = !all.length && notice === 'none';
     el.notice.hidden = notice === 'none' || all.some((e) => OPEN_STATES.includes(e.card.state));
-    el.notice.textContent = NOTICES[notice] ? t(NOTICES[notice]) : '';
+    showNotice(NOTICES[notice] && !el.notice.hidden ? t(NOTICES[notice]) : '');
     const bar = logic.needsBar(all.map((e) => ({ pending: OPEN_STATES.includes(e.card.state), inView: !e.node || visible(e.node) })));
     el.bar.hidden = !bar.show;
     el.barText.textContent = bar.waiting >= 2 ? t('need.bar.n', { n: bar.waiting }) : t('need.bar');

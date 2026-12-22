@@ -10,17 +10,6 @@
   /** FC-CMP-14: the ring and the bar turn warning at 80 % and danger at 95 %. */
   const WARN_PERCENT = 80;
   const DANGER_PERCENT = 95;
-  const SECONDS_PER_MINUTE = 60;
-  const SECONDS_PER_HOUR = 3600;
-
-  /** Elapsed time: `42s`, `3m 5s`, `2h 7m` (the catalogue's fmt.time keys; one rule for the transcript page and the running agents' list). `ms` is a number; fractions of a second are dropped. */
-  function duration(ms, t) {
-    const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-    if (total < SECONDS_PER_MINUTE) return t('fmt.time.s', { s: total });
-    if (total < SECONDS_PER_HOUR) return t('fmt.time.ms', { m: Math.floor(total / SECONDS_PER_MINUTE), s: total % SECONDS_PER_MINUTE });
-    return t('fmt.time.hm', { h: Math.floor(total / SECONDS_PER_HOUR), m: Math.floor((total % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE) });
-  }
-
   /** FC-CMP-07: the ring shows once usage passes this share (the setting's default is half). */
   const RING_DEFAULT_THRESHOLD = 50;
 
@@ -56,16 +45,68 @@
   }
 
   /**
-   * `text` with the token of picture `n` put at the selection `start`..`end` (replacing it), a space on a side where a word touches it. Resolves
-   * `{ text, caret }`, the caret just after the token (and its trailing space). O(length).
+   * `text` with the token of picture `n` put at the selection `start`..`end` (replacing it), a space before it when a word character touches it and
+   * ALWAYS a space after it, so typing goes on at once; a plain space that already follows the selection is taken as that space (no double space).
+   * Resolves `{ text, caret, replaceEnd }`: the caret just after the space, and where the replaced part of `text` ends. O(length).
    */
   function insertToken(text, start, end, n) {
     const before = text.slice(0, start);
-    const after = text.slice(end);
+    const replaceEnd = text[end] === ' ' ? end + 1 : end;
+    const after = text.slice(replaceEnd);
     const lead = before && !/\s$/.test(before) ? ' ' : '';
-    const trail = after && !/^\s/.test(after) ? ' ' : '';
-    const token = `${lead}${imageToken(n)}${trail}`;
-    return { text: before + token + after, caret: before.length + lead.length + imageToken(n).length + trail.length };
+    const token = `${lead}${imageToken(n)} `;
+    return { text: before + token + after, caret: before.length + token.length, replaceEnd };
+  }
+
+  /** The tokens of `text` as `{ start, end, n }` spans, in order. O(length). */
+  function tokenSpans(text) {
+    return [...String(text).matchAll(/\[Image #(\d+)\]/g)].map((m) => ({ start: m.index, end: m.index + m[0].length, n: Number(m[1]) }));
+  }
+
+  /** `[start, end)` grown to take in every token it touches (part of a token counts). Resolves `{ start, end, touched }`. O(tokens). */
+  function growOverTokens(text, start, end) {
+    let a = start;
+    let b = end;
+    let touched = false;
+    for (const span of tokenSpans(text)) {
+      if (a < span.end && b > span.start) {
+        a = Math.min(a, span.start);
+        b = Math.max(b, span.end);
+        touched = true;
+      }
+    }
+    return { start: a, end: b, touched };
+  }
+
+  /**
+   * The range a Backspace or Delete key removes when a picture token is involved, else null (the browser does its own). `key` is 'Backspace' or
+   * 'Delete'; `word` is true for Ctrl or Alt (the word before or after the caret). A selection is taken as it is; any token a range touches goes whole, and
+   * so does one space beside it when spaces would meet. O(length).
+   */
+  function atomicRange(text, selStart, selEnd, key, word) {
+    let start = selStart;
+    let end = selEnd;
+    if (selStart === selEnd) {
+      if (key === 'Backspace') {
+        if (word) {
+          while (start > 0 && /\s/.test(text[start - 1])) start -= 1;
+          while (start > 0 && !/\s/.test(text[start - 1])) start -= 1;
+        } else {
+          start = Math.max(0, start - 1);
+        }
+      } else if (word) {
+        while (end < text.length && /\s/.test(text[end])) end += 1;
+        while (end < text.length && !/\s/.test(text[end])) end += 1;
+      } else {
+        end = Math.min(text.length, end + 1);
+      }
+    }
+    const grown = growOverTokens(text, start, end);
+    if (!grown.touched) return null;
+    const from = grown.start;
+    let to = grown.end;
+    if (selStart === selEnd && from > 0 && text[from - 1] === ' ' && text[to] === ' ') to += 1;
+    return { start: from, end: to };
   }
 
   /** The distinct hidden-text characters in `text` as `U+202E` labels, at most five, so the box can say the text holds them. O(length). */
@@ -80,11 +121,12 @@
 
   /**
    * FC-SND-02, 03, 07, 08: what the right end of the footer shows. `hasText` is true when the box holds anything to send (text or an
-   * attachment); `working` is the agent's state; `sendable` is false without a live session or for a read-only one.
+   * attachment); `working` is the agent's state; `sendable` is false without a live session or for a read-only one; `held` is true while the
+   * session waits for an answer (FC-SND-09: Send and Queue are held back, Stop is not).
    * Returns `{ send, stop, queue }`, each `'off'` (not drawn), `'disabled'` or `'enabled'`.
    */
-  function buttons({ hasText, working, sendable }) {
-    const ok = sendable;
+  function buttons({ hasText, working, sendable, held = false }) {
+    const ok = sendable && !held;
     if (!working) return { send: hasText && ok ? 'enabled' : 'disabled', stop: 'off', queue: 'off' };
     // Working: an empty box shows only Stop; text shows Stop and Queue (Send is replaced).
     return { send: 'off', stop: sendable ? 'enabled' : 'disabled', queue: hasText ? (ok ? 'enabled' : 'disabled') : 'off' };
@@ -226,6 +268,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, formatCount, buttons, borderOf, ringTone, percentUsed, duration, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, modelLabel,
+    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, modelLabel,
   });
 }));

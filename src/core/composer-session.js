@@ -86,6 +86,7 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     holder: holder ? String(holder).slice(0, MAX_CHARS / 2) : null,
     mode,
     modes: modesOf(mode || info.mode),
+    waiting: live && Boolean(row.waitingFor || row.status === 'waiting'),
     modePending: pending,
     ...modeOffer(modesOf(mode || info.mode), mode),
     model: modelLabel(info.model),

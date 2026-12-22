@@ -1,0 +1,68 @@
+'use strict';
+// The design tokens of a Mermaid diagram in a reply and of the separate diagram panel (no `vscode` import): lengths as CSS custom
+// properties under `--familiar-dg-` (the box and the drawing) and `--familiar-dgv-` (the panel), every colour as a Visual Studio Code
+// theme variable, never a value. `panel-tokens.js` merges them into the one `:root` block, and its FIXED table holds the measured dark
+// values of the `dg-` colours. The box and the drawing are measured from the reference (contract rows LC-279 to LC-284, dark, CSS px, +/- 1);
+// the separate panel is our own design (the reference shows only the glyph that opens it): "ours" below.
+const SIZES = Object.freeze({
+  // Box: 1 px border, radius 7, 30 above (the action band is inside it) and 21 below; the drawing is centred at its own size, never stretched.
+  'dg-border-width': '1px',
+  'dg-radius': '7px',
+  'dg-pad-top': '30px',
+  'dg-pad-bottom': '21px',
+  // Actions: centres 14 below the top; "Show source" 12 px underlined, its right edge 63 from the box edge; glyph boxes 13, centres 17 (copy)
+  // and 43 (expand) from it, so the buttons (24 for the target size) sit 5 from the edge, 2 apart, and the link 8 before the first glyph.
+  'dg-action-top': '2px',
+  'dg-action-right': '3px',
+  'dg-action-gap': '2px',
+  'dg-link-gap': '5px',
+  'dg-link-size': '12px',
+  'dg-icon-size': '13px',
+  'dg-underline-offset': '3px',
+  // The drawing: UI sans 14, nodes with radius 4 and 1 px borders, 1 px edges.
+  'dg-font-size': '14px',
+  'dg-node-radius': '4px',
+  'dg-node-border-width': '1px',
+  // Layout (LC-281): the reference pads text 20.6 sideways and 8 above and below, nodes 36 high, 28 side by side, 36.7 apart, actor boxes 64 x 36 fitted to the text.
+  // The library pads a node by 2 x this sideways and 1 x above and below: 10 gives 36 high and text + 40 wide (79 for "Attach"); its minimum node width (120) is switched off.
+  'dg-node-pad': '10px',
+  'dg-node-min': '0px',
+  'dg-actor-pad': '20px',
+  'dg-node-gap': '28px',
+  'dg-rank-gap': '37px',
+  'dg-actor-height': '36px',
+  'dg-line-width': '1.5px',
+  // The one line above a box that holds the source or an error: the box's own side padding (ours).
+  'dg-side-pad': '12px',
+  // ---- The separate panel (ours) ----
+  'dgv-bar-gap': '4px',
+  'dgv-bar-pad': '6px',
+  'dgv-button-height': '24px',
+  'dgv-button-pad': '10px',
+  'dgv-button-radius': '4px',
+  'dgv-level-width': '52px',
+  'dgv-stage-pad': '16px',
+  'dgv-source-pad': '16px',
+});
+
+/** Colour roles: theme variables only; the dark kind's measured values are in FIXED (panel-tokens.js), these are the fallbacks of every other kind. */
+const COLOURS = Object.freeze({
+  // The box: a step lighter than the panel in the reference's dark theme.
+  'dg-bg': 'var(--vscode-textCodeBlock-background)',
+  'dg-border': 'var(--vscode-editorWidget-border)',
+  // The drawing: node fill and border, text, edges and arrowheads, the lifelines of a sequence diagram, notes and groups (ours: not in the capture).
+  'dg-node-fill': 'var(--vscode-editorWidget-background)',
+  'dg-node-border': 'var(--vscode-editorWidget-border)',
+  'dg-text': 'var(--vscode-foreground)',
+  'dg-line': 'var(--vscode-descriptionForeground)',
+  'dg-actor-line': 'var(--vscode-descriptionForeground)',
+  'dg-note-fill': 'var(--vscode-editorWidget-background)',
+  'dg-note-border': 'var(--vscode-editorWidget-border)',
+  // The "Show source" link and the action glyphs.
+  'dg-action': 'var(--vscode-descriptionForeground)',
+  'dg-underline': 'var(--vscode-descriptionForeground)',
+  // Message lines of a sequence diagram (the reference draws them in the text colour, not the edge grey).
+  'dg-signal': 'var(--vscode-foreground)',
+});
+
+module.exports = { SIZES, COLOURS };

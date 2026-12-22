@@ -19,7 +19,7 @@ const ratio = (a, b) => {
 const DARK = FIXED['body.vscode-dark:not(.vscode-high-contrast)'];
 const LIGHT = FIXED['body.vscode-light:not(.vscode-high-contrast-light)'];
 const PANELS = { '2026 Dark panel': '#121314', 'Dark Modern panel': '#1F1F1F', 'composer fill': '#1D1E1F', 'input fill': '#191A1B', 'code block fill': '#2B2B2B', 'table fill': DARK['table-fill'] };
-const TEXT_ON_PANELS = ['text', 'text-strong', 'code-text', 'muted', 'meta', 'ref-muted', 'cmp-clock-ink', 'cmp-placeholder', 'inline-code-text'];
+const TEXT_ON_PANELS = ['text', 'bubble-ink', 'text-strong', 'code-text', 'muted', 'meta', 'ref-muted', 'cmp-clock-ink', 'cmp-placeholder', 'inline-code-text'];
 const SYNTAX = ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-type', 'hl-variable', 'hl-property', 'hl-meta', 'hl-comment'];
 const LIGHT_CODE_FILL = '#F1F1F1';
 
@@ -59,4 +59,13 @@ test('known conflict kept for the owner: the send arrow in bypass mode is the me
 
 test('the fills themselves are surfaces, not information: table fill, table border and inline code fill need no 3:1 against the panel', () => {
   assert.ok(ratio(DARK['table-fill'], '#121314') < 3);
+});
+
+test('dark kind: the Mermaid box: text 4.5:1 on its fill and on the node fill, edges and node borders 3:1 on the box, the action link and glyphs 4.5:1', () => {
+  const box = DARK['dg-bg'];
+  const node = DARK['dg-node-fill'];
+  for (const [name, fill] of [['dg-text', box], ['dg-text', node], ['dg-signal', box], ['dg-action', box]]) assert.ok(ratio(DARK[name], fill) >= 4.5, `${name} on ${fill}: ${ratio(DARK[name], fill).toFixed(2)}`);
+  for (const name of ['dg-line', 'dg-actor-line', 'dg-underline']) assert.ok(ratio(DARK[name], box) >= 3, `${name} on the box: ${ratio(DARK[name], box).toFixed(2)}`);
+  assert.ok(ratio(DARK['dg-node-border'], node) >= 3, 'node border on the node fill');
+  assert.ok(ratio(DARK['dg-node-border'], box) >= 3, 'node border on the box');
 });

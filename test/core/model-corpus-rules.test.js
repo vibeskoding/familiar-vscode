@@ -118,6 +118,7 @@ test('a string pid gives state stopped, the ring icon and no running process, co
   const real = { ...row, pid: 123 };
   assert.equal(m.stateOf(real), 'working');
   assert.equal(m.stateIconOf(real).icon, 'loading~spin');
+  assert.equal(m.stateIconOf(real).asset, 'working', 'the tree draws the own ring, the codicon is the fallback');
   assert.equal(m.isRunningJob(real), true);
   assert.deepEqual(m.tooltipRows(real).rows.find(([k]) => k === 'Process'), ['Process', 'pid 123']);
 });

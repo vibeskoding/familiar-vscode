@@ -7,30 +7,18 @@
 // missed the cache and cost 11 times more), so the instruction travels in the question, not in a changed prompt or tool list.
 // This file holds the rules and the per-session store of exchanges; every dependency (the runner, the timers) is injected.
 
-/** At most this many exchanges are kept per session; the 21st drops the oldest (FC-SQ-03). */
-const MAX_EXCHANGES = 20;
-/** A question has 1 to 2,000 characters after trimming (FC-SQ-04). */
-const MAX_QUESTION_CHARS = 2000;
 /** The Undo bar of Clear stays this long (FC-SQ-07). */
 const UNDO_MS = 8000;
-/** The cause of a failed answer, as shown in the error row. */
-const MAX_REASON_CHARS = 300;
 
 const INSTRUCTION = 'Side question. Do not use any tool and do not change anything. Answer only from what is already in this conversation, briefly. The question: ';
 
 /**
  * `raw` as a question: line breaks become spaces, both ends are trimmed. Resolves `{ ok: true, text }` or `{ ok: false, reason }` with
- * `empty` or `tooLong` (Unicode characters, not UTF-16 units: an emoji counts once). O(length).
+ * `empty` when nothing is left; a question has no length limit (FC-CGP-06: the context window is the only limit). O(length).
  */
 function validate(raw) {
   const text = String(raw === undefined || raw === null ? '' : raw).replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim();
-  if (!text) return { ok: false, reason: 'empty' };
-  let count = 0;
-  for (const unused of text) {
-    count += 1;
-    if (count > MAX_QUESTION_CHARS) return { ok: false, reason: 'tooLong' };
-  }
-  return { ok: true, text };
+  return text ? { ok: true, text } : { ok: false, reason: 'empty' };
 }
 
 /** The CLI arguments that answer `question` from session `sessionId` without saving anything and without tools. */
@@ -38,8 +26,8 @@ function buildArgs(sessionId, question) {
   return ['-p', '--resume', sessionId, '--fork-session', '--no-session-persistence', '--permission-mode', 'dontAsk', '--output-format', 'json', INSTRUCTION + question];
 }
 
-/** The one line of a failure cause: control characters and runs of space become one space, cut at MAX_REASON_CHARS. */
-const cleanReason = (value) => String(value || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_REASON_CHARS);
+/** The one line of a failure cause: control characters and runs of space become one space; the CLI's reason is never cut. */
+const cleanReason = (value) => String(value || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** The answer in the CLI's `--output-format json` output: `{ ok: true, text }` or `{ ok: false, reason }`. O(length). */
 function parseResult(stdout) {
@@ -88,7 +76,7 @@ class SideQuestions {
     return this.threads.get(sessionId);
   }
 
-  /** The payload of the page's `sq.state` message for `sessionId`, without `open` and `reason` (the panel adds them). O(MAX_EXCHANGES). */
+  /** The payload of the page's `sq.state` message for `sessionId`, without `open` and `reason` (the panel adds them). O(exchanges). */
   view(sessionId) {
     const thread = this.threads.get(sessionId);
     if (!thread) return { items: [], pending: null, undo: false };
@@ -106,7 +94,7 @@ class SideQuestions {
     return found && found.a !== null ? found.a : undefined;
   }
 
-  /** Resolves `{ status: 'asked' }` once the answer (or its failure) is stored, or `{ status: 'refused', reason }` (`empty`, `tooLong`, `busy`). */
+  /** Resolves `{ status: 'asked' }` once the answer (or its failure) is stored, or `{ status: 'refused', reason }` (`empty`, `busy`). */
   async ask(sessionId, raw, context = {}) {
     const checked = validate(raw);
     if (!checked.ok) return { status: 'refused', reason: checked.reason };
@@ -128,7 +116,6 @@ class SideQuestions {
     thread.pending = null;
     thread.abort = undefined;
     thread.items.push({ id: mine.id, q: mine.q, a: result.ok ? result.text : null, err: result.ok ? null : cleanReason(result.reason) || 'the question failed' });
-    if (thread.items.length > MAX_EXCHANGES) thread.items.splice(0, thread.items.length - MAX_EXCHANGES);
     this.onChange(sessionId, result.ok ? 'ok' : 'fail');
     return { status: 'asked' };
   }
@@ -163,13 +150,13 @@ class SideQuestions {
     this.onChange(sessionId);
   }
 
-  /** Bring the cleared exchanges back before any that were asked since, keeping the newest MAX_EXCHANGES. */
+  /** Bring the cleared exchanges back before any that were asked since, none is dropped. */
   undo(sessionId) {
     const thread = this.threads.get(sessionId);
     if (!thread || thread.cleared === null) return false;
     this.clearTimer(thread.timer);
     thread.timer = undefined;
-    thread.items = [...thread.cleared, ...thread.items].slice(-MAX_EXCHANGES);
+    thread.items = [...thread.cleared, ...thread.items];
     thread.cleared = null;
     this.onChange(sessionId);
     return true;
@@ -186,4 +173,4 @@ class SideQuestions {
   }
 }
 
-module.exports = { MAX_EXCHANGES, MAX_QUESTION_CHARS, UNDO_MS, MAX_REASON_CHARS, validate, buildArgs, parseResult, cleanReason, SideQuestions };
+module.exports = { UNDO_MS, validate, buildArgs, parseResult, cleanReason, SideQuestions };

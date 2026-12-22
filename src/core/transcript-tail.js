@@ -28,6 +28,7 @@ class Tail {
     this.pollMs = pollMs;
     this.debounceMs = debounceMs;
     this.watcher = undefined;
+    this.folderWatcher = undefined;
     this.timer = undefined;
     this.debounce = undefined;
     this.running = false;
@@ -60,6 +61,43 @@ class Tail {
     }, this.debounceMs);
   }
 
+  /**
+   * The session behind this tail changed (`/clear` gives the job a new session id and a new transcript): drop the old file at once, so
+   * nothing of it is read or shown again, and look the new one up through `resolve`. While the new file does not exist yet, the folder
+   * of the old one (where Claude Code writes it) is watched, so the new file is seen as soon as it is created, not at the next slow poll.
+   * Resolves when the first lookup ended. O(1) plus the lookup.
+   */
+  async retarget() {
+    if (this.disposed) return;
+    const old = this.session.file;
+    this.disarmWatcher();
+    await this.session.setFile(undefined);
+    this.missing = false;
+    if (old && this.active) this.watchFolder(path.dirname(old));
+    await this.run();
+  }
+
+  /** Watch `dir` for a new file until the lookup finds one; a failure leaves the poll as the only trigger. */
+  watchFolder(dir) {
+    this.unwatchFolder();
+    try {
+      this.folderWatcher = this.watchFile(dir, { persistent: false }, () => this.poke());
+      this.folderWatcher.on('error', () => this.unwatchFolder());
+    } catch {
+      this.folderWatcher = undefined;
+    }
+  }
+
+  unwatchFolder() {
+    if (!this.folderWatcher) return;
+    try {
+      this.folderWatcher.close();
+    } catch {
+      // Already closed.
+    }
+    this.folderWatcher = undefined;
+  }
+
   /** Close the watcher and every timer for good. */
   dispose() {
     this.disposed = true;
@@ -73,6 +111,7 @@ class Tail {
   }
 
   disarm() {
+    this.unwatchFolder();
     if (this.watcher) {
       try {
         this.watcher.close();
@@ -149,6 +188,7 @@ class Tail {
     if (this.disposed) return;
     if (found && (!this.session.file || path.resolve(found) !== path.resolve(this.session.file))) {
       this.disarmWatcher();
+      this.unwatchFolder();
       await this.session.setFile(found);
       this.missing = false;
       if (this.active) this.watchOnce();

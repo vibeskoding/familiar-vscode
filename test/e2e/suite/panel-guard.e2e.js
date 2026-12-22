@@ -4,7 +4,7 @@
 //   - held by the Claude Code panel (an interactive process that is a child of this window's extension host): refused with one line while
 //     familiar.officialPanel.enabled is off (the default);
 //   - held in a terminal or in a window Familiar cannot identify (an interactive process whose parent is neither this host nor a known
-//     one): refused with one notice that explains why; a terminal of THIS window that runs it is shown instead.
+//     one): the tab opens read-only with the holder named (FC-SES-06, FC-OPN-04, Q-11, E9-B1); nothing is attached or resumed.
 // A refusal opens no Familiar tab, no terminal, no other window, and calls nothing but the listing.
 // The expected sentences are the ones of the decision record (D-5) and handoff.js, not what the screen shows.
 const assert = require('node:assert/strict');
@@ -12,7 +12,7 @@ const { describe, it, before, beforeEach, afterEach, after } = require('node:tes
 const vscode = require('vscode');
 const { SAVED } = require('../fixtures/data');
 const session = require('../lib/session');
-const { tabLabels } = require('../lib/panel');
+const { tabLabels, PanelPage } = require('../lib/panel');
 const { startOrphan, killOrphans, IDLE } = require('../lib/processes');
 const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
@@ -31,7 +31,7 @@ function listHeld(pid) {
 function didNothing() {
   return {
     tabs: tabLabels(),
-    cliOtherThanListing: session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args),
+    cliOtherThanListing: session.actionCallsSinceReset().map((c) => c.args),
     windowRequests: session.windowRequests(),
     panelRequests: session.panelRequests(),
   };
@@ -40,10 +40,16 @@ function didNothing() {
 const NOTHING = { tabs: [], cliOtherThanListing: [], windowRequests: [], panelRequests: [] };
 
 describe('Open refuses a session that runs where Familiar cannot take it over (E8: fork guard)', needs('e2', 'e8'), () => {
+  let page;
   before(() => session.open());
   beforeEach(() => session.reset());
   afterEach(async (t) => {
     killOrphans();
+    if (page) {
+      if (!t.passed) await page.screenshot(t.name).catch(() => undefined);
+      page.close();
+      page = undefined;
+    }
     if (!t.passed) await session.screenshot(t.name);
   });
   after(() => session.close());
@@ -67,28 +73,34 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
     assert.deepEqual(didNothing(), NOTHING);
   });
 
-  it('a session held by a process Familiar cannot identify is refused with the reason, and the terminal fallback is not used either (D-5)', async () => {
-    const pid = await startOrphan();
-    listHeld(pid);
+  /** Clicks the Projects row of HELD: its tab opens, and the page says it is read-only and names the holder (FC-SES-06, FC-OPN-04, Q-11). */
+  async function opensReadOnly() {
+    await waitFor('the held session in Projects', async () => (await textsOf('Projects')).some((t) => t.includes(HELD.title)));
+    await session.openRow('Projects', HELD.title, { what: 'its tab', until: () => tabLabels().some((l) => l.includes(HELD.title)) });
+    page = await PanelPage.connect(HELD.title);
+    const slot = await page.wait('the read-only line', (d) => {
+      const el = d.querySelector('[data-state="readonly"]');
+      return el && !el.hidden ? el.textContent : null;
+    });
+    assert.match(slot, /Open in a terminal\. You can read it here\./, 'the line names the holder');
+    const send = await page.inner((d) => ({ hidden: d.getElementById('cmp-send').hidden, disabled: d.getElementById('cmp-send').getAttribute('aria-disabled') }));
+    assert.ok(send.hidden || send.disabled === 'true', `no send is possible: ${JSON.stringify(send)}`);
+    assert.deepEqual((await session.ownNotices()).filter((n) => UNKNOWN.test(n.text)), [], 'and nothing refused it');
+    assert.deepEqual(session.actionCallsSinceReset().map((c) => c.args), [], 'no call but the listing: nothing attached or resumed');
+  }
+
+  it('a session held by a process Familiar cannot identify opens read-only: the tab shows it, the line names the holder, no send, no terminal (FC-OPN-04, Q-11)', async () => {
+    listHeld(await startOrphan());
     await vscode.commands.executeCommand('familiar.refresh');
-    const notice = await openHeld(UNKNOWN, 'Projects');
-    assert.ok(notice.text.includes(`"${HELD.title}"`), `the notice names the session: ${notice.text}`);
-    assert.ok(notice.text.includes(`(pid ${pid})`), 'and the process that holds it');
-    await session.settle();
-    assert.deepEqual(didNothing(), NOTHING);
+    await opensReadOnly();
     assert.deepEqual(vscode.window.terminals, [], 'no terminal was opened to attach it');
   });
 
-  it('a session held by a terminal of THIS window shows that terminal instead of opening it a second time', async () => {
+  it('a session held by a terminal of THIS window opens read-only too, and no second terminal is made', async () => {
     const terminal = vscode.window.createTerminal({ name: 'held-session', shellPath: process.execPath, shellArgs: ['-e', IDLE] });
-    const pid = await waitFor('the terminal process', async () => terminal.processId, { timeoutMs: TERMINAL_BOUND_MS });
-    listHeld(pid);
+    listHeld(await waitFor('the terminal process', async () => terminal.processId, { timeoutMs: TERMINAL_BOUND_MS }));
     await vscode.commands.executeCommand('familiar.refresh');
-    await waitFor('the held session in Projects', async () => (await textsOf('Projects')).some((t) => t.includes(HELD.title)));
-    await session.openRow('Projects', HELD.title, { what: 'the terminal or the refusal', until: async () => vscode.window.activeTerminal === terminal || (await session.ownNotices()).find((n) => UNKNOWN.test(n.text)) });
-    await session.settle();
-    const nothing = didNothing();
-    assert.deepEqual(nothing, NOTHING, 'no tab, no call, no window, no URI');
+    await opensReadOnly();
     assert.deepEqual(vscode.window.terminals.map((t) => t.name), ['held-session'], 'no second terminal');
   });
 

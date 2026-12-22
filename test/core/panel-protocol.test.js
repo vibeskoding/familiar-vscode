@@ -89,7 +89,8 @@ test('copy: fills placeholders, keeps an unfilled one, refuses an unknown key; t
 });
 
 test('copy: no trademark word and no spark shape in a string', () => {
-  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value, /claude|anthropic|\u2728|sparkle/i, key);
+  // `CLAUDE.md` is the name of a file the agent reads (the catalogue's hint of the Instruction files row), a plain-text reference.
+  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value.replace(/CLAUDE\.md/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
 });
 
 // ---------- schemas ----------

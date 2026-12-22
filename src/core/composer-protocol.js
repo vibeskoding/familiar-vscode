@@ -1,0 +1,99 @@
+'use strict';
+// The composer's part of the panel protocol (no `vscode` import): the payload schemas of its messages, merged into the tables of
+// panel-protocol.js, and the draft the page keeps in its saved state. Every inbound payload is flat (scalars and arrays of strings), so
+// no nested key from the webview reaches the host (decision record O-1). The webview never sends a path: attachments are named by an
+// id that the host gave it, and the host owns the path behind it.
+const logic = require('./composer-logic');
+
+/** The CLI's permission modes in its order (Shift+Tab cycles them). */
+const MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']);
+/** The model aliases of the CLI's documented `/model <alias>` and the effort levels of `/effort <level>`. */
+const MODELS = Object.freeze(['default', 'sonnet', 'opus', 'haiku']);
+const EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
+const IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+/** Characters a message may hold before the host sanitises it (twice the byte limit leaves room for CR LF pairs and controls the host strips). */
+const MAX_SEND_CHARS = logic.MAX_MESSAGE_BYTES * 2;
+const MAX_ATTACHMENTS = 10;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Base64 of MAX_IMAGE_BYTES. */
+const MAX_IMAGE_BASE64_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
+const MAX_ID_CHARS = 32;
+const MAX_CLIENT_ID_CHARS = 64;
+const MAX_QUERY_CHARS = 200;
+const MAX_COMMANDS = 2000;
+const MAX_MENU_SECTIONS = 12;
+const MAX_MENTIONS = 50;
+const MAX_NOTICE_CHARS = 300;
+const ATTACH_ID = /^[A-Za-z0-9_-]{1,32}$/;
+const MAX_CARET = MAX_SEND_CHARS;
+
+const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
+const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
+
+/** Webview to host. */
+const INBOUND = Object.freeze({
+  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_ATTACHMENTS } },
+  'composer.stop': {},
+  'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
+  'composer.mode': { mode: { enum: MODES } },
+  'composer.model': { model: { enum: MODELS } },
+  'composer.effort': { effort: { enum: EFFORTS } },
+  'composer.attach': {},
+  'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  'composer.unattach': { id: { string: MAX_ID_CHARS } },
+  'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
+  'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
+  'composer.compact': {},
+  'composer.terminal': {},
+});
+
+const CLOCK = { visible: 'boolean', state: { string: 10 }, minutes: { nullable: { int: [0, 60] } } };
+const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
+
+/** Host to webview. The `object` entries are built by the host from its own tables. */
+const OUTBOUND = Object.freeze({
+  'composer.session': {
+    live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
+    mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
+    model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
+    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, clock: { shape: CLOCK },
+    drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
+  },
+  'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
+  'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
+  'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_ATTACHMENTS } },
+  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
+  'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
+  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error'] } },
+  'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
+  'composer.focus': {},
+});
+
+/** Typed events the host raises for later epics (no webview involved): a menu row or a typed `/btw` whose backend is another epic. */
+const EVENTS = Object.freeze({ menuAction: 'composer.menuAction', sideQuestion: 'composer.sideQuestion' });
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** One attachment chip of a saved draft: `{ id, kind, name }` or undefined. The path is not part of it. */
+function cleanChip(raw) {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !ATTACH_ID.test(raw.id) || !ATTACHMENT_KINDS.includes(raw.kind)) return undefined;
+  if (typeof raw.name !== 'string' || !raw.name || raw.name.length > 200) return undefined;
+  return { id: raw.id, kind: raw.kind, name: raw.name };
+}
+
+/**
+ * The draft a panel keeps in its saved state: `{ text, caret, attachments }`, cleaned and bounded (extra keys dropped, a bad chip
+ * skipped, the caret clamped into the text), or undefined when `raw` is not a draft. Nothing here is trusted: it came back from the page. O(size).
+ */
+function parseDraft(raw) {
+  if (!isObject(raw) || typeof raw.text !== 'string' || raw.text.length > MAX_SEND_CHARS) return undefined;
+  const caret = Number.isInteger(raw.caret) ? Math.min(Math.max(raw.caret, 0), Math.min(raw.text.length, MAX_CARET)) : raw.text.length;
+  const chips = Array.isArray(raw.attachments) ? raw.attachments.slice(0, MAX_ATTACHMENTS).map(cleanChip).filter(Boolean) : [];
+  return { text: raw.text, caret, attachments: chips };
+}
+
+module.exports = {
+  MODES, MODELS, EFFORTS, IMAGE_MIMES, MAX_SEND_CHARS, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_IMAGE_BASE64_CHARS, MAX_COMMANDS, MAX_MENU_SECTIONS, MAX_MENTIONS, MAX_NOTICE_CHARS,
+  ATTACH_ID, ATTACHMENT_KINDS, DELIVERY_STATES, INBOUND, OUTBOUND, EVENTS, parseDraft,
+};

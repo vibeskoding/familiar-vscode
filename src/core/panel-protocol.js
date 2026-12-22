@@ -6,6 +6,7 @@
 // never throw. The webview never sends a file path or a session id: the host owns both (it knows which panel a message came from).
 const ids = require('./ids');
 const text = require('./text');
+const composer = require('./composer-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -102,6 +103,7 @@ const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think'
 
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
 const INBOUND = Object.freeze({
+  ...composer.INBOUND,
   ready: {},
   'diff.open': {},
   'bookmarks.toggle': { open: 'boolean' },
@@ -122,6 +124,7 @@ const INBOUND = Object.freeze({
 
 /** Host to webview. */
 const OUTBOUND = Object.freeze({
+  ...composer.OUTBOUND,
   init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
   diff: { diff: { nullable: 'object' } },
   title: { title: { string: MAX_TITLE_CHARS } },
@@ -144,7 +147,7 @@ const OUTBOUND = Object.freeze({
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
-const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested' });
+const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', ...composer.EVENTS });
 
 const refused = (reason) => ({ ok: false, reason });
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -216,6 +219,8 @@ function parseState(raw, { migrations } = {}) {
   else state.draftId = current.draftId;
   if (current.cwd !== undefined) state.cwd = current.cwd;
   state.scroll = cleanScroll(current.scroll);
+  const draft = composer.parseDraft(current.composer);
+  if (draft) state.composer = draft;
   return state;
 }
 

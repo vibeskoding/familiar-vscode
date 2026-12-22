@@ -50,6 +50,12 @@ test('a gantt chart is drawn with the measured dark colours, again with the ligh
     assert.doesNotMatch(dark, /#ECECFF|#9370DB|#FF0000/i, 'no library default');
     const box = await page.evaluate("(() => { const cs = getComputedStyle(document.querySelector('figure.diagram')); return [cs.paddingTop, cs.paddingBottom, cs.borderTopLeftRadius]; })()");
     assert.deepEqual(box, ['30px', '21px', '7px'], 'the box is unchanged');
+    // Drawn at scale 1: the image is as wide as its natural size (the box's inner width), so bars are 21 high on a 26 pitch and text is 14 px, as configured.
+    const scale = await page.evaluate("(() => { const img = document.querySelector('figure.diagram .diagram-box img'); const f = document.querySelector('figure.diagram'); return [img.getBoundingClientRect().width, f.clientWidth, Number(/viewBox=\"0 0 ([\\d.]+)/.exec(decodeURIComponent(img.src.split(',')[1]))[1])]; })()");
+    assert.ok(Math.abs(scale[0] - scale[2]) < 1 && Math.abs(scale[2] - scale[1]) < 1, `gantt image ${scale[0]} wide = viewBox ${scale[2]} = box ${scale[1]}`);
+    const attr = (tag, name) => Number(new RegExp(`\\s${name}="([\\d.]+)"`).exec(tag)[1]);
+    const ys = [...dark.matchAll(/<rect[^>]*>/g)].map((m) => m[0]).filter((tag) => /class="task /.test(tag)).map((tag) => [attr(tag, 'y'), attr(tag, 'height')]);
+    assert.ok(ys.length >= 3 && ys.every(([, h]) => h === 21) && ys[1][0] - ys[0][0] === 26, `bars 21 high on a 26 pitch: ${JSON.stringify(ys)}`);
     const before = await page.evaluate("document.querySelector('figure.diagram .diagram-box img').src");
     await page.evaluate("(() => { document.body.classList.remove('vscode-dark'); document.body.classList.add('vscode-light'); return true; })()");
     await page.waitFor(`document.querySelector('figure.diagram .diagram-box img').src !== ${JSON.stringify(before)}`, { what: 'a new drawing after the theme change', ms: 30000 });

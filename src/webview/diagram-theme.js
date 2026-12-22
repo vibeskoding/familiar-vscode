@@ -241,12 +241,14 @@ function diagramLayout(read) {
 }
 
 /**
- * Everything the page hands the library but the `secure` list: the safe settings (strict, classic look, no HTML labels, no size limits), the theme
+ * Everything the page hands the library but the `secure` list (`width` is the inner width of the box in px, for the charts that take one): the safe settings (strict, classic look, no HTML labels, no size limits), the theme
  * variables, the style text and the layout, all from the tokens. One function, so the page and the tests draw with the same options.
  */
-function libraryOptions(read, dark) {
+function libraryOptions(read, dark, width) {
   const variables = themeVariables(read, dark);
   const layout = diagramLayout(read);
+  // A gantt chart is drawn as wide as the box it sits in, so that it shows at scale 1 (bars, text and axis at their configured sizes) instead of being shrunk to fit.
+  if (Number.isFinite(width) && width > 0) Object.assign(layout.gantt, { useWidth: Math.round(width), useMaxWidth: false });
   return {
     startOnLoad: false, securityLevel: 'strict', look: 'classic', htmlLabels: false, flowchart: { htmlLabels: false, ...layout.flowchart }, sequence: layout.sequence, gantt: layout.gantt,
     theme: 'base', themeVariables: variables, themeCSS: themeCss(read), fontFamily: variables.fontFamily, maxTextSize: Number.MAX_SAFE_INTEGER, maxEdges: Number.MAX_SAFE_INTEGER,

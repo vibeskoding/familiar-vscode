@@ -56,10 +56,10 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
   };
 
   /** Draw `source`: calls are serialised and each yields to the browser first. Resolves the data URL, rejects with the parser's error. */
-  const draw = (source) => {
+  const draw = (source, width) => {
     const run = async () => {
       await yieldToBrowser();
-      const options = libraryOptions(tokenReader(body), isDark(body));
+      const options = libraryOptions(tokenReader(body), isDark(body), width);
       const key = `${JSON.stringify(options)}\n${source}`;
       if (cache.has(key)) {
         const url = cache.get(key);
@@ -125,7 +125,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
       if (view.drawing || streaming) return;
       view.drawing = true;
       setStatus('drawing', t('code.mermaid.drawing'));
-      draw(source).then((url) => {
+      draw(source, figure.clientWidth).then((url) => {
         view.drawing = false;
         if (figure.isConnected) show(url);
       }, (error) => {

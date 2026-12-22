@@ -853,7 +853,7 @@
 
   /** Send what is queued now; the host holds this until a send in flight reached the channel. */
   function flushQueue() {
-    if (queued.size && session.working) post('composer.sendNow');
+    if (queued.size && session.working && session.waiting !== true) post('composer.sendNow');
   }
 
   /**

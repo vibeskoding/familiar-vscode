@@ -174,7 +174,6 @@ class ChatPanels {
       },
     }).attach(this.router);
     this.composer = new PanelComposer({
-      configDir,
       images: this.images,
       status: new PanelStatus({
         panels: { post: (entry, message) => this.post(entry, message) },

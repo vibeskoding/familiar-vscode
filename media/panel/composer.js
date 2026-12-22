@@ -20,8 +20,7 @@
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
   const PICKER_KINDS = ['mode', 'model'];
-  /** How long a level or switch the user just chose is drawn before the session's own state (confirmed by the CLI through the transcript) replaces it. */
-  const PENDING_MS = 4000;
+  const MODEL_ALIASES = ['default', 'sonnet', 'opus', 'haiku'];
   const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
   /** Circumference of the ring (radius 7.5): the dash that draws it. */
   const RING_LENGTH = 47.12;
@@ -48,14 +47,6 @@
   let commands = [];
   let menuSections = [];
   let menuVersion = '';
-  /** The model catalogue the host sent (`composer.models`): the Default row and the families with their versions; null until it arrives. */
-  let catalogue = null;
-  /** The model picker's step: '' is the list of families, else the id of the family whose versions it lists. */
-  let modelStep = '';
-  /** A level or switch chosen in the picker and not confirmed yet: `{ effort, ultracode }`. */
-  let chosen = {};
-  let pendingTimer;
-  let focusView = Boolean((api.getState() || {}).focusView);
   let focused = false;
   let popKind = '';
   /** True after Esc in the box that had no other job: the next Shift+Tab moves focus back instead of stepping the mode (O-6), so the box is no trap. */
@@ -330,7 +321,7 @@
     el.tasks.title = el.tasks.getAttribute('aria-label');
     renderHeaderContext();
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
-    el['model-name'].textContent = session.model || '';
+    el['model-name'].textContent = logic.modelLabel(session.model);
     el['model-effort'].textContent = session.effort ? (COPY[`cmp.effort.${session.effort}`] || logic.modelLabel(session.effort)) : '';
     el.model.hidden = !session.model && !session.effort;
     const clock = session.clock;
@@ -507,7 +498,6 @@
   function closePop(refocus, toOrigin = false) {
     const origin = toOrigin ? popOrigin : undefined;
     el.pop.hidden = true;
-    delete el.pop.dataset.keys;
     el.pop.replaceChildren();
     popKind = '';
     popOrigin = undefined;
@@ -549,47 +539,20 @@
   }
 
   /** The effort track of the menu row (LC-097): five dots and a thumb on the current one; it only shows the level, the row opens the picker. */
-  function slider(level, onPick) {
-    const track = h('span', { cls: 'cmp-slider', attrs: { 'aria-hidden': 'true' } }, [h('span', { cls: 'cmp-slider-fill' }), ...EFFORT_LEVELS.map((_, i) => { const dot = h('span', { cls: 'cmp-slider-dot', attrs: { 'data-filled': String(i <= level) } }); dot.style.setProperty('--cmp-dot', String(i)); return dot; })]);
+  function slider(level) {
+    const track = h('span', { cls: 'cmp-slider', attrs: { 'aria-hidden': 'true' } }, EFFORT_LEVELS.map(() => h('span', { cls: 'cmp-slider-dot' })));
     track.style.setProperty('--cmp-level', String(level));
     track.append(h('span', { cls: 'cmp-slider-thumb' }));
-    if (onPick) {
-      // A click lands on the nearest of the five steps: the slider is the control, the row around it only carries the label.
-      track.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const box = track.getBoundingClientRect();
-        onPick(Math.max(0, Math.min(EFFORT_LEVELS.length - 1, Math.floor(((event.clientX - box.left) / box.width) * EFFORT_LEVELS.length))));
-      });
-    }
     return track;
   }
-
-  /** The level `index` of the slider, asked of the CLI as `/effort <level>`; the thumb moves at once and the session's own state takes over when it arrives. */
-  function chooseEffort(index) {
-    if (index < 0 || index >= EFFORT_LEVELS.length) return;
-    chosen = { ...chosen, effort: EFFORT_LEVELS[index] };
-    holdPending();
-    post('composer.effort', { effort: EFFORT_LEVELS[index] });
-    if (popKind === 'model') openModelMenu(modelStep, true);
-  }
-
-  function holdPending() {
-    clearTimeout(pendingTimer);
-    pendingTimer = setTimeout(() => {
-      chosen = {};
-      if (popKind === 'model') openModelMenu(modelStep, true);
-    }, PENDING_MS);
-  }
-
-  const shownEffort = () => chosen.effort || session.effort;
 
   /** A switch row's state: true or false only when the host read it, otherwise null (unknown, drawn neutral and exposed as mixed). */
   const switchState = (r) => (typeof r.on === 'boolean' ? r.on : null);
 
   /** A row of a popover: icon, label, hint and value; `run` is its action. */
-  function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current, level, onLevel }) {
+  function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current, level }) {
     const slot = h('span', { cls: 'cmp-row-value', text: value || '' });
-    if (Number.isInteger(level) && level >= 0) slot.append(slider(level, onLevel));
+    if (Number.isInteger(level) && level >= 0) slot.append(slider(level));
     const isSwitch = on === true || on === false || on === null;
     if (isSwitch) slot.append(h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }));
     const node = h('li', { cls: 'cmp-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-disabled': String(Boolean(off)), tabindex: '-1' } }, [
@@ -641,7 +604,7 @@
       out.push(h('li', { cls: 'cmp-section', text: section.label, attrs: { role: 'presentation' } }));
       for (const r of rows) {
         out.push(r.state === 'note' ? h('li', { cls: 'cmp-note-row', text: r.label, attrs: { role: 'presentation' } })
-          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.id === 'focus' ? focusView : r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? EFFORT_LEVELS.indexOf(shownEffort()) : undefined, onLevel: r.id === 'effort' ? chooseEffort : undefined, run: () => runRow(r) }));
+          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? EFFORT_LEVELS.indexOf(session.effort) : undefined, run: () => runRow(r) }));
       }
     }
     if (q) {
@@ -663,33 +626,18 @@
       onInput();
       return;
     }
-    else if (r.local === 'bookmarks') {
-      // The header's own button opens the pane; it is pressed only when the pane is closed.
-      const button = byId('bookmark');
-      if (button && button.getAttribute('aria-pressed') !== 'true') button.click();
-    } else if (r.local === 'focus') {
-      focusView = !focusView;
-      remember({ focusView });
-      applyFocus();
-      closePop(true);
-      return;
-    } else if (r.local === 'slash') {
+    else if (r.local === 'slash') {
       el.text.value = '/';
       onInput();
       return;
     } else if (r.local === 'model' || r.local === 'effort') {
-      openModelMenu('');
+      openModelMenu();
       return;
     } else if (r.local === 'drift') {
       showDrift();
       return;
     } else post('composer.command', text ? { id: r.id, text } : { id: r.id });
     closePop(true);
-  }
-
-  /** Focus view (FC-TRN-10): the transcript folds its tool-call groups; a page attribute does it, the stylesheet hides them. */
-  function applyFocus() {
-    document.body.dataset.focus = String(focusView);
   }
 
   function showDrift() {
@@ -748,105 +696,25 @@
     closePop(true);
   }
 
-  /** `{description} · {price}`, the hint line of a model row. */
-  const modelHint = (description, price) => t('cmp.model.row', { description, price });
-
-  /** The family whose versions hold the current model, or undefined (no catalogue yet, or a model the catalogue does not list). */
-  const currentFamily = () => (catalogue ? catalogue.families.find((f) => f.versions.some((v) => v.key === session.modelKey)) : undefined);
-
-  /** A two-line row of the model picker: title (and an optional tag), the description and price below it, a check mark at the right for the current one. */
-  function modelRow({ id, title, tag, hint, checked, run, left }) {
-    const head = h('span', { cls: 'cmp-model-title' }, [h('span', { cls: 'cmp-model-name', text: title }), ...(tag ? [h('span', { cls: 'cmp-model-tag', text: tag })] : [])]);
-    const node = h('li', { cls: 'cmp-row cmp-model-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-checked': String(Boolean(checked)), tabindex: '-1' } }, [
-      head, h('span', { cls: 'cmp-model-hint', text: hint || '' }), checked ? icon('check') : h('span'),
-    ]);
-    if (checked) node.dataset.current = 'true';
-    node.addEventListener('click', run);
-    node.run = run;
-    node.left = left;
-    return node;
-  }
-
-  /** A control row below the model list (the effort slider, the Ultracode switch): the label at the left, the control at the right. */
-  function controlRow({ id, label, control, run, left, right }) {
-    const node = h('li', { cls: 'cmp-row cmp-control-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', tabindex: '-1' } }, [h('span', { cls: 'cmp-model-name', text: label }), control]);
-    node.addEventListener('click', () => run && run());
-    node.run = run;
-    node.left = left;
-    node.right = right;
-    return node;
-  }
-
-  function effortRow() {
-    const level = shownEffort();
-    const at = EFFORT_LEVELS.indexOf(level);
-    const label = level ? t('cmp.effort.row', { level: t(`cmp.effort.${level}`) }) : t('cmp.effort');
-    const step = (by) => () => chooseEffort(Math.max(0, Math.min(EFFORT_LEVELS.length - 1, (at < 0 ? EFFORT_LEVELS.indexOf('medium') : at) + by)));
-    const node = controlRow({ id: 'effort', label, control: slider(Math.max(at, 0), chooseEffort), left: step(-1), right: step(1) });
-    node.setAttribute('aria-label', t('cmp.effort.slider') + (level ? `: ${t(`cmp.effort.${level}`)}` : ''));
-    if (at < 0) node.querySelector('.cmp-slider').dataset.unknown = 'true';
-    return node;
-  }
-
-  function ultracodeRow() {
-    const on = typeof chosen.ultracode === 'boolean' ? chosen.ultracode : typeof session.ultracode === 'boolean' ? session.ultracode : null;
-    const toggle = () => {
-      chosen = { ...chosen, ultracode: on !== true };
-      holdPending();
-      post('composer.ultracode', { on: on !== true });
-      openModelMenu(modelStep, true);
-    };
-    const node = controlRow({ id: 'ultracode', label: t('cmp.ultracode'), control: h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }), run: toggle });
-    node.setAttribute('role', 'option');
-    node.setAttribute('aria-checked', on === null ? 'mixed' : String(on));
-    node.title = t('menu.workflows.hint');
-    return node;
-  }
-
-  const pickModel = (key) => {
-    post('composer.model', { model: key });
-    closePop(true);
-  };
-
-  /** Step 1: the Default row and the families (the current one checked); a model the catalogue does not list is the first row, checked, under its own id. */
-  function familyRows(list) {
-    list.append(h('li', { cls: 'cmp-section', text: t('cmp.model.list'), attrs: { role: 'presentation' } }));
-    if (session.modelRaw && !session.modelKey) list.append(modelRow({ id: 'model-current', title: session.modelRaw, hint: t('cmp.model.unknown'), checked: true, run: () => closePop(true) }));
-    if (catalogue) {
-      const d = catalogue.default;
-      list.append(modelRow({ id: 'model-default', title: t('cmp.model.default'), hint: modelHint(t('cmp.model.default.desc', { name: d.name }), d.price), run: () => pickModel(d.key) }));
-      const mine = currentFamily();
-      for (const f of catalogue.families) list.append(modelRow({ id: `model-${f.id}`, title: f.name, hint: modelHint(f.description, f.price), checked: f === mine, run: () => openModelMenu(f.id) }));
-    }
-    list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), effortRow(), ultracodeRow());
-  }
-
-  /** Step 2: a back arrow and the family's name, then its versions (the newest tagged Latest), the current one checked. */
-  function versionRows(list, family) {
-    const back = h('button', { cls: 'cmp-back', attrs: { type: 'button', 'aria-label': t('cmp.model.back'), tabindex: '-1' } }, [icon('chevron-right')]);
-    back.addEventListener('click', () => openModelMenu(''));
-    list.append(h('li', { cls: 'cmp-model-head', attrs: { role: 'presentation' } }, [back, h('span', { cls: 'cmp-model-family', text: family.name })]));
-    for (const v of family.versions) {
-      list.append(modelRow({ id: `model-${v.key}`, title: v.name, tag: v.latest ? t('cmp.model.latest') : '', hint: modelHint(v.description, v.price), checked: v.key === session.modelKey, run: () => pickModel(v.key), left: () => openModelMenu('') }));
-    }
-  }
-
-  /**
-   * The model picker (FC-CMP-04), two steps in one surface: the families, then the versions of the one chosen. `keep` redraws in place (the session
-   * changed, or a level was chosen) and keeps the highlighted row. The menu is built when it opens, not with the page.
-   */
-  function openModelMenu(step, keep) {
-    const family = catalogue ? catalogue.families.find((f) => f.id === step) : undefined;
-    modelStep = family ? family.id : '';
-    const before = active;
+  /** The model picker (FC-CMP-04): the model, the effort level where there is one, then the switches of the Model section (workflows, fast mode, fallback); a switch's hint is its tooltip, the box is too narrow for a hint column. */
+  function openModelMenu() {
     openPop('model', true);
-    const list = h('ul', { cls: 'cmp-list cmp-model-list', attrs: { role: 'listbox', 'aria-label': t('cmp.model.menu.aria') } });
-    if (family) versionRows(list, family);
-    else familyRows(list);
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.model.menu.aria') } });
+    const pick = (type, key, value) => () => {
+      post(type, { [key]: value });
+      closePop(true);
+    };
+    const current = String(session.model || '').toLowerCase();
+    list.append(h('li', { cls: 'cmp-section', text: t('menu.sec.model'), attrs: { role: 'presentation' } }));
+    for (const alias of MODEL_ALIASES) list.append(row({ id: `model-${alias}`, iconName: alias !== 'default' && current.includes(alias) ? 'check' : '', label: t(`cmp.model.${alias}`), run: pick('composer.model', 'model', alias) }));
+    list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }, []), h('li', { cls: 'cmp-section', text: t('cmp.effort'), attrs: { role: 'presentation' } }));
+    for (const level of EFFORT_LEVELS) list.append(row({ id: `effort-${level}`, iconName: level === session.effort ? 'check' : '', label: t(`cmp.effort.${level}`), run: pick('composer.effort', 'effort', level) }));
+    const switches = (menuSections.find((s) => s.id === 'model') || { rows: [] }).rows.filter((r) => r.switch);
+    if (switches.length) list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
+    for (const r of switches) list.append(row({ id: r.id, iconName: r.icon, label: r.label, reason: r.hint, off: r.state === 'disabled', on: switchState(r), run: () => runRow(r) }));
     el.pop.replaceChildren(list);
     focusList(list);
-    const checked = options().findIndex((n) => n.getAttribute('aria-checked') === 'true' && n.classList.contains('cmp-model-row'));
-    setActive(keep && before >= 0 ? before : Math.max(0, checked));
+    setActive(0);
   }
 
   function openCtxMenu() {
@@ -876,7 +744,7 @@
     const moved = (el.more.dataset.moved || '').split(' ').filter(Boolean);
     const entries = {
       clock: () => row({ id: 'more-clock', iconName: 'clock', label: el.clock.title, run: () => closePop(true) }),
-      model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, el['model-effort'].textContent].filter(Boolean).join(' '), run: () => openModelMenu('') }),
+      model: () => row({ id: 'more-model', label: t('cmp.model'), value: [logic.modelLabel(session.model), el['model-effort'].textContent].filter(Boolean).join(' '), run: openModelMenu }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
       tasks: () => row({ id: 'more-tasks', label: t('cmp.tasks.aria', { n: tasksCount() }), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
@@ -889,7 +757,6 @@
 
   /** Keys inside a popover: arrows move, Enter (or Space off a text field) runs, Tab and Escape leave. */
   function popKey(event) {
-    if (event.key !== 'Escape') el.pop.dataset.keys = 'true';
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       arrowed = true;
@@ -900,18 +767,6 @@
         event.preventDefault();
         node.run();
       }
-    } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && popKind === 'model') {
-      // The effort row moves its level, a version row goes back to the families, a family row opens its versions.
-      const node = options()[active];
-      const act = node && node[event.key === 'ArrowLeft' ? 'left' : 'right'];
-      if (act) act();
-      else if (event.key === 'ArrowLeft' && modelStep) openModelMenu('');
-      else if (event.key === 'ArrowRight' && node && node.run && !modelStep && node.classList.contains('cmp-model-row')) node.run();
-      else return;
-      event.preventDefault();
-    } else if (event.key === 'Backspace' && popKind === 'model' && modelStep) {
-      event.preventDefault();
-      openModelMenu('');
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -1326,11 +1181,7 @@
       const waitChanged = (session.waiting === true) !== (msg.waiting === true);
       if (hope && msg.working) endHope(false);
       session = hope && !msg.working ? { ...msg, working: true } : msg;
-      chosen = {};
-      clearTimeout(pendingTimer);
       renderAll();
-      // The check mark follows a switch made anywhere, the terminal included.
-      if (popKind === 'model') openModelMenu(modelStep, true);
       if (waitChanged) notice('', 'info');
     },
     'composer.git': (msg) => {
@@ -1338,11 +1189,6 @@
       const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
       git = { branch, pr };
       renderStatus();
-    },
-    'composer.models': (msg) => {
-      if (!isObject(msg.models) || !Array.isArray(msg.models.families) || !isObject(msg.models.default)) return;
-      catalogue = msg.models;
-      if (popKind === 'model') openModelMenu(modelStep, true);
     },
     'composer.menu': (msg) => {
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
@@ -1520,7 +1366,7 @@
   el.add.addEventListener('click', () => post('composer.attach'));
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
-  el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
+  el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
@@ -1528,7 +1374,6 @@
   el.branch.addEventListener('click', () => post('composer.git', { action: 'copy' }));
   el.pr.addEventListener('click', () => post('composer.git', { action: 'pr' }));
   el.pop.addEventListener('keydown', popKey);
-  el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
     if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
@@ -1555,6 +1400,5 @@
   });
 
   restoreDraft((api.getState() || {}).composer);
-  applyFocus();
   renderAll();
 }());

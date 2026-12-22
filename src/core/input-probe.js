@@ -107,57 +107,18 @@ function modeSince(records, sinceMs) {
   return lastOf(records, (r) => (r.type === 'user' && typeof r.permissionMode === 'string' && Date.parse(r.timestamp) >= sinceMs ? r.permissionMode : undefined));
 }
 
-/** The text a local command printed (`<local-command-stdout>...</local-command-stdout>`, as a user record or a `local_command` system record), or undefined. */
-function commandOutput(record) {
-  if (!record || record.isSidechain) return undefined;
-  const text = record.type === 'system' && record.subtype === 'local_command' ? String(record.content || '') : record.type === 'user' ? userText(record) : '';
-  const found = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(text);
-  return found ? found[1] : undefined;
-}
-
-const SET_MODEL = /^Set model to `([^`]+)`/;
-const SET_EFFORT = /^Set effort level to (low|medium|high|xhigh|max)\b/;
-const ULTRACODE = /^Ultracode (on|off)\b/;
-
 /**
- * A switch the CLI confirmed in the transcript, so the footer follows a change made in the terminal before the next reply carries it:
- * `{ model }` (the name or id the CLI printed), `{ effort }`, `{ ultracode }`, or undefined. The pattern of each line was observed on CLI 2.1.348
- * (2026-12-22, spikes in .cache/20261222_ui-model/logs-*.txt).
- */
-function switchOf(record) {
-  const out = commandOutput(record);
-  if (out === undefined) return undefined;
-  const model = SET_MODEL.exec(out);
-  if (model) return { model: model[1] };
-  const effort = SET_EFFORT.exec(out);
-  if (effort) return { effort: effort[1] };
-  const ultra = ULTRACODE.exec(out);
-  return ultra ? { ultracode: ultra[1] === 'on' } : undefined;
-}
-
-/** The newest value of `key` among the replies (`fromReply`) and the confirmed switches, whichever was written last. */
-function latestOf(records, key, fromReply) {
-  return lastOf(records, (r) => {
-    if (cacheClock.isReply(r)) return fromReply(r);
-    const change = switchOf(r);
-    return change && change[key] !== undefined ? change[key] : undefined;
-  });
-}
-
-/**
- * The session facts the footer shows, from transcript records: `{ mode, model, effort, ultracode, contextTokens }`, each undefined when the tail has
- * none. The mode is the last `permission-mode` record; the model and effort are the newest of the last main-thread reply and the last switch the
- * CLI confirmed (`/model`, `/effort`), so a change made in the terminal shows at once; ultracode is the last confirmed switch. O(n).
+ * The session facts the footer shows, from transcript records: `{ mode, model, effort, contextTokens }`, each undefined when the tail has
+ * none. The mode is the last `permission-mode` record; the model and effort come from the newest main-thread reply. O(n).
  */
 function sessionInfo(records) {
   return {
     // The mode is on the `permission-mode` records and on every prompt; it appears in the transcript only when one of them is written, not when Shift+Tab is pressed.
     mode: lastOf(records, (r) => ((r.type === 'permission-mode' || r.type === 'user') && typeof r.permissionMode === 'string' ? r.permissionMode : undefined)),
-    model: latestOf(records, 'model', (r) => (r.message && typeof r.message.model === 'string' ? r.message.model : undefined)),
-    effort: latestOf(records, 'effort', (r) => (typeof r.effort === 'string' ? r.effort : undefined)),
-    ultracode: lastOf(records, (r) => { const change = switchOf(r); return change && change.ultracode !== undefined ? change.ultracode : undefined; }),
+    model: lastOf(records, (r) => (cacheClock.isReply(r) && r.message && typeof r.message.model === 'string' ? r.message.model : undefined)),
+    effort: lastOf(records, (r) => (cacheClock.isReply(r) && typeof r.effort === 'string' ? r.effort : undefined)),
     contextTokens: lastOf(records, contextTokens),
   };
 }
 
-module.exports = { switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };
+module.exports = { modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };

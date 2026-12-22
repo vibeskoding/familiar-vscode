@@ -268,7 +268,6 @@ function makeWindow(state) {
     },
     showInputBox: async () => state.input,
     showOpenDialog: async (options) => (state.openDialog ? state.openDialog(options) : undefined),
-    showSaveDialog: async (options) => (state.saveDialog ? state.saveDialog(options) : undefined),
     createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
     get terminals() { return state.terminals; },
     createTerminal: (options) => {
@@ -325,7 +324,6 @@ function createFake(options = {}) {
     answers: [...(options.answers || [])],
     quickPick: options.quickPick,
     openDialog: options.openDialog,
-    saveDialog: options.saveDialog,
     claudeInstalled: Boolean(options.claudeInstalled),
     input: options.input,
     trustGranted: new FakeEmitter(),

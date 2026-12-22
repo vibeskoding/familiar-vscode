@@ -5,6 +5,7 @@
 // draws the one `sq.state` message it is sent and sends back a question or a button press. Every string reaches the page as text; the one
 // use of markup is the output of the closed-list Markdown renderer (raw HTML in an answer is shown as text, no image is loaded).
 // A hidden tab rebuilds the page: the popup is then closed and the host holds every exchange. The host keeps every exchange; the popup draws the newest, 5 earlier ones, and 5 more each time "older questions" is pressed, so drawing is O(shown).
+const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { use } = require('../core/composer-icons');
@@ -68,6 +69,10 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   const contextText = h('p', { class: 'sq-context-text' });
   const contextBox = h('div', { class: 'sq-context', hidden: true }, contextText);
   const field = h('input', { type: 'text', class: 'sq-input', autocomplete: 'off', spellcheck: 'false' });
+  // The unsent question survives a rebuilt page (a hidden tab drops it).
+  const unsent = (panel.api?.getState() || {}).sqDraft;
+  if (typeof unsent === 'string') field.value = unsent;
+  const keepField = () => panel.remember?.({ sqDraft: field.value });
   const ask = h('button', { type: 'button', class: 'sq-ask', 'data-act': 'ask' });
   const fieldRow = h('div', { class: 'sq-field' }, field, ask);
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
@@ -119,7 +124,8 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     retry.setAttribute('aria-disabled', String(ui.reason === 'offline' || ui.reason === 'readonly'));
     const glyph = h('span', { class: 'sq-error-glyph' });
     markup(glyph, svg('error'));
-    return h('div', { class: 'sq-error', role: 'group' }, glyph, h('span', { class: 'sq-error-text', text: t('sq.error', { reason: item.err }) }), retry);
+    return h('div', { class: 'sq-error', role: 'group' }, glyph, h('span', { class: 'sq-error-text', text: t('sq.error', { reason: item.err }) }), retry,
+      h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'side-question', 'data-report-code': 'sq.failed', 'aria-label': REPORT.reportLabel }));
   }
 
   function noteRow(item) {
@@ -209,7 +215,10 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     const asked = ui.pending;
     Object.assign(ui, next);
     if (!ui.items.length) ui.earlierShown = EARLIER_SHOWN;
-    if (asked && !ui.pending && ui.items.some((x) => x.id === asked.id && x.err === null) && field.value.trim() === asked.q) field.value = '';
+    if (asked && !ui.pending && ui.items.some((x) => x.id === asked.id && x.err === null) && field.value.trim() === asked.q) {
+      field.value = '';
+      keepField();
+    }
     if (ui.expanded !== null && !ui.items.some((x) => x.id === ui.expanded)) ui.expanded = null;
     render();
     show(wasOpen);
@@ -265,7 +274,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     undo: () => post('sq.undo'),
     copy: (target) => { post('sq.copy', { id: Number(target.dataset.id) }); flashCopied(Number(target.dataset.id)); },
     retry: (target) => { if (target.getAttribute('aria-disabled') !== 'true') post('sq.retry', { id: Number(target.dataset.id) }); },
-    example: (target) => { field.value = target.textContent; askState(); field.focus(); },
+    example: (target) => { field.value = target.textContent; keepField(); askState(); field.focus(); },
     older: () => { ui.earlierShown += EARLIER_SHOWN; render(); },
     earlier: (target) => { const id = Number(target.dataset.id); ui.expanded = ui.expanded === id ? null : id; render(); },
     'code-copy': (target) => post('transcript.clip', { text: target.closest('figure').querySelector('code').textContent }),
@@ -298,7 +307,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     if (act) act(target);
   });
 
-  field.addEventListener('input', askState);
+  field.addEventListener('input', () => { keepField(); askState(); });
   field.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
     event.preventDefault();

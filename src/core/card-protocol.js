@@ -23,9 +23,12 @@ const INBOUND = Object.freeze({
   'card.retry': { id: { string: CARD_ID_CHARS } },
   'card.terminal': { id: { string: CARD_ID_CHARS } },
   'card.open': { id: { string: CARD_ID_CHARS } },
-  // The two buttons of the approvals popover: both carry nothing, the host decides what they do (the first runs the consent question).
+  // The buttons of the approvals popover: none carries anything, the host decides what they do (turn on and watch all only open a question).
   'approvals.turnOn': {},
   'approvals.settings': {},
+  'approvals.watchAll': {},
+  'approvals.stopAll': {},
+  'approvals.openTerminal': {},
 });
 
 /** Host to webview. `card` is built by the host from its own model (card-model.js `present`). */
@@ -34,7 +37,7 @@ const OUTBOUND = Object.freeze({
   'card.upsert': { card: 'object' },
   'card.notice': { notice: { enum: NOTICES } },
   // The state of the approvals button of the header (src/core/approvals.js): what the session is, why, and whether the key route is on.
-  'card.approvals': { state: { enum: approvals.STATES }, route: { enum: approvals.ROUTES }, keys: 'boolean' },
+  'card.approvals': { state: { enum: approvals.STATES }, route: { enum: approvals.ROUTES }, keys: 'boolean', attachable: 'boolean', all: { enum: approvals.ALL_STATES }, terminals: { enum: approvals.TERMINALS } },
 });
 
 /** Typed events the host raises for later epics (no webview involved). */

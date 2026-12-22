@@ -44,7 +44,10 @@ const newestSession = () => JSON.parse(fs.readFileSync(session.fixture.stateFile
 // The cards are drawn in their own region (`#crd`, card-html.js), above the composer; it is hidden while there is none.
 const cardText = (page) => page.inner((d) => d.getElementById('crd').innerText);
 
-describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'), () => {
+/** Windows builds no approval hook, so a started session gets no settings file (src/core/hook-settings.js). */
+const options = process.platform === 'win32' ? { skip: 'the approval hook is not available on Windows' } : needs('e2', 'e3', 'e4', 'e5', 'e7');
+
+describe('Chat panel: approval cards (E5)', options, () => {
   let page;
   let spool;
   let publicKey;

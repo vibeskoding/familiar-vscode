@@ -32,8 +32,14 @@ function foldPoint(c) {
   return out;
 }
 
-/** `text` in NFC, the form the index keeps for display (so a letter and its accent are one character). */
-const canonical = (text) => String(text === undefined || text === null ? '' : text).normalize('NFC');
+/** A run of 256 or more combining marks: NFC reorders such a run in quadratic time, and no written language needs one. */
+const MARK_FLOOD = /(?<!\p{M})\p{M}{256}/u;
+
+/** `text` in NFC, the form the index keeps for display (so a letter and its accent are one character); a text flooded with marks stays as it is. O(length). */
+const canonical = (text) => {
+  const raw = String(text === undefined || text === null ? '' : text);
+  return MARK_FLOOD.test(raw) ? raw : raw.normalize('NFC');
+};
 
 /** The folded form of an NFC `text`: same length, lower case, accents gone. */
 function foldCanonical(text) {

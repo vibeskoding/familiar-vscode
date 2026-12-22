@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { hasUnsafe, isNetworkPath, MAX_WORD } = require('./path-scan');
+const { mayReach, realpathNoShare } = require('./safe-path');
 
 /** How long a stat answer is reused: long enough for a hover and a click, short enough that a file just created shows up. */
 const STAT_TTL_MS = 4000;
@@ -15,26 +16,37 @@ const STAT_ENTRIES = 2000;
 /** Stat calls in flight at once: hovering across a table of paths never floods the disk. */
 const STAT_PARALLEL = 4;
 
-/**
- * The absolute path `written` names, or `{ refused: true }`. `cwd` is the session folder, `home` the user's home, `fallback` a folder to use when the
- * session has none. A path with a control, bidirectional or NUL character, or a network or device form, is refused. Pure; O(length).
- */
-function resolveWritten(written, { cwd, home, fallback } = {}) {
-  if (typeof written !== 'string' || !written || written.length > MAX_WORD || hasUnsafe(written) || isNetworkPath(written)) return { refused: true };
+/** `written` as an absolute path of `p`, or undefined when there is no folder to read it against. */
+function absoluteFor(written, { cwd, home, fallback }, p) {
   if (written === '~' || written.startsWith('~/') || written.startsWith('~\\')) {
-    if (!home) return { refused: true };
-    return { abs: path.resolve(home, written.slice(2)) };
+    // A second separator after `~/` leaves a rooted rest, which replaces the home: `~///host/share` would resolve to a network share.
+    if (/^[\\/]/.test(written.slice(2))) return undefined;
+    return home ? p.resolve(home, written.slice(2)) : undefined;
   }
-  if (path.isAbsolute(written)) return { abs: path.resolve(written) };
-  const base = cwd && path.isAbsolute(cwd) ? cwd : fallback;
-  if (!base || !path.isAbsolute(base)) return { refused: true };
-  return { abs: path.resolve(base, written) };
+  if (p.isAbsolute(written)) return p.resolve(written);
+  const base = cwd && p.isAbsolute(cwd) ? cwd : fallback;
+  return base && p.isAbsolute(base) ? p.resolve(base, written) : undefined;
 }
 
-/** `{ state: 'exists' | 'dir' | 'missing', real? }` of `abs`: symlinks followed (`real` is the target when it differs), any error is `missing`. */
-async function inspect(abs) {
+/**
+ * The absolute path `written` names, or `{ refused: true }`. `cwd` is the session folder, `home` the user's home, `fallback` a folder to use when the
+ * session has none; all three are trusted folders. A path with a control, bidirectional or NUL character, or a network or device form, is
+ * refused, as written and again once resolved (see `mayReach`). Pure; O(length). `p` is a test seam.
+ */
+function resolveWritten(written, { cwd, home, fallback } = {}, p = path) {
+  if (typeof written !== 'string' || !written || written.length > MAX_WORD || hasUnsafe(written) || isNetworkPath(written)) return { refused: true };
+  const abs = absoluteFor(written, { cwd, home, fallback }, p);
+  return abs && mayReach(abs, [cwd, home, fallback], p) ? { abs } : { refused: true };
+}
+
+/**
+ * `{ state: 'exists' | 'dir' | 'missing', real? }` of `abs`: symlinks followed (`real` is the target when it differs), any error is `missing`, and
+ * so is a link that leads to a network share outside the `trusted` folders (it is not followed).
+ */
+async function inspect(abs, trusted = []) {
   try {
-    const real = await fs.promises.realpath(abs);
+    const real = await realpathNoShare(abs, trusted);
+    if (!real) return { state: 'missing' };
     const stat = await fs.promises.stat(real);
     const state = stat.isDirectory() ? 'dir' : stat.isFile() ? 'exists' : 'missing';
     return state === 'missing' ? { state } : { state, ...(real !== abs ? { real } : {}) };
@@ -55,11 +67,11 @@ class StatCache {
   }
 
   /** The answer for `abs` under `key` (a cached one when fresh). Never rejects. */
-  get(key, abs) {
+  get(key, abs, trusted) {
     const hit = this.entries.get(key);
     if (hit && (hit.pending || this.clock() - hit.at < this.ttl)) return hit.pending || Promise.resolve(hit.value);
     const pending = new Promise((resolve) => {
-      this.waiting.push(() => this.look(abs).catch(() => ({ state: 'missing' })).then((value) => {
+      this.waiting.push(() => this.look(abs, trusted).catch(() => ({ state: 'missing' })).then((value) => {
         this.entries.set(key, { value, at: this.clock() });
         resolve(value);
       }).finally(() => {
@@ -85,4 +97,4 @@ class StatCache {
 /** True when `a` and `b` name the same path (case-insensitive on Windows and macOS-style volumes is not assumed: only Windows folds case). */
 const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-module.exports = { resolveWritten, inspect, StatCache, samePath, STAT_TTL_MS, STAT_ENTRIES, STAT_PARALLEL };
+module.exports = { mayReach, resolveWritten, inspect, StatCache, samePath, STAT_TTL_MS, STAT_ENTRIES, STAT_PARALLEL };

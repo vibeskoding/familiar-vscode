@@ -38,8 +38,11 @@ function hasUnsafe(text) {
 
 /** True for `C:\` or `C:/` at the start of `p` (a Windows drive path). */
 const hasDrive = (p) => p.length > 2 && isLetter(p[0]) && p[1] === ':' && (p[2] === '\\' || p[2] === '/');
-/** True for a UNC share, a device path or an extended-length path (`\\host\share`, `\\?\C:\x`, `\\.\pipe`, `//host/share`): never opened (it would touch the network or a device). */
-const isNetworkPath = (p) => p.length > 1 && (p[0] === '\\' || p[0] === '/') && (p[1] === '\\' || p[1] === '/');
+/**
+ * True for a UNC share, a device path or an extended-length path (`\\host\share`, `\\?\C:\x`, `\\.\pipe`, `//host/share`), and for the NT form
+ * `\??\UNC\host\share` that Windows reads the same way although it starts with one separator: never opened (it would touch the network or a device).
+ */
+const isNetworkPath = (p) => (p.length > 1 && (p[0] === '\\' || p[0] === '/') && (p[1] === '\\' || p[1] === '/')) || /^[\\/]\?\?[\\/]/.test(p);
 /** True for an absolute path of either platform. */
 const isAbsolute = (p) => (p[0] === '/' && !isNetworkPath(p)) || hasDrive(p);
 
@@ -112,6 +115,9 @@ function looksLikeHost(segment) {
   return true;
 }
 
+/** True for a pattern (`*.txt`, `file?.log`): it names no one path. */
+const isGlob = (p) => p.indexOf('*') >= 0 || p.indexOf('?') >= 0;
+
 /**
  * Judge a path-shaped base (no line suffix, no anchor). Returns true when it is a path the panel links. Rules, in order:
  * no `@` before the first slash (an address), no `://` or other colon (a URL, a host:port), no network or device form; then an absolute path
@@ -119,7 +125,7 @@ function looksLikeHost(segment) {
  * or a plausible one with a directory part, a known first directory or a leading `.` or `~`; a bare word needs a known extension or file name.
  */
 function plausible(base) {
-  if (!base || isNetworkPath(base)) return false;
+  if (!base || isNetworkPath(base) || isGlob(base)) return false;
   const flat = base.indexOf('\\') < 0 ? base : base.split('\\').join('/');
   const drive = hasDrive(base);
   const colon = flat.indexOf(':');
@@ -136,7 +142,8 @@ function plausible(base) {
     return body.indexOf('/') >= 0 || known || (plausibleExt(ext) && !isNumberLike(last));
   }
   if (flat.startsWith('./') || flat.startsWith('../')) return flat.length > (flat[1] === '/' ? 2 : 3);
-  if (flat.startsWith('~/')) return flat.length > 2;
+  // A second separator after `~/` is no home path: joined to the home it can name a network share.
+  if (flat.startsWith('~/')) return flat.length > 2 && flat[2] !== '/';
   if (slash < 0) {
     if (KNOWN_FILES.has(flat)) return true;
     if (flat[0] === '.') return KNOWN_FILES.has(flat);
@@ -156,7 +163,7 @@ function plausible(base) {
  * Judge one word. `word` has no delimiter in it and no trailing punctuation. Returns `{ path, line, col, suffix }` (`path` as written, `suffix` the
  * text after it: `:12:5`, `#L10-20`, `#install`) or undefined when the word is not a path.
  */
-function judge(word) {
+function judge(word, accept = plausible) {
   if (word.length < 2 || word.length > MAX_WORD || hasUnsafe(word)) return undefined;
   let base = word;
   let line;
@@ -175,7 +182,7 @@ function judge(word) {
       col = found.col;
     }
   }
-  if (!plausible(base)) return undefined;
+  if (!accept(base)) return undefined;
   const out = { path: base, suffix: word.slice(base.length) };
   if (line !== undefined) out.line = line;
   if (col !== undefined) out.col = col;
@@ -192,6 +199,8 @@ function trimmed(text, from, to) {
   while (b > a && TRAILING.has(text[b - 1])) {
     // A closing bracket that matches one inside the word belongs to it (`[id]`).
     if (text[b - 1] === ']' && open >= 0 && a + open < b) break;
+    // `dir/*` is a glob, not the folder.
+    if (text[b - 1] === '*' && text[b - 2] === '/') break;
     b--;
   }
   return { a, b };
@@ -262,6 +271,31 @@ function below(abs, base) {
 }
 
 /**
+ * A candidate the word rules above do not accept (`src/vscode`, `docs/chat-panel`): one word with a slash or backslash, a letter or digit, and no URL,
+ * network or device form. The panel links a candidate only when the host finds it (file-links.js), so a wrong guess stays plain text. O(length).
+ */
+function loosePlausible(base) {
+  // A second separator after `~` is no home path: joined to the home it can name a network share.
+  if (/^~[\\/]{2}/.test(base)) return false;
+  if (isNetworkPath(base) || isGlob(base) || (base.indexOf('/') < 0 && base.indexOf('\\') < 0)) return false;
+  const colon = base.indexOf(':');
+  if (colon >= 0 && !(colon === 1 && hasDrive(base))) return false;
+  for (let i = 0; i < base.length; i++) if (isAlnum(base[i]) || base.charCodeAt(i) > 0x7f) return true;
+  return false;
+}
+
+/** `pathOf` for an inline code span: the same answer, else a loose candidate. O(length). */
+function codePathOf(text) {
+  const found = pathOf(text);
+  if (found) return found;
+  const t = String(text).trim();
+  if (t.length > MAX_WORD) return undefined;
+  for (let i = 0; i < t.length; i++) if (DELIMITERS.has(t[i])) return undefined;
+  const hit = judge(t, loosePlausible);
+  return hit ? { start: 0, end: t.length, ...hit } : undefined;
+}
+
+/**
  * How the panel shows `written` (a path as the text wrote it): relative to `cwd` when it lies inside it, `~/…` when it lies under `home` but
  * outside the project, else exactly as written. A relative path is never changed. Pure; O(length).
  */
@@ -293,4 +327,4 @@ function absoluteOf(written, { cwd, home } = {}) {
   return root ? `${root}${sep}${rest.join(sep)}` : `/${rest.join('/')}`;
 }
 
-module.exports = { scanPaths, pathOf, displayPath, absoluteOf, isAbsolute, isNetworkPath, hasUnsafe, MAX_WORD, KNOWN_EXT };
+module.exports = { scanPaths, pathOf, codePathOf, displayPath, absoluteOf, isAbsolute, isNetworkPath, hasUnsafe, MAX_WORD, KNOWN_EXT };

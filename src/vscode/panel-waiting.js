@@ -5,10 +5,11 @@
 // A click asks the gateway for ONE key from the closed table (src/core/answer-keys.js); this class writes nothing itself and turns the
 // gateway's result into the card's state. Every card here is `source: 'waiting'`, has no spool and no hook; it never exists while a hook card
 // of the session is open. The page sends a choice from `keys` only. No `vscode` import: the caller injects the gateway and the readers.
-// Complexity: O(records in the transcript tail) per read; one read per row refresh while a card is open, and none otherwise.
+// Complexity: per row refresh while the session waits, one read of the open calls (one stat per sub-agent file, a tail read of the changed ones); none otherwise.
 const card = require('../core/card-model');
-const { pendingCall, hasResult } = require('../core/pending-call');
+const { openCalls, hasResult } = require('../core/pending-call');
 const hint = require('../core/waiting-hint');
+const waitingRequest = require('../core/waiting-request');
 
 /** A pre-flight that cannot confirm yet (the transcript may lag the dialog by a moment) is tried this often before the card says "Not confirmed". */
 const CHECK_TRIES = 3;
@@ -33,9 +34,14 @@ class WaitingCards {
    * `gateway` is the AnswerGateway; `records(sessionId)` resolves the parsed transcript tail; `enabled()` is the setting; `push(rec, item)` posts a
    * card to the page; `foldersOf(rec, request)` the folders for the risk hints; `life` has `setTimeout` and `clearTimeout`.
    */
-  constructor({ gateway, records, enabled, life, push, foldersOf, now = Date.now }) {
+  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, open, now = Date.now }) {
     this.gateway = gateway;
-    this.records = records;
+    this.needs = needs;
+    /** Reads every open call of a session, its sub-agents' included (src/core/open-calls.js); by default only the session's own transcript. */
+    this.open = open || {
+      list: async (sessionId) => ({ calls: openCalls(await records(sessionId)), complete: true }),
+      answered: async (sessionId, callId) => hasResult(await records(sessionId), callId),
+    };
     this.enabled = enabled;
     this.life = life;
     this.push = push;
@@ -55,46 +61,71 @@ class WaitingCards {
   }
 
   /**
-   * The session's rows were read: draw a card when it waits for a tool permission, a question or a plan and nothing explains it yet; check the
-   * identity of an open card; retire one whose prompt has gone. Never awaited by the caller; every failure leaves the cards as they are.
+   * The session's rows were read: while it waits, keep ONE card that shows the open request (with buttons only when its identity can be
+   * proven), check an answerable one, and retire it when nothing waits any more. Never awaited by the caller; a failure leaves the cards.
    */
   consider(rec, rows) {
-    if (!this.enabled() || rec.disposed) return;
+    if (rec.disposed) return;
     const sessionId = rec.sessionId || rec.entry.state.sessionId;
     if (!sessionId) return;
-    const situation = hint.classify(jobRow(rows));
+    const row = jobRow(rows);
+    const situation = hint.classify(row);
     const open = this.openOf(rec);
-    if (situation !== 'permission' && situation !== 'question') {
+    if (situation === 'none') {
+      rec.unreadable = 0;
       for (const item of open.filter((c) => c.state !== 'sending')) this.retire(rec, item).catch(() => undefined);
       return;
     }
     // A prompt that a hook card explains is answered through the hook.
     if (rec.store.pending().some((item) => item.source !== 'waiting')) return;
-    const pending = open.filter((item) => item.state === 'pending');
-    if (pending.length) {
-      this.verify(rec, pending[0]).catch(() => undefined);
-      return;
-    }
-    if (!open.length && !rec.building) this.build(rec, sessionId, situation).catch(() => undefined);
+    // A card that has a key on its way, or is being checked, is left as it is.
+    if (open.some((item) => item.state !== 'pending')) return;
+    if (!rec.building) this.build(rec, sessionId, situation, { since: row.startedAt }).catch(() => undefined);
   }
 
-  /** Draw the card of the one unresolved call. Several calls, none, or a call of another kind than the row's: no card (fail closed). */
-  async build(rec, sessionId, situation, { again } = {}) {
+  /** Read what is open and draw, keep or replace the card of the waiting prompt. */
+  async build(rec, sessionId, situation, { since = 0, again } = {}) {
     rec.building = true;
     try {
-      const call = pendingCall(await this.records(sessionId));
-      if (!call || call.ambiguous || !hint.agrees(situation, call.kind)) return;
-      if (rec.store.all().some((c) => c.source === 'waiting' && c !== again && c.callId === call.id && c.fingerprint === call.fingerprint)) return;
-      if (rec.disposed || rec.store.pending().length) return;
-      const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call.name, toolInput: call.input };
-      const item = card.build({ id: `${BigInt(this.now()) * 1000000n}-k${++this.seq}`, request, folders: this.foldersOf(rec, request) });
-      Object.assign(item, { source: 'waiting', dialog: call.kind, callId: call.id, fingerprint: call.fingerprint, keys: call.kind === 'permission' ? DENY_ONLY : KEYS[call.kind], unverified: call.kind === 'permission', state: 'checking' });
+      const { calls, complete } = await this.open.list(sessionId, { since });
+      const needs = await this.needs(sessionId).catch(() => undefined);
+      const found = waitingRequest.pick({ situation, calls, complete, needs });
+      const why = this.enabled() ? found.why || (this.gateway.readable && !this.gateway.readable() ? 'screen' : undefined) : 'off';
+      const signature = JSON.stringify([why, found.call && found.call.id, found.calls.map((c) => [c.id, c.fingerprint])]);
+      const [shown] = this.openOf(rec);
+      if (rec.disposed || rec.store.pending().some((c) => c.source !== 'waiting')) return;
+      if (shown && shown.signature === signature) {
+        if (shown.keys.length) await this.verify(rec, shown);
+        return;
+      }
+      const call = found.call;
+      // A retry is only about the card's own prompt.
+      if (again && (!call || call.id !== again.callId)) return;
+      // Nothing to show on the first look is usually the transcript or the listing lagging behind: say so only when it stays.
+      rec.unreadable = found.calls.length ? 0 : (rec.unreadable || 0) + 1;
+      if (rec.unreadable === 1 && !shown) return;
+      // A card that had a key was answered or retired for good; the same prompt is not drawn again.
+      if (call && rec.store.all().some((c) => c.source === 'waiting' && c !== again && c !== shown && c.hadKeys && c.callId === call.id && c.fingerprint === call.fingerprint)) return;
+      // A click may still be on its way for a card with keys, so another request never takes over its id.
+      const reuse = shown && (!shown.keys.length || (call && shown.callId === call.id));
+      if (shown && !reuse) await this.retire(rec, shown);
+      const item = this.cardOf(rec, sessionId, found, reuse ? shown.id : `${BigInt(this.now()) * 1000000n}-k${++this.seq}`);
+      const keys = why ? [] : call.kind === 'permission' ? DENY_ONLY : KEYS[call.kind];
+      Object.assign(item, { since, source: 'waiting', signature, why, keys, hadKeys: keys.length > 0, unverified: !why && call.kind === 'permission', state: why ? 'pending' : 'checking' });
       rec.store.add(item);
       this.push(rec, item);
-      await this.settle(rec, item, 0);
+      if (!why) await this.settle(rec, item, 0);
     } finally {
       rec.building = false;
     }
+  }
+
+  /** The card of the call that was picked, else the notice that lists what is open. */
+  cardOf(rec, sessionId, { call, calls }, id) {
+    if (!call) return card.notice({ id, sessionId, calls });
+    const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call.name, toolInput: call.input };
+    const item = card.build({ id, request, folders: this.foldersOf(rec, request) });
+    return Object.assign(item, { dialog: call.kind, callId: call.id, fingerprint: call.fingerprint, agent: call.agent });
   }
 
   /** The read-only pre-flight that enables the buttons (within 300 ms p95: one listing and one tail read). */
@@ -129,7 +160,7 @@ class WaitingCards {
 
   /** Allow is offered only while the open request is positively identified (the job file may lag a moment behind the dialog, so a later read can add it, and an earlier one can take it away). True when the keys changed. */
   identify(item, identified) {
-    if (item.dialog !== 'permission') return false;
+    if (item.dialog !== 'permission' || item.why === 'screen') return false;
     const keys = identified ? KEYS.permission : DENY_ONLY;
     if (keys === item.keys) return false;
     Object.assign(item, { keys, unverified: !identified });
@@ -141,7 +172,7 @@ class WaitingCards {
     if (!card.PENDING_STATES.includes(item.state)) return;
     let done = false;
     try {
-      done = hasResult(await this.records(item.sessionId), item.callId);
+      done = Boolean(item.callId) && await this.open.answered(item.sessionId, item.callId);
     } catch {
       done = false;
     }
@@ -175,7 +206,7 @@ class WaitingCards {
       return;
     }
     this.move(rec, item, 'expired');
-    if (!rec.building && !rec.disposed) await this.build(rec, item.sessionId, item.dialog === 'question' ? 'question' : 'permission', { again: item });
+    if (!rec.building && !rec.disposed) await this.build(rec, item.sessionId, item.dialog === 'question' ? 'question' : 'permission', { since: item.since, again: item });
   }
 
   /** Turn the gateway's result into the card's state. `busy` and `used` belong to a click that is still running or done: nothing changes. */
@@ -186,6 +217,11 @@ class WaitingCards {
       this.move(rec, item, 'unconfirmed');
     } else if (result.status === 'refused' && (result.reason === 'busy' || result.reason === 'used')) {
       return;
+    } else if (result.status === 'refused' && result.reason === 'screen') {
+      // The dialog on the screen could not be matched: no key at all for this card, and the terminal is the way to answer.
+      Object.assign(item, { keys: [], why: 'screen', unverified: false });
+      this.move(rec, item, 'checking');
+      this.move(rec, item, 'pending');
     } else if (result.status === 'refused' && result.reason === 'identity') {
       this.identify(item, false);
       this.move(rec, item, 'checking');

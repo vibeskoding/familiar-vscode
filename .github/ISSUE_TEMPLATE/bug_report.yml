@@ -5,76 +5,63 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Please remove secrets and private text from anything you paste. Security problems go through SECURITY.md, not here.
-  - type: textarea
-    id: what-happened
+        "Familiar: Report Issue" fills this form for you. Please remove secrets and private text from anything you add. Security problems go through SECURITY.md, not here.
+  - type: dropdown
+    id: feature
     attributes:
-      label: What happened?
-      description: What you did, what you expected, what you saw.
+      label: Feature
+      options:
+        - "Session list and sidebar"
+        - "Search"
+        - "Opening a session or starting a chat"
+        - "Message box and sending"
+        - "Chat transcript"
+        - "Approvals, questions and plans"
+        - "Agents pane"
+        - "Decisions"
+        - "Side question (/btw)"
+        - "Bookmarks"
+        - "History"
+        - "Diffs and file changes"
+        - "Background sessions and terminal"
+        - "Move, rename, delete and restore"
+        - "Settings, startup and Claude Code CLI"
+        - "Something else"
     validations:
       required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+  - type: textarea
+    id: cause
+    attributes:
+      label: Cause
+      description: What you did.
+  - type: textarea
+    id: effect
+    attributes:
+      label: Effect
+      description: What happened.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      placeholder: |
-        1. ...
-        2. ...
-    validations:
-      required: true
   - type: textarea
-    id: diagnostics
+    id: notes
     attributes:
-      label: Diagnostics
-      description: Run "Familiar: Copy Diagnostics" in the Command Palette and paste the result. It holds versions, system, settings and counts, and no session titles, paths or ids.
-      render: text
-    validations:
-      required: true
-  - type: input
-    id: familiar-version
-    attributes:
-      label: Familiar version
-      placeholder: "0.1.0"
-    validations:
-      required: true
-  - type: input
-    id: vscode-version
-    attributes:
-      label: Visual Studio Code version
-      description: Help > About
-    validations:
-      required: true
-  - type: input
-    id: claude-version
-    attributes:
-      label: Claude Code CLI version
-      description: Output of `claude --version`
-    validations:
-      required: true
-  - type: dropdown
-    id: os
-    attributes:
-      label: Operating system
-      options: [Linux, macOS, Windows]
-    validations:
-      required: true
-  - type: dropdown
-    id: remote
-    attributes:
-      label: Where does VS Code run the workspace?
-      options: [Local, Remote-SSH, WSL, Other]
-    validations:
-      required: true
-  - type: checkboxes
-    id: official-extension
+      label: User notes
+  - type: textarea
+    id: environment
     attributes:
       label: Environment
-      options:
-        - label: The official Claude Code VS Code extension is installed
-        - label: The workspace is in Restricted Mode
+      description: '"Familiar: Report Issue" fills this; else run "Familiar: Copy Diagnostics" and paste the result.'
   - type: textarea
-    id: logs
+    id: attachments
     attributes:
-      label: Logs or screenshots
-      description: Messages from Help > Toggle Developer Tools > Console, if relevant. Redact private text.
-      render: text
+      label: Attachments
+      description: Drag screenshots or files here.

@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ids = require('./ids');
+const { mayReach, filesWithin } = require('./safe-path');
 const sources = require('./sources');
 const { readSettings } = require('./settings');
 
@@ -113,13 +114,15 @@ function flagDirs(flags) {
 
 /** `permissions.additionalDirectories` of the user's and the project's settings files, resolved against the project; an unreadable file counts as none. */
 async function settingsDirs(cwd, { configDir, fsApi = fs, p = path, home = os.homedir() }) {
-  const files = [p.join(configDir, 'settings.json')];
-  if (ids.isAbsolutePath(cwd, p)) files.push(p.join(cwd, '.claude', 'settings.json'), p.join(cwd, '.claude', 'settings.local.json'));
+  const project = ids.isAbsolutePath(cwd, p) ? [p.join(cwd, '.claude', 'settings.json'), p.join(cwd, '.claude', 'settings.local.json')] : [];
+  const files = [p.join(configDir, 'settings.json'), ...await filesWithin(project, [cwd, home], { fsApi, p })];
   const read = await Promise.all(files.map((file) => readSettings(file, fsApi.promises).catch(() => ({ settings: {} }))));
   return read.flatMap(({ settings }) => {
     const listed = settings.permissions && settings.permissions.additionalDirectories;
     return (Array.isArray(listed) ? listed : []).filter((dir) => typeof dir === 'string' && dir)
-      .map((dir) => p.resolve(ids.isAbsolutePath(cwd, p) ? cwd : home, dir === '~' || dir.startsWith(`~${p.sep}`) || dir.startsWith('~/') ? p.join(home, dir.slice(1)) : dir));
+      .map((dir) => p.resolve(ids.isAbsolutePath(cwd, p) ? cwd : home, dir === '~' || dir.startsWith(`~${p.sep}`) || dir.startsWith('~/') ? p.join(home, dir.slice(1)) : dir))
+      // A project's settings come with the repository: a folder on a share is not one of the session's unless the user's own folders are there.
+      .filter((dir) => mayReach(dir, [cwd, home], p));
   });
 }
 

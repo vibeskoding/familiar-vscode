@@ -16,6 +16,9 @@ function isUnderCache(dir) {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
+/** The `skip` of a test that needs the approval hook: a reason on Windows, where `hook-settings.js` builds none, else false. */
+const NO_APPROVAL_HOOK = process.platform === 'win32' && 'the approval hook is not available on Windows (src/core/hook-settings.js)';
+
 /** A fresh empty folder under `<repo>/.cache` (the only place tests may create files); remove it with `cleanup`. */
 function tempDir(prefix = 'test-core-') {
   fs.mkdirSync(CACHE, { recursive: true });
@@ -58,4 +61,4 @@ function fakePid(n) {
   return offset + n;
 }
 
-module.exports = { REPO, CACHE, fakePid, isUnderCache, tempDir, cleanup, createdDirs, writeJsonl, user, assistant };
+module.exports = { REPO, CACHE, NO_APPROVAL_HOOK, fakePid, isUnderCache, tempDir, cleanup, createdDirs, writeJsonl, user, assistant };

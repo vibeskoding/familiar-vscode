@@ -7,10 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const { setup, sid, DOCS } = require('./panel-fixture');
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const { Transcript } = require('../core/transcript-fixture');
 const hook = require('../../src/core/hook-protocol');
 const { waitingNeed, DOT } = require('../../src/vscode/panel-badge');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 test.after(cleanup);
 
@@ -84,7 +87,7 @@ test('a rename while the badge shows keeps the marker around the new title', asy
   }
 });
 
-test('an open card badges the tab, and resolving it clears the badge; a waiting session keeps it until both are gone', async () => {
+hookTest('an open card badges the tab, and resolving it clears the badge; a waiting session keeps it until both are gone', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;
@@ -218,7 +221,7 @@ for (const [name, mascot, dot] of [['dark', '#FF9A1F', '#3794FF'], ['light', '#E
 
 const buttonState = (panel) => panel.got('card.approvals').at(-1).state;
 
-test('the header approvals button and the tab badge read one rule: pending means badged, in every state of a session', async () => {
+hookTest('the header approvals button and the tab badge read one rule: pending means badged, in every state of a session', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;

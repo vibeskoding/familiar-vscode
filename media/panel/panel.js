@@ -3,7 +3,8 @@
 // messages of src/core/panel-protocol.js; the version comes from the page (`data-protocol`). It never builds markup from a
 // message: every string reaches the page as text (textContent, title, aria-label), and a message of the wrong shape is ignored.
 (function panel() {
-  const api = acquireVsCodeApi();
+  // The boot script in the head takes the api first (panel-boot.js).
+  const api = window.familiarApi || acquireVsCodeApi();
   const PROTOCOL = Number(document.body.dataset.protocol);
   const byId = (id) => document.getElementById(id);
   const el = {
@@ -19,6 +20,15 @@
 
   function remember(change) {
     state = { ...state, ...change };
+    api.setState(state);
+  }
+
+  /** What only the page holds (unsent text): the host's `init` and `state` messages replace the saved state, never these. */
+  const PAGE_KEYS = Object.freeze(['cardDrafts', 'sqDraft', 'queueDraft']);
+
+  function replaceState(next) {
+    const kept = PAGE_KEYS.filter((key) => state[key] !== undefined).map((key) => [key, state[key]]);
+    state = { ...next, ...Object.fromEntries(kept) };
     api.setState(state);
   }
 
@@ -167,8 +177,7 @@
   const handlers = {
     init(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
-      state = msg.state;
-      api.setState(state);
+      replaceState(msg.state);
       showTitle(state.title);
       showPane(state.bookmarksOpen === true);
       showDiff(msg.diff);
@@ -182,8 +191,7 @@
     // The host moved something the page keeps for a reload (a folder, a job id): save it, show nothing.
     state(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
-      state = msg.state;
-      api.setState(state);
+      replaceState(msg.state);
     },
   };
 

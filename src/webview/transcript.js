@@ -6,14 +6,19 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
+const { fitQuotes, toggleQuote, repaintQuotes, flatQuoteNodes } = require('./quote');
 const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
+const { watchTables } = require('./table-fit');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
+const { createLinkGesture } = require('./link-gesture');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
 const { mountSessionMenu } = require('./session-menu');
+const { mountReport } = require('./report-dialog');
+const { COPY: REPORT } = require('../core/report-copy');
 const { mountQueue } = require('./queue');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
@@ -22,7 +27,9 @@ const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
-const { createDiagrams } = require('./diagram');
+const { linkCode } = require('./code-links');
+const { createCodeBlocks } = require('./code-block');
+const { createPage: createRendererPage } = require('./renderers/registry');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
 const { codeSizesFor } = require('./code-size');
@@ -36,6 +43,13 @@ const { createSessionStates } = require('./session-states');
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
+/** Characters of a prompt that the pinned bar holds. */
+const PINNED_CHARS = 300;
+/** Parts (quote, reply) the pinned bar draws, one line each: the stylesheet hides any further one. */
+const PINNED_PARTS = 2;
+/** How long a bubble that is Sent waits for its transcript message before it goes by itself; a command may leave no message at all. */
+const SENT_HOLD_MS = 10000;
+const COMMAND_HOLD_MS = 1500;
 /** How long a message that was jumped to stays highlighted (about 1.5 s), the name of its word highlight, the gap kept under the pinned bar and how many frames a jump waits for the item. */
 const JUMP_MS = 1500;
 const HIT_HIGHLIGHT = 'familiar-hit';
@@ -59,7 +73,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
   // The task list is a header button with a popover under it (owner order 2026-12-22); the rows it leaves in the transcript are drawn by render.js.
-  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars) });
+  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars), nodesOf: (text) => files.nodes(text) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let jumpTimer;
@@ -69,14 +83,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return vars ? template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name]))) : template;
   };
 
-  // Paths in the text: a link that shows its short form and opens the path as written (file-links.js).
-  const files = createFileLinks({ post, t, root });
+  // Every link opens with the modifier or the keyboard only (link-gesture.js); a path the host finds is a link that opens it as written (file-links.js).
   const filesAbort = new AbortController();
+  const gesture = createLinkGesture({ t });
+  gesture.listen(filesAbort.signal);
+  const files = createFileLinks({ post, t, root, hint: gesture.hint });
   files.listen(filesAbort.signal);
+  const codeBlocks = createCodeBlocks({ post, t, pinned: el.pinned, scroller: el.scroller });
+  codeBlocks.listen(filesAbort.signal);
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -117,7 +135,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** What was open before focus view was turned on; undefined while it is off, or when the page started with it on. */
   let beforeFocus;
   let colourer;
-  let diagrams;
+  let formats;
   let digestCards;
   let queueView;
   let itemRenderer;
@@ -131,14 +149,25 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const renderMarkdown = (source) => markdown(source);
 
   function build() {
-    colourer = createColourer({ assets, nonce });
-    diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
-    agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
+    colourer = createColourer({ assets, nonce, done: (piece, code) => { if (code.closest('figure.code')) linkCode(piece, files); } });
+    formats = createRendererPage({
+      t, post, assets, nonce,
+      epoch: () => epoch,
+      resized: () => list.schedule(),
+      colour: (code, word) => colourer.colour(code, word),
+      restoreCode: (figure, key) => codeBlocks.restore(figure, key),
+      copySource: (target) => {
+        post('transcript.clip', { text: target.closest('figure').source || '' });
+        flash(target, 'trn.copied');
+      },
+    });
+    Object.assign(actions, formats.actions);
+    agentSub = createAgentSub({ t, post, refresh: (index) => redraw(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
-      settle: fitBubble,
+      settle: settleItem,
       want: (from, to) => post('transcript.want', { epoch, from, to }),
       onScroll: (scroll) => {
         remember({ scroll });
@@ -166,9 +195,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
    * O(1) per bubble: one style read and one height read.
    */
   function fitBubble(node) {
+    fitQuotes(node);
     const bubble = node.querySelector('.bubble');
     const text = bubble && bubble.querySelector('.bubble-text');
     if (!text) return;
+    // Measured as if expanded: a collapsed bubble cuts its quote shorter, and a count taken then would answer differently the next time.
+    bubble.classList.remove('clampable');
     const style = getComputedStyle(text);
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
     const many = Math.round(text.scrollHeight / line) > COLLAPSE_ABOVE_LINES;
@@ -176,6 +208,45 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!many) bubble.classList.remove('expanded');
     const chev = bubble.querySelector('.bubble-chev');
     if (chev) chev.hidden = !many;
+  }
+
+  /** What the reader opened by a change of the drawn nodes alone is opened again on a fresh copy of the item, then its bubble is fitted. */
+  function settleItem(node) {
+    const index = Number(node.dataset.i);
+    if (ui.openBubbles.has(index)) showBubble(node.querySelector('.bubble'), true);
+    node.querySelectorAll('.table').forEach((table, n) => {
+      const button = table.querySelector('[data-act="table-more"]');
+      if (button && ui.openTables.has(`${index}:${n}`)) showRows(button, true);
+    });
+    fitBubble(node);
+  }
+
+  /** Open or close a long prompt. */
+  function showBubble(bubble, open) {
+    const chev = bubble && bubble.querySelector('.bubble-chev');
+    if (!chev) return;
+    bubble.classList.toggle('expanded', open);
+    chev.setAttribute('aria-expanded', String(open));
+    chev.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
+  }
+
+  /** Show or hide the rows of a table past the first 50; they are kept as text until first asked for, so a huge table costs no DOM at rest. */
+  function showRows(button, open) {
+    const body = button.closest('.table').querySelector('tbody');
+    if (open && !body.querySelector('tr.extra') && button.dataset.more) {
+      const holder = document.createElement('tbody');
+      markup(holder, button.dataset.more);
+      body.append(...holder.children);
+    }
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: button.dataset.rows });
+    body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+  }
+
+  /** `set` holds `key` exactly when `open`. */
+  function keep(set, key, open) {
+    if (open) set.add(key);
+    else set.delete(key);
   }
 
   /**
@@ -190,25 +261,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }
   }
 
-  /** Code colouring and diagrams of a drawn item (Markdown made them as plain blocks). */
+  /** What the formats do to a drawn item (Markdown made them as plain blocks): renderers/registry.js. */
   function enhance(node, item) {
-    let ordinal = 0;
     // A decision block of a reply of this session becomes a card (the Bookmarks pane and the side question draw replies of other sessions: plain code there).
     if (item.k === 'assistant' && digestCards) for (const figure of node.querySelectorAll('figure.code[data-digest]')) digestCards.hydrate(figure, item);
-    for (const figure of node.querySelectorAll('figure.code')) {
-      const code = figure.querySelector('code');
-      if (code) colourer.colour(code, figure.dataset.lang);
-    }
-    // The code of a diff snippet keeps its syntax colours, the language from the file's extension.
-    for (const box of node.querySelectorAll('.block.diff[data-file]')) {
-      const ext = (box.dataset.file.match(/\.([A-Za-z0-9]+)$/) || [])[1];
-      if (ext) for (const code of box.querySelectorAll('.diff-row code')) colourer.colour(code, ext);
-    }
-    for (const figure of node.querySelectorAll('figure.diagram')) {
-      diagrams.enhance(figure, `${item.id || item.i}:${ordinal}`, ordinal);
-      ordinal += 1;
-    }
-    return node;
+    return formats.enhance(node, item);
   }
 
   // ---------- status, pinned prompt, working line ----------
@@ -239,9 +296,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else el.pinned.style.setProperty('--familiar-tx-pinned-next', `${next}px`);
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
-    const text = item.text.replace(/\s+/g, ' ').slice(0, 300);
+    const text = item.text.replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
     const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
-      h('span', { class: 'pinned-text', 'aria-hidden': 'true', text }));
+      h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, flatQuoteNodes(item.text.slice(0, PINNED_CHARS))));
     bar.addEventListener('click', () => {
       list.scrollToIndex(item.i);
       el.scroller.focus({ preventScroll: true });
@@ -249,7 +306,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
     const label = bar.querySelector('.pinned-text');
-    if (label.scrollHeight > label.clientHeight) {
+    if (label.scrollHeight > label.clientHeight || label.children.length > PINNED_PARTS || [...label.children].some((line) => line.scrollWidth > line.clientWidth)) {
       bar.classList.add('clamped');
       bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
     }
@@ -300,7 +357,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function setOwnCompactions(uuids) {
     if (uuids.length === ui.ownCompactions.size && uuids.every((u) => ui.ownCompactions.has(u))) return;
     ui.ownCompactions = new Set(uuids);
-    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => list.refresh(Number(node.dataset.i)));
+    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => redraw(Number(node.dataset.i)));
   }
 
   function renderCompacting() {
@@ -367,12 +424,42 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
-  /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
+  /** The pending bubbles in the order they were sent: the oldest first, after the reply being written and ahead of the working line. */
   function placePending(bubble) {
-    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble);
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble) || tail.querySelector('.tx-live');
     if (last) last.after(bubble);
     else tail.prepend(bubble);
   }
+
+  /** Draw item `index` again for a change the host made: the reader did nothing, so a view at the end stays there. */
+  function redraw(index) {
+    list.refresh(index, undefined, { host: true });
+  }
+
+  /**
+   * The reply being written, as plain text above the held messages and the working line. It is drawn from the session's screen until the
+   * transcript holds it; an empty text removes it. A growing text is appended, so a selection in it stays.
+   */
+  function setPreview(text) {
+    let node = tail.querySelector('.tx-live');
+    if (!text) {
+      if (!node) return;
+      node.remove();
+    } else {
+      if (!node) {
+        node = h('div', { class: 'tx-live', role: 'group', 'aria-label': t('trn.live') }, document.createTextNode(''));
+        tail.prepend(node);
+      }
+      const written = node.firstChild;
+      if (text.startsWith(written.data)) written.appendData(text.slice(written.data.length));
+      else written.data = text;
+    }
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
+  }
+
+  /** The pending removal of each bubble that is Sent and waits for its transcript message. */
+  const sentTimers = new Map();
 
   /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
   const pendingPics = new Map();
@@ -380,13 +467,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** The text of each waiting bubble, kept so it can be drawn again when the strings arrive (a chip's label is a string). */
   const pendingText = new Map();
 
+  /** The text of a quote's button: "Show more" while cut, "Show less" while open. */
+  const quoteLabel = (open) => t(open ? 'trn.collapseMsg' : 'trn.quote.more');
+
   /** The message text of a waiting bubble: the same view as a sent one, each picture token a chip (with its thumbnail when the box held one, without it otherwise). */
   function paintText(bubble, clientId) {
     const text = pendingText.get(clientId);
     if (text === undefined) return;
     const box = bubble.querySelector('.bubble-text');
     if (!copyReady()) box.replaceChildren();
-    else if (itemRenderer) box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId)));
+    else if (itemRenderer) repaintQuotes(box, quoteLabel, () => box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId))));
     else box.textContent = text;
   }
 
@@ -402,7 +492,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {
-      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
+      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
+        h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
     }
   }
 
@@ -417,8 +508,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
   function setDelivery(clientId, state, text, pics) {
     let bubble = ui.delivery.get(clientId);
-    if (state === 'sent' || state === 'gone') {
+    if (state === 'gone') {
       removeDelivery(clientId);
+      return;
+    }
+    // Sent is not the moment to go: the bubble stays, its line cleared, until the transcript message that replaces it is drawn (`settled`).
+    if (state === 'sent') {
+      if (!bubble) return;
+      bubble.dataset.state = state;
+      paintLine(bubble, clientId, state);
+      if (!sentTimers.has(clientId)) sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS));
       return;
     }
     const created = !bubble;
@@ -445,11 +544,21 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
   }
 
+  /** The items just given hold these waiting messages: they are drawn now and the bubbles go in the same task, so no frame shows both or neither. */
+  function settleDeliveries(ids) {
+    if (!Array.isArray(ids) || !ids.some((id) => ui.delivery.has(id))) return;
+    list.syncNow();
+    for (const id of ids) removeDelivery(id);
+    if (list.stick) list.scrollToEnd();
+  }
+
   /** Remove the pending bubble of `clientId` (Sent, a send that was refused and whose text went back into the box, or an entry taken back). */
   function removeDelivery(clientId) {
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    clearTimeout(sentTimers.get(clientId));
+    sentTimers.delete(clientId);
     pendingPics.delete(clientId);
     pendingText.delete(clientId);
   }
@@ -531,7 +640,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     ui.pics = new Map([...ui.pics].map(([key, value]) => [moved(key), value]));
     for (const state of [ui, beforeFocus]) {
       if (!state) continue;
-      for (const name of ['openGroups', 'closedGroups']) refill(state[name], [...state[name]].map(moved));
+      for (const name of ['openGroups', 'closedGroups', 'unfolded', 'openBubbles', 'openTables']) if (state[name]) refill(state[name], [...state[name]].map(moved));
       refill(state.openRows, [...state.openRows].map(([key, value]) => [moved(key), value]));
     }
   }
@@ -573,7 +682,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
-    'file.paths': (msg) => files.setPaths(msg),
+    'file.paths': (msg) => {
+      gesture.setMultiCursor(msg.multiCursor);
+      files.setPaths(msg);
+    },
     'file.stat': (msg) => files.onStat(msg),
     'file.notice': (msg) => files.onNotice(msg),
     'agents.subItems': (msg) => agentSub.onItems(msg),
@@ -587,8 +699,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       epoch = msg.epoch;
       seq = 0;
       ui.full.clear();
-      if (history === undefined) ui.pics.clear();
-      else shiftItemState(history);
+      if (history === undefined) {
+        ui.pics.clear();
+        ui.unfolded.clear();
+        ui.openBubbles.clear();
+        ui.openTables.clear();
+      } else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
       ui.limit.clear();
@@ -602,6 +718,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       let scroll = isObject(msg.scroll) ? msg.scroll : null;
       if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
+      settleDeliveries(msg.settled);
+      setPreview(msg.preview || '');
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -621,18 +739,27 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       seq = msg.seq;
       ui.lastIndex = msg.n - 1;
       const stuck = list.append(msg);
+      // In the same task as the records are drawn: the preview never stands beside its record, nor goes before it.
+      if (typeof msg.preview === 'string') {
+        list.syncNow();
+        setPreview(msg.preview);
+      }
+      settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
       if (!stuck) el.dot.hidden = false;
       const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();
     },
+    'transcript.preview'(msg) {
+      if (typeof msg.text === 'string') setPreview(msg.text);
+    },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
       const item = list.itemAt(msg.item);
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
     'transcript.imageData'(msg) {
@@ -665,7 +792,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       state.next = msg.next;
       state.total = msg.total;
       state.waiting = false;
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -674,7 +801,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       fetched.rows.push(...msg.rows);
       fetched.next = msg.next;
       ui.more.set(msg.item, fetched);
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     'composer.session'(msg) {
       if (copy === FALLBACK_COPY) earlySession = msg;
@@ -684,9 +811,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
     },
     'transcript.working'(msg) {
-      ui.working = isObject(msg.working) ? msg.working : null;
-      ui.live = msg.live === true;
-      list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
+      const working = isObject(msg.working) ? msg.working : null;
+      const live = msg.live === true;
+      // A new token count or start time changes the working line only: a group drawn again would fold what the reader unfolded.
+      const changed = live !== ui.live || Boolean(working) !== Boolean(ui.working) || Boolean(working && working.phase !== ui.working.phase);
+      ui.working = working;
+      ui.live = live;
+      if (changed) list.rows.querySelectorAll('.tx-item.group').forEach((node) => redraw(Number(node.dataset.i)));
       list.rows.querySelectorAll('.rewind').forEach((node) => {
         const off = Boolean(ui.working);
         const label = node.getAttribute('aria-label');
@@ -713,8 +844,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   window.addEventListener('message', (event) => {
     const msg = event.data;
-    if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string' || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
-    handlers[msg.type](msg);
+    if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string') return;
+    if (Object.prototype.hasOwnProperty.call(handlers, msg.type)) handlers[msg.type](msg);
+    else formats.message(msg);
   });
 
   /** A new reply is announced once, politely, while the view follows the end: its first words. */
@@ -830,11 +962,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    'quote-more': (target) => {
+      toggleQuote(target, quoteLabel);
+      list.schedule();
+    },
     bubble: (target) => {
       const bubble = target.closest('.bubble');
-      const open = bubble.classList.toggle('expanded');
-      target.setAttribute('aria-expanded', String(open));
-      target.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
+      const open = !bubble.classList.contains('expanded');
+      const index = itemOf(target);
+      list.holdAt(index);
+      keep(ui.openBubbles, index, open);
+      showBubble(bubble, open);
       list.schedule();
     },
     // The check shows only once the host says the text is on the clipboard (`transcript.copied`), never before.
@@ -882,6 +1020,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.askLarge(itemOf(target), rec, state.next);
     },
     'more-out': (target) => {
+      list.holdAt(itemOf(target));
+      ui.unfolded.add(target.dataset.fold);
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
       list.schedule();
@@ -899,25 +1039,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'table-more': (target) => {
       const open = target.getAttribute('aria-expanded') !== 'true';
-      const body = target.closest('.table').querySelector('tbody');
-      // The rows past the first 50 are kept as text until asked for, so a huge table costs no DOM at rest.
-      if (open && !body.querySelector('tr.extra') && target.dataset.more) {
-        const holder = document.createElement('tbody');
-        markup(holder, target.dataset.more);
-        body.append(...holder.children);
-      }
-      target.setAttribute('aria-expanded', String(open));
-      target.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: target.dataset.rows });
-      body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+      const index = itemOf(target);
+      const at = [...target.closest('.tx-item').querySelectorAll('.table')].indexOf(target.closest('.table'));
+      list.holdAt(index);
+      keep(ui.openTables, `${index}:${at}`, open);
+      showRows(target, open);
       list.schedule();
     },
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
     'agent-open': (target) => post('agents.transcript', { ref: target.dataset.id }),
     'agent-earlier': (target) => agentSub.earlier(target.dataset.id),
-    'diagram-copy': (target) => {
-      post('transcript.clip', { text: target.closest('figure').source || '' });
-      flash(target, 'trn.copied');
-    },
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
   };
 
@@ -941,7 +1072,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   el.scroller.addEventListener('click', (event) => {
     // A file link opens its path (file-links.js); the row or bubble around it does not also toggle.
-    if (event.target.closest('.fpath')) return;
+    if (event.target.closest('.fpath[data-linked]')) return;
     const link = event.target.closest('a[data-url]');
     if (link) {
       event.preventDefault();
@@ -964,7 +1095,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (event.detail > 0 && target.matches('.actions-row button')) target.blur();
   });
 
-  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
+  // The row under a user bubble (Rewind, time) exists only once the pointer or focus reached the message (DOM budget); a bubble is a tab stop, Rewind follows it in the order.
   const reachBubble = (event) => {
     const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
     if (!bubble || bubble.closest('.pending')) return;
@@ -1013,10 +1144,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   build();
   fitCodeSize();
+  const unwatchTables = watchTables(document.body);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
   const themeWatcher = new MutationObserver(() => {
     fitCodeSize();
-    diagrams.themeChanged();
+    formats.themeChanged();
   });
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   // A change of the editor font settings arrives as new variables on the root element: fit again.
@@ -1028,8 +1160,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     filesAbort.abort();
     themeWatcher.disconnect();
     fontWatcher.disconnect();
+    unwatchTables();
     list.dispose();
     agentSub.dispose();
+    formats.dispose();
     colourer.clear();
   });
 
@@ -1049,6 +1183,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   });
   // The session menu of the header and the Manage Directory dialog.
   mountSessionMenu({ root: document.getElementById('panel'), post, protocol: panel.protocol });
+  // Report Issue: the dialog, the "Report" buttons next to errors and the page's own error reports.
+  mountReport({ root: document.getElementById('panel'), post, protocol: panel.protocol });
   // The held queue above the box: the host's `queue.items`, one dashed item per message that waits for the end of the turn.
   queueView = mountQueue({ panel, t, ready: copyReady, onChange: () => {
     queueList.setAttribute('aria-label', t('queue.aria'));

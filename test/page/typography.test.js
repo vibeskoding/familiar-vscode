@@ -273,7 +273,7 @@ test('headings step down in size from the first to the third and stay above the 
     assert.ok(Number(m.hWeight) >= 600);
     near(m.hGap, 14, 'gap before a heading');
     assert.equal(m.link.deco, 'underline');
-    assert.equal(m.link.color, 'rgb(77, 170, 252)');
+    assert.equal(m.link.color, 'rgb(13, 71, 161)', 'the address colour of the light kind, the harness default');
   } finally {
     await page.close();
   }
@@ -321,7 +321,7 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
   try {
     const m = await page.evaluate(MEASURE);
     near(m.afterTable.gap, 22.6, 'table bottom to the next line centre');
-    assert.equal(m.afterTable.copyPos, 'absolute', 'the copy button takes no room');
+    assert.equal(m.afterTable.copyPos, 'static', 'the copy button has its own strip above the table, off the cells');
     await page.evaluate("document.getElementById('tx-scroller').scrollTop = 99999, true");
     await page.frames();
     const end = await page.evaluate(`(() => {
@@ -356,19 +356,19 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
   }
 });
 
-test('LC-038, 036: the bubble to the next reply is 5 to 10; the time under a bubble takes no room and shows on hover', { skip }, async () => {
+test('LC-038, 036: the bubble to the next reply holds the row of the message; the time there is hidden at rest and shows on hover', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(`(() => {
       const bubble = document.querySelector('.tx-item.user .bubble').getBoundingClientRect();
       const reply = document.querySelector('.tx-item.reply .md > p').getBoundingClientRect();
       document.querySelector('.tx-item.user .bubble').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-      const time = document.querySelector('.tx-item.user > .msg-time');
+      const time = document.querySelector('.user-row .msg-time');
       const s = getComputedStyle(time);
-      return { gap: reply.top - bubble.bottom, position: s.position, opacity: s.opacity };
+      return { gap: reply.top - bubble.bottom, opacity: s.opacity };
     })()`);
-    assert.ok(m.gap >= 5 && m.gap <= 10 + TOLERANCE, `bubble to reply: ${m.gap}`);
-    assert.equal(m.position, 'absolute');
+    // The row (20 px, then the reply's own 10) replaces the 5 to 10 of LC-036 (owner, 2026-12-23): a time never sits against its neighbour's block.
+    assert.ok(m.gap >= 30 && m.gap <= 30 + TOLERANCE, `bubble to reply: ${m.gap}`);
     assert.equal(m.opacity, '0');
   } finally {
     await page.close();
@@ -400,7 +400,7 @@ test('colour pass: under a dark theme the measured colours apply (body BFBFBF, b
     assert.equal(c.body, 'rgb(191, 191, 191)');
     assert.equal(c.strong, 'rgb(214, 214, 214)');
     assert.equal(c.title, 'rgb(214, 214, 214)', 'the header folder name, which took the title\'s place (OD-12)');
-    assert.equal(c.code, 'rgb(242, 242, 242)'); // the inline chip text: the owner-requested stronger chip (2026-12-22), not the reference DEDEDE
+    assert.equal(c.code, 'rgb(244, 143, 177)'); // the inline chip text: its own colour (owner request, 2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');
     assert.equal(c.tableBorder, 'rgb(50, 51, 52)');
@@ -418,7 +418,7 @@ test('colour pass: under a light theme the theme variables stand in (foreground 
     const c = await page.evaluate(COLOURS);
     assert.equal(c.body, 'rgb(204, 204, 204)');
     assert.equal(c.strong, 'rgb(204, 204, 204)');
-    assert.equal(c.code, 'rgb(204, 204, 204)');
+    assert.equal(c.code, 'rgb(136, 14, 79)', 'inline code keeps its own colour in a light theme');
     assert.equal(c.muted, 'rgb(157, 157, 157)');
     assert.equal(c.tableFill, 'rgb(25, 26, 27)');
     assert.equal(c.tableBorder, 'rgb(69, 69, 69)');

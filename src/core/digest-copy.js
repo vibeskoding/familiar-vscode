@@ -33,7 +33,12 @@ const COPY = Object.freeze({
   'digest.sends': 'Sends: {text}',
   'digest.undo': 'Undo',
   'digest.undo.text': 'undo #{n}',
-  'digest.seen': 'Seen',
+  'digest.seen.mark': 'Mark as seen', // ours
+  'digest.explain': 'Explain', // ours
+  'digest.explain.asked': 'Asked', // ours
+  'digest.search': 'Search decisions', // ours
+  'digest.search.found': '{n} of {total}', // ours
+  'digest.search.none': 'No decisions match', // ours
   'digest.draft': 'Put in the composer',
   'digest.age.aria': 'Asked {age}', // ours
   'digest.new': '{n} new. Show',

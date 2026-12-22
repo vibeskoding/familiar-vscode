@@ -12,6 +12,7 @@ const agents = require('./agents-protocol');
 const card = require('./card-protocol');
 const sq = require('./sq-protocol');
 const digest = require('./digest-protocol');
+const { FEATURE_IDS } = require('./report-features');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -120,10 +121,13 @@ const HISTORY_ROW = Object.freeze({
 });
 /** Up-arrow recall: a page of the user's earlier messages (text only, newest first) the host sends on request, and the changed tail it sends live. */
 const RECALL_MAX = 10000000;
-const RECALL_ITEM = Object.freeze({ i: { int: [0, RECALL_MAX] }, text: { string: 67108864 } });
+const RECALL_FILE = Object.freeze({ kind: { enum: ['image', 'file'] }, name: { string: 4096 }, token: { optional: { int: [1, 1e9] } }, gone: { optional: 'boolean' } });
+const RECALL_ITEM = Object.freeze({ i: { int: [0, RECALL_MAX] }, text: { string: 67108864 }, files: { optional: { array: { shape: RECALL_FILE }, max: 1000 } } });
 const RECALL_PAGE_MAX = 500;
 
 // ---- E3 ----
+/** The ids of the waiting bubbles the items of a transcript message replace. */
+const SETTLED = { array: { string: 64 }, max: 1000 };
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
 /** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
@@ -134,6 +138,8 @@ const MAX_URL_CHARS = 2048;
 /** A path written in the transcript: the longest path any supported operating system takes (Windows extended-length, 32,767 characters), a wire bound against a corrupt message. */
 const MAX_PATH_CHARS = 32767;
 const PATH = { string: MAX_PATH_CHARS };
+/** Paths asked about in one message (the page sends more in further messages): a wire bound, not a limit on what is linked. */
+const MAX_PATHS_PER_MESSAGE = 500;
 const LINE_NO = { optional: { int: [1, 2147483647] } };
 /** A search query: a wire bound against a corrupt message; nothing is refused for its length. */
 const MAX_TEXT_CHARS = 67108864;
@@ -149,6 +155,14 @@ const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting'
 /** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
 const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
 const WORKING = { since: { int: [0, 8640000000000000] }, tokens: { optional: { int: [0, 1e9] } }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
+
+/** The fields of the Report Issue dialog. */
+const REPORT_FORM = Object.freeze({
+  problem: { string: 200 }, feature: { enum: FEATURE_IDS }, notes: { string: MAX_CLIP_CHARS }, include: 'boolean', diagnostics: { string: MAX_CLIP_CHARS },
+});
+const REPORT_PROBLEM = Object.freeze({
+  id: { string: 200 }, feature: { enum: FEATURE_IDS }, cause: { string: 1000 }, effect: { string: 2000 }, time: { string: 40 }, count: { int: [1, MAX_INDEX] },
+});
 
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
 const INBOUND = Object.freeze({
@@ -185,21 +199,39 @@ const INBOUND = Object.freeze({
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
-  // A path as the text wrote it (never resolved by the page) and its line and column; the host resolves it against the session folder. `file.stat` asks whether it exists (hover and focus).
+  // A path as the text wrote it (never resolved by the page) and its line and column; the host resolves it against the session folder. `file.stat` asks which of the paths on the page exist, in batches.
   'file.open': { path: PATH, line: LINE_NO, col: LINE_NO },
-  'file.stat': { path: PATH },
+  'file.stat': { paths: { array: PATH, max: MAX_PATHS_PER_MESSAGE } },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
-  // A diagram to open in the separate panel: its drawing as the page's `data:` URL and its source; the host checks the URL again (diagram-viewer.js) and derives the tab title itself.
-  'diagram.open': { url: { string: MAX_CLIP_CHARS }, source: { string: MAX_CLIP_CHARS } },
+  // Open the text of a code block as an untitled document (nothing runs, nothing is written): the text and the fence's language word.
+  'code.open': { text: { string: MAX_CLIP_CHARS }, language: { optional: { string: 24 } } },
+  // ---- WP8 (preview panel): a fenced block to show large, and its new source. The host detects the format again and derives the title. ----
+  'preview.open': { key: { string: 200 }, lang: { string: 24 }, source: { string: MAX_CLIP_CHARS } },
+  'preview.update': { key: { string: 200 }, source: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
+  // WP3 and WP4 (docs/rendering.md): pictures of tool results and of replies. Numbers and a key only, never a path.
+  'render.toolImage': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] } },
+  'render.toolImageView': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] } },
+  'render.replyImage': { ...ITEM, key: { string: 16 }, open: { optional: 'boolean' } },
   // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----
   'session.tour': {},
   'session.goSessions': {},
   // Retry of the one error a load or a start shows.
   'transcript.retry': {},
+  // Reload panel on the page that could not load its files (panel-boot.js).
+  'panel.reload': {},
   'session.takeover': {},
   'session.showTab': {},
+  // ---- Report Issue ----
+  'report.ready': {},
+  'report.close': {},
+  'report.open': { width: { int: [0, MAX_INDEX] }, code: { optional: { string: 80 } }, feature: { optional: { enum: FEATURE_IDS } } },
+  'report.clear': { width: { int: [0, MAX_INDEX] } },
+  'report.preview': { ...REPORT_FORM, images: { int: [0, MAX_INDEX] }, seq: { int: [0, MAX_INDEX] } },
+  // The pictures the user picked, pasted or dropped, as PNG base64 the page drew (never a file name or a path).
+  'report.submit': { ...REPORT_FORM, confirmed: 'boolean', images: { array: { string: MAX_PICTURE_CHARS }, max: 1000 } },
+  'report.fault': { kind: { enum: ['page.error', 'page.rejection', 'load.stuck', 'diagram.failed'] }, stack: { string: MAX_PATH_CHARS }, root: { string: MAX_URL_CHARS } },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...agents.AGENTS_INBOUND,
@@ -214,8 +246,8 @@ const OUTBOUND = Object.freeze({
   init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
   diff: { diff: { nullable: 'object' } },
   // The session folder and the user's home, for showing a path relative to them (the page never resolves a path), sent with the transcript and when the folder changes.
-  'file.paths': { cwd: { optional: PATH }, home: { optional: PATH } },
-  'file.stat': { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } },
+  'file.paths': { cwd: { optional: PATH }, home: { optional: PATH }, multiCursor: { optional: { enum: ['alt', 'ctrlCmd'] } } },
+  'file.stat': { results: { array: { shape: { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } } }, max: MAX_PATHS_PER_MESSAGE } },
   'file.notice': { kind: { enum: ['missing', 'pending', 'refused'] }, path: PATH },
   title: { title: { string: MAX_TITLE_CHARS } },
   // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
@@ -232,14 +264,21 @@ const OUTBOUND = Object.freeze({
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
     history: { optional: { int: [0, MAX_INDEX] } },
+    settled: { optional: SETTLED }, preview: { optional: { string: MAX_TEXT_CHARS } },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
-    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
+    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED },
+    preview: { optional: { string: MAX_TEXT_CHARS } },
   },
+  // The reply being written, read from the session's screen (empty: none). `transcript.init` and `transcript.append` carry it too, so record and preview swap in one step.
+  'transcript.preview': { text: { string: MAX_TEXT_CHARS } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
+  // WP3 and WP4 (docs/rendering.md).
+  'render.toolImageData': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
+  'render.replyImageData': { ...ITEM, key: { string: 16 }, state: { enum: ['shown', 'ask', 'none'] }, name: { optional: { string: MAX_PATH_CHARS } }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_INDEX] }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, note: { optional: { string: 500 } } },
@@ -258,6 +297,14 @@ const OUTBOUND = Object.freeze({
   'recall.tail': { from: { int: [0, RECALL_MAX] }, items: { array: { shape: RECALL_ITEM }, max: RECALL_MAX } },
   // The keybinding of the History command: the page opens the popover, or closes it when it is open.
   'history.toggle': {},
+  // ---- Report Issue ----
+  'report.enabled': { on: 'boolean' },
+  'report.show': { code: { optional: { string: 80 } }, feature: { optional: { enum: FEATURE_IDS } } },
+  'report.data': {
+    problems: { array: { shape: REPORT_PROBLEM }, max: 1000 }, selected: { string: 200 }, feature: { enum: FEATURE_IDS }, diagnostics: { string: MAX_CLIP_CHARS },
+  },
+  'report.preview': { text: { string: MAX_CLIP_CHARS }, seq: { int: [0, MAX_INDEX] } },
+  'report.done': { state: { enum: ['opened', 'clipboard', 'failed', 'review'] }, files: { array: { string: 80 }, max: 1001 }, folder: { string: MAX_PATH_CHARS } },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
   ...agents.AGENTS_OUTBOUND,

@@ -22,23 +22,25 @@ test('the policy forbids everything by default and allows scripts only with the 
   assert.match(page, /<meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'nonce-/);
 });
 
-test('every script and style element carries the nonce; the one script is from a file, and the copy is a data block', () => {
+test('every script and style element carries the nonce; one script is from a file, one is the boot script in the head, and the copy is a data block', () => {
   const page = html();
   const all = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
   for (const script of all) assert.match(script, new RegExp(`nonce="${NONCE}"`));
   const scripts = all.filter((s) => !/type="application\/json"/.test(s));
-  assert.equal(scripts.length, 1);
-  assert.match(scripts[0], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
+  assert.equal(scripts.length, 2);
+  assert.doesNotMatch(scripts[0], /src=/, 'the boot script is inline');
+  assert.ok(page.indexOf(scripts[0]) < page.indexOf('<link'), 'before the stylesheets');
+  assert.match(scripts[1], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
   for (const style of page.matchAll(/<style\b[^>]*>/g)) assert.match(style[0], new RegExp(`nonce="${NONCE}"`));
-  assert.equal([...page.matchAll(/<style\b/g)].length, 1);
+  assert.equal([...page.matchAll(/<style\b/g)].length, 2, 'the tokens and the critical boot rules');
 });
 
 test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
   const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
   const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
-  assert.equal(scripts.length, 4, 'the copy, the cards\' copy, the page script and history.js');
-  assert.match(scripts[3], new RegExp(`nonce="${NONCE}"`));
-  assert.match(scripts[3], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.equal(scripts.length, 5, 'the boot script, the copy, the cards\' copy, the page script and history.js');
+  assert.match(scripts[4], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[4], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
   assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
   assert.match(page, /id="history-pop" role="dialog" aria-label="Chat history" hidden/);
   assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search this chat…"/);
@@ -66,9 +68,9 @@ test('the page carries the protocol version and the tokens, and no literal colou
   assert.deepEqual(tokens.literalColours(page.replace(tokens.toFixedCss(), '')), [], 'the only literals are the fixed colours per theme kind');
 });
 
-test('the header has the buttons in the contract order: title, context text, task list, pill, approvals, bookmark, history, new chat, session menu (owner 2026-12-22: no add-folder button, the menu holds Add Directory)', () => {
+test('the header has the buttons in the contract order: the left group (folder, worktree, branch, diff, pull request), then task list, bookmark, history, approvals, new chat, menu (owner 2026-12-23)', () => {
   const page = html();
-  const order = ['title', 'hdr-ctx', 'todo', 'pill', 'approvals', 'bookmark', 'history', 'new-chat', 'session-menu-button'].map((id) => page.indexOf(` id="${id}"`));
+  const order = ['dir', 'gt-wt', 'gt-branch', 'pill', 'gt-pr', 'title', 'todo', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button'].map((id) => page.indexOf(` id="${id}"`));
   assert.ok(order.every((i) => i > 0), 'all present');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order');
   assert.equal(new Set(ids(page)).size, ids(page).length, 'ids are unique');
@@ -84,7 +86,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
     assert.match(b, /title="[^"]+"/);
   }
   const header = page.split('<footer')[0];
-  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 12, 'the eight icon buttons, the pane close and the three git tag glyphs');
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 13, 'the eight icon buttons, the pane close, the folder glyph and the three git tag glyphs');
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" tabindex="-1" hidden>/);
   assert.ok(!page.includes('agents-pane'), 'the Agents popup is built on its first open: no markup, no element in the page at rest');
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
@@ -161,7 +163,7 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 37, 'our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
+  assert.equal(Object.keys(icons.ICONS).length, 39, 'the wrap glyph of a code block, our own help glyph of the Explain button, our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
   for (const name of ['bookmark', 'history', 'add', 'ellipsis', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
@@ -170,17 +172,17 @@ test('the webview scripts read the version from the page, build no markup from m
   const read = (...parts) => fs.readFileSync(path.resolve(__dirname, '..', '..', ...parts), 'utf8');
   const header = read('media', 'panel', 'panel.js');
   const webviewDir = path.resolve(__dirname, '..', '..', 'src', 'webview');
-  const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
+  const files = fs.readdirSync(webviewDir, { recursive: true }).filter((f) => f.endsWith('.js'));
   const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
   const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
-  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts].join('\n');
+  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts, read('src', 'core', 'panel-boot.js')].join('\n');
   assert.match(header, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
-  // innerHTML is set in exactly the places that make fixed or escaped markup: the Markdown output (dom.js), a fixed icon (diagram.js),
+  // innerHTML is set in exactly the places that make fixed or escaped markup: the Markdown output and fixed icons (dom.js),
   // the highlighter's output (colour.js); markdown.js only mentions it in a comment.
   const withInner = files.filter((f) => /innerHTML/.test(read('src', 'webview', f))).sort();
-  assert.deepEqual(withInner, ['colour.js', 'diagram.js', 'dom.js', 'markdown.js']);
+  assert.deepEqual(withInner, ['colour.js', 'dom.js', 'markdown.js']);
   const all = `${header}\n${page}`;
   for (const type of Object.keys(protocol.INBOUND)) assert.ok(all.includes(`'${type}'`), `a script sends ${type}`);
   for (const type of Object.keys(protocol.OUTBOUND)) assert.match(all, new RegExp(`\\b${type}\\b`), `a script handles ${type}`);
@@ -189,11 +191,12 @@ test('the webview scripts read the version from the page, build no markup from m
 test('the header has the session folder button and the git tags in place of the drawn title; the heading stays, the region is named', () => {
   const page = html();
   const header = page.split('<footer')[0];
-  const order = ['id="dir"', 'id="gtags"', 'id="gt-branch"', 'id="gt-wt"', 'id="gt-pr"', 'id="title"', 'id="hdr-ctx"'].map((m) => header.indexOf(m));
+  const order = ['id="dir"', 'id="gtags"', 'id="gt-wt"', 'id="gt-branch"', 'id="pill"', 'id="gt-pr"', 'id="title"'].map((m) => header.indexOf(m));
   assert.ok(order.every((i) => i > 0) && [...order].sort((a, b) => a - b).join() === order.join(), `the folder, then its tags, then the heading that takes the room, then the context text: ${order}`);
   assert.match(page, /<div class="panel" id="panel" role="region" data-pane="closed">/);
   assert.match(page, /<button type="button" class="dir" id="dir" aria-label="[^"]+" title="[^"]+" hidden>/, 'hidden until the host names the folder');
   for (const id of ['gt-branch', 'gt-pr']) assert.match(page, new RegExp(`<button type="button" class="gtag" id="${id}" aria-label="[^"]+" title="[^"]+" hidden>`));
-  assert.match(page, /id="gt-wt" title="[^"]+" hidden>/, 'the worktree tag is not a button');
+  assert.match(page, /<span class="gtag gtag-wt" id="gt-wt" role="img" hidden>/, 'the worktree tag is not a button; its name arrives with the worktree');
+  assert.doesNotMatch(page, /hdr-ctx/, 'the context figure left the header: the composer ring is the one place');
   assert.doesNotMatch(page, /id="title" title=/, 'the heading has no tooltip: it is not drawn');
 });

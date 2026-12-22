@@ -6,6 +6,7 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
+const { bootCss, bootScript, bootMarkup } = require('./panel-boot');
 const cardCopy = require('./card-copy');
 const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
@@ -91,6 +92,7 @@ const MENU = Object.freeze([
   ['terminal', 'terminal'], ['rename', 'session'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], null,
   ['compact', 'compact'], null,
   ['copyTitle'], ['copyId'], ['copyDir'], null,
+  ['report'],
   ['delete', 'session'],
 ]);
 
@@ -98,7 +100,7 @@ const MENU = Object.freeze([
 function sessionMenu(t) {
   const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon', 'compact'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
   const items = MENU.map((row) => (row
-    ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
+    ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
     : '<div role="separator" class="smn-sep"></div>')).join('');
   return `<div class="session-menu" id="session-menu" role="menu" aria-label="${escapeHtml(t('smn.button'))}" hidden${reasons}>${items}</div>
     <p class="smn-toast" id="smn-toast" role="status" aria-live="polite" data-copied="${escapeHtml(t('smn.copied'))}"></p>`;
@@ -140,7 +142,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -177,29 +179,32 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
 ${toCss()}</style>
+<style nonce="${nonce}">
+${bootCss()}</style>
+<script nonce="${nonce}">${bootScript(PROTOCOL_VERSION)}</script>
 <link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
-${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
+${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n<link rel="stylesheet" href="${transcript.assetBase}/renderers.css">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <!--sprite-->
+${bootMarkup({ aria: escapeHtml(t('st.loading.aria') || ''), line: escapeHtml(t(starting ? 'st.loading.starting' : 'st.loading') || ''), failed: escapeHtml(t('st.boot.failed') || ''), reload: escapeHtml(t('st.boot.reload') || '') })}
 <div class="panel" id="panel" role="region" data-pane="closed">
   <header class="header" id="header">
-    <!-- Header order, left to right (owner, 2026-12-22): the session folder and its git tags (the title is not drawn: the tab shows the session name), context window text, task list, diff pill, approvals (ours), decisions (ours), bookmark, history, new chat, session menu. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
+    <!-- Header order, left to right (owner, 2026-12-23). Left group: session folder, worktree ("wtree"), branch, diff pill, pull request. The title is not drawn (the tab shows the session name) and takes the room in between. Right group: task list, decisions (ours), bookmark, history, approvals (ours), new chat, session menu. A hidden button takes no room. -->
     <div class="header-inner">
-      <button type="button" class="dir" id="dir" aria-label="${escapeHtml(t('hdr.dir'))}" title="${escapeHtml(t('hdr.dir'))}" hidden><span class="dir-parent" id="dir-parent"></span><span class="dir-name" id="dir-name"></span></button>
-      <div class="gtags" id="gtags" hidden>
+      <button type="button" class="dir" id="dir" aria-label="${escapeHtml(t('hdr.dir'))}" title="${escapeHtml(t('hdr.dir'))}" hidden>${use('folder')}<span class="dir-parent" id="dir-parent"></span><span class="dir-name" id="dir-name"></span></button>
+      <div class="gtags" id="gtags">
+        <span class="gtag gtag-wt" id="gt-wt" role="img" hidden>${use('repo-forked')}<span class="gtag-text">${escapeHtml(t('hdr.git.worktree'))}</span></span>
         <button type="button" class="gtag" id="gt-branch" aria-label="${escapeHtml(t('hdr.git.branch'))}" title="${escapeHtml(t('hdr.git.branch'))}" hidden>${use('git-branch')}<span class="gtag-text" id="gt-branch-text"></span></button>
-        <span class="gtag gtag-wt" id="gt-wt" title="${escapeHtml(t('hdr.git.worktree.aria'))}" hidden>${use('repo-forked')}<span class="gtag-text">${escapeHtml(t('hdr.git.worktree'))}</span></span>
+        <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
         <button type="button" class="gtag" id="gt-pr" aria-label="${escapeHtml(t('hdr.git.pr'))}" title="${escapeHtml(t('hdr.git.pr'))}" hidden>${use('git-pull-request')}<span class="gtag-text" id="gt-pr-text"></span></button>
       </div>
       <h1 class="title" id="title">${escapeHtml(title)}</h1>
-      <button type="button" class="ctx" id="hdr-ctx" aria-haspopup="true" hidden></button>
       ${todo}
-      <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
-      ${approvals}
       ${decisions}
       <div class="actions">
         ${bookmark}
         ${history}
+        ${approvals}
         ${newChat}
         ${menuButton(t)}
       </div>

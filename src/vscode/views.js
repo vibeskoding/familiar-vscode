@@ -529,7 +529,7 @@ class ProjectsProvider extends BaseProvider {
   }
 }
 
-/** Agent-view sessions and the sessions open in a chat panel, by folder, or by the user's own groups (Ungrouped last) in custom mode; archived ones left out. */
+/** Agent-view sessions and the sessions open in a chat panel, by folder, or by the user's own groups (Ungrouped last; a flat list while there is no group) in custom mode; archived ones left out. */
 class BackgroundProvider extends BaseProvider {
   constructor(data) {
     super();
@@ -544,6 +544,8 @@ class BackgroundProvider extends BaseProvider {
     this.store = store;
     const live = withPanelRows(this.data.background().filter((s) => !this.data.archived(s, store)), this.data.panelRows());
     if (this.data.groupBy() === 'folder') return yield* this.folderNodesGen(live, 'background', store.alias);
+    // Without a group of the user's own there is nothing to tell apart: the sessions are listed directly, with no Ungrouped node.
+    if (!(store.groups || []).length) return yield* mapSliced(live.sort(this.data.compare()), (s) => this.sessionItem(s, 'background', { retry: this.retryOf(s) }, store));
     return yield* mapSliced(model.groupBackground(live, store, this.data.compare()), (g) => {
       // The batch actions apply to background jobs only, as for a folder group; a group has no folder on disk, so no path.
       const jobs = g.sessions.filter(isBackgroundRow);

@@ -36,7 +36,7 @@ The tokens are the keys of `PALETTE` in `tools/status-icons/generate.js`, the on
 
 ## Shapes
 
-All shapes are small circles of the same outer diameter. The diagonal runs from the upper left to the lower right.
+All shapes are small circles of the same outer diameter. In the 16 px icon box the glyph is 11 px wide and sits from 4 to 15 px, right of the middle, so that it stays 3 px clear of the indent guide VS Code draws on the first pixel of a grouped row. The diagonal runs from the upper left to the lower right.
 
 | Location | Shape |
 |---|---|
@@ -46,7 +46,7 @@ All shapes are small circles of the same outer diameter. The diagonal runs from 
 | Inside fork | The same, with two breaks in the unfilled part of the ring |
 | Outside | A hollow ring |
 | Outside fork | A ring with two breaks |
-| Any, while running | A turning arc; it stands still under reduced motion |
+| Any, while running | A turning arc over a faint full circle, with the centre, diameter and stroke of the hollow ring; it stands still under reduced motion |
 
 ## States
 

@@ -6,9 +6,6 @@ const cliversion = require('./cliversion');
 const { MODES } = require('./composer-protocol');
 const model = require('./model');
 const models = require('./models');
-const { figure } = require('./panel-format');
-const { copy } = require('./panel-copy');
-const logic = require('./composer-logic');
 const probes = require('./input-probe');
 
 const CONTEXT_LIMIT_TOKENS = 200000;
@@ -17,7 +14,7 @@ const LARGE_CONTEXT_MARK = '[1m]';
 const MAX_CHARS = 120;
 const BYPASS = 'bypassPermissions';
 /** FC-CMP-07: the share of the context window from which the ring shows, when the setting is absent or not a number. */
-const RING_AT_DEFAULT = 50;
+const RING_AT_DEFAULT = 0;
 const PERCENT_MAX = 100;
 
 /** The ring threshold of the setting: a whole percent from 0 to 100, else the default. O(1). */
@@ -61,19 +58,6 @@ function modeOffer(modes, current) {
   return step.ok ? { modeNext: step.next, modeNeedsConfirm: step.needsConfirm } : { modeNext: null, modeNeedsConfirm: false };
 }
 
-/** The context usage as the terminal writes it, `90k/1M 9%`, or null when the figures are not known. O(1). */
-function contextText(tokens) {
-  if (!tokens) return null;
-  return `${figure(tokens.used, copy)}/${figure(tokens.limit, copy)} ${logic.percentUsed(tokens.used, tokens.limit)}%`;
-}
-
-/** The same figures in words for the accessible name and the tooltip: `Context: 861 thousand of 1 million tokens used, 86 percent`, or null when unknown. O(1). */
-function contextWords(tokens) {
-  if (!tokens) return null;
-  const words = (key, vars) => copy(key === 'fmt.k' ? 'cmp.ctx.k' : 'cmp.ctx.m', vars);
-  return copy('cmp.ctx.words', { used: figure(tokens.used, words), limit: figure(tokens.limit, words), pct: logic.percentUsed(tokens.used, tokens.limit) });
-}
-
 /**
  * `composer.session` payload. `row` is the session's `claude agents --json` row or undefined (not live); `records` the transcript tail;
  * `nowMs` the time; `holder` who has the session open outside Familiar (`session-state.holderOf`), `takeover` that the user chose to continue anyway (FC-SES-06); `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count; `modelInfo` (`{ key, efforts }`) is what the capability snapshot says of the current model, else the seed catalogue answers.
@@ -110,8 +94,6 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     ownCompactions: [],
     agents,
     tasks,
-    ctx: contextText(usage),
-    ctxWords: contextWords(usage),
     clock: { visible: clock.state !== 'hidden', state: clock.state, minutes: clock.minutes, ttl: clock.ttl },
     ttlSetting: null,
     ttlSupported: cliversion.supportsCacheTtl(version),
@@ -129,4 +111,4 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
  */
 const cacheTtlLocked = (env) => Boolean(env && (env.FORCE_PROMPT_CACHING_5M || env.CLAUDE_CODE_PROMPT_CACHE_TTL));
 
-module.exports = { cacheTtlLocked, CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, ringThreshold, contextText, contextWords, sessionPayload };
+module.exports = { cacheTtlLocked, CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, ringThreshold, sessionPayload };

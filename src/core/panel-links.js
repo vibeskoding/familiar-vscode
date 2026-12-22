@@ -26,4 +26,42 @@ function safeUrl(value) {
   return url.href;
 }
 
-module.exports = { safeUrl, MAX_URL_CHARS };
+/** Characters that end an address written in running text or code. */
+const URL_END = new Set([' ', '\t', '\n', '\r', '"', "'", '`', '<', '>', '|', '\\', '{', '}', '^']);
+const URL_TAIL = new Set(['.', ',', ';', ':', '!', '?', '*']);
+const CLOSERS = { ')': '(', ']': '[' };
+const isWordChar = (c) => /[A-Za-z0-9]/.test(c || '');
+
+/** Where the address that starts at `from` ends: at a delimiter, without the punctuation of the sentence or a bracket it did not open. O(length of the address). */
+function urlEnd(text, from) {
+  let end = from;
+  while (end < text.length && !URL_END.has(text[end])) end++;
+  const open = { '(': 0, '[': 0 };
+  const close = { ')': 0, ']': 0 };
+  for (let i = from; i < end; i++) {
+    if (text[i] in open) open[text[i]]++;
+    else if (text[i] in close) close[text[i]]++;
+  }
+  for (;;) {
+    const last = text[end - 1];
+    if (last in close && close[last] > open[CLOSERS[last]]) close[last]--;
+    else if (!URL_TAIL.has(last)) return end;
+    end--;
+  }
+}
+
+/** `{ start, end, url }` of every http and https address in `text` that may be opened (`safeUrl`), in order. O(length). */
+function scanUrls(text) {
+  const out = [];
+  const found = /https?:\/\//g;
+  for (let match = found.exec(text); match; match = found.exec(text)) {
+    if (isWordChar(text[match.index - 1])) continue;
+    const end = urlEnd(text, match.index);
+    const url = safeUrl(text.slice(match.index, end));
+    if (url) out.push({ start: match.index, end, url });
+    found.lastIndex = Math.max(end, found.lastIndex);
+  }
+  return out;
+}
+
+module.exports = { safeUrl, scanUrls, MAX_URL_CHARS };

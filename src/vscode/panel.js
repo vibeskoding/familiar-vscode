@@ -6,6 +6,7 @@
 // and following a session across `/clear` and `/cd` are `PanelSessions` (panel-sessions.js).
 // The container only opens, reveals, restores and disposes tabs; what a message does is the Router's table, and when the diff is read
 // is the DiffPoller's business.
+const os = require('os');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -34,19 +35,25 @@ const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
+const { realpathNoShare } = require('../core/safe-path');
 const { PanelChat } = require('./panel-chat');
 const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
+const { PanelStream } = require('./panel-stream');
 const { PanelSideQuestion } = require('./panel-sq');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
-const { Transcripts } = require('./panel-transcript');
-const { DiagramViewer } = require('./panel-diagram');
+const { Transcripts, openFile } = require('./panel-transcript');
+const { PreviewPanel } = require('./panel-preview');
+const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
+const { findTab } = require('./panel-changes');
+const { SessionEvents, TYPES } = require('../core/session-events');
+const { PANEL_MESSAGES: REPORT_MESSAGES } = require('./report');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -100,8 +107,12 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason }) {
     this.context = context;
+    this.sessionEvents = sessionEvents;
+    this.goneReason = goneReason;
+    /** The tabs a dismiss closed (session id to tab state), so that its undo brings them back. */
+    this.dismissed = new Map();
     this.life = life;
     this.data = data;
     this.folders = folders;
@@ -124,8 +135,26 @@ class ChatPanels {
     this.bookmarks = new Bookmarks(context.globalState);
     // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
     this.images = new ImageViewer({ extensionPath: context.extensionPath });
+    // The reply being written, read from the screen of a working session whose panel is visible (panel-stream.js).
+    this.stream = new PanelStream({
+      post: (entry, message) => this.post(entry, message),
+      entries: this.entries,
+      claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
+      cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+      enabled: () => isTrusted() && vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,
+      pidOf: (entry) => {
+        const row = (this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || []).find((r) => r.pid && r.id === entry.state.jobId);
+        return row && row.pid;
+      },
+    });
+    // The preview tab: a block of a reply, or a file a transcript names when a format draws it.
+    this.preview = new PreviewPanel({ extensionPath: context.extensionPath, openEditor: openFile, goneReason: async (sessionId) => this.goneReason && this.goneReason({ sessionId }) });
+    const attachmentsDir = context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined;
     this.transcripts = new Transcripts({
+      stream: this.stream,
       images: this.images,
+      attachmentsDir,
+      preview: this.preview,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
@@ -139,6 +168,7 @@ class ChatPanels {
         this.chat.onInit(entry);
       },
       onText: (entry, result) => this.chat.onText(entry, result),
+      settle: (entry, items) => this.composer.settle(entry, items),
       onGrow: (entry) => {
         this.followFolder(entry).catch(NOOP);
         entry.poller.trigger().catch(NOOP);
@@ -172,13 +202,16 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('addDir.pick', (entry) => this.pickFolder(entry))
+      .on('panel.reload', (entry) => this.reloadPage(entry))
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
+    // Report Issue: the reporter of the extension (vscode/report.js) sets `this.reporter`; without one these do nothing.
+    for (const type of REPORT_MESSAGES) this.router.on(type, (entry, msg) => this.reporter && this.reporter.fromPanel(entry, msg));
     this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
     // ---- E3 ----
     this.transcripts.attach(this.router);
     // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
-    this.diagrams = new DiagramViewer({ extensionPath: context.extensionPath }).register(this.router);
+    this.preview.register(this.router);
     new PanelSessionStates().attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
@@ -215,7 +248,7 @@ class ChatPanels {
       agentsCount: (entry) => this.agentsPanes.count(entry),
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
       input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
-      storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
+      storageDir: attachmentsDir,
       memento: context.globalState, life,
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
@@ -242,6 +275,10 @@ class ChatPanels {
       configDir,
       life,
       answers: input.answers,
+      openTerminal: (sessionId) => {
+        const entry = [...this.entries.values()].find((e) => e.state.sessionId === sessionId);
+        return entry ? this.composer.terminal(entry) : undefined;
+      },
     }).register(this.router);
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
     if (context.secrets && context.globalStorageUri) {
@@ -259,13 +296,21 @@ class ChatPanels {
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
-    // Pasted files stay while their session exists (a sent message names them); only old files of sessions that are gone are removed (30 days).
-    this.composer.sweep((id) => (this.rowsOf(new Set([id])).get(id) || []).length > 0).catch(NOOP);
+    // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
+    this.composer.sweep().catch(NOOP);
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
+      this.preview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
+      // The modifier that opens a link follows the editor's multi-cursor setting, at once.
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
+      }),
       this.events,
+      this.stream,
+      vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),
+      this.sessionEvents.subscribe((event) => this.onSessionEvent(event)),
       // ---- E3 ----
     ];
   }
@@ -315,7 +360,9 @@ class ChatPanels {
         if (entry.disposed || !newest || entry.state.sessionId !== sessionId || (entry.movedAt && newest.at < entry.movedAt)) continue;
         const before = folderOf(entry);
         // A folder that is gone (a removed worktree) is not where the session works: the job's folder stands.
-        entry.current = await host.isDirectory(newest.cwd) ? newest.cwd : undefined;
+        // The folder comes from the transcript (a `cd` the model ran): a network one is not even looked at unless the user's own folder holds it.
+        const reached = await realpathNoShare(newest.cwd, [entry.state.cwd, os.homedir()]).catch(() => undefined);
+        entry.current = reached && await host.isDirectory(reached) ? newest.cwd : undefined;
         if (entry.disposed || entry.state.sessionId !== sessionId) continue;
         if (folderOf(entry) !== before) this.folderChanged(entry);
       } while (entry.folderAgain);
@@ -377,7 +424,7 @@ class ChatPanels {
     this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
-    this.composer.queue.attached(entry);
+    this.composer.queue.attached(entry, draftId);
     // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
     if (entry.ready) {
       this.transcripts.onReady(entry).catch(NOOP);
@@ -389,6 +436,7 @@ class ChatPanels {
   /** The draft's session did not start: the tab stays, with the sentence and Retry in place of the bar, and the typed text in the box. */
   failDraft(entry, sentence) {
     entry.startError = sentence;
+    notify.record('start.failed');
     this.post(entry, panelProtocol.message('transcript.status', { epoch: 0, status: 'startFailed', note: sentence }));
   }
 
@@ -417,12 +465,94 @@ class ChatPanels {
     }
     try {
       panel.title = state.title;
-      this.attach(panel, state);
+      const entry = this.attach(panel, state);
+      // The start of a new session ran in the window that was reloaded: nothing will attach it, so the tab offers Retry.
+      if (state.draftId && !state.sessionId) entry.startError = panelCopy.copy('new.err.interrupted');
+      if (state.sessionId) this.closeIfGone(entry).catch(NOOP);
     } catch (e) {
       panel.dispose();
       console.error('Familiar panel: a restored tab could not load:', e && e.message);
       notify.error(panelCopy.copy('err.load'));
     }
+  }
+
+  // ---------- the session-change event ----------
+
+  onSessionEvent(event) {
+    if (event.type === TYPES.gone) this.sessionGone(event);
+    else if (event.type === TYPES.back) this.sessionBack(event.sessionId);
+    else if (event.type === TYPES.jobRemoved) this.forgetJob(event.jobId);
+  }
+
+  /** A restored tab whose session was deleted or dismissed while no window was looking closes as soon as that is known. */
+  async closeIfGone(entry) {
+    if (!this.goneReason) return;
+    const { sessionId } = entry.state;
+    const reason = await this.goneReason(entry.state);
+    if (reason && !entry.disposed && entry.state.sessionId === sessionId) this.sessionEvents.gone(sessionId, reason, { purge: true });
+  }
+
+  /** The session was deleted or dismissed: its tab, the viewers opened from it and its changes tab close; `purge` also discards what was held. */
+  sessionGone({ sessionId, purge }) {
+    const entry = this.entries.get(sessionId);
+    if (entry) {
+      if (!purge) this.dismissed.set(sessionId, entry.state);
+      if (entry.changesTitle) this.closeTab(findTab(entry.changesTitle));
+      entry.panel.dispose();
+    } else {
+      this.closeUnrevived(sessionId);
+    }
+    this.images.closeOf(sessionId);
+    this.preview.closeOf(sessionId);
+    if (!purge) return;
+    this.dismissed.delete(sessionId);
+    this.composer.queue.discard(sessionId);
+  }
+
+  /**
+   * A tab restored by a reload and not looked at since has no page and no entry yet, only its title: close it when that title is this session's
+   * and no open tab carries it too. (One that stays is checked when the editor restores it, `closeIfGone`.) O(tabs + rows).
+   */
+  closeUnrevived(sessionId) {
+    // Every listed row, a dismissed one included: the views hide it already, its title is still the tab's.
+    const rows = [...(this.data.sessions || []), ...(this.data.projects || [])].filter((r) => r && r.sessionId === sessionId);
+    if (!rows.length) return;
+    const title = panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session');
+    if ([...this.entries.values()].some((e) => e.state.title === title)) return;
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs || []).filter((t) => t.label === title && t.input && String(t.input.viewType).endsWith(VIEW_TYPE));
+    if (tabs.length === 1) this.closeTab(tabs[0]);
+  }
+
+  closeTab(tab) {
+    if (tab) Promise.resolve(vscode.window.tabGroups.close(tab)).catch(NOOP);
+  }
+
+  sessionBack(sessionId) {
+    const state = this.dismissed.get(sessionId);
+    this.dismissed.delete(sessionId);
+    if (state && !this.entries.has(sessionId)) this.create(state);
+  }
+
+  /** Familiar removed this job itself: a tab that carried it must not read its absence later as a dismiss. */
+  forgetJob(jobId) {
+    for (const entry of this.entries.values()) {
+      if (entry.state.jobId !== jobId) continue;
+      const { jobId: _removed, ...state } = entry.state;
+      entry.state = state;
+      this.post(entry, panelProtocol.message('state', { state }));
+    }
+  }
+
+  /** The messages still held for the chat tab of a session, for the delete and dismiss questions. */
+  queuedCount(sessionId) {
+    return this.composer.queue.countOf(sessionId);
+  }
+
+  /** The page again, with fresh addresses of its files: the Reload panel button of a page that could not load them. */
+  reloadPage(entry) {
+    entry.ready = false;
+    entry.panel.webview.options = this.webviewOptions();
+    entry.panel.webview.html = this.html(entry.panel, entry.state);
   }
 
   /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
@@ -495,10 +625,10 @@ class ChatPanels {
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
-      // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       reserveApprovals: true,
-      csp: { 'img-src': ['data:'] },
+      starting: Boolean(state.draftId && !state.sessionId),
+      csp: renderCsp(),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
   }
@@ -521,9 +651,15 @@ class ChatPanels {
     return true;
   }
 
+  /** The chat tab the user is in and whose page is up, or undefined. O(open tabs). */
+  activeEntry() {
+    return [...this.entries.values()].find((e) => !e.disposed && e.ready && e.panel.active);
+  }
+
   /** A message from the webview: the Router validates it and runs its handler. A refused one is dropped; a failing handler shows one fixed notice. */
   onMessage(entry, raw) {
     if (entry.disposed) return;
+    if (raw && typeof raw.type === 'string') notify.step(raw.type);
     this.router.dispatch(entry, raw).catch(() => notify.error(panelCopy.copy('err.action')));
   }
 
@@ -535,6 +671,7 @@ class ChatPanels {
   onReady(entry) {
     entry.ready = true;
     this.sendInit(entry);
+    if (this.reporter) this.reporter.tellPanel(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);
@@ -801,7 +938,7 @@ class ChatPanels {
   dispose() {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
-    this.diagrams.dispose();
+    this.preview.dispose();
     this.digest.dispose();
     this.images.dispose();
     this.composer.dispose();

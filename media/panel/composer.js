@@ -30,8 +30,6 @@
   const SLIDER_WIDTH = 76;
   const SLIDER_EDGE = 9;
   const SLIDER_PITCH_FIVE = 14;
-  /** Circumference of the ring (radius 7.5): the dash that draws it. */
-  const RING_LENGTH = 47.12;
   const GLYPH = 16;
   /** Thumbnail size in pixels: twice the chip's 24 x 21, for sharp edges on a dense screen. */
   const THUMB_W = 48;
@@ -184,6 +182,50 @@
     return `r${refSeed}${refCount}`;
   };
 
+  // A sent message taken up again (recall, or a pasted copy): its files come back as chips. The host names each by the page's `ref`; a send
+  // waits for that like for a pasted picture. A file that is gone is a chip that says so, and it is never sent.
+  let pasting = 0;
+
+  /** The chips of the files `files` of a reused message, under `ref`. */
+  const reusedChips = (files, ref) => files.map((f, k) => ({ kind: f.kind, name: f.token ? t('cmp.image', { n: f.token }) : f.name, token: f.token, ...(f.gone ? { gone: true } : { ref: `${ref}-${k}` }) }));
+
+  /** The chips of a recalled message; the host is asked for their files. */
+  function recalled(item) {
+    if (!item.files) return [];
+    const ref = newRef();
+    post('composer.reuse', { ref, i: item.i });
+    return reusedChips(item.files, ref).map((c) => ({ ...c, recalled: true }));
+  }
+
+  /** Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. */
+  function replaceChips(next) {
+    for (const chip of chips.filter((c) => c.recalled && !next.includes(c))) {
+      if (chip.id) post('composer.unattach', { id: chip.id });
+      else if (chip.ref) cancelled.add(chip.ref);
+    }
+    chips = next;
+  }
+
+  /** The host's answer: a recalled message's chips that are gone after all, or the text and chips of a paste, numbered after what the box holds. */
+  function onReused(msg) {
+    if (typeof msg.text !== 'string') {
+      const there = new Set(msg.chips.filter((c) => !c.gone).map((c) => c.ref));
+      for (const chip of chips.filter((c) => !c.id && c.ref && c.ref.startsWith(`${msg.ref}-`) && !there.has(c.ref))) Object.assign(chip, { gone: true, ref: undefined });
+    } else {
+      pasting -= 1;
+      const offset = nextToken() - 1;
+      const added = reusedChips(msg.chips.map((c) => ({ ...c, token: c.token && c.token + offset })), msg.ref);
+      chips = [...chips, ...added];
+      insertAtCaret(msg.text.replace(/\[Image #(\d+)\]/g, (whole, n) => `[Image #${Number(n) + offset}]`));
+    }
+    renderAll();
+    saveDraft();
+    if (sendWhenNamed && !pasting && chips.every((c) => c.id || c.gone)) send(sendWhenNamed);
+  }
+
+  /** A pasted copy of a message that names Familiar's own files is taken up as that message, not as text with paths. */
+  const OWN_MENTION = /(^|\n)@"?[^\n]*[\\/]attachments[\\/](paste-[0-9a-f]{16}\.|drop-[0-9a-f]{16}[\\/])/;
+
   /** The chips that count now: a chip with a token only while the token is in the text. */
   function visibleChips() {
     const present = new Set(logic.tokenNumbers(el.text.value));
@@ -192,6 +234,16 @@
 
   /** The number for the next picture: one more than any token the text or a chip holds, so a number is not used twice in one message. */
   const nextToken = () => 1 + Math.max(0, ...logic.tokenNumbers(el.text.value), ...chips.map((c) => c.token || 0));
+
+  /** Put `piece` in place of the selection. `insertText` keeps the box's own undo history. */
+  function insertAtCaret(piece) {
+    const { value, selectionStart: start, selectionEnd: end } = el.text;
+    el.text.focus();
+    if (document.execCommand && document.execCommand('insertText', false, piece)) return;
+    el.text.value = `${value.slice(0, start)}${piece}${value.slice(end)}`;
+    el.text.setSelectionRange(start + piece.length, start + piece.length);
+    onInput();
+  }
 
   /** Put the token of picture `n` at the caret. `insertText` keeps the box's own undo history (Undo takes the token out, Redo puts it back). */
   function putToken(n) {
@@ -231,6 +283,7 @@
     const label = t('cmp.chip.view');
     const open = h('button', { cls: 'cmp-view', attrs: { type: 'button', 'aria-label': label, title: label } }, [picture]);
     open.disabled = !chip.id;
+    if (chip.gone) open.title = t('cmp.chip.gone', { name: chip.name });
     open.addEventListener('click', () => {
       const ids = logic.tokenNumbers(el.text.value).map((n) => chips.find((c) => c.token === n)).filter((c) => c && c.id).map((c) => c.id);
       post('composer.view', { id: chip.id, ids: [...new Set(ids)] });
@@ -250,7 +303,10 @@
       const thumb = chip.kind === 'image' ? thumbs.get(chipKey(chip)) : undefined;
       const picture = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
       const visual = chip.kind === 'image' ? viewButton(chip, picture) : picture;
-      nodes.push(chipItem(visual, chip.token ? t('cmp.image', { n: chip.token }) : chip.name, t('cmp.chip.remove'), () => removeChip(chip)));
+      const label = chip.token ? t('cmp.image', { n: chip.token }) : chip.name;
+      const node = chipItem(visual, chip.gone ? t('cmp.chip.gone', { name: label }) : label, t('cmp.chip.remove'), () => removeChip(chip));
+      if (chip.gone) node.dataset.gone = 'true';
+      nodes.push(node);
     }
     el.chips.hidden = nodes.length === 0;
     el.chips.replaceChildren(...nodes);
@@ -338,7 +394,11 @@
     const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
-    el['ring-fill'].style.strokeDashoffset = String(RING_LENGTH * (1 - percent / 100));
+    const share = logic.pieShare(percent);
+    el['ring-fill'].style.strokeDashoffset = String(100 - share);
+    // The browser's length of the circle is approximate, so at both ends the dash leaves a hairline at 12 o'clock: empty hides the wedge, full drops the dash.
+    el['ring-fill'].style.visibility = share === 0 ? 'hidden' : '';
+    el['ring-fill'].style.strokeDasharray = share === 100 ? 'none' : '';
   }
 
   function renderFooterFacts() {
@@ -348,7 +408,6 @@
     el['tasks-label'].textContent = tasksLabel();
     el.tasks.setAttribute('aria-label', t('cmp.tasks.aria', { n: tasksCount() }));
     el.tasks.title = el.tasks.getAttribute('aria-label');
-    renderHeaderContext();
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = session.model || '';
     el['model-effort'].textContent = session.effort ? effortWord(session.effort) : '';
@@ -394,24 +453,6 @@
   /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
   const tasksCount = () => (Number.isInteger(session.tasks) ? session.tasks : 0);
   const tasksLabel = () => (tasksCount() === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasksCount() }));
-
-  /**
-   * The context window as text in the header, before the header buttons: "861k/1M 86%" (the host's figures, the ring's data), muted, warning from 80 % and
-   * danger from 95 % like the ring; hidden when the figures are unknown. Its name and tooltip say it in words. The header is the page's, the facts are the session's.
-   */
-  const headerContext = byId('hdr-ctx');
-
-  function renderHeaderContext() {
-    if (!headerContext) return;
-    const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    headerContext.hidden = !session.ctx || percent === undefined;
-    if (headerContext.hidden) return;
-    headerContext.textContent = session.ctx;
-    headerContext.dataset.tone = logic.ringTone(percent);
-    const words = typeof session.ctxWords === 'string' && session.ctxWords ? session.ctxWords : session.ctx;
-    headerContext.setAttribute('aria-label', words);
-    headerContext.title = words;
-  }
 
   const agentsLabel = () => (session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents }));
 
@@ -480,9 +521,11 @@
    * branch (or the short sha of a detached HEAD), a linked worktree and the pull request as tags after it. The host decides what is shown and holds the path,
    * the branch name and the URL: a click names an action (`reveal`, `copy`, `pr`), never a path. The composer shows none of it.
    */
-  const head = Object.fromEntries(['dir', 'dir-parent', 'dir-name', 'gtags', 'gt-branch', 'gt-branch-text', 'gt-wt', 'gt-pr', 'gt-pr-text'].map((k) => [k, byId(k)]));
+  const head = Object.fromEntries(['dir', 'dir-parent', 'dir-name', 'gt-branch', 'gt-branch-text', 'gt-wt', 'gt-pr', 'gt-pr-text'].map((k) => [k, byId(k)]));
   let headerDir = null;
-  let headerGit = { branch: null, linked: false, pr: null };
+  let headerGit = { branch: null, tree: null, pr: null };
+  /** The glyph of each pull request status: a shape of its own, so the colour is never the only sign. */
+  const PR_ICONS = { open: 'git-pull-request', draft: 'git-pull-request-draft', review: 'eye', approved: 'pass', changes: 'request-changes', merged: 'git-merge', closed: 'git-pull-request-closed' };
 
   function renderHeaderDir() {
     if (!head.dir) return;
@@ -492,11 +535,12 @@
     head['dir-name'].textContent = headerDir.name;
     head.dir.title = headerDir.full;
     head.dir.setAttribute('aria-label', t('hdr.dir.aria', { path: headerDir.full }));
+    layoutHeader();
   }
 
   function renderHeaderGit() {
-    if (!head.gtags) return;
-    const { branch, linked, pr } = headerGit;
+    if (!head['gt-branch']) return;
+    const { branch, tree, pr } = headerGit;
     head['gt-branch'].hidden = !branch;
     if (branch) {
       head['gt-branch-text'].textContent = branch.name;
@@ -504,16 +548,57 @@
       head['gt-branch'].setAttribute('aria-label', label);
       head['gt-branch'].title = label;
     }
-    head['gt-wt'].hidden = !(branch && linked);
+    head['gt-wt'].hidden = !(branch && tree);
+    if (tree) {
+      const label = t('hdr.git.worktree.aria', { name: tree });
+      head['gt-wt'].setAttribute('aria-label', label);
+      head['gt-wt'].title = label;
+    }
     head['gt-pr'].hidden = !(branch && pr);
     if (pr) {
       head['gt-pr-text'].textContent = t('hdr.pr', { n: pr.number });
-      head['gt-pr'].dataset.state = pr.draft ? 'DRAFT' : pr.state;
-      const label = t(pr.draft ? 'cmp.pr.aria.draft' : 'cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
+      head['gt-pr'].dataset.state = pr.state;
+      const name = PR_ICONS[pr.state] || PR_ICONS.open;
+      if (shared.ensureIcon) shared.ensureIcon(name);
+      head['gt-pr'].querySelector('use').setAttribute('href', `#ci-${name}`);
+      const label = t('cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
       head['gt-pr'].setAttribute('aria-label', label);
       head['gt-pr'].title = label;
     }
-    head.gtags.hidden = head['gt-branch'].hidden;
+    layoutHeader();
+  }
+
+  /** The branch tag's cap as a share of the header row (the style's `header-gtag-max`). */
+  const BRANCH_SHARE = 0.4;
+
+  /** True when `node` (shown) draws an ellipsis: its text is wider than its box, fractions of a pixel included. */
+  function isCut(node) {
+    if (!node || !node.offsetWidth) return false;
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    return text.getBoundingClientRect().width - node.getBoundingClientRect().width > 0.02;
+  }
+
+  /**
+   * The narrow header, by what fits and not by a fixed width. The folder's parent gives way by itself; while the folder's name or the branch would be cut,
+   * the pull request goes first, then the worktree tag. If the row still runs over (every button shown on a phone-narrow panel), the header tightens its
+   * margin, buttons and pill, then the branch keeps its glyph only. The diff always stays. O(1) layout reads.
+   */
+  function layoutHeader() {
+    const header = byId('header');
+    const last = byId('session-menu-button');
+    if (!header || !head.dir || !last) return;
+    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph']) header.removeAttribute(key);
+    const inner = header.querySelector('.header-inner');
+    const tags = byId('gtags');
+    // Over: the last button leaves the row, or the left group clips a tag or the diff pill.
+    const over = () => last.getBoundingClientRect().right - inner.getBoundingClientRect().right > 8.5 || tags.scrollWidth > tags.clientWidth;
+    // A long branch name is cut at its cap (40 % of the row) at any width: that is not a squeeze, only a cut below the cap is.
+    const branchSqueezed = () => isCut(head['gt-branch-text']) && head['gt-branch'].getBoundingClientRect().width < inner.clientWidth * BRANCH_SHARE - 1;
+    const squeezed = () => isCut(head['dir-name']) || branchSqueezed() || over();
+    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', over]]) {
+      if (needed()) header.setAttribute(key, '');
+    }
   }
 
   // ---------- notices ----------
@@ -546,6 +631,8 @@
       });
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
       return;
+    } else if (tone === 'error' && text && document.body && document.body.dataset && document.body.dataset.report === 'on') {
+      el.notice.replaceChildren(h('span', { cls: 'cmp-notice-text', text }), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'composer', 'aria-label': 'Report this problem' } }));
     } else el.notice.textContent = text;
     if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
@@ -987,6 +1074,8 @@
   function openCtxMenu() {
     if (!session.tokens) return;
     const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
+    // A session update draws an open popover again: the focus is taken only on the first open, or back when it was inside.
+    const takeFocus = popKind !== 'ctx' || el.pop.contains(document.activeElement);
     openPop('ctx', true);
     const block = logic.compactBlocked({ live: session.live, readOnly: session.readOnly });
     const fill = h('div', { cls: 'cmp-bar-fill' });
@@ -1005,7 +1094,7 @@
     const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill])];
     if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
     el.pop.replaceChildren(...parts);
-    button.focus();
+    if (takeFocus) button.focus();
   }
 
   /** The cache lifetime popover: the lifetime now, one control with the two the CLI accepts and what each costs, and the scope; read-only when the choice is not offered. */
@@ -1238,7 +1327,11 @@
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
     if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
-    if (shown.some((c) => !c.id)) {
+    if (shown.some((c) => c.gone)) {
+      notice(t('cmp.note.chip.gone'), 'error');
+      return;
+    }
+    if (pasting || shown.some((c) => !c.id)) {
       sendWhenNamed = { now, queue };
       return;
     }
@@ -1455,6 +1548,12 @@
     const pasted = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text')) || '';
     if (pasted.trimStart().startsWith('!') && pasted.includes('\n')) notice(t('cmp.shell.paste'), 'error');
     const files = pastedFiles(event.clipboardData);
+    if (!files.length && OWN_MENTION.test(pasted)) {
+      event.preventDefault();
+      pasting += 1;
+      post('composer.reuse', { ref: newRef(), text: pasted });
+      return;
+    }
     const pictures = files.filter((f) => f.type.startsWith('image/'));
     const take = pictures.length ? pictures : (pasted ? [] : files);
     if (!take.length) return;
@@ -1561,8 +1660,8 @@
     },
     'header.git': (msg) => {
       const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;
-      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state, draft: msg.pr.draft === true } : null;
-      headerGit = { branch, linked: msg.linked === true, pr };
+      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
+      headerGit = { branch, tree: typeof msg.tree === 'string' && msg.tree ? msg.tree : null, pr };
       renderHeaderGit();
     },
     'composer.capabilities': (msg) => {
@@ -1615,7 +1714,10 @@
       }
       renderAll();
       saveDraft();
-      if (sendWhenNamed && chips.every((c) => c.id)) send(sendWhenNamed);
+      if (sendWhenNamed && !pasting && chips.every((c) => c.id || c.gone)) send(sendWhenNamed);
+    },
+    'composer.reused': (msg) => {
+      if (Array.isArray(msg.chips)) onReused(msg);
     },
     'composer.context': (msg) => {
       const next = isObject(msg.context) ? msg.context : null;
@@ -1710,7 +1812,7 @@
   // ---------- wiring ----------
 
   const recall = window.familiarComposerRecall
-    ? window.familiarComposerRecall.mount({ shared, box: el.text, chips: { get: () => chips, set: (next) => { chips = next; } }, apply: onInput })
+    ? window.familiarComposerRecall.mount({ shared, box: el.text, chips: { get: () => chips, set: replaceChips }, apply: onInput, reuse: recalled })
     : undefined;
   el.text.addEventListener('input', onInput);
   el.text.addEventListener('keydown', onKeydown);
@@ -1745,11 +1847,15 @@
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
   el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
   el.clock.addEventListener('click', () => (popKind === 'ttl' ? closePop(true) : openTtlMenu()));
-  if (headerContext) headerContext.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
+  if (head.dir && typeof ResizeObserver === 'function') {
+    // The other header items (the pill, the buttons that appear) change the room the left group has.
+    const relayout = new ResizeObserver(() => layoutHeader());
+    for (const node of ['header', 'pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) relayout.observe(node);
+  }
   if (head.dir) {
     head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));
     head['gt-branch'].addEventListener('click', () => post('header.act', { action: 'copy' }));
@@ -1759,7 +1865,7 @@
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
-    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text && event.target !== headerContext) closePop(false);
+    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
   });
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
@@ -1767,15 +1873,17 @@
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 
-  /** For the transcript: quote selected lines into the box (FC-CMP-13) and focus it. */
+  /** For the transcript: quote selected lines into the box (FC-CMP-13), the caret on the line below them, and focus it. */
   window.familiarComposer = Object.freeze({
     insertQuote(text) {
       const quoted = String(text).split('\n').map((line) => `> ${line}`).join('\n');
       const { value } = el.text;
-      el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n\n`;
+      el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n`;
       el.text.setSelectionRange(el.text.value.length, el.text.value.length);
       el.text.focus();
       onInput();
+      // The box has grown to its new height: the caret is at the end, so the end is what shows.
+      el.text.scrollTop = el.text.scrollHeight;
     },
     focus: () => el.text.focus(),
   });

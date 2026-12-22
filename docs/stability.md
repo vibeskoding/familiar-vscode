@@ -25,13 +25,13 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 | Groups and aliases | `familiar.moveToGroup`, `familiar.ungroup`, `familiar.newGroup`, `familiar.renameGroup`, `familiar.deleteGroup`, `familiar.renameAlias`, `familiar.resetAlias`, `familiar.groupByFolder.background`, `familiar.groupByCustom.background` |
 | All sessions of a folder or group | `familiar.group.stop`, `familiar.group.kill`, `familiar.group.archive`, `familiar.group.unarchive`, `familiar.group.remove`, `familiar.group.removeArchived`, `familiar.group.delete`, `familiar.group.moveHere`, `familiar.group.moveToFolder` |
 | Search, sort and tree | `familiar.search`, `familiar.clearSearch`, `familiar.sort`, `familiar.expandAll.projects`, `familiar.collapseAll.projects`, `familiar.expandAll.background`, `familiar.collapseAll.background`, `familiar.expandAll.search`, `familiar.collapseAll.search` |
-| Settings and support | `familiar.openSettings`, `familiar.copyDiagnostics`, `familiar.stopTerminalCards` |
+| Settings and support | `familiar.openSettings`, `familiar.copyDiagnostics`, `familiar.reportIssue`, `familiar.stopTerminalCards`, `familiar.watchAll`, `familiar.stopWatchingAll` |
 
 The id of the trash command still says "permanently" although its label is **Delete…**; ids do not follow labels.
 
 ### Settings
 
-A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface (`familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` default to true in the development line; a release needs the owner's written approval for the first, see `tools/release/key-route-approval.js`). The scope of a setting (where a user can set it) is: `familiar.autoCompact` is `machine`, `familiar.claudePath` is `machine`, `familiar.digest.answerMode` is `machine`, `familiar.digest.enabled` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.cards.terminalSessions` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
+A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface (`familiar.streaming.enabled` is `machine`, `familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` default to true in the development line; a release needs the owner's written approval for the first, see `tools/release/key-route-approval.js`). The scope of a setting (where a user can set it) is: `familiar.autoCompact` is `machine`, `familiar.claudePath` is `machine`, `familiar.digest.answerMode` is `machine`, `familiar.digest.enabled` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.cards.terminalSessions` is `machine`, `familiar.cards.watchAll` is `machine`, `familiar.reportIssue.enabled` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
 
 | Key | Type | Values |
 |---|---|---|
@@ -41,6 +41,8 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.composer.attachSelection` | boolean | true or false |
 | `familiar.digest.answerMode` | string | `send` or `draft` |
 | `familiar.digest.enabled` | boolean | true or false |
+| `familiar.streaming.enabled` | boolean | true or false |
+| `familiar.reportIssue.enabled` | boolean | true or false |
 | `familiar.officialPanel.enabled` | boolean | true or false |
 | `familiar.keepOnClose` | boolean | true or false |
 | `familiar.autoCompact` | boolean | true or false |
@@ -53,6 +55,7 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.claudePath` | string | any path or program name |
 | `familiar.cards.keyAnswers` | boolean | true or false |
 | `familiar.cards.terminalSessions` | boolean | true or false |
+| `familiar.cards.watchAll` | boolean | true or false |
 | `familiar.otherFolderOpen` | string | `ask`, `currentWindow`, `folderWindow`, `move` |
 | `familiar.move.addPreviousFolder` | boolean | true or false |
 | `familiar.background.groupBy` | string | `folder`, `custom` |

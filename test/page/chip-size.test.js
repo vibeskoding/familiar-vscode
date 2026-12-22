@@ -120,7 +120,8 @@ for (const dpr of [1, 1.5, 1.8, 2]) {
         // A face with a very small x-height stops at the size cap instead.
         assert.ok(m.chip >= MIN_INK_SHARE * m.body || m.g.chipSize >= 0.92 * m.g.bodySize - 0.25, `still readable beside it: ${label}`);
         assert.ok(m.g.chipSize <= 0.92 * m.g.bodySize + 1e-9, `the chip font is at most 0.92 of the body font: ${label}`);
-        assert.ok(m.g.chip.h <= m.g.word.h + 1e-9, `the chip box is taller than the text box: ${label}`);
+        // An inline chip is as high as its font's content area (owner, 2026-12-23: it flows as text); a face with a tall one may stand 1 px over.
+        assert.ok(m.g.chip.h <= m.g.word.h + 1, `the chip box is taller than the text box: ${label}`);
         assert.ok(m.g.padX <= MAX_PAD_X, `horizontal padding ${m.g.padX}`);
         assert.equal(m.g.pitchWith, m.g.pitchPlain, `a paragraph with chips and the same one without have the same height: ${m.g.pitchWith} against ${m.g.pitchPlain}`);
         assert.equal(m.g.lineHeight, 21);
@@ -146,7 +147,7 @@ function assertFitted(chips, where) {
   assert.ok(chips.length > 0, `${where}: a chip is drawn`);
   for (const c of chips) {
     assert.ok(c.em <= 0.92 + 1e-3, `${where}: ${c.em} em`);
-    assert.ok(c.box <= c.textBox + 1e-9, `${where}: box ${c.box} against text box ${c.textBox}`);
+    assert.ok(c.box <= c.textBox + 1, `${where}: box ${c.box} against text box ${c.textBox}`);
     assert.match(c.family, /Droid Sans Mono/, `${where}: the editor font`);
   }
 }

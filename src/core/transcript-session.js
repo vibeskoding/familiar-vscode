@@ -37,6 +37,8 @@ const MAX_IMAGE_RECORD_BYTES = 2 ** 28;
 /** Bytes per read when the file is scanned for the line a record starts on. */
 const LOCATE_CHUNK_BYTES = 1024 * 1024;
 const NEWLINE = 0x0a;
+/** A raw record that may hold a picture in a tool result. */
+const RESULT_PICTURE_HINT = /"type"\s*:\s*"image"/;
 /** A file smaller than this is read whole before anything is shown: it takes a few milliseconds. */
 const PREVIEW_MIN_BYTES = 2 * 1024 * 1024;
 /** The first tail of a large file that is indexed for the latest page; it grows fourfold until the page is full. */
@@ -238,7 +240,10 @@ class TranscriptSession {
     const wanted = new Set();
     for (let i = start; i < end; i += 1) for (const r of this.readable(i)) if (!ix.big[r]) wanted.add(r);
     const docs = await this.readDocs([...wanted]);
-    for (let i = start; i < end; i += 1) await this.readBigPrompt(i, docs);
+    for (let i = start; i < end; i += 1) {
+      await this.readBigPrompt(i, docs);
+      await this.readBigResults(this.readable(i), docs);
+    }
     const out = [];
     for (let i = start; i < end; i += 1) out.push(this.itemOf(i, docs));
     return { from: start, items: out };
@@ -305,7 +310,9 @@ class TranscriptSession {
   /** `count` records of entry `i` from position `from`, read and listed (to find the results of the calls among them). */
   async docsFrom(i, from, count) {
     const recs = this.index.recordsOf(i).slice(from, from + count);
-    return this.docList(recs, await this.readDocs(recs.filter((r) => !this.index.big[r])));
+    const docs = await this.readDocs(recs.filter((r) => !this.index.big[r]));
+    await this.readBigResults(recs, docs);
+    return this.docList(recs, docs);
   }
 
   /**
@@ -392,6 +399,49 @@ class TranscriptSession {
         await handle.close().catch(() => undefined);
       }
     }
+  }
+
+  /**
+   * A tool result record over the render cap that holds a picture (a screenshot makes one) is drawn as a tool row, not as a large one:
+   * it is parsed here, its picture bytes dropped, and put into `docs`. A larger line than a picture message can carry stays large.
+   */
+  async readBigResults(recs, docs) {
+    const ix = this.index;
+    for (const r of recs) {
+      if (!ix.big[r] || ix.kind[r] !== K.TOOLRESULT || ix.len[r] > MAX_IMAGE_RECORD_BYTES || docs.has(r)) continue;
+      const found = await this.readDocs([r], (raw) => RESULT_PICTURE_HINT.test(raw));
+      if (found.has(r)) docs.set(r, images.stripResultImages(found.get(r)));
+    }
+  }
+
+  /** The result block of the call at block `ri` of the tools entry `i`, with its picture bytes, or undefined. */
+  async resultBlockOf(i, ri) {
+    const ix = this.index;
+    const entry = ix.entries[i];
+    const pos = entry && entry.kind === E.TOOLS ? ix.blockPos(i, ri) : -1;
+    if (pos < 0) return undefined;
+    let id;
+    for (const r of ix.recordsOf(i).slice(pos, pos + RESULT_LOOKAHEAD + 1)) {
+      if (ix.len[r] > MAX_IMAGE_RECORD_BYTES) continue;
+      const doc = (await this.readDocs([r])).get(r);
+      const content = doc && doc.message && Array.isArray(doc.message.content) ? doc.message.content : [];
+      for (const block of content) {
+        if (!block) continue;
+        if (id === undefined && /tool_use$/.test(block.type)) id = block.id;
+        else if (id !== undefined && block.type === 'tool_result' && block.tool_use_id === id) return block;
+      }
+    }
+    return undefined;
+  }
+
+  /** How many pictures the result of row `ri` of the tools entry `i` holds. */
+  resultImageCount(i, ri) {
+    return this.locked(async () => images.resultImageSources(await this.resultBlockOf(i, ri)).length);
+  }
+
+  /** Picture `n` (1-based) of the result of row `ri` of the tools entry `i` as `{ mime, data }`, or undefined. */
+  resultImageOf(i, ri, n) {
+    return this.locked(async () => images.resultPicture(await this.resultBlockOf(i, ri), n));
   }
 
   /**
@@ -497,15 +547,15 @@ class TranscriptSession {
     return found[0] && found[0].k === 'user' ? found[0].images || 0 : 0;
   }
 
-  /** Picture `n` (1-based) of the prompt at entry `i` as `{ mime, data }` (base64), or undefined: not a prompt, no such picture, or its bytes are not in the transcript. */
-  imageOf(i, n) {
+  /** Picture `n` (1-based) of the prompt at entry `i` as `{ mime, data }` (base64), or undefined: not a prompt, no such picture, or its bytes are nowhere (`fromPath`: see `pictureOf`). */
+  imageOf(i, n, fromPath) {
     return this.locked(async () => {
       const ix = this.index;
       const entry = ix.entries[i];
       if (!entry || entry.kind !== E.USER || !Number.isInteger(n) || n < 1) return undefined;
       const r = ix.recordsOf(i)[0];
       if (ix.len[r] > MAX_IMAGE_RECORD_BYTES) return undefined;
-      return images.pictureOf(this.file, ix.off[r], ix.len[r], n);
+      return images.pictureOf(this.file, ix.off[r], ix.len[r], n, fromPath);
     });
   }
 
@@ -524,6 +574,18 @@ class TranscriptSession {
       const entry = this.index.entries[i];
       if (!entry || (entry.kind !== E.USER && entry.kind !== E.ASSISTANT)) return undefined;
       return items.fullText(entry.kind, await this.docsOf(i));
+    });
+  }
+
+  /** The whole text of the assistant entries from `from` on, in order (what a preview of the reply being written is compared with). */
+  replyTexts(from) {
+    return this.locked(async () => {
+      const texts = [];
+      for (let i = Math.max(0, from); i < this.index.entries.length; i += 1) {
+        const { kind } = this.index.entries[i];
+        if (kind === E.ASSISTANT) texts.push(items.fullText(kind, await this.docsOf(i)) || '');
+      }
+      return texts;
     });
   }
 

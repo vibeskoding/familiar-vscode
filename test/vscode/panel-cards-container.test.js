@@ -6,10 +6,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const hook = require('../../src/core/hook-protocol');
 const spoolAuth = require('../../src/core/spool-auth');
 const { setup, sid, KEYS } = require('./panel-fixture');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 test.after(cleanup);
 
@@ -33,7 +36,7 @@ test('the page has the card region and loads the card scripts after the panel sc
   }
 });
 
-test('a session started with the settings gets cards in its own tab only; an answer from the page is written and signed; closing the tab cancels nothing', async () => {
+hookTest('a session started with the settings gets cards in its own tab only; an answer from the page is written and signed; closing the tab cancels nothing', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;
@@ -73,7 +76,7 @@ test('a session started with the settings gets cards in its own tab only; an ans
   }
 });
 
-test('a hidden tab keeps its cards on the host and the page gets them again when it comes back', async () => {
+hookTest('a hidden tab keeps its cards on the host and the page gets them again when it comes back', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;
@@ -97,7 +100,7 @@ test('a hidden tab keeps its cards on the host and the page gets them again when
   }
 });
 
-test('disposing the container stops the spools and removes the leases', async () => {
+hookTest('disposing the container stops the spools and removes the leases', async () => {
   const t = setup();
   await t.panels.cards.ready;
     const { spoolDir } = await t.panels.cards.sessionSettings(sid(1));

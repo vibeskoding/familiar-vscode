@@ -1,0 +1,111 @@
+/* A table or a tree of data, drawn with monospace characters so column widths are exact. */
+
+.data-view {
+  padding-inline: var(--familiar-dg-side-pad);
+  text-align: start;
+}
+
+.data-scroll {
+  max-height: 24em;
+  overflow: auto;
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-small-size);
+  white-space: pre;
+}
+
+.data-scroll.full {
+  max-height: 75vh;
+}
+
+.data-scroll:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.data-table {
+  margin-inline: auto;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th,
+.data-table td {
+  padding: 0 1ch;
+  border: 0;
+  border-inline-end: var(--familiar-divider-width) solid var(--familiar-dg-border);
+  line-height: 1.6;
+  text-align: start;
+  white-space: pre;
+  box-sizing: content-box;
+}
+
+.data-table .align-center {
+  text-align: center;
+}
+
+.data-table .align-right {
+  text-align: end;
+}
+
+/* A table drawn whole wraps to the box; `snug` and `squeeze` are the steps of table-fit.js before the box scrolls. */
+.data-scroll.wraps {
+  white-space: normal;
+}
+
+.data-scroll.wraps :is(th, td) {
+  box-sizing: border-box;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+
+.data-scroll.wraps .long,
+.data-view.squeeze .data-scroll.wraps :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.data-view.snug .data-scroll.wraps :is(th, td) {
+  padding-inline: 0.5ch;
+}
+
+.data-view.squeeze .data-scroll.wraps :is(th, td) {
+  min-width: var(--familiar-tx-cell-min-width);
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  border-block-end: var(--familiar-divider-width) solid var(--familiar-dg-border);
+}
+
+.data-table tr.odd td {
+  background: color-mix(in srgb, var(--familiar-fg) 4%, transparent);
+}
+
+.data-table .data-space td {
+  padding: 0;
+  border: 0;
+}
+
+.data-line {
+  line-height: 1.6;
+  cursor: default;
+  min-width: max-content;
+}
+
+.data-line[aria-expanded] {
+  cursor: pointer;
+}
+
+.data-line.active {
+  background: var(--familiar-hover);
+}
+
+.data-twist {
+  display: inline-block;
+  width: 2ch;
+}
+
+.data-key {
+  color: var(--familiar-muted);
+}

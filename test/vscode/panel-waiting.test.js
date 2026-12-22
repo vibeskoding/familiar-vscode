@@ -9,6 +9,7 @@ const card = require('../../src/core/card-model');
 const { fingerprint } = require('../../src/core/pending-call');
 const { InputChannel } = require('../../src/core/input-channel');
 const { AnswerGateway } = require('../../src/core/answer-gateway');
+const { shownDialog } = require('../support/dialog-screen');
 
 const SID = '00000000-0000-4000-8000-000000000001';
 const BASH = { command: 'echo famspike-hello > out1.txt' };
@@ -67,22 +68,9 @@ test('a waiting permission prompt gets a card at once, buttons off, then on afte
   assert.equal(page.input, BASH.command);
 });
 
-test('no card: the setting is off, the session does not wait, a hook card is open, the call is ambiguous or missing, the kind differs', async () => {
-  const cases = [
-    ['setting off', { enabled: false }, [WAITING]],
-    ['idle', {}, [IDLE]],
-    ['no rows', {}, []],
-    ['no job row', {}, [{ kind: 'interactive', status: 'waiting', waitingFor: 'permission prompt' }]],
-    ['ambiguous', { records: [use('a', 'Bash', BASH), use('b', 'Bash', { command: 'two' })] }, [WAITING]],
-    ['no call', { records: [] }, [WAITING]],
-    ['resolved call', { records: [use('a', 'Bash', BASH), result('a')] }, [WAITING]],
-    ['row says question, call is a tool', {}, [QUESTION_ROW]],
-    ['sandbox', {}, [{ ...WAITING, waitingFor: 'sandbox request' }]],
-    ['dialog', {}, [{ ...WAITING, waitingFor: 'dialog open' }]],
-    ['mcp blocked shape', {}, [{ kind: 'background', state: 'blocked' }]],
-  ];
-  for (const [name, options, rows] of cases) {
-    const { rec, waiting, settle, world } = setup(options);
+test('no card: the session does not wait, there is no background job, or a hook card is open', async () => {
+  for (const [name, rows] of [['idle', [IDLE]], ['no rows', []], ['no job row', [{ kind: 'interactive', status: 'waiting', waitingFor: 'permission prompt' }]]]) {
+    const { rec, waiting, settle, world } = setup();
     waiting.consider(rec, rows);
     await settle();
     assert.equal(only(rec).length, 0, name);
@@ -93,6 +81,64 @@ test('no card: the setting is off, the session does not wait, a hook card is ope
   hooked.waiting.consider(hooked.rec, [WAITING]);
   await hooked.settle();
   assert.equal(only(hooked.rec).length, 1, 'only the hook card');
+});
+
+test('a waiting request that cannot be answered still gets one card with no key that says why', async () => {
+  const two = [use('a', 'Bash', BASH), use('b', 'Bash', { command: 'two\nthree' })];
+  const cases = [
+    ['setting off', { enabled: false }, WAITING, /turned|off/],
+    ['several calls', { records: two }, WAITING, /more than one call/],
+    ['row says question, call is a tool', {}, QUESTION_ROW, /cannot read which/],
+    ['sandbox', {}, { ...WAITING, waitingFor: 'sandbox request' }, /dialog/],
+    ['dialog', {}, { ...WAITING, waitingFor: 'dialog open' }, /dialog/],
+    ['mcp blocked shape', {}, { kind: 'background', state: 'blocked' }, /dialog/],
+    ['no call, second look', { records: [] }, WAITING, /cannot read which/],
+  ];
+  for (const [name, options, row, why] of cases) {
+    const { rec, waiting, settle, world } = setup(options);
+    waiting.consider(rec, [row]);
+    await settle();
+    waiting.consider(rec, [row]);
+    await settle();
+    assert.equal(only(rec).length, 1, name);
+    const page = card.present(only(rec)[0]);
+    assert.deepEqual([page.source, page.keys, page.state], ['waiting', [], 'pending'], name);
+    assert.match(page.srcLine, why, name);
+    assert.equal(world.checks.length, 0, `${name}: nothing to check`);
+  }
+  const several = setup({ records: two });
+  several.waiting.consider(several.rec, [WAITING]);
+  await several.settle();
+  assert.equal(card.present(only(several.rec)[0]).input, `Bash: ${BASH.command}\n\nBash: two\nthree`, 'every command in full');
+});
+
+test('a first look that finds no call draws nothing: the transcript may lag the dialog', async () => {
+  const { rec, waiting, settle } = setup({ records: [] });
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  assert.equal(only(rec).length, 0);
+});
+
+test('a card with keys that stops being the only request loses them; another request never takes over its id', async () => {
+  const { rec, waiting, settle, world } = setup();
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  const first = only(rec)[0];
+  world.records.push(use('t2', 'Bash', { command: 'two' }));
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  assert.equal(only(rec).length, 2);
+  assert.equal(first.state, 'stale');
+  const [, listed] = only(rec);
+  assert.notEqual(listed.id, first.id);
+  assert.deepEqual(listed.keys, []);
+  world.records.push(result('t1'));
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  const live = only(rec).filter((c) => c.state === 'pending');
+  assert.equal(live.length, 1);
+  assert.equal(live[0].callId, 't2');
+  assert.deepEqual(live[0].keys, ['once', 'no']);
 });
 
 test('one card per call: another row refresh while it is open builds no second card', async () => {
@@ -326,7 +372,7 @@ test('the whole chain on the real gateway and channel: card, check, click, one k
     agentRow: async () => ({ jobId: 'aa000001', cwd: '/w', state: 'waiting', waitingFor: raw.waitingFor, row: { ...raw } }),
     now: () => clock.t, sleep: async (ms) => { clock.t += ms; }, timers: { set: () => 1, clear: () => undefined },
   });
-  const gateway = new AnswerGateway({ channel, needs: async () => 'approve Bash: echo famspike-hello > out1.txt', cliVersion: () => '2.1.348' });
+  const gateway = new AnswerGateway({ channel, signature: shownDialog, needs: async () => 'approve Bash: echo famspike-hello > out1.txt', cliVersion: () => '2.1.348' });
   const rec = { entry: { state: { cwd: '/w', sessionId: SID } }, store: new card.CardStore(), timers: new Map(), sessionId: SID, disposed: false };
   const waiting = new WaitingCards({ gateway, records: async () => records, enabled: () => true, life: { setTimeout: () => 1, clearTimeout: () => undefined }, push: () => undefined, foldersOf: () => [], now: () => clock.t });
   waiting.consider(rec, [WAITING]);
@@ -401,7 +447,7 @@ test('a Task call with a sub-agent prompt on the real gateway: the card offers D
     agentRow: async () => ({ jobId: 'aa000001', cwd: '/w', state: 'waiting', waitingFor: raw.waitingFor, row: { ...raw } }),
     now: () => clock.t, sleep: async (ms) => { clock.t += ms; }, timers: { set: () => 1, clear: () => undefined },
   });
-  const gateway = new AnswerGateway({ channel, needs: async () => 'approve Bash: ls', cliVersion: () => '2.1.348' });
+  const gateway = new AnswerGateway({ channel, signature: shownDialog, needs: async () => 'approve Bash: ls', cliVersion: () => '2.1.348' });
   const rec = { entry: { state: { cwd: '/w', sessionId: SID } }, store: new card.CardStore(), timers: new Map(), sessionId: SID, disposed: false };
   const waiting = new WaitingCards({ gateway, records: async () => records, enabled: () => true, life: { setTimeout: () => 1, clearTimeout: () => undefined }, push: () => undefined, foldersOf: () => [], now: () => clock.t });
   waiting.consider(rec, [WAITING]);
@@ -415,4 +461,27 @@ test('a Task call with a sub-agent prompt on the real gateway: the card offers D
   await waiting.answer(rec, item, { id: item.id, choice: 'no' });
   assert.deepEqual(log, ['\u001b']);
   channel.dispose();
+});
+
+test('a key refused because the screen does not show the dialog leaves the card with no button, says why, and stays that way', async () => {
+  const { rec, waiting, settle } = setup({ answer: () => ({ status: 'refused', reason: 'screen' }) });
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  const [item] = only(rec);
+  await waiting.answer(rec, item, { id: item.id, choice: 'once' });
+  assert.equal(item.state, 'pending');
+  assert.deepEqual(item.keys, []);
+  assert.equal(card.present(item).srcLine, "No button: Familiar cannot match this request with the dialog on the session's screen, so it sends no key");
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  assert.deepEqual(only(rec).map((c) => [c.id, c.keys.length]), [[item.id, 0]], 'the next refresh brings no button back');
+});
+
+test('where the screen cannot be read at all, the card is drawn with no button from the start', async () => {
+  const { rec, waiting, settle, world } = setup();
+  waiting.gateway.readable = () => false;
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  const [item] = only(rec);
+  assert.deepEqual([item.why, item.keys, world.checks.length], ['screen', [], 0]);
 });

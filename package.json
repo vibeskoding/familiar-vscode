@@ -73,7 +73,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:familiar.panel"
+    "onWebviewPanel:familiar.panel",
+    "onWebviewPanel:familiar.preview"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -352,6 +353,11 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.reportIssue",
+        "title": "Report Issue",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.openAgentView",
         "title": "Open Agent View in Terminal",
         "category": "Familiar",
@@ -360,6 +366,16 @@
       {
         "command": "familiar.stopTerminalCards",
         "title": "Stop Approval Cards in Terminals",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.watchAll",
+        "title": "Watch All Sessions",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.stopWatchingAll",
+        "title": "Stop Watching All Sessions",
         "category": "Familiar"
       },
       {
@@ -638,6 +654,26 @@
           "submenu": "familiar.archived.thisProject",
           "when": "view == familiar.archived && !familiar.grouping.custom && workspaceFolderCount == 1",
           "group": "8_project@1"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.projects && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.background && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.archived && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.search && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
         }
       ],
       "view/item/context": [
@@ -1007,6 +1043,10 @@
         {
           "command": "familiar.manageDirectory",
           "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "config.familiar.reportIssue.enabled"
         }
       ],
       "familiar.background.thisProject": [
@@ -1090,6 +1130,12 @@
           ],
           "markdownDescription": "What a click on an answer button of the decision digest does. Shift+Click (or Shift+Enter) does the other one for that click. The text is always built by Familiar from what the button shows (`{id}: {label}` or `undo #{n}`), never by the assistant, and Undo always takes two steps. Read on every use."
         },
+        "familiar.streaming.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Show the reply being written in the Familiar panel, line by line, before it is in the session file. While a session works and its panel is visible, Familiar reads the session's screen through one more `claude attach` (about 89 MB of memory, at most two at once); it types nothing and keeps the size of your own terminals. Linux and macOS only, with a tested Claude Code version. Off: the reply appears when each block is finished."
+        },
         "familiar.officialPanel.enabled": {
           "type": "boolean",
           "default": false,
@@ -1137,13 +1183,19 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. On by default in the development line; turn it off here. Read from your user settings only (a workspace cannot set it)."
+          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. While more than one call of a session (its sub-agents included) has no result, the card has no button and offers the terminal. On by default in the development line; turn it off here. Read from your user settings only (a workspace cannot set it)."
         },
         "familiar.cards.terminalSessions": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
           "markdownDescription": "Let approval requests of Claude Code sessions started in a terminal of this editor be answered in the Familiar chat panel (on by default; a one-time notice says so). Familiar adds one environment variable (`CLAUDE_CODE_PLUGIN_DIRS`) to the terminals it opens after you turn this on, pointing at a small plugin folder in Familiar's own storage. It never decides by itself: the terminal dialog stays in charge when no answer arrives. Terminals that are already open need a restart. Needs Claude Code CLI 2.1.280 or later. Read from your user settings only (a workspace cannot set it). The command **Familiar: Stop Approval Cards in Terminals** turns it off and removes the variable."
+        },
+        "familiar.cards.watchAll": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Watch all sessions: let permission requests of every Claude Code session on this computer (all projects; with Remote-SSH, the remote computer) be answered in the Familiar chat panel. Turning it on asks first, then adds one hook to your user-level Claude Code settings (`settings.json` in the Claude Code config folder, never a project's `.claude`), after saving a copy. Turning it off removes exactly that hook. A request shows while the session is open in Familiar; otherwise the session asks as usual. Commands: **Familiar: Watch All Sessions** and **Familiar: Stop Watching All Sessions**. Not available on Windows. Not synced by Settings Sync and ignored in workspace settings."
         },
         "familiar.otherFolderOpen": {
           "type": "string",
@@ -1177,7 +1229,7 @@
           "default": "folder",
           "enumDescriptions": [
             "One group per project folder, like Projects: the folder of this window first, then the others. Archived is grouped the same way.",
-            "Your own groups, made with New Group and Move to Group, with Ungrouped last. Archived stays one flat list."
+            "Your own groups, made with New Group and Move to Group, with Ungrouped last (a flat list while you have no group). Archived stays one flat list."
           ],
           "description": "How the Background section groups its sessions. The toggle button in the section title switches between the two."
         },
@@ -1210,10 +1262,10 @@
         },
         "familiar.contextRing.threshold": {
           "type": "number",
-          "default": 50,
+          "default": 0,
           "minimum": 0,
           "maximum": 100,
-          "description": "Share of the context window, in percent, from which the context ring shows in the session box. 0 always shows it."
+          "description": "Share of the context window, in percent, from which the context ring shows in the session box. The default, 0, always shows it."
         },
         "familiar.searchIndexMaxMB": {
           "type": "number",
@@ -1221,6 +1273,12 @@
           "minimum": 8,
           "maximum": 1024,
           "description": "Most memory, in MB, that the search index of session transcripts may use. A lower value uses less memory; searches then read transcripts from disk more often."
+        },
+        "familiar.reportIssue.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Keep a short local list of the problems Familiar saw (cause and effect only, no message text, titles or paths) and offer **Report Issue**. Nothing is sent: a report opens as a prefilled GitHub issue that you submit yourself. Off deletes the list and hides every report button and command."
         }
       }
     },
@@ -1354,17 +1412,23 @@
     "build": "node esbuild.js --production",
     "vscode:prepublish": "npm run build",
     "test": "npm run test:unit && npm run test:page",
-    "test:unit": "node --test \"test/core/*.test.js\" \"test/vscode/*.test.js\" \"test/webview/*.test.js\" \"test/release/*.test.js\" \"test/tools/*.test.js\" \"test/smoke/*.test.js\" \"test/e2e/*.test.js\"",
+    "test:unit": "node --test \"test/core/*.test.js\" \"test/vscode/*.test.js\" \"test/webview/*.test.js\" \"test/webview/renderers/**/*.test.js\" \"test/release/*.test.js\" \"test/tools/*.test.js\" \"test/smoke/*.test.js\" \"test/e2e/*.test.js\"",
     "test:page": "node --test --test-concurrency=1 \"test/page/*.test.js\"",
     "test:e2e": "npm run build && node test/e2e/run.js",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
     "preflight": "node tools/release/preflight.js"
   },
   "devDependencies": {
-    "@mermaid-js/tiny": "12.4.1",
     "@vscode/test-electron": "3.1.0",
     "esbuild": "0.28.2",
     "highlight.js": "11.13.0",
-    "marked": "18.4.2"
+    "marked": "18.4.2",
+    "mermaid": "12.4.1",
+    "perfect-freehand": "1.2.3",
+    "roughjs": "4.6.6",
+    "temml": "0.14.1"
+  },
+  "dependencies": {
+    "@xterm/headless": "6.0.0"
   }
 }

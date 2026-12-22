@@ -34,14 +34,16 @@ const initMessage = (status, n = 0, extra = {}) => protocol.message('transcript.
 });
 
 /** A page with the composer; `posted` collects what it sends; `seen` records whether the bar was ever shown. */
-async function open({ width = 600, media } = {}) {
+async function open({ width = 600, media, early = false } = {}) {
   const posted = [];
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
   if (media) await page.send('Emulation.setEmulatedMedia', { features: media });
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: "addEventListener('DOMContentLoaded', () => { window.__barShown = false; const bar = document.getElementById('load-bar'); new MutationObserver(() => { if (!bar.hidden) window.__barShown = true; }).observe(bar, { attributes: true }); });" });
   page.onMessage = (m) => posted.push(m);
-  await browser.load(page);
-  await page.waitFor('window.familiarComposerLogic', { what: 'the composer' });
+  // `early`: the host's words arrive as soon as the scripts listen, without waiting for the reveal.
+  if (early) await page.send('Page.navigate', { url: `${server.origin}/` });
+  else await browser.load(page);
+  await page.waitFor('window.familiarComposerLogic && window.familiarTranscript', { what: 'the page scripts' });
   // The host focuses the box of a tab the user just opened.
   await page.post(protocol.message('composer.focus'));
   return { page, posted };
@@ -71,7 +73,7 @@ test('new session: the box is focused from the first paint, one bar with an acce
 });
 
 test('a load that ends within 150 ms never shows the bar (and a slower one does)', { skip }, async () => {
-  const fast = await open();
+  const fast = await open({ early: true });
   try {
     await fast.page.post(initMessage('ready', 2, { items: [item(0), item(1)] }));
     await wait(400);
@@ -174,7 +176,7 @@ test('320 and 600 px: the bar spans the panel, nothing overflows, and the box an
       assert.equal((await rect(page, '#load-bar'))[2], width);
       const before = [await rect(page, '#header'), await rect(page, '#cmp-box')];
       await page.post(protocol.message('composer.session', composerSession({ agents: 2 })));
-      await page.post(protocol.message('header.git', { branch: { name: 'feat/a-long-branch-name', detached: false }, linked: false, pr: null }));
+      await page.post(protocol.message('header.git', { branch: { name: 'feat/a-long-branch-name', detached: false }, tree: null, pr: null }));
       await page.post(initMessage('ready', 2, { items: [item(0), item(1)] }));
       await page.frames();
       assert.deepEqual([await rect(page, '#header'), await rect(page, '#cmp-box')], before);

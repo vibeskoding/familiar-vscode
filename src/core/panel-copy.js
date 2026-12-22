@@ -6,8 +6,10 @@ const composerCopy = require('./composer-copy');
 const agentsCopy = require('./agents-copy');
 const digestCopy = require('./digest-copy');
 const sqCopy = require('./sq-copy');
+const renderCopy = require('./render-copy');
 
 const COPY = Object.freeze({
+  ...renderCopy,
   ...composerCopy.COPY,
   ...agentsCopy.COPY,
   ...digestCopy.COPY,
@@ -36,6 +38,7 @@ const COPY = Object.freeze({
   'smn.copyTitle': 'Copy Title',
   'smn.copyId': 'Copy Session ID',
   'smn.copyDir': 'Copy Directory',
+  'smn.report': 'Report Issue',
   'smn.delete': 'Delete Session',
   'smn.copied': 'Copied',
   'smn.off.notBackground': 'Not a background session',
@@ -128,6 +131,7 @@ const COPY = Object.freeze({
   'new.err.folder': 'That folder is not available, so no session was started',
   'new.err.cli': 'The session could not start: {reason}',
   'new.err.unlisted': 'The session started but is not listed yet. Find it under Background',
+  'new.err.interrupted': 'The window reloaded before the session started',
   'err.action': 'The panel could not do that',
   'err.render': 'This item could not be drawn',
   // ---- E3 ----
@@ -136,6 +140,8 @@ const COPY = Object.freeze({
   'st.loading': 'Loading this session…',
   'st.retry': 'Retry',
   'st.loading.aria': 'Loading chat',
+  'st.boot.failed': 'The panel could not load.',
+  'st.boot.reload': 'Reload panel',
   'st.error': 'The transcript could not be read',
   'st.loading.starting': 'Starting the session…',
   'st.loading.slow': 'Still starting. This is taking longer than usual',
@@ -188,6 +194,7 @@ const COPY = Object.freeze({
   'trn.retry': 'Retry',
   'trn.expandMsg': 'Show the full message',
   'trn.collapseMsg': 'Show less',
+  'trn.quote.more': 'Show more',
   'trn.attach.n': 'Image {n}',
   'trn.attach.open': 'Open image {n}',
   'trn.pinned.aria': 'Your last message, pinned',
@@ -208,6 +215,7 @@ const COPY = Object.freeze({
   'trn.compact.tip.time': '{when} ({utc})',
   'trn.compactNow': 'Compact now',
   'trn.compacting': 'Compacting conversation…',
+  'trn.live': 'Reply being written',
   'trn.compact.show': 'Show the summary',
   'trn.compact.hide': 'Hide the summary',
   'trn.unsupported': 'Unsupported item: {kind}',
@@ -234,13 +242,17 @@ const COPY = Object.freeze({
   'tbl.showAll': 'Show all {n} rows',
   'tbl.showLess': 'Show fewer rows',
   'code.copy': 'Copy code',
+  'code.wrap': 'Wrap lines',
+  'code.open': 'Open in editor',
+  'code.more': 'Show more',
+  'code.less': 'Show less',
   'code.mermaid.showSource': 'Show source',
   'code.mermaid.showDiagram': 'Show diagram',
   'code.mermaid.expand': 'Open the diagram in a separate panel',
   'code.mermaid.copy': 'Copy diagram source',
   'code.mermaid.drawing': 'Drawing diagram…',
   'code.mermaid.error': 'Diagram error: {message}',
-  // The separate diagram panel (an editor tab): its title, its controls and its one error line.
+  // The viewer tabs: the titles of diagrams and the zoom controls.
   'dgv.title': 'Diagram',
   'dgv.type.flowchart': 'Flowchart',
   'dgv.type.sequence': 'Sequence diagram',
@@ -258,12 +270,13 @@ const COPY = Object.freeze({
   'dgv.fit': 'Fit',
   'dgv.actual': '100%',
   'dgv.level': '{n}%',
-  'dgv.showSource': 'Show source',
-  'dgv.showDiagram': 'Show diagram',
-  'dgv.copy': 'Copy source',
-  'dgv.copied': 'Copied',
-  'dgv.stage': 'Diagram. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%.',
-  'dgv.error': 'The diagram could not be shown.',
+  // The preview panel (an editor tab): a block of a reply or a file, drawn large. It shares the zoom strings above and the `render.` ones.
+  'prv.title': 'Preview: {name}',
+  'prv.edit': 'Open in editor',
+  'prv.copied': 'Copied',
+  'prv.stage': 'Preview. Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, drag a picture to pan.',
+  'prv.sourceOnly': 'This type is shown as source only.',
+  'prv.gone': 'The file is no longer there. This is its last content.',
   // The separate image viewer (an editor tab beside the chat; it reuses the diagram panel's controls and their strings).
   'imv.title': 'Image {n} of {count}',
   'imv.title.one': 'Image',
@@ -271,7 +284,7 @@ const COPY = Object.freeze({
   'imv.next': 'Next image',
   'imv.counter': '{n} of {count}',
   'imv.stage': 'Image. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, left and right for the other images, Escape to close.',
-  'imv.missing': 'This image is no longer in the session file, so it cannot be shown.',
+  'imv.missing': 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.',
   'imv.error': 'The image could not be shown.',
   'imv.loading': 'Loading the image…',
   'code.mermaid.aria': 'Diagram',
@@ -286,6 +299,8 @@ const COPY = Object.freeze({
   'tool.sum.startrun': 'Started {n} command(s)',
   'tool.sum.startagent': 'Started {n} agent(s)',
   'tool.running.n': '{n} running',
+  'tool.waiting.n': '{n} waiting',
+  'tool.sum.waiting': 'Waiting to run {n} call(s)',
   'tool.result.lines': '{n} lines',
   'tool.result.line1': '1 line',
   'tool.moreLines': '{n} more lines',
@@ -354,9 +369,15 @@ const COPY = Object.freeze({
   'bm.saved': 'Saved to Bookmarks',
   'bm.removed': 'Bookmark removed',
   'bm.undo': 'Undo',
+  'code.openFailed': 'The code could not be opened in an editor',
   'link.refused': 'That link was not opened',
   'link.file.open': 'Open {path}',
+  'link.hint.ctrl': 'Ctrl+click to open',
+  'link.hint.cmd': 'Cmd+click to open',
+  'link.hint.alt': 'Alt+click to open',
+  'link.hint.option': 'Option+click to open',
   'link.file.missing': 'Not found: {path}',
+  'link.file.gone': '{name}: file no longer available',
   'link.file.pending': 'Not created yet: {path}',
   'link.file.refused': 'This path was not opened: {path}',
   'link.file.dismiss': 'Dismiss',
@@ -381,11 +402,11 @@ const WEBVIEW_KEYS = Object.freeze([
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
   // ---- opening ----
-  'st.loading.aria',
+  'st.loading.aria', 'st.loading', 'st.loading.starting', 'st.boot.failed', 'st.boot.reload',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.', 'queue.']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.', 'queue.', 'render.']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */
@@ -410,12 +431,13 @@ function transcriptCopy() {
   return { strings, verbs: [...WORKING_VERBS] };
 }
 
-/** The strings of the separate diagram panel, by key (every `dgv.` key except the type names, which only the host reads). */
-function viewerCopy() {
-  return Object.fromEntries(Object.entries(COPY).filter(([key]) => key.startsWith('dgv.') && !key.startsWith('dgv.type.')));
+/** The strings of the preview panel: the zoom strings, its own, and every format's (`render.`, `code.`). The tab title is read by the host only. */
+function previewCopy() {
+  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
+  return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 
-/** The diagram panel's zoom strings that the image viewer shares (it has no source view and no copy button). */
+/** The zoom strings the image viewer and the preview panel share. */
 const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);
 
 /** The strings of the separate image viewer: the shared zoom strings and its own `imv.` keys (the tab title keys are read by the host only). */
@@ -423,4 +445,4 @@ function imageViewerCopy() {
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => IMAGE_VIEWER_SHARED.includes(key) || (key.startsWith('imv.') && key !== 'imv.title' && key !== 'imv.title.one')));
 }
 
-module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, viewerCopy, imageViewerCopy };
+module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, previewCopy, imageViewerCopy };

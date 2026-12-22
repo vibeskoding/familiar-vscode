@@ -1,8 +1,9 @@
 'use strict';
 // Reading the pictures of one user message out of the session's jsonl, on demand (no `vscode` import). The transcript index and the items
-// never hold picture bytes: an item carries a count, and the page asks for picture N of item I when it draws it. Two places hold bytes:
+// never hold picture bytes: an item carries a count, and the page asks for picture N of item I when it draws it. Two places in the file hold bytes:
 // an image block of the user record itself (`source.data`, base64), and an `attachment` record that follows the user record when the
-// CLI read an `@path` image file (`attachment.type` "file", `attachment.filename`, `attachment.content.file.base64`).
+// CLI read an `@path` image file (`attachment.type` "file", `attachment.filename`, `attachment.content.file.base64`). A message the CLI took
+// during a turn has neither: its picture is only the file the `@path` line names, which the caller reads under its own rules.
 // Complexity: a read is O(bytes of the record, or of the records scanned after it); the scan stops at the next prompt or reply and
 // after MAX_SCAN_LINES lines. Space is O(one line).
 const { openRegular } = require('./util');
@@ -26,6 +27,29 @@ const imageBlocks = (doc) => {
   const content = contentOf(doc);
   return Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'image') : [];
 };
+
+/** The pictures of a tool_result block the page can draw, as their `source` objects, in order. */
+const resultImageSources = (block) => (isObject(block) && Array.isArray(block.content) ? block.content : [])
+  .filter((b) => isObject(b) && b.type === 'image' && isObject(b.source) && b.source.type === 'base64' && IMAGE_MIMES.includes(b.source.media_type))
+  .map((b) => b.source);
+
+/** Picture `n` (1-based) of a tool_result block as `{ mime, data }`, or undefined. */
+const resultPicture = (block, n) => {
+  const source = resultImageSources(block)[n - 1];
+  return source && picture(source.media_type, source.data);
+};
+
+/**
+ * `doc` (a user record holding tool results) with the bytes of every result picture dropped, in its content and in `toolUseResult`, so
+ * a record of many MiB can be drawn as a tool row. The media type stays, so the pictures are still counted. Mutates and returns `doc`.
+ */
+function stripResultImages(doc) {
+  const content = contentOf(doc);
+  for (const block of Array.isArray(content) ? content : []) for (const source of resultImageSources(block)) delete source.data;
+  const file = isObject(doc) && isObject(doc.toolUseResult) ? doc.toolUseResult.file : undefined;
+  if (isObject(file)) delete file.base64;
+  return doc;
+}
 
 /** `doc` with the base64 of each image block dropped (the page never gets it), so a record of many MiB can be drawn as a prompt. Mutates and returns `doc`. */
 function stripImages(doc) {
@@ -97,9 +121,10 @@ async function attachmentPicture(handle, after, size, name, k) {
 
 /**
  * Picture `n` (1-based) of the prompt stored at `off`, `len` in `file`: its image blocks first, then the image `@path` lines of its text.
- * Resolves `{ mime, data }` or undefined (no such picture, or its bytes are not in the transcript). Never reads a path the transcript names.
+ * Resolves `{ mime, data }` or undefined (no such picture, or its bytes are nowhere). This module reads only the transcript; `fromPath(name)`
+ * decides whether the file an `@path` line names may be read when the transcript does not hold its bytes, and resolves the same shape.
  */
-async function pictureOf(file, off, len, n) {
+async function pictureOf(file, off, len, n, fromPath = () => undefined) {
   const handle = await openRegular(file);
   try {
     const buf = Buffer.alloc(len);
@@ -113,10 +138,10 @@ async function pictureOf(file, off, len, n) {
     const name = splitImageMentions(text).names[k];
     if (name === undefined) return undefined;
     const st = await handle.stat();
-    return await attachmentPicture(handle, off + len + 1, st.size, name, k);
+    return await attachmentPicture(handle, off + len + 1, st.size, name, k) || await fromPath(name);
   } finally {
     await handle.close().catch(() => undefined);
   }
 }
 
-module.exports = { IMAGE_MIMES, stripImages, pictureOf, inlinePicture, attachmentPicture, imageBlocks };
+module.exports = { IMAGE_MIMES, resultImageSources, resultPicture, stripResultImages, stripImages, pictureOf, inlinePicture, attachmentPicture, imageBlocks };

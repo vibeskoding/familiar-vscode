@@ -88,10 +88,10 @@ class VirtualList {
       this.cache.set(index, { item, rev: this.revision });
       this.asked.delete(index);
     });
-    while (this.cache.size > CACHE_MAX) {
-      const oldest = this.cache.keys().next().value;
-      if (this.drawn.has(oldest)) break;
-      this.cache.delete(oldest);
+    // The oldest first; a drawn item stays. O(items held).
+    for (const index of this.cache.keys()) {
+      if (this.cache.size <= CACHE_MAX) break;
+      if (!this.drawn.has(index)) this.cache.delete(index);
     }
     if (redraw) this.schedule();
   }
@@ -478,22 +478,28 @@ class VirtualList {
     return this.drawn.get(index);
   }
 
-  /** Draw item `index` again (its local state changed: a group opened). `fx` says what toggled, for the motion layer (see motion.js). */
-  refresh(index, fx) {
+  /** Draw item `index` again (its local state changed: a group opened). `fx` says what toggled, for the motion layer (see motion.js); `host` marks a change the reader did not make, which never lets go of the end. */
+  refresh(index, fx, { host = false } = {}) {
     const entry = this.cache.get(index);
     if (!entry) return;
     entry.fx = fx;
-    const el = this.drawn.get(index);
-    // The first change of a pass fixes where the item's top is; a second one before the pass keeps it.
-    // An item wholly above the view is not held: what the reader is looking at stays instead (the correction in `measure`).
-    if (el && el.dataset.filled && !this.hold) {
-      const view = this.scroller.getBoundingClientRect();
-      const box = el.getBoundingClientRect();
-      if (box.bottom > view.top) this.hold = { index, top: box.top - view.top };
-    }
+    if (!(host && this.stick)) this.holdAt(index);
     this.revision += 1;
     entry.rev = this.revision;
     this.schedule();
+  }
+
+  /**
+   * The reader is about to change the height of item `index`: its top stays where it is (applied by the next pass, see `holdItem`). The first
+   * change of a pass fixes the place; a second one before the pass keeps it. An item wholly above the view is not held: what the reader is
+   * looking at stays instead (the correction in `measure`).
+   */
+  holdAt(index) {
+    const el = this.drawn.get(index);
+    if (!el || !el.dataset.filled || this.hold) return;
+    const view = this.scroller.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    if (box.bottom > view.top) this.hold = { index, top: box.top - view.top };
   }
 
   /** Draw every item again (a setting of the whole list changed). A view at the end stays there; else the first visible item stays put. O(n log n) in the items held. */

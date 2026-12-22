@@ -68,6 +68,18 @@ Familiar starts your installed `claude` CLI. That CLI sends session content to A
 
 It holds no session title, folder path, session id, job id, process id, user name, host name, prompt or transcript text, and no message of the CLI.
 
+## Report Issue
+
+With `familiar.reportIssue.enabled` on (default), Familiar keeps a list of the problems it saw in VS Code global state: at
+most 40 entries and 7 days, each a code from a fixed list with a time, a count, the last actions and, for an unexpected
+error, function names and `file:line` of Familiar's own files. No message text, title, path or content. The last actions
+are held in memory only. **Familiar: Report Issue** builds an issue from it, your notes, and versions, operating system,
+kind of remote window, panel width, theme kind and changed `familiar.*` settings; credentials, email and IP addresses and
+your home folder, user and host names are removed from the text. Redaction is pattern matching and cannot recognise everything, so you read the exact text and confirm it before the page opens. Images you add are not redacted: check them. They are
+saved in Familiar's global storage under `reports/` (the newest 5) until you drag them into the issue. Nothing is sent: a
+GitHub page opens in your browser and you submit it. Off records nothing and deletes the list and the saved files. The
+format is in [report-format.md](report-format.md).
+
 ## What it never does
 
 No analytics, crash reports, update checks or any other outbound request of its own. Transcripts and prompts are not copied, uploaded or shared.

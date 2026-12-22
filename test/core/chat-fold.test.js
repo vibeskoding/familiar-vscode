@@ -79,3 +79,23 @@ test('foldLoose folds text that is not composed, code point by code point', () =
   assert.equal(f.foldLoose('Café X'), 'café x');
   assert.equal(f.foldLoose('Café'), 'cafe');
 });
+
+// A generous bound: the linear code takes milliseconds, the quadratic one took seconds.
+const FAST_MS = 1000;
+const timed = (fn) => {
+  const start = process.hrtime.bigint();
+  const value = fn();
+  return { value, ms: Number(process.hrtime.bigint() - start) / 1e6 };
+};
+
+test('canonical: a flood of stacked combining marks is not composed (NFC is quadratic on it), and stays fast', () => {
+  const flood = `a${'̖́'.repeat(80000)}`;
+  const { value, ms } = timed(() => f.fold(flood));
+  assert.ok(ms < FAST_MS, `took ${ms} ms`);
+  assert.equal(value[0], 'a');
+});
+
+test('canonical: up to 255 marks are composed, 256 are left as typed', () => {
+  assert.equal(f.canonical(`e${'́'.repeat(255)}`)[0], 'é');
+  assert.equal(f.canonical(`e${'́'.repeat(256)}`)[0], 'e');
+});

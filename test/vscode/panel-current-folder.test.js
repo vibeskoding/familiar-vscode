@@ -53,10 +53,9 @@ test('a cd into a repository shows the folder and the short sha within 1 s; a pa
     const entry = t.panels.entries.get(sid(1));
     assert.equal(entry.state.cwd, launch, 'the job folder, which finds the transcript, is unchanged');
 
-    panel.send({ v: 1, type: 'file.stat', path: 'README.md' });
-    panel.send({ v: 1, type: 'file.stat', path: 'NOTES.md' });
-    await waitFor(() => panel.got('file.stat').length === 2, 'the two answers');
-    assert.deepEqual(panel.got('file.stat').map((m) => [m.path, m.state]).sort(), [['NOTES.md', 'exists'], ['README.md', 'exists']], 'relative to the current folder, else to the job folder');
+    panel.send({ v: 1, type: 'file.stat', paths: ['README.md', 'NOTES.md'] });
+    await waitFor(() => panel.got('file.stat').length === 1, 'the answer');
+    assert.deepEqual(panel.got('file.stat')[0].results.map((m) => [m.path, m.state]).sort(), [['NOTES.md', 'exists'], ['README.md', 'exists']], 'relative to the current folder, else to the job folder');
 
     panel.send({ v: 1, type: 'header.act', action: 'reveal' });
     await waitFor(() => t.fake.state.executed.some(([id]) => id === 'revealFileInOS'), 'the reveal');
@@ -86,5 +85,28 @@ test('a cd into a repository shows the folder and the short sha within 1 s; a pa
     assert.equal(panel.got('header.dir').at(-1).dir.full, other);
   } finally {
     t.cleanup();
+  }
+});
+
+test('security: a transcript folder on a network share is never looked at, and the job folder stands', async (t) => {
+  const { launch } = folders();
+  const configDir = path.join(tempDir('test-cur-unc-'), 'claude');
+  const file = path.join(configDir, 'projects', launch.replace(/[^A-Za-z0-9]/g, '-'), `${sid(1)}.jsonl`);
+  writeJsonl(file, [record(launch, 'start')]);
+  const looked = [];
+  const stat = fs.promises.stat.bind(fs.promises);
+  t.mock.method(fs.promises, 'stat', (target, ...rest) => { looked.push(String(target)); return stat(target, ...rest); });
+  const fixture = setup({ configDir, fake: { folders: [launch] } });
+  const panel = await fixture.open(1, { cwd: launch });
+  try {
+    await waitFor(() => panel.got('transcript.init').length > 0, 'the transcript');
+    fs.appendFileSync(file, `${JSON.stringify(record('//evil.invalid/share', 'cd'))}\n`);
+    // The panel follows the file by itself; asked once more here so the record is read for sure.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await fixture.panels.followFolder(fixture.panels.entries.get(sid(1)));
+    assert.deepEqual(looked.filter((target) => target.includes('evil.invalid')), []);
+    assert.equal(panel.got('file.paths').at(-1).cwd, launch);
+  } finally {
+    fixture.cleanup();
   }
 });

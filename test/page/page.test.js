@@ -326,7 +326,7 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
       return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right };
     })()`);
     const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
-    assert.ok(Math.abs(rise - 29.8) < 2, `LC-143: last row centre to working line centre 29.8, got ${rise}`);
+    assert.ok(Math.abs(rise - 36) < 2, `LC-143 with the block gap above the line (owner, 2026-12-23): 36, got ${rise}`);
     assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
     assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
     assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
@@ -512,7 +512,7 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
   }
 });
 
-test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent removes it', { skip }, async () => {
+test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent clears the line and keeps the bubble until the transcript replaces it', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t);
   try {
@@ -528,6 +528,8 @@ test('FC-TRN-21: the composer can draw a message that is not in the transcript y
     await click(page, '.pending [data-act="retry"]');
     assert.deepEqual(await page.evaluate('window.__retries'), ['c1']);
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
+    assert.deepEqual([await text(page, '.pending .delivery'), await count(page, '.pending')], [[''], 1]);
+    await page.evaluate("window.familiarTranscript.removeDelivery('c1'), true");
     assert.equal(await count(page, '.pending'), 0);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {
@@ -827,10 +829,10 @@ test('shell mode: the output is untrusted: markup stays text, terminal escapes a
     assert.equal(await count(page, '.tx-item.shell img, .tx-item.shell script, .tx-item.shell [onerror]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
     const shown = (await text(page, '.shell-part:not(.err) .out'))[0];
-    assert.ok(shown.startsWith('<U+001B>[31m<img src=x onerror="window.__pwned=1"><script>'), 'escapes visible, markup as text');
+    assert.ok(shown.startsWith('<img src=x onerror="window.__pwned=1"><script>'), 'the colour code is drawn, not shown, and markup stays text');
     assert.match(shown, /<U\+001B>\]0;title<U\+0007>/);
     assert.match((await text(page, '.shell-box code'))[0], /^echo <U\+202E>evil$/);
-    assert.match((await text(page, '.shell-part.err .out'))[0], /^<U\+001B>\[0m$/);
+    assert.equal((await text(page, '.shell-part.err .out'))[0], '', 'a lone reset code draws nothing');
     assert.equal(await page.evaluate("/[\\u001b\\u202e\\u0007]/.test(document.getElementById('tx-rows').textContent)"), false);
     assert.deepEqual(await text(page, '[data-act="full"]'), ['Show the full output']);
     await click(page, '[data-act="full"]');
@@ -875,15 +877,18 @@ test('appsec F-2: a diagram cannot switch on HTML labels or a font with a remote
   }
 });
 
-test('appsec F-4: a code block over 2,000 characters stays plain; one of 2,000 colours in well under 250 ms even in the slowest grammar', { skip }, async () => {
+test('appsec F-4: a long block in the slowest grammar is coloured in bounded pieces: the highlighter never gets a long run, no call takes 250 ms', { skip }, async () => {
   const t = new Transcript();
   t.user('code');
-  t.text(`\`\`\`java\n${'$'.repeat(2000)}\n\`\`\`\n\n\`\`\`java\n${'$'.repeat(2001)}\n\`\`\``);
+  t.text(`\`\`\`java\nint a;\n\`\`\`\n\n\`\`\`java\n${'$'.repeat(20000)}\n\`\`\``);
   const { page, done } = await open(t);
   try {
-    await page.waitFor("document.querySelectorAll('figure.code')[0].querySelector('code').dataset.coloured", { what: 'the 2,000 block', ms: 5000 });
-    assert.equal(await page.evaluate("document.querySelectorAll('figure.code')[1].querySelector('code').dataset.coloured || ''"), '', 'the longer block is never sent to the highlighter');
-    assert.equal(await count(page, 'figure.code code.hljs'), 1);
+    await page.waitFor('globalThis.__familiarHljs && globalThis.__familiarHljs.getLanguage("java")', { what: 'the grammar', ms: 5000 });
+    // Every call from here on is measured; the block is drawn again so that all of it goes through the wrapper.
+    await page.evaluate("(() => { const h = globalThis.__familiarHljs; const real = h.highlight.bind(h); window.__calls = []; h.highlight = (code, options) => { const t0 = performance.now(); const out = real(code, options); window.__calls.push([code.length, performance.now() - t0]); return out; }; return true; })()");
+    await page.waitFor("(() => { const c = [...document.querySelectorAll('figure.code code')].pop(); return c.querySelector('.hl-piece') && [...c.childNodes].every((n) => n.nodeType === 1); })()", { what: 'the long block', ms: 60000 });
+    const calls = await page.evaluate('window.__calls');
+    assert.ok(calls.every(([length, ms]) => length <= 2001 && ms < 250), `longest ${Math.max(...calls.map((c) => c[0]))} characters, slowest ${Math.max(...calls.map((c) => c[1]))} ms`);
     const ms = await page.evaluate("(() => { const t0 = performance.now(); globalThis.__familiarHljs.highlight('$'.repeat(2000), { language: 'java', ignoreIllegals: true }); return performance.now() - t0; })()");
     assert.ok(ms < 250, `2,000 characters of the slowest grammar took ${ms} ms`);
   } finally {
@@ -1086,14 +1091,17 @@ test('Show the full text: a message to another agent, a hook text and a tool des
   }
 });
 
-test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order pill, bookmark, history, new session, session menu, and no Files edited button (owner 2026-12-22)', { skip }, async () => {
+test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order bookmark, history, approvals, new session, session menu, and no Files edited button (owner 2026-12-23)', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t, { width: 900 });
   try {
     await page.post({ type: 'init', state: { title: 'Docs sweep' }, diff: { added: '+589', removed: '−77', aria: 'a', tip: 't' }, controls: { addDir: 'enabled', newChat: 'enabled' } });
     const boxes = JSON.parse(await page.evaluate("JSON.stringify([...document.querySelectorAll('.header .actions > button')].map((b) => { const r = b.getBoundingClientRect(); return [b.id, r.width, r.height, r.left + r.width / 2]; }))"));
-    assert.deepEqual(boxes.map((b) => b[0]), ['bookmark', 'history', 'new-chat', 'session-menu-button']);
-    for (const [id, width, height] of boxes) assert.deepEqual([width, height], [28, 28], `${id} is 28 square`);
+    assert.deepEqual(boxes.map((b) => b[0]).filter((id) => id !== 'approvals'), ['bookmark', 'history', 'new-chat', 'session-menu-button']);
+    assert.equal(boxes.findIndex((b) => b[0] === 'approvals'), 2, 'the approvals button (not yet named by the host) is after history');
+    const shown = boxes.filter((b) => b[1] > 0);
+    for (const [id, width, height] of shown) assert.deepEqual([width, height], [28, 28], `${id} is 28 square`);
+    boxes.splice(0, boxes.length, ...shown);
     for (let i = 1; i < boxes.length; i += 1) assert.equal(boxes[i][3] - boxes[i - 1][3], 30, `${boxes[i][0]} is 30 from the one before`);
     assert.equal(await count(page, '#edited-files'), 0);
     const pill = JSON.parse(await page.evaluate("JSON.stringify(document.getElementById('pill').getBoundingClientRect().right <= document.getElementById('bookmark').getBoundingClientRect().left)"));
@@ -1204,7 +1212,7 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
     const bubble = await box(page, '.bubble', 0);
     const answer = await box(page, '.tx-item.reply .md', 0);
     const nextBubble = await box(page, '.bubble', 1);
-    assert.equal(Math.round(answer.top - bubble.bottom), 10, 'user bubble to the next block: 5 to 10');
+    assert.equal(Math.round(answer.top - bubble.bottom), 30, 'user bubble to the next block: the row of the message (20) and the reply\'s own 10');
     assert.equal(Math.round(nextBubble.top - answer.bottom), 38, 'a block to the next user bubble');
   } finally {
     await done();
@@ -1321,15 +1329,14 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   }
 });
 
-test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, posts the rewind, and the time sits in the gap above', { skip }, async () => {
+test('user bubble: the rewind icon and the time sit in one row under the bubble, show on hover or focus, and the icon posts the rewind', { skip }, async () => {
   const { page, stand, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
   try {
     const bubble = await box(page, '.bubble', 0);
     await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
     const icon = await box(page, '.rewind', 0);
     assert.equal(await opacity(page, '.rewind', 0), '0');
-    assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
-    assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
+    assert.ok(icon.top >= bubble.bottom && icon.right <= bubble.right + 0.5, 'under its own bubble, on the right');
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
     assert.equal(await page.evaluate("document.querySelector('.rewind').hasAttribute('aria-haspopup')"), false);
     await click(page, '.rewind', 1);
@@ -1337,8 +1344,8 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
     await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
-    const time = await box(page, '.tx-item.user > .msg-time', 0);
-    assert.ok(time.bottom <= bubble.top + 0.5, `the time is in the gap above the bubble (${time.bottom} against ${bubble.top})`);
+    const time = await box(page, '.user-row .msg-time', 0);
+    assert.ok(time.top >= bubble.bottom && Math.abs(time.right - bubble.right) <= 1, `the time is under the bubble, on its edge (${time.top} against ${bubble.bottom})`);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");

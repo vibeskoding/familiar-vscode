@@ -141,7 +141,7 @@ test('write: a missing file is created with mode 0600 and no backup; only the tw
   const { config, file } = fresh('new');
   assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: false }), { ok: true, changed: true });
   assert.equal(fs.readFileSync(file, 'utf8'), '{\n  "switchModelsOnFlag": false\n}\n');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(config), ['settings.json'], 'no backup of a file that did not exist, no temporary file');
   for (const bad of [{ key: 'model', value: true }, { key: KEY, value: 'x' }, { key: '__proto__', value: true }, { key: KEY, value: undefined }]) {
     assert.deepEqual(await settings.write({ configDir: config, ...bad }), { ok: false, reason: 'key' }, JSON.stringify(bad));
@@ -197,7 +197,7 @@ test('write: the first write makes settings.json.familiar-bak; an existing backu
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).switchModelsOnFlag, false);
 });
 
-test('write: the mode of the file is kept (0640, 0600 and 0644 stay as they were)', async () => {
+test('write: the mode of the file is kept (0640, 0600 and 0644 stay as they were)', { skip: process.platform === 'win32' && 'Windows has no POSIX permission bits' }, async () => {
   for (const mode of [0o640, 0o600, 0o644]) {
     const { config, file } = fresh('mode');
     fs.writeFileSync(file, '{}');

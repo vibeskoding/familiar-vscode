@@ -4,12 +4,16 @@
 // path (attachments, mentions) is owned here: the page names an id the host gave it. Nothing in this file touches a terminal itself.
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
+const refs = require('../core/attachment-refs');
+const reuse = require('../core/reuse-message');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
+const { isWaiting } = require('../core/input-channel');
 const { createClaims } = require('../core/auto-compact-claims');
 const host = require('../core/host');
 const capabilities = require('../core/cli-capabilities');
@@ -76,6 +80,13 @@ const LEAVE_COMMANDS = new Set(['exit', 'quit']);
 /** The note for a Continue here that started nothing, or could not reach the job. */
 const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed' });
 
+/** The delivery results after which the CLI never got the text. */
+const WRITTEN_NOTHING = new Set(['refused', 'noLive', 'failed', 'detach']);
+const isCompact = (text) => {
+  const parts = logic.slashParts(text.trim());
+  return Boolean(parts) && parts.name === 'compact';
+};
+
 /** What the host keeps for one panel's composer. */
 class ComposerState {
   constructor() {
@@ -89,6 +100,9 @@ class ComposerState {
     this.records = [];
     this.auto = autoCompact.initial();
     this.autoTimer = undefined;
+    /** Follows a compaction while the tab is hidden, when the footer's clock stands still. */
+    this.hiddenTimer = undefined;
+    this.hiddenReading = false;
     /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
     this.takeover = false;
     /** The Claude Code panel holds (or held, until a job runs) the session of this tab: `{ where, tab, pid }` while it holds it. */
@@ -127,6 +141,7 @@ class PanelComposer {
     this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
+    this.claimsDir = claimsDir;
     this.queue = new PanelQueue({ composer: this, memento, clock });
     this.images = images;
     this.life = life;
@@ -144,6 +159,7 @@ class PanelComposer {
     this.claims = createClaims(claimsDir);
     /** How long the CLI gets to compact by itself before Familiar does (a property so a test can shorten it). */
     this.autoCompactDelayMs = autoCompact.DEFAULT_DELAY_MS;
+    this.hiddenPollMs = TRACK_MS;
     this.clock = clock;
     this.handled = new Set();
     /** Listeners of other panel parts (the digest): `delivery(sessionId, clientId, state)` for every delivery state, `session(entry)` after the footer facts were read. */
@@ -176,6 +192,7 @@ class PanelComposer {
       .on('composer.dropFile', (e, m) => this.dropFile(e, m))
       .on('composer.view', (e, m) => this.viewImage(e, m))
       .on('composer.unattach', (e, m) => this.unattach(e, m.id))
+      .on('composer.reuse', (e, m) => this.reuse(e, m))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
@@ -199,6 +216,7 @@ class PanelComposer {
   }
 
   note(entry, key, tone = 'error', vars, action) {
+    if (tone === 'error') notify.record(key, { during: entry.composer && entry.composer.facts && entry.composer.facts.working ? 'working' : undefined });
     this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(action ? { action } : {}) }));
   }
 
@@ -300,7 +318,36 @@ class PanelComposer {
     composer.timer = undefined;
     clearTimeout(composer.autoTimer);
     composer.autoTimer = undefined;
+    clearInterval(composer.hiddenTimer);
+    composer.hiddenTimer = undefined;
     if (this.status) this.status.stop(entry);
+  }
+
+  /** A hidden tab has no clock, but a compaction holds the queue until its end is read: read it (the page gets nothing) until it ends. */
+  watchCompaction(entry) {
+    const composer = this.state(entry);
+    if (composer.auto.phase !== 'compacting' || this.disposed || entry.disposed) return;
+    composer.hiddenTimer = setInterval(() => {
+      if (composer.auto.phase !== 'compacting' || entry.disposed) {
+        clearInterval(composer.hiddenTimer);
+        composer.hiddenTimer = undefined;
+      } else if (!composer.hiddenReading) {
+        composer.hiddenReading = true;
+        this.readCompaction(entry).catch(NOOP).finally(() => { composer.hiddenReading = false; });
+      }
+    }, this.hiddenPollMs);
+    if (typeof composer.hiddenTimer.unref === 'function') composer.hiddenTimer.unref();
+  }
+
+  /** One read for `watchCompaction`: the session's state and transcript tail into the auto-compact machine. O(records). */
+  async readCompaction(entry) {
+    const composer = this.state(entry);
+    const { sessionId, cwd } = entry.state;
+    const row = await this.input.agentRow(sessionId, { maxAgeMs: 0 });
+    const records = await this.input.records(sessionId, { cwd, maxAgeMs: 0 });
+    if (composer.hiddenTimer === undefined) return;
+    composer.records = records;
+    await this.autoCompactStep(entry, records, { live: Boolean(row) && this.active, working: Boolean(row) && row.state === 'working', waiting: Boolean(row) && isWaiting(row) });
   }
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
@@ -310,7 +357,10 @@ class PanelComposer {
       if (this.status) this.status.onShown(entry);
       this.startTimer(entry);
       if (this.state(entry).held) this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
-    } else this.stopTimer(entry);
+    } else {
+      this.stopTimer(entry);
+      this.watchCompaction(entry);
+    }
   }
 
   /**
@@ -436,7 +486,9 @@ class PanelComposer {
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;
     if (!sessionId || !payload.live) return false;
-    const result = autoCompact.step(composer.auto, { records, working: payload.working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
+    // A queued /compact stays queued while the turn waits for an answer.
+    const working = payload.working || (composer.auto.queued && payload.waiting === true);
+    const result = autoCompact.step(composer.auto, { records, working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
     composer.auto = result.state;
     for (const effect of result.effects) {
       if (effect.type === 'wait') {
@@ -452,13 +504,25 @@ class PanelComposer {
       } else if (effect.type === 'done') {
         this.queue.compacted(entry);
       } else if (effect.type === 'failed') {
+        this.queue.compactionFailed(entry);
         this.note(entry, `cmp.autocompact.failed.${effect.reason}`, 'error', undefined, 'compact');
         if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
         composer.autoKey = undefined;
       }
     }
     payload.ownCompactions = await this.ownCompactions(sessionId, records);
-    return composer.auto.phase === 'compacting';
+    return composer.auto.phase === 'compacting' && !composer.auto.queued;
+  }
+
+  /**
+   * A `/compact` is about to be written (typed, or queued behind the running turn): watch for its boundary and hold the queue meanwhile. Progress
+   * shows once no turn stands before it. Returns what takes it back, for a send that wrote nothing.
+   */
+  expectCompaction(entry) {
+    const composer = this.state(entry);
+    const before = composer.auto;
+    composer.auto = { ...autoCompact.compactionSent(before, composer.records, this.clock()), queued: Boolean(composer.facts && composer.facts.working) };
+    return () => { composer.auto = before; };
   }
 
   /**
@@ -507,12 +571,15 @@ class PanelComposer {
     const composer = this.state(entry);
     composer.pending.set(clientId, { text, state: 'queued' });
     this.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId, state: 'queued', text: text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+    const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
     const sending = this.input.send(sessionId, text, { clientId });
     this.track();
     const result = await sending;
     if (result.status === 'refused' || result.status === 'noLive') composer.pending.delete(clientId);
+    if (undo && WRITTEN_NOTHING.has(result.status)) undo();
     this.report(entry, clientId, result);
     this.track();
+    this.refresh(entry).catch(NOOP);
   }
 
   /** The live state of the session as the CLI listing last said it: the transcript's working line follows it (it was only the views' 5 s poll before). */
@@ -618,11 +685,18 @@ class PanelComposer {
         if (state === 'sent') this.state(entry).pending.delete(clientId);
       }
       if (state === 'sent') this.queue.seen(entry, clientId);
+      if (state === 'failed') notify.record('send.failed');
       // Not sent: the message goes back above the box with its actions instead of a bubble that can only be retried.
       if (state !== 'failed' || !this.queue.unconfirmed(entry, clientId)) this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
     }
     for (const observer of this.observers.delivery) observer(sessionId, clientId, state);
     this.track();
+  }
+
+  /** The page is about to be given `items`: the ids of the waiting bubbles they replace. */
+  settle(entry, items) {
+    const sessionId = entry.state.sessionId;
+    return sessionId && typeof this.input.drawn === 'function' ? this.input.drawn(sessionId, items) : [];
   }
 
   /** A terminal step began (the terminal is in front; `command` is the slash command whose screen it shows) or ended (back to the panel, which is shown again). */
@@ -725,10 +799,12 @@ class PanelComposer {
     if (!/^\s*[/!]/.test(text)) {
       this.queue.sending(entry, { id: msg.clientId, text: msg.text, files, named });
     }
+    const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
     const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
     this.track();
     const result = await sending;
+    if (undo && WRITTEN_NOTHING.has(result.status)) undo();
     if (result.status === 'detach') {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);
@@ -1113,14 +1189,23 @@ class PanelComposer {
     await this.memento.update(OWNERS_KEY, { ...(this.memento.get(OWNERS_KEY) || {}), ...Object.fromEntries(own.map((n) => [n, sessionId])) });
   }
 
-  /** Delete old files of sessions that are gone (see `sweepAttachments`); `exists(sessionId)` says whether the session is still known. Forgets the owners of what was deleted. */
-  async sweep(exists, now = Date.now()) {
+  /**
+   * Delete the old files no transcript can show (see `sweepAttachments`): a file stays while the session that sent it has a transcript, or
+   * any transcript names it (a fork, or a message whose owner was never recorded; its owner is recorded then). Nothing is deleted when the
+   * transcripts cannot be listed or read. Forgets the owners of what was deleted.
+   */
+  async sweep(now = Date.now()) {
     const owners = (this.memento && this.memento.get(OWNERS_KEY)) || {};
-    await sweepAttachments(this.storageDir, { now, inUse: (name) => Boolean(owners[name]) && exists(owners[name]) });
+    const sessions = await refs.sessionFiles(this.configDir);
+    if (!sessions) return;
+    const owned = (name) => sessions.has(owners[name]);
+    const unowned = (await refs.expired(this.storageDir, { now, keepDays: ATTACHMENT_KEEP_DAYS })).filter((name) => !owned(name));
+    const named = await refs.referencedBy(sessions, unowned);
+    await sweepAttachments(this.storageDir, { now, inUse: (name) => owned(name) || named.has(name) });
     if (!this.memento) return;
     const left = new Set(await fs.promises.readdir(this.storageDir).catch(() => []));
-    const kept = Object.fromEntries(Object.entries(owners).filter(([name]) => left.has(name)));
-    if (Object.keys(kept).length !== Object.keys(owners).length) await this.memento.update(OWNERS_KEY, kept);
+    const kept = Object.fromEntries(Object.entries({ ...owners, ...Object.fromEntries(named) }).filter(([name]) => left.has(name)));
+    await this.memento.update(OWNERS_KEY, kept);
   }
 
   /** Delete the files the host wrote: a dropped file lives alone in its own `drop-<hex>` folder, which goes with it. */
@@ -1184,7 +1269,7 @@ class PanelComposer {
       const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === attachments.imageExtension(bytes));
       return mime ? { mime, data: bytes.toString('base64') } : undefined;
     };
-    this.images.open({ n, count: listed.length, load, back: () => {
+    this.images.open({ n, count: listed.length, load, owner: entry.state.sessionId, back: () => {
       if (entry.panel) entry.panel.reveal(undefined, false);
       this.panels.post(entry, panelProtocol.message('composer.focus'));
     } });
@@ -1274,6 +1359,41 @@ class PanelComposer {
     }
   }
 
+  /**
+   * A sent message taken up again (recall, or a pasted copy): tell the page its chips, then attach each file as a pick would, under the page's
+   * `ref`. A file that is gone is named as such and never attached. A picture only the record holds is written out again.
+   */
+  async reuse(entry, { ref, i, text }) {
+    const session = entry.tx && entry.tx.session;
+    const parsed = i === undefined ? reuse.parse(text || '', { ownOnly: true }) : session && await reuse.ofEntry(session, i).catch(() => undefined);
+    const home = os.homedir();
+    const cwd = folderOf(entry);
+    const files = parsed ? await reuse.locateAll(parsed.files, { place: { cwd, home }, trusted: [cwd, home], confined: i === undefined, own: this.storageDir }) : [];
+    for (const file of files) if (file.block) Object.assign(file, await this.writeOut(session, i, file.block));
+    if (entry.disposed) return;
+    const chips = files.map((file, k) => ({ ref: `${ref}-${k}`, ...reuse.chipOf(file) }));
+    this.panels.post(entry, panelProtocol.message('composer.reused', { ref, ...(i === undefined ? { text: parsed.text } : {}), chips }));
+    for (const [k, file] of files.entries()) {
+      if (!file.gone) this.added(entry, this.state(entry).attachments.add(file.path, { kind: file.kind, name: file.name, own: Boolean(file.block) }), chips[k].ref);
+    }
+  }
+
+  /** Picture `n` of the prompt at entry `i`, saved as a new attachment file: `{ path }`, or `{ gone: true }`. */
+  async writeOut(session, i, n) {
+    const picture = await session.imageOf(i, n).catch(() => undefined);
+    const bytes = picture && Buffer.from(picture.data, 'base64');
+    const extension = bytes && attachments.imageExtension(bytes);
+    if (!extension) return { gone: true };
+    const file = path.join(this.storageDir, `paste-${crypto.randomBytes(8).toString('hex')}.${extension}`);
+    try {
+      await fs.promises.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(file, bytes, { mode: IMAGE_FILE_MODE, flag: 'wx' });
+      return { path: file };
+    } catch {
+      return { gone: true };
+    }
+  }
+
   unattach(entry, id) {
     this.removeFiles([this.state(entry).attachments.remove(id)].filter(Boolean));
   }
@@ -1327,20 +1447,13 @@ async function readPicture(file) {
 }
 
 /**
- * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and that no live session refers to: `inUse(name)`
- * says whether a name is still needed (the files of a session that exists). Nothing else in the folder is touched; a file that cannot be read or removed
- * is left. Best effort. O(files).
+ * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and not in use: `inUse(name)` says whether
+ * a transcript can still show a name. Nothing else in the folder is touched; a file that cannot be read or removed is left. Best effort. O(files).
  */
 async function sweepAttachments(dir, { now = Date.now(), keepDays = ATTACHMENT_KEEP_DAYS, inUse = () => false } = {}) {
   if (!dir) return;
-  const names = await fs.promises.readdir(dir).catch(() => []);
-  const ours = names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n) || DROP_DIR.test(n));
-  await Promise.all(ours.map(async (n) => {
-    const full = path.join(dir, n);
-    const st = await fs.promises.stat(full).catch(() => undefined);
-    if (!st || now - st.mtimeMs < keepDays * DAY_MS || inUse(n)) return;
-    await fs.promises.rm(full, { recursive: true, force: true }).catch(NOOP);
-  }));
+  const old = await refs.expired(dir, { now, keepDays });
+  await Promise.all(old.filter((n) => !inUse(n)).map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(NOOP)));
 }
 
 module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments, ATTACHMENT_KEEP_DAYS };

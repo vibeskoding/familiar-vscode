@@ -43,12 +43,10 @@ test('light kind: code colours reach 4.5:1 on the code block fill and on white',
 
 test('dark kind: borders and glyphs that carry meaning reach 3:1; the bypass text on its fill reaches 4.5:1', () => {
   for (const fill of ['#121314', '#1F1F1F', '#1D1E1F', '#191A1B']) {
-    assert.ok(ratio(DARK['inline-code-border'], fill) >= 3, `inline code border on ${fill}: ${ratio(DARK['inline-code-border'], fill).toFixed(2)}`);
     assert.ok(ratio(DARK['cmp-bypass-border'], fill) >= 3, `bypass border on ${fill}`);
     assert.ok(ratio(DARK['scrollbar-thumb'], fill) >= 3, `scrollbar thumb on ${fill}`);
   }
   assert.ok(ratio(DARK['cmp-bypass-ink'], DARK['cmp-bypass-fill']) >= 4.5, 'bypass label on its fill');
-  assert.ok(ratio(DARK['inline-code-text'], DARK['inline-code-bg']) >= 4.5, 'inline code text on its fill');
   assert.ok(ratio(DARK['cmp-stop-ink'], DARK['cmp-stop-fill']) >= 3, 'the stop square on its solid fill');
 });
 
@@ -58,7 +56,7 @@ test('known conflict kept for the owner: the send arrow in bypass mode is the me
   assert.ok(ratio('#BD5961', DARK['cmp-bypass-fill']) >= 3);
 });
 
-test('the fills themselves are surfaces, not information: table fill, table border and inline code fill need no 3:1 against the panel', () => {
+test('the fills themselves are surfaces, not information: the table fill needs no 3:1 against the panel', () => {
   assert.ok(ratio(DARK['table-fill'], '#121314') < 3);
 });
 
@@ -86,5 +84,44 @@ test('dark kind: the blocked amber, the diff numbers and the removed marker reac
   for (const name of ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-variable']) {
     for (const fill of [DARK['diff-add'], DARK['diff-del']]) assert.ok(ratio(DARK[name], fill) >= 4.3, `${name} on ${fill}: ${ratio(DARK[name], fill).toFixed(2)}`);
     assert.ok(ratio(DARK[name], DARK['diff-add-word']) >= 2.7, `${name} on the word highlight: ${ratio(DARK[name], DARK['diff-add-word']).toFixed(2)}`);
+  }
+});
+
+// The three looks of the transcript (plain inline code, local path, internet address): each at least 4.5:1 on every fill it sits on, in all four theme
+// kinds, and three hues at least 30 degrees apart. Chip fills: the fixed dark one; elsewhere the theme's textPreformat.background over the panel.
+const HC_DARK = FIXED['body.vscode-high-contrast:not(.vscode-high-contrast-light)'];
+const HC_LIGHT = FIXED['body.vscode-high-contrast-light'];
+const LOOKS = ['inline-code-text', 'path-ink', 'url-ink'];
+// The code block's own fill in each kind (textCodeBlock.background of the theme over the panel).
+const BLOCK_FILLS = { dark: ['#2B2B2B', '#121314'], light: ['#F1F1F1', '#FFFFFF'], 'high contrast dark': ['#000000', '#1A1A1A'], 'high contrast light': ['#FFFFFF', '#F1F1F1'] };
+const KINDS = {
+  // The chip tint is 8 % of the text's own colour over these (checked on the drawn page, test/page/inline-code.test.js).
+  dark: [DARK, ['#121314', '#1F1F1F', DARK['table-fill'], DARK['bubble-bg'], '#2B2B2B']],
+  light: [LIGHT, ['#FFFFFF', '#F3F3F3', '#E0E0E0']],
+  'high contrast dark': [HC_DARK, ['#000000', '#1A1A1A']],
+  'high contrast light': [HC_LIGHT, ['#FFFFFF', '#E0E0E0']],
+};
+const hue = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((at) => channel(hex, at));
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+};
+
+test('inline code, path and address colours reach 4.5:1 in every theme kind and are three separate hues', () => {
+  for (const [kind, [values, fills]] of Object.entries(KINDS)) {
+    for (const name of LOOKS) for (const fill of fills) assert.ok(ratio(values[name], fill) >= 4.5, `${kind} ${name} ${values[name]} on ${fill}: ${ratio(values[name], fill).toFixed(2)}`);
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+      const gap = Math.abs(hue(values[LOOKS[a]]) - hue(values[LOOKS[b]]));
+      assert.ok(Math.min(gap, 360 - gap) >= 30, `${kind}: ${LOOKS[a]} and ${LOOKS[b]} are ${Math.min(gap, 360 - gap).toFixed(0)} degrees apart`);
+    }
+  }
+});
+
+test('the code block syntax and link colours reach 4.5:1 in every theme kind, and no syntax colour is a link colour', () => {
+  for (const [kind, [values]] of Object.entries(KINDS)) {
+    for (const name of [...SYNTAX, 'path-ink', 'url-ink']) for (const fill of BLOCK_FILLS[kind]) assert.ok(ratio(values[name], fill) >= 4.5, `${kind} ${name} ${values[name]} on ${fill}: ${ratio(values[name], fill).toFixed(2)}`);
+    for (const name of SYNTAX) assert.ok(![values['path-ink'], values['url-ink']].includes(values[name]), `${kind} ${name}`);
   }
 });

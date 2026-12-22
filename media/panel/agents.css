@@ -6,16 +6,16 @@
   position: relative;
 }
 
-/* The layer dims the whole panel and holds the dialog top-anchored: 8.3 under the header, growing down to a limit 8.3 above the bottom. */
+/* The layer dims the whole panel and centres the dialog both ways (owner, 2026-12-23): as tall as its content up to a share of the panel, the list
+   scrolling under a header that stays. */
 .agt-layer {
   container-type: inline-size;
   position: absolute;
   inset: 0;
   z-index: var(--familiar-agt-layer);
-  display: grid;
-  place-items: start center;
-  box-sizing: border-box;
-  padding-block: calc(var(--familiar-header-height) + var(--familiar-agt-gap-edge)) var(--familiar-agt-gap-edge);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: color-mix(in srgb, var(--familiar-agt-backdrop) var(--familiar-agt-backdrop-alpha), transparent);
 }
 
@@ -29,7 +29,7 @@
   flex-direction: column;
   box-sizing: border-box;
   width: min(var(--familiar-agt-width), calc(100% - var(--familiar-agt-margin)));
-  max-height: 100%;
+  max-height: var(--familiar-agt-max-height);
   overflow: hidden;
   border-radius: var(--familiar-agt-radius);
   background: var(--familiar-agt-surface);
@@ -40,14 +40,6 @@
 
 .agt-dialog[data-view="trace"] {
   width: min(var(--familiar-agt-width-wide), calc(100% - var(--familiar-agt-margin)));
-}
-
-/* A narrow panel (LC-333, our rule until a capture exists): the dialog fills it, a margin of 16 each side. 568 = 520 + 2 x 16 less the owner's "like full". */
-@container (max-width: 567px) {
-  .agt-dialog,
-  .agt-dialog[data-view="trace"] {
-    width: calc(100% - var(--familiar-agt-margin-narrow));
-  }
 }
 
 .agt-dialog::after {
@@ -939,23 +931,60 @@
   color: var(--familiar-muted);
 }
 
+/* The tag gives way first, so the actions stay on the meta line at 320 px; its words are in its tooltip. */
+.dgs-tagtext {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .dgs-acts {
   display: flex;
-  gap: var(--familiar-dgs-button-gap);
+  gap: var(--familiar-dgs-row-gap);
   margin-inline-start: auto;
-  opacity: 0;
 }
 
-.dgs-item:hover .dgs-acts,
-.dgs-item:focus .dgs-acts,
-.dgs-item:focus-within .dgs-acts {
+/* Small icon buttons (owner, 2026-12-23); a seen decision's check is the status green of "done" and stays readable. */
+.dgs-act {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--familiar-target-min);
+  height: var(--familiar-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-dgs-button-radius);
+  background: transparent;
+  color: var(--familiar-muted);
+  cursor: pointer;
+}
+
+.dgs-act:hover {
+  background: var(--familiar-hover);
+  color: var(--familiar-fg);
+}
+
+.dgs-act svg {
+  width: var(--familiar-dgs-act-icon);
+  height: var(--familiar-dgs-act-icon);
+}
+
+.dgs-act[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.dgs-asked {
+  flex: none;
+}
+
+.dgs-act[data-done],
+.dgs-act[data-done]:hover {
+  color: var(--familiar-agt-done);
   opacity: 1;
-}
-
-@media (hover: none) {
-  .dgs-acts {
-    opacity: 1;
-  }
+  cursor: default;
 }
 
 /* The text: inline Markdown (bold, code chips, links) clamped to 3 lines, Show more at the end of the clamp. */
@@ -1001,9 +1030,67 @@
   line-clamp: var(--familiar-dgs-line-clamp);
 }
 
-/* Show more sits under the clamped text, never over it. */
+/* Show more and Show less: a small button of the text's own size, on the last line, after the ellipsis. */
 .dgs-more {
-  margin-block-start: var(--familiar-dgs-row-gap);
+  display: inline-block;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 var(--familiar-dgs-act-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-secondary-bg);
+  color: var(--familiar-dgs-secondary-fg);
+  font: inherit;
+  font-size: var(--familiar-dgs-small-size);
+  line-height: normal;
+  vertical-align: baseline;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dgs-more:hover {
+  background: var(--familiar-dgs-secondary-hover);
+}
+
+.dgs-more:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.dgs-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dgs-button-gap);
+  padding-block-end: var(--familiar-dgs-row-pad-y);
+  padding-inline: var(--familiar-agt-pad);
+}
+
+.dgs-query {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--familiar-target-min);
+  padding: 0 var(--familiar-dgs-button-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-input-bg);
+  color: var(--familiar-dgs-input-fg);
+  font: inherit;
+}
+
+.dgs-query:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.dgs-found {
+  flex: none;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+  white-space: nowrap;
+}
+
+.dgs-found:empty {
+  display: none;
 }
 
 .dgs-line,
@@ -1133,8 +1220,7 @@
   background: var(--familiar-muted);
 }
 
-.dgs-item[data-state="superseded"],
-.dgs-item[data-state="seen"] {
+.dgs-item[data-state="superseded"] {
   opacity: var(--familiar-disabled-opacity);
 }
 

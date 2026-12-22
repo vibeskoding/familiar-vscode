@@ -1,7 +1,7 @@
 'use strict';
 // Markdown of assistant text, as a string of HTML that is safe to insert (the page's one use of innerHTML for message content).
-// Transcript text is untrusted, so this renderer is a closed list: raw HTML is shown as literal text, images are never loaded (the
-// alt text is shown instead), a link becomes an inert anchor that carries its checked address in `data-url` (the page opens it
+// Transcript text is untrusted, so this renderer is a closed list: raw HTML is shown as literal text, this renderer loads no image (the
+// alt text is shown instead; renderers/images turns a local one into a placeholder the host answers), a link becomes an inert anchor that carries its checked address in `data-url` (the page opens it
 // through the host), code is escaped here and coloured later by the highlighter, and every other tag comes from marked's own
 // renderer for CommonMark and GFM. The test `markdown.test.js` feeds a hostile corpus and checks every tag and attribute of the
 // output against a whitelist. Complexity: O(length of the text).
@@ -9,22 +9,31 @@ const { Marked } = require('marked');
 const { safeUrl } = require('../core/panel-links');
 const { svg } = require('../core/panel-icons');
 const { footnotes } = require('./footnotes');
-const { scanPaths, pathOf } = require('../core/path-scan');
+const { scanPaths, codePathOf } = require('../core/path-scan');
+const { fenceInfo } = require('../core/code-language');
+const { fenceHtml, markdownExtensions } = require('./renderers/registry');
+const { codeBox } = require('./renderers/code');
+const { langOf } = require('./renderers/detect-input');
+const { columnAlignment, cellText } = require('./table-columns');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
-const LANG = /^[A-Za-z0-9_+#.-]{1,24}$/;
 /** The info string of a decision digest block (src/core/digest-schema.js `FENCE_TAG`). */
 const DIGEST_TAG = 'familiar-digest';
 /** Body rows of a table drawn before "Show all" (FC-TRN-25); the rest stay as text in `data-more` until asked for. */
 const TABLE_ROWS = 50;
 /** A word of at most this many characters that holds a hyphen or slash between letters or digits (an id such as Q-D1, `fix/no-limits`) never breaks inside: Chrome would split it at the hyphen. Longer ones may break. */
 const NO_BREAK_MAX = 24;
+/** The same for a path written as code in a table cell. */
+const NO_BREAK_PATH_MAX = 12;
 const BREAKABLE_INSIDE = /[\p{L}\p{N}][-/][\p{L}\p{N}]/u;
 /** Escaped text with each short hyphenated or slashed word in a `nb` span (white-space: nowrap). The characters are untouched, so a selection, search and Copy as Markdown see the source text. O(length). */
 function protectShortWords(text) {
   return text.split(/(\s+)/).map((part) => (part.length <= NO_BREAK_MAX && BREAKABLE_INSIDE.test(part) ? `<span class="nb">${escapeHtml(part)}</span>` : escapeHtml(part))).join('');
 }
+
+/** A chip in a table cell: a short one stays whole, so auto layout never squeezes its column to a letter; a path wraps sooner. */
+const keptWhole = (inCell, source, html) => (inCell && source.length <= (source.includes('/') ? NO_BREAK_PATH_MAX : NO_BREAK_MAX) ? `<span class="nb">${html}</span>` : html);
 
 /** Nesting (block quote marks, list markers) beyond which marked is not asked to parse: its parser recurses once per level, and a text of a few thousand levels overflows the stack. */
 const MAX_NESTING = 32;
@@ -37,11 +46,6 @@ function tooDeep(source) {
   return false;
 }
 
-/** The fence's language: the first word of its info string when it is a plain word, else ''. */
-const langOf = (info) => {
-  const word = String(info || '').trim().split(/\s+/)[0] || '';
-  return LANG.test(word) ? word.toLowerCase() : '';
-};
 
 /** True when the fenced block `raw` (as the parser saw it) ends in a closing fence line of the same character as the opening one. O(length of the last lines). */
 function fenceClosed(raw) {
@@ -70,19 +74,18 @@ function withPaths(text, files) {
 /** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in the text links. */
 function createRenderer(t, { parse, files } = {}) {
   let inLink = false;
+  let inCell = false;
   const copyIcon = svg('copy');
   const codeBlock = ({ text, lang, raw }) => {
     const language = langOf(lang);
-    if (language === 'mermaid') {
-      // A fence that is still open (the reply is streaming) is marked: the page shows its source and draws only once the fence has closed.
-      return `<figure class="diagram"${fenceClosed(raw) ? '' : ' data-open'}><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
-    }
-    const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : '<span class="code-lang"></span>';
+    // A fence that is still open (the reply is streaming) is marked: its format shows the source and draws only once it has closed.
+    const closed = fenceClosed(raw);
+    const drawn = fenceHtml({ text, lang: language, info: lang, raw, closed, t, escapeHtml });
+    if (drawn !== undefined) return drawn;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
-    const digest = String(lang || '').trim() === DIGEST_TAG && fenceClosed(raw);
-    return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
-      + `<button type="button" class="icon-button code-copy" data-act="code-copy" aria-label="${escapeHtml(t('code.copy'))}" title="${escapeHtml(t('code.copy'))}">${copyIcon}</button></figcaption>`
-      + `<pre class="code-body" tabindex="0"><code>${escapeHtml(text)}</code></pre></figure>\n`;
+    const digest = String(lang || '').trim() === DIGEST_TAG && closed;
+    const named = fenceInfo(lang);
+    return codeBox({ text, lang: named.language, file: named.file, files, digest, t, escapeHtml });
   };
   const marked = new Marked({
     gfm: true,
@@ -91,7 +94,7 @@ function createRenderer(t, { parse, files } = {}) {
     ...footnotes(t, escapeHtml),
     renderer: {
       html: ({ text }) => escapeHtml(text),
-      // An image is never loaded and never linked: a remote picture would tell its host that the reply was read, and a link the reader did not
+      // No address is loaded or linked from here: a remote picture would tell its host that the reply was read, and a link the reader did not
       // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
       image: ({ text, href }) => `<span class="image-alt">${escapeHtml(text || href || '')}</span>`,
       checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,
@@ -109,8 +112,8 @@ function createRenderer(t, { parse, files } = {}) {
         return token.escaped ? token.text : withPaths(token.text, inLink ? undefined : files);
       },
       codespan: ({ text }) => {
-        const hit = files && !inLink ? pathOf(text) : undefined;
-        return hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`;
+        const hit = files && !inLink ? codePathOf(text) : undefined;
+        return keptWhole(inCell, text, hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`);
       },
       code: codeBlock,
       link(token) {
@@ -127,9 +130,19 @@ function createRenderer(t, { parse, files } = {}) {
         return url ? `<a class="link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${inner}</a>` : inner;
       },
       table(token) {
-        const cell = (c, tag) => `<${tag}${c.align ? ` class="align-${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
-        const head = `<thead><tr>${token.header.map((c) => cell(c, 'th')).join('')}</tr></thead>`;
-        const rowHtml = (row, extra) => `<tr${extra ? ' class="extra"' : ''}>${row.map((c) => cell(c, 'td')).join('')}</tr>`;
+        // An alignment written in the Markdown is the whole column's; else headers are centred and the body follows its cells.
+        const derived = token.header.map((c, i) => (c.align ? '' : columnAlignment(cellText(c.tokens), token.rows.map((row) => cellText(row[i].tokens)))));
+        const cell = (c, tag, i) => {
+          const align = c.align || (tag === 'th' ? 'center' : derived[i]);
+          inCell = true;
+          try {
+            return `<${tag}${align ? ` class="align-${align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
+          } finally {
+            inCell = false;
+          }
+        };
+        const head = `<thead><tr>${token.header.map((c, i) => cell(c, 'th', i)).join('')}</tr></thead>`;
+        const rowHtml = (row, extra) => `<tr${extra ? ' class="extra"' : ''}>${row.map((c, i) => cell(c, 'td', i)).join('')}</tr>`;
         const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
         const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
         const more = rest ? `<div class="table-actions"><button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button></div>` : '';
@@ -139,6 +152,8 @@ function createRenderer(t, { parse, files } = {}) {
       },
     },
   });
+  // Syntax that formats add to Markdown (math, alerts, reply images): docs/rendering.md.
+  for (const extension of markdownExtensions({ t, escapeHtml })) marked.use(extension);
   // A text that cannot be parsed (nesting that would overflow the stack, or any other failure of the parser) is shown as plain escaped text:
   // one bad reply never stops the rest of the transcript from drawing.
   return (source) => {

@@ -4,6 +4,8 @@
 // no nested key from the webview reaches the host (decision record O-1). The webview never sends a path: attachments are named by an
 // id that the host gave it, and the host owns the path behind it.
 
+const { STATUSES } = require('./pr-lookup');
+
 /**
  * The CLI's permission modes in the order Shift+Tab cycles them. Observed 2026-12-22 (CLI 2.1.348, a session started in Bypass; the screen
  * said so, nothing else shows it): bypassPermissions, auto, default (the screen says manual), acceptEdits, plan, then bypassPermissions again.
@@ -38,7 +40,7 @@ const MAX_CARET = MAX_SEND_CHARS;
 
 const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
 const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
-const PR_STATES = Object.freeze(['OPEN', 'MERGED', 'CLOSED']);
+const PR_STATES = STATUSES;
 const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 
 /** Webview to host. */
@@ -67,6 +69,8 @@ const INBOUND = Object.freeze({
   // Open an attached picture in the separate image viewer: its id, and the ids of the message's pictures in token order (for Previous and Next).
   'composer.view': { id: { string: MAX_ID_CHARS }, ids: { array: { string: MAX_ID_CHARS }, max: MAX_LIST } },
   'composer.unattach': { id: { string: MAX_ID_CHARS } },
+  // A sent message taken up again: the recalled entry `i`, or the pasted `text` of a copied one. The host answers `composer.reused`, then names each file.
+  'composer.reuse': { ref: { string: MAX_ID_CHARS }, i: { optional: { int: [0, 1e9] } }, text: { optional: { string: MAX_SEND_CHARS } } },
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
@@ -87,19 +91,21 @@ const OUTBOUND = Object.freeze({
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
-    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
+    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   // The header's folder (the session's directory as the host wants it shown: the parent and the last name, the absolute path for the tooltip) and its git tags
-  // (branch or short sha, linked worktree, pull request). Null: nothing to show (no folder; not a repository). The page never sends a path: it names an action.
+  // (branch or short sha, the folder name of a linked worktree, pull request and its status). Null: nothing to show (no folder; not a repository). The page never sends a path: it names an action.
   'header.dir': { dir: { nullable: { shape: { parent: { string: 4096 }, name: { string: 1024 }, full: { string: 8192 } } } } },
-  'header.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, linked: 'boolean', pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES }, draft: 'boolean' } } } },
+  'header.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, tree: { nullable: { string: 1024 } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 }, versionTitle: { optional: { string: 200 } } },
   // What the CLI says it supports (models, versions, switches, commands), from the capability snapshot or the seed catalogue; posted when the page is ready and when the snapshot changes.
   'composer.capabilities': { picker: 'object', toggles: 'object' },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS }, info: { optional: { array: 'object', max: MAX_COMMANDS } } },
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS } } }, max: MAX_LIST } },
   'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
+  // The files of a reused message by the page's own `ref` for each; `text` only for a paste (the words without the `@path` lines).
+  'composer.reused': { ref: { string: MAX_ID_CHARS }, text: { optional: { string: MAX_SEND_CHARS } }, chips: { array: { shape: { ref: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS }, token: { optional: { int: [1, 1e9] } }, gone: { optional: 'boolean' } } }, max: MAX_LIST } },
   // The editor context (null: no file is open): names and counts only, never a path. `key` changes with the file and the line range.
   'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: MAX_NAME_CHARS } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
   // The picture behind an image chip, to be shrunk to a thumbnail by the page and dropped.

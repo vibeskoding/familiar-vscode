@@ -11,6 +11,7 @@ const path = require('path');
 const { cleanup } = require('../core/helpers');
 const { buildHtml } = require('../../src/core/panel-html');
 const browser = require('./browser');
+const cardModel = require('../../src/core/card-model');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -107,7 +108,7 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-title code.crd-file')).fontFamily"), 'monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace', 'the file name is monospace (the mono token: the editor font, then the fixed stack)');
     const head = await box(page, '.crd-head');
     assert.ok(head.height <= 20, `the header is one line (${head.height} px)`);
-    const order = await page.evaluate("[...document.querySelectorAll('.crd-card > *')].map((e) => e.className.split(' ')[0])");
+    const order = await page.evaluate("[...document.querySelectorAll('.crd-card > .crd-head, .crd-scroll > *')].map((e) => e.className.split(' ')[0])");
     assert.deepEqual(order.slice(0, 3), ['crd-head', 'crd-label', 'crd-input']);
     assert.ok(order.indexOf('crd-input') < order.indexOf('crd-preview'), 'the diff follows the verbatim input');
     const input = await box(page, '.crd-input');
@@ -311,7 +312,7 @@ test('a card read from the session: buttons off while it checks, one button per 
     assert.ok(!/in the terminal/i.test(await page.evaluate('document.body.innerText')));
     await page.post({ type: 'card.upsert', card: read('pending', { id: ID(9), keys: ['no'], srcLine: 'Familiar cannot confirm which request is open, so it offers only Deny here' }) });
     await page.frames();
-    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-card[data-id=\"' + arguments[0] + '\"] .crd-actions .crd-btn')].map((b) => b.getAttribute('data-key'))".replace('arguments[0]', JSON.stringify(ID(9)))), ['no'], 'an unverified card offers Deny only');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-card[data-id=\"' + arguments[0] + '\"] .crd-actions .crd-btn')].map((b) => b.getAttribute('data-key'))".replace('arguments[0]', JSON.stringify(ID(9)))), ['no', null], 'an unverified card offers Deny and the terminal, never Allow');
     assert.match(await page.evaluate("document.querySelector('.crd-card[data-id=\"' + " + JSON.stringify(ID(9)) + " + '\"] .crd-hint:last-of-type').textContent"), /cannot confirm which request is open/);
     await shot(page, 'waiting');
   } finally { await page.close(); }
@@ -342,4 +343,42 @@ test('N-54: a pending permission, question and plan card has a 1 px border in th
   try {
     assert.equal((await edge(bar, '#crd-bar')).colour, NEUTRAL, 'the Needs you bar keeps its widget border');
   } finally { await bar.close(); }
+});
+
+test("a sub-agent's long command: the asker is named, the whole command scrolls, a card with no button says why and opens the terminal", { skip }, async () => {
+  const command = `cd /work/repo/.cache/worktrees/ci; new=(\${(f)"$(git diff --name-only main HEAD)"}); ${'grep -nE "chmodSync|mode" $new | cut -c1-220; '.repeat(30)}echo end-of-command`;
+  const why = 'No button: more than one call of this session has no result yet, so Familiar cannot tell which one the CLI is asking about';
+  const readOnly = { ...CARDS.command, source: 'waiting', keys: [], srcLine: why, options: undefined, input: command, asker: 'Asked by the ci-platforms <b>x</b> agent' };
+  for (const width of [320, 900]) {
+    const page = await open([readOnly], { width });
+    const posted = [];
+    page.onMessage = (m) => posted.push(m);
+    try {
+      assert.equal(await page.evaluate("document.querySelector('.crd-asker').textContent"), readOnly.asker, 'the name is text, never markup');
+      assert.equal(await page.evaluate("document.querySelector('.crd-input').textContent"), command, 'nothing is cut');
+      assert.equal(await page.evaluate("(() => { const i = document.querySelector('.crd-input'); return i.scrollHeight > i.clientHeight && i.tabIndex === 0 && i.scrollWidth <= i.clientWidth; })()"), true, 'scrolls by keyboard, wraps');
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-actions .crd-btn')].map((b) => b.textContent)"), ['Open terminal']);
+      await page.evaluate("document.querySelector('.crd-actions .crd-btn').click(), true");
+      await page.frames();
+      assert.deepEqual(posted.map((m) => m.type), ['card.terminal']);
+      await shot(page, `subagent-${width}`);
+    } finally { await page.close(); }
+  }
+});
+
+test('a notice card from the host is drawn, and takes the place of the card with the same id', { skip }, async () => {
+  const id = ID(7);
+  const calls = [{ name: 'Bash', input: { command: 'one' }, agent: 'ci-platforms' }, { name: 'Bash', input: { command: 'two' } }];
+  const notice = cardModel.present(Object.assign(cardModel.notice({ id, sessionId: 's', calls }), { source: 'waiting', keys: [], why: 'several' }));
+  const page = await open([{ ...CARDS.command, id, source: 'waiting', keys: ['once', 'no'], options: undefined }]);
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  try {
+    await page.post({ type: 'card.upsert', card: notice });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-card').length"), 1);
+    assert.equal(await page.evaluate("document.querySelector('.crd-input').textContent"), notice.input);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-actions .crd-btn')].map((b) => b.textContent)"), ['Open terminal'], 'no Allow is left behind');
+    await shot(page, 'notice');
+  } finally { await page.close(); }
 });

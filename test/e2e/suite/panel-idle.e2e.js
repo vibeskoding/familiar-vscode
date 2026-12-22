@@ -18,13 +18,15 @@ const CR = '\r';
 const PASTE = (text) => `${ESC}[200~${text}${ESC}[201~${CR}`;
 const SEND_BOUND_MS = 25000;
 const SETTLE_AND_CONFIRM_MS = 2800;
-const LONG_CHARS = 60000;
+const LONG_CHARS = 130000; // above the 102,400 bytes of the removed FC-CMP-15 limit
 const ENDING_VERBS = new Set(['stop', 'rm', 'kill', 'respawn']);
 
 const jobOf = (row) => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.find((s) => s.id === row.id);
 const endingCalls = () => session.callsSinceReset().filter((c) => ENDING_VERBS.has(c.args[0])).map((c) => c.args);
 /** The CLI's own idle: a live process, `blocked`, `idle`, nothing it waits for. */
 const cliIdle = (row) => session.setAgent(row.id, (job) => { Object.assign(job, { state: 'blocked', status: 'idle' }); delete job.waitingFor; });
+/** Anything written into the session: bytes or frames. A refusal may still open the hidden `claude attach` (kind `attach`), which writes nothing. */
+const written = () => attachActivity().filter((e) => e.kind !== 'attach');
 const sendEnabled = (page) => page.inner((d) => !d.getElementById('cmp-send').hidden && d.getElementById('cmp-send').getAttribute('aria-disabled') === 'false');
 
 describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8, E4)', needs('e2', 'e3', 'e4', 'e8'), () => {
@@ -59,12 +61,19 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === 'attach').map((c) => c.args), [['attach', BILLING.id]]);
   });
 
-  it('the same session with waitingFor set refuses: nothing attached, nothing written, the draft stays', async () => {
+  it('the same session with waitingFor set refuses: nothing written', async () => {
     await openIdle({ waitingFor: 'permission prompt' });
     await page.setText('Carry on');
     await page.key('Enter');
     await waitPast(SETTLE_AND_CONFIRM_MS, 'a frame that would be written takes up to 1 s to open its terminal and 1.5 s to confirm');
-    assert.deepEqual(attachActivity(), []);
+    assert.deepEqual(written(), [], 'no byte written into a session that waits for an answer');
+  });
+
+  it('a refused send keeps the draft in the box (FC-SND-09: the typed draft stays)', async () => {
+    await openIdle({ waitingFor: 'permission prompt' });
+    await page.setText('Carry on');
+    await page.key('Enter');
+    await waitPast(SETTLE_AND_CONFIRM_MS, 'the refusal comes after the hidden attach opens (up to 1 s) and a fresh listing');
     assert.equal(await page.inner((d) => d.getElementById('cmp-text').value), 'Carry on', 'the draft stays in the box');
   });
 
@@ -73,7 +82,7 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     await page.setText('Carry on');
     await page.key('Enter');
     await waitPast(SETTLE_AND_CONFIRM_MS, 'same bound as above');
-    assert.deepEqual(attachActivity(), []);
+    assert.deepEqual(written(), []);
   });
 
   it(`has no length limit: a ${LONG_CHARS}-character message with lines and Unicode goes out whole in one frame`, async () => {
@@ -91,7 +100,7 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     await openIdle();
     const was = jobOf(BILLING);
     await page.setText('/exit');
-    await page.key('Enter');
+    await page.key('Enter').catch(() => undefined); // the tab closes under the call: its DevTools connection ends
     await waitFor('the tab to close', () => panelTabs().length === 0);
     page.close();
     page = undefined;

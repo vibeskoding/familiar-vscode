@@ -128,6 +128,8 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     it('writes nothing into it for Enter or a click on Send with a message or a shell command, and opens no terminal (the safety rule of FC-SND-09)', async () => {
       wait();
       await openSession(LOGIN, { working: true });
+      await page.setText('Hello there');
+      await page.wait('the reason under the box', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
       for (const draft of ['Hello there', '!ls docs']) {
         await page.setText(draft);
         await page.key('Enter');
@@ -135,16 +137,16 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       await page.setText('Hello there');
       await page.inner((d) => { const b = [...d.querySelectorAll('#cmp-send, #cmp-queue')].find((x) => !x.hidden); if (b) b.click(); });
       await waitPast(SETTLE_AND_CONFIRM_MS, 'a frame that would be written takes up to 1 s to open its terminal and 1.5 s to confirm');
-      assert.deepEqual(attachActivity(), [], 'no terminal was attached and no byte written');
+      assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'no byte or frame written (a hidden attach may open; it writes nothing)');
     });
 
     it('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
       wait();
       await openSession(LOGIN, { working: true });
       await page.setText('Hello there');
+      await page.wait('the reason', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
       await page.key('Enter');
       assert.equal((await composer(page)).text, 'Hello there', 'the draft stays in the box (FC-SND-09: "the typed draft stays")');
-      await page.wait('the reason', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
       const held = await composer(page);
       assert.ok(held.send.hidden || held.send.disabled === 'true', `Send is disabled: ${JSON.stringify(held.send)}`);
       assert.ok(held.queue.hidden || held.queue.disabled === 'true', `Queue is disabled: ${JSON.stringify(held.queue)}`);

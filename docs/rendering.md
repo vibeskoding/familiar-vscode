@@ -6,10 +6,10 @@ when the language is known). One list of formats: `src/webview/renderers/registr
 ## Scope of 2.0.0 (owner, 2026-12-22)
 | Treatment | Formats |
 |---|---|
-| Source only (highlighted) | HTML, JavaScript, Go, shell and other scripts, Python, Bash, plain text. HTML never renders. |
+| Source only (highlighted) | HTML, JavaScript, Go, shell and other scripts, Python, Bash, plain text, Graphviz (security review, 2026-12-23). HTML never renders. |
 | Table | CSV, TSV |
 | Full render | Mermaid (all diagram types), draw.io, Excalidraw |
-| Also in | math, ANSI, images, SVG, JSON, notebooks, GitHub alerts, Graphviz |
+| Also in | math, ANSI, images, SVG, JSON, notebooks, GitHub alerts |
 | Dropped | PDF, DOCX, XLSX, PPTX, HTML preview |
 
 ## Work packages and folders
@@ -26,7 +26,7 @@ All folders are under `src/webview/renderers/`; tests under `test/webview/render
 | WP7 alerts | `alerts` | (Markdown `> [!NOTE]`) | inline | none |
 | WP7 notebook | `notebook` | `notebook` | click | none |
 | WP8 file preview panel | new `src/vscode/panel-preview.js`, `src/core/preview-viewer.js` | files, by the same `detect` | - | its own |
-| WP10 Graphviz | `graphviz` | `graphviz` | inline | `src/core/render-csp.js` (WASM needs a security review) |
+| WP10 Graphviz | `graphviz` | `graphviz` | never (source only) | none |
 | WP14 draw.io | `drawio` | `drawio` (fence `drawio`, `mxfile` XML, `.drawio`) | inline | none |
 | WP15 Excalidraw | `excalidraw` | `excalidraw` (fence `excalidraw` or `json` scene, `.excalidraw`) | inline | none |
 

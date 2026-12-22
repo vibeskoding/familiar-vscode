@@ -31,8 +31,6 @@ const jsonForPage = (value) => JSON.stringify(value).replace(/[<>&\u2028\u2029]/
 
 /** The directives a later epic may widen (transcript images, fonts), and nothing else: `default-src 'none'` and the script rule stay. */
 const EXTRA_DIRECTIVES = Object.freeze(['img-src', 'font-src']);
-/** The one widening of the script rule: compiling WebAssembly. No `eval`, no script without the nonce. */
-const WASM_SOURCE = "'wasm-unsafe-eval'";
 /** The sources a widening may name besides the page's own `cspSource`: inline data, blob URLs and the page's own origin. Never a wildcard, a remote host or a bare scheme such as `https:`. */
 const EXTRA_SOURCES = Object.freeze(['data:', 'blob:', "'self'"]);
 /** The webview's own source: ONE token made of URL characters (no space, newline, quote, `;` or `,`), never a keyword. */
@@ -61,22 +59,18 @@ function sourceTokens(value) {
  * The policy: nothing by default; scripts only with the nonce; styles from the extension's own folder and the nonce'd tokens.
  * `extra` widens one of EXTRA_DIRECTIVES at a time with a list drawn only from `data:`, `blob:`, `'self'` and `cspSource` itself, for
  * example `{ 'img-src': [cspSource, 'data:'] }`; any other directive and any other source (a wildcard, `https:`, a remote host, a
- * scheme, a keyword) is refused. The script rule takes one widening only, `{ 'script-src': ["'wasm-unsafe-eval'"] }`.
+ * scheme, a keyword) is refused.
  */
 function policy(cspSource, nonce, extra = {}) {
-  const { 'script-src': script, ...others } = extra;
-  if (script !== undefined && !(Array.isArray(script) && script.length === 1 && script[0] === WASM_SOURCE)) {
-    throw new Error('the policy cannot be widened with script-src');
-  }
   const directives = [
     "default-src 'none'",
     `style-src ${cspSource} 'nonce-${nonce}'`,
-    `script-src 'nonce-${nonce}'${script ? ` ${WASM_SOURCE}` : ''}`,
+    `script-src 'nonce-${nonce}'`,
     "base-uri 'none'",
     "form-action 'none'",
   ];
   const allowed = [...EXTRA_SOURCES, ...(sourceTokens(cspSource) || [])];
-  for (const [name, sources] of Object.entries(others)) {
+  for (const [name, sources] of Object.entries(extra)) {
     if (!EXTRA_DIRECTIVES.includes(name) || !Array.isArray(sources) || !sources.length || !sources.every((t) => allowed.includes(t))) {
       throw new Error(`the policy cannot be widened with ${name}`);
     }

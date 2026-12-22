@@ -8,5 +8,6 @@ module.exports = {
     ['mermaid', 'node_modules/mermaid/LICENSE'],
     ['mermaid, ported code', 'node_modules/mermaid/THIRD_PARTY_NOTICES'],
     ...notices(),
+    ['elkjs, source code', 'src/webview/renderers/mermaid/licenses/elkjs-source.txt'],
   ],
 };

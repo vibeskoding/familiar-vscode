@@ -22,6 +22,12 @@ test('every package inside mermaid.min.js has a licence text in the build list',
   }
 });
 
+test('the EPL library names where its source is', () => {
+  const [, file] = build.licenses.find(([name]) => name === 'elkjs, source code');
+  assert.match(fs.readFileSync(file, 'utf8'), /https:\/\/github\.com\/kieler\/elkjs\/tree\/0\.12\.0/);
+  assert.ok(bundledPackages().some(([name, version]) => name === 'elkjs' && version === '0.12.0'), 'the address names the bundled version');
+});
+
 test('every node_modules source of the bundle belongs to a listed package (nothing is skipped by the parser of the paths)', () => {
   const names = new Set(bundledPackages().map(([name]) => name));
   const map = JSON.parse(fs.readFileSync(path.join('node_modules', 'mermaid', 'dist', 'mermaid.min.js.map'), 'utf8'));

@@ -11,7 +11,8 @@ const { canonical, fold } = require('./chat-fold');
 const IMAGE_MARK = /\[Image #\d+\]/g;
 /** A mark with one blank next to it (the one after it, else the one before it), so removing it leaves no gap. */
 const IMAGE_MARK_WITH_BLANK = /\[Image #\d+\][ \t]?|[ \t]\[Image #\d+\]/g;
-const EDGE_BREAKS = /^[\r\n]+|[\r\n]+$/g;
+// The lookbehind starts the trailing run only at its first break: without it every break of a long run inside the text restarts the match (quadratic).
+const EDGE_BREAKS = /^[\r\n]+|(?<![\r\n])[\r\n]+$/g;
 
 /** The words of a prompt as typed: picture marks and the line breaks around the text are gone, its own indentation and inner spaces stay (the Up key gives it back as it was). */
 const typed = (text) => {

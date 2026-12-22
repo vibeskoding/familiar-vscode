@@ -80,6 +80,10 @@ function createShell({ spec, trust = 'inline', env }) {
       view.choice = choice;
       if (!streaming) choices.set(key, choice);
       figure.dataset.view = choice;
+      // The source view folds like a code block (webview/code-block.js); a box that never shows its source holds no button for it.
+      if (choice === 'source' && !figure.querySelector(':scope > .code-more')) {
+        figure.append(h('button', { type: 'button', class: 'link-button code-more', 'data-code': 'more', 'aria-expanded': 'false', hidden: true, text: t('code.more') }));
+      }
       toggle.textContent = t(choice === 'source' ? strings.showPreview : strings.showSource);
       expand.hidden = !view.result;
     };

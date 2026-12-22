@@ -35,7 +35,7 @@ test('a format with a preview gets the shared placeholder, escaped; a fence in a
 
 test('a ```html fence is source: escaped in a code box, never markup', () => {
   const html = createRenderer((key) => key)('```html\n<img src=x onerror=alert(1)>\n```');
-  assert.match(html, /<figure class="code" data-lang="html">/);
+  assert.match(html, /<figure class="code wrap" data-lang="html">/);
   assert.doesNotMatch(html, /<img/);
 });
 

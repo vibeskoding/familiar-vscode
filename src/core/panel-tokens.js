@@ -140,8 +140,8 @@ const SIZES = Object.freeze({
   // the value until then.
   'tx-inline-code-size': '0.89em',
   'tx-code-line': '16px',
-  // Lines a long code block shows before "Show more" (markdown.js CODE_LINES).
-  'tx-code-collapse-lines': '20',
+  // Drawn lines a long code block shows before "Show more" (renderers/code CODE_LINES).
+  'tx-code-collapse-lines': '10',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',

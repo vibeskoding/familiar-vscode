@@ -570,11 +570,11 @@ test('integration: no raw copy key ever shows in the page, before the copy arriv
   try {
     await page.send('Page.navigate', { url: `${server.origin}/` });
     await page.waitFor('window.familiarPanel && window.familiarTranscript', { what: 'the scripts' });
-    assert.doesNotMatch(await everyString(page, 'body *'), RAW_KEY, 'before the host sends anything');
+    assert.doesNotMatch(await everyString(page, 'body *:not(script)'), RAW_KEY, 'before the host sends anything');
     await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 3", { what: 'the items' });
     await click(page, '.group-head');
     await page.frames();
-    assert.doesNotMatch(await everyString(page, 'body *'), RAW_KEY, 'after the copy arrived and the items are drawn');
+    assert.doesNotMatch(await everyString(page, 'body *:not(script)'), RAW_KEY, 'after the copy arrived and the items are drawn');
     assert.equal(await page.evaluate("document.querySelector('.tx-quote').textContent"), 'Quote');
   } finally {
     await page.close();

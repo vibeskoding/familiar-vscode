@@ -36,13 +36,12 @@ const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, 
  */
 const MAX_RECORDS = Infinity;
 /**
- * Record types the CLI writes for its own bookkeeping: never drawn, never "unsupported". Any other type is skipped as well, unless its
- * record looks like conversation (CONVERSATION_RE): the panel draws what the user and the model said, not what the CLI wrote about itself.
+ * The record types the panel draws: what the user and the model said (`user`, `assistant`) and the compaction boundary (`system`). This is an
+ * allow-list. Every other type is the CLI writing about itself (titles, snapshots, queue operations, api requests, cost state, hooks, modes,
+ * links, tool lists, and any type a later CLI adds) and is skipped, never drawn and never an "unsupported" row. The allow-list holds only
+ * three words, so a new bookkeeping type needs no change here.
  */
-const BOOKKEEPING = new Set([
-  'summary', 'file-history-snapshot', 'ai-title', 'custom-title', 'last-prompt', 'queue-operation', 'progress', 'pr-link', 'agent-name',
-  'permission-mode', 'mode', 'tag', 'agent-color', 'agent-setting', 'attachment', 'worktree-state', 'content-replacement',
-]);
+const CONVERSATION_TYPES = new Set(['user', 'assistant', 'system']);
 
 const TYPE_RE = /"type":"([^"\\]{1,80})"/;
 const SUBTYPE_RE = /"subtype":"([^"\\]{1,80})"/;
@@ -51,10 +50,8 @@ const PARENT_RE = /"parentUuid":"([0-9A-Za-z-]{1,64})"/;
 const TIME_RE = /"timestamp":"([0-9TZ:.+-]{10,40})"/;
 const FIRST_BLOCK_RE = /"content":\[\{"type":"([a-z_]{1,40})"/;
 const TOOL_RESULT = '"type":"tool_result"';
-/** The outer tag of a user record's text (a string content, or the first text block): system-injected content starts with one. */
-const OUTER_TAG_RE = /"content":(?:\[\{"type":"text","text":)?"<([a-z][a-z-]{0,40})>/;
-/** A record of an unknown type that carries a user or assistant message: it looks like conversation, so it is never dropped silently. */
-const CONVERSATION_RE = /"message":\{"role":"(?:user|assistant)"/;
+/** The outer tag of a user record's text (a string content, or the first text block, after any blanks): system-injected content starts with one. */
+const OUTER_TAG_RE = /"content":(?:\[\{"type":"text","text":)?"(?:\\[nrt]|\s)*<([a-z][a-z_-]{0,40})>/;
 const SHELL_CONTENT = '"content":"<bash-';
 const PROMPT_RE = /"promptId":"([0-9A-Za-z_-]{1,64})"/;
 const TOOL_NAME_RE = /"type":"(?:tool_use|server_tool_use|mcp_tool_use)","id":"[^"]*","name":"([A-Za-z0-9_.:-]{1,64})"/;
@@ -100,7 +97,7 @@ function classify(head, view, big) {
     if (flags.includes(FLAG_META)) out.kind = K.SKIP;
     else if (flags.includes(FLAG_SUMMARY)) out.kind = K.SUMMARY;
     else if (text.includes(SHELL_CONTENT)) Object.assign(out, shellKind(text, doc, view));
-    else out.kind = text.includes(TOOL_RESULT) ? K.TOOLRESULT : injectedKind(text);
+    else out.kind = text.includes(TOOL_RESULT) ? K.TOOLRESULT : injectedKind(text, doc, view);
   } else if (name === 'assistant') {
     out.kind = flags.includes(FLAG_ERROR) ? K.ERROR : assistantKind(text, doc, view);
     if (out.kind === K.TOOLUSE) {
@@ -110,19 +107,30 @@ function classify(head, view, big) {
   } else if (name === 'system') {
     const sub = SUBTYPE_RE.exec(text);
     out.kind = sub && sub[1] === 'compact_boundary' ? K.COMPACT : K.SKIP;
-  } else if (!BOOKKEEPING.has(name) && CONVERSATION_RE.test(text)) {
-    out.kind = K.UNSUPPORTED;
   }
-  if (out.uuid === undefined && view && (name === 'user' || name === 'assistant' || name === 'system' || out.kind === K.UNSUPPORTED)) fillIdentity(out, doc, view);
+  if (out.uuid === undefined && view && CONVERSATION_TYPES.has(name)) fillIdentity(out, doc, view);
   return out;
 }
 
-/** What a user record with no tool result is: a notice or nothing for system-injected content (notice.js), else a prompt. */
-function injectedKind(text) {
+/**
+ * What a user record with no tool result is: a notice or nothing for system-injected content (notice.js), else a prompt. A record that
+ * starts with a hidden block (a system reminder) is still a prompt when text the user can read follows it; the page cuts the block out.
+ */
+function injectedKind(text, doc, view) {
   const tag = OUTER_TAG_RE.exec(text);
   if (!tag) return K.USER;
-  if (notice.isHidden(tag[1])) return K.SKIP;
+  if (notice.isHidden(tag[1])) return view && hasReadableText(doc, view) ? K.USER : K.SKIP;
   return notice.variantOf(tag[1]) ? K.NOTICE : K.USER;
+}
+
+/** Whether the whole record `view` holds text or an image outside its hidden blocks. A line that does not parse holds none. */
+function hasReadableText(doc, view) {
+  try {
+    const parsed = doc || JSON.parse(view.toString('utf8'));
+    return notice.hasVisibleContent(parsed && parsed.message && parsed.message.content);
+  } catch {
+    return false;
+  }
 }
 
 /** The record's own `uuid`, `parentUuid` and `timestamp` when the head did not show them (a CLI that writes `message` first): from the parsed line. */
@@ -521,4 +529,4 @@ function firstDifference(before, after, from) {
   return before.length;
 }
 
-module.exports = { TranscriptIndex, classify, K, E, RENDER_CAP, HEAD_BYTES, CHUNK, BOOKKEEPING, MAX_RECORDS };
+module.exports = { TranscriptIndex, classify, K, E, RENDER_CAP, HEAD_BYTES, CHUNK, CONVERSATION_TYPES, MAX_RECORDS };

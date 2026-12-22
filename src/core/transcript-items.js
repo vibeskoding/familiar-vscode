@@ -35,16 +35,18 @@ const KIND_OF_TOOL = Object.freeze({
 });
 const toolKind = (name) => (Object.prototype.hasOwnProperty.call(KIND_OF_TOOL, name) ? KIND_OF_TOOL[name] : 'other');
 
-/** Plain text of message content: a string, or the text blocks of an array; `images` counts image blocks. */
+/** Plain text of message content: a string, or the text blocks of an array, with the hidden blocks of notice.js cut out; `images` counts image blocks. */
 function contentText(content) {
-  if (typeof content === 'string') return { text: content, images: 0 };
+  if (typeof content === 'string') return { text: notice.stripHidden(content), images: 0 };
   if (!Array.isArray(content)) return { text: '', images: 0 };
   let images = 0;
   const texts = [];
   for (const block of content) {
     if (!isObject(block)) continue;
-    if (block.type === 'text' && typeof block.text === 'string') texts.push(block.text);
-    else if (block.type === 'image') images += 1;
+    if (block.type === 'text' && typeof block.text === 'string') {
+      const text = notice.stripHidden(block.text);
+      if (text) texts.push(text);
+    } else if (block.type === 'image') images += 1;
   }
   return { text: texts.join('\n\n'), images };
 }
@@ -59,8 +61,8 @@ function blocksOf(doc) {
 /** Text of a tool result block (a string or text blocks). */
 function resultText(block) {
   const c = block && block.content;
-  if (typeof c === 'string') return c;
-  return Array.isArray(c) ? c.filter((x) => isObject(x) && typeof x.text === 'string').map((x) => x.text).join('\n') : '';
+  if (typeof c === 'string') return notice.resultText(c);
+  return Array.isArray(c) ? notice.resultText(c.filter((x) => isObject(x) && typeof x.text === 'string').map((x) => x.text).join('\n')) : '';
 }
 
 const lineCount = (text) => (text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0);

@@ -37,6 +37,11 @@ function bookkeeping(t) {
   t.add('system', { subtype: 'informational', content: 'note' });
   t.raw({ type: 'queue-operation', operation: 'enqueue', content: TASK });
   t.raw({ type: 'last-prompt', lastPrompt: 'x' });
+  t.raw({ type: 'file-history-snapshot', messageId: 'm', snapshot: { trackedFileBackups: {} }, isSnapshotUpdate: false });
+  t.raw({ type: 'mode', mode: 'normal', sessionId: SESSION });
+  t.raw({ type: 'permission-mode', permissionMode: 'bypassPermissions', sessionId: SESSION });
+  t.raw({ type: 'agent-name', agentName: 'a', sessionId: SESSION });
+  t.raw({ type: 'custom-title', customTitle: 't', sessionId: SESSION });
   t.raw({ type: 'pr-link', url: 'https://example.test/pr/1' });
 }
 
@@ -51,15 +56,37 @@ test('item 1: no bookkeeping or system record draws, and not one "unsupported" r
   assert.equal(items.filter((i) => i.k === 'unsupported').length, 0);
 });
 
-test('item 1: a record that looks like conversation but is of a kind we cannot read stays an unsupported row', async () => {
+test('item 1: the rule is an allow-list: an unknown type is skipped even when it carries a message; an unreadable assistant block stays an unsupported row', async () => {
   const t = new Transcript();
   t.user('a');
   t.add('future-kind', { message: { role: 'assistant', content: [{ type: 'text', text: 'x' }] } });
+  t.raw({ type: 'future-kind', message: { role: 'user', content: 'y' } });
   t.add('assistant', { message: { role: 'assistant', content: [{ type: 'brand-new-block', data: 1 }] } });
   t.raw({ type: 'future-kind', n: 1 });
   const items = await itemsOf(t);
-  assert.deepEqual(items.map((i) => i.k), ['user', 'unsupported', 'unsupported']);
-  assert.equal(items[1].type, 'future-kind');
+  assert.deepEqual(items.map((i) => i.k), ['user', 'unsupported']);
+  assert.equal(items[1].type, 'assistant');
+});
+
+test('item 1: records that carry a message of a request or a hook inside another type never draw', async () => {
+  const t = new Transcript();
+  t.user('hello');
+  t.add('api-request', { request: { messages: [{ role: 'user', content: 'secret prompt' }] }, message: { role: 'user', content: 'copy of the prompt' } });
+  t.add('progress', { data: { message: { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'agent progress' }] } } } });
+  t.add('attachment', { attachment: { type: 'queued_command', prompt: 'next', message: { role: 'user', content: 'queued' } } });
+  t.text('reply');
+  const items = await itemsOf(t);
+  assert.deepEqual(items.map((i) => i.k), ['user', 'assistant']);
+});
+
+test('item 1: a skipped record keeps the chain: the record after it still links to the one before it', async () => {
+  const t = new Transcript();
+  t.user('first');
+  t.add('cost-state', { cost: 1 });
+  t.add('api-request-blob', { n: 1 });
+  t.text('second');
+  const items = await itemsOf(t);
+  assert.deepEqual(items.map((i) => i.k), ['user', 'assistant']);
 });
 
 test('item 1: classify keeps an unknown type without a message out of the list, with a head or a whole line', () => {
@@ -141,4 +168,100 @@ test('the working state ignores skipped records: a transcript that ends with boo
   const s = new TranscriptSession({ file, cwd: '/w/repo' });
   await s.refresh();
   assert.equal(s.turnState().open, false);
+});
+
+const REMINDER = '<system-reminder>\nUse the tools.\n</system-reminder>';
+
+test('item 5: a system reminder is cut out of a prompt, before it, after it or as its own block; a prompt of only reminders is not drawn', async () => {
+  const t = new Transcript();
+  t.user(`${REMINDER}\n\nfix the build`);
+  t.user(`run it\n\n${REMINDER}`);
+  t.add('user', { message: { role: 'user', content: [{ type: 'text', text: REMINDER }, { type: 'text', text: 'what failed?' }] } });
+  t.add('user', { message: { role: 'user', content: [{ type: 'text', text: REMINDER }, { type: 'text', text: REMINDER }] } });
+  t.user(`  \n${REMINDER}`);
+  const items = await itemsOf(t);
+  assert.deepEqual(items.map((i) => [i.k, i.text]), [['user', 'fix the build'], ['user', 'run it'], ['user', 'what failed?']]);
+});
+
+test('item 5: an editor context block is hidden the same way and a prompt next to it stays', async () => {
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: [{ type: 'text', text: '<ide_opened_file>The user opened the file /w/repo/a.js in the IDE.</ide_opened_file>' }, { type: 'text', text: 'explain this file' }] } });
+  t.add('user', { message: { role: 'user', content: '<ide_selection>The user selected lines 1 to 3.</ide_selection>' } });
+  t.text('ok');
+  const items = await itemsOf(t);
+  assert.deepEqual(items.map((i) => [i.k, i.text]), [['user', 'explain this file'], ['assistant', undefined]]);
+});
+
+test('item 5: an image next to a reminder keeps the prompt row', async () => {
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: [{ type: 'text', text: REMINDER }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] } });
+  const [item] = await itemsOf(t);
+  assert.deepEqual([item.k, item.text, item.images], ['user', '', 1]);
+});
+
+test('item 5: the prompts Familiar writes itself stay ordinary user bubbles, text and all', async () => {
+  const t = new Transcript();
+  const prompt = 'Familiar (VS Code extension): the chat tab closed while you were working, so this session now runs in the background. Continue where you left off.';
+  t.user(prompt);
+  t.user('Familiar (VS Code extension): this session was stopped so it could open in the chat panel while it was working. Continue where you left off.');
+  const items = await itemsOf(t);
+  assert.deepEqual(items.map((i) => i.k), ['user', 'user']);
+  assert.equal(items[0].text, prompt);
+});
+
+test('item 5: a tool result loses its system reminder and the error and output wrappers, and keeps its own text', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const read = t.tool('Read', { file_path: '/w/repo/a.js' });
+  t.result(read.id, `1\tconst a = 1;\n\n${REMINDER}`);
+  const bad = t.tool('Read', { file_path: '/w/repo/missing.js' });
+  t.result(bad.id, '<tool_use_error>File does not exist.</tool_use_error>', { isError: true });
+  const big = t.tool('Bash', { command: 'cat big' });
+  t.result(big.id, '<persisted-output>\nOutput too large. Full output saved to: /tmp/x\n</persisted-output>');
+  t.text('done');
+  const items = await itemsOf(t);
+  const text = JSON.stringify(items);
+  assert.doesNotMatch(text, /system-reminder|tool_use_error|persisted-output/);
+  assert.match(text, /Output too large/);
+});
+
+test('item 5: no raw tag of any kind the CLI injects reaches a drawn item', async () => {
+  const t = new Transcript();
+  t.user('start');
+  t.user(`${REMINDER}\n\nmore`);
+  t.add('user', { message: { role: 'user', content: TASK } });
+  t.add('user', { message: { role: 'user', content: '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>' } });
+  t.add('user', { message: { role: 'user', content: '<local-command-caveat>Caveat.</local-command-caveat>' } });
+  t.add('user', { message: { role: 'user', content: '<local-command-stdout>Set model to opus</local-command-stdout>' } });
+  t.add('user', { message: { role: 'user', content: [{ type: 'text', text: TASK }] } });
+  const items = await itemsOf(t);
+  assert.deepEqual(items.map((i) => i.k), ['user', 'user', 'notice', 'notice', 'notice', 'notice']);
+  assert.doesNotMatch(JSON.stringify(items), /<\/?(?:system-reminder|task-notification|command-name|command-message|command-args|local-command-[a-z]+|summary|task-id|status)>/);
+});
+
+test('notice parser: stripHidden cuts only complete blocks, hasVisibleContent reads text and images, resultText unwraps', () => {
+  assert.equal(notice.stripHidden('plain'), 'plain');
+  assert.equal(notice.stripHidden('  keep my spacing  '), '  keep my spacing  ', 'a text with nothing to cut is returned as it is');
+  assert.equal(notice.stripHidden('what is a <system-reminder> tag'), 'what is a <system-reminder> tag', 'an unclosed tag in a prompt is the user\'s own text');
+  assert.equal(notice.stripHidden('a <system-reminder>x</system-reminder> b'), 'a  b');
+  assert.equal(notice.stripHidden('<system-reminder>x</system-reminder><system-reminder>y</system-reminder>'), '');
+  assert.equal(notice.hasVisibleContent('<system-reminder>x</system-reminder>'), false);
+  assert.equal(notice.hasVisibleContent([{ type: 'text', text: ' ' }]), false);
+  assert.equal(notice.hasVisibleContent([{ type: 'image' }]), true);
+  assert.equal(notice.hasVisibleContent(undefined), false);
+  assert.equal(notice.hasVisibleContent(null), false);
+  assert.equal(notice.resultText('<tool_use_error>nope</tool_use_error>'), 'nope');
+  assert.equal(notice.resultText('plain output\n'), 'plain output\n');
+});
+
+test('classify: a reminder-only user record is skipped, one with readable text after it is a prompt, a record over the render cap that starts with a reminder is skipped', () => {
+  const line = (content) => JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, message: { role: 'user', content } });
+  const kind = (text) => classify(Buffer.from(text), Buffer.from(text), false).kind;
+  assert.equal(kind(line(REMINDER)), K.SKIP);
+  assert.equal(kind(line(`${REMINDER}\nthen a question`)), K.USER);
+  assert.equal(kind(line([{ type: 'text', text: REMINDER }, { type: 'text', text: 'q' }])), K.USER);
+  assert.equal(kind(line(' \n  <system-reminder>x</system-reminder>')), K.SKIP, 'blank space before the tag does not hide it from the check');
+  const long = line(`${REMINDER}${'x'.repeat(100)}`);
+  assert.equal(classify(Buffer.from(long.slice(0, 130)), undefined, true).kind, K.SKIP);
+  assert.equal(kind(line('<b>bold</b> is html')), K.USER);
 });

@@ -177,6 +177,12 @@ const SIZES = Object.freeze({
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
   'tx-pinned-height': '28px',
+  // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
+  'tx-todo-head': '28px',
+  'tx-todo-row': '22px',
+  'tx-todo-mark': '14px',
+  'tx-todo-ring': '1.5px',
+  'tx-todo-max': '30vh',
   'tx-status-pad': '24px',
   'tx-diagram-min': '120px',
   'tx-diagram-max': '320px',

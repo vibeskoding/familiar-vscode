@@ -8,6 +8,7 @@ const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { VirtualList } = require('./list');
 const { createItemRenderer } = require('./render');
+const { createTodoDock } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
@@ -35,6 +36,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const root = byId('transcript');
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
+  // The pinned task list sits under the scrolling list and above the composer; the jump button rises with it.
+  const todoDock = createTodoDock({
+    root: byId('tx-todo'),
+    t: (key, vars) => t(key, vars),
+    onResize: () => root.style.setProperty('--familiar-tx-todo-height', `${byId('tx-todo').hidden ? 0 : byId('tx-todo').offsetHeight}px`),
+  });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let copy = FALLBACK_COPY;
@@ -270,6 +277,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       showStatus(msg.status, msg.n);
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
       renderWorking();
+      todoDock.set(msg.todos);
+    },
+    'transcript.todos'(msg) {
+      todoDock.set(msg.todos);
     },
     'transcript.items'(msg) {
       if (msg.epoch !== epoch) return;

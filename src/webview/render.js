@@ -7,6 +7,7 @@ const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
+const { todoItems } = require('./todo');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
@@ -109,6 +110,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       return h('span', { class: 'figs' }, row.add ? h('span', { class: 'add', text: `+${format.figure(row.add, t)}` }) : undefined, row.del ? h('span', { class: 'del', text: `\u2212${format.figure(row.del, t)}` }) : undefined);
     }
     if (row.kind === 'agent' && row.tally && tallyText(row.tally, t)) return h('span', { class: 'tally', text: tallyText(row.tally, t) });
+    if (row.kind === 'todo' && row.todo) return h('span', { class: 'muted', text: row.todo.total === undefined ? t(`todo.state.${row.todo.state}`) : t('todo.progress', { done: row.todo.done, total: row.todo.total }) });
     if (row.kind === 'message' && row.queued) return h('span', { class: 'muted', text: t('tool.row.queued') });
     if (row.lines) return h('span', { class: 'muted', text: row.lines === 1 ? t('tool.result.line1') : t('tool.result.lines', { n: row.lines }) });
     return undefined;
@@ -250,6 +252,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
+      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
     }

@@ -178,6 +178,16 @@ const COPY = Object.freeze({
   'tool.kind.agent': 'Agent',
   'tool.kind.message': 'Send message',
   'tool.kind.other': 'Tool',
+  'tool.kind.todo': 'Task list',
+  'tool.todo': 'Task list',
+  'todo.progress': '{done} of {total}',
+  'todo.expand': 'Show the task list',
+  'todo.collapse': 'Hide the task list',
+  'todo.state.pending': 'Pending',
+  'todo.state.active': 'In progress',
+  'todo.state.done': 'Done',
+  'todo.state.deleted': 'Removed',
+  'todo.announce': 'In progress: {task}',
   'tool.row.blocked': 'Blocked',
   'tool.row.queued': 'Queued',
   'tool.msg.to': 'To {recipient}',
@@ -230,7 +240,7 @@ const WEBVIEW_KEYS = Object.freeze([
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'err.render']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

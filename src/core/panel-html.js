@@ -176,6 +176,7 @@ function transcriptMarkup(transcript, copy) {
           <div class="tx-pinned" id="tx-pinned" hidden></div>
           <div class="tx-spacer" id="tx-spacer"><div class="tx-rows" id="tx-rows"></div></div>
         </div>
+        <div class="tx-todo" id="tx-todo" hidden></div>
         <button type="button" class="tx-latest" id="tx-latest" hidden aria-label="${escapeHtml(copy['trn.scrollEnd'] || '')}" title="${escapeHtml(copy['trn.scrollEnd'] || '')}">${svg('arrow-down')}<span class="tx-dot" id="tx-dot" hidden></span></button>
       </div>
 `;

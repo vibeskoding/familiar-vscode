@@ -16,7 +16,8 @@
   min-height: 0;
 }
 
-.sr-only {
+.sr-only,
+.todo-live {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1566,7 +1567,7 @@ kbd {
 .tx-latest {
   position: absolute;
   left: var(--familiar-tx-column-centre, 50%);
-  bottom: var(--familiar-tx-scroll-gap);
+  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-tx-todo-height, 0px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1720,4 +1721,127 @@ figure.diagram .diagram-source {
 
 .plan-text {
   overflow-wrap: anywhere;
+}
+
+/* Task list: the dock under the list and the list a task-list row opens (ours). The column edges match the transcript column. */
+.tx-todo {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--familiar-column-max);
+  margin-inline: auto;
+  padding-inline: var(--familiar-column-margin);
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  background: var(--familiar-bg);
+  font-family: var(--familiar-chat-font-family);
+  font-size: var(--familiar-chat-font-size);
+}
+
+.todo-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-working-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--familiar-tx-todo-head);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.todo-head .glyph {
+  display: inline-flex;
+  flex: none;
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+  color: var(--familiar-icon);
+}
+
+.todo-head:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.todo-title {
+  font-weight: 600;
+}
+
+.todo-count,
+.todo-current {
+  color: var(--familiar-muted);
+}
+
+.todo-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-body {
+  max-height: var(--familiar-tx-todo-max);
+  padding-bottom: var(--familiar-tx-working-gap);
+  overflow-y: auto;
+}
+
+.todo-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--familiar-tx-working-gap);
+  min-height: var(--familiar-tx-todo-row);
+}
+
+.todo-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--familiar-tx-todo-mark);
+  height: var(--familiar-tx-todo-mark);
+  margin-top: calc((var(--familiar-tx-todo-row) - var(--familiar-tx-todo-mark)) / 2);
+  border: var(--familiar-tx-todo-ring) solid var(--familiar-muted);
+  border-radius: 50%;
+}
+
+.todo-item[data-state="active"] .todo-mark {
+  border-color: var(--familiar-activity);
+}
+
+.todo-item[data-state="done"] .todo-mark {
+  border-color: var(--familiar-green);
+  color: var(--familiar-green);
+}
+
+.todo-mark .glyph {
+  display: inline-flex;
+  width: 100%;
+  height: 100%;
+}
+
+.todo-text {
+  min-width: 0;
+  line-height: var(--familiar-tx-todo-row);
+  overflow-wrap: anywhere;
+}
+
+.todo-item[data-state="done"] .todo-text {
+  color: var(--familiar-muted);
+  text-decoration: line-through;
+}
+
+.todo-block {
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-block-radius);
+  background: var(--familiar-widget-bg);
 }

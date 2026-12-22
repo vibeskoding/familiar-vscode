@@ -45,6 +45,9 @@ async function open(transcript, { width = 600, height = 500, working = null, the
 const q = (page, expression) => page.evaluate(expression);
 const box = (page, selector) => q(page, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; })()`);
 
+/** The icons are built when the pointer first reaches a bubble: reach them all. */
+const reachAll = (page) => page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
+
 function story() {
   const t = new Transcript();
   t.add('user', { message: { role: 'user', content: [{ type: 'text', text: 'look at these' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] } });
@@ -87,6 +90,8 @@ test('Edit and resend hands the whole message to the box and posts the rewind of
   const { page, stand, done } = await open(story());
   try {
     await q(page, "window.__edits = []; window.familiarComposer = { beginEdit: (text) => window.__edits.push(text) }, true");
+    assert.equal(await q(page, "document.querySelectorAll('.bubble .edit').length"), 0, 'no icon markup until a bubble is reached');
+    await reachAll(page);
     assert.equal(await q(page, "document.querySelectorAll('.bubble .edit').length"), 3);
     assert.equal(await q(page, "document.querySelectorAll('.bubble .edit')[2].getAttribute('aria-label')"), 'Edit and resend');
     await q(page, "document.querySelectorAll('.bubble .edit')[2].click(), true");
@@ -102,6 +107,7 @@ test('while the agent works Rewind to here and Edit and resend say why and do no
   const { page, stand, done } = await open(story(), { working: { since: Date.now() - 5000, phase: 'run' } });
   try {
     await q(page, "window.__edits = []; window.familiarComposer = { beginEdit: (text) => window.__edits.push(text) }, true");
+    await reachAll(page);
     assert.deepEqual(await q(page, "[...document.querySelectorAll('.msg-act')].map((b) => [b.getAttribute('aria-disabled'), b.title]).filter((x, i) => i < 2)"), [['true', 'Stop the turn first'], ['true', 'Stop the turn first']]);
     await q(page, "document.querySelector('.bubble .edit').click(), document.querySelector('.bubble .rewind').click(), true");
     await stand.idle();
@@ -166,11 +172,16 @@ test('the icons are hidden and inert at rest, share one column without overlap o
   try {
     const acts = "getComputedStyle(document.querySelector('.msg-acts'))";
     const before = [await box(page, '.bubble'), await box(page, '.bubble-text')];
-    assert.equal(await q(page, `${acts}.opacity`), '0');
-    assert.equal(await q(page, `${acts}.pointerEvents`), 'none');
+    assert.equal(await q(page, "document.querySelectorAll('.msg-acts').length"), 0, 'nothing is built at rest');
     await mouse(page, 'mouseMoved', before[0].left + 40, before[0].top + 10);
+    await page.waitFor("document.querySelector('.msg-acts')", { what: 'the icons built on hover' });
     await page.waitFor(`${acts}.opacity === '1'`, { what: 'the icons on hover' });
     assert.equal(await q(page, `${acts}.pointerEvents`), 'auto');
+    await mouse(page, 'mouseMoved', 1, 1);
+    await page.waitFor(`${acts}.opacity === '0'`, { what: 'the icons hidden again' });
+    assert.equal(await q(page, `${acts}.pointerEvents`), 'none', 'inert at rest');
+    await mouse(page, 'mouseMoved', before[0].left + 40, before[0].top + 10);
+    await page.waitFor(`${acts}.opacity === '1'`, { what: 'the icons on hover again' });
     const rewind = await box(page, '.msg-act.rewind');
     const edit = await box(page, '.msg-act.edit');
     assert.ok(edit.top >= rewind.bottom - 0.5, `edit ${edit.top} under rewind ${rewind.bottom}`);
@@ -207,6 +218,22 @@ test('a mouse click leaves no focus ring and does not pin the icons; the keyboar
     await page.waitFor(`${acts}.opacity === '1'`, { what: 'the icons shown while one has keyboard focus' });
     assert.equal(await q(page, "getComputedStyle(document.activeElement).outlineStyle"), 'solid');
     assert.equal(await q(page, "getComputedStyle(document.activeElement).outlineOffset"), '-1px', 'drawn inside the button, never clipped');
+  } finally {
+    await done();
+  }
+});
+
+test('the keyboard reaches a bubble first (one tab stop), which builds and shows the icons and wears the contract ring', { skip }, async () => {
+  const { page, done } = await open(oneBubble(), { width: 400, theme: 'vscode-dark' });
+  try {
+    await q(page, "document.documentElement.style.setProperty('--vscode-focusBorder', 'rgb(0, 127, 212)'), true");
+    assert.equal(await q(page, "document.querySelectorAll('.msg-act').length"), 0);
+    await key(page, 'rawKeyDown');
+    await key(page, 'keyUp');
+    await q(page, "document.querySelector('.bubble').focus(), true");
+    await page.waitFor("document.querySelector('.msg-acts') && getComputedStyle(document.querySelector('.msg-acts')).opacity === '1'", { what: 'the icons shown for the focused bubble' });
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.bubble')).outlineStyle"), 'solid');
+    assert.equal(await q(page, "document.querySelector('.bubble').getAttribute('aria-label')"), 'Your message');
   } finally {
     await done();
   }

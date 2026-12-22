@@ -65,6 +65,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('button', { type: 'button', class: `icon-button msg-act ${act}`, 'data-act': act, 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon(glyph));
   }
 
+  /** The Rewind and Edit icons of a user bubble: built when the pointer or the keyboard first reaches the bubble, so a long list does not carry 9 elements per message. */
+  const userActs = () => h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit'));
+
   /** One attachment chip (LC-035): a thumbnail box and its label. The transcript carries the image count only, never its bytes, so the box is a placeholder. */
   const attachChip = (n) => h('span', { class: 'chip' }, h('span', { class: 'thumb', 'aria-hidden': 'true' }), h('span', { text: t('trn.attach.n', { n }) }));
 
@@ -72,8 +75,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const text = messageText(item, 'text');
     const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
     const chips = Array.from({ length: item.images || 0 }, (_, n) => attachChip(n + 1));
-    const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
-      h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit')),
+    const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria') },
       chips.length ? h('div', { class: 'chips' }, chips) : undefined,
       h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}`, text }),
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
@@ -414,7 +416,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return el;
   }
 
-  return { render, clock };
+  return { render, clock, userActs };
 }
 
 module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, CLAMP_MIN_CHARS };

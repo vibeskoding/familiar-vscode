@@ -1,6 +1,6 @@
 # Copy catalogue: Familiar chat panel (contract E0, document 5 of 7, version 0.4)
 
-Version 0.4 (2026-12-22, checksum: recompute): section 10 adds 31 keys (404 in total) for shell mode, Open and its two settings, the mode steps, the clock's cold state, the pill dash, the new-tab title, the diagram budget and the link title. Two clock keys lose their "definition pending" marker (SPK-cache is defined). The two Mermaid switch keys are no longer placeholders (FC-TRN-26). The noun check of 0.4 found no shipped text with "chat" (section 10.5). Keys written for requests from the build agents appear in section 10.6.
+Version 0.4 (2026-12-22, checksum: recompute): section 10 adds 38 keys (411 in total) for shell mode, Open and its two settings, the mode steps, the clock's cold state, the pill dash, the new-tab title, the diagram budget and the link title. Two clock keys lose their "definition pending" marker (SPK-cache is defined). The two Mermaid switch keys are no longer placeholders (FC-TRN-26). The noun check of 0.4 found no shipped text with "chat" (section 10.5). Keys written for requests from the build agents appear in section 10.6.
 
 Version 0.3 (2026-12-22): "session" replaces "chat" as the noun in every shipped string (agreed decision, see `copy-resolution-0.3.md`); the 30 conflicts with the mobile app are resolved (section 1 to 8 edited in place, each changed key marked "0.3" in its Where column); section 9 adds the keys of the new rows P2-301 to P2-331 (9.1 to 9.6) and of the tool-call rows measured on S19 and S20 (9.7). Version 0.2 had 225 keys; the key count of 0.3 is at the end. Checksum: **recompute**.
 
@@ -528,15 +528,27 @@ Count (rows counted from the file): 9 sections, **373 keys** = 225 of 0.2, plus 
 
 | Check | Result |
 |---|---|
-| Keys searched for the word "chat" in their copy, 404 keys | 0 shipped texts contain it |
+| Keys searched for the word "chat" in their copy, 411 keys | 0 shipped texts contain it |
 | Key names containing "chat" | 1 (trn.rewind.chat, text "Conversation only"); an id, never shown; kept so the build side's references stay valid |
 | Texts that call the thing a "conversation" | 12 uses, all for what a session holds (Restore files and conversation, Compact conversation, Conversation compacted, From this conversation only, and the like); kept by the noun rule |
 | Rules and examples of feature-contracts | 13 uses changed in 0.4, in 10 places (FC-HDR-01, 11, 13, HDR-A, FC-BMK-05, 06, ADD-D, FC-CRD-08, the Loading state name, OP-03): new tab title, no live session tooltip, error row note, button and state names. Remaining "chat area" mentions describe a screen region and are not shipped copy |
 
 ### 10.6 Keys for build-agent requests
 
-None requested in this release. A request is answered with the key and the text and added here in the next version.
+Requested by panel-e6 (diff tabs), answered 2026-12-22. Texts are ours; "session" is the noun.
 
-Count (0.4): 10 sections; **404 keys** = 373 of 0.3 plus 31 in section 10 (10.1: 10, 10.2: 5, 10.3: 7, 10.4: 9). Keys with a changed Where column in sections 1 to 9: 4 (the two clock keys and the two Mermaid keys). Placeholders left: 0.
+| Key | Copy | Where |
+|---|---|---|
+| diff.tab.edit | {file} · this edit | tab title of the diff of one edit |
+| diff.tab.file | {file} · all edits in this session | tab title of the diff of a file across the session |
+| diff.tab.snippet | {file} · edit text only | tab title when the file could not be rebuilt and only the tool's own old and new text is compared |
+| diff.none | No edits to show | diff tab body with nothing to compare |
+| diff.error | Could not build this diff: {reason} | diff tab body on failure |
+| diff.files.title | Files edited in this session · {n} | list title |
+| diff.files.none | No files edited in this session yet | list empty state |
+
+Further requests are answered with the key and the text and added here in the next version.
+
+Count (0.4): 10 sections; **411 keys** = 373 of 0.3 plus 38 in section 10 (10.1: 10, 10.2: 5, 10.3: 7, 10.4: 9, 10.6: 7). Keys with a changed Where column in sections 1 to 9: 4 (the two clock keys and the two Mermaid keys). Placeholders left: 0.
 
 Clean-room statement: copy is original; the reference's strings were cited by location only and none is reused; mode identifiers and the command words "rewind" and "btw" are public identifiers proposed for the approved interface list. Mobile wording quoted in `copy-resolution-0.3.md` is our own project's.

@@ -249,6 +249,28 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return wrap;
   }
 
+  /** The status word of a task notice: our own word for the ones the CLI writes, else the word itself (as text). */
+  const NOTICE_STATUS = Object.freeze({ completed: 'completed', failed: 'failed', stopped: 'stopped', killed: 'stopped' });
+  const noticeStatus = (status) => (Object.prototype.hasOwnProperty.call(NOTICE_STATUS, status) ? t(`trn.notice.status.${NOTICE_STATUS[status]}`) : status);
+
+  /** A system-injected user record (a background task that ended, a slash command, a local command's output): one compact line, detail folded. */
+  function notice(item) {
+    const key = `n${item.i}`;
+    const open = ui.openGroups.has(key);
+    const text = item.variant === 'command' ? t('trn.notice.command', { name: item.name || '?' })
+      : item.variant === 'task' ? item.summary || t('trn.notice.task')
+        : item.summary || t('trn.notice.output.empty');
+    const state = item.status === 'failed' ? 'failed' : item.status === 'stopped' || item.status === 'killed' ? 'stopped' : 'done';
+    const glyph = item.variant === 'task' ? 'hubot' : 'terminal';
+    const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
+    const line = h('div', { class: 'notice-line' }, icon(glyph), h('span', { class: 'note-text', text }),
+      item.status ? h('span', { class: 'notice-status', 'data-state': state, text: noticeStatus(item.status) }) : undefined,
+      item.detail ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'notice', 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
+    const wrap = h('div', { class: 'tx-item notice', 'data-variant': item.variant }, line);
+    if (open && item.detail) wrap.append(h('pre', { class: 'block notice-detail code-text', text: item.detail }));
+    return wrap;
+  }
+
   function note(cls, glyph, text, action) {
     return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action);
   }
@@ -260,6 +282,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     else if (item.k === 'tools') el = group(item);
     else if (item.k === 'compact') el = compact(item);
     else if (item.k === 'shell') el = shell(item);
+    else if (item.k === 'notice') el = notice(item);
     else if (item.k === 'error') el = note('error', 'error', item.text);
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));

@@ -355,6 +355,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    notice: (target) => {
+      const key = `n${itemOf(target)}`;
+      if (ui.openGroups.has(key)) ui.openGroups.delete(key);
+      else ui.openGroups.add(key);
+      list.refresh(itemOf(target));
+    },
     bubble: (target) => {
       const bubble = target.closest('.bubble');
       const open = bubble.classList.toggle('expanded');

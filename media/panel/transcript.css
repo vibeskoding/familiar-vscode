@@ -819,6 +819,46 @@ figure.diagram {
   color: var(--familiar-muted);
 }
 
+.tx-item.notice {
+  padding-top: var(--familiar-tx-leadin-gap);
+  color: var(--familiar-muted);
+}
+
+.notice-line {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-chip-pad-x);
+  min-height: var(--familiar-tx-group-height);
+}
+
+.notice-status {
+  flex: none;
+  box-sizing: border-box;
+  height: var(--familiar-tx-badge-height);
+  padding-inline: var(--familiar-tx-badge-pad);
+  border-radius: var(--familiar-tx-block-radius-lg);
+  background: var(--familiar-widget-bg);
+  font-size: var(--familiar-tx-small-size);
+  line-height: var(--familiar-tx-badge-height);
+}
+
+.notice-status[data-state="failed"] {
+  color: var(--familiar-error);
+}
+
+.notice-detail {
+  margin: 0 0 0 var(--familiar-tx-label-start);
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-block-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: calc(12 * var(--familiar-tx-code-line));
+  overflow: auto;
+}
+
 .tx-item.note.error .glyph {
   color: var(--familiar-error);
 }

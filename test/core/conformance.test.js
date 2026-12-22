@@ -3,16 +3,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const model = require('../../src/core/model');
-const { loadCorpus, observe } = require('./conformance-corpus');
+const { PINNED, loadCorpus, observe } = require('./conformance-corpus');
 
-// Areas whose module is not on this branch yet: reported as `todo`, never as a pass.
+// Areas whose module is not on this branch yet: reported as `todo`, never as a pass. The guard test of each fails as soon as
+// the function exists, so a stale entry can never hide real cases.
 const PENDING = { cacheClock: 'cacheClock module is owned by branch panel-e4' };
 
 const suites = loadCorpus();
 
-test('corpus: every area is either run here or marked pending', () => {
+test('corpus: every area is either run here or marked pending, and none is empty', () => {
+  assert.equal(suites.length, PINNED.suites);
+  assert.equal(suites.reduce((n, s) => n + s.cases.length, 0), PINNED.cases);
   for (const suite of suites) {
-    assert.ok(typeof model[suite.function] === 'function' || Object.hasOwn(PENDING, suite.function), `unmapped area: ${suite.function}`);
+    assert.ok(suite.cases.length > 0, `${suite.function} has no cases`);
+    assert.ok(Object.hasOwn(model, suite.function) || Object.hasOwn(PENDING, suite.function), `unmapped area: ${suite.function}`);
   }
   for (const name of Object.keys(PENDING)) assert.ok(suites.some((s) => s.function === name), `pending area not in the corpus: ${name}`);
 });
@@ -20,7 +24,10 @@ test('corpus: every area is either run here or marked pending', () => {
 for (const suite of suites) {
   if (Object.hasOwn(PENDING, suite.function)) {
     test(`conformance: ${suite.function}`, { todo: PENDING[suite.function] }, () => {
-      assert.equal(typeof model[suite.function], 'function', `${suite.function} is not implemented yet`);
+      assert.fail(`${suite.function} is pending`);
+    });
+    test(`conformance: ${suite.function} is still pending`, () => {
+      assert.equal(Object.hasOwn(model, suite.function), false, `${suite.function} is implemented: remove it from PENDING so its ${suite.cases.length} cases run`);
     });
     continue;
   }

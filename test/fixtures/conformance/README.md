@@ -18,4 +18,5 @@ repository. The loader and runner under `test/core/conformance*.js` are our own 
 - `test/core/conformance-pin.test.js` recomputes `corpusSha256` as `FORMAT.md` defines it (SHA-256 over the sorted
   `<sha256>  <path>` lines of `cases/` and `fixtures/`) and fails on a mismatch with the value pinned there.
 - Updating: copy the new `cases/`, `fixtures/` and `MANIFEST.json` byte for byte, then update the commit and
-  `corpusSha256` here and the pinned constant in `test/core/conformance-pin.test.js`, in one commit.
+  `corpusSha256` here and `PINNED` (digest, suites, cases) in `test/core/conformance-corpus.js`, in one commit. The tests
+  recount suites and cases from the files and fail when `PINNED` disagrees with the files.

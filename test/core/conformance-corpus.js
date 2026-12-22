@@ -19,6 +19,10 @@ const ERROR_CODES = [
   [/Not a valid session id/, 'invalid-session-id'],
 ];
 
+// What the pinned corpus holds, recounted from its files by the tests. Update all three together with the README of the
+// corpus folder when a new corpus is adopted.
+const PINNED = { corpusSha256: '7170c02b827dff856a467952ba74359cf9f5bd9a8fe3f1db90fe28d62536b42a', suites: 10, cases: 287 };
+
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 /** `rel` below the corpus root as a regular file of at most MAX_FILE_BYTES; throws on `..`, absolute paths and other files. */
@@ -86,4 +90,4 @@ function corpusDigest(files) {
   return sha256(files.map((f) => `${f.sha256}  ${f.path}\n`).join(''));
 }
 
-module.exports = { ROOT, loadCorpus, observe, listCovered, corpusDigest, sha256 };
+module.exports = { ROOT, PINNED, loadCorpus, observe, listCovered, corpusDigest, sha256 };

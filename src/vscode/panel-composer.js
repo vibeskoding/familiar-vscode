@@ -59,7 +59,7 @@ const PRESS_KEY = 'familiar.panel.modePress';
 const MODEL_ASK_MS = 60000;
 const MODEL_ASK_SLACK_MS = 2000;
 /** The note for a settings write that was refused, by its reason. */
-const SETTINGS_NOTE = Object.freeze({ changed: 'cmp.note.settings.write', parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write' });
+const SETTINGS_NOTE = Object.freeze({ changed: 'cmp.note.settings.write', parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write', changed: 'cmp.note.settings.changed' });
 /** A press that no prompt has answered for this long is forgotten (the session probably ended). */
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
@@ -152,6 +152,7 @@ class PanelComposer {
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
+      .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('session.takeover', (e) => this.takeover(e))
       .on('transcript.rewind', (e) => this.rewind(e));
@@ -308,6 +309,8 @@ class PanelComposer {
     if (this.disposed || entry.disposed || !entry.ready) return;
     // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
     if (payload.ultracode === null && typeof composer.flags.ultracode === 'boolean') payload.ultracode = composer.flags.ultracode;
+    payload.ttlSetting = composer.flags.promptCacheTtl || null;
+    payload.ttlLocked = session.cacheTtlLocked(process.env);
     if (!holder) composer.takeover = false;
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
@@ -750,6 +753,18 @@ class PanelComposer {
   async setUltracode(entry, on) {
     if (!capabilities.togglesOf(this.snapshot(), (this.state(entry).facts || {}).modelRaw).ultracode) return this.note(entry, 'cmp.note.model');
     return this.runCommand(entry, `effort ultracode ${on ? 'on' : 'off'}`, 'cmp.note.model');
+  }
+
+  /**
+   * The footer clock's lifetime choice: the CLI's `promptCacheTtl` setting, written to the user's settings file by the hardened writer; the CLI reloads
+   * the file while it runs and the next request uses it (spike 2026-12-22). Only offered when the CLI has the setting and no environment variable pins it.
+   */
+  async setCacheTtl(entry, ttl) {
+    const facts = this.state(entry).facts || {};
+    if (!facts.ttlSupported || facts.ttlLocked) return;
+    const result = await claudeSettings.write({ configDir: this.configDir, key: 'promptCacheTtl', value: ttl });
+    if (!result.ok) this.note(entry, SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write');
+    this.refresh(entry).catch(NOOP);
   }
 
   /** The flagged-message switch: the CLI's `switchModelsOnFlag` setting, flipped in the user's settings file; the CLI reloads the file while it runs. */

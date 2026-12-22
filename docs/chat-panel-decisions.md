@@ -613,3 +613,24 @@ The owner asked why "Approvals appear here once you allow Familiar to watch this
 **Why.** The reference does not show the row, and a row for something the CLI or the account does not offer would be a placeholder.
 
 **Undo.** Delete the `fast` row from `ROWS.model` in `src/core/composer-menu.js`.
+
+## D-ttl. The footer clock opens a cache lifetime popover; the choice is the CLI's `promptCacheTtl` setting (owner request 2026-12-22, "make this editable")
+
+**Decision.** Clicking the clock (or Enter on it) opens a popover under it: the lifetime now (from the last reply's usage fields), the two lifetimes the CLI accepts, "5 minutes" and "1 hour", each with its cost line, and the scope. Choosing one writes `promptCacheTtl` to the CLI's user settings file (`<config folder>/settings.json`) with the hardened writer `src/core/claude-settings.js` (atomic write, backup once as `settings.json.familiar-bak`, other keys kept, a file that is not plain JSON or a link outside the config folder refused, no write when unchanged). Nothing is typed into the session. The footer follows the new lifetime when the next request's record shows it.
+
+**Spike (2026-12-22, scratch session `famspike-ttl-1`, haiku, in `.cache/20261222_ttl-spike/`, CLI 2.1.348; transcript copy `spike-transcript.jsonl`).** One background session, prompts sent through `claude attach`; between prompts a project-local `.claude/settings.local.json` in the scratch folder was written or removed (no global file touched; a temporary HOME was not used because the CLI needs the account's sign-in, a scratch project folder gives the same isolation for settings).
+
+| Turn | Settings file before the prompt | `ephemeral_5m` / `ephemeral_1h` written, `promptCacheRequested` |
+|---|---|---|
+| 1 | none | 0 / 50,619, `1h` (account default: subscription within plan usage) |
+| 2 | none | 0 / 6,725, `1h` |
+| 3 | `{"promptCacheTtl":"5m"}` written while the session ran | 43 / 0, `5m`; cache read 57,342 (the old entry was still read) |
+| 4 | `{"promptCacheTtl":"1h"}` | 0 / 85, `1h` |
+| 5 | file removed | 0 / 43, `1h` (default again) |
+
+So an edit to the setting applies to a running session from its next request, with no restart. A resumed session earlier did not inherit `--settings` (spike SPK-cache), and a process environment variable passed to `claude --bg` had no effect there; the settings file is the route.
+
+**Documented route** (https://code.claude.com/docs/en/prompt-caching.md and https://code.claude.com/docs/en/settings-reference.md, read 2026-12-22): `promptCacheTtl` is a string, `"5m"` or `"1h"`, accepted in any settings file, CLI 2.1.242 or later; it covers the main conversation only (`subagentPromptCacheTtl` covers helpers, forks and compaction, which default to 5 minutes). Default: 1 hour on a subscription within plan usage; 5 minutes with usage credits, an API key or a cloud provider. Precedence: `FORCE_PROMPT_CACHING_5M` first, then `CLAUDE_CODE_PROMPT_CACHE_TTL`, then the setting, last `ENABLE_PROMPT_CACHING_1H`. No slash command sets it (`/config` lists a short set of options, not this key).
+**Cost** (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22): a 5-minute cache write costs 1.25 times the base input price, a 1-hour write 2 times; a read costs 0.025 to 0.1 times and refreshes the entry; the one-hour lifetime pays off after two reads.
+
+**Rules.** The choices are not offered (read-only popover with one honest line) when the CLI is older than 2.1.242 or unreadable, or when the extension host's environment has `FORCE_PROMPT_CACHING_5M` or `CLAUDE_CODE_PROMPT_CACHE_TTL` (they outrank the setting). The write is to the user file only, so it applies to every session on this computer; a project file that sets the key still wins (the transcript's usage shows the lifetime actually in force, and the clock follows it). The popover says it applies "from the next request", as proven above.

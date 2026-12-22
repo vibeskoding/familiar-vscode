@@ -19,7 +19,7 @@
   const MAX_VISIBLE_COMMANDS = 60;
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
-  const PICKER_KINDS = ['mode', 'model'];
+  const PICKER_KINDS = ['mode', 'model', 'ttl'];
   /** How long a level or switch the user just chose is drawn before the session's own state (confirmed by the CLI through the transcript) replaces it. */
   const PENDING_MS = 4000;
   /** The levels shown when the host names none (an older host, a test page): the five the CLI has had since the slider was designed. */
@@ -39,7 +39,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -532,7 +532,7 @@
     popKind = kind;
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
     el.pop.hidden = false;
-    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : 'cmp.menu.aria'));
+    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : kind === 'ttl' ? 'cmp.ttl.title' : 'cmp.menu.aria'));
   }
 
   const options = () => [...el.pop.querySelectorAll('[role="option"]')];
@@ -908,12 +908,41 @@
     button.focus();
   }
 
+  /** The cache lifetime popover under the clock: the lifetime now, the two the CLI accepts with their cost, and the scope; read-only when the choice is not offered. */
+  function openTtlMenu() {
+    openPop('ttl', true);
+    const live = session.clock.ttl;
+    const parts = [h('p', { cls: 'cmp-pop-note', attrs: { 'data-role': 'title' }, text: t('cmp.ttl.title') }),
+      h('p', { cls: 'cmp-pop-note', text: live ? t('cmp.ttl.now', { ttl: t(`cmp.ttl.${live}`) }) : t('cmp.ttl.unknown') })];
+    if (!session.ttlSupported || session.ttlLocked) {
+      parts.push(h('p', { cls: 'cmp-pop-note', text: t(session.ttlSupported ? 'cmp.ttl.locked' : 'cmp.ttl.unsupported') }));
+      el.pop.replaceChildren(...parts);
+      return;
+    }
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.ttl.title') } });
+    for (const ttl of ['5m', '1h']) {
+      list.append(row({ id: `ttl-${ttl}`, iconName: ttl === session.ttlSetting ? 'check' : '', label: t(`cmp.ttl.${ttl}`), hint: t(`cmp.ttl.${ttl}.hint`), current: ttl === session.ttlSetting, run: () => chooseTtl(ttl) }));
+    }
+    parts.push(list);
+    if (!session.ttlSetting) parts.push(h('p', { cls: 'cmp-pop-note', text: t('cmp.ttl.default') }));
+    parts.push(h('p', { cls: 'cmp-pop-note', text: t('cmp.ttl.scope') }));
+    el.pop.replaceChildren(...parts);
+    focusList(list);
+    setActive(Math.max(0, ['5m', '1h'].indexOf(session.ttlSetting)));
+  }
+
+  /** The host writes the CLI setting; the footer follows the transcript once the next request shows the new lifetime. */
+  function chooseTtl(ttl) {
+    post('composer.cacheTtl', { ttl });
+    closePop(true);
+  }
+
   function openMoreMenu() {
     openPop('more', true);
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.more') } });
     const moved = (el.more.dataset.moved || '').split(' ').filter(Boolean);
     const entries = {
-      clock: () => row({ id: 'more-clock', iconName: 'clock', label: el.clock.title, run: () => closePop(true) }),
+      clock: () => row({ id: 'more-clock', iconName: 'clock', label: el.clock.title, run: openTtlMenu }),
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, el['model-effort'].textContent].filter(Boolean).join(' '), run: () => openModelMenu('') }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
@@ -1369,6 +1398,7 @@
       renderAll();
       // The check mark follows a switch made anywhere, the terminal included.
       if (popKind === 'model') openModelMenu(modelStep, true);
+      if (popKind === 'ttl') openTtlMenu();
       if (waitChanged) notice('', 'info');
     },
     'composer.git': (msg) => {
@@ -1562,6 +1592,7 @@
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
   el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
+  el.clock.addEventListener('click', () => (popKind === 'ttl' ? closePop(true) : openTtlMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));

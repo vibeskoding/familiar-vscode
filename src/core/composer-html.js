@@ -30,7 +30,7 @@ function composerHtml(t) {
       ${button({ id: 'cmp-agents', icon: '', label: t('cmp.agents'), cls: 'cmp-chip cmp-agents', extra: ' hidden', text: '<span class="cmp-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="cmp-label" id="cmp-agents-label"></span>' })}
       ${button({ id: 'cmp-model', icon: '', label: t('cmp.model'), cls: 'cmp-chip cmp-model', extra: ' aria-haspopup="true"', text: '<span class="cmp-model-name" id="cmp-model-name"></span><span class="cmp-model-effort" id="cmp-model-effort"></span>' })}
       <span class="cmp-spacer"></span>
-      <span class="cmp-clock" id="cmp-clock" hidden role="img">${use('clock')}<span class="cmp-clock-text" id="cmp-clock-text"></span></span>
+      <button type="button" class="cmp-clock" id="cmp-clock" hidden aria-haspopup="true" aria-label="${esc(t('cmp.ttl.title'))}">${use('clock')}<span class="cmp-clock-text" id="cmp-clock-text"></span></button>
       ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' aria-haspopup="true"', text: use('shield-off', 'icon icon-off') + '<span class="cmp-mode-name" id="cmp-mode-name"></span><span class="cmp-mode-short" id="cmp-mode-short"></span>' })}
       ${button({ id: 'cmp-more', icon: 'ellipsis', label: t('cmp.more'), extra: ' hidden aria-haspopup="true"' })}
       ${button({ id: 'cmp-queue', icon: 'add', label: t('cmp.queue'), cls: 'cmp-btn cmp-action cmp-queue', extra: ' hidden', text: `<span class="cmp-queue-text">${esc(t('cmp.queue'))}</span>` })}

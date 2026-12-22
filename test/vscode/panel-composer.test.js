@@ -1505,3 +1505,76 @@ test('growth: reads never overlap and a burst of growth costs a bounded number o
     t.cleanup();
   }
 });
+
+test('cache lifetime: the choice is written to the CLI user settings with the hardened writer; the footer reports the setting; nothing is typed into the session', async () => {
+  const { t, panel, input, entry } = await open({ setup: { cli: () => ({ ok: true, version: '2.1.353' }) } });
+  try {
+    const file = path.join(t.configDir, 'settings.json');
+    fs.mkdirSync(t.configDir, { recursive: true });
+    fs.writeFileSync(file, '{"model":"opus"}');
+    assert.deepEqual([panel.got('composer.session')[0].ttlSupported, panel.got('composer.session')[0].ttlSetting, panel.got('composer.session')[0].ttlLocked], [true, null, false]);
+    panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '5m' });
+    await waitFor(() => fs.existsSync(`${file}.familiar-bak`) && fs.readFileSync(file, 'utf8').includes('promptCacheTtl'), 'the setting and the backup');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', promptCacheTtl: '5m' });
+    assert.equal(fs.readFileSync(`${file}.familiar-bak`, 'utf8'), '{"model":"opus"}');
+    await waitFor(() => panel.got('composer.session').some((m) => m.ttlSetting === '5m'), 'the footer reports the setting');
+    const before = fs.statSync(file).mtimeMs;
+    panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '5m' });
+    await flush();
+    await flush();
+    assert.equal(fs.statSync(file).mtimeMs, before, 'an unchanged choice writes nothing');
+    panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '1h' });
+    await waitFor(() => JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl === '1h', 'the second choice');
+    panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '90m' });
+    await flush();
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl, '1h', 'a value the CLI does not accept never reaches the writer');
+    fs.writeFileSync(file, '{ // comment\n "model": "opus" }');
+    panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '5m' });
+    await waitFor(() => notices(panel).some((n) => /not plain JSON/.test(n)), 'the note');
+    assert.equal(fs.readFileSync(file, 'utf8'), '{ // comment\n "model": "opus" }');
+    assert.equal(input.calls.send.length, 0, 'the choice types nothing into the session');
+    assert.ok(entry);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('cache lifetime: not offered, and nothing written, for a CLI older than 2.1.242 or while an environment variable pins it', async () => {
+  const old = await open({ setup: { cli: () => ({ ok: true, version: '2.1.241' }) } });
+  try {
+    assert.equal(old.panel.got('composer.session')[0].ttlSupported, false);
+    old.panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '1h' });
+    await flush();
+    await flush();
+    assert.equal(fs.existsSync(path.join(old.t.configDir, 'settings.json')), false);
+  } finally {
+    old.t.cleanup();
+  }
+  process.env.FORCE_PROMPT_CACHING_5M = '1';
+  const pinned = await open({ setup: { cli: () => ({ ok: true, version: '2.1.353' }) } });
+  try {
+    assert.equal(pinned.panel.got('composer.session')[0].ttlLocked, true);
+    pinned.panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '1h' });
+    await flush();
+    await flush();
+    assert.equal(fs.existsSync(path.join(pinned.t.configDir, 'settings.json')), false);
+  } finally {
+    delete process.env.FORCE_PROMPT_CACHING_5M;
+    pinned.t.cleanup();
+  }
+});
+
+test('cache lifetime: a settings file that keeps changing while it is saved gets its own note and nothing else happens', async () => {
+  const { t, panel, input } = await open({ setup: { cli: () => ({ ok: true, version: '2.1.353' }) } });
+  const claudeSettings = require('../../src/core/claude-settings');
+  const real = claudeSettings.write;
+  claudeSettings.write = async () => ({ ok: false, reason: 'changed' });
+  try {
+    panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '5m' });
+    await waitFor(() => notices(panel).some((n) => /kept changing while it was saved/.test(n)), 'the note');
+    assert.equal(input.calls.send.length, 0);
+  } finally {
+    claudeSettings.write = real;
+    t.cleanup();
+  }
+});

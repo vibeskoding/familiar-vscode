@@ -21,6 +21,9 @@ const HOLD_MS = 8000;
 /** A removed item can be put back for this long, and at most this many are kept. */
 const UNDO_KEEP_MS = 30000;
 const UNDO_KEEP = 10;
+/** The longest a send waits to confirm that the session still works, and how old the listing it accepts may be. */
+const CHECK_MS = 300;
+const CHECK_AGE_MS = 500;
 
 const isCommand = (text) => text.trim().startsWith('/');
 
@@ -206,14 +209,27 @@ class PanelQueue {
 
   // ---------- holding a message sent during a turn ----------
 
-  /** True when a message must be held and not written: something is already held (the order stays), or the session works and the text is not a command (commands run as typed). */
-  shouldHold(entry, text) {
+  /**
+   * True when a message must be held and not written: something is already held (the order stays), or the footer facts say the session works and a
+   * fresh listing, asked for at most CHECK_MS, does not say otherwise (the facts can be a turn old, and a message sent right after a turn must not
+   * wait for the poll). A listing that hangs counts as no answer: the facts stand. A command (a text starting with `/`) is never held: it runs as typed.
+   */
+  async shouldHold(entry, text) {
     const held = this.of(entry);
     if (isCommand(text)) return false;
     if (held.queue.length || this.notReady(entry)) return true;
-    // The footer facts the page also sees: a send never waits for a listing (a CLI that hangs must not hold a message back). A turn that began after
-    // the last read is written as typed, and the CLI queues it itself.
-    return (this.composer.state(entry).facts || {}).working === true;
+    if ((this.composer.state(entry).facts || {}).working !== true) return false;
+    const sessionId = entry.state.sessionId;
+    let timer;
+    const none = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(undefined), CHECK_MS);
+    });
+    try {
+      const row = await Promise.race([this.composer.input.agentRow(sessionId, { maxAgeMs: CHECK_AGE_MS }).catch(() => undefined), none]);
+      return !row || row.state === 'working';
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Hold `msg` (a `composer.send` payload): its attachments move into the item, the box is told, the page draws the item. */

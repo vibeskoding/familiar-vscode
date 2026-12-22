@@ -1390,6 +1390,8 @@ body[data-focus="true"] .tx-item.group {
 .qi-save[disabled] {
   opacity: var(--familiar-disabled-opacity);
   cursor: default;
+}
+
 /* A long label is cut with an ellipsis and never touches its hint: 12 stay free before the hint column (N-97). */
 .cmp-pop[data-kind="wide"] .cmp-row-label {
   box-sizing: border-box;

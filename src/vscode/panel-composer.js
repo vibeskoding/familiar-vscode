@@ -502,7 +502,7 @@ class PanelComposer {
     const composer = this.state(entry);
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
     // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
-    if (this.queue.shouldHold(entry, text)) {
+    if (await this.queue.shouldHold(entry, text)) {
       this.queue.hold(entry, msg, named);
       return;
     }

@@ -371,3 +371,25 @@ test('a part that says the panel is not ready makes every message held, and they
     t.cleanup();
   }
 });
+
+test('the facts can be a turn old: a send right after the turn ended is written at once, not held for the poll; a listing that hangs leaves the facts standing', async () => {
+  const { t, panel, input, entry } = await open();
+  try {
+    input.world.state = 'done';
+    sendMsg(panel, 'right after the turn', 'r1');
+    await waitFor(() => input.world.sends.length === 1, 'the send');
+    assert.deepEqual(input.world.sends, [['right after the turn', 'r1']], 'the fresh listing said idle: written now');
+    assert.deepEqual(ids(panel), []);
+    input.world.state = 'working';
+    await t.panels.composer.refresh(entry, { maxAgeMs: 0 });
+    const hung = new Promise(() => {});
+    input.agentRow = () => hung;
+    const started = Date.now();
+    sendMsg(panel, 'hung listing', 'r2');
+    await waitFor(() => ids(panel).length === 1, 'held');
+    assert.ok(Date.now() - started < 3000, 'the answer to the page is bounded');
+    assert.equal(input.world.sends.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});

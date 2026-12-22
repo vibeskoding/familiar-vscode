@@ -31,7 +31,7 @@ Run **Familiar: Search Sessions…** from the Command Palette and type two words
 
 ## 6. Organise
 
-In **Background**, click the new-group icon, name a group, then right-click a session and choose **Move to Group…**. Right-click and choose **Archive** to move a session to **Archived**; **Unarchive** brings it back.
+In **Background**, click the new-group icon, name a group, then right-click a session and choose **Move to Group**. Right-click and choose **Archive** to move a session to **Archived**; **Unarchive** brings it back.
 
 ## 7. Delete and restore
 

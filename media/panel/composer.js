@@ -20,6 +20,9 @@
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
   const PICKER_KINDS = ['mode', 'model', 'ttl'];
+  const TTLS = ['5m', '1h'];
+  /** The choice made in the open cache lifetime popover: `{ ttl, pending }`, then `{ ttl, ok, error }`. */
+  let ttlSave = null;
   /** How long a level or switch the user just chose is drawn before the session's own state (confirmed by the CLI through the transcript) replaces it. */
   const PENDING_MS = 4000;
   /** The levels shown when the host names none (an older host, a test page): the five the CLI has had since the slider was designed. */
@@ -562,6 +565,7 @@
   function openPop(kind, small) {
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
     popKind = kind;
+    el.pop.removeAttribute('style');
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
     el.pop.hidden = false;
     el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : kind === 'ttl' ? 'cmp.ttl.title' : 'cmp.menu.aria'));
@@ -944,33 +948,76 @@
     button.focus();
   }
 
-  /** The cache lifetime popover under the clock: the lifetime now, the two the CLI accepts with their cost, and the scope; read-only when the choice is not offered. */
+  /** The cache lifetime popover: the lifetime now, one control with the two the CLI accepts and what each costs, and the scope; read-only when the choice is not offered. */
   function openTtlMenu() {
+    const redraw = popKind === 'ttl';
+    if (!redraw) ttlSave = null;
     openPop('ttl', true);
     const live = session.clock.ttl;
-    const parts = [h('p', { cls: 'cmp-pop-note', attrs: { 'data-role': 'title' }, text: t('cmp.ttl.title') }),
-      h('p', { cls: 'cmp-pop-note', text: live ? t('cmp.ttl.now', { ttl: t(`cmp.ttl.${live}`) }) : t('cmp.ttl.unknown') })];
+    const head = h('div', { cls: 'cmp-ttl-head' }, [h('p', { cls: 'cmp-ttl-title', text: t('cmp.ttl.title') }),
+      h('p', { cls: 'cmp-ttl-now', text: live ? t('cmp.ttl.now', { ttl: t(`cmp.ttl.${live}`) }) : t('cmp.ttl.unknown') })]);
     if (!session.ttlSupported || session.ttlLocked) {
-      parts.push(h('p', { cls: 'cmp-pop-note', text: t(session.ttlSupported ? 'cmp.ttl.locked' : 'cmp.ttl.unsupported') }));
-      el.pop.replaceChildren(...parts);
+      el.pop.replaceChildren(head, ttlNote(t(session.ttlSupported ? 'cmp.ttl.locked' : 'cmp.ttl.unsupported')));
+      placeTtl();
       return;
     }
-    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.ttl.title') } });
-    for (const ttl of ['5m', '1h']) {
-      list.append(row({ id: `ttl-${ttl}`, iconName: ttl === session.ttlSetting ? 'check' : '', label: t(`cmp.ttl.${ttl}`), hint: t(`cmp.ttl.${ttl}.hint`), current: ttl === session.ttlSetting, run: () => chooseTtl(ttl) }));
-    }
-    parts.push(list);
-    if (!session.ttlSetting) parts.push(h('p', { cls: 'cmp-pop-note', text: t('cmp.ttl.default') }));
-    parts.push(h('p', { cls: 'cmp-pop-note', text: t('cmp.ttl.scope') }));
+    const chosenTtl = ttlSave && ttlSave.ok ? ttlSave.ttl : session.ttlSetting;
+    const list = h('ul', { cls: 'cmp-list cmp-ttl-choices', attrs: { role: 'listbox', 'aria-label': t('cmp.ttl.title'), 'aria-orientation': 'horizontal', 'aria-busy': String(Boolean(ttlSave && ttlSave.pending)) } });
+    for (const ttl of TTLS) list.append(ttlOption(ttl, ttl === chosenTtl));
+    const keep = redraw && active < TTLS.length ? active : Math.max(0, TTLS.indexOf(chosenTtl));
+    const parts = [head, list];
+    if (!chosenTtl) parts.push(ttlNote(t('cmp.ttl.default')));
+    parts.push(ttlNote(t('cmp.ttl.scope')));
+    const status = h('p', { cls: 'cmp-ttl-status', attrs: { role: 'status' } });
+    if (ttlSave) status.dataset.tone = ttlSave.error ? 'error' : 'info';
+    parts.push(status);
     el.pop.replaceChildren(...parts);
+    // Filled after the region is in the page, so a screen reader announces the change.
+    status.textContent = !ttlSave ? '' : ttlSave.pending ? t('cmp.ttl.saving') : ttlSave.error || t('cmp.ttl.saved');
+    placeTtl();
     focusList(list);
-    setActive(Math.max(0, ['5m', '1h'].indexOf(session.ttlSetting)));
+    setActive(keep);
   }
 
-  /** The host writes the CLI setting; the footer follows the transcript once the next request shows the new lifetime. */
+  const ttlNote = (text) => h('p', { cls: 'cmp-ttl-note', text });
+
+  function ttlOption(ttl, current) {
+    const name = h('span', { text: t(`cmp.ttl.${ttl}`) });
+    const label = h('span', { cls: 'cmp-ttl-label' }, current ? [icon('check'), name] : [name]);
+    if (current) label.append(h('span', { cls: 'cmp-sr', text: ` ${t('cmp.ttl.current')}` }));
+    const node = h('li', { cls: 'cmp-ttl-option', attrs: { role: 'option', id: `cmp-opt-ttl-${ttl}`, 'aria-selected': 'false' } }, [label, h('span', { cls: 'cmp-ttl-hint', text: t(`cmp.ttl.${ttl}.hint`) })]);
+    if (current) node.dataset.current = 'true';
+    node.run = () => chooseTtl(ttl);
+    node.addEventListener('click', node.run);
+    return node;
+  }
+
+  /** Right edge on the clock (the footer's right end when the clock is folded away), inside the composer. */
+  function placeTtl() {
+    const host = el.pop.offsetParent;
+    if (!host) return;
+    const box = host.getBoundingClientRect();
+    const at = el.clock.getBoundingClientRect();
+    const width = el.pop.offsetWidth;
+    const right = at.width ? at.right - box.left : box.width;
+    el.pop.style.insetInline = 'auto';
+    el.pop.style.left = `${Math.max(0, Math.min(right, box.width) - width)}px`;
+  }
+
+  /** The host writes the CLI setting and answers; the footer follows the transcript once the next request shows the new lifetime. */
   function chooseTtl(ttl) {
+    if (ttlSave && ttlSave.pending) return;
+    ttlSave = { ttl, pending: true };
     post('composer.cacheTtl', { ttl });
-    closePop(true);
+    openTtlMenu();
+  }
+
+  /** The answer to the open popover's own choice. A failure is said here, so the note under the box that said it first is taken down. */
+  function showTtlResult(msg) {
+    if (popKind !== 'ttl' || !ttlSave || !ttlSave.pending || msg.ttl !== ttlSave.ttl) return;
+    ttlSave = { ttl: msg.ttl, ok: msg.ok === true, error: msg.ok === true ? '' : String(msg.text) };
+    if (!ttlSave.ok) notice('', 'info');
+    openTtlMenu();
   }
 
   function openMoreMenu() {
@@ -1012,6 +1059,10 @@
       else if (event.key === 'ArrowRight' && node && node.run && !modelStep && node.className.includes('cmp-model-row')) node.run();
       else return;
       event.preventDefault();
+    } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && popKind === 'ttl') {
+      event.preventDefault();
+      arrowed = true;
+      setActive(active + (event.key === 'ArrowRight' ? 1 : -1));
     } else if (event.key === 'Backspace' && popKind === 'model' && modelStep) {
       event.preventDefault();
       openModelMenu('');
@@ -1426,6 +1477,7 @@
       if (popKind === 'ttl') openTtlMenu();
       if (waitChanged) notice('', 'info');
     },
+    'composer.cacheTtlResult': showTtlResult,
     'header.dir': (msg) => {
       headerDir = isObject(msg.dir) && typeof msg.dir.name === 'string' && typeof msg.dir.parent === 'string' && typeof msg.dir.full === 'string' ? { parent: msg.dir.parent, name: msg.dir.name, full: msg.dir.full } : null;
       renderHeaderDir();

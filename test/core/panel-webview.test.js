@@ -179,11 +179,11 @@ test('a state message is saved for a reload and shows nothing; one without a tit
   assert.deepEqual(t.page.posted, []);
 });
 
-test('the page offers the later scripts (history.js, the transcript, the composer) its way to the host: the api, post, remember, the protocol version and ensureIcon (adds the symbol of an icon on first use), nothing else', () => {
+test('the page offers the later scripts (history.js, the transcript, the composer) its way to the host: the api, post, remember, the protocol version, ensureIcon (adds the symbol of an icon on first use) and placePopover (the one anchor rule of the header popovers), nothing else', () => {
   const t = load();
   assert.equal(typeof t.bridge.post, 'function');
   assert.equal(t.bridge.protocol, 1);
-  assert.deepEqual(Object.keys(t.bridge).sort(), ['api', 'ensureIcon', 'post', 'protocol', 'remember']);
+  assert.deepEqual(Object.keys(t.bridge).sort(), ['api', 'ensureIcon', 'placePopover', 'post', 'protocol', 'remember']);
   assert.equal(typeof t.bridge.ensureIcon, 'function', 'what it does is checked in a real page: test/page/sprite-icons.test.js (adds the symbol once, ignores an unknown name)');
   t.clear();
   t.bridge.post('history.open');

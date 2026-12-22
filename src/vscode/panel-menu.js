@@ -3,6 +3,8 @@
 // tab's own: the page sends an item name, never an id or a path. Every action reuses an existing command or CLI call; the menu
 // itself only picks the row and says which items can work now.
 const { folderOf } = require('../core/current-folder');
+const os = require('os');
+const { dirParts } = require('../core/header-dir');
 const vscode = require('vscode');
 const { ids, sources } = require('../core');
 const addedDirs = require('../core/added-dirs');
@@ -171,7 +173,11 @@ class PanelMenu {
     const { cwd, jobId } = entry.state;
     const rows = await addedDirs.listDirs({ log: view.log, file: await this.panels.transcriptOf(entry), cwd, jobId, configDir: this.configDir });
     if (entry.dirs !== view) return;
-    this.panels.post(entry, panelProtocol.message('dirs', { primary: cwd || null, rows }));
+    const shorten = (full) => {
+      const parts = dirParts(full, { home: os.homedir() });
+      return parts ? parts.parent + parts.name : full;
+    };
+    this.panels.post(entry, panelProtocol.message('dirs', { primary: cwd || null, ...(cwd ? { primaryShort: shorten(cwd) } : {}), rows: rows.map((row) => ({ ...row, short: shorten(row.path) })) }));
   }
 }
 

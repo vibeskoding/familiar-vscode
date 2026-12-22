@@ -99,7 +99,8 @@ const CONTROLS = Object.freeze({
 });
 /** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
 const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
-const DIR_ROW = Object.freeze({ path: { string: 32767 }, source: { enum: ['session', 'settings'] } });
+// `short` is the path as it is shown (`~/...` under the home folder); `path` stays the whole one.
+const DIR_ROW = Object.freeze({ path: { string: 32767 }, short: { optional: { string: 32767 } }, source: { enum: ['session', 'settings'] } });
 
 /**
  * The popover of History lists the messages of this chat. States: `loading` (the first answer is on its way), `searching` (a partial list while the host
@@ -223,7 +224,7 @@ const OUTBOUND = Object.freeze({
   'menu.copied': {},
   // Manage Directory: the sidebar asks the page to open it; `dirs` is its content.
   'dirs.show': {},
-  dirs: { primary: { nullable: { string: 32767 } }, rows: { array: { shape: DIR_ROW }, max: 10000 } },
+  dirs: { primary: { nullable: { string: 32767 } }, primaryShort: { optional: { string: 32767 } }, rows: { array: { shape: DIR_ROW }, max: 10000 } },
   // ---- E3 ----
   'transcript.init': {
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },

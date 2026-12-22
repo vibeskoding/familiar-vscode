@@ -73,6 +73,7 @@ const SIZES = Object.freeze({
   'cmp-sep-after': '5px',
   'cmp-pop-mode': '420px',
   'cmp-pop-model': '405px',
+  'cmp-pop-ttl': '340px',
   'cmp-row-height-tall': '44px',
   // The two-line model row (LC-360): 46 with a one-line hint, the title line 14 below the top.
   'cmp-row-height-model': '46px',

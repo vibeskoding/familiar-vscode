@@ -262,9 +262,10 @@ const SIZES = Object.freeze({
   'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   // Task list popover under the header button (ours; owner order 2026-12-22): about 360 wide (the Bookmarks pane's 362), 8 from the panel edges, 4 under the button; the surface is the History popover's.
-  'todo-pop-width': '362px',
-  'todo-pop-margin': '8px',
-  'todo-pop-gap': '4px',
+  // Every popover under the header (History, Decisions, task list, approvals, session menu): one width and one anchor rule (panel.js `placePopover`).
+  'pop-width': '520px',
+  'pop-margin': '8px',
+  'pop-gap': '4px',
   'todo-pop-pad': '8px',
   'todo-mark-dot': '6px',
   'todo-mark-dot-inset': '3px',
@@ -272,11 +273,10 @@ const SIZES = Object.freeze({
   'tx-todo-mark': '14px',
   'tx-todo-ring': '1.5px',
   'tx-status-pad': '24px',
-  // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
+  // History popover (LC-106, LC-107): the search row 41; its size and anchor are those of every header popover (`pop-width`).
   'history-margin': '4%',
   'history-max-height': '320px',
   'history-search-height': '41px',
-  'history-row-height': '35px',
   'history-pad': '4px',
   'history-gap': '8px',
   'history-radius': '9px',
@@ -288,7 +288,6 @@ const SIZES = Object.freeze({
   'appr-dot-size-pending': '8px',
   'appr-dot-inset': '2px',
   'appr-dot-ring': '1.5px',
-  'appr-pop-width': '320px',
   'appr-pop-gap': '8px',
   // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
   'sel-height': '28px',

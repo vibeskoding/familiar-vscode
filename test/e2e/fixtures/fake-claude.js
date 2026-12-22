@@ -3,6 +3,8 @@
 // A fake `claude` CLI for the end-to-end tests. It never talks to a network or a real session: every answer comes from
 // the JSON state file named by FAKE_CLAUDE_STATE, and every call is appended to FAKE_CLAUDE_LOG (one JSON line each).
 // Supported: agents --json --all | --resume <session> --bg [-- <prompt>] | stop <id> | rm <id> | attach <id> | --version.
+// `attach <id>` stays attached until its input ends or it is told to stop: it records the bytes written to it and writes the transcript
+// records the real CLI would (see fake-attach.js).
 // The prompts it understands are `/rename <name>` and `/cd <folder>` (see `cd`); any other prompt just marks the session running.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -51,8 +53,17 @@ function main() {
   if (!target) return fail(`no such session: ${rest[0]}`);
   if (verb === 'stop') stop(target);
   if (verb === 'rm') state.sessions = state.sessions.filter((s) => s !== target);
-  if (verb !== 'attach') write(state);
+  if (verb === 'attach') return attach(target);
+  write(state);
   return process.stdout.write(`${verb} ${target.id} ok\n`);
+}
+
+/** `attach <id>`: the pty-less stand-in of the session's terminal screen; ends when its input ends or on SIGTERM. */
+function attach(target) {
+  process.stdout.write(`attach ${target.id} ok\n`);
+  const { FakeAttach } = require('./fake-attach');
+  const io = { stateFile, configDir: process.env.CLAUDE_CONFIG_DIR, readState: read, writeState: write, find };
+  return new FakeAttach(io, target.id).run().then(() => process.exit(0));
 }
 
 /** Claude Code's folder name for a project: every character outside A-Za-z0-9 becomes `-`. */

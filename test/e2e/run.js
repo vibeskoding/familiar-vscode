@@ -6,6 +6,8 @@
 // Env: FAMILIAR_E2E_VSCODE  VS Code version to download (default: the pinned one in ./version.js; `stable` is accepted)
 //      FAMILIAR_E2E_ONLY    run only the test files whose name contains this text (for example `states`) and not the reload
 //                           check; `reload` runs only the reload check
+//      FAMILIAR_E2E_FEATURES  chat panel suites: `all` runs every epic-tagged suite (the final run), `none` skips them, `e3,e4` runs those;
+//                           unset, a suite runs when its epic is in the build and is skipped with the reason when not (lib/features.js)
 //      FAMILIAR_E2E_HEADED  set to 1 to draw on the X display instead of Chromium's headless platform (Linux; CI uses it under xvfb-run)
 // The run folder `.cache/e2e/run-*` holds the fake machine, the VS Code logs and failure screenshots; it is removed when
 // every test passes and kept when one fails.
@@ -133,6 +135,7 @@ async function runSuite(vscodeExecutablePath, root) {
       extensionTestsEnv: {
         ...windowEnv(fixture),
         FAMILIAR_E2E_ONLY: process.env.FAMILIAR_E2E_ONLY || '',
+        FAMILIAR_E2E_FEATURES: process.env.FAMILIAR_E2E_FEATURES || '',
         FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
       },
     }), SUITE_WATCHDOG_MS);

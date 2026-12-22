@@ -27,6 +27,8 @@ const initialState = fs.readFileSync(fixture.stateFile, 'utf8');
 // adds one changes the folder; reset() puts this copy back, with the original modification times (they decide what is archived).
 const CLAUDE_BACKUP = path.join(fixture.root, 'claude-initial');
 // Familiar's queue of requests for another window's folder (globalStorage of the extension, inside the run folder).
+// What the fake `claude attach` recorded (fixtures/fake-attach.js).
+const ATTACH_LOG = `${fixture.stateFile}.attach.jsonl`;
 const PENDING_FILE = path.join(fixture.userData, 'User', 'globalStorage', EXTENSION_ID, 'pending.json');
 let cdp;
 let resetCalls = 0;
@@ -139,6 +141,23 @@ function addBackground(row, { extra = [], now = Date.now() } = {}) {
   const listed = { ...agentRow(row, cwd, now, process.pid), ...live, ...(row.status ? { status: row.status } : {}) };
   changeSessions((all) => [...all, listed]);
   return listed;
+}
+
+/** The lines the fake `claude attach` logged since the last reset(): `{ at, job, kind: 'attach' | 'bytes' | 'frame' | 'detach', ... }`. */
+function attachLog() {
+  try {
+    return fs.readFileSync(ATTACH_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+}
+
+/** Changes the fake CLI's row of `id` (a job id or a session id): `patch` is an object assigned to it, or a function that edits it. */
+function setAgent(id, patch) {
+  changeSessions((all) => all.map((row) => {
+    if (row.id !== id && row.sessionId !== id) return row;
+    return typeof patch === 'function' ? patch(row) || row : { ...row, ...patch };
+  }));
 }
 
 /** How many times Familiar has asked the fake CLI for the session list (every poll and refresh does). */
@@ -290,6 +309,8 @@ async function reset() {
   await vscode.commands.executeCommand('notifications.clearAll');
   // A test that hovered a row or pressed a button leaves the mouse there; the next test starts with it parked off the sidebar.
   await workbench.parkMouse(cdp);
+  // A panel of an earlier test (a webview tab) would keep polling and writing into the next test's fake machine.
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   for (const terminal of vscode.window.terminals) terminal.dispose();
   for (const child of children) child.kill();
   // Empty the two folders, do not remove them: a watcher may hold them, and Windows then refuses the removal (ENOTEMPTY, CI run 50683807130).
@@ -298,6 +319,7 @@ async function reset() {
   fs.cpSync(CLAUDE_BACKUP, fixture.configDir, { recursive: true, preserveTimestamps: true });
   await removeTreeAsync(PENDING_FILE);
   await removeTreeAsync(fixture.panelLog);
+  await removeTreeAsync(ATTACH_LOG);
   writeState(initialState);
   for (const key of settingKeys().filter((k) => !LAUNCHER_SETTINGS.has(k))) await familiar().update(key, undefined, vscode.ConfigurationTarget.Global);
   await vscode.commands.executeCommand('familiar.clearSearch');
@@ -312,7 +334,7 @@ async function reset() {
 }
 
 module.exports = {
-  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
+  attachLog, setAgent, fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
   cdp: () => cdp,
   rows: (title) => workbench.paneRows(cdp, title),
   titles,

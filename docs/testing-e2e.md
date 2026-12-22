@@ -168,10 +168,12 @@ Expected results come from the contract (`docs/chat-panel/contract/feature-contr
 | `panel-idle.e2e.js` | An idle session (`blocked`, `idle`, no `waitingFor`) accepts a send; `waitingFor` or `status: waiting` refuses and keeps the draft; no length limit (130,000 characters); `/exit` closes the tab and the session keeps running | e2, e3, e4, e8 |
 | `panel-send.e2e.js` | One bracketed paste plus CR per message; Stop is one Esc; Queue; a waiting session is never written to; `!` shell mode (enter, leave, send, transcript row); the mode picker asks the host before every press and locks | e2, e3, e4 |
 | `panel-sessions.e2e.js` | History (list, filter, keys, reuse of a tab), New session (`claude --bg`, no prompt), a tab follows `/clear` and `/cd` | e2, e3, e7 |
-| `panel-diffs.e2e.js`, `panel-changes.e2e.js` | Show in editor opens a diff; the diff pill counts the folder's git changes and opens the changes tab | e6 / e2 |
+| `panel-diffs.e2e.js`, `panel-changes.e2e.js` | Show in editor opens a diff; the diff pill counts the session's own edits (D-18) and opens the changes tab | e6 / e2 |
 | `panel-flags.e2e.js` | `familiar.attachInTerminal.enabled` and `familiar.officialPanel.enabled` default to off; commands, row menu and New Session follow them | e8 |
 | `panel-lifecycle.e2e.js` | Closing a tab stops, removes and restarts nothing; the conversation is the same in a new tab | e2, e3, e4 |
-| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 cards, E7b bookmarks, polish: skipped until they land | e5 / e7b / polish |
+| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 approval cards (the test plays the hook through the spool folder), E7b bookmarks; polish skips until it lands | e5 / e7b / polish |
+
+Open product bugs are kept as runnable reproductions wrapped in `knownBug({ bug, owner, added, expires })(it)(...)` (`test/e2e/lib/expect-fail.js`, unit-tested in `test/e2e/expect-fail.test.js`): while the bug is open the test passes and prints `# TODO <bug>`; when the bug is fixed the test **fails** ("now passes: remove the knownBug marker"); it also fails after its expiry date (at most 14 days after it was added). It is not `skip`, and not node:test's `todo` option, which the Node 20 runner of the floor refuses and which reports no unexpected pass. The stories are in `.cache/20261222_chat-panel/reviews/e9-bugs.md` (E9-B1 to B7).
 
 Harness notes learned on the way (all test-side):
 

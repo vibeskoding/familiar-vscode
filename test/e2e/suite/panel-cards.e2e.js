@@ -18,24 +18,25 @@ const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
 
 const PICK_FOLDER = 'Choose the folder for the new session';
-const MAX_DEPTH = 5;
 const HOOK_PID = 4242;
 const NS_PER_MS = 1000000n;
 
-/** The spool folder of the extension's storage: the folder that holds `req`, `dec` and `lease`. */
-function findSpool(root, depth = 0) {
-  if (depth > MAX_DEPTH || !fs.existsSync(root)) return undefined;
-  const names = fs.readdirSync(root, { withFileTypes: true });
-  if (['req', 'dec'].every((n) => names.some((e) => e.isDirectory() && e.name === n)) && names.some((e) => e.name === 'lease')) return root;
-  for (const entry of names.filter((e) => e.isDirectory())) {
-    const found = findSpool(path.join(root, entry.name), depth + 1);
-    if (found) return found;
-  }
-  return undefined;
+/**
+ * The spool folder of the session the panel just started: the job was started with `--settings <storage>/hook/settings/<key>.json`, whose
+ * environment names `<storage>/hook/spool/<key>` (hook-settings.js). A run holds one folder per session started, so the call of THIS test says which.
+ */
+function spoolOfLastStart() {
+  const start = session.actionCallsSinceReset().filter((c) => c.args[0] === '--bg').pop();
+  const at = start ? start.args.indexOf('--settings') : -1;
+  if (at < 0) return undefined;
+  const settings = start.args[at + 1];
+  const dir = path.join(path.dirname(path.dirname(settings)), 'spool', path.basename(settings, '.json'));
+  return ['req', 'dec'].every((n) => fs.existsSync(path.join(dir, n))) ? dir : undefined;
 }
 
 const newestSession = () => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.filter((r) => r.state === 'blocked').pop();
-const cardText = (page) => page.inner((d) => d.getElementById('column').innerText);
+// The cards are drawn in their own region (`#crd`, card-html.js), above the composer; it is hidden while there is none.
+const cardText = (page) => page.inner((d) => d.getElementById('crd').innerText);
 
 describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'), () => {
   let page;
@@ -57,7 +58,7 @@ describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'),
     await vscode.window.tabGroups.close(panelTabs().find((t) => t.label === LOGIN.name).tab);
     await waitFor('only the new tab to remain', () => panelTabs().length === 1);
     page = await PanelPage.connect('');
-    spool = await waitFor('the approval spool folder', () => findSpool(path.join(session.fixture.userData, 'User', 'globalStorage')));
+    spool = await waitFor('the approval spool folder of the new session', spoolOfLastStart);
     requestId = `${BigInt(Date.now()) * NS_PER_MS}-${HOOK_PID}`;
   });
   afterEach(async (t) => {
@@ -79,15 +80,24 @@ describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'),
     fs.writeFileSync(path.join(spool, 'req', `${requestId}.tmp`), body);
     fs.renameSync(path.join(spool, 'req', `${requestId}.tmp`), path.join(spool, 'req', `${requestId}.json`));
   };
+  /**
+   * The hook (media/hook/familiar-hook.sh) reads the decision, removes it, prints it and removes its request file. A request that is gone
+   * while the decision is still there reads "Expired", so both go, in that order.
+   */
+  const hookTakesDecision = () => {
+    fs.unlinkSync(path.join(spool, 'dec', requestId));
+    fs.unlinkSync(path.join(spool, 'req', `${requestId}.json`));
+  };
   const decision = () => {
     const decFile = path.join(spool, 'dec', requestId);
     return fs.existsSync(decFile) ? fs.readFileSync(decFile, 'utf8') : undefined;
   };
-  const optionButton = (label) => page.inner((d, w, wanted) => {
-    const button = [...d.querySelectorAll('#column button')].find((b) => b.innerText.trim().startsWith(wanted));
+  /** Presses the choice with `data-key` `key` (once, session, no, tell): each choice is a numbered button (card-html.js). */
+  const optionButton = (key) => page.inner((d, w, wanted) => {
+    const button = d.querySelector(`#crd .crd-option[data-key="${wanted}"]`);
     if (button) button.click();
     return Boolean(button);
-  }, label);
+  }, key);
 
   it('shows an edit request as a card with the file, the four choices and Esc; "Allow once" writes an allow decision and the card collapses to one line (FC-CRD-01, 09)', async () => {
     request();
@@ -95,9 +105,10 @@ describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'),
     const text = await cardText(page);
     for (const label of ['Allow once', 'Allow and edit freely for this session', 'Deny', 'Deny and say what to do instead']) assert.ok(text.includes(label), `${label} in the card`);
     assert.equal(decision(), undefined, 'nothing is decided before the user chooses');
-    assert.equal(await optionButton('Allow once'), true);
+    assert.equal(await optionButton('once'), true);
     const written = await waitFor('the decision file', decision);
     assert.equal(JSON.parse(written).hookSpecificOutput.decision.behavior, 'allow');
+    hookTakesDecision();
     await waitFor('the collapsed line', async () => /Allowed once/.test(await cardText(page)));
     assert.equal(fs.readFileSync(file, 'utf8'), 'const a = 2;\n', 'the panel never edits the file itself: the agent does, after the hook answers');
   });
@@ -105,9 +116,14 @@ describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'),
   it('Esc on a pending card declines it: a deny decision is written and the card reads Denied (FC-CRD-01)', async () => {
     request();
     await waitFor('the card', async () => /Make this change to b\.js\?/.test(await cardText(page)));
-    await page.inner((d, w) => d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    await page.inner((d, w) => {
+      const cardEl = d.querySelector('#crd .crd-card');
+      cardEl.focus();
+      cardEl.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
     const written = await waitFor('the decision file', decision);
     assert.equal(JSON.parse(written).hookSpecificOutput.decision.behavior, 'deny');
+    hookTakesDecision();
     await waitFor('the collapsed line', async () => /Denied/.test(await cardText(page)));
   });
 });

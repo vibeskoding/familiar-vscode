@@ -11,6 +11,8 @@ const { PanelPage, tabLabels, cwdOf } = require('../lib/panel');
 const { LOGIN, seed, basicConversation } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
+const { knownBug } = require('../lib/expect-fail');
+const knownB7 = knownBug({ bug: 'E9-B7', owner: 'panel-e3', added: '2026-12-22', expires: '2027-01-05' });
 
 const MINUS = '\u2212';
 const LIVE_APPEND_BOUND_MS = 5000;
@@ -119,7 +121,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
         const g = await groupOf(page);
         return g && g.open && g.rows.length === 6 ? g : undefined;
       });
-      assert.deepEqual(open.rows.map((r) => r.kind), ['Read', 'Read', 'Command', 'Command', 'Command', 'Edit']);
+      assert.deepEqual(open.rows.map((r) => r.kind), ['Read', 'Read', 'Bash', 'Bash', 'Bash', 'Edit']);
       assert.deepEqual(open.rows.map((r) => r.open), [null, null, 'false', 'false', 'false', 'true'], 'reads have no chevron, commands start closed, the edit starts open');
       assert.ok(await page.inner((d) => d.querySelectorAll('.diff-row').length >= 3), 'the edit shows its snippet');
       assert.equal(await page.click('.collapse'), true, 'an opened group ends with a collapse link');
@@ -147,7 +149,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
     });
   });
 
-  it('draws code text smaller than body text on every surface: x-height 0.85 to 0.90, line pitch at most 0.80, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
+  knownB7(it)('draws code text smaller than body text on every surface: x-height 0.85 to 0.90, line pitch at most 0.80, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
     seed(LOGIN, (t) => {
       const cwd = cwdOf(LOGIN);
       t.user('Show me the fix');

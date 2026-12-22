@@ -95,6 +95,7 @@ class Transcripts {
       .on('transcript.plan', guarded((entry, msg) => this.onPlan(entry, msg)))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
       .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
+      .on('transcript.large', guarded((entry, msg) => this.onLarge(entry, msg)))
       .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
       .on('transcript.scroll', (entry, msg) => this.update(entry, { scroll: msg.scroll }))
       .on('transcript.link', guarded((_entry, msg) => this.onLink(msg)))
@@ -321,6 +322,14 @@ class Transcripts {
     if (!tx || !tx.session.isLarge(msg.item)) return;
     const text = await tx.session.rawOf(msg.item);
     if (text) await this.open.text(text);
+  }
+
+  /** The next page of a large record: every record of any size stays readable in the list, a page at a time (FC-CGP-06). */
+  async onLarge(entry, msg) {
+    const tx = this.current(entry, msg);
+    const page = tx ? await tx.session.largePage(msg.item, msg.rec, msg.from) : undefined;
+    if (!page || entry.disposed || msg.epoch !== tx.session.epoch) return;
+    this.post(entry, panelProtocol.message('transcript.largePage', { epoch: msg.epoch, item: msg.item, rec: msg.rec, from: msg.from, text: page.text, total: page.total, ...(page.next === undefined ? {} : { next: page.next }) }));
   }
 
   /** Toggle a bookmark on a reply of this session. The id must name a record on the active chain (the page cannot bookmark anything else). */

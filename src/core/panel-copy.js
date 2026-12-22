@@ -141,6 +141,7 @@ const COPY = Object.freeze({
   'trn.notice.hide': 'Hide details',
   'trn.large': 'Large item ({size})',
   'trn.large.open': 'Open',
+  'trn.large.more': 'Show more ({size} left)',
   'fmt.size.kib': '{n} KiB',
   'fmt.size.mib': '{n} MiB',
   'fmt.k': '{n}k',

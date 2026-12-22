@@ -283,6 +283,34 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   }
 });
 
+test('a large record is drawn in pages: the first page at once, "Show more" until the end, the DOM stays small and nothing is refused', { skip }, async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.text(`BEGIN${'x'.repeat(3 * 1024 * 1024)}END`);
+  t.text('after the large item');
+  const { page, stand, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.tx-item.note.large .large-text')", { what: 'the first page', ms: 10000 });
+    assert.equal(await count(page, '.tx-item.large .large-text'), 1);
+    const before = await page.evaluate("document.querySelector('.large-text').textContent.length");
+    assert.ok(before > 1000 && before <= 70000, `a first page of ${before} characters`);
+    assert.match((await text(page, '.tx-item.large [data-act=\"large-more\"]'))[0], /^Show more \(.+ left\)$/);
+    const domBefore = await page.evaluate('document.getElementsByTagName("*").length');
+    for (let n = 0; n < 3; n += 1) {
+      const have = await page.evaluate("document.querySelector('.large-text').textContent.length");
+      await click(page, '.tx-item.large [data-act="large-more"]');
+      await page.waitFor(`document.querySelector('.large-text').textContent.length > ${have}`, { what: 'the next page', ms: 10000 });
+    }
+    assert.ok(await page.evaluate("document.querySelector('.large-text').textContent.length") > 3 * 60000, 'four pages are drawn');
+    assert.equal(await page.evaluate('document.getElementsByTagName("*").length'), domBefore, 'more pages add text, not elements');
+    assert.deepEqual(await text(page, '.tx-item.reply .md'), ['after the large item'], 'the rest draws');
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+    assert.equal(stand.calls.opens.length, 0);
+  } finally {
+    await done();
+  }
+});
+
 test('the working line shows with a verb and the elapsed time, hides, and the group of the running turn is open', { skip }, async () => {
   const t = new Transcript();
   t.user('go');

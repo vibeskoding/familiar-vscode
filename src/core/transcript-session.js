@@ -23,12 +23,31 @@ const INIT_BEFORE = 8;
 const INIT_AFTER = 32;
 const TRANSCRIPT_EXT = '.jsonl';
 const MAX_PROJECT_DIRS = 2000;
-/** The most of one record that "Open" reads into memory (a record over this opens cut, with a notice). */
-const MAX_RAW_BYTES = 32 * 1024 * 1024;
+/** A page of a large record (over RENDER_CAP) drawn in the list: one read and one message, so a record of any size never blocks the host or the page (FC-CGP-06). */
+const LARGE_PAGE_BYTES = 64 * 1024;
+/** The most of a prompt record that is parsed whole in a window to draw it as a prompt (a pasted picture makes one); a larger one is a large item, drawn in pages. */
+const MAX_PARSED_PROMPT_BYTES = 32 * 1024 * 1024;
 /** The longest prompt record `imageOf` reads whole: the host-to-page message ceiling for a picture (a quarter of a Gi of base64 characters). */
 const MAX_IMAGE_RECORD_BYTES = 2 ** 28;
+/** Bytes per read when a whole large record is read for Open. */
+const LARGE_READ_BYTES = 8 * 1024 * 1024;
 /** Records read after a page of a group, to find the results of its last calls. */
 const RESULT_LOOKAHEAD = 60;
+
+/** How many of the first `length` bytes of `buf` end on a character boundary (a partial UTF-8 sequence at the end is left for the next page). */
+function wholeChars(buf, length) {
+  let end = length;
+  let back = 0;
+  while (end > 0 && back < 4 && (buf[end - 1] & 0xc0) === 0x80) {
+    end -= 1;
+    back += 1;
+  }
+  if (end > 0 && buf[end - 1] >= 0xc0) {
+    const need = buf[end - 1] >= 0xf0 ? 4 : buf[end - 1] >= 0xe0 ? 3 : 2;
+    return back + 1 >= need ? length : end - 1;
+  }
+  return length;
+}
 
 /** Estimated height (CSS px) of an entry before it is measured; the page corrects it (spike: mean error 0.5, total +12 %). */
 function estimateHeight(kind, bytes, records) {
@@ -190,14 +209,14 @@ class TranscriptSession {
     return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, tasks: ix.taskNotes, typeName, stubs: this.stubsOf(i), recsTotal: ix.recordsOf(i).length, parsed: recs.length });
   }
 
-  /** `{ doc, size, big, time, nextTime }` for each record of `recs`, from the parsed `docs` (a Map). */
+  /** `{ rec, doc, size, big, time, nextTime }` for each record of `recs`, from the parsed `docs` (a Map). */
   docList(recs, docs) {
     const ix = this.index;
     return recs.map((r) => {
       const at = ix.chainPos[r];
       const next = at >= 0 && at + 1 < ix.chain.length ? ix.time[ix.chain[at + 1]] : 0;
       const whole = docs.has(r);
-      return { doc: ix.big[r] && !whole ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1 && !whole, time: ix.time[r], nextTime: next };
+      return { rec: r, doc: ix.big[r] && !whole ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1 && !whole, time: ix.time[r], nextTime: next };
     });
   }
 
@@ -271,13 +290,13 @@ class TranscriptSession {
 
   /**
    * A prompt record over the render cap (a pasted picture makes one) is drawn as a prompt, not as a large item: it is parsed here, its picture
-   * bytes dropped, and put into `docs`. Up to MAX_RAW_BYTES; a larger line stays a large item. Other entries are left alone.
+   * bytes dropped, and put into `docs`. Up to MAX_PARSED_PROMPT_BYTES; a larger line stays a large item, drawn in pages. Other entries are left alone.
    */
   async readBigPrompt(i, docs) {
     const ix = this.index;
     if (ix.entries[i].kind !== E.USER) return;
     for (const r of this.readable(i)) {
-      if (!ix.big[r] || ix.len[r] > MAX_RAW_BYTES) continue;
+      if (!ix.big[r] || ix.len[r] > MAX_PARSED_PROMPT_BYTES) continue;
       const handle = await openRegular(this.file);
       try {
         const buf = Buffer.alloc(ix.len[r]);
@@ -346,7 +365,7 @@ class TranscriptSession {
     });
   }
 
-  /** The raw text of record(s) of entry `i`, for the large-item Open action: the first record, whole, read from the file. */
+  /** The raw text of the first record of entry `i`, for the large-item Open action: read whole from the file, in chunks so the host is not held. */
   rawOf(i) {
     return this.locked(async () => {
       const ix = this.index;
@@ -354,11 +373,38 @@ class TranscriptSession {
       const r = ix.recordsOf(i)[0];
       const handle = await openRegular(this.file);
       try {
-        const buf = Buffer.alloc(Math.min(ix.len[r], MAX_RAW_BYTES));
-        const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
-        const cut = ix.len[r] > MAX_RAW_BYTES;
-        // The rest is not lost: the notice says where the record lies in the session file, which can be opened and searched in an editor.
-        return buf.toString('utf8', 0, bytesRead) + (cut ? `\n\n[This record is ${ix.len[r]} bytes and only the first ${MAX_RAW_BYTES} are shown here. The whole record starts at byte ${ix.off[r]} of ${this.file}]\n` : '');
+        const parts = [];
+        for (let at = 0; at < ix.len[r]; at += LARGE_READ_BYTES) {
+          const buf = Buffer.alloc(Math.min(LARGE_READ_BYTES, ix.len[r] - at));
+          const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r] + at);
+          if (!bytesRead) break;
+          parts.push(buf.subarray(0, bytesRead));
+        }
+        return Buffer.concat(parts).toString('utf8');
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
+    });
+  }
+
+  /**
+   * One page of the large record `rec` of entry `i`, from byte `from` of the record: `{ text, total, next }` (`next` undefined at the end), or
+   * undefined when `rec` is not a large record of that entry. A page is at most LARGE_PAGE_BYTES and ends on a character boundary, so the
+   * pages join to the whole record text. O(page).
+   */
+  largePage(i, rec, from) {
+    return this.locked(async () => {
+      const ix = this.index;
+      if (i < 0 || i >= ix.size || !ix.recordsOf(i).includes(rec) || ix.big[rec] !== 1) return undefined;
+      const total = ix.len[rec];
+      const start = Math.max(0, Math.min(from, total));
+      const handle = await openRegular(this.file);
+      try {
+        const buf = Buffer.alloc(Math.min(LARGE_PAGE_BYTES, total - start));
+        const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[rec] + start);
+        const used = start + bytesRead >= total ? bytesRead : wholeChars(buf, bytesRead);
+        const next = start + used < total && used > 0 ? start + used : undefined;
+        return { text: buf.toString('utf8', 0, used), total, next };
       } finally {
         await handle.close().catch(() => undefined);
       }
@@ -415,4 +461,4 @@ class TranscriptSession {
   }
 }
 
-module.exports = { MAX_RAW_BYTES, TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };
+module.exports = { LARGE_PAGE_BYTES, MAX_PARSED_PROMPT_BYTES, TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };

@@ -57,6 +57,9 @@ class StandIn {
     } else if (msg.type === 'transcript.rows') {
       const { rows, next } = await session.rowsPage(msg.item, msg.from, msg.to);
       await this.page.post(protocol.message('transcript.rowsPage', { epoch: msg.epoch, item: msg.item, from: msg.from, rows, ...(next === undefined ? {} : { next }) }));
+    } else if (msg.type === 'transcript.large') {
+      const page = await session.largePage(msg.item, msg.rec, msg.from);
+      if (page) await this.page.post(protocol.message('transcript.largePage', { epoch: msg.epoch, item: msg.item, rec: msg.rec, from: msg.from, text: page.text, total: page.total, ...(page.next === undefined ? {} : { next: page.next }) }));
     } else if (msg.type === 'transcript.file') {
       this.calls.files.push(await session.fileOf(msg.item, msg.row));
     } else if (msg.type === 'transcript.open') {

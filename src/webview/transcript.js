@@ -57,7 +57,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -70,6 +70,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       this.pics.set(key, { url: undefined });
       post('transcript.image', { epoch, item, n });
       return undefined;
+    },
+    /** Ask the host for the page of large record `rec` of item `item` that starts at byte `from`. */
+    askLarge(item, rec, from) {
+      post('transcript.large', { epoch, item, rec, from });
     },
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
@@ -319,6 +323,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.full.clear();
       ui.pics.clear();
       ui.more.clear();
+      ui.large.clear();
       ui.limit.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
       ui.working = isObject(msg.working) ? msg.working : null;
@@ -372,6 +377,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
           box.replaceChildren(h('img', { class: 'thumb-img', src: url, alt: '' }));
         }
       });
+    },
+    'transcript.largePage'(msg) {
+      if (msg.epoch !== epoch) return;
+      const state = ui.large.get(msg.rec);
+      if (!state || state.next !== msg.from) return;
+      state.parts.push(msg.text);
+      state.next = msg.next;
+      state.total = msg.total;
+      state.waiting = false;
+      list.refresh(msg.item);
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -528,6 +543,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       list.refresh(index);
     },
     open: (target) => post('transcript.open', { epoch, item: itemOf(target) }),
+    'large-more': (target) => {
+      const rec = Number(target.dataset.rec);
+      const state = ui.large.get(rec);
+      if (!state || state.waiting || state.next === undefined) return;
+      state.waiting = true;
+      target.setAttribute('aria-disabled', 'true');
+      ui.askLarge(itemOf(target), rec, state.next);
+    },
     'more-out': (target) => {
       target.previousElementSibling.classList.remove('clipped');
       target.remove();

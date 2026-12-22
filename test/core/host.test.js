@@ -87,7 +87,8 @@ test('resolveOnPathAsync (audit B5/B6, spawnPlan): finds a bare name without a s
 test('spawnPlan with a bare name makes no synchronous disk call, and the second spawn does not look again', async () => {
   host.forgetPathAnswers();
   const dir = h.tempDir('test-spawnplan-');
-  const program = path.join(dir, 'fakeprog');
+  // Windows looks a bare name up as <name>.exe first; other platforms use the name as it is.
+  const program = path.join(dir, process.platform === 'win32' ? 'fakeprog.exe' : 'fakeprog');
   fs.writeFileSync(program, '#!/bin/sh\n');
   const names = ['existsSync', 'statSync', 'lstatSync', 'accessSync'];
   const originals = names.map((n) => fs[n]);

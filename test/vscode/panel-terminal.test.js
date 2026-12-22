@@ -6,6 +6,10 @@ const assert = require('node:assert/strict');
 const { TerminalCards } = require('../../src/vscode/panel-terminal');
 const card = require('../../src/core/card-model');
 const { fingerprint } = require('../../src/core/pending-call');
+const { NO_APPROVAL_HOOK } = require('../core/helpers');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 const SID = '00000000-0000-4000-8000-000000000001';
 const BASH = { command: 'rm -rf build' };
@@ -134,7 +138,7 @@ test('a session without an id draws nothing and reads nothing', async () => {
   assert.deepEqual([rec.store.all().length, world.lookups, world.reads], [0, 0, 0]);
 });
 
-test('in the panel: a session of a terminal that waits gets the card in its own tab, and an answer from the page writes nothing anywhere', async () => {
+hookTest('in the panel: a session of a terminal that waits gets the card in its own tab, and an answer from the page writes nothing anywhere', async () => {
   const fs = require('fs');
   const path = require('path');
   const { waitFor } = require('./harness');

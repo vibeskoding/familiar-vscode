@@ -6,9 +6,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const { setup, sid, DOCS, OTHER, NOW, MIN } = require('./panel-fixture');
 const { Transcript } = require('../core/transcript-fixture');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 test.after(cleanup);
 
@@ -87,7 +90,7 @@ test('new session: the pick offers this tab\'s folder first and the open folders
   }
 });
 
-test('new session: the session starts with its own approval hook settings file, and the cards find the folder again through the link to the session the CLI picked', async () => {
+hookTest('new session: the session starts with its own approval hook settings file, and the cards find the folder again through the link to the session the CLI picked', async () => {
   const t = setup();
   try {
     t.fake.state.quickPick = (items) => items[0];

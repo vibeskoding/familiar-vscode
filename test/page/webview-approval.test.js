@@ -89,7 +89,9 @@ for (const [width, height] of [[600, 700], [320, 700], [900, 900]]) {
       const open_ = await read(page, HIT('.crd-actions .crd-btn'));
       const first = await read(page, HIT('.crd-option[data-key="once"]'));
       const last = await read(page, HIT('.crd-option[data-key="tell"]'));
-      assert.ok(open_.hit && first.hit && last.hit, `all reachable: ${JSON.stringify({ open: open_, first, last })}`);
+      const risk = await read(page, HIT('.crd-risk'));
+      assert.ok(open_.hit && risk.hit && first.hit && last.hit, `all reachable and uncovered: ${JSON.stringify({ open: open_, risk, first, last })}`);
+      assert.ok(risk.bottom <= first.top + 1, 'the risk line is above the choices');
       assert.ok(open_.bottom <= first.top + 1, 'Open in editor is above the choices');
       assert.equal(await read(page, "(() => { const s = document.querySelector('.crd-scroll'); return getComputedStyle(s).overflowY === 'auto' && s.scrollHeight > s.clientHeight; })()"), true, 'the body has its own scroll');
       const folder = await read(page, "(() => { const m = document.querySelector('.crd-meta'); const name = m.querySelector('.dir-name'); const parent = m.querySelector('.dir-parent'); const box = m.getBoundingClientRect(); return { name: name.textContent, whole: parent.textContent + name.textContent, nameCut: name.scrollWidth > name.clientWidth, parentCut: parent.scrollWidth > parent.clientWidth, inside: name.getBoundingClientRect().right <= box.right + 1, title: m.title }; })()");

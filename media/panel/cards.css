@@ -90,7 +90,7 @@
 /* The request itself scrolls inside the card, above the buttons. */
 .crd-scroll {
   flex: 0 1 auto;
-  min-height: var(--familiar-crd-min-height);
+  min-height: var(--familiar-crd-scroll-min);
   overflow-y: auto;
 }
 

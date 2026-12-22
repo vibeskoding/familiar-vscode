@@ -155,6 +155,10 @@ for (const width of [320, 900]) {
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.x, y: spot.y });
         await page.frames();
         assert.equal(await page.evaluate(BOXES), rest, `nothing moves on hovering a ${selector}`);
+        if (process.env.FAMILIAR_SHOTS_DIR) {
+          const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+          fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, `rows-${width}-${selector.split('.').pop()}.png`), Buffer.from(data, 'base64'));
+        }
       }
       const places = await page.evaluate(`[...document.querySelectorAll('.tx-item.user .user-row')].map((row) => {
         const item = row.parentElement; const bubble = item.querySelector('.bubble').getBoundingClientRect(); const own = row.getBoundingClientRect();
@@ -170,10 +174,6 @@ for (const width of [320, 900]) {
           clear: bubble ? bubble.getBoundingClientRect().top - own.bottom : 10 };
       })`);
       for (const r of replies) assert.ok(Math.abs(r.actions) <= 6 && Math.abs(r.time) <= 1 && r.clear >= 9.5, JSON.stringify(r));
-      if (process.env.FAMILIAR_SHOTS_DIR) {
-        const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-        fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, `rows-${width}-hover.png`), Buffer.from(data, 'base64'));
-      }
     } finally {
       await done();
     }

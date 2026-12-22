@@ -11,6 +11,8 @@ const SIZES = Object.freeze({
   // The least room the card region keeps while it holds a card: its header line and the four choices of a permission card (4 x 25 + the header line + a gap; the rest of
   // the card scrolls, the choices stay in view), so Allow, Deny and the others are never out of reach.
   'crd-min-height': '130px',
+  // What the request's own scroll area keeps when the choices need the room: three lines.
+  'crd-scroll-min': '48px',
   // LC-065: radius 9, one pixel accent border; LC-066: rows 25 high, selected row radius 5; LC-175: bar 32 high, radius 8; LC-177: collapsed line 28 high.
   'crd-radius': '9px',
   'crd-option-radius': '5px',

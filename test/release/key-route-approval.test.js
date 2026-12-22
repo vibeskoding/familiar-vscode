@@ -6,7 +6,7 @@ const { checkKeyRouteApproval, APPROVAL_FILE } = require('../../tools/release/ke
 const { MANIFEST } = require('../vscode/fake-vscode');
 
 const manifest = (key, terminal = false) => ({ contributes: { configuration: { properties: { 'familiar.cards.keyAnswers': { default: key }, 'familiar.cards.terminalSessions': { default: terminal } } } } });
-const GOOD = 'Approved: 2027-01-05\nOwner: the owner\nConditions met: B5 dialog signatures; real-CLI contract test for CLI 2.1.360; dogfood period result: two weeks, no wrong answer.\n';
+const GOOD = 'Approved: 2027-01-05\nOwner: the owner\nCommit: 0123abc\nCLI range: 2.1.348 to 2.2.0\nTerminal sessions: familiar.cards.terminalSessions default-on watching is accepted.\nConditions met: B5 dialog signatures; real-CLI contract test for CLI 2.1.360; dogfood period result: two weeks, no wrong answer.\n';
 const reader = (text) => (file) => {
   assert.equal(file, path.join('/repo', APPROVAL_FILE), 'it reads docs/security/key-route-release-approval.md and nothing else');
   return text;
@@ -30,7 +30,7 @@ test('default on, no approval file: a problem in release mode that says exactly 
   assert.equal(release.problems.length, 1);
   assert.match(release.problems[0], /familiar\.cards\.keyAnswers has "default": true but docs\/security\/key-route-release-approval\.md does not exist\./);
   assert.match(release.problems[0], /set "default": false/);
-  assert.match(release.problems[0], /"Approved: YYYY-MM-DD" and "Owner: <name>"/);
+  assert.match(release.problems[0], /"Approved: YYYY-MM-DD", "Owner: <name>", "Commit: <sha>" and "CLI range: <from> to <below>"/);
   assert.match(release.problems[0], /B5 dialog signatures, a real-CLI contract test per CLI release, and the result of the dogfood period/);
   assert.match(release.problems[0], /Do not create that file without the owner's decision/);
   const dev = run(manifest(true), false, undefined);
@@ -43,15 +43,21 @@ test('default on with a complete approval file: no problem', () => {
   assert.deepEqual(run(manifest(true), false, GOOD).warnings, []);
 });
 
+const BASE = 'Approved: 2027-01-05\nOwner: x\nCommit: abcdef1\nCLI range: 2.1.348 to 2.2.0\nB5 real-CLI contract test dogfood\n';
+
 test('an incomplete file does not pass: each missing part is named', () => {
   const cases = [
-    ['', ['a date line', 'an owner line', 'condition B5', 'real-CLI contract test', 'dogfood']],
-    ['Approved: 2027-01-05\nOwner: x\nB5 dogfood', ['real-CLI contract test']],
-    ['Approved: soon\nOwner: x\nB5 real-CLI contract test dogfood', ['a date line']],
-    ['Approved: 2027-01-05\nOwner:\nB5 real-CLI contract test dogfood', ['an owner line']],
-    ['Approved: 2027-01-05\nOwner: x\nreal-CLI contract test dogfood', ['condition B5']],
-    ['Approved: 2027-01-05\nOwner: x\nB5 real-CLI contract test', ['condition "dogfood"']],
-    ['Approved: 2027-1-5\nOwner: x\nB5 real-CLI contract test dogfood', ['a date line']],
+    ['', ['a date line', 'an owner line', 'a commit line', 'a CLI line', 'condition B5', 'real-CLI contract test', 'dogfood']],
+    [BASE.replace('real-CLI contract test ', ''), ['real-CLI contract test']],
+    [BASE.replace('2027-01-05', 'soon'), ['a date line']],
+    [BASE.replace('2027-01-05', '2027-1-5'), ['a date line']],
+    [BASE.replace('Owner: x', 'Owner:'), ['an owner line']],
+    [BASE.replace('Commit: abcdef1\n', ''), ['a commit line']],
+    [BASE.replace('abcdef1', 'xyz'), ['a commit line']],
+    [BASE.replace('CLI range: 2.1.348 to 2.2.0\n', ''), ['a CLI line']],
+    [BASE.replace('2.1.348 to 2.2.0', '2.1.348'), ['a CLI line']],
+    [BASE.replace('B5 ', ''), ['condition B5']],
+    [BASE.replace(' dogfood', ''), ['condition "dogfood"']],
   ];
   for (const [text, expected] of cases) {
     const { problems } = run(manifest(true), true, text);
@@ -59,16 +65,22 @@ test('an incomplete file does not pass: each missing part is named', () => {
     assert.match(problems[0], /exists but lacks:/);
     for (const part of expected) assert.ok(problems[0].includes(part), `${JSON.stringify(text)} names ${part}`);
   }
+  assert.deepEqual(run(manifest(true), true, BASE).problems, []);
   // B5 inside another word does not count
-  assert.equal(run(manifest(true), true, 'Approved: 2027-01-05\nOwner: x\nAB5C real-CLI contract test dogfood').problems.length, 1);
+  assert.equal(run(manifest(true), true, BASE.replace('B5 ', 'AB5C ')).problems.length, 1);
 });
 
-test('terminalSessions default on is a note only, in both modes; default off says nothing', () => {
-  for (const release of [true, false]) {
-    const on = run(manifest(false, true), release, undefined);
-    assert.deepEqual(on.problems, []);
-    assert.equal(on.warnings.length, 1);
-    assert.match(on.warnings[0], /familiar\.cards\.terminalSessions defaults to true/);
+test('terminalSessions default on must be named in the approval file (L-8): a problem in a release, a warning otherwise; named, only a note', () => {
+  const UNNAMED = GOOD.replace(/^Terminal sessions:.*\n/m, '');
+  for (const [key, text] of [[false, undefined], [false, 'Approved: x'], [true, UNNAMED]]) {
+    const named = run(manifest(key, true), true, key ? GOOD : 'Approved: 2027-01-05 familiar.cards.terminalSessions accepted');
+    assert.deepEqual(named.problems, [], `${key}: named`);
+    assert.match(named.warnings[0], /familiar\.cards\.terminalSessions defaults to true.*\(named in docs\/security\/key-route-release-approval\.md\)/);
+    const unnamed = run(manifest(key, true), true, text);
+    assert.match(unnamed.problems.join('\n'), /familiar\.cards\.terminalSessions defaults to true: approval requests of terminal sessions are watched from the first run, after a one-time information notice, but docs\/security\/key-route-release-approval\.md does not name familiar\.cards\.terminalSessions\. Either set "default": false/);
+    const dev = run(manifest(key, true), false, text);
+    assert.deepEqual(dev.problems, []);
+    assert.ok(dev.warnings.some((w) => /does not name familiar\.cards\.terminalSessions/.test(w)));
   }
   assert.deepEqual(run(manifest(false, false), true, undefined), { problems: [], warnings: [] });
 });
@@ -78,7 +90,7 @@ test('the real checkout: the approval file is absent, so the development manifes
   const release = checkKeyRouteApproval(MANIFEST, { release: true });
   assert.deepEqual(dev.problems, []);
   assert.ok(dev.warnings.some((w) => /key-route-release-approval\.md does not exist/.test(w)));
-  assert.equal(release.problems.length, 1);
+  assert.equal(release.problems.length, 2, 'keyAnswers and terminalSessions are both unapproved');
 });
 
 test('the preflight runs this check on every push and fails the release on its problems', () => {

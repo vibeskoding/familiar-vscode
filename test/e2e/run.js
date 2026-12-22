@@ -34,7 +34,9 @@ const E2E_CACHE = path.join(REPO, '.cache', 'e2e');
 // Linux: software rendering and no sandbox (the sandbox helper needs root-owned permissions the unpacked build lacks).
 // Chromium's headless Ozone platform then draws without a display server, so no X server (xvfb) is needed locally; CI
 // sets FAMILIAR_E2E_HEADED=1 and runs under xvfb-run, as the VS Code documentation shows for extension tests.
-const LINUX_ARGS = ['--disable-gpu', '--no-sandbox'];
+// `--password-store=basic`: Familiar keeps the key that signs approval decisions in the editor's secret storage (feat/e5b-keys); the fake home has no OS
+// keyring, and without this flag the storage never answers and the panel of a new session stays at "Still starting" (as on macOS below).
+const LINUX_ARGS = ['--disable-gpu', '--no-sandbox', '--password-store=basic'];
 // Electron 30 (VS Code 1.94) crashes with SIGSEGV on this platform when it creates a window, before any extension loads (verified
 // 2026-12-21 with `--disable-extensions`): run such a build under an X server with FAMILIAR_E2E_HEADED=1, as CI does (docs/testing-e2e.md, "The floor").
 const HEADLESS_ARG = '--ozone-platform=headless';
@@ -46,7 +48,7 @@ const MACOS_ARGS = ['--use-mock-keychain', '--password-store=basic', '--disable-
 // FAMILIAR_E2E_SUITE_WATCHDOG_MS shortens the suite bound, to see the hung-window report without a real hang.
 const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 5 * 60 * 1000;
 const RELOAD_WATCHDOG_MS = 3 * 60 * 1000;
-const DIALOG_WATCHDOG_MS = 4 * 60 * 1000;
+const DIALOG_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_DIALOG_WATCHDOG_MS) || 4 * 60 * 1000;
 const DIALOG_POLL_MS = 500;
 const DIALOG_EXIT_MS = 10000;
 const RUN_WATCHDOG_MS = 12 * 60 * 1000;
@@ -207,7 +209,9 @@ async function runDialogSuite(vscodeExecutablePath, root) {
     FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
   };
   trace(root, 'launcher: starting the dialog-suite window');
-  const child = cp.spawn(vscodeExecutablePath, args, { env, stdio: 'ignore' });
+  // The window's own output (renderer and main process errors) is kept next to its logs: a hung window says why there.
+  const output = fs.openSync(path.join(dir, 'window-output.txt'), 'a');
+  const child = cp.spawn(vscodeExecutablePath, args, { env, stdio: ['ignore', output, output] });
   const stop = () => new Promise((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
     const force = setTimeout(() => child.kill('SIGKILL'), DIALOG_EXIT_MS);
@@ -228,6 +232,8 @@ async function runDialogSuite(vscodeExecutablePath, root) {
     return result.ok;
   } catch (e) {
     console.error(`not ok dialog suite: ${e.message}`);
+    // A hung window: its progress log and a screenshot over DevTools say where it stopped (as for the main suite window).
+    if (/did not finish/.test(e.message)) await abortWindow(dir, port, e.message);
     return false;
   } finally {
     await stop();

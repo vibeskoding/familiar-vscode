@@ -73,12 +73,13 @@ const read = (page, expression) => page.evaluate(`(() => { try { return ${expres
  * focus event reaches the page between the post and the check. Returns `{ shown, frames, ms }`.
  */
 async function liveAfter(page, message, expression) {
+  // The frame count starts when the page's own handler has run: `postMessage` is a task, and on a loaded machine two animation frames can pass
+  // before that task is dispatched, which says nothing about the page. The listener below is added after the page's, so it runs after theirs.
   return page.evaluate(`new Promise((resolve) => {
-    const t0 = performance.now();
+    let t0;
     let frames = 0;
     const user = [];
     for (const type of ['click', 'keydown', 'pointerdown', 'wheel', 'scroll']) addEventListener(type, () => user.push(type), { capture: true, once: true });
-    window.postMessage(${JSON.stringify({ v: protocol.PROTOCOL_VERSION || browser.PROTOCOL, ...message })}, '*');
     const tick = () => {
       frames += 1;
       if (frames < ${FRAMES_ALLOWED}) return requestAnimationFrame(tick);
@@ -86,7 +87,8 @@ async function liveAfter(page, message, expression) {
       try { shown = Boolean(${expression}); } catch (e) { shown = false; }
       resolve({ shown, frames, ms: performance.now() - t0, user });
     };
-    requestAnimationFrame(tick);
+    addEventListener('message', () => { t0 = performance.now(); requestAnimationFrame(tick); }, { once: true });
+    window.postMessage(${JSON.stringify({ v: protocol.PROTOCOL_VERSION || browser.PROTOCOL, ...message })}, '*');
   })`);
 }
 
@@ -264,6 +266,23 @@ test('LV-09 Agents pane: a sub-agent that changes from running to done is drawn 
     const before = await read(page, "document.getElementById('cmp-agents-label') ? document.getElementById('cmp-agents-label').textContent : ''");
     assert.notEqual(before, undefined);
     assertLive(await liveAfter(page, { type: 'agents.rows', rev: 2, rows: [row('done')], running: 0 }, "(document.querySelector('[data-ref=a1]') || document.body).outerHTML.includes('done') || document.querySelectorAll('[data-state=running]').length === 0"), 'agent state');
+  } finally {
+    await done();
+  }
+});
+
+test('LV-10 decision digest: the chip appears, counts up, counts down and hides as the host sends counts, within the frame budget', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.text('ok');
+  const { page, done } = await open(t);
+  try {
+    assert.equal(await read(page, "document.getElementById('cmp-digest').hidden"), true);
+    const chip = (waiting, decided) => ({ type: 'digest.counts', waiting, decided, scanning: false, enabled: true });
+    assertLive(await liveAfter(page, chip(2, 0), "!document.getElementById('cmp-digest').hidden && document.querySelector('#cmp-digest .cmp-stat-text').textContent === '2 waiting'"), 'two waiting');
+    assertLive(await liveAfter(page, chip(1, 0), "document.querySelector('#cmp-digest .cmp-stat-text').textContent === '1 waiting'"), 'one waiting');
+    assertLive(await liveAfter(page, chip(0, 3), "document.querySelector('#cmp-digest .cmp-stat-text').textContent === '3 decided'"), 'decided');
+    assertLive(await liveAfter(page, chip(0, 0), "document.getElementById('cmp-digest').hidden"), 'hidden again');
   } finally {
     await done();
   }

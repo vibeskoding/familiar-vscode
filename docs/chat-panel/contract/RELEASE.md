@@ -16,15 +16,17 @@ Contract 0.5 is the visual parity pass: capture S21 (reference, full window) rea
 
 2026-12-22: fifth pass: all seven listed files re-hashed with `sha256sum` in the commit "Contract 0.5: dock height ceiling (LC-311, FC-LAY-06, OD-18)" (the commit after c123c07; a commit cannot name its own id), written into the table below and into `SHA256SUMS`, and verified with `sha256sum -c` (7 of 7 OK).
 
+2026-12-22: sixth pass (spec-diff3, render set 15bd7ae): layout-contract.md (0.6 notes on LC-203 and LC-210) and parity-rows.md (OD-20, DV-L2, row chevron placement) edited; all seven listed files re-hashed with `sha256sum`, written into the table below and into `SHA256SUMS`, and verified with `sha256sum -c` (7 of 7 OK). The gap rows N-55 to N-73 and the colour reconciliation are in `reviews/component-gaps.md` sections 3f and 3g (outside this contract folder).
+
 | File | Content at 0.5 | Rows | SHA-256 |
 |---|---|---|---|
 | surface-inventory.md | Unchanged at the first 0.5 pass (no new inventory row; P2-368 notes "none, no inventory row yet"); edited in the second component pass | 207 | 122218d8177ef6005c9cfc20e029e66157638f38c157be7c2cdb5d5eed6f5e98 |
-| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | 46e804e5ac8eda32013774bd2c26061dd44a3352c49a3d80252312bfab312c41 |
-| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | 85fc220b5c2adb3c29a5ce648c3a97d78e7cf5049d2c88d0f711716aa3fa68f5 |
-| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | 3ddb4b87caea2f32ec256ca78f7b758416371164f5640d2ddbf78549bdf3032c |
-| copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | 3fb3e0278573f28178fd90a469bc186ae3e57ba4f5826178c070304c14d15c53 |
+| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | 561a8c7f0fed9e0b9400694abc9d7367a777b666f80cec6073bf81239a328d2f |
+| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | 2e7515de105e00d9042bed04eb4d76650aaa8d80917d02834f92d8e8a554bc20 |
+| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | d4c12b325b26d12dc8350b21fc89c7288e7e3c7923a61ab23856fe28eb0e5df8 |
+| copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | 016d3c34997915719962bc8e1e2bd7dc3fabef8a5ca6e4f9742cb65dbafacf61 |
 | icon-map.md | Send primary arrow-up, Clock primary clock, add-folder new-folder | 172 | a74671232719238868911e88c0978c9d4ca071d58c655e717351ce9697af3b98 |
-| copy-resolution-0.3.md | Unchanged | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a (unchanged) |
+| copy-resolution-0.3.md | Unchanged | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a |
 | RELEASE.md | This record (not in its own checksum) | n/a | not applicable |
 
 ### What changed in 0.5

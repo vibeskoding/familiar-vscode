@@ -449,15 +449,17 @@ test('LC-TYPE-01 to 03: body, bold, heading, table cell, header and buttons draw
   }
 });
 
-test('LC-TYPE-01: the host default `body` rule (its UI font and size), even when it comes after our sheet, does not change the page font', { skip }, async () => {
+test('LC-TYPE-01: the host body font (a later rule or an inline style) does not reach the panel: header, buttons and text keep the page font', { skip }, async () => {
   const page = await open();
   try {
     const got = await page.evaluate(`(() => {
       const s = document.createElement('style');
       s.textContent = "body { font-family: Ubuntu, system-ui, sans-serif; font-size: 13px; }";
       document.head.append(s);
+      document.body.style.fontFamily = 'Ubuntu, system-ui, sans-serif';
+      document.body.style.fontSize = '13px';
       const read = (el) => getComputedStyle(el).fontFamily + '|' + getComputedStyle(el).fontSize;
-      return { body: read(document.body), title: read(document.querySelector('#title')) };
+      return { panel: read(document.querySelector('#panel')), title: read(document.querySelector('#title')), text: read(document.querySelector('.md p')) };
     })()`);
     for (const [name, value] of Object.entries(got)) {
       assert.match(value, /^Arial, "Liberation Sans", Arimo, Helvetica, sans-serif\|14px$/, name);

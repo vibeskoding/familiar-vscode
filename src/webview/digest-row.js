@@ -25,7 +25,9 @@ const newRowUi = () => ({ picks: new Map(), expanded: new Set(), limits: new Map
  */
 function createRowKit(env) {
   const { t, ui } = env;
-  const relative = new Intl.RelativeTimeFormat(env.locale, { numeric: 'auto', style: 'short' });
+  // Built on the first age drawn: the first `Intl` object of a page costs tens of milliseconds, and a page that never opens the dialog must not pay it.
+  let relative;
+  const formatter = () => relative || (relative = new Intl.RelativeTimeFormat(env.locale, { numeric: 'auto', style: 'short' }));
   let seq = 0;
 
   const chip = (hex) => h('span', { class: 'dgs-esc', title: t('digest.escape', { hex }) }, t('digest.escape', { hex }));
@@ -51,7 +53,7 @@ function createRowKit(env) {
 
   /** Write the age of `row` at `now` into `age` (text and name) only when it changed. */
   function setAge(age, row, now) {
-    const text = view.formatAge(row.at, now, relative);
+    const text = view.formatAge(row.at, now, formatter());
     if (age.textContent === text) return;
     age.textContent = text;
     age.setAttribute('aria-label', t('digest.age.aria', { age: text }));

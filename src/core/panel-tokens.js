@@ -92,11 +92,11 @@ const SIZES = Object.freeze({
   'tx-table-radius': '9px',
   'tx-cell-pad-y': '4.5px',
   'tx-cell-pad-x': '11px',
-  'tx-chip-pad-x': '4px',
-  'tx-chip-radius': '3px',
+  'tx-chip-pad-x': '6px',
+  'tx-chip-pad-y': '1px',
+  'tx-chip-radius': '4px',
   // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
-  'tx-chip-height': '17px',
   'tx-th-pad-y': '3px',
   'tx-bubble-max': '85%',
   'tx-heading-xl': '1.4em',
@@ -220,6 +220,12 @@ const COLOURS = Object.freeze({
   // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
   'timeline-rule': 'var(--vscode-editorGroup-border)',
   'code-bg': 'var(--vscode-textCodeBlock-background)',
+  // Inline code chip (owner request 2026-12-22, on top of the reference defaults): a fill, border and text that stand out in every theme. The
+  // fallbacks are the theme's own roles (default Light Modern: a 12 % black fill, a #6E7681 border, 4.6:1 on white; high contrast: a white border);
+  // FIXED has the dark values.
+  'inline-code-bg': 'var(--vscode-textPreformat-background)',
+  'inline-code-border': 'var(--vscode-editorLineNumber-foreground)',
+  'inline-code-text': 'var(--vscode-foreground)',
   link: 'var(--vscode-textLink-foreground)',
   'quote-border': 'var(--vscode-textBlockQuote-border)',
   'line-number': 'var(--vscode-editorLineNumber-foreground)',
@@ -279,6 +285,9 @@ const FIXED = Object.freeze({
   text: '#D6D6D6',
   'text-strong': '#E9E9E9',
   'code-text': '#DEDEDE',
+  'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
+  'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
+  'inline-code-text': '#F2F2F2',
   muted: '#989899',
   'table-fill': '#1C1D1E',
   'table-border': '#323334',

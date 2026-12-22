@@ -371,17 +371,28 @@
   line-height: var(--familiar-tx-code-line);
 }
 
-/* The chip is 17 high inside the 21 line whatever the monospace font (LC-040). */
+/* No fixed height, and capped at the column: a long path or URL wraps inside its own box instead of running past the column. An inline box
+   would strand its padding at a line end and overhang by up to its padding. Fill, border and text are the owner-requested stronger chip. */
 .md code.inline {
   display: inline-block;
   box-sizing: border-box;
-  height: var(--familiar-tx-chip-height);
-  padding: 0 var(--familiar-tx-chip-pad-x);
+  max-width: 100%;
+  padding: var(--familiar-tx-chip-pad-y) var(--familiar-tx-chip-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-inline-code-border);
   border-radius: var(--familiar-tx-chip-radius);
-  background: var(--familiar-code-bg);
-  color: var(--familiar-code-text);
-  line-height: var(--familiar-tx-chip-height);
+  background: var(--familiar-inline-code-bg);
+  color: var(--familiar-inline-code-text);
+  overflow-wrap: anywhere;
   vertical-align: baseline;
+}
+
+/* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
+.md li,
+.md blockquote,
+.md td,
+.md th {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .md pre {

@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned), with the text after them outside; copying still gives the `>`.
 - Chat panel: a permission request of a background sub-agent now gets a card, with the agent's name and the whole command; before, a session waiting on one showed nothing. When the request cannot be proven to be the only open one, the card has no answer button, says why and offers Open terminal.
 - Chat panel: a sub-agent's waiting card is no longer removed when the main turn ends or another agent's tool finishes, and two agents asking for the same command each get a card.
+- Chat panel: a message no longer shows twice, briefly or for good: its waiting bubble is replaced by the message in the transcript in one step, and no longer depends on the delivery check seeing it.
+- Chat panel: a background task's notification no longer makes a waiting or unsent message count as delivered and disappear. A slash or `!` command is matched by its own record.
+- Chat panel: a turn that started during a second delivery attempt leaves the message Queued, not Sent.
+- Chat panel: the view keeps following the reply when the working line appears, and output you unfolded no longer folds again while the agent works.
 - Chat panel: inline code and file chips are no longer bold inside bold text, headings and table heads.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 

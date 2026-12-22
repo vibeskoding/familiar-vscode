@@ -179,6 +179,10 @@ class PanelInput {
     return result;
   }
 
+  drawn(sessionId, items) {
+    return this.channel.drawn(sessionId, items);
+  }
+
   adopt(sessionId, clientId, text, sentAt) {
     this.channel.adopt(sessionId, clientId, text, sentAt);
   }

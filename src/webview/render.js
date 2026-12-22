@@ -227,10 +227,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const full = ui.full.has(key);
     const out = full ? ui.full.get(key) : text;
     const lines = out.split('\n');
-    const long = lines.length > OUTPUT_LINES;
+    const long = lines.length > OUTPUT_LINES && !ui.unfolded.has(key);
     return [
       h('pre', { class: `out code-text${part === 'err' ? ' err' : ''}${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }),
-      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': key, text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
       cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': part, 'data-row': String(index), text: t('tool.full') }) : undefined,
     ];
   }
@@ -435,14 +435,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const body = full ? ui.full.get(key) : text;
     if (!body) return undefined;
     const lineTotal = body.replace(/\n$/, '').split('\n').length;
-    const long = lineTotal > OUTPUT_LINES;
+    const long = lineTotal > OUTPUT_LINES && !ui.unfolded.has(`s${key}`);
     const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
     const open = ui.openGroups.has(`s${key}`);
     const label = t(labelKey);
     const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
     return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` }, head, ...(open ? [
       h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
-      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': `s${key}`, text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
       cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined,
     ] : []));
   }

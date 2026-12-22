@@ -30,11 +30,11 @@ test.after(async () => {
 });
 
 /** Write `transcript` and open the page on it. Resolves `{ page, stand, done }`; `scroll` and `bookmarks` seed the stand-in. */
-async function open(transcript, { width, height, scroll = null, working = null, live, bookmarks = [], dpr, timezone } = {}) {
+async function open(transcript, { width, height, scroll = null, working = null, live, bookmarks = [], dpr, timezone, theme } = {}) {
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, transcript.text_());
   const stand = new StandIn({ file, scroll, working, live, bookmarks });
-  const page = await browser.openPage(chrome, server, { width, height, dpr });
+  const page = await browser.openPage(chrome, server, { width, height, dpr, theme });
   page.onMessage = stand.attach(page);
   if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
   await browser.load(page);
@@ -1104,6 +1104,24 @@ test('TOL-P2: the ring is hollow and the finished mark solid; the dots, label an
   }
 });
 
+test('action row colours (F5): the glyphs and the time are #989899 in the dark kind, the placeholder variable otherwise, in every state', { skip }, async () => {
+  const colours = (page) => page.evaluate("(() => { const q = (s) => getComputedStyle(document.querySelector(s)).color; return [q('.actions-row [data-act=copy]'), q('.actions-row [data-act=bookmark]'), q('.actions-row .msg-time')]; })()");
+  const dark = await open(twoReplies(), { width: 600, height: 500 });
+  try {
+    await dark.page.evaluate("document.documentElement.style.setProperty('--vscode-input-placeholderForeground', 'rgb(1, 2, 3)'), document.body.className = 'vscode-dark', true");
+    assert.deepEqual(await colours(dark.page), ['rgb(152, 152, 153)', 'rgb(152, 152, 153)', 'rgb(152, 152, 153)']);
+    await click(dark.page, '.actions-row [data-act="bookmark"]');
+    await dark.page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
+    assert.deepEqual(await colours(dark.page), ['rgb(152, 152, 153)', 'rgb(152, 152, 153)', 'rgb(152, 152, 153)'], 'solid bookmark keeps the colour');
+    await dark.page.evaluate("document.body.className = 'vscode-dark vscode-high-contrast', true");
+    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(1, 2, 3)', 'rgb(1, 2, 3)'], 'high contrast keeps the theme variable');
+    await dark.page.evaluate("document.body.className = 'vscode-light', true");
+    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(1, 2, 3)', 'rgb(1, 2, 3)'], 'light keeps the theme variable');
+  } finally {
+    await dark.done();
+  }
+});
+
 test('action row: always on the last reply, on an earlier one only with a pointer over it', { skip }, async () => {
   const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
   try {
@@ -1139,13 +1157,13 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   const { t } = sample();
   const { page, done } = await open(t, { width: 600, height: 500, bookmarks: [] });
   try {
-    await page.evaluate("document.documentElement.style.setProperty('--vscode-icon-foreground', 'rgb(204, 204, 204)'), true");
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-input-placeholderForeground', 'rgb(204, 204, 204)'), true");
     const shown = () => page.evaluate("[...document.querySelectorAll('.actions-row .bookmark .glyph')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.className)");
     assert.deepEqual(await shown(), ['glyph outline']);
     await click(page, '[data-act="bookmark"]');
     await page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
     assert.deepEqual(await shown(), ['glyph solid']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(204, 204, 204)', 'solid in the icon colour (LC-048), not the accent');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(204, 204, 204)', 'solid in the colour of the action glyphs (LC-048), not the accent');
     await shot(page, 'bookmark-on');
   } finally {
     await done();
@@ -1191,6 +1209,34 @@ test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, 
     assert.equal(await page.evaluate("[...document.querySelectorAll('.row')].at(-1).querySelector('.chev svg') !== null"), true);
   } finally {
     await done();
+  }
+});
+
+test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variable in a light one; ring, halo, timeline rule and dots from the stand-ins and variables', { skip }, async () => {
+  const vars = "(() => { const v = { '--vscode-descriptionForeground': '#8C8C8C', '--vscode-progressBar-background': '#0e70c0', '--vscode-editorGroup-border': '#272829', '--vscode-charts-green': '#89d185', '--vscode-editorWarning-foreground': '#cca700' }; for (const k in v) document.documentElement.style.setProperty(k, v[k]); return true; })()";
+  const read = `(() => { const css = (e, p) => getComputedStyle(e)[p]; const rows = [...document.querySelectorAll('.row')]; return { meta: css(rows[2].querySelector('.meta'), 'color'), queued: css(rows.at(-1).querySelector('.meta .muted'), 'color'), label: css(rows[2].querySelector('.kind'), 'color'), ring: css(document.querySelector('.mark'), 'borderTopColor'), rule: getComputedStyle(document.querySelector('.group-rows'), '::before').borderLeftColor, halo: css(rows[5].querySelector('.dot'), 'boxShadow'), done: css(rows[2].querySelector('.dot'), 'backgroundColor'), blocked: css(rows[3].querySelector('.dot'), 'backgroundColor'), running: css(rows[5].querySelector('.dot'), 'backgroundColor') }; })()`;
+  const dark = await open(mixedGroup(), { working: WORKING, theme: 'vscode-dark' });
+  try {
+    await dark.page.evaluate(vars);
+    const c = await dark.page.evaluate(read);
+    assert.equal(c.meta, 'rgb(152, 152, 153)', 'F5: fixed #989899 in a dark theme');
+    assert.equal(c.queued, 'rgb(152, 152, 153)');
+    assert.equal(c.label, 'rgb(152, 152, 153)', 'the kind label is the muted role, fixed #989899 in a dark theme (SR-04)');
+    assert.equal(c.ring, 'rgb(14, 112, 192)', 'F9: the stand-in activity colour, not the brand orange');
+    assert.equal(c.running, 'rgb(14, 112, 192)');
+    assert.match(c.halo, /^(rgba\(14, 112, 192, 0\.3\)|color\(srgb 0\.0549\d* 0\.439\d* 0\.752\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');
+    assert.equal(c.rule, 'rgb(39, 40, 41)');
+    assert.equal(c.done, 'rgb(137, 209, 133)');
+    assert.equal(c.blocked, 'rgb(204, 167, 0)');
+  } finally {
+    await dark.done();
+  }
+  const light = await open(mixedGroup(), { working: WORKING, theme: 'vscode-light' });
+  try {
+    await light.page.evaluate(vars);
+    assert.equal((await light.page.evaluate(read)).meta, 'rgb(140, 140, 140)', 'other theme kinds keep the variable');
+  } finally {
+    await light.done();
   }
 });
 

@@ -37,6 +37,8 @@ const SIZES = Object.freeze({
   // List rows (LC-325 to LC-327).
   'agt-row-height': '47.5px',
   'agt-row-gap': '3.5px',
+  // The title line's centre inside a row: the padding above it plus half a line (the dot and the tick end sit on it).
+  'agt-title-centre': '14px',
   'agt-band-start': '28px',
   'agt-band-end': '17px',
   'agt-band-radius': '5px',

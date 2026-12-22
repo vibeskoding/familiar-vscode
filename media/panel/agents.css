@@ -79,7 +79,6 @@
 }
 
 .agt-head-detail {
-  padding-inline-start: var(--familiar-agt-title-left);
   padding-bottom: var(--familiar-agt-divider-gap);
   border-block-end: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
@@ -94,6 +93,7 @@
 }
 
 .agt-title-detail {
+  padding-inline-start: calc(var(--familiar-agt-title-left) - var(--familiar-agt-pad));
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -155,6 +155,10 @@
 
 .agt-back {
   inset-inline-start: var(--familiar-agt-back-left);
+}
+
+.agt-back svg {
+  transform: scaleX(-1);
 }
 
 .agt-close:hover,
@@ -230,10 +234,10 @@
 }
 
 .agt-row {
+  align-items: flex-start;
   font-size: var(--familiar-agt-text-size);
   font-weight: normal;
   display: flex;
-  align-items: center;
   gap: var(--familiar-agt-text-gap);
   box-sizing: border-box;
   width: calc(100% - var(--familiar-agt-band-start) - var(--familiar-agt-band-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
@@ -292,6 +296,7 @@
 
 .agt-chev {
   flex: none;
+  align-self: center;
   display: grid;
   place-items: center;
   width: var(--familiar-agt-chevron);
@@ -328,13 +333,13 @@
 }
 
 .agt-item[data-kind="agent"]:last-child::before {
-  inset-block-end: calc(100% - var(--familiar-agt-row-height) / 2);
+  inset-block-end: calc(100% - var(--familiar-agt-title-centre));
 }
 
 .agt-item[data-kind="agent"]::after {
   content: "";
   position: absolute;
-  inset-block-start: calc(var(--familiar-agt-row-height) / 2 - var(--familiar-agt-gap));
+  inset-block-start: calc(var(--familiar-agt-title-centre) - var(--familiar-agt-gap));
   inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-depth) * var(--familiar-agt-tree-step));
   width: calc(var(--familiar-agt-band-start) + var(--familiar-agt-mark-pad) - var(--familiar-agt-tree-left));
   height: var(--familiar-agt-gap);
@@ -385,6 +390,10 @@
   height: var(--familiar-agt-dot);
   border-radius: 50%;
   background: var(--familiar-activity);
+}
+
+.agt-row .agt-mark {
+  margin-block-start: calc((var(--familiar-agt-line) - var(--familiar-agt-mark)) / 2);
 }
 
 .agt-mark[data-state="running"],

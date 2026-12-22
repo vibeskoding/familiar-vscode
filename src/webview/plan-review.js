@@ -8,8 +8,10 @@ const { h, markup } = require('./dom');
 const { createRenderer } = require('./markdown');
 const { createCodeBlocks } = require('./code-block');
 const { watchCodeSize } = require('./code-size');
+const { showRows } = require('./table-rows');
 
 const NOTE_DELAY_MS = 300;
+const COPIED_MS = 1500;
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre,tr';
 const SKIPPED = 'button, .table-actions';
 
@@ -20,7 +22,7 @@ const renderMarkdown = createRenderer(t);
 const root = document.getElementById('dgv');
 // The plan's code blocks: Wrap and Show more work as in the chat, and code is sized to the text as there. Both last as long as the page.
 const page = new AbortController();
-createCodeBlocks({ post: (type, body) => api.postMessage({ type, ...body }), t }).listen(page.signal);
+createCodeBlocks({ post: (type, body) => post(type, body), t }).listen(page.signal);
 
 const state = { data: undefined, drawn: '', nodes: [], starts: [], full: '', ranges: new Map(), box: undefined, noteTimer: undefined };
 const post = (type, body = {}) => api.postMessage({ type, key: state.data && state.data.key, ...body });
@@ -275,7 +277,36 @@ doc.addEventListener('keydown', (event) => {
   }
 });
 
+/** Hand `text` to the host's clipboard and say "Copied" on the button for a moment. */
+function copyText(button, text) {
+  post('clip', { text });
+  const previous = button.getAttribute('aria-label');
+  const label = (value) => {
+    button.setAttribute('aria-label', value);
+    button.title = value;
+  };
+  label(t('trn.copied'));
+  setTimeout(() => label(previous), COPIED_MS);
+}
+
+/** The buttons the Markdown renderer draws in the plan: copy a code block or a table, show a long table whole. */
+const handlers = {
+  'code-copy': (button) => copyText(button, button.closest('figure').querySelector('code').textContent),
+  'table-copy': (button) => copyText(button, button.closest('.table').dataset.md),
+  'table-more': (button) => {
+    showRows(button, button.getAttribute('aria-expanded') !== 'true', t);
+    // The rows added are text a comment can quote.
+    indexText();
+    paint();
+  },
+};
+
 doc.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-act]');
+  if (button && handlers[button.dataset.act]) {
+    handlers[button.dataset.act](button);
+    return;
+  }
   const link = event.target.closest('a');
   if (!link) return;
   event.preventDefault();

@@ -234,3 +234,23 @@ test('the plan card at 600 and 900 px: review, approvals, the message before sen
     await cards.close();
   }
 });
+
+test('Copy and Open in editor on a code block, Copy table and Show all rows reach the host or the page', { skip }, async () => {
+  const table = ['| n |', '| - |', ...Array.from({ length: 70 }, (_, i) => `| row ${i + 1} |`)].join('\n');
+  const { page, posted } = await open({ over: { plan: `${PLAN}\n\n${table}`, key: 'with-table' } });
+  try {
+    const press = (selector) => js(page, `document.querySelector(${JSON.stringify(selector)}).click(), true`);
+    await press('.pln-doc figure.code [data-act="code-copy"]');
+    await press('.pln-doc figure.code [data-code="open"]');
+    await press('.pln-doc [data-act="table-copy"]');
+    await press('.pln-doc [data-act="table-more"]');
+    assert.equal(await count(page, '.pln-doc tbody tr'), 70);
+    await page.waitFor('true', { what: 'the messages' });
+    await page.frames();
+    const sent = posted.filter((m) => m.type === 'clip' || m.type === 'code.open').map((m) => [m.type, m.key, m.text]);
+    assert.deepEqual(sent, [['clip', 'with-table', 'parse(input, { strict: true });'], ['code.open', 'with-table', 'parse(input, { strict: true });'], ['clip', 'with-table', table]]);
+    await clean(page);
+  } finally {
+    await page.close();
+  }
+});

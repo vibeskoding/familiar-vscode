@@ -423,5 +423,5 @@ const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
   PROTOCOL_VERSION, MENU_ITEMS, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, RECALL_PAGE_MAX, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
-  TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
+  TRANSCRIPT_STATUS, MAX_INDEX, MAX_CLIP_CHARS, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

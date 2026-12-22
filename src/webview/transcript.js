@@ -32,6 +32,7 @@ const { decorateSource } = require('./source-view');
 const { linkCode } = require('./code-links');
 const { createCodeBlocks } = require('./code-block');
 const { createLongText } = require('./long-text');
+const { showRows } = require('./table-rows');
 const { watchDialogCode } = require('./dialog-code');
 const { createPage: createRendererPage } = require('./renderers/registry');
 const { jump: footnoteJump } = require('./footnotes');
@@ -238,7 +239,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (ui.openBubbles.has(index)) showBubble(node.querySelector('.bubble'), true);
     node.querySelectorAll('.table').forEach((table, n) => {
       const button = table.querySelector('[data-act="table-more"]');
-      if (button && ui.openTables.has(`${index}:${n}`)) showRows(button, true);
+      if (button && ui.openTables.has(`${index}:${n}`)) showRows(button, true, t);
     });
     fitBubble(node);
   }
@@ -253,18 +254,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   }
 
   /** Show or hide the rows of a table past the first 50; they are kept as text until first asked for, so a huge table costs no DOM at rest. */
-  function showRows(button, open) {
-    const body = button.closest('.table').querySelector('tbody');
-    if (open && !body.querySelector('tr.extra') && button.dataset.more) {
-      const holder = document.createElement('tbody');
-      markup(holder, button.dataset.more);
-      body.append(...holder.children);
-    }
-    button.setAttribute('aria-expanded', String(open));
-    button.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: button.dataset.rows });
-    body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
-  }
-
   /** `set` holds `key` exactly when `open`. */
   function keep(set, key, open) {
     if (open) set.add(key);
@@ -1101,7 +1090,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const at = [...target.closest('.tx-item').querySelectorAll('.table')].indexOf(target.closest('.table'));
       list.holdAt(index);
       keep(ui.openTables, `${index}:${at}`, open);
-      showRows(target, open);
+      showRows(target, open, t);
       list.schedule();
     },
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),

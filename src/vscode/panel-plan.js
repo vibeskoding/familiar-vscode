@@ -11,10 +11,13 @@ const vscode = require('vscode');
 const panelCopy = require('../core/panel-copy');
 const { renderCsp } = require('../core/render-csp');
 const { viewerHtml } = require('../core/diagram-viewer');
-const { cleanTitle } = require('../core/panel-protocol');
+const { cleanTitle, MAX_CLIP_CHARS } = require('../core/panel-protocol');
 const { safeUrl } = require('../core/panel-links');
 const { PENDING_STATES, outcomeText } = require('../core/card-model');
 const { planKey } = require('../core/plan-review');
+const { editorLanguage } = require('../core/code-language');
+const { openCodeDocument } = require('./panel-transcript');
+const notify = require('./notify');
 const hook = require('../core/hook-protocol');
 const { isSessionId } = require('../core/ids');
 
@@ -25,15 +28,17 @@ const WEBVIEW_DIR = ['dist', 'webview'];
 const ANSWERS = Object.freeze(['approve', 'auto', 'revise', 'feedback']);
 const ID_CHARS = 32;
 const NOOP = () => {};
+const isClip = (value) => typeof value === 'string' && value.length <= MAX_CLIP_CHARS;
 
 const isText = (value) => typeof value === 'string' && value.length <= hook.LIMITS.DECISION_BYTES;
 
 class PlanReviewPanel {
   /**
    * `store` is a core ReviewStore and `cards` the panel's PanelCards. `entries` is the panel's map of open chat tabs; `latestPlan(entry)`
-   * reads the newest plan of the transcript; `note(entry, key)` shows a composer notice; `openLink(url)` opens a checked link.
+   * reads the newest plan of the transcript; `note(entry, key)` shows a composer notice; `openLink(url)` opens a checked link;
+   * `openCode(text, language)` opens a code block in an editor and `copy(text)` writes the clipboard.
    */
-  constructor({ extensionPath, store, cards, entries, latestPlan, note, openLink = (url) => vscode.env.openExternal(vscode.Uri.parse(url)) }) {
+  constructor({ extensionPath, store, cards, entries, latestPlan, note, openLink = (url) => vscode.env.openExternal(vscode.Uri.parse(url)), openCode = openCodeDocument, copy = (text) => vscode.env.clipboard.writeText(text) }) {
     this.extensionPath = extensionPath;
     this.store = store;
     this.cards = cards;
@@ -41,6 +46,8 @@ class PlanReviewPanel {
     this.latestPlan = latestPlan;
     this.note = note;
     this.openLink = openLink;
+    this.openCode = openCode;
+    this.copy = copy;
     this.panel = undefined;
     this.ready = false;
     /** `{ sessionId, key, text }` of the plan on show. */
@@ -195,6 +202,12 @@ class PlanReviewPanel {
       return this.changed();
     }
     if (msg.type === 'answer' && ANSWERS.includes(msg.choice)) return this.answer(msg.choice);
+    // The buttons of the drawn plan, as in the chat: an untitled document and the clipboard; nothing is run or written.
+    if (msg.type === 'clip' && isClip(msg.text)) return Promise.resolve(this.copy(msg.text)).catch(NOOP);
+    if (msg.type === 'code.open' && isClip(msg.text)) {
+      const language = editorLanguage(typeof msg.language === 'string' ? msg.language : '');
+      return Promise.resolve(this.openCode(msg.text, language)).catch(() => notify.warn(panelCopy.copy('code.openFailed')));
+    }
     const entry = this.entry();
     if (msg.type === 'terminal' && entry) return this.cards.showTerminal(sessionId);
     if (msg.type === 'link' && isText(msg.url) && safeUrl(msg.url)) return Promise.resolve(this.openLink(safeUrl(msg.url))).catch(NOOP);

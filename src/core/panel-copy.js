@@ -501,7 +501,7 @@ function previewCopy() {
 }
 
 /** The strings of the plan review tab. */
-const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy'].some((p) => key.startsWith(p))));
+const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy', 'trn.copied'].some((p) => key.startsWith(p))));
 
 /** The zoom strings the image viewer and the preview panel share. */
 const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);

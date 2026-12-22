@@ -648,4 +648,4 @@ async function openRecord(file, line) {
   await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true, selection: new vscode.Range(at, 0, at, 0) });
 }
 
-module.exports = { Transcripts, openFile };
+module.exports = { Transcripts, openFile, openCodeDocument };

@@ -160,3 +160,18 @@ test('a restored tab is refused without a session id and a plan', () => {
     assert.equal(disposed, true, JSON.stringify(state));
   }
 });
+
+hookTest('the code block and table buttons of the plan reach the editor and the clipboard; a message of a replaced plan does not', async () => {
+  const sim = await setup();
+  const done = [];
+  Object.assign(sim.review, { copy: async (text) => done.push(['copy', text]), openCode: async (text, language) => done.push(['open', text, language]) });
+  await sim.request(PLAN);
+  await sim.review.reopen(sim.entry);
+  await sim.page({ type: 'ready' });
+  const key = planKey(PLAN);
+  await sim.page({ type: 'clip', key, text: 'parse(input);' });
+  await sim.page({ type: 'code.open', key, text: 'parse(input);', language: 'js' });
+  await sim.page({ type: 'clip', key: 'old', text: 'no' });
+  await sim.page({ type: 'clip', key, text: 7 });
+  assert.deepEqual(done, [['copy', 'parse(input);'], ['open', 'parse(input);', 'javascript']]);
+});

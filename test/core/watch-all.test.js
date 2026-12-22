@@ -7,6 +7,7 @@ const path = require('path');
 const { spawn } = require('node:child_process');
 const watch = require('../../src/core/watch-all');
 const hookSettings = require('../../src/core/hook-settings');
+const programSafety = require('../../src/core/program-safety');
 const { tempDir, cleanup } = require('./helpers');
 const { KEYS, HOOK_DIR, makeSpool, payload, until } = require('./hook-fixture');
 
@@ -172,4 +173,79 @@ test('a session\'s own settings hooks stay unguarded and unbounded (no change to
   const own = hookSettings.buildHooks({ spoolDir: '/s', hookDir: '/h', publicKey: KEYS.publicKey });
   assert.equal(own.PermissionRequest[0].hooks[0].command, '/usr/bin/env');
   assert.equal(own.Stop[0].hooks[0].args[0], '/h/familiar-hook.sh');
+});
+
+/** A fake HOME with a program in it; the temporary folders are named by the test, since the checkout may itself live anywhere. */
+function home() {
+  const root = tempDir('test-program-');
+  const bin = path.join(root, 'home', 'editor');
+  fs.mkdirSync(bin, { recursive: true });
+  for (const dir of [root, path.join(root, 'home'), bin]) fs.chmodSync(dir, 0o755);
+  const program = path.join(bin, 'code');
+  fs.writeFileSync(program, '#!/bin/sh\n', { mode: 0o755 });
+  return { root, bin, program };
+}
+/** Folders above the fake HOME are the checkout's, whatever their mode: they are reported as root's and closed. */
+const stat = (root) => async (at) => (at.startsWith(root) ? fs.promises.stat(at) : { uid: 0, gid: 0, mode: 0o755 });
+const risk = (root) => (file, over = {}) => programSafety.programRisk(file, { env: {}, tmpDirs: [], stat: stat(root), ...over });
+
+test('programRisk: a private install passes; AppImage, temporary, foreign-owned and writable places do not', { skip: !POSIX }, async () => {
+  const w = home();
+  const check = risk(w.root);
+  assert.equal(await check(w.program), undefined);
+  for (const env of [{ APPIMAGE: '/a.AppImage' }, { APPDIR: '/tmp/.mount_x' }]) assert.equal(await check(w.program, { env }), 'appimage');
+  assert.equal(await check(w.program, { tmpDirs: [w.root] }), 'temp');
+  assert.equal(await check('/tmp/.mount_gone/code', { tmpDirs: ['/tmp'] }), 'temp', 'a path that is gone is judged by its place');
+  const link = path.join(w.root, 'link');
+  fs.symlinkSync(w.bin, link);
+  assert.equal(await check(path.join(link, 'code'), { tmpDirs: [link] }), 'temp', 'links are resolved on both sides');
+  assert.equal(await check(w.program, { uid: 4242 }), 'owner');
+  for (const [target, mode] of [[w.program, 0o757], [w.bin, 0o777]]) {
+    fs.chmodSync(target, mode);
+    assert.equal(await check(w.program), 'writable', target);
+    fs.chmodSync(target, 0o755);
+  }
+  fs.chmodSync(w.bin, 0o775);
+  assert.equal(await check(w.program, { gid: 4242 }), 'writable', 'a group that is not the user\'s own');
+});
+
+test('privateGroup: only a group nobody else is in', { skip: !POSIX }, async () => {
+  const w = home();
+  const files = { group: path.join(w.root, 'group'), passwd: path.join(w.root, 'passwd') };
+  const check = (group, passwd) => {
+    fs.writeFileSync(files.group, group);
+    fs.writeFileSync(files.passwd, passwd);
+    return programSafety.privateGroup(1000, 'me', files);
+  };
+  assert.equal(await check('me:x:1000:\n', 'me:x:1000:1000::/h:/bin/sh\n'), true);
+  assert.equal(await check('me:x:1000:me,other\n', 'me:x:1000:1000::/h:/bin/sh\n'), false);
+  assert.equal(await check('me:x:1000:\n', 'me:x:1000:1000::/h:/bin/sh\nb:x:1001:1000::/b:/bin/sh\n'), false);
+  assert.equal(await check('', ''), false);
+});
+
+test('an unsafe editor program is refused at install, and an installed one is reported and can be removed', { skip: !POSIX }, async () => {
+  const w = world('{}\n');
+  assert.deepEqual(await watch.install({ ...w.options, risk: async () => 'temp' }), { ok: false, reason: 'program', risk: 'temp' });
+  assert.equal(read(w.file), '{}\n');
+  await watch.install(w.options);
+  const seen = [];
+  assert.equal(await watch.inspect({ ...w.options, risk: async (program) => { seen.push(program); return 'writable'; } }), 'unsafe');
+  assert.deepEqual(seen, [process.execPath]);
+  assert.equal((await watch.uninstall(w.options)).changed, true);
+  assert.equal(read(w.file), '{}\n');
+});
+
+test('the guard never runs a program that everyone can write', { skip: !POSIX }, async () => {
+  const w = world();
+  const prog = home();
+  const mark = path.join(prog.root, 'ran');
+  fs.writeFileSync(prog.program, `#!/bin/sh\n: > '${mark}'\n`);
+  const hooks = watch.buildHooks({ spoolDir: w.spoolDir, hookDir: w.hookDir, publicKey: KEYS.publicKey, execPath: prog.program });
+  const hook = hooks.PermissionRequest[0].hooks[0];
+  fs.chmodSync(prog.program, 0o757);
+  assert.deepEqual(await run(hook, payload()), { code: 0, stdout: '' });
+  assert.equal(fs.existsSync(mark), false);
+  fs.chmodSync(prog.program, 0o755);
+  await run(hook, payload());
+  assert.equal(fs.existsSync(mark), true, 'the same program runs once it is private');
 });

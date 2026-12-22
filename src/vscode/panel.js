@@ -264,6 +264,10 @@ class ChatPanels {
       configDir,
       life,
       answers: input.answers,
+      openTerminal: (sessionId) => {
+        const entry = [...this.entries.values()].find((e) => e.state.sessionId === sessionId);
+        return entry ? this.composer.terminal(entry) : undefined;
+      },
     }).register(this.router);
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
     if (context.secrets && context.globalStorageUri) {

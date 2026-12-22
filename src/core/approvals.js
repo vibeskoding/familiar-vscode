@@ -40,12 +40,14 @@ function stateOf({ pending, route }) {
 }
 
 /** How "watch all sessions" stands (watch-all.js `inspect`, plus `unsupported` for Windows). */
-const ALL_STATES = Object.freeze(['on', 'off', 'stale', 'disabled', 'link', 'unreadable', 'unsupported']);
+const ALL_STATES = Object.freeze(['on', 'off', 'stale', 'unsafe', 'disabled', 'link', 'unreadable', 'unsupported']);
+/** The terminal setting as `terminalsOf` says it. */
+const TERMINALS = Object.freeze(['on', 'off', 'unsupported']);
 
-/** The payload of the `card.approvals` message. `keys` is the setting of the key route (an already open prompt can be answered here). */
-function describe({ pending, bypass, covered, terminals, keys, unavailable, all = 'off' }) {
+/** The payload of the `card.approvals` message. `keys` is the setting of the key route (an already open prompt can be answered here); `attachable` says a live background job exists, whose terminal Familiar can open; `all` and `terminals` say which sessions are watched. */
+function describe({ pending, bypass, covered, terminals, keys, unavailable, attachable, all = 'off' }) {
   const route = routeOf({ bypass, covered, terminals, unavailable });
-  return { state: stateOf({ pending, route }), route, keys: keys === true, all };
+  return { state: stateOf({ pending, route }), route, keys: keys === true, attachable: attachable === true, all, terminals };
 }
 
-module.exports = { ROUTES, STATES, ALL_STATES, terminalsOf, routeOf, needsYou, stateOf, describe };
+module.exports = { ROUTES, STATES, ALL_STATES, TERMINALS, terminalsOf, routeOf, needsYou, stateOf, describe };

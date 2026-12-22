@@ -35,6 +35,7 @@ const STATES = {
   watching: { state: 'watching', route: 'hook', keys: true },
   pending: { state: 'pending', route: 'hook', keys: true },
   notCovered: { state: 'off', route: 'elsewhere', keys: true },
+  notCoveredJob: { state: 'off', route: 'elsewhere', keys: true, attachable: true },
   terminalsOff: { state: 'off', route: 'terminalsOff', keys: true },
   unsupported: { state: 'off', route: 'terminalsUnsupported', keys: true },
   noKey: { state: 'off', route: 'nokey', keys: true },
@@ -105,7 +106,7 @@ test('watching: the shield with a check, no dot, the name and the tooltip say it
 
     await page.post({ type: 'card.approvals', ...STATES.notCovered });
     const off = await page.evaluate(BUTTON);
-    assert.equal(off.label, 'Approvals: not watching this session. Click to see how');
+    assert.equal(off.label, 'Approvals: not watched. Click for what to do');
     assert.deepEqual([off.okShown, off.offShown, off.dotShown, off.dotWidth], [false, true, true, 6]);
 
     await page.post({ type: 'card.approvals', ...STATES.pending });
@@ -128,14 +129,15 @@ test('watching: the shield with a check, no dot, the name and the tooltip say it
 });
 
 const WORDS = {
-  watching: { lines: [C['card.appr.s.watching'], C['card.appr.r.hook']], buttons: [] },
-  pending: { lines: [C['card.appr.s.pending'], C['card.appr.r.hook']], buttons: [] },
-  notCovered: { lines: [C['card.appr.s.off'], C['card.appr.r.elsewhere']], buttons: [] },
-  terminalsOff: { lines: [C['card.appr.s.off'], C['card.appr.r.terminalsOff']], buttons: ['Turn on for terminals', 'Open settings'] },
-  unsupported: { lines: [C['card.appr.s.off'], C['card.appr.r.terminalsUnsupported']], buttons: [] },
-  noKey: { lines: [C['card.appr.s.off'], C['card.appr.r.nokey']], buttons: [] },
-  noSpool: { lines: [C['card.appr.s.off'], C['card.appr.r.nospool']], buttons: [] },
-  keysOff: { lines: [C['card.appr.s.watching'], C['card.appr.r.hook'], C['card.appr.keys']], buttons: ['Open settings'] },
+  watching: { lines: [C['card.appr.s.watching']], buttons: [] },
+  pending: { lines: [C['card.appr.s.pending']], buttons: [] },
+  notCovered: { lines: [C['card.appr.r.elsewhere']], buttons: [] },
+  notCoveredJob: { lines: [C['card.appr.r.elsewhere']], buttons: ['Open terminal'] },
+  terminalsOff: { lines: [C['card.appr.r.terminalsOff']], buttons: ['Turn on for terminals'] },
+  unsupported: { lines: [C['card.appr.r.terminalsUnsupported']], buttons: [] },
+  noKey: { lines: [C['card.appr.r.nokey']], buttons: [] },
+  noSpool: { lines: [C['card.appr.r.nospool']], buttons: [] },
+  keysOff: { lines: [C['card.appr.s.watching'], C['card.appr.keys']], buttons: ['Open settings'] },
   bypass: { lines: [C['card.notice.bypass']], buttons: [] },
 };
 
@@ -163,7 +165,7 @@ for (const [name, words] of Object.entries(WORDS)) {
   });
 }
 
-test('the two buttons post their messages and close the popover with the focus back on the header button; Esc closes with the focus back; nothing is posted by opening', { skip }, async () => {
+test('the one button posts its message and close the popover with the focus back on the header button; Esc closes with the focus back; nothing is posted by opening', { skip }, async () => {
   const { page, posted } = await open(600, STATES.terminalsOff);
   try {
     const before = posted.length;
@@ -174,9 +176,10 @@ test('the two buttons post their messages and close the popover with the focus b
     assert.deepEqual(posted.slice(before).map((m) => m.type), ['approvals.turnOn']);
     assert.equal((await page.evaluate(POPOVER)).hidden, true);
     assert.equal(await page.evaluate('document.activeElement.id'), 'approvals');
+    await page.post({ type: 'card.approvals', ...STATES.notCoveredJob });
     await page.evaluate("document.getElementById('approvals').click(), true");
-    await page.evaluate("document.querySelectorAll('#approvals-pop button')[1].click(), true");
-    assert.deepEqual(posted.slice(before).map((m) => m.type), ['approvals.turnOn', 'approvals.settings']);
+    await page.evaluate("document.querySelector('#approvals-pop button').click(), true");
+    assert.deepEqual(posted.slice(before).map((m) => m.type), ['approvals.turnOn', 'approvals.openTerminal']);
     assert.deepEqual(Object.keys(posted.at(-1)).sort(), ['type', 'v'], 'no payload travels');
     await page.evaluate("document.getElementById('approvals').click(), true");
     await press(page, 'Escape');
@@ -189,15 +192,13 @@ test('the two buttons post their messages and close the popover with the focus b
   }
 });
 
-test('keyboard: Enter on the button opens it with the focus inside; Tab through the two buttons; Tab out and a click outside close it; the button toggles it', { skip }, async () => {
+test('keyboard: Enter on the button opens it with the focus inside; Tab out and a click outside close it; the button toggles it', { skip }, async () => {
   const { page } = await open(600, STATES.terminalsOff);
   try {
     await page.evaluate("document.getElementById('approvals').focus(), true");
     await press(page, 'Enter');
     assert.equal((await page.evaluate(POPOVER)).hidden, false);
     assert.equal(await page.evaluate('document.activeElement.textContent'), 'Turn on for terminals');
-    await press(page, 'Tab');
-    assert.equal(await page.evaluate('document.activeElement.textContent'), 'Open settings');
     await press(page, 'Tab');
     assert.equal((await page.evaluate(POPOVER)).hidden, true, 'Tab out of the last button closes it');
 
@@ -221,7 +222,7 @@ test('a popover with no button gets the focus itself (so its words are read); th
     assert.equal(await page.evaluate('document.activeElement.id'), 'approvals-pop');
     await page.post({ type: 'card.approvals', ...STATES.terminalsOff });
     let pop = await page.evaluate(POPOVER);
-    assert.deepEqual(pop.buttons, ['Turn on for terminals', 'Open settings']);
+    assert.deepEqual(pop.buttons, ['Turn on for terminals']);
     assert.equal(pop.hidden, false);
     await page.evaluate("document.querySelector('#approvals-pop button').focus(), true");
     await page.post({ type: 'card.approvals', ...STATES.watching });
@@ -310,6 +311,32 @@ test('the page keeps its element budget: one button with two glyphs and a dot, n
     assert.ok(after - before <= 8, `the popover adds ${after - before} elements`);
     assert.ok(before < 600, `${before} elements at rest, under the canary of 600`);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('watch all: the popover shows the scope and one button that only posts the request to the host; it fits at 320 px', { skip }, async () => {
+  const { page, posted } = await open(320, { ...STATES.notCovered, all: 'off', terminals: 'on' });
+  try {
+    await page.evaluate("document.getElementById('approvals').click()");
+    await page.frames();
+    const pop = await page.evaluate(POPOVER);
+    assert.deepEqual(pop.lines, [C['card.appr.r.elsewhere'], C['card.appr.all.editor'], C['card.appr.all.what']]);
+    assert.deepEqual(pop.buttons, ['Watch all sessions']);
+    assert.equal(await page.evaluate("(() => { const r = document.getElementById('approvals-pop').getBoundingClientRect(); return r.left >= 0 && r.right <= 320; })()"), true);
+    await shot(page, 'watch-all-off-320');
+    await page.evaluate("document.querySelector('#approvals-pop button').click()");
+    await page.frames();
+    assert.equal(posted.filter((m) => m.type === 'approvals.watchAll').length, 1);
+    await page.post({ type: 'card.approvals', ...STATES.watching, all: 'on', terminals: 'on' });
+    await page.evaluate("document.getElementById('approvals').click()");
+    await page.frames();
+    assert.deepEqual((await page.evaluate(POPOVER)).buttons, ['Stop watching all sessions']);
+    await shot(page, 'watch-all-on-320');
+    await page.evaluate("document.querySelector('#approvals-pop button').click()");
+    await page.frames();
+    assert.equal(posted.filter((m) => m.type === 'approvals.stopAll').length, 1);
   } finally {
     await page.close();
   }

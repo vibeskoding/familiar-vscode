@@ -23,7 +23,8 @@ const KEY = /^[A-Za-z0-9_-]{1,64}$/;
  * output. `$0` is a name, then the program and its arguments; `exec` keeps one process, so the CLI's signals reach the hook.
  */
 const SH_GUARD = '[ -r "$1" ] || exit 0; exec /bin/sh "$@"';
-const NODE_GUARD = '[ -x "$2" ] && [ -r "$3" ] || exit 0; exec /usr/bin/env "$@"';
+// The program must also belong to this user or to root and not be writable by everyone: a file someone else put there is never run.
+const NODE_GUARD = '[ -x "$2" ] && [ -r "$3" ] && [ -n "$(command -p find -L "$2" -prune \\( -user 0 -o -user "$(command -p id -u)" \\) ! -perm -002 2>/dev/null)" ] || exit 0; exec /usr/bin/env "$@"';
 const NODE_HOOK = 'familiar-hook.js';
 const SH_HOOK = 'familiar-hook.sh';
 

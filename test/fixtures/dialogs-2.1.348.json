@@ -1,0 +1,646 @@
+{
+ "bash": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": " ▐▛███▛█   Claude Code v2.1.348",
+    "indent": 1
+   },
+   {
+    "text": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+    "indent": 0
+   },
+   {
+    "text": " ▝▝   ▝▝   /w/bash",
+    "indent": 1
+   },
+   {
+    "text": "❯ Use the Bash tool to run exactly: echo famspike-hello > out1.txt",
+    "indent": 0
+   },
+   {
+    "text": "  Running 1 shell command…",
+    "indent": 2
+   },
+   {
+    "text": "  ⎿  $ echo famspike-hello > out1.txt",
+    "indent": 2
+   },
+   {
+    "text": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 0
+   },
+   {
+    "text": " Bash command",
+    "indent": 1
+   },
+   {
+    "text": " Write famspike-hello to out1.txt",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " echo famspike-hello > out1.txt",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " Do you want to proceed?",
+    "indent": 1
+   },
+   {
+    "text": " ❯ 1. Yes",
+    "indent": 1
+   },
+   {
+    "text": "   2. Yes, and always allow access to /w/bash from this project",
+    "indent": 3
+   },
+   {
+    "text": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "indent": 3
+   },
+   {
+    "text": "   4. No",
+    "indent": 3
+   },
+   {
+    "text": " tab to amend · esc to cancel",
+    "indent": 1
+   },
+   {
+    "text": "───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-bash ─",
+    "indent": 0
+   }
+  ]
+ },
+ "bashlong": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": " ▐▛███▛█   Claude Code v2.1.348",
+    "indent": 1
+   },
+   {
+    "text": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+    "indent": 0
+   },
+   {
+    "text": " ▝▝   ▝▝   /w/bashlong",
+    "indent": 1
+   },
+   {
+    "text": "❯ Use the Bash tool to run exactly: echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx >",
+    "indent": 0
+   },
+   {
+    "text": "  long.txt",
+    "indent": 2
+   },
+   {
+    "text": "  Running 1 shell command…",
+    "indent": 2
+   },
+   {
+    "text": "  ⎿  $ echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx > long.txt",
+    "indent": 2
+   },
+   {
+    "text": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 0
+   },
+   {
+    "text": " Bash command",
+    "indent": 1
+   },
+   {
+    "text": " Write the x-string into long.txt",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " │ echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx > long.txt",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " Do you want to proceed?",
+    "indent": 1
+   },
+   {
+    "text": " ❯ 1. Yes",
+    "indent": 1
+   },
+   {
+    "text": "   2. Yes, and always allow access to /w/bashlong from this project",
+    "indent": 3
+   },
+   {
+    "text": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "indent": 3
+   },
+   {
+    "text": "   4. No",
+    "indent": 3
+   },
+   {
+    "text": " tab to amend · esc to cancel",
+    "indent": 1
+   },
+   {
+    "text": "───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-bashlong ─",
+    "indent": 0
+   }
+  ]
+ },
+ "bashml": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": " ▐▛███▛█   Claude Code v2.1.348",
+    "indent": 1
+   },
+   {
+    "text": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+    "indent": 0
+   },
+   {
+    "text": " ▝▝   ▝▝   /w/bashml",
+    "indent": 1
+   },
+   {
+    "text": "❯ Use the Bash tool to run exactly this command, which has two lines:",
+    "indent": 0
+   },
+   {
+    "text": "  echo one > a.txt",
+    "indent": 2
+   },
+   {
+    "text": "  echo two > b.txt",
+    "indent": 2
+   },
+   {
+    "text": "  Running 1 shell command…",
+    "indent": 2
+   },
+   {
+    "text": "  ⎿  $ echo one > a.txt",
+    "indent": 2
+   },
+   {
+    "text": "     echo two > b.txt",
+    "indent": 5
+   },
+   {
+    "text": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 0
+   },
+   {
+    "text": " Bash command",
+    "indent": 1
+   },
+   {
+    "text": " Write one and two into a.txt and b.txt",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " │ echo one > a.txt",
+    "indent": 1
+   },
+   {
+    "text": " │ echo two > b.txt",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " Do you want to proceed?",
+    "indent": 1
+   },
+   {
+    "text": " ❯ 1. Yes",
+    "indent": 1
+   },
+   {
+    "text": "   2. Yes, and don't ask again for echo one * and echo two * commands in /w/bashml",
+    "indent": 3
+   },
+   {
+    "text": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "indent": 3
+   },
+   {
+    "text": "   4. No",
+    "indent": 3
+   },
+   {
+    "text": " tab to amend · esc to cancel",
+    "indent": 1
+   },
+   {
+    "text": "─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-bashml ─",
+    "indent": 0
+   }
+  ]
+ },
+ "read": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": " ▐▛███▛█   Claude Code v2.1.348",
+    "indent": 1
+   },
+   {
+    "text": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+    "indent": 0
+   },
+   {
+    "text": " ▝▝   ▝▝   /w/read",
+    "indent": 1
+   },
+   {
+    "text": "❯ Use the Read tool on the absolute path /etc/hostname and tell me what it says.",
+    "indent": 0
+   },
+   {
+    "text": "  Reading 1 file…",
+    "indent": 2
+   },
+   {
+    "text": "  ⎿  /etc/hostname",
+    "indent": 2
+   },
+   {
+    "text": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 0
+   },
+   {
+    "text": " Read file",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " Read(/etc/hostname)",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " Do you want to proceed?",
+    "indent": 1
+   },
+   {
+    "text": " ❯ 1. Yes",
+    "indent": 1
+   },
+   {
+    "text": "   2. Yes, allow reading from /etc during this session",
+    "indent": 3
+   },
+   {
+    "text": "   3. No",
+    "indent": 3
+   },
+   {
+    "text": " tab to amend · esc to cancel",
+    "indent": 1
+   },
+   {
+    "text": "───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-read ─",
+    "indent": 0
+   }
+  ]
+ },
+ "fetch": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": " ▐▛███▛█   Claude Code v2.1.348",
+    "indent": 1
+   },
+   {
+    "text": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+    "indent": 0
+   },
+   {
+    "text": " ▝▝   ▝▝   /w/fetch",
+    "indent": 1
+   },
+   {
+    "text": "❯ Use the WebFetch tool to fetch https://example.com and summarise it in one line.",
+    "indent": 0
+   },
+   {
+    "text": "● Fetch(https://example.com)",
+    "indent": 0
+   },
+   {
+    "text": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 0
+   },
+   {
+    "text": " Fetch",
+    "indent": 1
+   },
+   {
+    "text": " Claude wants to fetch content from example.com",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " url: https://example.com/",
+    "indent": 1
+   },
+   {
+    "text": " prompt: Summarise this page in one line, in English.",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " Do you want to allow Claude to fetch this content?",
+    "indent": 1
+   },
+   {
+    "text": " ❯ 1. Yes",
+    "indent": 1
+   },
+   {
+    "text": "   2. Yes, and don't ask again for example.com",
+    "indent": 3
+   },
+   {
+    "text": "   3. No, and tell Claude what to do differently",
+    "indent": 3
+   },
+   {
+    "text": " enter to confirm · esc to cancel",
+    "indent": 1
+   },
+   {
+    "text": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-fetch ─",
+    "indent": 0
+   }
+  ]
+ },
+ "write": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": " ▐▛███▛█   Claude Code v2.1.348",
+    "indent": 1
+   },
+   {
+    "text": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+    "indent": 0
+   },
+   {
+    "text": " ▝▝   ▝▝   /w/write",
+    "indent": 1
+   },
+   {
+    "text": "❯ Use the Write tool to create the file w1.txt in the current directory with the content hello.",
+    "indent": 0
+   },
+   {
+    "text": "● Write(w1.txt)",
+    "indent": 0
+   },
+   {
+    "text": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 0
+   },
+   {
+    "text": " Create file",
+    "indent": 1
+   },
+   {
+    "text": " w1.txt",
+    "indent": 1
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": "  1 hello",
+    "indent": 2
+   },
+   {
+    "text": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 0
+   },
+   {
+    "text": " Do you want to create w1.txt?",
+    "indent": 1
+   },
+   {
+    "text": " ❯ 1. Yes",
+    "indent": 1
+   },
+   {
+    "text": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+    "indent": 3
+   },
+   {
+    "text": "   3. No",
+    "indent": 3
+   },
+   {
+    "text": " tab to amend · esc to cancel",
+    "indent": 1
+   },
+   {
+    "text": "──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-write ─",
+    "indent": 0
+   }
+  ]
+ },
+ "plan": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": "  ⎿  /plan to preview",
+    "indent": 2
+   },
+   {
+    "text": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "indent": 0
+   },
+   {
+    "text": "   Ready to code?",
+    "indent": 3
+   },
+   {
+    "text": "   Here is Claude's plan:",
+    "indent": 3
+   },
+   {
+    "text": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 2
+   },
+   {
+    "text": "   Plan: create hello.txt",
+    "indent": 3
+   },
+   {
+    "text": "   Context",
+    "indent": 3
+   },
+   {
+    "text": "   The user wants a file hello.txt created in the working directory",
+    "indent": 3
+   },
+   {
+    "text": "   (/w/plan).",
+    "indent": 3
+   },
+   {
+    "text": "   Steps",
+    "indent": 3
+   },
+   {
+    "text": "   1. Create hello.txt in the working directory with the content Hello, world! and a trailing newline (Write tool).",
+    "indent": 3
+   },
+   {
+    "text": "   2. Verify: read the file back and confirm it exists with the expected content.",
+    "indent": 3
+   },
+   {
+    "text": "   Verification",
+    "indent": 3
+   },
+   {
+    "text": "   cat hello.txt prints Hello, world!.",
+    "indent": 3
+   },
+   {
+    "text": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    "indent": 2
+   },
+   {
+    "text": "  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 2
+   },
+   {
+    "text": "   Would you like to proceed?",
+    "indent": 3
+   },
+   {
+    "text": "   ❯ 1. Yes, and use auto mode",
+    "indent": 3
+   },
+   {
+    "text": "     2. Yes, manually approve edits",
+    "indent": 5
+   },
+   {
+    "text": "     3. Tell Claude what to change",
+    "indent": 5
+   },
+   {
+    "text": "        shift+tab to approve with this feedback",
+    "indent": 8
+   },
+   {
+    "text": "   ctrl+g to edit in VS Code · ~/.claude/plans/write-a-two-step-synthetic-glade.md · esc to cancel",
+    "indent": 3
+   },
+   {
+    "text": "───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-plan ─",
+    "indent": 0
+   }
+  ]
+ },
+ "question": {
+  "cols": 200,
+  "rows": [
+   {
+    "text": " ▐▛███▛█   Claude Code v2.1.348",
+    "indent": 1
+   },
+   {
+    "text": "▝▜██████▀  Haiku 5.5 · API Usage Billing",
+    "indent": 0
+   },
+   {
+    "text": " ▝▝   ▝▝   /w/question",
+    "indent": 1
+   },
+   {
+    "text": "❯ Use the AskUserQuestion tool to ask me which letter I prefer. Offer the options A and B.",
+    "indent": 0
+   },
+   {
+    "text": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "indent": 0
+   },
+   {
+    "text": "  Ask · Pilihan",
+    "indent": 2
+   },
+   {
+    "text": "  Huruf mana yang kamu pilih?",
+    "indent": 2
+   },
+   {
+    "text": "  ❯ 1. A",
+    "indent": 2
+   },
+   {
+    "text": "       Pilihan A",
+    "indent": 7
+   },
+   {
+    "text": "    2. B",
+    "indent": 4
+   },
+   {
+    "text": "       Pilihan B",
+    "indent": 7
+   },
+   {
+    "text": "    3. Type something else",
+    "indent": 4
+   },
+   {
+    "text": "  ↑/↓ to navigate · enter to select · esc to cancel",
+    "indent": 2
+   },
+   {
+    "text": "───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── famspike-question ─",
+    "indent": 0
+   }
+  ]
+ }
+}

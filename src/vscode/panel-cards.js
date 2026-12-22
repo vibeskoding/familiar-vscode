@@ -22,7 +22,7 @@ const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
 const copyTable = require('../core/card-copy');
 const approvals = require('../core/approvals');
-const { WaitingCards } = require('./panel-waiting');
+const { WaitingCards, jobRow } = require('./panel-waiting');
 
 /** A decision that is not consumed by the hook within this time leaves the card "Not sent" with Retry (FC-CRD-09). */
 const SEND_TIMEOUT_MS = 10000;
@@ -194,7 +194,8 @@ class PanelCards {
       .on('approvals.turnOn', () => this.turnOn())
       .on('approvals.settings', () => this.openApprovalSettings())
       .on('approvals.watchAll', () => (this.onWatchAll ? this.onWatchAll() : undefined))
-      .on('approvals.stopAll', () => (this.onStopAll ? this.onStopAll() : undefined));
+      .on('approvals.stopAll', () => (this.onStopAll ? this.onStopAll() : undefined))
+      .on('approvals.openTerminal', (entry) => this.approvalsTerminal(entry));
     if (this.panels.onEmit) {
       this.subscription = this.panels.onEmit((event) => {
         if (event && event.type === 'addDir.picked') this.noteFolder(event.sessionId, event.path);
@@ -401,6 +402,7 @@ class PanelCards {
       unavailable: this.unavailable(),
       terminals: approvals.terminalsOf(this.terminals.enabled(), this.terminals.state()),
       keys: this.keyAnswers(),
+      attachable: rec.attachable,
     });
   }
 
@@ -426,6 +428,12 @@ class PanelCards {
     if (this.onTurnOn) await this.onTurnOn();
   }
 
+  /** The approvals popover's Open terminal: the session's own, as the card's button does. */
+  approvalsTerminal(entry) {
+    const rec = this.recOf(entry);
+    return rec && rec.sessionId ? this.showTerminal(rec.sessionId) : undefined;
+  }
+
   openApprovalSettings() {
     return Promise.resolve(this.openSettings()).catch(() => undefined);
   }
@@ -444,6 +452,7 @@ class PanelCards {
   /** The views redrew (a session id or a folder may be known now): claim the session's kept requests, refresh the notice, and give the key route the session's rows. */
   refresh(entry, rows) {
     const rec = this.attach(entry);
+    if (rows) rec.attachable = Boolean((jobRow(rows) || {}).pid);
     this.syncNotice(rec);
     if (!rec.covered && !rec.checking) {
       rec.checking = this.hasSettingsFile(entry).then((found) => {
@@ -737,8 +746,12 @@ class PanelCards {
     const rec = this.recOf(entry);
     const item = rec && rec.store.get(msg.id);
     if (!item || !rec.sessionId) return;
-    this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.openTerminal, { sessionId: rec.sessionId }));
-    return this.openTerminal(rec.sessionId);
+    return this.showTerminal(rec.sessionId);
+  }
+
+  showTerminal(sessionId) {
+    this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.openTerminal, { sessionId }));
+    return this.openTerminal(sessionId);
   }
 
   /**

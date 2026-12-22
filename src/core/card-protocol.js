@@ -28,6 +28,7 @@ const INBOUND = Object.freeze({
   'approvals.settings': {},
   'approvals.watchAll': {},
   'approvals.stopAll': {},
+  'approvals.openTerminal': {},
 });
 
 /** Host to webview. `card` is built by the host from its own model (card-model.js `present`). */
@@ -36,7 +37,7 @@ const OUTBOUND = Object.freeze({
   'card.upsert': { card: 'object' },
   'card.notice': { notice: { enum: NOTICES } },
   // The state of the approvals button of the header (src/core/approvals.js): what the session is, why, and whether the key route is on.
-  'card.approvals': { state: { enum: approvals.STATES }, route: { enum: approvals.ROUTES }, keys: 'boolean', all: { enum: approvals.ALL_STATES } },
+  'card.approvals': { state: { enum: approvals.STATES }, route: { enum: approvals.ROUTES }, keys: 'boolean', attachable: 'boolean', all: { enum: approvals.ALL_STATES }, terminals: { enum: approvals.TERMINALS } },
 });
 
 /** Typed events the host raises for later epics (no webview involved). */

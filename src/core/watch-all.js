@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const claudeSettings = require('./claude-settings');
 const hookSettings = require('./hook-settings');
+const programSafety = require('./program-safety');
 const { TERMINAL_ACK_MS } = require('./approval-plugin');
 
 /** The settings file under `configDir`. */
@@ -122,11 +123,24 @@ const saver = (storageDir, now) => async (text) => {
   return file;
 };
 
+/** The programs our entries run as the hook (the argument after ELECTRON_RUN_AS_NODE). */
+const programsOf = (ours) => Object.values(ours).flat().flatMap((group) => group.hooks).map((hook) => hook.args[hook.args.indexOf('ELECTRON_RUN_AS_NODE=1') + 1])
+  .filter((program, i, all) => typeof program === 'string' && path.isAbsolute(program) && all.indexOf(program) === i);
+
+/** The first risk of the programs, or undefined. */
+async function riskyProgram(programs, risk) {
+  for (const program of programs) {
+    const found = await risk(program);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * How the settings stand: `on` (exactly `hooks` are there), `off` (none of ours), `stale` (ours, but not these: another editor version, key or
- * folder, or `hooks` unknown), `disabled` (`disableAllHooks`), `link` or `unreadable` (nothing can be changed). Reads only.
+ * folder, or `hooks` unknown), `unsafe` (ours run a program someone else could replace; program-safety.js), `disabled` (`disableAllHooks`), `link` or `unreadable` (nothing can be changed). Reads only.
  */
-async function inspect({ configDir, hookDir, hooks }) {
+async function inspect({ configDir, hookDir, hooks, risk = programSafety.programRisk }) {
   let value;
   try {
     const file = await claudeSettings.targetOf(settingsFile(configDir), configDir);
@@ -138,13 +152,16 @@ async function inspect({ configDir, hookDir, hooks }) {
   if (!value) return 'unreadable';
   const ours = oursOf(value, hookDir);
   if (!Object.keys(ours).length) return 'off';
+  if (await riskyProgram(programsOf(ours), risk)) return 'unsafe';
   if (value.disableAllHooks === true) return 'disabled';
   const same = hooks && Object.keys({ ...ours, ...hooks }).every((event) => JSON.stringify(ours[event]) === JSON.stringify(hooks[event]));
   return same ? 'on' : 'stale';
 }
 
-/** Put `hooks` into the user settings. Resolves `{ ok, changed, backup, file }` or `{ ok: false, reason: 'parse' | 'link' | 'changed' | 'write' }`. */
-async function install({ configDir, hookDir, hooks, storageDir, now = Date.now }) {
+/** Put `hooks` into the user settings. Resolves `{ ok, changed, backup, file }` or `{ ok: false, reason: 'parse' | 'link' | 'changed' | 'write' | 'program', risk }`. */
+async function install({ configDir, hookDir, hooks, storageDir, now = Date.now, risk = programSafety.programRisk }) {
+  const unsafe = await riskyProgram(programsOf(hooks), risk);
+  if (unsafe) return { ok: false, reason: 'program', risk: unsafe };
   const record = await readRecord(storageDir);
   let before;
   let out;

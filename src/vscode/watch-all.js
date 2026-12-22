@@ -5,17 +5,17 @@
 const fs = require('fs');
 const vscode = require('vscode');
 const watch = require('../core/watch-all');
+const programSafety = require('../core/program-safety');
 const notify = require('./notify');
 
 const SETTING = 'cards.watchAll';
 const WATCH = 'Watch All Sessions';
-const SHOW = 'Show the Exact Change';
 const REVIEW = 'Review';
 /** The user is reading the change in an editor tab: the question waits this long. */
 const READING_MS = 10 * 60 * 1000;
 /** Writes of the settings file arrive in bursts: one look after they settle. */
 const SETTLE_MS = 200;
-const QUESTION = 'Watch all Claude Code sessions on this computer?';
+const QUESTION = 'Watch all Claude Code sessions on this computer? What would be added to your user settings, and where, is open in the editor. Nothing is written until you choose Watch All Sessions.';
 const WINDOWS_NOTE = 'Watching all sessions is not available on Windows yet.';
 const NOT_READY = 'Familiar has no signing key yet, so nothing was changed. Try again in a moment.';
 const REFUSAL = Object.freeze({
@@ -24,8 +24,19 @@ const REFUSAL = Object.freeze({
   changed: 'Your Claude Code settings kept changing while Familiar was editing them, so nothing was written. Try again.',
   write: 'Familiar could not write your Claude Code settings, so nothing was changed.',
 });
+/** Why the editor's own program may not be run for every session (program-safety.js). */
+const UNSAFE = Object.freeze({
+  appimage: 'This editor runs from an AppImage mount, whose path anyone could create later',
+  temp: 'This editor runs from a temporary folder, where anyone could put another program',
+  owner: 'This editor\'s program, or a folder above it, belongs to another user',
+  writable: 'This editor\'s program, or a folder above it, can be changed by other users',
+});
+const REMOVE = 'Remove the Hook';
 /** States in which the settings hold a Familiar hook. */
-const INSTALLED = Object.freeze(['on', 'stale', 'disabled']);
+const INSTALLED = Object.freeze(['on', 'stale', 'disabled', 'unsafe']);
+
+/** The text opened before the question: the explanation as comments, then what is added. */
+const preview = ({ file, backupDir, hooks }) => `${explanation({ file, backupDir }).split('\n').map((line) => `// ${line}`).join('\n')}\n${JSON.stringify({ hooks }, null, 2)}\n`;
 
 /** What the user reads before the change: what, where, and how it behaves. */
 function explanation({ file, backupDir }) {
@@ -44,9 +55,8 @@ function explanation({ file, backupDir }) {
 function editorUi(life) {
   return {
     focused: () => vscode.window.state.focused,
-    confirm: (detail) => notify.choose(QUESTION, [WATCH, SHOW], { severity: 'info', modal: true, detail, life }),
     show: async (content) => {
-      const doc = await vscode.workspace.openTextDocument({ language: 'json', content });
+      const doc = await vscode.workspace.openTextDocument({ language: 'jsonc', content });
       await vscode.window.showTextDocument(doc, { preview: true });
     },
     ask: (question, buttons) => notify.choose(question, buttons, { severity: 'info', timeoutMs: READING_MS, life }),
@@ -58,9 +68,10 @@ function editorUi(life) {
 class WatchAll {
   /**
    * `cards` is the PanelCards (`ready`, `signer`, `sharedDir`, `binDir`, `setWatchAll`). `configDir` the CLI's config folder, `storageDir` Familiar's
-   * own storage. `setting` is `{ get(), set(on) }` of the global setting. `ui`, `platform` and `execPath` are seams for tests.
+   * own storage. `setting` is `{ get(), set(on) }` of the global setting. `ui`, `platform`, `execPath` and `risk` (program-safety.js) are seams for tests.
    */
-  constructor({ cards, configDir, storageDir, setting, ui, platform = process.platform, execPath = process.execPath }) {
+  constructor({ cards, configDir, storageDir, setting, ui, platform = process.platform, execPath = process.execPath, risk = programSafety.programRisk }) {
+    this.risk = risk;
     this.cards = cards;
     this.configDir = configDir;
     this.storageDir = storageDir;
@@ -80,7 +91,7 @@ class WatchAll {
   async hooks() {
     await this.cards.ready;
     if (this.platform === 'win32' || !this.cards.signer) return undefined;
-    return watch.buildHooks({ spoolDir: this.cards.sharedDir, hookDir: this.cards.binDir, publicKey: this.cards.signer.publicKey, platform: this.platform, execPath: this.execPath });
+    return watch.buildHooks({ spoolDir: this.cards.sharedDir, hookDir: this.cards.binDir, publicKey: this.cards.signer.publicKey, platform: this.platform, execPath: await programSafety.resolved(this.execPath) });
   }
 
   /** Read how the settings stand and tell the panel. A hook that disappeared while we watched (removed by hand) turns the setting off with it. */
@@ -89,7 +100,7 @@ class WatchAll {
     if (this.platform === 'win32') this.state = 'unsupported';
     else {
       const hooks = await this.hooks();
-      const found = await watch.inspect({ configDir: this.configDir, hookDir: this.cards.binDir, hooks });
+      const found = await watch.inspect({ configDir: this.configDir, hookDir: this.cards.binDir, hooks, risk: this.risk });
       // Without a key nothing can be compared; the panel already says that requests cannot be answered here.
       this.state = found === 'stale' && !hooks ? 'on' : found;
     }
@@ -117,14 +128,14 @@ class WatchAll {
         await this.ui.info(this.platform === 'win32' ? WINDOWS_NOTE : NOT_READY);
         return this.abandon('unavailable');
       }
-      const detail = explanation({ file: this.file, backupDir: watch.backupDirOf(this.storageDir) });
-      let answer = await this.ui.confirm(detail);
-      if (answer === SHOW) {
-        await this.ui.show(`// Added to "hooks" in ${this.file}. Nothing else changes.\n${JSON.stringify({ hooks }, null, 2)}\n`);
-        answer = await this.ui.ask('Add the hook shown in the editor to your Claude Code user settings?', [WATCH, 'Cancel']);
+      const risk = await this.risk(await programSafety.resolved(this.execPath));
+      if (risk) {
+        await this.ui.error(`${UNSAFE[risk]}, so Familiar does not add a hook that runs it. Nothing was changed.`);
+        return this.abandon('unavailable');
       }
-      if (answer !== WATCH) return this.abandon('declined');
-      const done = await watch.install({ configDir: this.configDir, hookDir: this.cards.binDir, hooks, storageDir: this.storageDir });
+      await this.ui.show(preview({ file: this.file, backupDir: watch.backupDirOf(this.storageDir), hooks }));
+      if (await this.ui.ask(QUESTION, [WATCH, 'Cancel']) !== WATCH) return this.abandon('declined');
+      const done = await watch.install({ configDir: this.configDir, hookDir: this.cards.binDir, hooks, storageDir: this.storageDir, risk: this.risk });
       if (!done.ok) {
         await this.ui.error(REFUSAL[done.reason] || REFUSAL.write);
         return this.abandon('unavailable');
@@ -168,6 +179,10 @@ class WatchAll {
   /** Once the signing key is known: look, and bring a choice made while Familiar was not running up to date. */
   async start() {
     await this.refresh();
+    if (this.state === 'unsafe' && this.ui.focused()) {
+      const choice = await this.ui.ask('Familiar\'s "watch all sessions" hook runs a program that another user could replace. Remove it?', [REMOVE, 'Later']);
+      return choice === REMOVE ? this.turnOff() : 'unchanged';
+    }
     const wanted = this.setting.get();
     // Turned off while we were not running; only what this editor installed is removed by that (another editor's hook is its own).
     if (!wanted) return INSTALLED.includes(this.state) && await watch.installedHere(this.storageDir) ? this.turnOff() : 'unchanged';
@@ -223,4 +238,4 @@ function register({ context, cfg, panels, life, configDir }) {
   };
 }
 
-module.exports = { WatchAll, register, explanation, SETTING, WATCH, SHOW, REVIEW };
+module.exports = { WatchAll, register, explanation, SETTING, WATCH, REVIEW, REMOVE };

@@ -5,6 +5,7 @@ const cacheClock = require('./cache-clock');
 const cliversion = require('./cliversion');
 const { MODES } = require('./composer-protocol');
 const model = require('./model');
+const models = require('./models');
 const { figure } = require('./panel-format');
 const { copy } = require('./panel-copy');
 const logic = require('./composer-logic');
@@ -89,7 +90,11 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     waiting: live && Boolean(row.waitingFor || row.status === 'waiting'),
     modePending: pending,
     ...modeOffer(modesOf(mode || info.mode), mode),
-    model: modelLabel(info.model),
+    model: models.chipName(info.model),
+    modelKey: (models.resolve(info.model) || {}).id || null,
+    modelRaw: typeof info.model === 'string' ? info.model.slice(0, MAX_CHARS) : null,
+    ultracode: typeof info.ultracode === 'boolean' ? info.ultracode : null,
+    efforts: [...models.effortsOf(info.model)],
     effort: info.effort ? info.effort.slice(0, 20) : null,
     tokens: info.contextTokens ? { used: info.contextTokens, limit: contextLimit(info.model, info.contextTokens) } : null,
     ringAt: ringThreshold(ringAt),

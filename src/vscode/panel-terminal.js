@@ -7,8 +7,8 @@
 // Complexity: one directory listing and the stats of the session files, plus one transcript tail read, per refresh of a tab with a card open
 // or a waiting file; none when no file says the session waits.
 const card = require('../core/card-model');
-const { pendingCall, hasResult } = require('../core/pending-call');
-const hint = require('../core/waiting-hint');
+const { openCalls, hasResult } = require('../core/pending-call');
+const waitingRequest = require('../core/waiting-request');
 
 const SOURCE = 'terminal';
 
@@ -17,9 +17,12 @@ class TerminalCards {
    * `files.waitingOf(sessionId)` (see SessionFiles), `records(sessionId)` resolves the parsed transcript tail, `push(rec, item)` posts a card to the
    * page, `foldersOf(rec, request)` gives the folders for the risk hints.
    */
-  constructor({ files, records, push, foldersOf, now = Date.now }) {
+  constructor({ files, records, push, foldersOf, open, now = Date.now }) {
     this.files = files;
-    this.records = records;
+    this.open = open || {
+      list: async (sessionId) => ({ calls: openCalls(await records(sessionId)), complete: true }),
+      answered: async (sessionId, callId) => hasResult(await records(sessionId), callId),
+    };
     this.push = push;
     this.foldersOf = foldersOf;
     this.now = now;
@@ -63,16 +66,20 @@ class TerminalCards {
       for (const item of open) await this.retire(rec, item);
       return;
     }
-    const call = pendingCall(await this.records(sessionId));
-    const usable = call && !call.ambiguous && hint.agrees(found.situation, call.kind);
-    for (const item of open) {
-      if (!usable || item.callId !== call.id || item.fingerprint !== call.fingerprint) await this.retire(rec, item);
-    }
-    if (!usable || rec.disposed || rec.store.pending().length) return;
-    if (rec.store.all().some((c) => c.source === SOURCE && c.callId === call.id && c.fingerprint === call.fingerprint)) return;
-    const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call.name, toolInput: call.input };
-    const item = card.build({ id: `${BigInt(this.now()) * 1000000n}-${++this.seq}`, request, folders: this.foldersOf(rec, request) });
-    Object.assign(item, { source: SOURCE, dialog: call.kind, callId: call.id, fingerprint: call.fingerprint, keys: [], state: 'pending' });
+    const started = (Array.isArray(rows) ? rows : []).find((r) => r && r.startedAt);
+    const { calls, complete } = await this.open.list(sessionId, { since: started ? started.startedAt : 0 });
+    const picked = waitingRequest.pick({ situation: found.situation, calls, complete });
+    const signature = JSON.stringify([picked.call && picked.call.id, calls.map((c) => [c.id, c.fingerprint])]);
+    for (const item of open.filter((c) => c.signature !== signature)) await this.retire(rec, item);
+    if (rec.disposed || rec.store.pending().length) return;
+    const { call } = picked;
+    const id = `${BigInt(this.now()) * 1000000n}-${++this.seq}`;
+    let item;
+    if (call) {
+      const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call.name, toolInput: call.input };
+      item = Object.assign(card.build({ id, request, folders: this.foldersOf(rec, request) }), { dialog: call.kind, callId: call.id, fingerprint: call.fingerprint, agent: call.agent });
+    } else item = card.notice({ id, sessionId, calls });
+    Object.assign(item, { source: SOURCE, signature, keys: [], state: 'pending' });
     rec.store.add(item);
     this.push(rec, item);
   }
@@ -82,7 +89,7 @@ class TerminalCards {
     if (!card.PENDING_STATES.includes(item.state)) return;
     let done = false;
     try {
-      done = hasResult(await this.records(item.sessionId), item.callId);
+      done = Boolean(item.callId) && await this.open.answered(item.sessionId, item.callId);
     } catch {
       done = false;
     }

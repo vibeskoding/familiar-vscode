@@ -53,19 +53,25 @@ test('a question gets the card too, with its questions for reading', async () =>
   assert.equal(page.questions[0].question, 'Which one?');
 });
 
-test('no card: the file does not say waiting, no call, two calls, a call of another kind than the file says, a background job, a hook card is open', async () => {
+test('a waiting file with no single call gets one read-only card that lists what is open', async () => {
   const cases = {
-    'not waiting': { found: null },
-    'no call': { records: [] },
-    'call already answered': { records: [use('t1', 'Bash', BASH), result('t1')] },
-    'two calls': { records: [use('t1', 'Bash', BASH), use('t2', 'Bash', { command: 'ls' })] },
-    'kind differs': { records: [use('q1', 'AskUserQuestion', { questions: [] })] },
+    'no call': [{ records: [] }, undefined],
+    'call already answered': [{ records: [use('t1', 'Bash', BASH), result('t1')] }, undefined],
+    'two calls': [{ records: [use('t1', 'Bash', BASH), use('t2', 'Bash', { command: 'ls' })] }, 'Bash: rm -rf build\n\nBash: ls'],
   };
-  for (const [name, options] of Object.entries(cases)) {
-    const { rec, terminal, pushed } = setup(options);
+  for (const [name, [options, input]] of Object.entries(cases)) {
+    const { rec, terminal } = setup(options);
     await terminal.consider(rec, []);
-    assert.deepEqual([rec.store.all().length, pushed.length], [0, 0], name);
+    assert.equal(rec.store.all().length, 1, name);
+    const page = card.present(rec.store.all()[0]);
+    assert.deepEqual([page.kind, page.keys, page.input], ['notice', [], input], name);
   }
+});
+
+test('no card: the file does not say waiting, a background job, a hook card is open', async () => {
+  const idle = setup({ found: null });
+  await idle.terminal.consider(idle.rec, []);
+  assert.deepEqual([idle.rec.store.all().length, idle.pushed.length], [0, 0]);
   const job = setup();
   await job.terminal.consider(job.rec, [{ kind: 'background', pid: 3, status: 'waiting', waitingFor: 'permission prompt' }]);
   assert.equal(job.rec.store.all().length, 0, 'a background job is answered by the key route');

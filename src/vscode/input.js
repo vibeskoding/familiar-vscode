@@ -9,6 +9,7 @@ const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
+const { OpenCalls } = require('../core/open-calls');
 const { attachLaunch } = require('../core/attach-plan');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
@@ -72,14 +73,17 @@ class PanelInput {
       onDelivery,
       onStep,
     });
+    const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
+    this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
       channel: this.channel,
       enabled: () => this.keyAnswers(),
       needs: (sessionId) => this.needs(sessionId),
       cliVersion,
+      open: this.openCalls,
     });
-    this.answers = { gateway: this.gateway, records: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), enabled: () => this.keyAnswers() };
+    this.answers = { gateway: this.gateway, records, enabled: () => this.keyAnswers(), open: this.openCalls, needs: (sessionId) => this.needs(sessionId) };
   }
 
   /** The setting `familiar.cards.keyAnswers` (a user setting only: its scope is `machine`, so a workspace cannot turn it on). */
@@ -134,10 +138,14 @@ class PanelInput {
   }
 
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
-  async records(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
+  async locate(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
     const row = await this.agentRow(sessionId, { maxAgeMs });
     // A session can work in another folder than the one it was started in (`/cd`, a worktree): the file is then found by its id.
-    const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: (row && row.cwd) || cwd });
+    return locateTranscript(sessionId, { configDir: this.configDir, hint: (row && row.cwd) || cwd });
+  }
+
+  async records(sessionId, options) {
+    const file = await this.locate(sessionId, options);
     if (!file) return [];
     try {
       return await this.tailOf(file).read();

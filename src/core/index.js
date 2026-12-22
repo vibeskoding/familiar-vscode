@@ -104,6 +104,8 @@ module.exports = {
   'panel-trust': require('./panel-trust'),
   'path-scan': require('./path-scan'),
   pending: require('./pending'),
+  'call-tracker': require('./call-tracker'),
+  'open-calls': require('./open-calls'),
   'pending-call': require('./pending-call'),
   'plugin-env': require('./plugin-env'),
   'pr-lookup': require('./pr-lookup'),
@@ -140,5 +142,6 @@ module.exports = {
   util: require('./util'),
   'visible-text': require('./visible-text'),
   'waiting-hint': require('./waiting-hint'),
+  'waiting-request': require('./waiting-request'),
   windows: require('./windows'),
 };

@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Chat panel: a table wraps its long code, paths and addresses instead of scrolling sideways, and only scrolls when its columns cannot fit at all. It is centred in the message with centred headers; numbers and amounts are right aligned, short values such as status, ids and dates are centred, and text stays left, unless the Markdown sets an alignment. The copy button has its own strip above the table and no longer covers a header.
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned: accent bar, soft tint, three lines then "Show more"), with the text after them outside; copying still gives the `>`.
 - After Reload Window, on New Session and on a slow or remote window the chat panel no longer flashes as a bare page (a large heading, plain buttons and a text box without style). Until its files are in, it shows one loading bar and one line and then appears once; if a file cannot be loaded it says so and offers Reload panel. A new session keeps saying "Starting the session…" until it is ready, and a tab whose new session was interrupted by a window reload offers Retry and keeps the messages typed for it.

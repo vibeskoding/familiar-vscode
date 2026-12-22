@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { InputChannel, SETTLE_MS, CONFIRM_MS, IDLE_MS, STEP_MAX_MS } = require('../../src/core/input-channel');
+const { InputChannel, SETTLE_MS, CONFIRM_MS, FLUSH_MS, STEP_MAX_MS } = require('../../src/core/input-channel');
 const frames = require('../../src/core/input-frames');
 const cmd = require('../../src/core/input-commands');
 
@@ -356,23 +356,134 @@ test('Familiar cannot be made to write a raw key (Ctrl+C, Ctrl+D, Ctrl+Z, Left) 
   channel.dispose();
 });
 
-test('R1: the terminal is disposed after the session has been idle, but not while the agent works', async () => {
-  const { channel, log, world, timers } = setup();
-  await channel.send(SID, 'hi');
-  assert.equal(timers.handles.size, 1);
-  const [[, idle]] = [...timers.handles.entries()];
-  assert.equal(idle.ms, IDLE_MS);
-  world.row.state = 'working';
-  idle.fn();
-  await new Promise((r) => setImmediate(r));
+// Attach lifetime: the terminal exists only while an operation of the session is in flight (owner rule 2026-12-22: Familiar must never
+// change another client's layout; a shared session lays out at its smallest attached client).
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('attach lifetime: nothing is attached until a send, and the terminal is disposed as soon as the CLI has taken the message', async () => {
+  const { channel, log, timers } = setup();
+  assert.equal(log.opened.length, 0);
   assert.equal(log.disposed, 0);
-  assert.equal(timers.handles.size, 1);
-  world.row.state = 'done';
-  [...timers.handles.values()][0].fn();
-  await new Promise((r) => setImmediate(r));
-  assert.equal(log.disposed, 1);
+  assert.equal((await channel.send(SID, 'hi')).status, 'sent');
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 1, 'disposed when the send resolved, not after an idle time');
+  assert.equal(timers.handles.size, 0, 'no idle timer is left');
+  assert.equal(channel.sessions.size, 0);
   await channel.send(SID, 'again');
+  assert.equal(log.opened.length, 2, 'the next send attaches again');
+  assert.equal(log.disposed, 2);
+  channel.dispose();
+});
+
+test('attach lifetime: a burst shares one attach, in order, and nothing is lost', async () => {
+  const { channel, log } = setup();
+  const results = await Promise.all(['one', 'two', 'three', 'four'].map((t, i) => channel.send(SID, t, { clientId: `m${i}` })));
+  assert.deepEqual(results.map((r) => r.status), ['sent', 'sent', 'sent', 'sent']);
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 1);
+  assert.deepEqual(log.writes, ['one', 'two', 'three', 'four'].map(paste));
+  channel.dispose();
+});
+
+test('attach lifetime: a send that arrives during an attach joins it; one that arrives after it closed opens a new one', async () => {
+  const { channel, log, clock } = setup();
+  const open = channel.deps.openTerminal;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  channel.deps.openTerminal = async (target) => { const terminal = await open(target); await held; return terminal; };
+  const first = channel.send(SID, 'first');
+  while (log.opened.length === 0) await tick();
+  const second = channel.send(SID, 'second');
+  release();
+  await Promise.all([first, second]);
+  assert.equal(log.opened.length, 1, 'joined');
+  assert.equal(log.disposed, 1);
+  assert.deepEqual(log.writes, [paste('first'), paste('second')]);
+  clock.t += 1;
+  await channel.send(SID, 'third');
   assert.equal(log.opened.length, 2);
+  assert.equal(log.disposed, 2);
+  channel.dispose();
+});
+
+test('attach lifetime: the terminal stays while a later message of the burst still waits for its turn, even when the first fails', async () => {
+  const { channel, log, world } = setup();
+  world.accept = (text) => text !== 'lost';
+  const [a, b] = await Promise.all([channel.send(SID, 'lost'), channel.send(SID, 'kept')]);
+  assert.equal(a.status, 'failed');
+  assert.equal(b.status, 'sent');
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 1);
+  assert.ok(log.writes.includes(paste('kept')));
+  channel.dispose();
+});
+
+test('attach lifetime: a waiting session is refused before anything is attached or written', async () => {
+  const { channel, log, world } = setup({ state: 'waiting' });
+  world.row.waitingFor = 'permission prompt';
+  assert.deepEqual(await channel.send(SID, 'hello'), { status: 'refused', reason: 'waiting' });
+  assert.equal(await channel.pressMode(SID), 'waiting');
+  assert.equal(log.opened.length, 0);
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('attach lifetime: a prompt that appears during the settle is caught after the attach, which is then disposed with nothing written', async () => {
+  const { channel, log, world } = setup();
+  const original = channel.deps.agentRow;
+  let reads = 0;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    if (reads === 2) world.row.waitingFor = 'permission prompt';
+    return original(...args);
+  };
+  assert.equal((await channel.send(SID, 'x')).reason, 'waiting');
+  assert.deepEqual(log.writes, []);
+  assert.equal(log.opened.length, log.disposed);
+  channel.dispose();
+});
+
+test('attach lifetime: a queued message keeps the terminal until the CLI shows it, then disposes it; it is written once', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  const at = clock.t;
+  const result = await channel.send(SID, 'later', { clientId: 'q1' });
+  assert.equal(result.status, 'queued');
+  assert.equal(log.writes.length, 1);
+  assert.ok(clock.t - at >= SETTLE_MS + CONFIRM_MS, 'waited for the CLI up to CONFIRM_MS');
+  assert.equal(log.disposed, 1);
+  channel.dispose();
+});
+
+test('attach lifetime: Stop and Shift+Tab attach for their own duration only; Shift+Tab gives the CLI FLUSH_MS before the dispose', async () => {
+  const stopped = setup({ state: 'working' });
+  stopped.world.onEsc = () => { stopped.world.row.state = 'done'; };
+  assert.equal(await stopped.channel.stop(SID), 'stopped');
+  assert.equal(stopped.log.disposed, 1);
+  stopped.channel.dispose();
+  const moded = setup();
+  assert.equal(await moded.channel.pressMode(SID), 'sent');
+  assert.ok(moded.clock.t - moded.log.at[0] >= FLUSH_MS);
+  assert.equal(moded.log.disposed, 1);
+  moded.channel.dispose();
+});
+
+test('attach lifetime: Open in terminal pins the terminal; a later send does not dispose it', async () => {
+  const { channel, log } = setup();
+  assert.equal(await channel.reveal(SID), 'shown');
+  assert.equal(log.disposed, 0);
+  await channel.send(SID, 'hi');
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 0);
+  channel.dispose();
+  assert.equal(log.disposed, 1);
+});
+
+test('attach lifetime: a terminal step that ends with the dialog still open leaves the terminal for the user', async () => {
+  const { channel, log, world } = setup();
+  world.dialogOnPaste = true;
+  assert.equal((await channel.send(SID, '/status')).step, 'terminal');
+  assert.equal(log.disposed, 0);
   channel.dispose();
 });
 
@@ -394,7 +505,7 @@ test('a new job id for the same session (a restart) gets a new terminal', async 
   channel.dispose();
 });
 
-test('dispose ends sleeps and idle timers and disposes terminals; nothing is written afterwards', async () => {
+test('dispose ends sleeps and disposes terminals; nothing is written afterwards', async () => {
   const real = new InputChannel({
     openTerminal: async () => ({ write() { throw new Error('written'); }, show() {}, hide() {}, dispose() { real.disposedTerminals = (real.disposedTerminals || 0) + 1; }, isClosed: () => false }),
     probe: async () => [],
@@ -566,24 +677,6 @@ test('a command with an argument (/model sonnet) is not waited on for a dialog; 
 
 // ---------- timing and lifetime ----------
 
-test('the idle release does not drop a terminal that a send took while the listing was read', async () => {
-  const { channel, log, world, timers } = setup();
-  await channel.send(SID, 'one');
-  const [[, idle]] = [...timers.handles.entries()];
-  let release;
-  world.gate = new Promise((resolve) => { release = resolve; });
-  idle.fn();
-  await new Promise((r) => setImmediate(r));
-  world.gate = undefined;
-  await channel.send(SID, 'two');
-  release();
-  await new Promise((r) => setImmediate(r));
-  await new Promise((r) => setImmediate(r));
-  assert.equal(log.disposed, 0, 'the terminal under the write was not disposed');
-  assert.equal(log.opened.length, 1);
-  channel.dispose();
-});
-
 test('dispose while the terminal is still opening disposes that terminal when it arrives and sends nothing', async () => {
   let resolveOpen;
   let disposed = 0;
@@ -674,8 +767,8 @@ test('rewind: an idle session gets Esc twice, 150 ms apart, and its terminal is 
   assert.equal(log.at[1] - log.at[0], frames.REWIND_GAP_MS);
   assert.equal(log.shown, 1);
   assert.deepEqual(log.steps, ['shown']);
-  clock.t += IDLE_MS * 3;
-  assert.equal(log.disposed, 0, 'a shown terminal is not released as idle');
+  await channel.send(SID, 'later');
+  assert.equal(log.disposed, 0, 'a shown terminal is kept when a later send ends');
   channel.dispose();
 });
 

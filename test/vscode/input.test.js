@@ -8,6 +8,7 @@ const path = require('path');
 const { createFake, installFake } = require('./fake-vscode');
 const { cleanup, tempDir, writeJsonl } = require('../core/helpers');
 const model = require('../../src/core/model');
+const { ATTACH_COLS, ATTACH_ROWS } = require('../../src/core/attach-plan');
 
 test.after(cleanup);
 
@@ -15,7 +16,7 @@ const SID = '00000000-0000-4000-8000-000000000001';
 const JOB = 'aa000001';
 const PROGRAM = process.execPath;
 
-function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')] } = {}) {
+function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')], platform = 'linux' } = {}) {
   const fake = createFake({ trusted });
   const hook = installFake(fake);
   const created = [];
@@ -32,7 +33,7 @@ function setup({ trusted = true, rows = [], runner, folders = [path.resolve('wor
   const configDir = tempDir('test-input-');
   const calls = { list: 0 };
   const agents = { list: async () => { calls.list += 1; return rows; } };
-  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner });
+  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner, platform });
   return { fake, input, created, closeListeners, configDir, calls, rows, cleanup() { input.dispose(); life.dispose(); hook.uninstall(); } };
 }
 
@@ -148,7 +149,7 @@ test('the command probe runs in a trusted window for an open folder, with the wh
   }
 });
 
-test('open: a hidden transient terminal that runs claude attach <job id> in the session folder, without a shell', async () => {
+test('open: a hidden transient terminal that runs claude attach <job id> in the session folder, behind a widening sh on POSIX', async () => {
   const cwd = tempDir('test-input-cwd-');
   const t = setup({ rows: [row({ cwd })] });
   try {
@@ -156,9 +157,11 @@ test('open: a hidden transient terminal that runs claude attach <job id> in the 
     const { options } = t.created[0];
     assert.equal(options.hideFromUser, true);
     assert.equal(options.isTransient, true);
+    assert.equal(options.shellPath, '/bin/sh');
+    assert.deepEqual(options.shellArgs.slice(0, 2), ['-c', `stty cols ${ATTACH_COLS} rows ${ATTACH_ROWS} 2>/dev/null; exec "$@"`]);
+    assert.deepEqual(options.shellArgs.slice(2, 4), ['sh', PROGRAM]);
     assert.deepEqual(options.shellArgs.slice(-2), ['attach', JOB]);
     assert.equal(options.cwd, cwd);
-    assert.equal(options.shellPath, PROGRAM);
     terminal.write('abc');
     assert.deepEqual(t.created[0].sent, [['abc', false]], 'written as it is, with no newline added by the editor');
     terminal.show();
@@ -166,6 +169,19 @@ test('open: a hidden transient terminal that runs claude attach <job id> in the 
     terminal.hide();
     terminal.dispose();
     assert.deepEqual([t.created[0].hidden, t.created[0].disposed], [1, 1]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('open on Windows: the plain attach, with no sh and no stty (the pty stays at the editor default; documented limit)', async () => {
+  const t = setup({ platform: 'win32' });
+  try {
+    await t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+    const { options } = t.created[0];
+    assert.equal(options.shellPath, PROGRAM);
+    assert.deepEqual(options.shellArgs.slice(-2), ['attach', JOB]);
+    assert.ok(!options.shellArgs.includes('-c') && !/stty/.test(JSON.stringify(options)));
   } finally {
     t.cleanup();
   }
@@ -182,6 +198,8 @@ test('open: refused in Restricted Mode and for a job id that is not a job id; a 
   const t = setup();
   try {
     await assert.rejects(t.input.open({ jobId: '../x', cwd: path.resolve('work-docs') }));
+    await assert.rejects(t.input.open({ jobId: 'x; touch /tmp/p', cwd: path.resolve('work-docs') }));
+    assert.equal(t.created.length, 0, 'a hostile id never reaches a terminal');
     await t.input.open({ jobId: JOB, cwd: path.resolve('does-not-exist') });
     assert.equal(t.created[0].options.cwd, undefined);
   } finally {

@@ -76,6 +76,8 @@ const INBOUND = Object.freeze({
   'composer.compact': {},
   'composer.cacheTtl': { ttl: { enum: ['5m', '1h'] } },
   'composer.terminal': {},
+  // Focus view was switched in this tab; the host keeps it for every tab.
+  'composer.focusView': { on: 'boolean' },
   // A click on the header's folder or git tags: the host holds the folder, the branch name and the URL, so the page names only the action.
   'header.act': { action: { enum: GIT_ACTIONS } },
 });
@@ -126,6 +128,8 @@ const OUTBOUND = Object.freeze({
   // A message that was shown as Sending and is not going out (the digest's send was refused): its bubble goes and nothing returns to the box.
   'input.dropped': { clientId: { string: MAX_CLIENT_ID_CHARS } },
   'composer.focus': {},
+  // The one Focus view setting of all tabs: sent when a page is ready and to every tab when one switches it.
+  'composer.focusView': { on: 'boolean' },
 });
 
 /** Typed events the host raises for later epics (no webview involved): a menu row or a typed `/btw` whose backend is another epic. */

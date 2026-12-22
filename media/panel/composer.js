@@ -905,10 +905,15 @@
   }
 
   function toggleFocusView() {
-    focusView = !focusView;
+    setFocusView(!focusView);
+    post('composer.focusView', { on: focusView });
+    notice(t(focusView ? 'cmp.note.focus.on' : 'cmp.note.focus.off'), 'info');
+  }
+
+  function setFocusView(on) {
+    focusView = on;
     remember({ focusView });
     applyFocus();
-    notice(t(focusView ? 'cmp.note.focus.on' : 'cmp.note.focus.off'), 'info');
   }
 
   /** Focus view (FC-TRN-10): the transcript collapses its tool calls and thoughts. The page attribute is what a transcript that starts later reads. */
@@ -1809,6 +1814,9 @@
       }
     },
     'composer.focus': () => el.text.focus(),
+    'composer.focusView': (msg) => {
+      if (typeof msg.on === 'boolean' && msg.on !== focusView) setFocusView(msg.on);
+    },
     // Text the user chose with a click (a digest button with Shift, Undo, Something else): after the draft and a blank line, never replacing it; the caret goes after it.
     'composer.insert': (msg) => {
       const added = typeof msg.text === 'string' ? msg.text : '';

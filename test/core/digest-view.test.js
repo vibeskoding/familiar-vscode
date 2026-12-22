@@ -54,6 +54,15 @@ test('hidden characters become chips: bidi, zero width, controls, tag characters
   assert.deepEqual(view.splitHidden(undefined), []);
 });
 
+test('accessible name: one line, hidden characters spelled out, cut at 160 characters, short text untouched', () => {
+  assert.equal(view.nameOf('Allow  a\nhook?'), 'Allow a hook?');
+  assert.equal(view.nameOf('a\u202Eb'), 'aU+202Eb');
+  assert.equal(view.nameOf('x'.repeat(160)), 'x'.repeat(160));
+  assert.equal(view.nameOf('x'.repeat(161)), `${'x'.repeat(159)}…`);
+  assert.equal(view.nameOf(undefined), '');
+  assert.equal(view.nameOf('x'.repeat(300000)).length, 160);
+});
+
 test('long text: more than 6 lines or more than 300 characters; boundaries', () => {
   assert.equal(view.isLong(''), false);
   assert.equal(view.isLong('a\n'.repeat(5) + 'a'), false, '6 lines');
@@ -69,6 +78,18 @@ test('draft option: the recommended safe one, else the first safe one, else none
   assert.equal(view.draftOption({ options: [o('a', false, false), o('b', false), o('c', true, false)] }), 1);
   assert.equal(view.draftOption({ options: [o('a', true, false)] }), undefined);
   assert.equal(view.draftOption({}), undefined);
+});
+
+test('hidden characters: exactly the host\'s unsafe class, except line feed and tab; a CRLF is one line break', () => {
+  const { UNSAFE_RE } = require('../../src/core/digest-schema');
+  for (let code = 0; code < 0x10000; code += 1) {
+    const char = String.fromCharCode(code);
+    const hidden = view.splitHidden(char).some((p) => p.hex !== undefined);
+    assert.equal(hidden, UNSAFE_RE.test(char) && code !== 9 && code !== 10, `U+${code.toString(16)}`);
+  }
+  assert.deepEqual(view.splitHidden('a\u00adb'), [{ text: 'a' }, { hex: '00AD' }, { text: 'b' }], 'soft hyphen');
+  assert.deepEqual(view.splitHidden('a\r\nb'), [{ text: 'a\nb' }]);
+  assert.deepEqual(view.splitHidden('a\rb').map((p) => p.hex), [undefined, '000D', undefined]);
 });
 
 test('sections keep the host order and leave out an unknown section', () => {

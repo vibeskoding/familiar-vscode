@@ -545,7 +545,8 @@
 }
 
 .dgs-failed {
-  color: var(--familiar-error);
+  color: var(--familiar-fg);
+  font-weight: 600;
 }
 
 .dgs-options,
@@ -561,7 +562,7 @@
   min-width: var(--familiar-dgs-button-min);
   min-height: var(--familiar-dgs-button-height);
   padding: 0 var(--familiar-dgs-button-pad-x);
-  border: var(--familiar-divider-width) solid transparent;
+  border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
   background: var(--familiar-dgs-secondary-bg);
   color: var(--familiar-dgs-secondary-fg);
@@ -593,7 +594,6 @@
 .dgs-outline {
   background: transparent;
   color: var(--familiar-fg);
-  border-color: var(--familiar-dgs-outline);
 }
 
 .dgs-tag {
@@ -615,7 +615,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--familiar-dgs-row-gap);
-  color: var(--familiar-warning);
+  color: var(--familiar-muted);
 }
 
 .dgs-esc {

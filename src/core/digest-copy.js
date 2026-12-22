@@ -8,6 +8,11 @@
 const COPY = Object.freeze({
   'digest.title': 'Decisions',
   'digest.close': 'Close Decisions', // ours
+  'digest.card.aria': 'Decisions, {n} waiting', // ours: the inline card
+  'digest.card.aria.one': 'Decisions, 1 waiting', // ours: plural form
+  'digest.card.summary': '{waiting} waiting · {decided} decided', // ours
+  'digest.card.summary.none': 'Nothing waiting · {decided} decided', // ours
+  'digest.openAll': 'Open all', // ours
   'digest.chip.waiting': '{n} waiting',
   'digest.chip.decided': '{n} decided',
   'digest.chip.aria': '{n} decisions waiting. Open the list',
@@ -25,10 +30,7 @@ const COPY = Object.freeze({
   'digest.reply': 'Reply…',
   'digest.sends': 'Sends: {text}',
   'digest.undo': 'Undo',
-  'digest.undo.confirm': 'Send "undo #{n}"',
   'digest.undo.text': 'undo #{n}',
-  'digest.cancel': 'Cancel',
-  'digest.send': 'Send', // ours
   'digest.seen': 'Seen',
   'digest.draft': 'Put in the composer',
   'digest.age.aria': 'Asked {age}', // ours
@@ -57,7 +59,6 @@ const COPY = Object.freeze({
   'digest.tag.text': 'Read from text',
   'digest.empty.title': 'No decisions yet',
   'digest.empty.body': 'When the agent asks you something or decides for you, it appears here.',
-  'digest.nothing': 'Nothing is waiting for you', // ours: the dialog when only answered items exist
   'digest.loading': 'Reading the session',
   'digest.live': '{n} decisions waiting',
   'digest.live.one': '1 decision waiting', // ours: plural form

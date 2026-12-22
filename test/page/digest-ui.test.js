@@ -9,6 +9,7 @@ const path = require('path');
 const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const { composerSession } = require('../support/composer-session');
+const protocol = require('../../src/core/panel-protocol');
 const browser = require('./browser');
 const { DARK } = require('./dark-theme');
 const { StandIn } = require('./stand-in');
@@ -66,8 +67,9 @@ const decision = (n, extra = {}) => ({
   key: `d:${n}`, kind: 'decision', n, text: `Use Mermaid ${n}`, choice: 'Mermaid', evidence: 'CLAUDE.md:42', undoable: true, section: 'decided', state: 'open',
   at: Date.now() - 5 * AGO, rev: 'r1', canSend: true, ...extra,
 });
-const counts = (page, waiting, decided) => page.post({ type: 'digest.counts', waiting, decided });
-const items = (page, rows, rev = 1) => page.post({ type: 'digest.items', rev, rows });
+// The host's messages are built with the real protocol, so a shape the page would never receive fails here.
+const counts = (page, waiting, decided, scanning = false) => page.post(protocol.message('digest.counts', { waiting, decided, scanning }));
+const items = (page, rows, scanning = false) => page.post(protocol.message('digest.items', { rows, scanning }));
 const q = (page, selector) => page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); return n ? { text: n.textContent, hidden: n.hidden, label: n.getAttribute('aria-label') } : null; })()`);
 const count = (page, selector) => page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
 /** Run `expression` in the page, then let two frames pass so the page's posts have reached the test. */
@@ -170,7 +172,7 @@ test('the dialog opens from the chip: roles, loading, summary, sections newest f
     await items(page, rows);
     await page.waitFor("document.querySelector('.dgs-item')", { what: 'rows' });
     const dialog = await page.evaluate(`(() => { const d = document.querySelector('.dgs-dialog'); return { role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), by: document.getElementById(d.getAttribute('aria-labelledby')).textContent, desc: document.getElementById(d.getAttribute('aria-describedby')).textContent,
-      headings: [...d.querySelectorAll('h3')].filter((h) => !h.parentElement.hidden).map((h) => h.textContent), inert: [...document.getElementById('panel').children].filter((c) => !c.classList.contains('dgs-layer') && !c.classList.contains('agt-layer') && !c.inert).length,
+      headings: [...d.querySelectorAll('h2.dgs-section')].filter((h) => !h.parentElement.hidden).map((h) => h.textContent), inert: [...document.getElementById('panel').children].filter((c) => !c.classList.contains('dgs-layer') && !c.classList.contains('agt-layer') && !c.inert).length,
       order: [...d.querySelectorAll('.dgs-item')].map((n) => n.dataset.key), ages: [...d.querySelectorAll('.dgs-age')].map((n) => n.textContent), tip: d.querySelector('.dgs-age').title, loading: d.querySelector('.dgs-loading').hidden, summary: d.querySelector('.dgs-summary-line').textContent }; })()`);
     assert.equal(dialog.role, 'dialog');
     assert.equal(dialog.modal, 'true');
@@ -239,14 +241,14 @@ test('rows never move under the pointer: an arrival waits behind "N new", a stat
     await openDialog(page, rows);
     const tops = () => page.evaluate("[...document.querySelectorAll('.dgs-item')].map((n) => Math.round(n.getBoundingClientRect().top))");
     const before = await tops();
-    await items(page, [question('O-3'), ...rows], 2);
+    await items(page, [question('O-3'), ...rows]);
     await page.frames();
     assert.deepEqual(await tops(), before, 'no row moved');
     const bar = await q(page, '.dgs-new');
     assert.equal(bar.hidden, false);
     assert.equal(bar.text, '1 new. Show');
     assert.equal(await count(page, '.dgs-item'), 2);
-    await items(page, [question('O-3'), question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')], 3);
+    await items(page, [question('O-3'), question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')]);
     assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:O-2\"] .dgs-summary-text').textContent"), 'Answered: O-2: yes');
     assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:O-2\"]').parentElement.parentElement.dataset.section"), 'waiting', 'the answered row keeps its place');
     assert.equal(await page.evaluate("document.querySelector('.dgs-summary-line').textContent"), '2 decisions waiting · 0 decided');
@@ -265,8 +267,8 @@ test('a keyboard answer moves the focus to the next open question; an answered r
     await openDialog(page, [question('O-2'), question('O-1')]);
     assert.equal(await active(page), 'dgs-btn dgs-rec:opt0');
     await act(page, "document.querySelector('[data-key=\"q:O-2\"] [data-act=opt]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))");
-    await items(page, [question('O-2', { state: 'sending' }), question('O-1')], 2);
-    await items(page, [question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')], 3);
+    await items(page, [question('O-2', { state: 'sending' }), question('O-1')]);
+    await items(page, [question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')]);
     assert.equal(await page.evaluate("document.activeElement.closest('.dgs-item').dataset.key"), 'q:O-1', 'the next open question');
     await page.evaluate("document.querySelector('[data-key=\"q:O-2\"] .dgs-summary').focus(), true");
     await click(page, '[data-key="q:O-2"] .dgs-summary');
@@ -305,24 +307,68 @@ test('Esc, the close cross and the backdrop close the dialog and the focus retur
   }
 });
 
-test('armed undo: Send and Cancel with the exact text, focus on Send, Esc cancels without closing and returns to Undo (AC-4)', { skip }, async () => {
+test('Undo puts the text in the composer in two steps: one digest.undo message, no send; the host\'s composer.insert closes the dialog and the box takes the focus; Seen posts its own (AC-4, Q-D2)', { skip }, async () => {
   const { page, sent, done } = await open();
   try {
+    await openDialog(page, [decision(3, { undoText: 'undo #3' })]);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-dialog [data-act=undo]').title"), 'Sends: undo #3');
+    await click(page, '.dgs-dialog [data-act=undo]');
+    assert.deepEqual(sent.map((m) => [m.type, m.key]).filter(([type]) => type !== 'digest.open'), [['digest.undo', 'd:3']], 'Undo posts the key only');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), false, 'the dialog stays until the host has put the text in the box');
+    await page.post({ type: 'composer.insert', text: 'undo #3', focus: true });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), true, 'the dialog closes so the box can take focus');
+    assert.equal(await page.evaluate("document.getElementById('cmp-text').value"), 'undo #3');
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-text');
     await openDialog(page, [decision(3)]);
-    await page.evaluate("document.querySelector('.dgs-dialog [data-act=undo]').focus(), true");
-    await act(page, "document.querySelector('.dgs-dialog [data-act=undo]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))");
-        assert.deepEqual(sent.filter((m) => m.type === 'digest.undo.arm').map((m) => m.key), ['d:3']);
-    assert.equal(sent.filter((m) => m.type === 'digest.answer').length, 0, 'nothing is sent by Undo');
-    await items(page, [decision(3, { state: 'armed' })], 2);
-    assert.equal(await page.evaluate("document.querySelector('.dgs-sends-inline').textContent"), 'Send "undo #3"');
-    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'undo-send');
-    await key(page, '.dgs-dialog [data-act=undo-send]', 'Escape');
-    assert.deepEqual(sent.filter((m) => m.type === 'digest.undo.cancel').map((m) => m.key), ['d:3']);
-    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), false, 'the dialog stays open');
-    await items(page, [decision(3)], 3);
-    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'undo');
     await click(page, '.dgs-dialog [data-act=seen]');
     assert.deepEqual(sent.filter((m) => m.type === 'digest.seen').map((m) => m.key), ['d:3']);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('Something else... posts the key, closes the dialog and focuses the composer (spec 5.4)', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await openDialog(page, [question('O-4')]);
+    await click(page, '.dgs-dialog [data-act=other]');
+    assert.deepEqual(sent.filter((m) => m.type === 'digest.other').map((m) => m.key), ['q:O-4']);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), true);
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-text');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('scanning: Reading the session in the summary while the first scan runs, rows fill in, the empty text only after the scan (spec 7)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await click(page, '#cmp-digest');
+    await page.waitFor("document.querySelector('.dgs-layer') && !document.querySelector('.dgs-layer').hidden", { what: 'the dialog' });
+    await items(page, [], true);
+    assert.equal((await q(page, '.dgs-loading')).hidden, false);
+    assert.equal((await q(page, '.dgs-empty')).hidden, true, 'not empty while scanning');
+    assert.equal((await q(page, '.dgs-summary-line')).text, 'Reading the session');
+    await items(page, [question('O-4')]);
+    await items(page, [question('O-4')], true);
+    assert.equal((await q(page, '.dgs-loading')).hidden, true, 'the rows are there');
+    await items(page, [question('O-4')], false);
+    assert.equal((await q(page, '.dgs-summary-line')).text, '1 decision waiting · 0 decided');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('window.familiarDigest.open() opens the dialog for the inline card\'s Open all', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await act(page, 'window.familiarDigest.open()');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), false);
+    assert.deepEqual(sent.map((m) => m.type), ['digest.open']);
     await clean(page);
   } finally {
     await done();
@@ -404,10 +450,10 @@ test('empty and failed: the empty text; a failed send reads Not sent with Retry 
     await openDialog(page, []);
     assert.equal((await q(page, '.dgs-empty')).hidden, false);
     assert.match((await q(page, '.dgs-empty')).text, /No decisions yet.*When the agent asks you something/);
-    await items(page, [question('O-4', { state: 'failed' })], 2);
+    await items(page, [question('O-4', { state: 'failed' })]);
     await page.waitFor("document.querySelector('.dgs-item')", { what: 'a row' });
-    await items(page, [question('O-4', { state: 'open' })], 3);
-    await items(page, [question('O-4', { state: 'failed' })], 4);
+    await items(page, [question('O-4', { state: 'open' })]);
+    await items(page, [question('O-4', { state: 'failed' })]);
     assert.equal(await page.evaluate("document.querySelector('.dgs-failed').textContent.trim()"), 'Not sent Retry');
     assert.equal(await page.evaluate("[...document.querySelectorAll('body > [aria-live=\"assertive\"]')].map((n) => n.textContent).join()"), 'Not sent');
     await click(page, '.dgs-dialog [data-act=retry]');
@@ -422,7 +468,7 @@ test('a newer revision freezes the shown row: no buttons act, the text stays, an
   const { page, sent, done } = await open();
   try {
     await openDialog(page, [question('O-4')]);
-    await items(page, [question('O-4', { rev: 'r2', text: 'A different question?' })], 2);
+    await items(page, [question('O-4', { rev: 'r2', text: 'A different question?' })]);
     assert.equal(await page.evaluate("document.querySelector('.dgs-summary-text').textContent"), 'Replaced by a newer version');
     assert.equal((await q(page, '.dgs-new')).text, '1 new. Show');
     assert.equal(await count(page, '[data-act=opt]'), 0);
@@ -445,6 +491,181 @@ test('reduced motion: the dialog does not animate; at rest the page holds no dig
     await page.evaluate("document.querySelector('.dgs-layer').hidden = true, true");
     await page.evaluate("document.querySelector('.dgs-layer').hidden = false, true");
     assert.ok(await page.evaluate("parseFloat(getComputedStyle(document.querySelector('.dgs-layer')).animationDuration)") > 0, 'it fades in otherwise');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+const INTERACTIVE = new Set(['button', 'link', 'textbox', 'combobox', 'checkbox', 'radio', 'option', 'switch', 'menuitem', 'tab', 'searchbox', 'slider']);
+const axNodes = async (page) => (await page.send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role && n.role.value, name: (n.name && n.name.value) || '', desc: (n.description && n.description.value) || '', props: Object.fromEntries((n.properties || []).map((p) => [p.name, p.value.value])) }));
+
+async function realKey(page, name, modifiers = 0) {
+  const codes = { Tab: 9, Enter: 13, Escape: 27, ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, Home: 36, End: 35 };
+  const base = { key: name, code: name, windowsVirtualKeyCode: codes[name], modifiers };
+  await page.send('Input.dispatchKeyEvent', name === 'Enter' ? { type: 'keyDown', text: '\r', ...base } : { type: 'rawKeyDown', ...base });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  await page.frames();
+}
+
+test('accessibility tree: dialog, sections, option sets and every control have roles and names; no dangling or duplicate ids (AC-15, section 8.3)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await counts(page, 2, 1);
+    const chip = (await axNodes(page)).find((n) => n.role === 'button' && /decisions waiting\. Open the list/.test(n.name));
+    assert.ok(chip, 'the chip is a named button');
+    await openDialog(page, [question('O-4'), question('O-5', { canSend: false, why: 'waiting' }), decision(3), question('O-0', { state: 'answered', section: 'earlier', answer: 'O-0: yes' })]);
+    const nodes = await axNodes(page);
+    const dialog = nodes.find((n) => n.role === 'dialog');
+    assert.equal(dialog.name, 'Decisions');
+    assert.match(dialog.desc, /2 decisions waiting|1 decision waiting/);
+    assert.deepEqual(nodes.filter((n) => n.role === 'heading' && /\(\d+\)$/.test(n.name)).map((n) => [n.name, n.props.level]), [['Waiting for you (2)', 2], ['Decided for you (1)', 2], ['Earlier (1)', 2]]);
+    assert.deepEqual(nodes.filter((n) => INTERACTIVE.has(n.role) && !n.name.trim()), [], 'every control is named');
+    const names = nodes.filter((n) => n.role === 'button').map((n) => n.name);
+    assert.ok(names.includes('yes, recommended'), `an option names its label and that it is recommended: ${names.join(' | ')}`);
+    assert.ok(names.includes('no'));
+    assert.ok(names.includes('Something else…'));
+    assert.ok(names.includes('Undo') && names.includes('Seen'));
+    assert.ok(nodes.some((n) => n.role === 'group' && n.name === 'Options for O-4'), 'the option set is a named group');
+    assert.ok(nodes.some((n) => n.role === 'group' && /^O-4, Allow O-4\?/.test(n.name)), 'the item is a group labelled by its id and text');
+    const disabled = nodes.find((n) => n.role === 'button' && n.name === 'yes, recommended' && n.props.disabled === true);
+    assert.ok(disabled, 'a disabled option is exposed as disabled (and stays focusable)');
+    assert.match(disabled.desc, /The session is waiting|Sends:/);
+    const dangling = await page.evaluate(`(() => { const out = []; for (const e of document.querySelectorAll('[aria-controls], [aria-labelledby], [aria-describedby]')) for (const a of ['aria-controls', 'aria-labelledby', 'aria-describedby']) for (const id of (e.getAttribute(a) || '').split(/\\s+/).filter(Boolean)) if (!document.getElementById(id)) out.push(a + ' ' + id); const seen = new Set(); const dup = []; for (const e of document.querySelectorAll('[id]')) { if (seen.has(e.id)) dup.push(e.id); seen.add(e.id); } return { out, dup }; })()`);
+    assert.deepEqual(dangling, { out: [], dup: [] });
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('real keys: Tab order, arrows move within the option set, Enter sends, Shift+Enter drafts, Esc closes and the focus returns (section 8.2)', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await counts(page, 2, 0);
+    await page.evaluate("document.getElementById('cmp-digest').focus(), true");
+    await realKey(page, 'Enter');
+    await page.waitFor("document.querySelector('.dgs-layer') && !document.querySelector('.dgs-layer').hidden", { what: 'the dialog' });
+    await items(page, [question('O-2'), question('O-1')]);
+    await page.waitFor("document.querySelector('.dgs-item')", { what: 'rows' });
+    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'opt0');
+    await realKey(page, 'ArrowRight');
+    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'opt1');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-sends').textContent"), 'Sends: O-2: no', 'the Sends line follows the focus');
+    await realKey(page, 'End');
+    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'other');
+    await realKey(page, 'Home');
+    await realKey(page, 'Tab');
+    assert.equal(await page.evaluate("document.activeElement.closest('.dgs-item').dataset.key"), 'q:O-1', 'one Tab stop per option set: the next Tab is the next row');
+    await realKey(page, 'Enter');
+    assert.deepEqual(sent.filter((m) => m.type === 'digest.answer').map((m) => [m.key, m.option, m.mode]), [['q:O-1', 0, undefined]]);
+    await realKey(page, 'ArrowRight');
+    await new Promise((r) => setTimeout(r, 450));
+    await realKey(page, 'Enter', 8);
+    assert.deepEqual(sent.filter((m) => m.type === 'digest.answer').pop().mode, 'draft', 'Shift+Enter puts the text in the composer');
+    await realKey(page, 'Escape');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), true);
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-digest');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+const LIGHT = {
+  '--vscode-foreground': '#3B3B3B', '--vscode-descriptionForeground': '#3B3B3B', '--vscode-editor-background': '#FFFFFF', '--vscode-quickInput-background': '#F8F8F8', '--vscode-editorWidget-background': '#F8F8F8',
+  '--vscode-button-background': '#005FB8', '--vscode-button-foreground': '#FFFFFF', '--vscode-button-secondaryBackground': '#E5E5E5', '--vscode-button-secondaryForeground': '#3B3B3B',
+  '--vscode-badge-background': '#CCCCCC', '--vscode-badge-foreground': '#3B3B3B', '--vscode-button-border': '#0000001a', '--vscode-focusBorder': '#005FB8', '--vscode-widget-border': '#E5E5E5',
+  '--vscode-editorWidget-border': '#C8C8C8', '--vscode-panel-border': '#E5E5E5', '--vscode-textLink-foreground': '#005FB8',
+};
+const CONTRAST = `(() => {
+  const parse = (c) => { if (c.startsWith('color(')) { const q = c.slice(c.indexOf('srgb') + 4, c.lastIndexOf(')')).split(/[ \\/]+/).filter(Boolean).map(Number); return [q[0] * 255, q[1] * 255, q[2] * 255, q.length > 3 ? q[3] : 1]; } const m = c.match(/rgba?\\(([^)]+)\\)/); const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
+  const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3])).concat(1);
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const surface = (el) => { let bg = [255, 255, 255, 1]; const chain = []; for (let e = el; e; e = e.parentElement) chain.push(e); for (const e of chain.reverse()) { const c = parse(getComputedStyle(e).backgroundColor); if (c[3] > 0) bg = over(c, bg); } return bg; };
+  const out = {};
+  const check = (name, sel) => { const el = document.querySelector(sel); if (!el) return; const bg = surface(el); const fg = over(parse(getComputedStyle(el).color), bg); const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x); out[name] = Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100; };
+  check('recommended button', '.dgs-rec'); check('secondary button', '.dgs-btn:not(.dgs-rec):not(.dgs-outline)'); check('outlined button', '.dgs-outline'); check('item text', '.dgs-text'); check('muted age', '.dgs-age');
+  check('muted id', '.dgs-id'); check('summary line', '.dgs-summary-line'); check('link', '.dgs-link'); check('Sends line', '.dgs-sends'); check('answered row', '.dgs-summary'); check('hidden char chip', '.dgs-esc'); check('new bar', '.dgs-new'); check('tag line', '.dgs-tagline .dgs-tag');
+  return out;
+})()`;
+
+for (const [kind, theme, body] of [['dark', THEME, 'vscode-dark'], ['light', LIGHT, 'vscode-light']]) {
+  test(`${kind} theme: every text of the dialog reaches 4.5:1 with the Visual Studio Code ${kind === 'dark' ? 'Dark' : 'Light'} Modern colours (1.4.3)`, { skip }, async () => {
+    const { page, done } = await open();
+    try {
+      await page.evaluate(`document.body.className = ${JSON.stringify(body)}; Object.entries(${JSON.stringify(theme)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
+      const rows = [question('O-4'), question('O-5', { options: [{ label: 'x', rec: false, safe: true }], sends: ['O-5: x'] }), decision(3, { tag: 'text' }), question('O-0', { state: 'answered', section: 'earlier', answer: 'O-0: yes' }), question('O-6', { text: 'hidden \u202E char' })];
+      await openDialog(page, rows);
+      await page.evaluate("document.querySelector('[data-key=\"q:O-4\"] [data-act=opt]').focus(), true");
+      await items(page, [question('O-3'), ...rows]);
+      const ratios = await page.evaluate(CONTRAST);
+      assert.ok(Object.keys(ratios).length >= 10, JSON.stringify(ratios));
+      for (const [name, ratio] of Object.entries(ratios)) assert.ok(ratio >= 4.5, `${kind}: ${name} ${ratio}:1`);
+      await shot(page, `dialog-${kind}`);
+      await clean(page);
+    } finally {
+      await done();
+    }
+  });
+}
+
+test('high contrast: the recommended button keeps an outline and the tag names it; forced colours keep the focus outline (spec 8.4)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await page.evaluate("document.body.className = 'vscode-dark vscode-high-contrast'; document.documentElement.style.setProperty('--vscode-contrastActiveBorder', '#f38518'), true");
+    await openDialog(page, [question('O-4')]);
+    const state = await page.evaluate(`(() => { const r = document.querySelector('.dgs-rec'); const s = getComputedStyle(r); return { border: s.borderTopColor, width: s.borderTopWidth, tag: r.querySelector('.dgs-tag').textContent }; })()`);
+    assert.equal(state.border, 'rgb(243, 133, 24)');
+    assert.equal(state.width, '1px');
+    assert.equal(state.tag, 'Recommended', 'not colour alone');
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    await page.evaluate("document.querySelector('.dgs-rec').focus(), true");
+    const outline = await page.evaluate("getComputedStyle(document.activeElement).outlineStyle + ' ' + getComputedStyle(document.activeElement).outlineWidth");
+    assert.equal(outline, 'solid 1px');
+    await shot(page, 'dialog-high-contrast');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('the settled states read as one muted line each, and expand to the full question: answered, answered in the session, undo requested, Seen, replaced (spec 7)', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    const rows = [
+      question('A', { state: 'answered', section: 'earlier', answer: 'A: yes', canSend: false }),
+      question('B', { state: 'elsewhere', section: 'earlier', answer: 'custom words', canSend: false }),
+      decision(3, { state: 'undone', section: 'earlier', answer: 'undo #3' }),
+      decision(4, { state: 'seen', section: 'earlier' }),
+      question('C', { state: 'superseded', section: 'earlier', canSend: false }),
+    ];
+    await openDialog(page, rows);
+    const lines = await page.evaluate("[...document.querySelectorAll('.dgs-summary-text')].map((n) => n.textContent)");
+    assert.deepEqual(lines, ['Answered: A: yes', 'Answered in the session: custom words', 'Undo requested', 'Seen', 'Replaced by a newer version']);
+    assert.equal(await count(page, '.dgs-dialog [data-act=opt], .dgs-dialog [data-act=undo], .dgs-dialog [data-act=seen]'), 0, 'a settled row offers no action');
+    await click(page, '[data-key="q:B"] .dgs-summary');
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:B\"] .dgs-expanded .dgs-text').textContent"), 'Allow B?');
+    assert.equal(await count(page, '[data-key="q:B"] [data-act=opt]'), 0, 'expanded, still no buttons');
+    await click(page, '[data-key="q:B"] .dgs-summary');
+    assert.equal(await count(page, '[data-key="q:B"] .dgs-expanded'), 0);
+    assert.equal(sent.filter((m) => m.type !== 'digest.open').length, 0);
+    await shot(page, 'dialog-settled');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('a queued row says so and offers nothing; a decision whose undo is on its way reads Sending (spec 7)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await openDialog(page, [question('A', { state: 'queued', canSend: false }), question('B', { state: 'sending', canSend: false }), decision(3, { state: 'sending' })]);
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:A\"] .dgs-state').textContent"), 'Queued until the agent is free');
+    assert.equal(await count(page, '[data-key="q:A"] [data-act=opt]'), 0);
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"d:3\"] .dgs-state').textContent"), 'Sending…');
+    await click(page, '[data-key="q:A"]  .dgs-state');
     await clean(page);
   } finally {
     await done();

@@ -11,12 +11,17 @@ const view = require('../core/digest-view');
 
 const COLLAPSED = new Set(['answered', 'elsewhere', 'undone', 'seen', 'superseded']);
 const WITH_OPTIONS = new Set(['open', 'sending']);
+const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 /** A second click on the same row inside this window is the same click (AC-17: two clicks 20 ms apart send one message). */
 const DOUBLE_CLICK_MS = 400;
 
+/** What the page remembers per key, shared by the dialog and the inline cards: the option last clicked, the keys opened, option page sizes, tab stops, click times. */
+const newRowUi = () => ({ picks: new Map(), expanded: new Set(), limits: new Map(), rove: new Map(), clicked: new Map(), advance: undefined });
+
 /**
- * `env`: `{ t(key, vars), locale, ui }`. `ui` holds what the page remembers per key: `picks` (key to the option index last clicked), `expanded`
- * (a Set of keys), `limits` (key to the option page size), `rove` (key to the option index that holds the tab stop), `clicked` (key to time).
+ * `env`: `{ t(key, vars), locale, ui }`, `ui` from `newRowUi()`: `picks` (key to the option index last clicked), `expanded` (a Set of keys, and
+ * `<key>:text` for a text opened past its clamp), `limits` (key to the option page size), `rove` (key to the option index that holds the tab
+ * stop), `clicked` (key to time), `advance` (the key a keyboard answer came from). Returns `{ make, patch, showSends, bind }`.
  */
 function createRowKit(env) {
   const { t, ui } = env;
@@ -72,8 +77,9 @@ function createRowKit(env) {
       const sending = row.state === 'sending' && picked === i;
       const button = h('button', {
         type: 'button', class: `dgs-btn${option.rec ? ' dgs-rec' : ''}`, 'data-act': 'opt', 'data-i': i, 'data-fid': `opt${i}`,
-        'aria-describedby': entry.sendsId, tabindex: i === rove ? '0' : '-1', 'aria-disabled': disabled || row.state === 'sending' ? 'true' : undefined,
+        'aria-describedby': disabled ? `${entry.whyId} ${entry.sendsId}` : entry.sendsId, tabindex: i === rove ? '0' : '-1', 'aria-disabled': disabled || row.state === 'sending' ? 'true' : undefined,
       });
+      if (option.rec && !sending) button.setAttribute('aria-label', t('digest.option.aria', { label: option.label }));
       if (sending) button.append(t('digest.state.sending'));
       else {
         button.append(fill(h('span', { class: 'dgs-label' }), option.label));
@@ -107,15 +113,14 @@ function createRowKit(env) {
     return kids;
   }
 
+  /** Undo puts `undo #n` in the composer (two steps: the second is the user's Send, owner decision Q-D2); Seen is local and sends nothing. */
   function decidedActions(row) {
-    if (row.state === 'armed') {
-      return h('div', { class: 'dgs-actions' },
-        h('button', { type: 'button', class: 'dgs-btn dgs-rec', 'data-act': 'undo-send', 'data-fid': 'undo-send', text: t('digest.send') }),
-        h('button', { type: 'button', class: 'dgs-btn', 'data-act': 'undo-cancel', 'data-fid': 'undo-cancel', text: t('digest.cancel') }),
-        h('span', { class: 'dgs-sends-inline' }, t('digest.undo.confirm', { n: row.n })));
-    }
     const kids = [];
-    if (row.undoable) kids.push(h('button', { type: 'button', class: 'dgs-btn', 'data-act': 'undo', 'data-fid': 'undo', text: t('digest.undo') }));
+    if (row.undoable) {
+      const undo = h('button', { type: 'button', class: 'dgs-btn', 'data-act': 'undo', 'data-fid': 'undo', text: t('digest.undo') });
+      if (row.undoText) undo.title = t('digest.sends', { text: row.undoText });
+      kids.push(undo);
+    }
     kids.push(h('button', { type: 'button', class: 'dgs-btn', 'data-act': 'seen', 'data-fid': 'seen', text: t('digest.seen') }));
     return h('div', { class: 'dgs-actions' }, kids);
   }
@@ -171,7 +176,7 @@ function createRowKit(env) {
   }
 
   const signature = (row, collapsed, expanded) => JSON.stringify([
-    row.state, row.canSend, row.why, row.answer, row.text, row.choice, row.evidence, row.tag, row.undoable, row.n, row.id, row.at,
+    row.state, row.canSend, row.why, row.answer, row.text, row.choice, row.evidence, row.tag, row.undoable, row.undoText, row.n, row.id, row.at,
     row.options, ui.picks.get(row.key), ui.limits.get(row.key), ui.rove.get(row.key), collapsed, expanded, ui.expanded.has(`${row.key}:text`),
   ]);
 
@@ -201,7 +206,6 @@ function createRowKit(env) {
     const focus = focusId(entry.item);
     entry.sig = sig;
     entry.item.replaceChildren();
-    entry.item.removeAttribute('aria-labelledby');
     if (collapsed) {
       const line = h('button', { type: 'button', class: 'dgs-summary', 'data-fid': 'summary', 'aria-expanded': String(expanded), 'data-act': 'expand' },
         h('span', { class: 'dgs-mark', 'aria-hidden': 'true' }), h('span', { class: 'dgs-id' }, fill(h('span'), idOf(row))), textEl('span', 'dgs-summary-text', summaryText(row)));
@@ -209,14 +213,13 @@ function createRowKit(env) {
       line.append(entry.age);
       entry.item.append(line);
       if (expanded) entry.item.append(h('div', { class: 'dgs-expanded' }, ...full(row, entry)));
-      entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: summaryText(row) }));
+      entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(summaryText(row)) }));
     } else {
       const body = full(row, entry);
       entry.age = ageEl(row, now);
       body[0].append(entry.age);
       entry.item.append(...body);
-      entry.item.setAttribute('aria-labelledby', entry.headId);
-      entry.item.removeAttribute('aria-label');
+      entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(row.text) }));
     }
     restoreFocus(entry, focus);
     return true;
@@ -236,7 +239,105 @@ function createRowKit(env) {
     fill(line, i === undefined ? '' : sendsFor(row, i));
   }
 
-  return { make, patch, showSends, DOUBLE_CLICK_MS };
+  // ---------- events (the dialog and the inline cards use the same ones) ----------
+
+  /**
+   * Delegated events of the rows inside `root`. `ctx`: `{ post(type, payload), resolve(node) -> { row, entry } | {}, rerender(row), onOther() }`;
+   * `resolve` finds the row of the `.dgs-item` that holds `node`, `rerender` redraws it after a local change (a section expanded, an option page),
+   * `onOther` runs after "Something else..." (the dialog closes). Posts only a key and an option index, never a text. Returns a function that
+   * removes the listeners.
+   */
+  function bind(root, ctx) {
+    const { post, resolve, rerender } = ctx;
+
+    function sendAnswer(row, index, event) {
+      const at = Date.now();
+      if (at - (ui.clicked.get(row.key) || 0) < DOUBLE_CLICK_MS) return;
+      ui.clicked.set(row.key, at);
+      ui.picks.set(row.key, index);
+      ui.rove.set(row.key, index);
+      if (event.detail === 0) ui.advance = row.key;
+      post('digest.answer', { key: row.key, option: index, ...(event.shiftKey ? { mode: 'draft' } : {}) });
+    }
+
+    const toggle = (set, id) => (set.has(id) ? set.delete(id) : set.add(id));
+
+    function onClick(event) {
+      const target = event.target.closest('[data-act]');
+      if (!target || !root.contains(target)) return;
+      const act = target.dataset.act;
+      const { row } = resolve(target);
+      if (!row) return;
+      if (act === 'expand') toggle(ui.expanded, row.key);
+      else if (act === 'text-toggle') toggle(ui.expanded, `${row.key}:text`);
+      else if (act === 'more-options') ui.limits.set(row.key, (ui.limits.get(row.key) || view.OPTION_PAGE) + view.OPTION_PAGE);
+      else if (row.frozen) return;
+      else if (act === 'opt') {
+        // A disabled option still takes Shift+Click: putting the text in the composer never sends.
+        if (row.state === 'sending' || (!row.canSend && !event.shiftKey)) return;
+        sendAnswer(row, Number(target.dataset.i), event);
+        return;
+      } else if (act === 'draft') {
+        const option = view.draftOption(row);
+        if (option !== undefined) post('digest.answer', { key: row.key, option, mode: 'draft' });
+        return;
+      } else if (act === 'other') {
+        post('digest.other', { key: row.key });
+        if (ctx.onOther) ctx.onOther();
+        return;
+      } else if (['undo', 'seen', 'retry'].includes(act)) {
+        post(`digest.${act}`, { key: row.key });
+        return;
+      } else return;
+      rerender(row);
+    }
+
+    function onKey(event) {
+      const group = event.target.closest && event.target.closest('.dgs-options');
+      if (!group || !ARROWS.has(event.key)) return;
+      const { row, entry } = resolve(event.target);
+      if (!row) return;
+      const buttons = [...group.querySelectorAll('[data-act="opt"], [data-act="other"]')];
+      const at = buttons.indexOf(event.target);
+      if (at === -1) return;
+      const last = buttons.length - 1;
+      const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? last : Math.max(0, Math.min(last, at + (forward ? 1 : -1)));
+      event.preventDefault();
+      for (const button of buttons) button.tabIndex = button === buttons[next] ? 0 : -1;
+      const isOther = buttons[next].dataset.act === 'other';
+      ui.rove.set(row.key, isOther ? view.optionsPage(row, ui.limits.get(row.key) || view.OPTION_PAGE).shown.length : Number(buttons[next].dataset.i));
+      buttons[next].focus();
+      showSends(entry, row, isOther ? undefined : Number(buttons[next].dataset.i));
+    }
+
+    function onFocusIn(event) {
+      const { row, entry } = resolve(event.target);
+      if (!row) return;
+      const target = event.target.closest('[data-act="opt"]');
+      showSends(entry, row, target ? Number(target.dataset.i) : undefined);
+    }
+
+    function onPointerOver(event) {
+      const target = event.target.closest && event.target.closest('[data-act="opt"]');
+      if (!target) return;
+      const { row, entry } = resolve(target);
+      if (row) showSends(entry, row, Number(target.dataset.i));
+    }
+
+    root.addEventListener('click', onClick);
+    root.addEventListener('keydown', onKey);
+    root.addEventListener('focusin', onFocusIn);
+    root.addEventListener('pointerover', onPointerOver);
+    return () => {
+      root.removeEventListener('click', onClick);
+      root.removeEventListener('keydown', onKey);
+      root.removeEventListener('focusin', onFocusIn);
+      root.removeEventListener('pointerover', onPointerOver);
+    };
+  }
+
+  return { make, patch, showSends, bind };
 }
 
-module.exports = { createRowKit, COLLAPSED, DOUBLE_CLICK_MS };
+module.exports = { createRowKit, newRowUi, COLLAPSED, DOUBLE_CLICK_MS };

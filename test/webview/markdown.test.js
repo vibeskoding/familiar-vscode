@@ -109,16 +109,16 @@ test('code: the fence word is a plain word or nothing; the code is escaped; the 
   assert.equal(langOf(''), '');
   assert.equal(langOf('x'.repeat(25)), '');
   const html = render('```js\nlet a = "<b>" && 1;\n```');
-  assert.match(html, /<figure class="code" data-lang="js">/);
+  assert.match(html, /<figure class="code wrap" data-lang="js">/);
   assert.match(html, /let a = &quot;&lt;b&gt;&quot; &amp;&amp; 1;/);
   assert.match(html, /aria-label="Copy code"/);
-  assert.match(render('```\nplain\n```'), /<figure class="code"><figcaption/);
+  assert.match(render('```\nplain\n```'), /<figure class="code wrap"><figcaption/);
 });
 
 test('a mermaid fence is a diagram figure with its source as escaped text and no copy button of its own yet', () => {
   const html = render('```mermaid\ngraph TD; A-->B;\n```');
   assert.match(html, /<figure class="diagram"[^>]*><pre class="diagram-source"><code>graph TD; A--&gt;B;<\/code><\/pre><\/figure>/);
-  assert.doesNotMatch(html, /class="code"/);
+  assert.doesNotMatch(html, /class="code wrap"/);
 });
 
 test('a mermaid fence that is still open (a streaming reply, a cut message) is marked data-open; a closed one, with backticks or tildes, is not', () => {

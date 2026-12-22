@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
 
 ### Changed
+- Chat panel: code blocks wrap by default, show at most 10 drawn lines until **Show more**, and never a cut line. A format that draws its content (table, diagram) does the same while it shows its source.
 - Chat panel: **Rewind** and **Copy** of your messages are at the left of the bubble, and the bubble reaches the right edge of the column.
 - Chat panel: the permission-mode menu has compact rows with an icon, a name and one line each, sits above its button, and marks the current mode. On Linux and macOS every mode of the session can be picked: Familiar reads the session's screen before and after each Shift+Tab, and stops when the screen does not confirm it. The question before a switch stays. While a turn runs, a switch that would pass through a looser mode is refused.
 - Chat panel: one popover is open at a time. It closes when focus moves (the message box included), when you type elsewhere, on Esc (without stopping the turn), on a press or scroll outside it and when the panel loses focus.
@@ -33,6 +34,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Chat panel: inline code is a little smaller than the text around it, whatever the screen's scaling: its letters and digits are never taller than the body's.
+- Chat panel: the header of a code block no longer slides over its code near the pinned prompt, which cut wrapped lines and hid the scrollbar. Paths in code are underlined only under the pointer, with keyboard focus or while Ctrl or Cmd is held.
 - Chat panel: a message that ends with a picture or a file is sent. It could stay unsent in the session's input box, because Enter picked the CLI's file completion for the last `@path`.
 - Chat panel: tables, diagrams, data tables and display math start at the left edge with the text instead of being centred, and a table's copy button stands beside it without adding height.
 - Chat panel `/` menu: a command whose screen only the terminal shows (Rewind, MCP, Plugins, Hooks, Memory, Permissions, Sandbox, Usage, Status) now opens the terminal and says why. It used to report "could not be sent" and leave the screen open where nobody saw it. Behind a running turn the command is said to be queued, and the terminal opens when the turn ends.

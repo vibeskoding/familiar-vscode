@@ -318,7 +318,7 @@
 
 .bubble-text.slash {
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-tx-code-size);
+  font-size: var(--familiar-tx-inline-code-size);
   font-weight: var(--familiar-tx-slash-weight);
 }
 
@@ -879,7 +879,7 @@ figure.code {
 }
 
 .code-body {
-  padding: 0 var(--familiar-tx-bubble-pad-x) var(--familiar-tx-bubble-pad-x);
+  padding: var(--familiar-tx-bubble-pad-x);
   overflow-x: auto;
   tab-size: 4;
 }
@@ -889,15 +889,27 @@ figure.code {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-/* The header of a code block: the language or file name, then Copy, Wrap and Open in editor. It stays in view while a long block scrolls, under
-   the pinned prompt; the fill is laid over the panel fill so a translucent theme colour never lets the code show through. */
+/* The header row of a code block: the language or file name (nothing when unknown), then Copy, Wrap and Open in editor. The fill is laid over
+   the panel fill so a translucent theme colour never lets the code show through. */
 .code-head {
+  gap: var(--familiar-tx-chip-pad-x);
+  min-height: var(--familiar-tx-action-pitch);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
+  background: linear-gradient(var(--familiar-code-bg), var(--familiar-code-bg)), var(--familiar-bg);
+}
+
+/* Only an opened long block keeps its header in view while it scrolls, under the pinned prompt. A sticky header on a short block that sits near
+   the pinned prompt would be pushed down over its own code. */
+figure.code[data-long].open .code-head {
   position: sticky;
   top: var(--familiar-pinned-h, 0px);
   z-index: 1;
-  gap: var(--familiar-tx-chip-pad-x);
-  border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
-  background: linear-gradient(var(--familiar-code-bg), var(--familiar-code-bg)), var(--familiar-bg);
+}
+
+/* The body's own corners follow the box, so its horizontal scrollbar is not cut by them. */
+.code-body:has(+ .code-more[hidden]) {
+  border-radius: 0 0 var(--familiar-tx-code-radius) var(--familiar-tx-code-radius);
 }
 
 .code-lang {
@@ -910,6 +922,7 @@ figure.code {
 .code-actions {
   display: flex;
   flex: none;
+  margin-inline-start: auto;
 }
 
 .code-wrap[aria-pressed='true'] {
@@ -922,9 +935,18 @@ figure.code.wrap .code-body code {
   overflow-wrap: anywhere;
 }
 
-figure.code[data-long]:not(.open) .code-body {
+/* A folded textual block (a code block, or a drawn format showing its source) ends after a whole number of drawn lines: the text itself is
+   clipped, outside the body's padding and scrollbar, so no part of the next line shows. */
+figure.code:not(.open) .code-body code,
+figure.rnd:not(.open) .rnd-source code {
+  display: block;
   max-height: calc(var(--familiar-tx-code-line) * var(--familiar-tx-code-collapse-lines));
-  overflow-y: hidden;
+  overflow-y: clip;
+}
+
+.code-more[hidden],
+figure.rnd[data-view='preview'] > .code-more {
+  display: none;
 }
 
 .code-more.link-button {
@@ -2486,6 +2508,17 @@ body:not(.link-mod) .file-link:hover {
 
 .fpath:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* Code keeps its paths quiet: the colour marks them, the underline shows on the pointed or focused one and, while the modifier is held, on all. */
+.code-body .fpath[data-linked] {
+  text-decoration-line: none;
+}
+
+.code-body .fpath[data-linked]:hover,
+.code-body .fpath[data-linked]:focus-visible,
+body.link-mod .code-body .fpath[data-linked] {
+  text-decoration-line: underline;
 }
 
 /* The inline notice of a path that is gone, not created yet or refused: not a dialog, over the bottom of the list, dismissed by its button or Esc. */

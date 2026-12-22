@@ -36,7 +36,7 @@ const { watchDialogCode } = require('./dialog-code');
 const { createPage: createRendererPage } = require('./renderers/registry');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
-const { codeSizesFor } = require('./code-size');
+const { watchCodeSize } = require('./code-size');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
 const foldText = require('../core/chat-fold');
@@ -1181,29 +1181,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // ---------- code size, theme, lifecycle ----------
 
-  const codeFit = { key: '', canvas: document.createElement('canvas') };
-  /**
-   * Fit the code sizes to the body text by x-height (code-size.js). The key of the fonts is compared first, so a theme change or an unrelated style write costs
-   * two string reads, and a measurement happens once per font change. The sizes are written only when they change: the root style attribute is watched.
-   */
-  function fitCodeSize() {
-    const body = getComputedStyle(el.scroller);
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--familiar-font-mono').trim();
-    const key = `${body.fontFamily}|${body.fontSize}|${mono}`;
-    if (key === codeFit.key || !mono) return;
-    codeFit.key = key;
-    const sizes = codeSizesFor({ bodyFamily: body.fontFamily, bodySize: Number.parseFloat(body.fontSize), codeFamily: mono, canvas: codeFit.canvas });
-    const root = document.documentElement.style;
-    for (const [name, size] of [['--familiar-tx-inline-code-size', sizes && `${sizes.inline}em`], ['--familiar-tx-code-size', sizes && `${sizes.block}px`]]) {
-      if (!size) root.removeProperty(name);
-      else if (root.getPropertyValue(name) !== size) root.setProperty(name, size);
-    }
-  }
-
   build();
-  fitCodeSize();
+  watchCodeSize(el.scroller, filesAbort.signal);
   const unwatchTables = watchTables(document.body);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
   // The dialogs (Agents, Decisions) draw the same Markdown outside the list.
   const dialogCode = watchDialogCode({
     scroller: el.scroller, colour: (code, word) => colourer.colour(code, word), actions,
@@ -1213,20 +1193,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
   });
 
-  const themeWatcher = new MutationObserver(() => {
-    fitCodeSize();
-    formats.themeChanged();
-  });
+  const themeWatcher = new MutationObserver(() => formats.themeChanged());
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  // A change of the editor font settings arrives as new variables on the root element: fit again.
-  const fontWatcher = new MutationObserver(fitCodeSize);
-  fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
     filesAbort.abort();
     themeWatcher.disconnect();
-    fontWatcher.disconnect();
     unwatchTables();
     list.dispose();
     agentSub.dispose();

@@ -50,7 +50,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Commands the composer may offer | Unchanged: the static list (decision #24) |
 | Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
 | Refused on open | A session the Claude Code panel holds (see D-5), a session that runs where Familiar cannot identify it (a terminal, a window without Familiar), and an empty chat |
-| `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.claudePanel.enabled` is on |
+| `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.officialPanel.enabled` is on |
 
 ## D-5. Two switches, and the Claude Code panel as a held session (2026-12-22)
 
@@ -59,11 +59,13 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Setting | Default | Gates |
 |---|---|---|
 | `familiar.attachInTerminal.enabled` | `false` | Attach to Terminal: the command, its menu entries, the Attach button of the other-folder question, and every internal fallback that would open a terminal (the question, the refused-panel fallback, the busy-session notice) |
-| `familiar.claudePanel.enabled` | `false` | Retry in Chat Panel, Send to Background, the stop-and-continue flow and its pre-filled continue prompt, the actions on a Claude Code chat tab opening or closing (`keepOnClose`, `continueOnClose`, `autoHandoff`), the recovery after a reload, and the other-folder question (`otherFolderOpen`) |
+| `familiar.officialPanel.enabled` | `false` | Retry in Chat Panel, Send to Background, the stop-and-continue flow and its pre-filled continue prompt, the actions on a Claude Code chat tab opening or closing (`keepOnClose`, `continueOnClose`, `autoHandoff`), the recovery after a reload, and the other-folder question (`otherFolderOpen`) |
 
 While a switch is off its commands are hidden from the Command Palette and from every menu (`when` on `config.familiar.<switch>.enabled`), and the code refuses what still runs it (a keybinding, a task, a `command:` link) with one note naming the setting, before anything is asked. Each use reads the setting again, and only the boolean `true` counts as on. The command ids do not change.
 
-A session the Claude Code panel holds (a row with `inPanel` or `inOtherWindow`) keeps its row, state and actions that can still be shown. Open does not attach it (a second process would fork the conversation): with `familiar.claudePanel.enabled` off it says "Open in the Claude Code panel, or close it there first"; with it on, Open focuses that chat as before.
+A session the Claude Code panel holds (a row with `inPanel` or `inOtherWindow`) keeps its row, state and actions that can still be shown. Open does not attach it (a second process would fork the conversation): with `familiar.officialPanel.enabled` off it says "Open in the Claude Code panel, or close it there first"; with it on, Open focuses that chat as before.
+
+**New Session.** While `familiar.officialPanel.enabled` is off, `familiar.newSession`, `familiar.newSessionIn` and the `new` request from another window open a new chat tab in the Familiar panel (`ChatPanels.openNew(folder)`, which E7's starter fills), never the official panel URL, a terminal or another window. With it on they keep today's behaviour.
 
 **Alternatives declined.** One setting for both features (the owner named two); deleting the code (the owner wants it kept, switched off).
 

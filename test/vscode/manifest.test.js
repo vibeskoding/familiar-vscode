@@ -12,8 +12,7 @@ const settingKeys = Object.keys(contributes.configuration.properties);
 const viewIds = Object.values(contributes.views).flat().map((v) => v.id);
 const colorIds = contributes.colors.map((c) => c.id);
 // familiar.claudePath is the one own id that names the CLI it configures; the brief and the notification text fix that name.
-// `familiar.claudePanel.enabled`: the name the owner gave the switch of the hand-off to the Claude Code panel (2026-12-22); it names the panel it hands off to.
-const NAMES_THE_CLI = ['familiar.claudePath', 'familiar.claudePanel.enabled'];
+const NAMES_THE_CLI = ['familiar.claudePath'];
 const TRUST_GATED = ['newSession', 'newSessionIn', 'attach', 'sendToBackground', 'rename', 'respawn', 'logs', 'openAgentView']
   .map((c) => `familiar.${c}`);
 
@@ -190,7 +189,7 @@ test('Retry in Chat Panel is offered only on a row the chat panel refused (the .
   const command = contributes.commands.find((c) => c.command === 'familiar.openInChatPanel');
   assert.equal(command.title, 'Retry in Chat Panel');
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.openInChatPanel');
-  assert.equal(entry.when, '(viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/) && config.familiar.claudePanel.enabled');
+  assert.equal(entry.when, '(viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/) && config.familiar.officialPanel.enabled');
   const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/\)/)[1]).test(value);
   for (const yes of ['projects.saved.retry', 'projects.saved.elsewhere.retry', 'search.saved.retry', 'background.bg.stopped.groupable.retry', 'projects.bg.running.elsewhere.retry']) assert.ok(shown(yes), yes);
   for (const no of ['projects.saved', 'projects.saved.elsewhere', 'background.bg.stopped.groupable', 'archived', 'archived.retry', 'projects.panelHere.retry', 'active.panelHere.retry', 'projects.folder', 'search.hit.retry']) assert.equal(shown(no), false, no);

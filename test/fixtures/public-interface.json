@@ -93,9 +93,6 @@
         "custom"
       ]
     },
-    "familiar.claudePanel.enabled": {
-      "type": "boolean"
-    },
     "familiar.claudePath": {
       "type": "string",
       "scope": "machine"
@@ -115,6 +112,9 @@
       "scope": "application"
     },
     "familiar.notify": {
+      "type": "boolean"
+    },
+    "familiar.officialPanel.enabled": {
       "type": "boolean"
     },
     "familiar.otherFolderOpen": {

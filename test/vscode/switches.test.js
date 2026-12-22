@@ -11,9 +11,9 @@ const { waitFor } = require('./harness');
 const { holds } = require('./when');
 
 const ATTACH = 'config.familiar.attachInTerminal.enabled';
-const PANEL = 'config.familiar.claudePanel.enabled';
+const PANEL = 'config.familiar.officialPanel.enabled';
 const ATTACH_SETTING = 'familiar.attachInTerminal.enabled';
-const PANEL_SETTING = 'familiar.claudePanel.enabled';
+const PANEL_SETTING = 'familiar.officialPanel.enabled';
 const GATED = { 'familiar.attach': ATTACH, 'familiar.sendToBackground': PANEL, 'familiar.openInChatPanel': PANEL };
 const MENUS = ['view/item/context', 'editor/title', 'editor/title/context', 'commandPalette'];
 const HELD = 'Open in the Claude Code panel, or close it there first';
@@ -38,10 +38,10 @@ test('both settings are booleans that default to false, with the window scope of
   }
 });
 
-test('the settings of the retained hand-off say that they apply only while familiar.claudePanel.enabled is on', () => {
+test('the settings of the retained hand-off say that they apply only while familiar.officialPanel.enabled is on', () => {
   const props = MANIFEST.contributes.configuration.properties;
   for (const key of ['familiar.keepOnClose', 'familiar.continueOnClose', 'familiar.autoHandoff', 'familiar.otherFolderOpen']) {
-    assert.match(props[key].markdownDescription, /Used only while `familiar\.claudePanel\.enabled` is on/, key);
+    assert.match(props[key].markdownDescription, /Used only while `familiar\.officialPanel\.enabled` is on/, key);
   }
 });
 
@@ -54,7 +54,7 @@ test('every menu entry of a gated command carries the clause of its switch, and 
     for (const e of entries) assert.match(e.when, new RegExp(`(^|&& )${flag.replace(/\./g, '\\.')}$`), `${e.menu} ${command}: ${e.when}`);
     assert.ok(entriesOf(command).some((e) => e.menu === 'commandPalette'), `${command} is in the palette table, so it can be hidden there`);
   }
-  const mention = (e) => /config\.familiar\.(attachInTerminal|claudePanel)\.enabled/.test(e.when || '');
+  const mention = (e) => /config\.familiar\.(attachInTerminal|officialPanel)\.enabled/.test(e.when || '');
   for (const menu of MENUS) {
     for (const e of MANIFEST.contributes.menus[menu]) assert.equal(mention(e), Object.hasOwn(GATED, e.command), `${menu} ${e.command}`);
   }
@@ -119,7 +119,7 @@ for (const command of ['familiar.attach', 'familiar.sendToBackground', 'familiar
       assert.equal(t.run.fake.state.panels.length, 0);
       const notes = t.messages('info');
       assert.equal(notes.length, 2, 'one note per request');
-      assert.match(notes[0].message, command === 'familiar.attach' ? /Attach to Terminal is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.claudePanel\.enabled/);
+      assert.match(notes[0].message, command === 'familiar.attach' ? /Attach to Terminal is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.officialPanel\.enabled/);
     } finally {
       t.cleanup();
     }
@@ -182,7 +182,7 @@ test('a notification button, a row click and Open never attach or hand off: with
   }
 });
 
-test('a Claude Code chat tab that opens or closes starts and stops nothing while familiar.claudePanel.enabled is off', async () => {
+test('a Claude Code chat tab that opens or closes starts and stops nothing while familiar.officialPanel.enabled is off', async () => {
   const t = offWindow();
   try {
     const other = t.dir('elsewhere');
@@ -312,7 +312,7 @@ test('familiar.open on a running background job does not stop, restart or attach
 // ---------- a session the Claude Code panel holds ----------
 
 for (const [where, mark] of [['this window', { inPanel: true }], ['another window', { inOtherWindow: true }]]) {
-  test(`Open on a session the Claude Code panel holds in ${where} says so in one line and opens nothing while familiar.claudePanel.enabled is off`, async () => {
+  test(`Open on a session the Claude Code panel holds in ${where} says so in one line and opens nothing while familiar.officialPanel.enabled is off`, async () => {
     const t = offWindow();
     try {
       const outside = t.dir('held-outside');
@@ -329,7 +329,7 @@ for (const [where, mark] of [['this window', { inPanel: true }], ['another windo
   });
 }
 
-test('with familiar.claudePanel.enabled on, Open on a session the Claude Code panel holds focuses that chat instead of refusing', async () => {
+test('with familiar.officialPanel.enabled on, Open on a session the Claude Code panel holds focuses that chat instead of refusing', async () => {
   const t = offWindow({ settings: { [PANEL_SETTING]: true } });
   try {
     const { FakeTabInputWebview } = require('./fake-vscode');
@@ -378,4 +378,65 @@ test('the state label of the official panel says so: "In Claude Code panel"', ()
   const { model } = require('../../src/core');
   assert.equal(model.STATES.panel.label, 'In Claude Code panel');
   assert.deepEqual(model.stateCounts([{ inPanel: true, sessionId: sid(9) }]), [['in Claude Code panel', 1]]);
+});
+
+// ---------- New Session ----------
+
+test('New Session opens a new chat tab in the Familiar panel while the official panel switch is off: no URL, no terminal, no window', async () => {
+  const t = offWindow();
+  try {
+    await t.command('familiar.newSession');
+    assert.equal(t.run.fake.state.panels.length, 1);
+    assert.equal(t.run.fake.state.panels[0].viewType, 'familiar.panel');
+    assert.equal(t.run.fake.state.panels[0].title, 'New chat');
+    assert.deepEqual([t.run.fake.state.opened, t.run.fake.state.terminals, t.started()], [[], [], []]);
+    await t.command('familiar.newSession');
+    assert.equal(t.run.fake.state.panels.length, 2, 'every New Session is a new tab');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('New Session in Folder opens a new chat tab here for this folder and for another one, never another window or a terminal, while the switch is off', async () => {
+  for (const pick of [FOLDER, path.join(FOLDER, '..', 'somewhere-else')]) {
+    const t = offWindow({ openDialog: () => [{ fsPath: pick }] });
+    try {
+      await t.command('familiar.newSessionIn');
+      assert.equal(t.run.fake.state.panels.length, 1, pick);
+      assert.deepEqual(t.run.fake.state.executed.filter(([id]) => id === 'vscode.openFolder'), [], 'no other window');
+      assert.deepEqual([t.run.fake.state.opened, t.run.fake.state.terminals, t.started()], [[], [], []]);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('a new-session request from another window opens a Familiar tab while the switch is off, and the official panel URL when it is on', async () => {
+  const core = require('../../src/core');
+  for (const on of [false, true]) {
+    const t = offWindow({ settings: { [PANEL_SETTING]: on } });
+    try {
+      const store = new core.pending.PendingStore(path.join(t.run.scratch, 'global-storage', 'pending.json'));
+      await store.add({ action: 'new', folder: FOLDER });
+      t.run.fake.state.windowState.fire({ focused: true });
+      await waitFor(() => t.run.fake.state.panels.length + t.run.fake.state.opened.length === 1, `the new chat (switch ${on})`);
+      assert.equal(t.run.fake.state.panels.length, on ? 0 : 1);
+      assert.equal(t.run.fake.state.opened.length, on ? 1 : 0);
+      if (on) assert.match(t.run.fake.state.opened[0], /anthropic\.claude-code\/open/);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('with the official panel switch on, New Session keeps its older behaviour: the Claude Code panel URL, no Familiar tab', async () => {
+  const t = offWindow({ settings: { [PANEL_SETTING]: true } });
+  try {
+    await t.command('familiar.newSession');
+    assert.equal(t.run.fake.state.panels.length, 0);
+    assert.equal(t.run.fake.state.opened.length, 1);
+    assert.match(t.run.fake.state.opened[0], /anthropic\.claude-code\/open/);
+  } finally {
+    t.cleanup();
+  }
 });

@@ -414,8 +414,19 @@ function activate(context) {
   };
 
   // ---------- open / move ----------
+  /**
+   * New chat in the Familiar panel: the one small interface New Session uses while the Claude Code panel is off. `folder` (optional)
+   * is where the session starts; it goes to the panel, whose starter (epic E7) places the session, and the panel opens a draft tab now.
+   */
+  const openNewInFamiliar = (folder) => panels.openNew(folder);
+
+  /** New Session in this window's folder: the Familiar panel, or with familiar.officialPanel.enabled on, the Claude Code panel (a terminal when that extension is missing). */
   const openNewChat = async () => {
     if (!requireTrust('New Session')) return;
+    if (!switches.isOfficialPanelOn()) {
+      await openNewInFamiliar(folders()[0]);
+      return;
+    }
     if (!hasClaudeExtension()) {
       terminals.open(`new:${Date.now()}`, 'claude', [], folders()[0]);
       return;
@@ -756,7 +767,8 @@ function activate(context) {
       const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: 'Start a session here' });
       if (!picked) return;
       const dir = picked[0].fsPath;
-      if (folders().some((f) => path.resolve(f) === path.resolve(dir))) await openNewChat();
+      if (!switches.isOfficialPanelOn()) await openNewInFamiliar(dir);
+      else if (folders().some((f) => path.resolve(f) === path.resolve(dir))) await openNewChat();
       else if (hasClaudeExtension()) await inFolderWindow(dir, { action: 'new' });
       else terminals.open(`new:${Date.now()}`, `claude · ${path.basename(dir)}`, [], dir);
     },
@@ -765,7 +777,7 @@ function activate(context) {
       const s = await pick(arg, (x) => x.sessionId);
       if (s) await panels.open(s);
     },
-    'familiar.openInChatPanel': gated(switches.CLAUDE_PANEL, async (arg) => {
+    'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);
     }),
@@ -788,7 +800,7 @@ function activate(context) {
       if (s) await moving.run(s);
     },
     'familiar.attach': gated(switches.ATTACH, async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); }),
-    'familiar.sendToBackground': gated(switches.CLAUDE_PANEL, async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); }),
+    'familiar.sendToBackground': gated(switches.OFFICIAL_PANEL, async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); }),
     'familiar.rename': rename,
     'familiar.moveToGroup': async (arg) => {
       const s = await pick(arg, bg);
@@ -952,7 +964,7 @@ function activate(context) {
     if (life.disposed) return;
     recovered = true;
     // Recovery is the same thing as continuing in Background on close: it follows the same setting.
-    for (const s of switches.isClaudePanelOn() && cfg().get('keepOnClose') && isTrusted() ? seen : []) {
+    for (const s of switches.isOfficialPanelOn() && cfg().get('keepOnClose') && isTrusted() ? seen : []) {
       const live = data.sessions.some((x) => x.sessionId === s.sessionId && (x.inPanel || x.inOtherWindow || x.kind === 'background'));
       if (!live && s.cwd) handoff.toBackground({ ...s, pid: undefined }, s.name, s.status === 'busy');
     }

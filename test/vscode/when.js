@@ -4,7 +4,7 @@
 const { MANIFEST } = require('./fake-vscode');
 
 /** The context keys of the two feature switches: off in the manifest, on here so the menus of the older suites are the full ones. */
-const SWITCHES = Object.freeze({ 'config.familiar.attachInTerminal.enabled': true, 'config.familiar.claudePanel.enabled': true });
+const SWITCHES = Object.freeze({ 'config.familiar.attachInTerminal.enabled': true, 'config.familiar.officialPanel.enabled': true });
 
 /** Whether `when` holds for a tree item of `view` (default Background) with `viewItem`; `flags` are the context keys that are on. */
 function holds(when, viewItem, flags = {}, view = 'familiar.background') {

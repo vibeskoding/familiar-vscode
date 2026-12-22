@@ -21,7 +21,7 @@ const MOVE_TO_FOLDER = 'Move to Folder…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
 const ATTACH_TO_TERMINAL = 'Attach to Terminal';
 // Shown when the Claude Code panel already runs the session: attaching a second process to it would fork the conversation.
-const HELD_BY_CLAUDE_PANEL = 'Open in the Claude Code panel, or close it there first';
+const HELD_BY_OFFICIAL_PANEL = 'Open in the Claude Code panel, or close it there first';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
 // Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
@@ -311,7 +311,7 @@ class Handoff {
    * `familiar.otherFolderOpen` says (the panel resumes only sessions of this window's folder). Only while the Claude Code panel switch is on.
    */
   async openInChatPanel(s) {
-    if (switches.refuseIfOff(switches.CLAUDE_PANEL)) return;
+    if (switches.refuseIfOff(switches.OFFICIAL_PANEL)) return;
     await this.claim(s);
     if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
@@ -420,7 +420,7 @@ class Handoff {
    */
   async handToPanel(s, failedTab, { confirm = false, ownCdJob } = {}) {
     const { runJob, tick } = this.deps;
-    if (!switches.isClaudePanelOn()) return;
+    if (!switches.isOfficialPanelOn()) return;
     await this.claim(s);
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
@@ -496,7 +496,7 @@ class Handoff {
    */
   async toBackground(s, label, wasBusy) {
     const { life, runClaude, tick } = this.deps;
-    if (!switches.isClaudePanelOn() || !isTrusted() || this.handing.has(s.sessionId)) return;
+    if (!switches.isOfficialPanelOn() || !isTrusted() || this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     let release;
     try {
@@ -542,8 +542,8 @@ class Handoff {
    */
   async heldByClaudePanel(s) {
     if (!this.panelHolder(s)) return false;
-    if (switches.isClaudePanelOn()) await this.focusIfOpen(s);
-    else notify.info(HELD_BY_CLAUDE_PANEL);
+    if (switches.isOfficialPanelOn()) await this.focusIfOpen(s);
+    else notify.info(HELD_BY_OFFICIAL_PANEL);
     return true;
   }
 
@@ -584,7 +584,7 @@ class Handoff {
 
   /** Close a chat tab and continue its session in the background. */
   async sendToBackground(s) {
-    if (switches.refuseIfOff(switches.CLAUDE_PANEL)) return;
+    if (switches.refuseIfOff(switches.OFFICIAL_PANEL)) return;
     if (!requireTrust('Send to Background')) return;
     const tab = chatTabs().find((t) => t.label === s.name);
     const wasBusy = s.status === 'busy';

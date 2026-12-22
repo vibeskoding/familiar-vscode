@@ -53,7 +53,7 @@ class Tabs {
    */
   onTabs(e) {
     const { handoff, tick } = this.deps;
-    if (!switches.isClaudePanelOn()) {
+    if (!switches.isOfficialPanelOn()) {
       this.known = new Set(chatTabs().map((t) => t.label));
       tick();
       return;

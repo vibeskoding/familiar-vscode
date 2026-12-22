@@ -20,7 +20,7 @@ The official Claude Code extension gives you a chat panel. Familiar fills the ga
 
 | Without Familiar | With Familiar |
 |---|---|
-| Closing a chat tab stops its session, even in the middle of a task. | With `familiar.claudePanel.enabled` on, the session moves to **Background** and keeps working, including the step that was interrupted. |
+| Closing a chat tab stops its session, even in the middle of a task. | With `familiar.officialPanel.enabled` on, the session moves to **Background** and keeps working, including the step that was interrupted. |
 | Background agents live in a terminal (`claude agents`), out of sight. | They are in the sidebar with a colour per state, and you get a notice when one needs your input. |
 | The chat panel lists and resumes only the sessions of the folder open in this window. | Every session of every folder and window in one place, grouped by project, and you can move a session to another folder. |
 | Old conversations pile up. | Search inside every transcript, archive, group, and delete with a trash you can restore from. |
@@ -44,7 +44,7 @@ The official Claude Code extension gives you a chat panel. Familiar fills the ga
 |---|---|---|
 | VS Code 1.94 or newer, on Linux, macOS or Windows | Yes | Also works over Remote-SSH and WSL: install it where your project and Claude Code are. |
 | [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in | Yes | Familiar uses it to list, start, stop and resume sessions. Check in a terminal: `claude agents` opens the agent view. |
-| The official Claude Code extension for VS Code | No | Familiar opens sessions in its own panel. Its chat panel is used only when you turn on `familiar.claudePanel.enabled`. |
+| The official Claude Code extension for VS Code | No | Familiar opens sessions in its own panel. Its chat panel is used only when you turn on `familiar.officialPanel.enabled`. |
 
 Nothing else: no account, no server, no extra runtime.
 
@@ -66,7 +66,7 @@ Open **Familiar: Settings**, or search for `familiar` in Settings. The most usef
 | Setting | Default | What it does |
 |---|---|---|
 | `familiar.attachInTerminal.enabled` | `false` | Offer **Attach to Terminal** |
-| `familiar.claudePanel.enabled` | `false` | Offer the hand-off to the Claude Code panel: Retry in Chat Panel, Send to Background, and the automatic moves when a Claude Code chat tab closes or opens |
+| `familiar.officialPanel.enabled` | `false` | Offer the hand-off to the Claude Code panel: Retry in Chat Panel, Send to Background, and the automatic moves when a Claude Code chat tab closes or opens |
 | `familiar.keepOnClose` | `true` | With the hand-off on: closing a Claude Code chat tab continues the session in Background |
 | `familiar.continueOnClose` | `true` | With the hand-off on: continue a step that the closing tab interrupted |
 | `familiar.notify` | `true` | Show a notice when a background session waits for your input |
@@ -85,7 +85,7 @@ All settings: [guide](https://github.com/vibeskoding/familiar-vscode/blob/main/d
 | **Personal data** | Transcripts can contain personal data. Familiar does not copy or share it. |
 | **What it runs** | Your installed `claude` CLI (to list, stop, restart, rename and start sessions, and in terminals to attach), plus a read-only process listing (`/proc`, `ps`, or PowerShell `Get-CimInstance`) to tell which window owns which chat. |
 
-The `claude` CLI sends session content to Anthropic or your configured provider under your own account. With `familiar.claudePanel.enabled` and `familiar.continueOnClose` on, it may do so in the background after a Claude Code chat tab closes. Details: [privacy](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/privacy.md) and [what Familiar runs](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#what-familiar-runs).
+The `claude` CLI sends session content to Anthropic or your configured provider under your own account. With `familiar.officialPanel.enabled` and `familiar.continueOnClose` on, it may do so in the background after a Claude Code chat tab closes. Details: [privacy](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/privacy.md) and [what Familiar runs](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#what-familiar-runs).
 
 ## Learn more
 

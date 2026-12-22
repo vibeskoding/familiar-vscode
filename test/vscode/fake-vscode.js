@@ -288,7 +288,7 @@ function makeWorkspace(state, configuration) {
  * written before E8 test those retained features, so the fake turns them on unless a test passes `manifestDefaults: true` (the real
  * defaults) or sets them itself in `settings`.
  */
-const SWITCHES_ON = Object.freeze({ 'familiar.attachInTerminal.enabled': true, 'familiar.claudePanel.enabled': true });
+const SWITCHES_ON = Object.freeze({ 'familiar.attachInTerminal.enabled': true, 'familiar.officialPanel.enabled': true });
 
 function createFake(options = {}) {
   const state = {

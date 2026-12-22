@@ -7,9 +7,9 @@ const notify = require('./notify');
 const { cfg } = require('./editor');
 
 const ATTACH = 'attachInTerminal';
-const CLAUDE_PANEL = 'claudePanel';
-const SETTING = { [ATTACH]: 'familiar.attachInTerminal.enabled', [CLAUDE_PANEL]: 'familiar.claudePanel.enabled' };
-const WHAT = { [ATTACH]: 'Attach to Terminal', [CLAUDE_PANEL]: 'The hand-off to the Claude Code panel' };
+const OFFICIAL_PANEL = 'officialPanel';
+const SETTING = { [ATTACH]: 'familiar.attachInTerminal.enabled', [OFFICIAL_PANEL]: 'familiar.officialPanel.enabled' };
+const WHAT = { [ATTACH]: 'Attach to Terminal', [OFFICIAL_PANEL]: 'The hand-off to the Claude Code panel' };
 
 /** True only when the setting is the boolean `true`: any other value (unset, a string, null) counts as off. */
 const isOn = (which) => cfg().get(`${which}.enabled`) === true;
@@ -24,4 +24,4 @@ function refuseIfOff(which) {
   return true;
 }
 
-module.exports = { ATTACH, CLAUDE_PANEL, SETTING, isOn, isAttachOn: () => isOn(ATTACH), isClaudePanelOn: () => isOn(CLAUDE_PANEL), refusal, refuseIfOff };
+module.exports = { ATTACH, OFFICIAL_PANEL, SETTING, isOn, isAttachOn: () => isOn(ATTACH), isOfficialPanelOn: () => isOn(OFFICIAL_PANEL), refusal, refuseIfOff };

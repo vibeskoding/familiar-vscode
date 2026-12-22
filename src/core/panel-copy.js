@@ -16,6 +16,7 @@ const COPY = Object.freeze({
   'hdr.bookmark': 'Bookmarks',
   'hdr.bookmark.on': 'Hide bookmarks',
   'hdr.history': 'History',
+  'hdr.files': 'Files edited in this session',
   'hdr.new': 'New chat',
   'hdr.new.soon': 'New chat is coming soon',
   'hdr.addDir.soon': 'Adding a folder is coming soon',
@@ -43,10 +44,10 @@ const COPY = Object.freeze({
   'diff.tab.edit': '{file} \u00b7 this edit',
   'diff.tab.file': '{file} \u00b7 all edits in this session',
   'diff.tab.snippet': '{file} \u00b7 edit text only',
-  'diff.none': 'This edit is no longer in the session\'s transcript',
-  'diff.error': 'The diff could not be opened',
+  'diff.none': 'No edits to show',
+  'diff.error': 'Could not build this diff: {reason}',
   'diff.files.title': 'Files edited in this session \u00b7 {n}',
-  'diff.files.none': 'No file was edited in this session yet',
+  'diff.files.none': 'No files edited in this session yet',
   'plc.tab.new': 'New chat',
   'plc.limit': 'Too many chats are open here. Close one to open another',
   'err.load': 'This chat could not load',
@@ -160,7 +161,7 @@ const WORKING_VERBS = Object.freeze([
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
-  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
+  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.files', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
   'bm.title', 'bm.close', 'bm.list.aria', 'bm.empty', 'bm.empty.hint',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',

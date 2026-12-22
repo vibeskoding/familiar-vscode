@@ -12,6 +12,7 @@ const diffrebuild = require('../core/diffrebuild');
 const panelCopy = require('../core/panel-copy');
 const panelTrust = require('../core/panel-trust');
 const sources = require('../core/sources');
+const { forNotice, sanitizeError } = require('../core/text');
 const notify = require('./notify');
 
 const SCHEME = 'familiar-diff';
@@ -103,8 +104,8 @@ class PanelDiffs {
     this.busy.add(entry);
     try {
       await action();
-    } catch {
-      notify.error(panelCopy.copy('diff.error'));
+    } catch (error) {
+      notify.error(panelCopy.copy('diff.error', { reason: forNotice(sanitizeError(error)) || (error && error.name) || 'Error' }));
     } finally {
       this.busy.delete(entry);
     }

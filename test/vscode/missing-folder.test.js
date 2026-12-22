@@ -33,7 +33,7 @@ const movedTo = (t, dir, gone) => waitFor(
 test('opening a session whose folder is gone never says the CLI is missing: one notification offers the two moves, ignoring it starts nothing', async () => {
   const t = setup();
   try {
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     const ask = infos(t)[0];
     assert.equal(ask.message, `"Release 0.1.0" cannot open: its folder ${t.gone} no longer exists. Move it to continue it; the move recreates that folder empty for a moment.`);
     assert.deepEqual(ask.items, [MOVE_HERE, MOVE_TO_FOLDER]);
@@ -56,7 +56,7 @@ test('a session whose folder cannot stand in (a file is in its path) is explaine
     fs.writeFileSync(file, '');
     const cwd = path.join(file, 'project');
     t.write(cwd, sid(1));
-    await t.command('familiar.open', { session: { sessionId: sid(1), cwd, title: TITLE } });
+    await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd, title: TITLE } });
     const ask = warnings(t)[0];
     assert.match(ask.message, /^"Release 0\.1\.0" cannot open: its folder .* is not available \(.*now-a-file is not a folder\)\. Make it available again, for example by mounting its drive\.$/);
     assert.ok(ask.message.includes(cwd), ask.message);
@@ -90,7 +90,7 @@ test('moving a session whose folder is gone: one notification, no further questi
   const seen = [];
   const t = setup({ answers: [MOVE_HERE], onCall: (args, opts) => { if (args[0] === '--resume') seen.push(fs.existsSync(opts.cwd)); } });
   try {
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     await movedTo(t, FOLDER, t.gone);
     assert.match(infos(t)[0].message, /the move recreates that folder empty for a moment/);
     assert.deepEqual(warnings(t), [], 'the missing-folder notification is the only question: the move does not ask again');
@@ -112,7 +112,7 @@ test('a recreated folder that something wrote into during the move stays, and th
     onCall: (args, opts) => { if (args[0] === '--resume') fs.writeFileSync(path.join(opts.cwd, 'left.txt'), 'x'); },
   });
   try {
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     await waitFor(() => infos(t).some((m) => /could not be removed again/.test(m.message)), 'the notice that the folder stays');
     assert.equal(fs.existsSync(path.join(t.gone, 'left.txt')), true, 'content is never removed');
   } finally {
@@ -126,7 +126,7 @@ test('Move to Folder… from the missing-folder notification moves the session t
     const target = t.dir('familiar-vscode');
     t.run.fake.state.quickPick = (items) => items.find((i) => i.folder === target) || items.find((i) => i.browse);
     t.run.fake.state.openDialog = () => [{ fsPath: target }];
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     await movedTo(t, fs.realpathSync(target));
     assert.deepEqual(t.stub.cdCalls().map((c) => c.args.at(-1)), [`/cd ${fs.realpathSync(target)}`]);
     // The stand-in folder goes once the move has tidied up, a moment after the transcript arrived in the target.

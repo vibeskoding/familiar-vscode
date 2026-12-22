@@ -80,6 +80,9 @@
       "type": "number",
       "minimum": 0
     },
+    "familiar.attachInTerminal.enabled": {
+      "type": "boolean"
+    },
     "familiar.autoHandoff": {
       "type": "boolean"
     },
@@ -109,6 +112,9 @@
       "scope": "application"
     },
     "familiar.notify": {
+      "type": "boolean"
+    },
+    "familiar.officialPanel.enabled": {
       "type": "boolean"
     },
     "familiar.otherFolderOpen": {

@@ -1,8 +1,9 @@
 'use strict';
 // Familiar: every Claude Code session in one accordion (Projects with Chat Panel on top, Background, Archived).
-// A click opens the session in the Claude Code chat panel (a terminal when that extension is missing). Closing a chat
-// tab keeps its session running in the background; opening it again hands it back to the panel. A session of another
-// folder can be moved into this project (this window's folder), so the panel can resume it.
+// A click, Open and every notification button open the session in the Familiar panel (a tab of this window), whatever its folder.
+// Two features are off by default, each behind its own setting (switches.js): Attach to Terminal, and the hand-off to the chat
+// panel of the Claude Code extension (Retry in Chat Panel, Send to Background; closing a chat tab keeps its session running in
+// the background, opening one hands it back). A session of another folder can be moved into this project (this window's folder).
 // It calls only documented CLIs (`claude agents --json --all`, `attach`, `stop`, `rm`, `respawn`, `logs`, `--bg`,
 // `--resume`), reads Claude Code's session files and the summary fields of agent-view job state files, and never reads
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
@@ -26,6 +27,7 @@ const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
 const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
+const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
@@ -133,7 +135,7 @@ function activate(context) {
     setSessions(rows) { data.sessions = stableRows(data.sessions, rows); },
     setProjects(rows) { data.projects = stableRows(data.projects, rows); },
     // Everything besides the two lists that the rows are built from; the views rebuild when this string changes (views.js `inputKey`).
-    stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys()]),
+    stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys(), panels.openIds()]),
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
     // removal is waiting for its restore window is hidden everywhere (Background, the badge, the batch actions).
     // A stopped job of a conversation that Claude Code continued in a newer session after compacting it is superseded: hidden here,
@@ -161,6 +163,8 @@ function activate(context) {
     }),
     // Retry in Chat Panel shows only for a session the chat panel refused since its last activity.
     retryable: (s) => panelRefused(context.globalState.get(UNRESOLVABLE_KEY), s),
+    // A session with a tab in this window's Familiar panel: the registry of ChatPanels decides (a mark on the row, not a state).
+    inFamiliarPanel: (s) => Boolean(s && s.sessionId) && panels.has(s.sessionId),
     // The Chat Panel group of Projects carries Familiar's own mark in orange (one file per theme brightness).
     chatPanelIcon: context.extensionPath ? {
       light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-light.svg')),
@@ -183,7 +187,7 @@ function activate(context) {
     }),
   };
   const panels = new ChatPanels({
-    context, life, data, folders, input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
+    context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
   });
   const providers = {
@@ -219,7 +223,7 @@ function activate(context) {
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
       notify.info(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
-        .then((c) => { if (c === 'Open' && !life.disposed) handoff.openWithoutStopping(s); });
+        .then((c) => { if (c === 'Open' && !life.disposed) handoff.open(s); });
     }
   };
 
@@ -431,8 +435,19 @@ function activate(context) {
   };
 
   // ---------- open / move ----------
+  /**
+   * New chat in the Familiar panel: the one small interface New Session uses while the Claude Code panel is off. `folder` (optional)
+   * is where the session starts; it goes to the panel, whose starter (epic E7) places the session, and the panel opens a draft tab now.
+   */
+  const openNewInFamiliar = (folder) => panels.openNew(folder);
+
+  /** New Session in this window's folder: the Familiar panel, or with familiar.officialPanel.enabled on, the Claude Code panel (a terminal when that extension is missing). */
   const openNewChat = async () => {
     if (!requireTrust('New Session')) return;
+    if (!switches.isOfficialPanelOn()) {
+      await openNewInFamiliar(folders()[0]);
+      return;
+    }
     if (!hasClaudeExtension()) {
       terminals.open(`new:${Date.now()}`, 'claude', [], folders()[0]);
       return;
@@ -454,6 +469,7 @@ function activate(context) {
   const stopJob = createStopJob({ runJob, cwdFor, agents, life, timeoutMs: EXIT_TIMEOUT_MS });
   const handoff = new Handoff({
     life, agents, data, stopJob, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick, claim,
+    openInFamiliarPanel: (s) => panels.open(s),
     askTimeoutMs: notify.CONFIRM_TIMEOUT_MS,
     moveHere: (s, options) => moving.run(s, options),
     moveToFolder: (s, options) => moving.runToFolder(s, options),
@@ -470,7 +486,7 @@ function activate(context) {
   };
 
   const requestDeps = {
-    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.openWithoutStopping(s),
+    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.open(s),
   };
 
   /** Requests from other windows are ignored in Restricted Mode and picked up after trust is granted. */
@@ -755,6 +771,15 @@ function activate(context) {
   };
 
   // ---------- commands ----------
+  /**
+   * A command of a feature that has its own switch. The menus and the Command Palette hide it while the switch is off; this is
+   * the other half, for what still runs it (a keybinding, a task, a `command:` link, an old walkthrough): it is refused with a note
+   * before anything is asked or started. The switch is read when the command runs, so a change applies at once.
+   */
+  function gated(which, run) {
+    return (...args) => (switches.refuseIfOff(which) ? undefined : run(...args));
+  }
+
   const commands = {
     'familiar.refresh': refreshEverything,
     'familiar.newSession': openNewChat,
@@ -763,7 +788,8 @@ function activate(context) {
       const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: 'Start a session here' });
       if (!picked) return;
       const dir = picked[0].fsPath;
-      if (folders().some((f) => path.resolve(f) === path.resolve(dir))) await openNewChat();
+      if (!switches.isOfficialPanelOn()) await openNewInFamiliar(dir);
+      else if (folders().some((f) => path.resolve(f) === path.resolve(dir))) await openNewChat();
       else if (hasClaudeExtension()) await inFolderWindow(dir, { action: 'new' });
       else terminals.open(`new:${Date.now()}`, `claude · ${path.basename(dir)}`, [], dir);
     },
@@ -772,10 +798,10 @@ function activate(context) {
       const s = await pick(arg, (x) => x.sessionId);
       if (s) await panels.open(s);
     },
-    'familiar.openInChatPanel': async (arg) => {
+    'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);
-    },
+    }),
     // The batch actions of a folder group: own commands with titles that name the sessions (never the folder on disk).
     'familiar.group.stop': (arg) => batch('stop', arg, (f) => groupActions.stop(f)),
     'familiar.group.kill': (arg) => batch('kill', arg, (f) => groupActions.kill(f)),
@@ -794,8 +820,8 @@ function activate(context) {
       const s = await pick(arg, (x) => model.isElsewhere(x, folders()));
       if (s) await moving.run(s);
     },
-    'familiar.attach': async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); },
-    'familiar.sendToBackground': async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); },
+    'familiar.attach': gated(switches.ATTACH, async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); }),
+    'familiar.sendToBackground': gated(switches.OFFICIAL_PANEL, async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); }),
     'familiar.rename': rename,
     'familiar.moveToGroup': async (arg) => {
       const s = await pick(arg, bg);
@@ -960,7 +986,7 @@ function activate(context) {
     if (life.disposed) return;
     recovered = true;
     // Recovery is the same thing as continuing in Background on close: it follows the same setting.
-    for (const s of cfg().get('keepOnClose') && isTrusted() ? seen : []) {
+    for (const s of switches.isOfficialPanelOn() && cfg().get('keepOnClose') && isTrusted() ? seen : []) {
       const live = data.sessions.some((x) => x.sessionId === s.sessionId && (x.inPanel || x.inOtherWindow || x.kind === 'background'));
       if (!live && s.cwd) handoff.toBackground({ ...s, pid: undefined }, s.name, s.status === 'busy');
     }

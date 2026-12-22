@@ -7,11 +7,11 @@ const path = require('path');
 const { MANIFEST } = require('./fake-vscode');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { waitFor } = require('./harness');
-const { menuFor } = require('./when');
+const { menuFor, SWITCHES } = require('./when');
 const baseline = require('./menu-baseline.json');
 
 const BASE = { contributes: { menus: { 'view/item/context': baseline.entries } } };
-const FLAGS = [{ isWorkspaceTrusted: true }, { isWorkspaceTrusted: true, 'familiar.grouping.custom': true }];
+const FLAGS = [{ isWorkspaceTrusted: true, ...SWITCHES }, { isWorkspaceTrusted: true, ...SWITCHES, 'familiar.grouping.custom': true }];
 const STOP = 'familiar.stop';
 const KILL = 'familiar.kill';
 const DELETE = 'familiar.deletePermanently';

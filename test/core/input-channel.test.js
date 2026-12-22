@@ -418,14 +418,14 @@ const WAITING = [
   { name: 'sandbox request', state: 'waiting', waitingFor: 'sandbox request' },
   { name: 'worker request', state: 'waiting', waitingFor: 'worker request' },
   { name: 'dialog open', state: 'waiting', waitingFor: 'dialog open' },
-  { name: 'blocked state without waitingFor', state: 'waiting', waitingFor: undefined },
+  { name: 'raw status waiting', state: 'waiting', waitingFor: undefined, raw: { status: 'waiting' } },
   { name: 'waitingFor on a state that reads done', state: 'done', waitingFor: 'permission prompt' },
 ];
 
 for (const kind of WAITING) {
   test(`waiting (${kind.name}): a send, a mode press, an add-dir and a retry write nothing; Stop is still allowed`, async () => {
     const { channel, log, world } = setup();
-    Object.assign(world.row, { state: kind.state, waitingFor: kind.waitingFor });
+    Object.assign(world.row, { state: kind.state, waitingFor: kind.waitingFor, row: kind.raw });
     assert.deepEqual(await channel.send(SID, 'looks fine, continue', { clientId: 'w1' }), { status: 'refused', reason: 'waiting' });
     assert.equal(await channel.pressMode(SID), 'waiting');
     assert.deepEqual(await channel.addDir(SID, OUTSIDE), { status: 'refused', reason: 'waiting' });
@@ -436,6 +436,15 @@ for (const kind of WAITING) {
     channel.dispose();
   });
 }
+
+test('an idle session (CLI: state blocked, status idle, no waitingFor) is NOT waiting: a send is typed', async () => {
+  const { channel, log, world } = setup();
+  Object.assign(world.row, { state: 'waiting', waitingFor: undefined, row: { state: 'blocked', status: 'idle', waitingFor: null } });
+  const result = await channel.send(SID, 'sudah?', { clientId: 'i1' });
+  assert.notEqual(result.status, 'refused', JSON.stringify(result));
+  assert.equal(log.writes.length > 0, true, 'the paste frame was written');
+  channel.dispose();
+});
 
 test('waiting: a prompt that appears after the settle is caught by the second read, before the paste', async () => {
   const { channel, log, world } = setup();

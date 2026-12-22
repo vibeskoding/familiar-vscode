@@ -269,7 +269,7 @@ test('the other otherFolderOpen modes are unchanged: folderWindow asks the folde
     const t = question();
     try {
       t.fake.state.userSettings['familiar.otherFolderOpen'] = mode;
-      await t.handoff.open(t.session);
+      await t.handoff.openInChatPanel(t.session);
       check(t.calls);
       const offers = t.fake.state.messages.filter((m) => m.items.includes('Move to Folder…'));
       assert.equal(offers.length, mode === 'currentWindow' ? 1 : 0, `${mode}: the move offer only for currentWindow`);
@@ -283,7 +283,7 @@ test('the other otherFolderOpen modes are unchanged: folderWindow asks the folde
 test('ask (the default) through Open shows the question and starts nothing until it is answered', async () => {
   const t = question();
   try {
-    await t.handoff.open(t.session);
+    await t.handoff.openInChatPanel(t.session);
     await waitFor(() => t.fake.state.messages.length === 1, 'the question');
     assert.deepEqual(t.fake.state.messages[0].items, [OPEN_ITS_PROJECT, MOVE_HERE, ATTACH]);
     nothingHappened(t.calls);
@@ -441,7 +441,7 @@ test('the Open question\'s Move to This Project moves and then opens the session
   try {
     t.showProjects();
     await waitFor(() => t.inSubfolderNode(), 'the session under its subfolder in Projects');
-    await t.command('familiar.open', { session: t.session });
+    await t.command('familiar.openInChatPanel', { session: t.session });
     await waitFor(() => t.run.fake.state.opened.length === 1, 'the chat panel');
     assert.deepEqual(t.run.fake.state.opened, [`vscode://anthropic.claude-code/open?session=${sid(1)}`]);
     await waitFor(async () => (await t.inFolderRow()) && !(await t.inSubfolderNode()), 'the moved row under its new folder');
@@ -454,7 +454,7 @@ test('the Open question\'s Move to This Project moves and then opens the session
 test('otherFolderOpen = move still moves and opens on a click', async () => {
   const t = inSubfolder('mode-move', { settings: { 'familiar.otherFolderOpen': 'move' }, answers: ['Move Here'] });
   try {
-    await t.command('familiar.open', { session: t.session });
+    await t.command('familiar.openInChatPanel', { session: t.session });
     await waitFor(() => t.run.fake.state.opened.length === 1, 'the chat panel');
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
   } finally {

@@ -41,7 +41,7 @@ test('opening a background row whose id is "--all" never runs claude stop or rm'
   try {
     // The session's conversation is on disk, so the question is only about the id (an unreadable transcript asks first).
     ensureJobStates([row({ id: '--all', status: 'waiting' })], { configDir: run.configDir });
-    await run.fake.vscode.commands.executeCommand('familiar.open', { session: row({ id: '--all', status: 'waiting' }) });
+    await run.fake.vscode.commands.executeCommand('familiar.openInChatPanel', { session: row({ id: '--all', status: 'waiting' }) });
     assert.deepEqual(stub.jobCalls(), []);
     assert.ok(errors(run).some((m) => /Could not open .* in the chat panel: the background session has no valid id/.test(m.message)));
   } finally {
@@ -69,7 +69,7 @@ test('removing the empty row "--all" from the notice never runs claude rm', asyn
   const stub = stubRun();
   const run = activateExtension(withClaude({ answers: ['Remove'] }));
   try {
-    await run.fake.vscode.commands.executeCommand('familiar.open', { session: row({ id: '--all', pid: undefined, empty: true }) });
+    await run.fake.vscode.commands.executeCommand('familiar.openInChatPanel', { session: row({ id: '--all', pid: undefined, empty: true }) });
     assert.deepEqual(stub.jobCalls(), []);
   } finally {
     stub.restore();
@@ -120,7 +120,7 @@ test('Restart in a trusted workspace acts at once: one respawn of the job, no qu
   }
 });
 
-test('a pending open for a running background session attaches it and never stops it', async () => {
+test('a pending open for a running background session opens the Familiar panel and never stops, attaches or hands it to the Claude Code panel', async () => {
   const core = require('../../src/core');
   const stub = stubRun({ listing: () => [row({ status: 'waiting' })] });
   const run = activateExtension(withClaude());
@@ -128,8 +128,9 @@ test('a pending open for a running background session attaches it and never stop
     const store = new core.pending.PendingStore(path.join(run.scratch, 'global-storage', 'pending.json'));
     await store.add({ action: 'open', folder: FOLDER, sessionId: SESSION_ID });
     run.fake.state.windowState.fire({ focused: true });
-    await waitFor(() => run.fake.state.terminals.length > 0, 'the attach terminal');
-    assert.deepEqual(run.fake.state.terminals[0].options.shellArgs, ['attach', JOB_ID]);
+    await waitFor(() => run.fake.state.panels.length > 0, 'the Familiar panel tab');
+    assert.equal(run.fake.state.panels[0].viewType, 'familiar.panel');
+    assert.deepEqual(run.fake.state.terminals, [], 'not attached');
     assert.deepEqual(stub.jobCalls(), [], 'no stop, no rm');
     assert.deepEqual(run.fake.state.opened, [], 'not handed to the chat panel either');
   } finally {

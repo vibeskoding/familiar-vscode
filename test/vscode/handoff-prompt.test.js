@@ -141,7 +141,7 @@ test('Retry in Chat Panel of a session that is not running opens it without a pr
 test('a saved session opens in the panel without a prompt', async () => {
   const x = setup();
   try {
-    await x.handoff.open({ kind: 'saved', sessionId: SESSION_ID, cwd: x.t.session.cwd, name: 'Chat' });
+    await x.handoff.openInChatPanel({ kind: 'saved', sessionId: SESSION_ID, cwd: x.t.session.cwd, name: 'Chat' });
     assert.deepEqual(x.calls.stop, []);
     assert.deepEqual(x.opened(), [PLAIN]);
   } finally {

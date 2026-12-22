@@ -134,7 +134,7 @@
       },
       {
         "view": "familiar.background",
-        "contents": "No background session yet. Closing a Claude chat tab moves its session here."
+        "contents": "No background session yet. A session that keeps running in the background is listed here."
       },
       {
         "view": "familiar.archived",
@@ -610,7 +610,7 @@
         },
         {
           "command": "familiar.openInChatPanel",
-          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/",
+          "when": "(viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/) && config.familiar.officialPanel.enabled",
           "group": "1_open@1"
         },
         {
@@ -625,12 +625,12 @@
         },
         {
           "command": "familiar.attach",
-          "when": "viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted",
+          "when": "(viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted) && config.familiar.attachInTerminal.enabled",
           "group": "1_open@2"
         },
         {
           "command": "familiar.sendToBackground",
-          "when": "viewItem =~ /\\.panelHere$/ && isWorkspaceTrusted",
+          "when": "(viewItem =~ /\\.panelHere$/ && isWorkspaceTrusted) && config.familiar.officialPanel.enabled",
           "group": "1_open@3"
         },
         {
@@ -812,14 +812,14 @@
       "editor/title": [
         {
           "command": "familiar.sendToBackground",
-          "when": "activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted",
+          "when": "(activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted) && config.familiar.officialPanel.enabled",
           "group": "navigation@90"
         }
       ],
       "editor/title/context": [
         {
           "command": "familiar.sendToBackground",
-          "when": "activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted",
+          "when": "(activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted) && config.familiar.officialPanel.enabled",
           "group": "familiar@1"
         }
       ],
@@ -878,11 +878,11 @@
         },
         {
           "command": "familiar.attach",
-          "when": "isWorkspaceTrusted"
+          "when": "isWorkspaceTrusted && config.familiar.attachInTerminal.enabled"
         },
         {
           "command": "familiar.sendToBackground",
-          "when": "isWorkspaceTrusted"
+          "when": "isWorkspaceTrusted && config.familiar.officialPanel.enabled"
         },
         {
           "command": "familiar.rename",
@@ -935,6 +935,10 @@
         {
           "command": "familiar.group.moveToFolder",
           "when": "false"
+        },
+        {
+          "command": "familiar.openInChatPanel",
+          "when": "config.familiar.officialPanel.enabled"
         }
       ],
       "familiar.background.thisProject": [
@@ -983,20 +987,30 @@
           "minimum": 0,
           "markdownDescription": "Days without activity after which a background session without a running process moves to **Archived**. `0` = never archive automatically (Archive from the right-click menu still works)."
         },
+        "familiar.attachInTerminal.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Offer **Attach to Terminal**: it opens a session in a terminal tab of this window, attached to its background session. Off by default: Open uses the Familiar panel. While it is off the command, its menu entries and every other way to start it are hidden or refused."
+        },
+        "familiar.officialPanel.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Offer the hand-off to the chat panel of the Claude Code extension: **Retry in Chat Panel**, **Send to Background**, the stop-and-continue flow and the pre-filled continue prompt, and the actions that follow a chat tab opening or closing (`familiar.keepOnClose`, `familiar.continueOnClose`, `familiar.autoHandoff`, `familiar.otherFolderOpen`). Off by default: Open uses the Familiar panel, and Familiar never starts or stops a session on behalf of that panel. A session open in that panel can still be shown, and Open does not attach it (that would fork it) unless this setting is on."
+        },
         "familiar.keepOnClose": {
           "type": "boolean",
           "default": true,
-          "description": "When you close a Claude chat tab, continue its session in Background under the same id instead of ending it."
+          "markdownDescription": "When you close a Claude chat tab, continue its session in Background under the same id instead of ending it. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.continueOnClose": {
           "type": "boolean",
           "default": true,
-          "description": "If Claude was working when the tab closed, tell the background session to continue the interrupted step, with one short prompt that says it comes from Familiar."
+          "markdownDescription": "If Claude was working when the tab closed, tell the background session to continue the interrupted step, with one short prompt that says it comes from Familiar. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.autoHandoff": {
           "type": "boolean",
           "default": true,
-          "description": "When a Claude chat tab opens for a session that runs in the background, stop the background process and let the chat panel take over. A working session asks first."
+          "markdownDescription": "When a Claude chat tab opens for a session that runs in the background, stop the background process and let the chat panel take over. A working session asks first. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.notify": {
           "type": "boolean",
@@ -1036,7 +1050,7 @@
             "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel.",
             "Move the session into this project with Claude Code's /cd (the session id stays the same) and resume it in this window's chat panel. Asks once."
           ],
-          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Project does the same move on demand from the right-click menu."
+          "markdownDescription": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Project does the same move on demand from the right-click menu. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.move.addPreviousFolder": {
           "type": "boolean",
@@ -1073,7 +1087,7 @@
             "Name Z → A",
             "Last active, newest first",
             "Last active, oldest first",
-            "Status: needs input, failed, working, in chat panel, completed, interrupted, saved, rewound (then by name)",
+            "Status: needs input, failed, working, in Claude Code panel, completed, interrupted, saved, rewound (then by name)",
             "Status, reversed"
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
@@ -1150,7 +1164,7 @@
           {
             "id": "familiar.step.background",
             "title": "Close the tab, it keeps working",
-            "description": "A closed chat tab moves to Background and carries on.\n[Show the sidebar](command:workbench.view.extension.familiar)",
+            "description": "With the Claude Code panel hand-off turned on, a closed Claude Code chat tab moves to Background and carries on.\n[Show the sidebar](command:workbench.view.extension.familiar)",
             "media": {
               "markdown": "media/walkthrough/03-close-the-tab.md"
             },

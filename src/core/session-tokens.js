@@ -15,7 +15,6 @@ const SIZES = Object.freeze({
   // The loading glyph (icon-map: status line while loading, 12 px) and its turn; it keeps turning under reduced motion (icon-map).
   'ses-spinner-size': '12px',
   'ses-spinner-gap': '8px',
-  'ses-spinner-turn': '0.9s',
   // LC-189 deleted session and the read-only line (same slot and box, LC-190): 56 high, 1 px border, 12 inset; button 24 high; the
   // centred form has a 24 glyph, the sentence 8 below and the button 12 below.
   'ses-slot-height': '56px',

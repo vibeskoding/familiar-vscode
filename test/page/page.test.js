@@ -314,8 +314,29 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
   t.tool('Bash', { command: 'sleep 9' });
   const { page, done } = await open(t, { working: { since: Date.now() - 5000, phase: 'run' } });
   try {
-    assert.match((await text(page, '.working .verb'))[0], /^.+\u2026 [5-9]s$/);
+    assert.match((await text(page, '.working .verb'))[0], /^.+\u2026$/);
+    assert.match((await text(page, '.working .elapsed'))[0], /^[5-9]s$/);
     assert.deepEqual(await text(page, '.working kbd'), ['Esc']);
+    const geometry = await page.evaluate(`(() => {
+      const box = (selector) => document.querySelector('.working ' + selector).getBoundingClientRect();
+      const dots = box('.dots'); const verb = box('.verb'); const elapsed = box('.elapsed'); const hint = box('.stop-hint');
+      return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right, hintRight: hint.right, lineRight: document.querySelector('.working').getBoundingClientRect().right };
+    })()`);
+    assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
+    assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
+    assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
+    assert.ok(Math.abs(geometry.lineRight - geometry.hintRight) < 0.5, 'the stop hint is right-aligned');
+    await page.evaluate("document.getElementById('tx-latest').hidden = false, document.getElementById('tx-dot').hidden = false, true");
+    const button = await page.evaluate(`(() => { const b = document.getElementById('tx-latest').getBoundingClientRect(); const d = document.getElementById('tx-dot').getBoundingClientRect();
+      return { size: b.width, dx: (d.left + d.width / 2) - (b.left + b.width / 2), dy: (b.top + b.height / 2) - (d.top + d.height / 2), centred: Math.abs((b.left + b.width / 2) - window.innerWidth / 2) }; })()`);
+    assert.equal(button.size, 29);
+    assert.ok(Math.abs(button.dx - 10.7) < 0.6 && Math.abs(button.dy - 10) < 0.6, `LC-216: dot centre 10.7 right and 10 above, got ${button.dx}, ${button.dy}`);
+    assert.ok(button.centred < 1, 'the button is centred on the column');
+    if (process.env.FAMILIAR_SHOT_DIR) {
+      const shot = await page.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(process.env.FAMILIAR_SHOT_DIR, 'work-live-state.png'), Buffer.from(shot.data, 'base64'));
+    }
+    await page.evaluate("document.getElementById('tx-latest').hidden = true, document.getElementById('tx-dot').hidden = true, true");
     assert.equal(await count(page, '.group-rows'), 1, 'a running group lists its rows');
     assert.deepEqual(await text(page, '.group-head .sentence'), ['Running a command']);
     await page.post({ type: 'transcript.working', working: null });

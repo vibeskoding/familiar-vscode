@@ -180,11 +180,11 @@ class Transcripts {
     this.syncWorking(entry);
   }
 
-  /** `{ since, phase }` while the session is working, else null: a running process and a turn the transcript shows as not yet answered. */
+  /** `{ since, phase }` only while the live state (`claude agents --json`) says the session is working; the transcript gives the start and phase, never the decision. */
   workingOf(entry, tx) {
-    if (!entry.live) return null;
+    if (!entry.working) return null;
     const turn = tx.session.turnState();
-    return turn.open ? { since: Math.max(0, Math.floor(turn.since || 0)), phase: turn.phase } : null;
+    return { since: Math.max(0, Math.floor(turn.open ? turn.since || 0 : 0)), phase: turn.open ? turn.phase : 'think' };
   }
 
   /** Tell the page when the working line should show or hide. */

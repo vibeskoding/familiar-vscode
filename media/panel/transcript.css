@@ -835,13 +835,22 @@ figure.diagram {
 .working {
   display: flex;
   align-items: center;
-  gap: var(--familiar-tx-working-gap);
   padding-block: var(--familiar-tx-leadin-gap) var(--familiar-tx-working-gap);
+}
+
+.working .verb {
+  margin-inline-start: var(--familiar-tx-working-gap);
+}
+
+.working .elapsed {
+  margin-inline-start: var(--familiar-tx-working-elapsed-gap);
+  color: var(--familiar-muted);
 }
 
 .dots {
   display: inline-flex;
-  gap: 2px;
+  flex: none;
+  justify-content: space-between;
   width: var(--familiar-tx-working-mark);
 }
 
@@ -886,6 +895,12 @@ figure.diagram {
 }
 
 kbd {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: var(--familiar-tx-kbd-width);
+  height: var(--familiar-tx-kbd-height);
+  text-align: center;
+  line-height: calc(var(--familiar-tx-kbd-height) - 2 * var(--familiar-divider-width));
   padding: 0 var(--familiar-tx-chip-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-kbd-border);
   border-radius: var(--familiar-tx-chip-radius);
@@ -1008,8 +1023,8 @@ kbd {
 
 .tx-dot {
   position: absolute;
-  top: calc(-1 * var(--familiar-tx-new-dot) / 3);
-  inset-inline-end: calc(-1 * var(--familiar-tx-new-dot) / 3);
+  top: calc(50% - var(--familiar-tx-new-dot-dy) - var(--familiar-tx-new-dot) / 2);
+  inset-inline-end: calc(50% - var(--familiar-tx-new-dot-dx) - var(--familiar-tx-new-dot) / 2);
   width: var(--familiar-tx-new-dot);
   height: var(--familiar-tx-new-dot);
   border-radius: 50%;

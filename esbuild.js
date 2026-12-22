@@ -1,7 +1,7 @@
 'use strict';
 // Bundles src/vscode/extension.js and src/core into dist/extension.js (CommonJS, Node), `vscode` external, and the chat panel's page
 // into dist/webview/: transcript.js (the page script with marked and highlight.js core), lang/<name>.js (one highlight.js language
-// each, loaded on demand), diagram-viewer.js and image-viewer.js (the page scripts of the separate diagram and image panels), what each format under src/webview/renderers/ asks for in its build.js (mermaid.js, loaded on the first diagram only),
+// each, loaded on demand), preview.js and image-viewer.js (the page scripts of the preview and image tabs), what each format under src/webview/renderers/ asks for in its build.js (mermaid.js, loaded on the first diagram only),
 // renderers.css and LICENSES.txt.
 // Usage: node esbuild.js [--production] [--watch]
 const fs = require('fs');
@@ -67,7 +67,7 @@ async function main() {
       entryPoints: ['src/webview/transcript.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'transcript.js'), ...common,
     },
     {
-      entryPoints: ['src/webview/diagram-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'diagram-viewer.js'), ...common,
+      entryPoints: ['src/webview/preview.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'preview.js'), ...common,
     },
     {
       entryPoints: ['src/webview/image-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'image-viewer.js'), ...common,

@@ -1,0 +1,204 @@
+'use strict';
+// The preview panel on the host: the chat page's `preview.open` and `preview.update`, a file link that a format draws, the watch of a file
+// on show, the restored tab, and what never opens (source-only, binary, unclaimed).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { setup } = require('./panel-fixture');
+const { waitFor } = require('./harness');
+const { cleanup, tempDir } = require('../core/helpers');
+const protocol = require('../../src/core/panel-protocol');
+
+const VIEW_TYPE = 'familiar.preview';
+test.after(cleanup);
+
+const send = (chat, type, body) => chat.send({ v: protocol.PROTOCOL_VERSION, type, ...body });
+const previews = (t) => t.all.filter((p) => p.viewType === VIEW_TYPE);
+const pause = () => new Promise((r) => setTimeout(r, 150));
+const FLOW = 'flowchart TD\nA-->B';
+const block = (source = FLOW, over = {}) => ({ key: 'diagram:3:0', lang: 'mermaid', source, ...over });
+
+async function opened(t, chat, body = block()) {
+  send(chat, 'preview.open', body);
+  await waitFor(() => previews(t).length === 1, 'the preview panel');
+  const panel = previews(t)[0];
+  panel.send({ type: 'ready' });
+  await waitFor(() => panel.webview.posted.length === 1, 'the content');
+  return panel;
+}
+
+const write = (name, text) => {
+  const file = path.join(tempDir('test-preview-'), name);
+  fs.writeFileSync(file, text);
+  return fs.realpathSync(file);
+};
+
+test('a block opens one tab beside the chat with the chat page\'s policy, nonce scripts and the content once the page is ready', async () => {
+  const t = setup();
+  try {
+    const chat = await t.open(1);
+    const panel = await opened(t, chat);
+    assert.equal(panel.title, 'Flowchart');
+    assert.deepEqual(panel.showOptions, { viewColumn: -2, preserveFocus: false });
+    assert.equal(panel.creationOptions.localResourceRoots.length, 2);
+    const html = panel.webview.html;
+    assert.match(html, /default-src 'none'; style-src [^;]+; script-src 'nonce-[0-9a-f]+'; base-uri 'none'; form-action 'none'; img-src data:"/);
+    assert.match(html, /preview\.js/);
+    assert.match(html, /renderers\.css/);
+    const { type, lang, source, file } = panel.webview.posted[0];
+    assert.deepEqual({ type, lang, source, file }, { type: 'show', lang: 'mermaid', source: FLOW, file: undefined });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the same tab is reused; a changed source follows only the block on show', async () => {
+  const t = setup();
+  try {
+    const chat = await t.open(1);
+    const panel = await opened(t, chat);
+    send(chat, 'preview.update', { key: 'diagram:9:0', source: 'graph TD; X' });
+    send(chat, 'preview.update', { key: 'diagram:3:0', source: 'graph TD; Y' });
+    await waitFor(() => panel.webview.posted.length === 2, 'the update');
+    assert.equal(panel.webview.posted[1].source, 'graph TD; Y');
+    send(chat, 'preview.open', block('sequenceDiagram\nA->>B: x', { key: 'diagram:4:0' }));
+    await waitFor(() => panel.webview.posted.length === 3, 'the second block');
+    assert.equal(previews(t).length, 1);
+    assert.equal(panel.title, 'Sequence diagram');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('source-only and unknown languages open nothing', async () => {
+  const t = setup();
+  try {
+    const chat = await t.open(1);
+    for (const lang of ['html', 'js', 'python', 'bash', 'go', 'text', '', 'nothing']) send(chat, 'preview.open', block('<svg><script>x()</script></svg>', { lang }));
+    await pause();
+    assert.equal(previews(t).length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('Copy and Open in editor use what the host holds; other messages are dropped', async () => {
+  const copied = [];
+  const edited = [];
+  const t = setup();
+  try {
+    await t.open(1);
+    t.panels.preview.copy = (text) => { copied.push(text); };
+    t.panels.preview.openEditor = (file) => { edited.push(file); };
+    const file = write('a.mmd', FLOW);
+    assert.equal(await t.panels.preview.openFile(file), true);
+    const panel = previews(t)[0];
+    for (const msg of [null, 'copy', { type: 'nope' }, { type: 'copy', text: 'other' }, { type: 'edit', file: '/etc/passwd' }]) panel.send(msg);
+    await waitFor(() => copied.length === 1 && edited.length === 1, 'copy and edit');
+    assert.deepEqual(copied, [FLOW]);
+    assert.deepEqual(edited, [file]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a file a format draws opens in the tab; source-only, binary, unclaimed, missing and folders do not', async () => {
+  const t = setup();
+  try {
+    await t.open(1);
+    const { preview } = t.panels;
+    const no = [write('a.html', '<svg/>'), write('a.py', 'graph TD'), write('a.txt', FLOW), write('a.mmd', 'graph TD\u0000'), write('a.md', '# x'), path.join(tempDir('test-preview-'), 'gone.mmd'), tempDir('test-preview-')];
+    for (const file of no) assert.equal(await preview.openFile(file), false, file);
+    assert.equal(previews(t).length, 0);
+    const file = write('图 é.mmd', `﻿${FLOW}`);
+    assert.equal(await preview.openFile(file), true);
+    const panel = previews(t)[0];
+    panel.send({ type: 'ready' });
+    await waitFor(() => panel.webview.posted.length === 1, 'the file');
+    assert.equal(panel.title, '图 é.mmd');
+    assert.equal(panel.webview.posted[0].source, FLOW, 'without the byte order mark');
+    assert.equal(panel.webview.posted[0].file, file);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a click on a path previews a drawn file, and the editor opens a source file or a path with a line', async () => {
+  const edited = [];
+  const t = setup();
+  try {
+    const chat = await t.open(1);
+    t.panels.transcripts.open.file = async (file, line) => { edited.push([path.basename(file), line]); };
+    const diagram = write('d.mmd', FLOW);
+    send(chat, 'file.open', { path: diagram });
+    await waitFor(() => previews(t).length === 1, 'the preview');
+    send(chat, 'file.open', { path: diagram, line: 2 });
+    send(chat, 'file.open', { path: write('s.py', 'x = 1') });
+    await waitFor(() => edited.length === 2, 'the editor');
+    assert.deepEqual(edited.sort(), [['d.mmd', 2], ['s.py', undefined]]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the preview follows its file through a write and an atomic replace, says when it is gone, and stops watching when closed', async () => {
+  const t = setup();
+  try {
+    await t.open(1);
+    const file = write('live.mmd', FLOW);
+    await t.panels.preview.openFile(file);
+    const panel = previews(t)[0];
+    panel.send({ type: 'ready' });
+    await waitFor(() => panel.webview.posted.length === 1, 'the first content');
+    fs.writeFileSync(file, 'graph TD; B');
+    await waitFor(() => panel.webview.posted.at(-1).source === 'graph TD; B', 'the write');
+    fs.writeFileSync(`${file}.tmp`, 'graph TD; C');
+    fs.renameSync(`${file}.tmp`, file);
+    await waitFor(() => panel.webview.posted.at(-1).source === 'graph TD; C', 'the replace');
+    fs.unlinkSync(file);
+    await waitFor(() => panel.webview.posted.at(-1).type === 'gone', 'the removal');
+    panel.dispose();
+    assert.equal(t.panels.preview.watcher, undefined);
+    assert.equal(t.panels.preview.panel, undefined);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a restored tab reads its file again or keeps its block; bad state closes it', async () => {
+  const t = setup();
+  try {
+    await t.open(1);
+    const serializer = t.fake.state.serializers.get(VIEW_TYPE);
+    const tab = () => t.fake.vscode.window.createWebviewPanel(VIEW_TYPE, 'x', {}, {});
+    for (const bad of [undefined, { file: 'relative.mmd' }, { file: write('a.html', '<b>') }, { lang: 'html', source: '<b>', title: 't' }]) {
+      const panel = tab();
+      await serializer.deserializeWebviewPanel(panel, bad);
+      assert.equal(panel.disposed, true, JSON.stringify(bad));
+    }
+    const panel = tab();
+    await serializer.deserializeWebviewPanel(panel, { file: write('r.mmd', FLOW) });
+    assert.equal(panel.disposed, false);
+    assert.match(panel.webview.html, /preview\.js/);
+    panel.send({ type: 'ready' });
+    await waitFor(() => panel.webview.posted.length === 1, 'the restored content');
+    assert.equal(panel.webview.posted[0].source, FLOW);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('disposing the container closes the tab; a huge block is passed on whole', async () => {
+  const t = setup();
+  let panel;
+  try {
+    const chat = await t.open(1);
+    const big = `flowchart TD\n${'%% x\n'.repeat(2e6)}A-->B`;
+    panel = await opened(t, chat, block(big));
+    assert.equal(panel.webview.posted[0].source.length, big.length);
+  } finally {
+    t.cleanup();
+  }
+  assert.equal(panel.disposed, true);
+});

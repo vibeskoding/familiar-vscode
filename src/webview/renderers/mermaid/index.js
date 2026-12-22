@@ -25,8 +25,6 @@ module.exports = {
       error: 'code.mermaid.error', expand: 'code.mermaid.expand', copy: 'code.mermaid.copy',
     },
     render: async (source, { width, env }) => ({ url: await drawerOf(env)(source, width) }),
-    // The separate diagram panel (vscode/panel-diagram.js).
-    open: ({ url }, source, env) => env.post('diagram.open', { url, source }),
   },
   isDark,
   SECURE_KEYS,

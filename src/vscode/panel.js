@@ -43,8 +43,8 @@ const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
-const { Transcripts } = require('./panel-transcript');
-const { DiagramViewer } = require('./panel-diagram');
+const { Transcripts, openFile } = require('./panel-transcript');
+const { PreviewPanel } = require('./panel-preview');
 const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
@@ -125,8 +125,11 @@ class ChatPanels {
     this.bookmarks = new Bookmarks(context.globalState);
     // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
     this.images = new ImageViewer({ extensionPath: context.extensionPath });
+    // The preview tab: a block of a reply, or a file a transcript names when a format draws it.
+    this.preview = new PreviewPanel({ extensionPath: context.extensionPath, openEditor: openFile });
     this.transcripts = new Transcripts({
       images: this.images,
+      preview: this.preview,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
@@ -179,7 +182,7 @@ class ChatPanels {
     // ---- E3 ----
     this.transcripts.attach(this.router);
     // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
-    this.diagrams = new DiagramViewer({ extensionPath: context.extensionPath }).register(this.router);
+    this.preview.register(this.router);
     new PanelSessionStates().attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
@@ -265,6 +268,7 @@ class ChatPanels {
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
+      this.preview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       this.events,
       // ---- E3 ----
@@ -801,7 +805,7 @@ class ChatPanels {
   dispose() {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
-    this.diagrams.dispose();
+    this.preview.dispose();
     this.digest.dispose();
     this.images.dispose();
     this.composer.dispose();

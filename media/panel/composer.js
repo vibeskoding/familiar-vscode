@@ -54,6 +54,17 @@
   /** The control that had focus when the popover opened from a button (not the box), so closing it can give the focus back there. */
   let popOrigin;
   let active = -1;
+  /** True once the arrow keys moved the highlight of the open list since the text last changed: the row is then the user's choice. */
+  let arrowed = false;
+  /** The commands the panel closes its tab for instead of typing them (src/core/input-commands.js DETACH). */
+  const DETACH_COMMANDS = ['exit', 'quit'];
+  /** `text` is `/exit` or `/quit` alone: the panel closes its tab for it and never types it. */
+  const isLeaveCommand = (text) => DETACH_COMMANDS.some((name) => text.trim() === `/${name}`);
+  /** `text` is one whole command name (`/exit`) that the session lists or the panel handles itself. */
+  const isCompleteCommand = (text) => {
+    const found = /^\/([^\s/]+)$/.exec(text.trim());
+    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || commands.includes(found[1]));
+  };
   let noticeTimer;
   let mentionSeq = 0;
   let mentionState;
@@ -713,6 +724,7 @@
   function popKey(event) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
+      arrowed = true;
       setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
     } else if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement))) {
       const node = options()[active];
@@ -778,6 +790,7 @@
 
   function onInput() {
     const text = el.text.value;
+    arrowed = false;
     renderAll();
     saveDraft();
     const at = logic.mentionAt(text, el.text.selectionStart);
@@ -810,7 +823,10 @@
     const text = el.text.value;
     const shown = visibleChips();
     // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
-    if ((!text.trim() && !shown.length) || !session.live || session.readOnly || session.waiting === true) return;
+    // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
+    // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
+    const leaving = isLeaveCommand(text);
+    if ((!text.trim() && !shown.length) || (!leaving && (!session.live || session.readOnly || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
       sendWhenNamed = true;
       return;
@@ -928,7 +944,11 @@
     if (popKind === 'mention' || (popKind === 'menu' && logic.isSlashStart(el.text.value))) {
       if (event.key === 'Enter' || event.key === 'Tab') {
         const node = options()[active];
-        if (node && node.run) {
+        // A command typed in full is sent by Enter, not completed or replaced by whichever menu row is highlighted: what the key does must not
+        // depend on which rows the filter happens to match or on whether the session's command list has arrived (`/exit` closes the tab). Moving
+        // the highlight with the arrow keys is the user choosing a row, and that choice stands.
+        const typedInFull = event.key === 'Enter' && !arrowed && isCompleteCommand(el.text.value);
+        if (node && node.run && !typedInFull) {
           event.preventDefault();
           node.run();
           return;

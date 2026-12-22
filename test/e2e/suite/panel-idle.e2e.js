@@ -110,4 +110,24 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     assert.deepEqual(jobOf(BILLING), was, 'the job is untouched');
     assert.ok((await session.backgroundTexts()).some((t) => t.includes(BILLING.name)));
   });
+
+  // The slash menu opens as soon as "/" is typed and Enter used to complete the highlighted command instead of sending it, so whether the tab
+  // closed depended on whether the session's command list had arrived (about every second run). The pause before Enter varies so the loop
+  // covers a list that is not there yet, one arriving, and one that is there.
+  it('/exit closes the tab on every one of 50 tries, whatever the state of the command list, and writes nothing', async () => {
+    const TRIES = 50;
+    const PAUSES_MS = [0, 100, 300, 700];
+    for (let i = 0; i < TRIES; i += 1) {
+      await openIdle().catch((e) => { throw new Error(`try ${i + 1} could not open the panel: ${e.message}`); });
+      await page.setText('/exit');
+      await waitPast(PAUSES_MS[i % PAUSES_MS.length], 'the command list may arrive meanwhile');
+      await page.key('Enter').catch(() => undefined);
+      await waitFor(`tab ${i + 1} to close`, () => panelTabs().length === 0);
+      page.close();
+      page = undefined;
+      assert.deepEqual(attachActivity(), [], `try ${i + 1}: /exit is never typed into the session`);
+      await session.reset();
+    }
+    assert.deepEqual(endingCalls(), []);
+  });
 });

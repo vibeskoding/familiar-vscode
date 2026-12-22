@@ -139,6 +139,13 @@ const SIZES = Object.freeze({
   // Floating bars (owner decision A, 2026-12-22; ours, no reference measure): the transcript is as tall as the panel, the header and the dock (task list, cards,
   // composer) float over it. The fade is the strip under the header and above the dock where the text dissolves, so it never meets a button or the box.
   'bar-fade': '16px',
+  // The dock never takes more than this share of the panel (N-40: two cards, a task list, a waiting strip and a five-line box took 81 %); what is above the
+  // box (cards, task list) scrolls inside itself. The strip of the transcript between the header and the dock keeps at least dock-tx-min, except that the
+  // box always has its room: dock-floor is the box of one line with its footer, a waiting strip and the status row (measured 125), and a pending card adds
+  // crd-min-height (its choices) and a task list its heading line (below about 330 px of height the task list gives way too), so Allow and Deny are never out of reach (the transcript strip gives way to them, nothing else does).
+  'dock-max-share': '60%',
+  'dock-tx-min': '120px',
+  'dock-floor': '125px',
   'hdr-layer': '4',
   'dock-layer': '3',
   'tx-table-after-gap': '12px',

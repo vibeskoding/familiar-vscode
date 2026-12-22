@@ -9,11 +9,19 @@
 }
 
 .composer-region {
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  /* When the dock is at its ceiling the box gives way last: its text area shrinks and scrolls inside itself, down to one line. */
+  min-height: 0;
   box-sizing: border-box;
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
   padding-bottom: var(--familiar-cmp-footer-pad);
+}
+
+.cmp-notice,
+.cmp-status {
+  flex: none;
 }
 
 .cmp-notice {
@@ -58,7 +66,9 @@
   position: relative;
   box-sizing: border-box;
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
+  min-height: 0;
   border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
   border-radius: var(--familiar-cmp-radius);
   background: var(--familiar-cmp-input-bg);
@@ -182,7 +192,12 @@
   line-height: var(--familiar-cmp-code-line);
 }
 
+.cmp-box > :not(.cmp-text) {
+  flex: none;
+}
+
 .cmp-text {
+  flex: 0 1 auto;
   box-sizing: border-box;
   width: 100%;
   min-height: calc(var(--familiar-cmp-line) + var(--familiar-cmp-text-top) + var(--familiar-cmp-text-bottom));

@@ -76,17 +76,20 @@
 
 /* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
 .tx-scroller::-webkit-scrollbar,
+.tx-todo::-webkit-scrollbar,
 .table-scroll::-webkit-scrollbar {
   width: var(--familiar-scrollbar-width);
   height: var(--familiar-scrollbar-width);
 }
 
 .tx-scroller::-webkit-scrollbar-button,
+.tx-todo::-webkit-scrollbar-button,
 .table-scroll::-webkit-scrollbar-button {
   display: none;
 }
 
 .tx-scroller::-webkit-scrollbar-thumb,
+.tx-todo::-webkit-scrollbar-thumb,
 .table-scroll::-webkit-scrollbar-thumb {
   border-radius: var(--familiar-scrollbar-width);
   background: var(--familiar-scrollbar-thumb);
@@ -2019,7 +2022,9 @@ figure.diagram .diagram-source {
 
 /* Task list: the dock under the list and the list a task-list row opens (ours). The column edges match the transcript column. */
 .tx-todo {
-  flex: none;
+  /* It shrinks and scrolls inside itself when the dock is at its ceiling; its heading line stays in view. */
+  min-height: calc(var(--familiar-tx-todo-head) + var(--familiar-divider-width));
+  overflow-y: auto;
   box-sizing: border-box;
   width: 100%;
   max-width: var(--familiar-column-max);
@@ -2031,6 +2036,9 @@ figure.diagram .diagram-source {
 }
 
 .todo-head {
+  position: sticky;
+  top: 0;
+  background: var(--familiar-bg);
   display: flex;
   align-items: center;
   gap: var(--familiar-tx-working-gap);

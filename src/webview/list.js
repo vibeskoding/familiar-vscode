@@ -19,6 +19,9 @@ const FRESH_BUDGET = 3;
 const MEASURE_EPSILON = 0.5;
 const SCROLL_SAVE_MS = 250;
 const PIN_SEARCH = 400;
+const REVEAL_ITEMS = 4;
+const REVEAL_SETTLE_MS = 800;
+const ARRIVAL_TOP_PX = 8;
 
 class VirtualList {
   /**
@@ -41,6 +44,8 @@ class VirtualList {
     this.disposed = false;
     this.revision = 0;
     this.hold = undefined;
+    this.arrival = undefined;
+    this.settledAt = 0;
     this.watched = new Set();
     this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => this.onResized(entries)) : undefined;
     scroller.addEventListener('scroll', () => this.onScrolled(), { passive: true });
@@ -58,6 +63,7 @@ class VirtualList {
     this.setItems(from, items, false);
     this.spacer.style.height = `${this.fen.total}px`;
     this.stick = !scroll || scroll.stick;
+    this.settledAt = performance.now() + REVEAL_SETTLE_MS;
     this.syncNow();
     if (this.stick) this.scrollToEnd();
     else this.scroller.scrollTop = this.fen.prefix(Math.min(scroll.anchor, this.n - 1)) + scroll.offset;
@@ -96,10 +102,15 @@ class VirtualList {
     const before = this.n;
     this.n = n;
     this.setItems(from, items, false);
-    // An item beyond the old end is new: it enters with a short fade. An item that only changed (a streaming reply) never replays it.
-    for (let i = Math.max(from, before); i < n; i += 1) {
-      const fresh = this.cache.get(i);
-      if (fresh) fresh.enter = true;
+    // An item beyond the old end is new: it enters with a short reveal, when it arrives live (the view at the end, the page settled, a few items, not
+    // the reader's own prompt). A loaded transcript or a burst appears at once. An item that only changed (a streaming reply) never replays it.
+    const live = wasStuck && n - Math.max(from, before) <= REVEAL_ITEMS && performance.now() >= this.settledAt;
+    if (live) {
+      for (let i = Math.max(from, before); i < n; i += 1) {
+        const fresh = this.cache.get(i);
+        if (fresh && fresh.item.k !== 'user') fresh.enter = true;
+      }
+      this.arrival = { from: Math.max(from, before), n };
     }
     this.spacer.style.height = `${this.fen.total}px`;
     // The rows are drawn once, on the next frame, however many appends arrive before it (a burst from the host costs one pass).
@@ -207,7 +218,10 @@ class VirtualList {
           el.__rev = entry.rev;
           fresh.push(el);
           el.dataset.filled = '1';
-          if (entry.enter) el.classList.add('mo-enter');
+          if (entry.enter) {
+            el.style.setProperty('--familiar-reveal-chars', String(el.textContent.length));
+            el.classList.add('mo-enter');
+          }
           if (entry.fx) play(el, entry.fx);
           entry.enter = false;
           entry.fx = undefined;
@@ -232,6 +246,7 @@ class VirtualList {
     this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
     this.spacer.style.height = `${this.fen.total}px`;
     this.holdItem();
+    this.followArrival();
     if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
     this.syncing = false;
     this.request(missing, firstVisible);
@@ -250,9 +265,7 @@ class VirtualList {
     const el = this.drawn.get(hold.index);
     if (!entry || !el || el.__rev !== entry.rev) return;
     this.hold = undefined;
-    // The rows start `lead` px into the scrolled content (padding of the scroller under a header or above a dock): 0 when there is none.
-    const lead = this.spacer.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top + this.scroller.scrollTop;
-    const target = lead + this.fen.prefix(hold.index) - hold.top;
+    const target = this.lead() + this.fen.prefix(hold.index) - hold.top;
     const end = this.scroller.scrollHeight - this.scroller.clientHeight;
     if (this.stick && target >= end - STICK_PX) return;
     // The reader acted on this item: the view stays on it, even at the end (the stick is let go; it comes back when the view reaches the end again).
@@ -310,6 +323,37 @@ class VirtualList {
     else if (shiftAbove) this.scroller.scrollTop += shiftAbove;
     this.syncing = false;
     this.schedule();
+  }
+
+  /**
+   * A block that arrived live at the end and is taller than the view is read from its first line: the view stops at its top (the "jump to latest"
+   * button shows, as for any reader who is not at the end) instead of running to its last line. A shorter block keeps the view at the end.
+   * Applied once the block is drawn and measured, in the same pass, before paint.
+   */
+  followArrival() {
+    const arrival = this.arrival;
+    if (!arrival) return;
+    if (!this.stick) {
+      this.arrival = undefined;
+      return;
+    }
+    for (let i = arrival.from; i < arrival.n; i += 1) {
+      if (!this.measured[i]) return;
+    }
+    this.arrival = undefined;
+    const view = this.scroller.clientHeight;
+    for (let i = arrival.from; i < arrival.n; i += 1) {
+      if (this.fen.heights[i] <= view) continue;
+      this.stick = false;
+      this.onStick(false);
+      this.scroller.scrollTop = this.lead() + this.fen.prefix(i) - ARRIVAL_TOP_PX;
+      return;
+    }
+  }
+
+  /** How far into the scrolled content the rows start (padding of the scroller under a header or above a dock); 0 when there is none. */
+  lead() {
+    return this.spacer.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top + this.scroller.scrollTop;
   }
 
   /** Whether item `i` has to be drawn (again): it is loaded and its element is missing or older than its data. */

@@ -5,6 +5,7 @@
 // The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { h } = require('./dom');
+const { mountBookmarks } = require('./bookmarks');
 const { VirtualList } = require('./list');
 const { createItemRenderer } = require('./render');
 const { createRenderer: createMarkdown } = require('./markdown');
@@ -413,4 +414,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   });
 
   window.familiarTranscript = Object.freeze({ setDelivery, scrollToEnd: () => list.scrollToEnd() });
+  // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
+  mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
 }());

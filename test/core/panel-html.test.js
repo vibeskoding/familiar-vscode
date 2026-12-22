@@ -71,7 +71,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New chat', 'Add a folder to this chat', 'No live chat to add a folder to', 'Bookmarked replies', 'Close bookmarked replies', 'No bookmarks in this chat yet']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New chat', 'Add a folder to this chat', 'No live chat to add a folder to', 'Close bookmarks']) {
     assert.ok(page.includes(text), text);
   }
 });

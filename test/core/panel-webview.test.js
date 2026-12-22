@@ -49,7 +49,7 @@ class Element {
 
 /** The page the markup of panel-html.js would make, with the script loaded; `host(message)` plays a message from the extension. */
 function load({ stored, version = V } = {}) {
-  const page = { posted: [], saved: [], focused: undefined };
+  const page = { posted: [], saved: [], focused: undefined, events: [] };
   const labels = { bookmark: { label: 'Bookmarks', labelOn: 'Hide bookmarks' }, addDir: { label: 'Add', labelOff: 'No live chat', labelSoon: 'Add soon' }, newChat: { label: 'New', labelSoon: 'New soon' } };
   const elements = {
     panel: new Element(page, 'panel', { pane: 'closed' }),
@@ -71,7 +71,12 @@ function load({ stored, version = V } = {}) {
   let state = stored;
   const context = vm.createContext({
     document: { body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id] },
-    window: { addEventListener: (type, fn) => windowListeners.push([type, fn]) },
+    // The pane script (src/webview/bookmarks.js) listens for `familiar:pane`; the stand-in records what the header script announces.
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    window: {
+      addEventListener: (type, fn) => windowListeners.push([type, fn]),
+      dispatchEvent: (event) => page.events.push([event.type, JSON.parse(JSON.stringify(event.detail))]),
+    },
     acquireVsCodeApi: () => ({
       // Objects made inside the context have another Object prototype: a JSON round trip makes them comparable.
       postMessage: (message) => page.posted.push(JSON.parse(JSON.stringify(message))),
@@ -230,4 +235,16 @@ test('a state saved before a reload is read back by the script, and init replace
   t.host(INIT());
   assert.equal(t.state().title, 'Docs sweep');
   assert.equal(t.state().bookmarksOpen, false);
+});
+
+test('the pane announces every open and close to the Bookmarks pane script with a familiar:pane event (init, button, close cross, Escape)', () => {
+  const t = load();
+  t.host(INIT({ state: { ...INIT().state, bookmarksOpen: true } }));
+  assert.deepEqual(t.page.events, [['familiar:pane', { open: true }]], 'a page rebuilt with the pane open asks for its rows');
+  t.el.bookmark.emit('click');
+  t.el.bookmark.emit('click');
+  t.el.pane.emit('keydown', { key: 'Escape' });
+  t.el['pane-close'].emit('click');
+  assert.deepEqual(t.page.events.map(([, d]) => d.open), [true, false, true, false, false]);
+  assert.ok(t.page.events.every(([type]) => type === 'familiar:pane'));
 });

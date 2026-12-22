@@ -228,6 +228,20 @@
     if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
 
+  // ---------- edit and resend (FC-TRN-20) ----------
+
+  // What the box held before an Edit and resend put a message in it. Armed until the user types or the host refuses the rewind (an error notice):
+  // the refusal gives the box back as it was ("the composer is left as it was"), a later keystroke makes the new text the user's own.
+  let edit = null;
+
+  function undoEdit() {
+    if (!edit) return;
+    el.text.value = edit.before;
+    edit = null;
+    renderAll();
+    saveDraft();
+  }
+
   // ---------- popovers ----------
 
   function closePop(refocus) {
@@ -565,6 +579,7 @@
   function send() {
     const text = el.text.value;
     if ((!text.trim() && !chips.length) || !session.live || session.readOnly) return;
+    edit = null;
     const clientId = newClientId();
     const side = logic.slashParts(text.trim());
     const bubble = !(side && side.name === 'btw');
@@ -676,7 +691,10 @@
     'composer.mentions': (msg) => {
       if (mentionState && msg.seq === mentionState.seq && Array.isArray(msg.items)) showMentions(msg.items);
     },
-    'composer.notice': (msg) => notice(String(msg.text || ''), msg.tone),
+    'composer.notice': (msg) => {
+      if (msg.tone === 'error') undoEdit();
+      notice(String(msg.text || ''), msg.tone);
+    },
     'composer.focus': () => el.text.focus(),
     'input.delivery': (msg) => {
       const text = pending.get(msg.clientId);
@@ -721,7 +739,10 @@
 
   // ---------- wiring ----------
 
-  el.text.addEventListener('input', onInput);
+  el.text.addEventListener('input', () => {
+    edit = null;
+    onInput();
+  });
   el.text.addEventListener('keydown', onKeydown);
   el.text.addEventListener('paste', onPaste);
   el.text.addEventListener('focus', () => {
@@ -767,6 +788,13 @@
       const quoted = String(text).split('\n').map((line) => `> ${line}`).join('\n');
       const { value } = el.text;
       el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n\n`;
+      el.text.setSelectionRange(el.text.value.length, el.text.value.length);
+      el.text.focus();
+      onInput();
+    },
+    beginEdit(text) {
+      edit = { before: el.text.value };
+      el.text.value = String(text);
       el.text.setSelectionRange(el.text.value.length, el.text.value.length);
       el.text.focus();
       onInput();

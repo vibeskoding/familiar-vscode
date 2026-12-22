@@ -190,6 +190,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
+  let editWaiting = -1;
+
+  /** Put the text of user message `item` into the box and start the rewind of the CLI (the user picks the point there). */
+  function startEdit(item) {
+    editWaiting = -1;
+    const composer = window.familiarComposer;
+    const text = ui.full.has(`${item}:msg`) ? ui.full.get(`${item}:msg`) : (list.itemAt(item) || {}).text;
+    if (typeof text !== 'string' || !composer || typeof composer.beginEdit !== 'function') return;
+    composer.beginEdit(text);
+    post('transcript.rewind', { epoch, item });
+  }
+
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
   function setDelivery(clientId, state, text) {
     let bubble = ui.delivery.get(clientId);
@@ -207,6 +219,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
     line.dataset.state = state;
+    bubble.dataset.state = state;
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {
@@ -282,6 +295,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
+      if (editWaiting === msg.item) startEdit(msg.item);
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -299,6 +313,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.working = isObject(msg.working) ? msg.working : null;
       ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
+      list.rows.querySelectorAll('.msg-act').forEach((node) => {
+        const off = Boolean(ui.working);
+        const label = node.getAttribute('aria-label');
+        if (off) node.setAttribute('aria-disabled', 'true');
+        else node.removeAttribute('aria-disabled');
+        node.title = off ? t('trn.act.off') : label;
+      });
       renderWorking();
     },
     'transcript.reveal'(msg) {
@@ -394,7 +415,22 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       post('transcript.copy', { epoch, item: itemOf(target) });
       flash(target, 'trn.copied');
     },
-    rewind: (target) => post('transcript.rewind', { epoch, item: itemOf(target) }),
+    rewind: (target) => {
+      if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
+    },
+    // Edit and resend (FC-TRN-20): the rewind goes the same terminal-step way, and the message text goes to the box; a refused rewind puts the box back.
+    // A message the window cut is read whole first, so the box never gets half of it.
+    edit: (target) => {
+      if (target.getAttribute('aria-disabled') === 'true') return;
+      const item = itemOf(target);
+      const entry = list.itemAt(item);
+      if (!entry) return;
+      if (ui.full.has(`${item}:msg`) || !entry.cut) startEdit(item);
+      else {
+        editWaiting = item;
+        post('transcript.full', { epoch, item, row: 0 });
+      }
+    },
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),

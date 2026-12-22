@@ -176,19 +176,40 @@
   bottom: var(--familiar-tx-chip-pad-x);
 }
 
+.bubble-text.slash {
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-tx-code-size);
+}
+
+/* Attachment chips (LC-035): a thumbnail box and a 12 px muted label, the row 8 clear of the text. */
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--familiar-tx-chip-pad-x);
-  margin-bottom: var(--familiar-tx-chip-pad-x);
+  margin-bottom: var(--familiar-tx-chips-gap);
 }
 
 .chip {
-  padding: 0 var(--familiar-tx-chip-pad-x);
-  border-radius: var(--familiar-tx-chip-radius);
-  background: var(--familiar-code-bg);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chip-pad-x);
+  height: var(--familiar-tx-chip-row-height);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
+}
+
+.thumb {
+  flex: none;
+  width: var(--familiar-tx-thumb-w);
+  height: var(--familiar-tx-thumb-h);
+  border-radius: var(--familiar-tx-chip-radius);
+  background: var(--familiar-code-bg);
+}
+
+/* A message that waits (Sending or Queued) is grey until it is Sent (FC-TRN-21). */
+.tx-item.pending[data-state="sending"] .bubble-text,
+.tx-item.pending[data-state="queued"] .bubble-text {
+  color: var(--familiar-muted);
 }
 
 .msg-time {
@@ -603,14 +624,14 @@ figure.diagram {
 
 @media (prefers-reduced-motion: reduce) {
   .actions-row,
-  .rewind {
+  .msg-act {
     transition: none;
   }
 }
 
 /* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11, FC-TRN-20) ----- */
 
-.rewind {
+.msg-act {
   position: absolute;
   inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
   top: var(--familiar-tx-rewind-top);
@@ -618,13 +639,24 @@ figure.diagram {
   transition: opacity var(--familiar-tx-fade);
 }
 
-.tx-item:hover .rewind,
-.rewind:focus-visible {
+/* Edit and resend (ours, FC-TRN-20) sits under the rewind icon, in its column. */
+.msg-act.edit {
+  top: var(--familiar-tx-edit-top);
+}
+
+.tx-item:hover .msg-act,
+.msg-act:focus-visible {
   opacity: 1;
 }
 
-.rewind:hover {
+.msg-act:hover {
   color: var(--familiar-fg);
+}
+
+.tx-item:hover .msg-act[aria-disabled="true"],
+.msg-act[aria-disabled="true"]:focus-visible {
+  cursor: default;
+  opacity: var(--familiar-disabled-opacity);
 }
 
 .actions-row.always,

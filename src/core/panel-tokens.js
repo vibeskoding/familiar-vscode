@@ -149,6 +149,13 @@ const SIZES = Object.freeze({
   'tx-fade': '150ms ease-out',
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
+  // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
+  // sits one icon pitch under the rewind icon, same column.
+  'tx-thumb-w': '25px',
+  'tx-thumb-h': '18px',
+  'tx-chip-row-height': '23px',
+  'tx-chips-gap': '8px',
+  'tx-edit-top': '30px',
   'tx-divider-gap': '10px',
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',

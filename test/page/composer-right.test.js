@@ -155,11 +155,11 @@ test('unfocused bypass is neutral; typed text enables Send; the chips row (ring,
 });
 
 test('colour pass: under a dark theme the bypass roles are the measured values; under a light theme and high contrast they stay the theme variables', { skip }, async () => {
-  const roles = (page) => q(page, `(() => { const c = (id, p) => getComputedStyle(document.getElementById(id))[p]; return [c('cmp-mode', 'color'), c('cmp-send', 'color'), c('cmp-send', 'backgroundColor'), c('cmp-clock-text', 'color'), c('cmp-box', 'borderTopColor')]; })()`);
+  const roles = (page) => q(page, `(() => { const c = (id, p) => getComputedStyle(document.getElementById(id))[p]; return [c('cmp-mode', 'color'), c('cmp-send', 'color'), c('cmp-send', 'backgroundColor'), c('cmp-clock-text', 'color'), c('cmp-box', 'borderTopColor'), getComputedStyle(document.getElementById('cmp-text'), '::placeholder').color]; })()`);
   for (const [theme, expected] of [
-    ['vscode-dark', ['rgb(255, 177, 176)', 'rgb(182, 73, 81)', 'rgb(64, 40, 42)', 'rgb(152, 152, 153)', 'rgb(247, 92, 102)']],
-    ['vscode-light', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)']],
-    ['vscode-dark+hc', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)']],
+    ['vscode-dark', ['rgb(255, 177, 176)', 'rgb(182, 73, 81)', 'rgb(64, 40, 42)', 'rgb(152, 152, 153)', 'rgb(247, 92, 102)', 'rgb(152, 152, 153)']],
+    ['vscode-light', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)', 'rgb(152, 152, 152)']],
+    ['vscode-dark+hc', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)', 'rgb(152, 152, 152)']],
   ]) {
     const page = await open(900, theme === 'vscode-dark+hc' ? 'vscode-dark' : theme, theme === 'vscode-dark+hc' ? 'vscode-high-contrast' : '');
     await page.post(SESSION());

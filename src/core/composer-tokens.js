@@ -116,6 +116,7 @@ const FIXED_DARK = Object.freeze({
   'cmp-bypass-fill': '#40282A',
   'cmp-bypass-arrow': '#B64951',
   'cmp-clock-ink': '#989899',
+  'cmp-placeholder': '#989899',
 });
 
 module.exports = { SIZES, COLOURS, FIXED_DARK };

@@ -28,10 +28,10 @@ const LOAD_TIMEOUT_MS = 30000;
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -44,6 +44,7 @@ class Transcripts {
     this.bookmarks = bookmarks;
     this.onInit = onInit;
     this.onGrow = onGrow;
+    this.onText = onText;
     this.open = {
       file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
@@ -237,6 +238,7 @@ class Transcripts {
     tx.seq = body.seq;
     this.post(entry, panelProtocol.message('transcript.append', body));
     this.syncWorking(entry);
+    this.onText(entry, result);
     // Before the task list is read: what waits on the growth (a send's confirmation, the live state) must not wait for it.
     this.onGrow(entry);
     await this.syncTodos(entry, tx);

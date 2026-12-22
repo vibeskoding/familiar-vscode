@@ -1,19 +1,14 @@
 'use strict';
-// The History button's list (no `vscode` import): the sessions Familiar already knows, one entry each, most recent first, with a
-// relative time (contract FC-HDR-10, copy keys hist.time.*). Rows come from the Projects scan and the agents listing.
-const path = require('path');
+// The list of sessions Familiar knows (no `vscode` import), for the Switch Session quick pick and the tab titles: one entry each, most recent first, with a
+// relative time (copy keys hist.time.*). Rows come from the Projects scan and the agents listing. The History popover lists a chat's messages (chat-history.js).
 const ids = require('./ids');
 const model = require('./model');
-const search = require('./search');
 const text = require('./text');
 const { copy } = require('./panel-copy');
-const { HISTORY_PAGE_ROWS, MAX_TITLE_CHARS } = require('./panel-protocol');
 
 const MS_PER_MINUTE = 60000;
 const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
-/** The list shows at most this many sessions: a quick pick of tens of thousands of rows helps nobody. */
-
 /** `now`, `5m`, `13h` or `3d`: how long ago `ms` was; empty when unknown; a time in the future reads as now. O(1). */
 function relativeTime(ms, now = Date.now()) {
   if (!Number.isFinite(ms) || ms <= 0) return '';
@@ -82,33 +77,4 @@ function historyEntries(rows, now = Date.now()) {
   return entries;
 }
 
-/** The name of the folder `cwd` as one clean line; empty when `cwd` is not a string. O(length). */
-const folderOf = (cwd) => (typeof cwd === 'string' ? text.cleanDisplay(path.basename(cwd)) : '');
-
-/**
- * The entries of `entries` (the order is kept) whose title, folder name or indexed messages hold every word of `query`, the rule of the
- * Search view (`search.matchEntry`: a word may be in the title or in a message). A blank query keeps everything. `messagesOf(entry)`
- * resolves the messages the search index already holds for the session (`[]` for none: History never reads a transcript for a keystroke).
- * Resolves undefined when `isCancelled()` turned true (a newer keystroke made this answer stale).
- * O(E x (M x T x L)) like `searchEntries`, E = entries, in chunks of 250 with a turn of the event loop between them; O(E) space.
- */
-async function filterEntries(entries, query, { messagesOf = async () => [], isCancelled } = {}) {
-  if (!search.tokenize(query).length) return entries;
-  const searchable = [];
-  for (const e of entries) {
-    if (isCancelled && isCancelled()) return undefined;
-    searchable.push({ key: e.sessionId, title: `${e.label} ${folderOf(e.cwd)}`, messages: await messagesOf(e) });
-  }
-  const matched = await search.searchEntriesChunked(searchable, query, { isCancelled });
-  if (!matched) return undefined;
-  const keep = new Set(matched.map((m) => m.key));
-  return entries.filter((e) => keep.has(e.sessionId));
-}
-
-/** `{ shown, rows }` for the popover: the first `max` entries (one page; the popover's button asks for more) and, for each, `{ n, label, time, folder }` (`n` is its place in `shown`). O(max). */
-function pageOf(entries, max = HISTORY_PAGE_ROWS) {
-  const shown = entries.slice(0, max);
-  return { shown, rows: shown.map((e, n) => ({ n, label: e.label.slice(0, MAX_TITLE_CHARS), time: e.time, folder: folderOf(e.cwd).slice(0, MAX_TITLE_CHARS) })) };
-}
-
-module.exports = { historyEntries, labelOf, tabTitle, isNamed, relativeTime, filterEntries, pageOf, folderOf };
+module.exports = { historyEntries, labelOf, tabTitle, isNamed, relativeTime };

@@ -99,7 +99,7 @@ Background and Archived always show the state colour, whatever the folder: the f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 59 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 60 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|

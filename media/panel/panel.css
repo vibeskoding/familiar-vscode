@@ -545,15 +545,28 @@ textarea {
   text-overflow: ellipsis;
 }
 
-.history-folder {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 40%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.history-role {
+  flex: none;
+  min-width: 2.4em;
   color: var(--familiar-muted);
   font-size: var(--familiar-header-pill-size);
+}
+
+.history-option[data-role="ai"] .history-role {
+  color: var(--familiar-link);
+}
+
+.history-pics {
+  flex: none;
+  display: inline-flex;
+  color: var(--familiar-muted);
+}
+
+.history-label mark {
+  padding: 0;
+  border-radius: var(--familiar-history-row-radius);
+  background: var(--familiar-hit-bg);
+  color: inherit;
 }
 
 .history-time {
@@ -575,27 +588,6 @@ textarea {
   display: none;
 }
 
-.history-more {
-  flex: none;
-  margin: var(--familiar-history-pad) var(--familiar-history-gap) var(--familiar-history-gap);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--familiar-link);
-  font: inherit;
-  font-size: var(--familiar-header-pill-size);
-  text-align: start;
-  cursor: pointer;
-}
-
-.history-more[hidden] {
-  display: none;
-}
-
-.history-more:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-}
-
 @media (forced-colors: active) {
   .icon-button:hover,
   .pill:hover,
@@ -605,6 +597,11 @@ textarea {
 
   .history-option[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
+  }
+
+  .history-label mark {
+    background: Highlight;
+    color: HighlightText;
   }
 
   .appr-dot {

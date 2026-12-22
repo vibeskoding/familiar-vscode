@@ -120,15 +120,17 @@ function dirsDialog(t) {
   </div>`;
 }
 
-/** The History popover: a search field, the list of sessions and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
+/** The History popover: a search field, the list of this chat's messages and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
 function historyPopover(t) {
-  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', 'show-more': 'hist.showMore', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
+  const templates = {
+    count: 'hist.count', 'count-one': 'hist.count.one', 'count-more': 'hist.count.more', 'no-match': 'hist.noMatch', loading: 'hist.loading', searching: 'hist.searching',
+    empty: 'hist.empty', error: 'hist.error', you: 'hist.you', ai: 'hist.ai', pics: 'hist.pics', 'pics-n': 'hist.pics.n',
+  };
   const data = Object.entries(templates).map(([name, key]) => ` data-${name}="${escapeHtml(t(key))}"`).join('');
   return `<div class="history" id="history-pop" role="dialog" aria-label="${escapeHtml(t('hist.aria'))}" hidden${data}>
       <div class="history-search-row">${svg('search')}<input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false"></div>
       <ul class="history-list" id="history-list" role="listbox" aria-label="${escapeHtml(t('hist.aria'))}"></ul>
       <p class="history-status" id="history-status" role="status"></p>
-      <button type="button" class="history-more" id="history-more" hidden>${escapeHtml(t('hist.showMore'))}</button>
     </div>`;
 }
 
@@ -227,7 +229,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
 ${copyBlock(nonce, cardText)}
-<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
+<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.recall ? `\n<script nonce="${nonce}" src="${composerUris.recall}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
 ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;

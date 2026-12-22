@@ -291,20 +291,17 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
   try {
     assert.match((await text(page, '.working .verb'))[0], /^.+\u2026$/);
     assert.match((await text(page, '.working .elapsed'))[0], /^[5-9]s$/);
-    assert.deepEqual(await text(page, '.working kbd'), ['Esc']);
+    assert.equal(await count(page, '.working kbd, .stop-hint'), 0, 'no keycap and no "to stop" text on the working line');
     const geometry = await page.evaluate(`(() => {
       const box = (selector) => document.querySelector('.working ' + selector).getBoundingClientRect();
-      const dots = box('.dots'); const verb = box('.verb'); const elapsed = box('.elapsed'); const hint = box('.stop-hint');
-      return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right, hintRight: hint.right, lineRight: document.querySelector('.working').getBoundingClientRect().right };
+      const dots = box('.dots'); const verb = box('.verb'); const elapsed = box('.elapsed');
+      return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right };
     })()`);
     const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
     assert.ok(Math.abs(rise - 29.8) < 2, `LC-143: last row centre to working line centre 29.8, got ${rise}`);
-    const keycap = await page.evaluate("(() => { const b = document.querySelector('.working kbd').getBoundingClientRect(); return [b.width, b.height]; })()");
-    assert.deepEqual(keycap, [26, 17], 'LC-060: keycap 26 x 17');
     assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
     assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
     assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
-    assert.ok(Math.abs(geometry.lineRight - geometry.hintRight) < 0.5, 'the stop hint is right-aligned');
     await page.evaluate("document.getElementById('tx-latest').hidden = false, document.getElementById('tx-dot').hidden = false, true");
     const button = await page.evaluate(`(() => { const b = document.getElementById('tx-latest').getBoundingClientRect(); const d = document.getElementById('tx-dot').getBoundingClientRect();
       return { size: b.width, dx: (d.left + d.width / 2) - (b.left + b.width / 2), dy: (b.top + b.height / 2) - (d.top + d.height / 2), centred: Math.abs((b.left + b.width / 2) - (() => { const c = document.getElementById('tx-spacer').getBoundingClientRect(); return c.left + c.width / 2; })()) }; })()`);

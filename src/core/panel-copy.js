@@ -251,7 +251,6 @@ const COPY = Object.freeze({
   'shell.stderr': 'Errors',
   'shell.running': 'Running…',
   'work.verb': '{verb}…',
-  'work.stopHint': 'to stop',
   'work.compacting': 'Compacting conversation',
   'work.phase.think': 'thinking',
   'work.phase.run': 'running a command',

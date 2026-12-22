@@ -252,10 +252,14 @@ const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|o
 /** The full custom property name of token `name`. */
 const prop = (name) => `${PREFIX}${name}`;
 
-/** `:root { --familiar-...: ...; }`, one property per token, in a stable order. O(tokens). */
+/** Where the fixed colours of a dark theme apply: not high contrast, whose colours the theme owns. */
+const FIXED_DARK_SELECTOR = 'body.vscode-dark:not(.vscode-high-contrast)';
+
+/** `:root { --familiar-...: ...; }`, one property per token, in a stable order, then the fixed colours of a dark theme. O(tokens). */
 function toCss() {
   const lines = Object.entries(ALL).map(([name, value]) => `  ${prop(name)}: ${value};`);
-  return `:root {\n${lines.join('\n')}\n}\n`;
+  const fixed = Object.entries(composerTokens.FIXED_DARK).map(([name, value]) => `  ${prop(name)}: ${value};`);
+  return `:root {\n${lines.join('\n')}\n}\n${FIXED_DARK_SELECTOR} {\n${fixed.join('\n')}\n}\n`;
 }
 
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */
@@ -263,4 +267,4 @@ function literalColours(source) {
   return String(source).match(new RegExp(COLOUR_LITERAL, 'g')) || [];
 }
 
-module.exports = { SIZES, COLOURS, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };
+module.exports = { SIZES, COLOURS, ALL, FIXED_DARK_SELECTOR, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };

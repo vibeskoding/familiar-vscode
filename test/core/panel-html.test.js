@@ -63,7 +63,7 @@ test('the page carries the protocol version and the tokens, and no literal colou
   const page = html();
   assert.match(page, new RegExp(`<body data-protocol="${protocol.PROTOCOL_VERSION}">`));
   assert.ok(page.includes(tokens.toCss()));
-  assert.deepEqual(tokens.literalColours(page), []);
+  assert.deepEqual(tokens.literalColours(page.replace(tokens.toCss(), '')), [], 'the only literal colours are the fixed dark values of toCss');
 });
 
 test('the header has the buttons in the contract order: title, pill, bookmark, history, add folder, new chat', () => {

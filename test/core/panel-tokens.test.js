@@ -9,6 +9,7 @@ const { PANE_OVERLAY_BELOW_PX } = tokens;
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 // The header and the transcript each have a stylesheet; both follow the same rules.
 const css = ['panel.css', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8')).join('\n');
+const composerTokens = require('../../src/core/composer-tokens');
 const px = (name) => Number.parseFloat(tokens.SIZES[name]);
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {
@@ -38,8 +39,9 @@ test('every colour is a Visual Studio Code theme variable, none a value', () => 
 
 test('toCss: one --familiar- property per token, in a :root rule, and nothing else', () => {
   const out = tokens.toCss();
-  assert.match(out, /^:root \{\n[\s\S]*\n\}\n$/);
-  const names = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
+  assert.match(out, /^:root \{\n[\s\S]*\n\}\n/);
+  const [root, fixed] = out.split(`${tokens.FIXED_DARK_SELECTOR} {`);
+  const names = [...root.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
   assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
   assert.equal(new Set(names).size, names.length, 'no token twice');
   assert.equal(Object.keys(tokens.SIZES).filter((k) => k in tokens.COLOURS).length, 0, 'a name is a size or a colour, not both');
@@ -98,4 +100,18 @@ test('E3 tokens: the contract values of the transcript are the token values (LC 
 test('E3 tokens: syntax and diff colours are theme variables, and no token names a spark, a star or the reference palette', () => {
   for (const name of Object.keys(tokens.COLOURS).filter((n) => n.startsWith('hl-') || n.startsWith('diff-'))) assert.match(tokens.COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
   assert.doesNotMatch(JSON.stringify(tokens.ALL), /sparkle|starburst|d97757|terracotta|cream/i);
+});
+
+test('fixed dark colours: each overrides a colour token that has a variable, is a hex value, and appears only in the dark block (not in :root, not in the stylesheet)', () => {
+  const out = tokens.toCss();
+  const [root, fixed] = out.split(`${tokens.FIXED_DARK_SELECTOR} {`);
+  assert.equal(tokens.FIXED_DARK_SELECTOR, 'body.vscode-dark:not(.vscode-high-contrast)');
+  for (const [name, value] of Object.entries(composerTokens.FIXED_DARK)) {
+    assert.match(composerTokens.COLOURS[name], /^var\(--vscode-/, `${name} keeps a variable as its fallback`);
+    assert.match(value, /^#[0-9A-F]{6}$/, name);
+    assert.ok(fixed.includes(`${tokens.prop(name)}: ${value};`), name);
+    assert.ok(!root.includes(value), `${name} is not in :root`);
+    assert.ok(!css.includes(value), `${name} is not in the stylesheet`);
+  }
+  assert.deepEqual(tokens.literalColours(root), []);
 });

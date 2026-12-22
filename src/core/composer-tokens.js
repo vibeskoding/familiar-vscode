@@ -10,9 +10,6 @@ const SIZES = Object.freeze({
   'cmp-text-bottom': '5px',
   // Right inset of the footer 6 (LC-081); the left stays 5 so the add glyph centre is 19 (LC-075).
   'cmp-footer-inset-x': '6px',
-  // Bypass: the send and stop fills are the danger colour at 30 % over the box fill (the reference's tinted look, by eye; the sample is pending).
-  'cmp-tint': '30%',
-  'cmp-tint-hover': '40%',
   // The gap from the clock to the mode glyph is 13 (LC-080, spec-diff G-17): the footer gap 8 plus 5. Hover is 10 % brighter (LC-083, our design).
   'cmp-clock-gap': '5px',
   'cmp-hover-brightness': '1.1',
@@ -81,6 +78,12 @@ const COLOURS = Object.freeze({
   'cmp-border': 'var(--vscode-input-border, var(--vscode-widget-border))',
   'cmp-danger': 'var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground))',
   'cmp-error': 'var(--vscode-errorForeground)',
+  // Bypass and clock roles (colour samples SR-11 to SR-15, 2026-12-22): the variable is the nearest one, used in every theme that has no fixed value below.
+  'cmp-bypass-border': 'var(--vscode-inputValidation-errorBorder)',
+  'cmp-bypass-ink': 'var(--vscode-errorForeground)',
+  'cmp-bypass-fill': 'var(--vscode-inputValidation-errorBackground)',
+  'cmp-bypass-arrow': 'var(--vscode-errorForeground)',
+  'cmp-clock-ink': 'var(--vscode-descriptionForeground)',
   'cmp-warning': 'var(--vscode-charts-orange)',
   'cmp-placeholder': 'var(--vscode-input-placeholderForeground)',
   'cmp-pop-bg': 'var(--vscode-quickInput-background)',
@@ -102,4 +105,17 @@ const COLOURS = Object.freeze({
   'cmp-separator': 'var(--vscode-menu-separatorBackground, var(--vscode-widget-border))',
 });
 
-module.exports = { SIZES, COLOURS };
+/**
+ * Fixed colours per theme kind, for the roles where no theme variable is within a colour difference (CIEDE2000) of 3 of the measured value
+ * (colour-samples.md, SR-11 to SR-15, theme 2026 Dark). They replace the variable of the same name in COLOURS only under a dark theme
+ * (not high contrast); every other theme keeps the variable. The only place in the panel where a colour is a literal.
+ */
+const FIXED_DARK = Object.freeze({
+  'cmp-bypass-border': '#F75C66',
+  'cmp-bypass-ink': '#FFB1B0',
+  'cmp-bypass-fill': '#40282A',
+  'cmp-bypass-arrow': '#B64951',
+  'cmp-clock-ink': '#989899',
+});
+
+module.exports = { SIZES, COLOURS, FIXED_DARK };

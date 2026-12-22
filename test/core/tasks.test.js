@@ -433,3 +433,76 @@ test('the guard counts a task whose notification carries a long report as finish
   assert.equal(await tasks.pendingBackgroundWork(file), 1, 'only the shell is still pending');
   assert.equal(await tasks.pendingBackgroundWork(transcript([agentLaunch('a1'), longDelivered('a1', 'running')])), 1, 'a non-terminal status still does not finish it');
 });
+
+// ---------- TaskStop, Monitor and the commands of sub-agents ----------
+
+const use = (id, name, input = {}) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+const reply = (id, toolUseResult, extra = {}) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'x', ...extra }] }, toolUseResult });
+const stopOf = (taskId, extra) => [use(`toolu_stop_${taskId}`, 'TaskStop', { task_id: taskId }), reply(`toolu_stop_${taskId}`, { message: 'Successfully stopped task', task_id: taskId, task_type: 'local_bash', command: 'x' }, extra)];
+const sideLaunch = (taskId, at) => [
+  { ...use(`toolu_${taskId}`, 'Bash', { command: 'sleep 9', run_in_background: true }), isSidechain: true, ...(at ? { timestamp: at } : {}) },
+  { ...reply(`toolu_${taskId}`, { backgroundTaskId: taskId }), isSidechain: true, ...(at ? { timestamp: at } : {}) },
+];
+const sideFile = (file, agentId) => path.join(path.dirname(file), SID, 'subagents', `agent-${agentId}.jsonl`);
+function sideWrite(file, agentId, lines) {
+  fs.mkdirSync(path.dirname(sideFile(file, agentId)), { recursive: true });
+  h.writeJsonl(sideFile(file, agentId), lines);
+}
+const idleRow = { sessionId: SID, id: 'job1', status: 'idle', state: 'done', pid: 1 };
+
+test('a shell only a sub-agent started keeps the session: stopping it would kill that shell, also when the agent has finished', async () => {
+  const file = transcript([agentLaunch('agentDone'), delivered('agentDone', 'completed')]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 0, 'without sub-agent files nothing runs');
+  sideWrite(file, 'agentDone', sideLaunch('bsub1'));
+  const pending = await tasks.pendingBackgroundWork(file);
+  assert.equal(pending, 1);
+  assert.deepEqual(tasks.canStopSafely(idleRow, pending), { ok: false, reason: '1 background task still running', pendingCount: 1 });
+  // It ends: the next read takes only the added lines, and the session may stop.
+  fs.appendFileSync(sideFile(file, 'agentDone'), `${JSON.stringify(queued('bsub1', 'completed'))}\n`);
+  assert.equal(await tasks.pendingBackgroundWork(file), 0);
+});
+
+test('a task stopped with TaskStop, which writes no notification, no longer keeps the session', async () => {
+  const main = transcript([shellLaunch('bmain'), ...stopOf('bmain')]);
+  assert.equal(await tasks.pendingBackgroundWork(main), 0);
+  assert.equal(tasks.canStopSafely(idleRow, 0).ok, true);
+  const refused = transcript([shellLaunch('bmain'), ...stopOf('bmain', { is_error: true })]);
+  assert.equal(await tasks.pendingBackgroundWork(refused), 1, 'a refused TaskStop ends nothing');
+  const bySide = transcript([h.user('go')]);
+  sideWrite(bySide, 'a1', [...sideLaunch('bsub'), ...stopOf('bsub').map((r) => ({ ...r, isSidechain: true }))]);
+  assert.equal(await tasks.pendingBackgroundWork(bySide), 0, 'stopped by the agent that started it');
+  const byMain = transcript([...stopOf('bsub2'), ...stopOf('agentAsync'), agentLaunch('agentAsync')]);
+  sideWrite(byMain, 'a2', sideLaunch('bsub2'));
+  assert.equal(await tasks.pendingBackgroundWork(byMain), 0, 'stopped from the main conversation, an agent too');
+});
+
+test('the commands of a stopped or failed sub-agent died with it; a Monitor counts like a shell', async () => {
+  const file = transcript([agentLaunch('agentK'), delivered('agentK', 'killed'), agentLaunch('agentF'), delivered('agentF', 'failed'), use('toolu_mon', 'Monitor', { command: 'tail -f x' }), reply('toolu_mon', { taskId: 'bmon' })]);
+  sideWrite(file, 'agentK', sideLaunch('bk'));
+  sideWrite(file, 'agentF', sideLaunch('bf'));
+  assert.equal(await tasks.pendingBackgroundWork(file), 1, 'the Monitor only');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([use('toolu_mon', 'Monitor', {}), reply('toolu_mon', { taskId: 'bmon' }), queued('bmon', 'completed')])), 0);
+});
+
+test('sub-agent work of an earlier process is history, and a sub-agent launch that cannot be read makes the count unknown', async () => {
+  const file = transcript([h.user('go')]);
+  sideWrite(file, 'a1', sideLaunch('bold', '2026-12-21T00:00:00.000Z'));
+  assert.equal(await tasks.pendingBackgroundWork(file, fs, { since: Date.parse('2026-12-22T00:00:00.000Z') }), 0, 'launched before the process started');
+  assert.equal(await tasks.pendingBackgroundWork(file, fs, { since: Date.now() + 60000 }), 0, 'a file not written since the start is not read');
+  assert.equal(await tasks.pendingBackgroundWork(file), 1, 'an unknown start counts it');
+  sideWrite(file, 'a2', [{ ...use('toolu_x', 'Bash', { command: 'x', run_in_background: true }) }, reply('toolu_x', { stdout: '' })]);
+  assert.equal(await tasks.pendingBackgroundWork(file), undefined);
+});
+
+test('a sub-agent file that cannot be read leaves the count unknown, never 0', async () => {
+  const file = transcript([h.user('go')]);
+  fs.mkdirSync(sideFile(file, 'folder'), { recursive: true });
+  assert.equal(await tasks.pendingBackgroundWork(file), undefined);
+});
+
+test('a sub-agent stopped long ago, its record before the tail, does not keep the session', async () => {
+  const filler = Array.from({ length: 200 }, (_, i) => chat(`line ${i} ${'x'.repeat(100)}`));
+  const file = transcript([agentLaunch('agentOld'), delivered('agentOld', 'killed'), ...filler]);
+  sideWrite(file, 'agentOld', sideLaunch('bold'));
+  assert.equal(await tasks.pendingBackgroundWork(file, fs, { tailBytes: 4096 }), 0);
+});

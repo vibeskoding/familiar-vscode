@@ -124,6 +124,7 @@ module.exports = {
   target: require('./target'),
   'task-notes': require('./task-notes'),
   tasks: require('./tasks'),
+  'work-scan': require('./work-scan'),
   'terminal-waiting': require('./terminal-waiting'),
   text: require('./text'),
   'todo-list': require('./todo-list'),

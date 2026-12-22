@@ -719,4 +719,6 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 **What "running" means, for the composer chips and this window** (CLI 2.1.348, checked against the live processes of one session): a background command is one the transcript of the session or of any of its sub-agents launched (asked for, moved to the background later, or a Monitor), in the current process, with no `<task-notification>`, no successful `TaskStop`, and whose agent was not stopped or failed. A non-zero exit is "failed" because the CLI reports it so; the tooltip gives the exit code.
 
-**Known limit.** A command that dies without any of these records stays "running" (the files hold no other sign). The hand-off guard (`core/tasks.js`) still reads only the main transcript.
+**Known limit.** A command that dies without any of these records stays "running" (the files hold no other sign).
+
+**The hand-off guard** (`core/tasks.js`, rules in `core/work-scan.js`) counts the same way: sub-agents' commands, `TaskStop`, Monitor, and nothing of an agent that was stopped or failed. It fails closed: a sub-agent file it cannot read makes the count unknown. It still reads only the last 4 MiB of the main transcript for the session's own launches.

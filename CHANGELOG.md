@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 - The background task count of the composer, the Agents window and Claude Code's terminal now agree: tasks started by sub-agents, moved to the background after running a while, or watched with Monitor are counted, and one ended by TaskStop or with its stopped agent is no longer counted as running.
+- Stopping or moving a session now sees the background commands its sub-agents started (it could end them without saying), and no longer refuses over a task that `TaskStop` or its stopped agent already ended.
 - The terminal icon is no longer drawn clipped.
 
 ### Added

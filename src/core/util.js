@@ -134,6 +134,7 @@ async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end,
     for (let nl = chunk.indexOf(LF, from); nl >= 0; nl = chunk.indexOf(LF, from)) {
       const piece = chunk.subarray(from, nl);
       if (!skipping && carryBytes + piece.length <= maxLineBytes) yield decodeLine([...carry, piece]);
+      else if (!skipping) state.skipped = true;
       carry = [];
       carryBytes = 0;
       skipping = false;

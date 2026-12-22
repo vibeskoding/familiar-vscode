@@ -265,7 +265,7 @@ function outcomeText(card) {
  * A card with no single request: what the session has open, in full, one block per call headed by the agent that made it. It offers nothing.
  */
 function notice({ id, sessionId, calls }) {
-  const input = calls.map((c) => `${c.agent ? `${copy('card.asker', { name: c.agent })}\n` : ''}${c.name}: ${visibleText(risk.rawCommand(c.name, c.input) || JSON.stringify(c.input, null, 2))}`).join('\n\n');
+  const input = calls.map((c) => `${c.agent ? `${copy('card.asker', { name: text.cleanDisplay(c.agent, TITLE_CHARS) })}\n` : ''}${text.cleanDisplay(c.name, TITLE_CHARS)}: ${visibleText(risk.rawCommand(c.name, c.input) || JSON.stringify(c.input, null, 2))}`).join('\n\n');
   const view = { title: copy('card.wait.title'), input: input || undefined, fields: [], partial: false, canOpen: false, risks: [] };
   return { id, sessionId, kind: 'notice', toolName: '', request: { sessionId, toolName: '', toolInput: {} }, state: 'pending', t: idMs(id), large: undefined, opened: false, view, subject: copy('card.wait.title') };
 }

@@ -1,10 +1,13 @@
 'use strict';
 // The rows of the Agents pane from what the files say (no `vscode` import): the main agent, every sub-agent (the calls of the main
 // transcript joined with the agent's own file) and every background command. `buildRows` is pure: the ledger, the sidechain summaries
-// and the live facts go in, plain nodes come out. O(n log n) for n agents. State rules:
-//  - a call that ended (a result, or a final `<task-notification>`) is done, failed or stopped;
-//  - a call that has not ended is running while the session lives (a call that was not sent to the background also needs the session to
-//    work); in a session that is gone, background work does not survive (stopping the process kills it), so it reads stopped;
+// and the live facts go in, plain nodes come out. O(n log n) for n agents. State rules (a row says "running" only on evidence that it runs):
+//  - a call that ended (a tool result, an error result such as a refused spawn, or a final `<task-notification>`, which may name several
+//    tasks at once) is done, failed or stopped;
+//  - a call that has not ended runs only while the session lives AND there is a sign of life: a call that was not sent to the background
+//    belongs to the turn in progress (it started after the last prompt and the session works); a background call started in this process
+//    (after the job's start time, when known) and, for an agent with its own file, whose file grew within BG_QUIET_MS;
+//  - anything else has no result and no sign of life: "unknown" (shown "No result"), never "running";
 //  - an agent that only its own file shows (started by another agent) is running while its parent runs and its file still grows
 //    (**[UNVERIFIED]**: no record of the CLI says when such an agent ended; `NESTED_QUIET_MS` is the heuristic).
 const { END_STATE } = require('./agents-ledger');
@@ -12,17 +15,32 @@ const { visibleLine } = require('./visible-text');
 
 /** A nested agent whose file has not grown for this long, under a parent that no longer runs, is done. */
 const NESTED_QUIET_MS = 120000;
+/** A background agent whose own file has not grown for this long, with no result, shows no sign of life. */
+const BG_QUIET_MS = 600000;
+/** A call may be logged this long before the job's recorded start (two clocks). */
+const START_SLACK_MS = 2000;
 const MAX_DEPTH = 64;
 const finite = (v) => (Number.isFinite(v) ? v : undefined);
 const clean = (text, max) => visibleLine(String(text || '')).slice(0, max);
 
-/** The state of a call of the main transcript. `facts`: `{ live, working }`. */
-function stateOfCall(call, note, facts) {
+/**
+ * The state of a call of the main transcript. `facts`: `{ live, working, since? }` (`since`: when the job's process started, ms);
+ * `ctx`: `{ now, entry (the agent's own file summary), lastPromptAt }`. O(1).
+ */
+function stateOfCall(call, note, facts, ctx = {}) {
   const end = note ? END_STATE[note.status] : undefined;
   if (end) return end;
   if (call.ended !== undefined && !call.taskId) return call.error ? 'failed' : 'done';
-  if (!facts.live) return 'stopped';
-  return call.bg ? 'running' : facts.working ? 'running' : 'stopped';
+  if (call.error) return 'failed';
+  if (!facts.live) return 'unknown';
+  if (call.bg) {
+    if (Number.isFinite(facts.since) && Number.isFinite(call.at) && call.at < facts.since - START_SLACK_MS) return 'unknown';
+    const entry = ctx.entry;
+    if (entry && Number.isFinite(entry.lastAt) && Number.isFinite(ctx.now) && ctx.now - entry.lastAt > BG_QUIET_MS) return 'unknown';
+    return 'running';
+  }
+  if (!facts.working) return 'unknown';
+  return Number.isFinite(ctx.lastPromptAt) && Number.isFinite(call.at) && call.at < ctx.lastPromptAt - START_SLACK_MS ? 'unknown' : 'running';
 }
 
 function elapsed(startedAt, endedAt, state, now) {
@@ -48,8 +66,8 @@ function figures(call, note, side, state, now) {
  * The nodes in display order: `{ key, kind: 'main' | 'agent' | 'command', depth, label, task, state, tokens?, tools?, ms?, last?, output? }`.
  * `input`: `{ ledger, side (a Map of SideFiles summaries), now, live, working, main: { last?, since? } }`.
  */
-function buildRows({ ledger, side, now, live, working, main = {} }) {
-  const facts = { live, working };
+function buildRows({ ledger, side, now, live, working, since, main = {} }) {
+  const facts = { live, working, since };
   const byAgentId = new Map();
   const byUse = new Map();
   for (const entry of side.values()) {
@@ -60,8 +78,8 @@ function buildRows({ ledger, side, now, live, working, main = {} }) {
   const claimed = new Set();
   for (const call of ledger.calls.values()) {
     const note = ledger.noteOf(call);
-    const state = stateOfCall(call, note, facts);
     const entry = call.kind === 'agent' ? byAgentId.get(call.agentId || (note && note.taskId)) || byUse.get(call.id) : undefined;
+    const state = stateOfCall(call, note, facts, { now, entry, lastPromptAt: ledger.lastPromptAt });
     if (entry) claimed.add(entry.id);
     const node = {
       key: call.id, kind: call.kind, parent: 'main', state, startedAt: call.at,
@@ -96,7 +114,7 @@ function addNested({ nodes, side, claimed, now, facts }) {
   const add = (entry, parentId) => {
     const parentState = parentId ? stateOf.get(parentId) : 'running';
     const recent = Number.isFinite(entry.lastAt) && now - entry.lastAt <= NESTED_QUIET_MS;
-    const state = !facts.live ? 'stopped' : recent || parentState === 'running' ? 'running' : 'done';
+    const state = !facts.live ? 'unknown' : recent || parentState === 'running' ? 'running' : 'done';
     stateOf.set(entry.id, state);
     nodes.push({
       key: `side:${entry.id}`, kind: 'agent', file: entry.id, parent: parentId ? parentKey(nodes, parentId) : 'main', state, startedAt: entry.firstAt,
@@ -123,7 +141,7 @@ function addNested({ nodes, side, claimed, now, facts }) {
 
 const parentKey = (nodes, fileId) => (nodes.find((n) => n.file === fileId) || { key: 'main' }).key;
 
-const RANK = { running: 0, stopped: 1, failed: 1, done: 2 };
+const RANK = { running: 0, unknown: 1, stopped: 1, failed: 1, done: 2 };
 
 /** Main row, then agents as a tree (running first, newest first), then background commands (running first, newest first). */
 function order(nodes, { main, facts, working }) {
@@ -166,4 +184,4 @@ function readableModel(id) {
   return `${FAMILY[m[1]]} ${m[2]}${m[3] === undefined ? '' : `.${m[3]}`}`;
 }
 
-module.exports = { readableModel, buildRows, runningCount, stateOfCall, NESTED_QUIET_MS };
+module.exports = { readableModel, buildRows, runningCount, stateOfCall, NESTED_QUIET_MS, BG_QUIET_MS };

@@ -52,6 +52,7 @@ function writeSession(t) {
 async function openWithAgents(t, { live = true } = {}) {
   writeSession(t);
   t.panels.agentsPanes.factsOf = () => ({ live, working: false });
+  t.panels.agentsPanes.clock = () => T0 + 30000;
   const panel = await t.open(1);
   await waitFor(() => panel.got('transcript.init').some((m) => m.status !== 'loading'), 'transcript.init');
   return panel;
@@ -156,7 +157,7 @@ test('the report of a finished agent is its last text, with its time', async () 
     send(panel, 'agents.open', { open: true });
     await waitFor(() => panel.got('agents.rows').length, 'the rows');
     const reviewer = lastRows(panel).rows.find((r) => r.label === 'reviewer');
-    assert.equal(reviewer.state, 'stopped');
+    assert.equal(reviewer.state, 'unknown');
     send(panel, 'agents.detail', { ref: reviewer.ref });
     await waitFor(() => panel.got('agents.detail').length, 'the detail');
     const detail = panel.got('agents.detail')[0];

@@ -40,7 +40,7 @@ test('every colour is a Visual Studio Code theme variable, none a value', () => 
 test('toCss: one --familiar- property per token, in a :root rule, then only the fixed colours of the theme kinds', () => {
   const out = tokens.toCss().replace(tokens.toFixedCss(), '');
   assert.match(out, /^:root \{\n[\s\S]*\n\}\n$/);
-  const names = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
+  const names = [...out.matchAll(/^ {2}(--familiar-[a-z0-9-]+): /gm)].map((m) => m[1]);
   assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
   assert.equal(new Set(names).size, names.length, 'no token twice');
   assert.equal(Object.keys(tokens.SIZES).filter((k) => k in tokens.COLOURS).length, 0, 'a name is a size or a colour, not both');
@@ -63,7 +63,7 @@ test('the stylesheet has no literal colour, no literal length for the measured v
   const web = path.join(__dirname, '..', '..', 'src', 'webview');
   const runtime = new Set(fs.readdirSync(web).filter((f) => f.endsWith('.js')).flatMap((f) => [...fs.readFileSync(path.join(web, f), 'utf8').matchAll(/setProperty\('(--[a-z-]+)'/g)].map((m) => m[1])));
   // panel.js sets the two measured heights of the floating bars; it names them as plain strings.
-  for (const m of fs.readFileSync(path.join(MEDIA, 'panel.js'), 'utf8').matchAll(/'(--familiar-[a-z-]+)'/g)) runtime.add(m[1]);
+  for (const m of fs.readFileSync(path.join(MEDIA, 'panel.js'), 'utf8').matchAll(/'(--familiar-[a-z0-9-]+)'/g)) runtime.add(m[1]);
   // A property the stylesheet declares itself (a local sum of tokens, such as the dock's floors) is not a token either.
   const declared = new Set([...css.matchAll(/(--[a-z-]+)\s*:/g)].map((m) => m[1]));
   for (const name of used) assert.ok(known.has(name) || runtime.has(name) || declared.has(name), `${name} is not a token`);
@@ -109,7 +109,7 @@ test('FIXED: the one table and toFixedCss the one emitter; the stylesheets still
   const out = tokens.toFixedCss();
   const kinds = Object.entries(tokens.FIXED);
   assert.deepEqual(kinds.map(([selector]) => selector), ['body.vscode-dark:not(.vscode-high-contrast)', 'body.vscode-light:not(.vscode-high-contrast-light)'], 'dark and light; high contrast keeps the theme variables');
-  const emitted = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): (#[0-9A-F]{6});$/gm)].map((m) => m[1]);
+  const emitted = [...out.matchAll(/^ {2}(--familiar-[a-z0-9-]+): (#[0-9A-F]{6});$/gm)].map((m) => m[1]);
   assert.deepEqual(emitted, kinds.flatMap(([, v]) => Object.keys(v)).map(tokens.prop));
   for (const [, values] of kinds) {
     for (const name of Object.keys(values)) {

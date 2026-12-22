@@ -29,7 +29,7 @@ test('a duration is a positive time and every duration is listed for reduced mot
 test('reduced motion sets every duration to 0s and nothing else', () => {
   const css = motion.reducedMotionCss();
   assert.match(css, /^@media \(prefers-reduced-motion: reduce\) \{/);
-  const set = [...css.matchAll(/--familiar-(mo-[a-z-]+): ([^;]+);/g)];
+  const set = [...css.matchAll(/--familiar-(mo-[a-z0-9-]+): ([^;]+);/g)];
   assert.deepEqual(set.map((m) => m[1]).sort(), [...motion.DURATIONS].sort());
   for (const m of set) assert.equal(m[2], '0s');
   assert.ok(tokens.toCss().includes(css), 'the page gets the block after :root');

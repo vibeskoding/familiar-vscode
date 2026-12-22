@@ -88,6 +88,7 @@ const COPY = Object.freeze({
   'mode.auto': 'Auto',
   'mode.auto.hint': 'A second check decides instead of asking you',
   'mode.bypassPermissions': 'Bypass',
+  'mode.bypassPermissions.full': 'Bypass permissions',
   'mode.bypassPermissions.hint': 'Runs every tool without asking. No approval cards appear.',
 
   'menu.filter': 'Search commands…',

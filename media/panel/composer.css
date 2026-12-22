@@ -97,10 +97,10 @@
 .cmp-text {
   box-sizing: border-box;
   width: 100%;
-  min-height: calc(var(--familiar-cmp-line) + var(--familiar-cmp-text-top));
+  min-height: calc(var(--familiar-cmp-line) + var(--familiar-cmp-text-top) + var(--familiar-cmp-text-bottom));
   max-height: var(--familiar-cmp-max-height);
   margin: 0;
-  padding: var(--familiar-cmp-text-top) var(--familiar-cmp-pad-x) 0;
+  padding: var(--familiar-cmp-text-top) var(--familiar-cmp-pad-x) var(--familiar-cmp-text-bottom);
   border: 0;
   outline: 0;
   resize: none;
@@ -137,7 +137,7 @@
   gap: var(--familiar-cmp-footer-gap);
   box-sizing: border-box;
   height: var(--familiar-cmp-footer-height);
-  margin: var(--familiar-cmp-footer-pad);
+  margin: var(--familiar-cmp-footer-pad) var(--familiar-cmp-footer-inset-x);
   white-space: nowrap;
 }
 
@@ -232,7 +232,29 @@
 }
 
 .cmp-mode[data-mode="bypassPermissions"] {
-  color: var(--familiar-cmp-danger);
+  color: var(--familiar-cmp-error);
+}
+
+/* The mode glyph is the shield, crossed in bypass; the label is the full name until the narrow footer shortens it. */
+.cmp-mode .icon-off,
+.cmp-mode-short {
+  display: none;
+}
+
+.cmp-mode[data-mode="bypassPermissions"] .icon-off {
+  display: inline-block;
+}
+
+.cmp-mode[data-mode="bypassPermissions"] .icon:not(.icon-off) {
+  display: none;
+}
+
+.cmp-mode[data-short="true"] .cmp-mode-name {
+  display: none;
+}
+
+.cmp-mode[data-short="true"] .cmp-mode-short {
+  display: inline;
 }
 
 /* Context ring: a circle, filled clockwise by the share of the context in use. */
@@ -273,6 +295,16 @@
   color: var(--familiar-cmp-button-fg);
 }
 
+.cmp-action .icon {
+  width: var(--familiar-cmp-action-glyph);
+  height: var(--familiar-cmp-action-glyph);
+}
+
+.cmp-stop .icon {
+  width: var(--familiar-cmp-stop-glyph);
+  height: var(--familiar-cmp-stop-glyph);
+}
+
 .cmp-action:hover {
   background: var(--familiar-cmp-button-hover);
 }
@@ -283,7 +315,7 @@
 }
 
 .cmp-box[data-mode="bypassPermissions"] .cmp-action {
-  background: var(--familiar-cmp-danger);
+  background: var(--familiar-cmp-error);
 }
 
 /* Popovers: one container, above the box, opened by a button or by typing / or @. */

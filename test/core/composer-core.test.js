@@ -308,6 +308,18 @@ test('composer markup: one box with its controls, accessible names, no inline ha
   assert.match(page, /id="cmp-stop"[^>]*hidden/);
 });
 
+test('right footer glyphs (LC-080 to LC-083): clock not an hourglass, crossed shield for bypass, arrow-up send, filled stop square; full bypass name', () => {
+  const page = composerHtml((key) => panelCopy.copy(key));
+  assert.match(page, /id="cmp-clock"[^>]*><svg[^>]*><use href="#ci-clock"/);
+  assert.match(page, /id="cmp-send"[^>]*><svg[^>]*><use href="#ci-arrow-up"/);
+  assert.match(page, /id="cmp-stop"[^>]*><svg[^>]*><use href="#ci-stop-fill"/);
+  assert.match(page, /id="cmp-mode"[^>]*><svg[^>]*><use href="#ci-shield"\/><\/svg><svg class="icon icon-off"[^>]*><use href="#ci-shield-off"/);
+  for (const gone of ['ci-watch', 'ci-send', 'ci-debug-stop']) assert.doesNotMatch(page, new RegExp(gone));
+  assert.match(icons.sprite(), /<path fill="currentColor"/);
+  assert.equal(panelCopy.copy('mode.bypassPermissions.full'), 'Bypass permissions');
+  assert.equal(panelCopy.copy('mode.bypassPermissions'), 'Bypass');
+});
+
 test('the sprite holds every icon once, uses only paths, and every icon the page asks for exists', () => {
   const sprite = icons.sprite();
   for (const name of Object.keys(icons.ICONS)) assert.equal(sprite.split(`id="ci-${name}"`).length, 2, name);

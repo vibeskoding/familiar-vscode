@@ -28,12 +28,12 @@ function composerHtml(t) {
       ${button({ id: 'cmp-ring', icon: '', label: t('cmp.ctx.compact'), cls: 'cmp-btn cmp-ring', extra: ' hidden aria-haspopup="true"', text: '<svg class="cmp-ring-svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle class="cmp-ring-track" cx="8" cy="8" r="6" fill="none"/><circle class="cmp-ring-fill" id="cmp-ring-fill" cx="8" cy="8" r="6" fill="none"/></svg>' })}
       ${button({ id: 'cmp-model', icon: '', label: t('cmp.model'), cls: 'cmp-chip cmp-model', extra: ' aria-haspopup="true"', text: '<span class="cmp-model-name" id="cmp-model-name"></span><span class="cmp-model-effort" id="cmp-model-effort"></span>' })}
       <span class="cmp-spacer"></span>
-      <span class="cmp-clock" id="cmp-clock" hidden role="img">${use('watch')}<span class="cmp-clock-text" id="cmp-clock-text"></span></span>
-      ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' aria-haspopup="true"', text: '<span class="cmp-mode-name" id="cmp-mode-name"></span>' })}
+      <span class="cmp-clock" id="cmp-clock" hidden role="img">${use('clock')}<span class="cmp-clock-text" id="cmp-clock-text"></span></span>
+      ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' aria-haspopup="true"', text: use('shield-off', 'icon icon-off') + '<span class="cmp-mode-name" id="cmp-mode-name"></span><span class="cmp-mode-short" id="cmp-mode-short"></span>' })}
       ${button({ id: 'cmp-more', icon: 'ellipsis', label: t('cmp.more'), extra: ' hidden aria-haspopup="true"' })}
-      ${button({ id: 'cmp-stop', icon: 'debug-stop', label: t('cmp.stop'), cls: 'cmp-btn cmp-action cmp-stop', extra: ' hidden' })}
+      ${button({ id: 'cmp-stop', icon: 'stop-fill', label: t('cmp.stop'), cls: 'cmp-btn cmp-action cmp-stop', extra: ' hidden' })}
       ${button({ id: 'cmp-queue', icon: 'add', label: t('cmp.queue'), cls: 'cmp-btn cmp-action cmp-queue', extra: ' hidden', text: `<span class="cmp-queue-text">${esc(t('cmp.queue'))}</span>` })}
-      ${button({ id: 'cmp-send', icon: 'send', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
+      ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
   </div>

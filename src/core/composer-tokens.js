@@ -6,7 +6,11 @@ const SIZES = Object.freeze({
   // Box (LC-071 to LC-074): radius 7 to 8, text left padding 12, line pitch 21, footer 26 high.
   'cmp-radius': '8px',
   'cmp-pad-x': '12px',
-  'cmp-text-top': '10px',
+  'cmp-text-top': '11px',
+  'cmp-text-bottom': '5px',
+  'cmp-footer-inset-x': '6px',
+  'cmp-action-glyph': '14px',
+  'cmp-stop-glyph': '12px',
   'cmp-line': '21px',
   'cmp-code-line': '16px',
   'cmp-footer-height': '26px',

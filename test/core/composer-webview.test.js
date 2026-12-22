@@ -835,3 +835,19 @@ test('hidden characters (bidi, zero width) stay in the text and the box says it 
   t.type('plain');
   assert.equal(t.el('size').hidden, true);
 });
+
+test('mode label: bypass shows its full name with the short one beside it for the narrow footer; the other modes show one name; the short name applies once the row overflows', () => {
+  const t = load();
+  live(t, { mode: 'bypassPermissions' });
+  assert.deepEqual([t.el('mode-name').textContent, t.el('mode-short').textContent], ['Bypass permissions', 'Bypass']);
+  t.host(SESSION({ mode: 'plan' }));
+  assert.deepEqual([t.el('mode-name').textContent, t.el('mode-short').textContent], ['Plan only', 'Plan only']);
+  t.host(SESSION({ mode: 'bypassPermissions' }));
+  for (const id of ['cmp-add', 'cmp-mode', 'cmp-send', 'cmp-clock-text', 'cmp-model', 'cmp-cmds']) t.el(id.slice(4)).offsetWidth = 100;
+  t.el('footer').clientWidth = 1000;
+  t.host(SESSION({ mode: 'bypassPermissions' }));
+  assert.equal(t.el('mode').dataset.short, 'false');
+  t.el('footer').clientWidth = 200;
+  t.host(SESSION({ mode: 'bypassPermissions' }));
+  assert.equal(t.el('mode').dataset.short, 'true');
+});

@@ -45,6 +45,8 @@ const SESSION = (extra = {}) => ({
 async function open(width, theme = 'vscode-dark', extraClass = '') {
   const page = await browser.openPage(chrome, server, { width, height: 260, theme });
   page.onMessage = () => {};
+  // Colours are read at once: reduced motion ends the hover and border transitions of motion.css, so no reading is taken mid-fade.
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await browser.load(page);
   await page.waitFor("document.getElementById('cmp-box') && window.familiarComposerLogic", { what: 'the composer' });
   if (extraClass) await q(page, `document.body.classList.add(${JSON.stringify(extraClass)}), true`);

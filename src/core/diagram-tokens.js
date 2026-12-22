@@ -35,6 +35,14 @@ const SIZES = Object.freeze({
   'dg-rank-gap': '37px',
   'dg-actor-height': '36px',
   'dg-line-width': '1.5px',
+  // Charts (spec-diff3, LC-370 to LC-379): gantt bars with a 2 px bright border, a 2 px today line and a radius of 2.
+  'dg-bar-border-width': '2px',
+  'dg-today-width': '2px',
+  'dg-bar-radius': '2px',
+  // Gantt (LC-370 to LC-379): bars 21 high on a pitch of 26, text 14 (axis 12).
+  'dg-gantt-bar-height': '21px',
+  'dg-gantt-bar-gap': '5px',
+  'dg-axis-size': '12px',
   // The one line above a box that holds the source or an error: the box's own side padding (ours).
   'dg-side-pad': '12px',
   // ---- The separate panel (ours) ----
@@ -66,6 +74,30 @@ const COLOURS = Object.freeze({
   'dg-underline': 'var(--vscode-descriptionForeground)',
   // Message lines of a sequence diagram (the reference draws them in the text colour, not the edge grey).
   'dg-signal': 'var(--vscode-foreground)',
+  // ---- Charts (gantt, pie, journey, timeline, git graph, quadrant, xy chart): one palette, a steel-blue family with a bright blue emphasis, neutral
+  // greys for grid and axes, and the existing red role for today and critical items. In a dark theme the measured values are in FIXED; elsewhere the
+  // fallbacks are theme variables. The text on a fill is chosen at render time from `dg-text-light` and `dg-text-dark` (diagram-colour.js).
+  'dg-bar-fill': 'var(--vscode-button-background)',
+  'dg-bar-border': 'var(--vscode-focusBorder)',
+  'dg-bar-active-fill': 'var(--vscode-button-hoverBackground)',
+  'dg-bar-done-fill': 'var(--vscode-button-secondaryBackground)',
+  'dg-bar-done-border': 'var(--vscode-editorWidget-border)',
+  'dg-crit-fill': 'var(--vscode-inputValidation-errorBackground)',
+  'dg-crit-border': 'var(--vscode-errorForeground)',
+  'dg-today': 'var(--vscode-errorForeground)',
+  'dg-grid': 'var(--vscode-editorWidget-border)',
+  'dg-section-fill': 'var(--vscode-editorWidget-background)',
+  'dg-section-fill-alt': 'var(--vscode-textCodeBlock-background)',
+  'dg-axis-text': 'var(--vscode-descriptionForeground)',
+  'dg-section-text': 'var(--vscode-foreground)',
+  'dg-text-light': 'var(--vscode-button-foreground)',
+  'dg-text-dark': 'var(--vscode-foreground)',
+  'dg-s1': 'var(--vscode-button-background)',
+  'dg-s2': 'var(--vscode-charts-blue)',
+  'dg-s3': 'var(--vscode-charts-purple)',
+  'dg-s4': 'var(--vscode-charts-green)',
+  'dg-s5': 'var(--vscode-charts-orange)',
+  'dg-s6': 'var(--vscode-charts-red)',
 });
 
 module.exports = { SIZES, COLOURS };

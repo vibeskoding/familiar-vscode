@@ -461,6 +461,30 @@ const FIXED = Object.freeze({
     'dg-signal': '#BFBFBF',
     'dg-action': '#989899',
     'dg-underline': '#79797A',
+    // Charts (owner request 2026-12-22: colour like the vendor's gantt; spec-diff3, LC-370 to LC-379, pixel-sampled in 2026 Dark). Measured: bar fill and
+    // border, today line, grid, section bands, axis and section text. Ours (not in the capture): active, done and critical bars, the series of the other chart types
+    // (accent and coral mixes dark enough for 4.5:1 text), and the text colour of the chart types.
+    'dg-bar-fill': '#2D455F',
+    'dg-bar-border': '#57A3F8',
+    'dg-bar-active-fill': '#33506F',
+    'dg-bar-done-fill': '#2A2B2C',
+    'dg-bar-done-border': '#7E7E7F',
+    'dg-crit-fill': '#503733',
+    'dg-crit-border': '#EF8773',
+    'dg-today': '#EF8773',
+    'dg-grid': '#262729',
+    'dg-section-fill': '#1D1E1F',
+    'dg-section-fill-alt': '#1C1D1E',
+    'dg-axis-text': '#9D9D9E',
+    'dg-section-text': '#BFBFBF',
+    'dg-text-light': '#BFBFBF',
+    'dg-text-dark': '#1F1F1F',
+    'dg-s1': '#2D455F',
+    'dg-s2': '#33506F',
+    'dg-s3': '#503733',
+    'dg-s4': '#3C3F44',
+    'dg-s5': '#1F3A57',
+    'dg-s6': '#5A4540',
     'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
@@ -489,6 +513,24 @@ const FIXED = Object.freeze({
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
+    // Charts in a light theme: dark steel-blue fills with light text read on a light box as well (4.5:1 text, 3:1 borders); no capture (ours).
+    'dg-bar-fill': '#2F4A6B',
+    'dg-bar-border': '#005FB8',
+    'dg-bar-active-fill': '#2B5A8A',
+    'dg-bar-done-fill': '#4B5563',
+    'dg-bar-done-border': '#6B7280',
+    'dg-crit-fill': '#7A2A31',
+    'dg-crit-border': '#C0343C',
+    'dg-today': '#C0343C',
+    'dg-axis-text': '#616161', // 5.5:1 on the Light Modern code block fill; descriptionForeground #717171 gives 4.3
+    'dg-text-light': '#FFFFFF',
+    'dg-text-dark': '#1F1F1F',
+    'dg-s1': '#1F3A57',
+    'dg-s2': '#2B5A8A',
+    'dg-s3': '#3A6EA5',
+    'dg-s4': '#4B4F55',
+    'dg-s5': '#6A6D72',
+    'dg-s6': '#34506E',
     'hl-keyword': '#0000FF',
     'hl-string': '#A31515',
     'hl-number': '#087B51',

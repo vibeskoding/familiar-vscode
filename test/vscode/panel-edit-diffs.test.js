@@ -126,7 +126,7 @@ test('a failed call changes nothing, an unknown id says so and opens nothing', a
     assert.equal(textOf(s, left), 'one\ntwo\n', 'the failed edit is not in the chain');
     s.open('missing');
     const notice = await waitFor(() => s.t.fake.state.messages.find((m) => m.level === 'info'), 'the notice');
-    assert.equal(notice.message, "This edit is no longer in the session's transcript");
+    assert.equal(notice.message, 'No edits to show');
     assert.equal(s.diffs().length, 1);
   } finally {
     s.t.cleanup();
@@ -188,7 +188,7 @@ test('the list: no edits says so, and a dismissed pick opens nothing; a label ca
   try {
     none.send({ type: 'changes.files' });
     const notice = await waitFor(() => none.t.fake.state.messages.find((m) => m.level === 'info'), 'the notice');
-    assert.equal(notice.message, 'No file was edited in this session yet');
+    assert.equal(notice.message, 'No files edited in this session yet');
   } finally {
     none.t.cleanup();
   }
@@ -260,7 +260,8 @@ test('a diff that fails to open frees both documents and shows the fixed notice'
   try {
     s.t.fake.state.registered.set('vscode.diff', () => { throw new Error('no editor'); });
     s.open('e1');
-    await waitFor(() => s.t.fake.state.messages.find((m) => m.level === 'error'), 'the error notice');
+    const notice = await waitFor(() => s.t.fake.state.messages.find((m) => m.level === 'error'), 'the error notice');
+    assert.equal(notice.message, 'Could not build this diff: no editor');
     assert.equal(s.provider().docs.size, 0);
   } finally {
     s.t.cleanup();

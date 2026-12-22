@@ -57,13 +57,13 @@ test('the header has the buttons in the contract order: title, pill, bookmark, h
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
   const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 5);
+  assert.equal(buttons.length, 6);
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
-  assert.equal([...page.matchAll(/<svg\b[^>]*aria-hidden="true"/g)].length, 6);
+  assert.equal([...page.matchAll(/<svg\b[^>]*aria-hidden="true"/g)].length, 7);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
@@ -135,13 +135,15 @@ test('both header buttons whose backend is a later epic start disabled, with the
 });
 
 test('every icon exists with a path, draws in currentColor, and is not a spark, star or asterisk', () => {
-  for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close']) {
+  for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close', 'files']) {
     const markup = icons.svg(name);
     assert.match(markup, /fill="currentColor"/);
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 5);
+  assert.equal(Object.keys(icons.ICONS).length, 6);
+  assert.match(icons.svg('files'), /viewBox="0 0 24 24"/, 'the files glyph is drawn on its own 24 by 24 box');
+  assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 
 test('the webview script reads the version from the page, builds no markup from messages and uses no eval', () => {

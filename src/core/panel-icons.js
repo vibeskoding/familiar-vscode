@@ -1,9 +1,10 @@
 'use strict';
-// The icons of the chat panel header (no `vscode` import): the path data of five codicons, 16 by 16, drawn in `currentColor`.
+// The icons of the chat panel header (no `vscode` import): the path data of six codicons (16 by 16 unless an entry names another `box`), drawn in `currentColor`.
 // Source: https://github.com/microsoft/vscode-codicons (src/icons/*.svg, read 2026-12-22), Creative Commons Attribution 4.0
 // International, (c) Microsoft Corporation; the attribution is in NOTICE.md. Each name exists in the codicon set of the lowest
 // supported Visual Studio Code (1.94.0, src/vs/base/common/codiconsLibrary.ts, read 2026-12-22). No spark, star or asterisk shape.
-// Why inline paths and not the codicon font: five glyphs weigh 2 KB against a 70 KB font file plus a copy step, and the page
+// `files` is the 24 by 24 drawing of codicons 0.0.36 (exists at 1.94.0: codiconsLibrary.ts, `files`, read 2026-12-22).
+// Why inline paths and not the codicon font: six glyphs weigh 2 KB against a 70 KB font file plus a copy step, and the page
 // needs no font-src.
 
 const ICONS = Object.freeze({
@@ -12,14 +13,16 @@ const ICONS = Object.freeze({
   add: { d: 'M8 1.5C8 1.22386 7.77614 1 7.5 1C7.22386 1 7 1.22386 7 1.5V7H1.5C1.22386 7 1 7.22386 1 7.5C1 7.77614 1.22386 8 1.5 8H7V13.5C7 13.7761 7.22386 14 7.5 14C7.77614 14 8 13.7761 8 13.5V8H13.5C13.7761 8 14 7.77614 14 7.5C14 7.22386 13.7761 7 13.5 7H8V1.5Z' },
   'root-folder': { evenodd: true, d: 'M4.5 7C2.019 7 0 9.019 0 11.5C0 13.981 2.019 16 4.5 16C6.981 16 9 13.981 9 11.5C9 9.019 6.981 7 4.5 7ZM4.5 15C2.57 15 1 13.43 1 11.5C1 9.57 2.57 8 4.5 8C6.43 8 8 9.57 8 11.5C8 13.43 6.43 15 4.5 15ZM7 11.5C7 12.881 5.881 14 4.5 14C3.119 14 2 12.881 2 11.5C2 10.119 3.119 9 4.5 9C5.881 9 7 10.119 7 11.5ZM15 6.5V11.5C15 12.881 13.881 14 12.5 14H10V13H12.5C13.328 13 14 12.328 14 11.5V6.5C14 5.672 13.328 5 12.5 5H8.207L7.207 6H5.586C5.719 6 5.846 5.947 5.94 5.854L7.294 4.5L5.94 3.146C5.846 3.052 5.719 3 5.586 3H3.5C2.672 3 2 3.672 2 4.5V6H1V4.5C1 3.119 2.119 2 3.5 2H5.586C5.984 2 6.365 2.158 6.647 2.439L8.208 4H12.501C13.882 4 15.001 5.119 15.001 6.5H15Z' },
   close: { d: 'M13.85 13.1502C14.05 13.3502 14.05 13.6602 13.85 13.8602C13.75 13.9602 13.62 14.0102 13.5 14.0102C13.38 14.0102 13.24 13.9602 13.15 13.8602L8 8.71023L2.85 13.8602C2.75 13.9602 2.62 14.0102 2.5 14.0102C2.38 14.0102 2.24 13.9602 2.15 13.8602C1.95 13.6602 1.95 13.3502 2.15 13.1502L7.3 8.00023L2.15 2.85023C1.95 2.65023 1.95 2.34023 2.15 2.14023C2.35 1.94023 2.66 1.94023 2.86 2.14023L8.01 7.29023L13.16 2.14023C13.36 1.94023 13.67 1.94023 13.87 2.14023C14.07 2.34023 14.07 2.65023 13.87 2.85023L8.72 8.00023L13.87 13.1502H13.85Z' },
+  files: { box: 24, d: 'M17.5 0h-9L7 1.5V6H2.5L1 7.5v15.07L2.5 24h12.07L16 22.57V18h4.7l1.3-1.43V4.5L17.5 0zm0 2.12l2.38 2.38H17.5V2.12zm-3 20.38h-12v-15H7v9.07L8.5 18h6v4.5zm6-6h-12v-15H16V6h4.5v10.5z' },
 });
 
 /** Inline `<svg>` markup of icon `name` (decorative: hidden from assistive technology; the button carries the name). */
 function svg(name) {
   const icon = ICONS[name];
   if (!icon) throw new Error(`unknown icon ${name}`);
+  const box = icon.box || 16;
   const rule = icon.evenodd ? ' fill-rule="evenodd" clip-rule="evenodd"' : '';
-  return `<svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path${rule} d="${icon.d}"/></svg>`;
+  return `<svg class="icon" width="16" height="16" viewBox="0 0 ${box} ${box}" fill="currentColor" aria-hidden="true" focusable="false"><path${rule} d="${icon.d}"/></svg>`;
 }
 
 module.exports = { ICONS, svg };

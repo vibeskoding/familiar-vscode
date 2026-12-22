@@ -8,7 +8,7 @@
   const byId = (id) => document.getElementById(id);
   const el = {
     panel: byId('panel'), title: byId('title'), pill: byId('pill'), added: byId('pill-added'), removed: byId('pill-removed'),
-    bookmark: byId('bookmark'), history: byId('history'), addDir: byId('add-dir'), newChat: byId('new-chat'),
+    editedFiles: byId('edited-files'), bookmark: byId('bookmark'), history: byId('history'), addDir: byId('add-dir'), newChat: byId('new-chat'),
     pane: byId('pane'), paneClose: byId('pane-close'),
   };
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
@@ -94,6 +94,7 @@
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
+  el.editedFiles.addEventListener('click', () => post('changes.files'));
   el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
   el.history.addEventListener('click', () => post('history.open'));
   el.addDir.addEventListener('click', () => {

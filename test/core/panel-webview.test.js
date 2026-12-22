@@ -59,6 +59,7 @@ function load({ stored, version = V } = {}) {
     'pill-removed': new Element(page, 'pill-removed'),
     bookmark: new Element(page, 'bookmark', { label: labels.bookmark.label, labelOn: labels.bookmark.labelOn }, { 'aria-pressed': 'false' }),
     history: new Element(page, 'history'),
+    'edited-files': new Element(page, 'edited-files'),
     'add-dir': new Element(page, 'add-dir', { label: labels.addDir.label, labelOff: labels.addDir.labelOff, labelSoon: labels.addDir.labelSoon }, { 'aria-disabled': 'true' }),
     'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
     pane: new Element(page, 'pane'),
@@ -146,12 +147,13 @@ test('the pill: hidden without a diff, only the added figure when nothing was re
   assert.equal(t.el.pill.hidden, true);
 });
 
-test('clicks: the pill asks for the changes, History asks for the list', () => {
+test('clicks: the pill asks for the changes, History asks for the list, the edited-files button asks for the session\'s edited files', () => {
   const t = load();
   t.clear();
   t.el.pill.emit('click');
   t.el.history.emit('click');
-  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }, { v: 1, type: 'history.open' }]);
+  t.el['edited-files'].emit('click');
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }, { v: 1, type: 'history.open' }, { v: 1, type: 'changes.files' }]);
 });
 
 test('the bookmark button toggles the pane, swaps its tooltip, remembers the state and tells the host', () => {

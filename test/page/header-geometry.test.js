@@ -117,7 +117,7 @@ test('the add-folder button keeps the 30 pitch when the pill is hidden; the focu
 
 for (const width of [320, 400, 600]) {
   test(`${width} px: the waiting strip is 12 px text with a 12 glyph 6 before it, the glyph 12 inside the box's left edge, its bottom edge 6 above the composer box`, { skip }, async () => {
-    const page = await open(width, { notice: 'terminal' });
+    const page = await open(width, { notice: 'hookoff' });
     try {
       const m = await page.evaluate(`(() => {
         const n = document.getElementById('crd-notice'); const g = n.querySelector('.crd-notice-glyph'); const t = n.querySelector('.crd-notice-text'); const box = document.getElementById('cmp-box').getBoundingClientRect();

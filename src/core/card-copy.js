@@ -14,6 +14,7 @@ const COPY = Object.freeze({
   'card.opt.tell': 'Deny and say what to do instead…',
   'card.esc': 'Esc',
   'card.keys': 'Press {range} to choose', // ours
+  'card.details': 'Details', // ours
   'card.q.submit': 'Send answer',
   'card.q.skip': 'Skip',
   'card.q.other': 'Something else…',
@@ -61,7 +62,7 @@ const COPY = Object.freeze({
 
 /** The keys the page needs. The titles, option labels and outcome lines come from the host already filled in. */
 const WEBVIEW_KEYS = Object.freeze([
-  'card.input.label', 'card.esc', 'card.keys', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
+  'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
   'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.terminal', 'card.notice.bypass',
 ]);

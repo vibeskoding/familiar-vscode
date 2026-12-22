@@ -25,6 +25,7 @@ const DARK = {
   '--vscode-button-background': '#0078d4', '--vscode-button-foreground': '#ffffff', '--vscode-button-hoverBackground': '#026ec1', '--vscode-button-secondaryBackground': '#3a3d41',
   '--vscode-editorWarning-foreground': '#cca700', '--vscode-errorForeground': '#f85149', '--vscode-input-background': '#313131', '--vscode-input-foreground': '#cccccc',
   '--vscode-gitDecoration-addedResourceForeground': '#81b88b', '--vscode-gitDecoration-deletedResourceForeground': '#c74e39',
+  '--vscode-diffEditor-insertedLineBackground': '#9bb95533', '--vscode-diffEditor-removedLineBackground': '#ff000033', '--vscode-scrollbarSlider-background': '#79797966', '--vscode-scrollbarSlider-hoverBackground': '#646464b3',
   '--vscode-font-family': 'sans-serif', '--vscode-font-size': '13px', '--vscode-editor-font-family': 'monospace', '--vscode-textLink-foreground': '#4daafc',
 };
 
@@ -102,7 +103,8 @@ const box = (page, selector) => page.evaluate(`(() => { const e = document.query
 test('the permission card for an edit: one-line header with the tool glyph, the verbatim box, the diff, numbered choices and an Esc hint', { skip }, async () => {
   const page = await open([CARDS.edit]);
   try {
-    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-head > *')].map((e) => e.tagName.toLowerCase() + ':' + (e.querySelector('use') ? e.querySelector('use').getAttribute('href') : e.textContent))"), ['svg:#ci-edit', 'h3:Make this change to parser.js?']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-head > *')].map((e) => e.tagName.toLowerCase() + ':' + (e.querySelector('use') ? e.querySelector('use').getAttribute('href') : e.textContent))"), ['svg:#ci-edit', 'h3:Make this change to parser.js?', 'button:#ci-chevron-down']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-title code.crd-file')).fontFamily"), 'monospace', 'the file name is monospace');
     const head = await box(page, '.crd-head');
     assert.ok(head.height <= 20, `the header is one line (${head.height} px)`);
     const order = await page.evaluate("[...document.querySelectorAll('.crd-card > *')].map((e) => e.className.split(' ')[0])");
@@ -116,8 +118,18 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => e.textContent)"), ['1Allow once', '2Allow and edit freely for this session', '3DenyEsc', '4Deny and say what to do instead…']);
     assert.equal(await page.evaluate("document.querySelectorAll('.crd-option svg').length"), 0, 'no glyph on a choice');
     assert.equal(await page.evaluate("document.querySelector('.crd-hint').textContent"), 'Press 1-4 to choose');
-    assert.ok((await box(page, '.crd-option')).height <= 26);
+    const rows = await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, height: r.height }; })");
+    assert.ok(rows.every((r) => Math.abs(r.height - 25) <= 2), 'rows about 25 high');
+    assert.ok(Math.abs(rows[1].top - rows[0].top - 25) <= 2, 'rows on a 25 pitch');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-option')).backgroundColor"), 'rgb(0, 120, 212)', 'the first row is selected');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelectorAll('.crd-option')[1]).backgroundColor"), 'rgba(0, 0, 0, 0)');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-row[data-k=\"+\"]')).backgroundColor"), 'rgba(155, 185, 85, 0.2)', 'added lines are tinted');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-row[data-k=\"-\"]')).backgroundColor"), 'rgba(255, 0, 0, 0.2)');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-input'), '::-webkit-scrollbar').width"), '5px', 'the thin scrollbar');
     await shot(page, 'permission');
+    if (process.env.FAMILIAR_SHOTS_DIR) fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, 'cards-styles.json'), JSON.stringify(await page.evaluate(`Object.fromEntries(['.crd-title', '.crd-file', '.crd-option-label', '.crd-num', '.crd-hint', '.crd-btn', '.crd-label', '.crd-meta', '.crd-input', '.crd-esc'].map((q) => { const s = getComputedStyle(document.querySelector(q)); return [q, { family: s.fontFamily, size: s.fontSize, weight: s.fontWeight, color: s.color, line: s.lineHeight }]; }))`), null, 1));
+    await page.evaluate("document.querySelector('.crd-fold').click(), true");
+    assert.equal(await page.evaluate("document.querySelector('.crd-input').offsetParent === null && document.querySelector('.crd-head').offsetParent !== null"), true, 'folded: the header stays');
   } finally { await page.close(); }
 });
 

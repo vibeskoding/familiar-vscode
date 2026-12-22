@@ -20,6 +20,8 @@
   const NOTICES = { terminal: 'card.notice.terminal', bypass: 'card.notice.bypass' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
+  /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */
+  const folded = new Set();
   let notice = 'none';
   let barShown = false;
 
@@ -139,9 +141,41 @@
 
   /** One header line: the tool glyph and the title, and at the right the "Sending…" mark while a choice is on its way (LC-176). */
   function head(card) {
-    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), h('h3', { cls: 'crd-title', text: card.title, attrs: { title: card.title } })]);
+    const title = h('h3', { cls: 'crd-title', attrs: { title: card.title } });
+    titleParts(title, card);
+    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), title]);
     if (card.state === 'sending') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.sending') })]));
     return row;
+  }
+
+  /** The title as text, with the file name of an edit in monospace (LC-065); the name is found in the title, never added to it. */
+  function titleParts(title, card) {
+    const file = isObject(card.meta) ? text(card.meta.file) : '';
+    const at = file ? card.title.indexOf(file) : -1;
+    if (at < 0) {
+      title.textContent = card.title;
+      return;
+    }
+    title.append(document.createTextNode(card.title.slice(0, at)), h('code', { cls: 'crd-file', text: file }), document.createTextNode(card.title.slice(at + file.length)));
+  }
+
+  /** The chevron at the right of an open card's header: folds the card to its header and back (LC-065). */
+  function foldButton(card, node) {
+    const open = !folded.has(card.id);
+    const toggle = button('', 'crd-fold', () => {
+      const now = node.hasAttribute('data-folded');
+      if (now) {
+        node.removeAttribute('data-folded');
+        folded.delete(card.id);
+      } else {
+        node.setAttribute('data-folded', '');
+        folded.add(card.id);
+      }
+      toggle.setAttribute('aria-expanded', String(now));
+    }, { 'aria-label': t('card.details'), 'aria-expanded': String(open) });
+    toggle.append(glyph('chevron-down', 'crd-fold-glyph'));
+    if (!open) node.setAttribute('data-folded', '');
+    return toggle;
   }
 
   function metaLine(card) {
@@ -270,7 +304,9 @@
   function openCard(card) {
     const busy = card.state !== 'pending';
     const node = h('article', { cls: 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
-    node.append(head(card));
+    const header = head(card);
+    if (!card.terminalOnly) header.append(foldButton(card, node));
+    node.append(header);
     if (card.terminalOnly) node.append(h('div', { cls: 'crd-actions' }, [terminalAction(card)]));
     else {
       node.append(...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
@@ -346,7 +382,7 @@
     const first = open[0];
     if (!first || !first.node) return;
     el.list.scrollTop = first.node.offsetTop;
-    const control = first.node.querySelector('button, input, textarea');
+    const control = first.node.querySelector('button:not(.crd-fold), input, textarea');
     if (control) control.focus();
     refresh();
   }

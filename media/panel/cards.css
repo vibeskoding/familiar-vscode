@@ -16,6 +16,35 @@
   font-size: var(--familiar-crd-small-size);
 }
 
+.crd-list::-webkit-scrollbar,
+.crd-input::-webkit-scrollbar,
+.crd-preview::-webkit-scrollbar {
+  width: var(--familiar-crd-scrollbar-width);
+  height: var(--familiar-crd-scrollbar-width);
+}
+
+.crd-list::-webkit-scrollbar-track,
+.crd-input::-webkit-scrollbar-track,
+.crd-preview::-webkit-scrollbar-track,
+.crd-list::-webkit-scrollbar-corner,
+.crd-input::-webkit-scrollbar-corner,
+.crd-preview::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.crd-list::-webkit-scrollbar-thumb,
+.crd-input::-webkit-scrollbar-thumb,
+.crd-preview::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-crd-scrollbar-radius);
+  background: var(--familiar-crd-scrollbar-thumb);
+}
+
+.crd-list::-webkit-scrollbar-thumb:hover,
+.crd-input::-webkit-scrollbar-thumb:hover,
+.crd-preview::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-crd-scrollbar-thumb-hover);
+}
+
 .crd-list {
   position: relative;
   display: flex;
@@ -52,6 +81,40 @@
   width: var(--familiar-crd-head-glyph-size);
   height: var(--familiar-crd-head-glyph-size);
   fill: currentColor;
+}
+
+.crd-file {
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-tx-code-size);
+}
+
+.crd-fold {
+  flex: none;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.crd-fold:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-fold-glyph {
+  width: var(--familiar-crd-fold-glyph-size);
+  height: var(--familiar-crd-fold-glyph-size);
+  transition: none;
+}
+
+.crd-fold[aria-expanded="false"] .crd-fold-glyph {
+  rotate: -90deg;
+}
+
+/* A folded card keeps its header only. */
+.crd-card[data-folded] > :not(.crd-head) {
+  display: none;
 }
 
 .crd-tool {
@@ -115,6 +178,14 @@
   max-height: var(--familiar-crd-preview-height);
 }
 
+.crd-row[data-k="+"] {
+  background: var(--familiar-crd-added-bg);
+}
+
+.crd-row[data-k="-"] {
+  background: var(--familiar-crd-removed-bg);
+}
+
 .crd-row[data-k="+"] .crd-mark {
   color: var(--familiar-crd-added);
 }
@@ -166,7 +237,6 @@
 .crd-options {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-crd-chip-pad);
 }
 
 .crd-option,
@@ -193,6 +263,8 @@
 }
 
 /* The row that has the focus is the selected row: filled with the primary button role (LC-066). */
+/* With no row focused, the first row is the selected one (LC-066). */
+.crd-options:not(:focus-within) .crd-option:first-child:not(:disabled),
 .crd-option:focus-visible:not(:disabled) {
   border-color: var(--familiar-crd-primary-bg);
   background: var(--familiar-crd-primary-bg);
@@ -200,6 +272,7 @@
   outline: var(--familiar-focus-width) solid transparent;
 }
 
+.crd-options:not(:focus-within) .crd-option:first-child .crd-num,
 .crd-option:focus-visible .crd-num {
   color: inherit;
 }
@@ -217,6 +290,7 @@
   font-size: var(--familiar-crd-small-size);
 }
 
+.crd-options:not(:focus-within) .crd-option:first-child .crd-esc,
 .crd-option:focus-visible .crd-esc {
   color: inherit;
 }

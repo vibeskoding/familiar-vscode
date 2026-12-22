@@ -73,6 +73,14 @@ class Node {
     if (name === 'class') this.className = String(value);
   }
 
+  hasAttribute(name) {
+    return name in this.attrs;
+  }
+
+  removeAttribute(name) {
+    delete this.attrs[name];
+  }
+
   getAttribute(name) {
     return name in this.attrs ? this.attrs[name] : null;
   }
@@ -106,8 +114,8 @@ class Node {
     return out;
   }
 
-  querySelectorAll() {
-    return this.all((n) => ['button', 'input', 'textarea'].includes(n.tag));
+  querySelectorAll(selector = '') {
+    return this.all((n) => ['button', 'input', 'textarea'].includes(n.tag) && !(selector.includes(':not(.crd-fold)') && n.has('crd-fold')));
   }
 
   querySelector(selector) {
@@ -178,7 +186,10 @@ test('a permission card shows the label, the verbatim input with a chip for the 
   assert.equal(card.byClass('crd-esc')[0].textContent, 'Esc');
   assert.equal(card.byClass('crd-option')[1].attrs['aria-keyshortcuts'], 'Escape');
   assert.deepEqual(card.byClass('crd-option').map((b) => b.all((n) => n.tag === 'svg').length), [0, 0, 0], 'no glyph on a choice');
-  assert.equal(card.byClass('crd-head')[0].children.length, 2, 'one header line: glyph and title');
+  assert.equal(card.byClass('crd-head')[0].children.length, 3, 'one header line: glyph, title and the fold chevron');
+  assert.equal(card.byClass('crd-fold')[0].attrs['aria-expanded'], 'true');
+  card.byClass('crd-fold')[0].click();
+  assert.equal(card.byClass('crd-fold')[0].attrs['aria-expanded'], 'false', 'a click folds the card');
   assert.equal(card.byClass('crd-head')[0].children[0].children[0].attrs.href, '#ci-terminal-cmd');
 });
 

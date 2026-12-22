@@ -26,6 +26,10 @@ const SIZES = Object.freeze({
   'crd-dot-size': '8px',
   'crd-icon-size': '16px',
   'crd-border-width': '1px',
+  // Scrollbars of the card region and its code blocks (LC-006): 5 wide, a rounded thumb, no arrows and no track.
+  'crd-scrollbar-width': '5px',
+  'crd-scrollbar-radius': '3px',
+  'crd-fold-glyph-size': '12px',
   'crd-mono-family': 'var(--vscode-editor-font-family)',
 });
 
@@ -47,6 +51,10 @@ const COLOURS = Object.freeze({
   'crd-input-fg': 'var(--vscode-input-foreground)',
   'crd-input-border': 'var(--vscode-input-border, var(--vscode-editorWidget-border))',
   'crd-added': 'var(--vscode-gitDecoration-addedResourceForeground)',
+  'crd-added-bg': 'var(--vscode-diffEditor-insertedLineBackground)',
+  'crd-removed-bg': 'var(--vscode-diffEditor-removedLineBackground)',
+  'crd-scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
+  'crd-scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'crd-removed': 'var(--vscode-gitDecoration-deletedResourceForeground)',
 });
 

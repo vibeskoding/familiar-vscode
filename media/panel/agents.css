@@ -687,3 +687,62 @@ body.vscode-high-contrast .dgs-item {
 body.vscode-high-contrast .dgs-rec {
   border-color: var(--familiar-dgs-contrast);
 }
+
+/* The inline decision card (brief D3): the dialog's surface, border and radius tokens around the same rows; no new colour. */
+.dgs-card {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-block: var(--familiar-dgs-row-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border, var(--familiar-divider));
+  border-radius: var(--familiar-cmp-pop-radius);
+  background: var(--familiar-cmp-pop-bg, var(--familiar-widget-bg));
+  color: var(--familiar-fg);
+  overflow-wrap: anywhere;
+}
+
+.dgs-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--familiar-dgs-row-gap) var(--familiar-dgs-button-gap);
+  padding-block: var(--familiar-dgs-row-pad-y);
+  padding-inline: var(--familiar-agt-row-pad);
+}
+
+.dgs-card-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.dgs-card-sum {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--familiar-dgs-small-size);
+  color: var(--familiar-muted);
+}
+
+.dgs-card-note {
+  margin: 0;
+  padding-block: var(--familiar-dgs-row-gap);
+  padding-inline: var(--familiar-agt-row-pad);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.dgs-card > .dgs-link {
+  margin-inline: var(--familiar-agt-row-pad);
+  margin-block-end: var(--familiar-dgs-row-pad-y);
+}
+
+/* A long id or label wraps instead of widening the card (320 px, AC-14). */
+.dgs-card .dgs-list,
+.dgs-card .dgs-item,
+.dgs-card .dgs-head > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+body.vscode-high-contrast .dgs-card {
+  border-color: var(--familiar-dgs-contrast-border);
+}

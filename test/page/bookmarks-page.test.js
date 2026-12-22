@@ -195,8 +195,7 @@ test('hostile reply text never becomes markup in the pane', { skip }, async () =
   const { page, done } = await open({ sessions: { 1: [evil] }, saved: () => [[1, 0]] });
   try {
     await page.waitFor("document.querySelector('.bm-detail .md')", { what: 'the detail' });
-    assert.equal(await count(page, '.bm-detail img, .bm-detail script, .bm-detail [onerror], .bm-detail a[data-url]:not(.image-link)'), 0);
-    assert.equal(await count(page, '.bm-detail a.image-link'), 1, 'the image is only its alt text, as a link the host may open');
+    assert.equal(await count(page, '.bm-detail img, .bm-detail script, .bm-detail [onerror], .bm-detail a[data-url]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
     assert.match((await text(page, '.bm-detail .md'))[0], /<img src=x onerror=/);
     assert.match((await text(page, '.bm-first'))[0], /^Hi <img/, 'a row shows it as text too');

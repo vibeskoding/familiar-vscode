@@ -164,12 +164,23 @@ test('ordinary Markdown still works: lists, nested lists, emphasis, quotes, head
   assertClosedList(html);
 });
 
-test('an image shows its alt text: as a link to the picture when the address may be opened, else as muted text', () => {
-  const linked = render('![the flow](https://a.test/p.png)');
-  assert.match(linked, /<a class="link image-link" href="#" role="link" title="https:\/\/a\.test\/p\.png" data-url="https:\/\/a\.test\/p\.png">the flow<\/a>/);
-  assert.doesNotMatch(linked, /<img/);
-  assert.match(render('![the flow](javascript:alert(1))'), /<span class="image-alt">the flow<\/span>/);
-  assert.match(render('![](data:image/png;base64,AAAA)'), /<span class="image-alt">data:image/);
+test('an image is never loaded and never linked: remote, data: and javascript: addresses all give muted alt text only', () => {
+  for (const source of ['![x](https://evil.test/p.png)', '![x](data:image/png;base64,AAAA)', '![x](javascript:alert(1))', '![x](https://evil.test/p.png "t")', '![x][r]\n\n[r]: https://evil.test/p.png']) {
+    const html = render(source);
+    assert.match(html, /<span class="image-alt">x<\/span>/, source);
+    assert.doesNotMatch(html, /<img|<a |data-url|src=|evil\.test|data:image/, source);
+    assertClosedList(html);
+  }
+  assert.match(render('![](https://evil.test/p.png)'), /<span class="image-alt">https:\/\/evil\.test\/p\.png<\/span>/, 'no alt text: the address is shown as text, not loaded');
+});
+
+test('raw HTML image tags are shown as literal text, never as elements', () => {
+  for (const source of ['<img src="https://evil.test/p.png">', 'a <img src=x onerror=alert(1)> b', '<picture><source srcset="https://evil.test/p.png"></picture>']) {
+    const html = render(source);
+    assert.doesNotMatch(html, /<img|<picture|<source/i, source);
+    assert.match(html, /&lt;(img|picture)/, source);
+    assertClosedList(html);
+  }
 });
 
 test('footnotes: a reference with a note is a numbered link, notes follow in order of first use; one without a note stays text', () => {

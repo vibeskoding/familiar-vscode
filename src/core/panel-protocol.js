@@ -142,6 +142,8 @@ const INBOUND = Object.freeze({
   // A picture of a prompt, numbered from 1 (see message-images.js; the host answers a 0 with no bytes): read from the session file on demand, never part of an item.
   'transcript.image': { ...ITEM, n: { int: [0, MAX_INDEX] } },
   'transcript.plan': { ...ITEM, row: { int: [0, MAX_INDEX] } },
+  // Open picture N of a prompt in the separate image viewer (the host reads the bytes; the page sends two numbers).
+  'transcript.view': { ...ITEM, n: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
   'transcript.large': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] } },

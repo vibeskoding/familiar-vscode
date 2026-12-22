@@ -38,6 +38,7 @@ const COPY = Object.freeze({
   'smn.copyTitle': 'Copy Title',
   'smn.copyId': 'Copy Session ID',
   'smn.copyDir': 'Copy Directory',
+  'smn.report': 'Report Issue',
   'smn.delete': 'Delete Session',
   'smn.copied': 'Copied',
   'smn.off.notBackground': 'Not a background session',

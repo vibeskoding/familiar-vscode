@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-60 commands and 24 settings in total.
+61 commands and 25 settings in total.
 
 ### Added
 - Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: the Open terminal button of a card did nothing; it now opens the session's terminal.
 
 ### Added
+- Report Issue (the chat panel's session menu, the sidebar title menu, the command **Familiar: Report Issue** and a **Report** button next to errors): opens a prefilled GitHub issue with a fixed layout that you read and submit with your own account; nothing is sent by Familiar. Familiar keeps a short local list of the problems it saw (cause and effect only), redacts credentials and personal data from every text, and can save screenshots you black out yourself for you to drag into the issue. New setting `familiar.reportIssue.enabled` (on by default; off records nothing, deletes the list and hides everything about reporting).
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
 - Manage Directory: the primary and added directories of a session, updating live; the sidebar's session menu has Add Directory and Manage Directory for a session with a running process.
 - Up and Down in the chat panel's message box walk through the messages this chat has sent, as in a shell, newest first and all the way back to the first one (messages sent from the terminal or another device count, slash commands too). Up works on the first line of the text or in an empty box, Down on the last line; your unsent draft and its attachments come back when you step past the newest. It never waits for the host, works at key-repeat speed, and leaves the arrows to an open slash menu or mention list and to an IME composition.

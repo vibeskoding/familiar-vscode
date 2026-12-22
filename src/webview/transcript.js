@@ -15,6 +15,8 @@ const { createFileLinks } = require('./file-links');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
 const { mountSessionMenu } = require('./session-menu');
+const { mountReport } = require('./report-dialog');
+const { COPY: REPORT } = require('../core/report-copy');
 const { mountQueue } = require('./queue');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
@@ -442,7 +444,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {
-      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
+      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
+        h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
     }
   }
 
@@ -1127,6 +1130,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   });
   // The session menu of the header and the Manage Directory dialog.
   mountSessionMenu({ root: document.getElementById('panel'), post, protocol: panel.protocol });
+  // Report Issue: the dialog, the "Report" buttons next to errors and the page's own error reports.
+  mountReport({ root: document.getElementById('panel'), post, protocol: panel.protocol });
   // The held queue above the box: the host's `queue.items`, one dashed item per message that waits for the end of the turn.
   queueView = mountQueue({ panel, t, ready: copyReady, onChange: () => {
     queueList.setAttribute('aria-label', t('queue.aria'));

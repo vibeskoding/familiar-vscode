@@ -108,7 +108,7 @@ The tooltip of a row names the status, the location, the session it was forked f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 60 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 61 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
@@ -172,6 +172,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.move.addPreviousFolder` | `false` | true / false; user settings only | After a move, add the previous folder to `permissions.additionalDirectories` in the target's `.claude/settings.local.json` (applies to every session of that project) |
 | `familiar.background.groupBy` | `folder` | `folder`, `custom` | How Background (and Archived) group their sessions: by folder, or in your own groups |
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
+| `familiar.reportIssue.enabled` | `true` | true / false; machine scope | Keeps a short local list of problems and offers **Report Issue**. Off records nothing, deletes the list and hides every report button and command |
 | `familiar.digest.enabled` | `true` | true / false | Shows the decision digest in the panel: answer buttons under a reply that ends with a `familiar-digest` block, and the Decisions chip and list; off, such a block is an ordinary code block and the chip is hidden |
 | `familiar.streaming.enabled` | `true` | true / false; machine scope | Shows the reply being written in the panel, line by line, while the session works and the panel is visible (Linux and macOS, tested CLI versions). It only reads the session's screen through one more `claude attach` (about 89 MB, at most two at once), at the size your terminal already has. A line is as long as that terminal is wide, and a finished block replaces the preview |
 | `familiar.digest.answerMode` | `send` | `send`, `draft`; machine scope | What a click on a digest answer does: `send` sends it at once as your own message with the text shown under the button, `draft` puts the text in the message box. Shift+Click does the other one for that click |

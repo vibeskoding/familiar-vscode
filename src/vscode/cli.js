@@ -66,7 +66,10 @@ class CliHealth {
 
   /** Record the outcome of a CLI call: `err` undefined = it worked. Returns the friendly message, if any. */
   observe(err) {
-    if (err) this.lastErrorClass = cliversion.errorClass(err);
+    if (err) {
+      this.lastErrorClass = cliversion.errorClass(err);
+      notify.record(err.code === 'ETIMEDOUT' ? 'cli.timeout' : 'cli.failed', { cli: this.lastErrorClass });
+    }
     if (isMissing(err)) this.tellOnce();
     return err ? cliMessage(err) : undefined;
   }

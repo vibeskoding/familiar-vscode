@@ -73,6 +73,7 @@ module.exports = {
   'input-channel': require('./input-channel'),
   'input-commands': require('./input-commands'),
   'input-delivery': require('./input-delivery'),
+  'preview-viewer': require('./preview-viewer'),
   'render-copy': require('./render-copy'),
   'render-csp': require('./render-csp'),
   'send-queue': require('./send-queue'),

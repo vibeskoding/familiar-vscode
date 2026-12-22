@@ -1,4 +1,4 @@
-/* Familiar: the separate diagram panel (an editor tab). Our own design: the reference shows only the glyph that opens its panel. Only the custom
+/* Familiar: the viewer tabs (preview and image). Our own design: the reference shows only the glyph that opens its panel. Only the custom
    properties of src/core/panel-tokens.js and src/core/diagram-tokens.js are used: no literal colour, no literal measure (a 0 and 1-of-1 aside). */
 
 html,
@@ -32,6 +32,7 @@ body.dgv {
 
 .dgv-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--familiar-dgv-bar-gap);
 }
@@ -48,6 +49,7 @@ body.dgv {
   background: none;
   color: var(--familiar-fg);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -90,8 +92,27 @@ body.dgv {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  cursor: grab;
   background: var(--familiar-dg-bg);
+}
+
+/* A drawn node is fitted to the width: its scrollbar has its room before it appears. */
+.dgv-stage:not(.dgv-picture, .dgv-centered) {
+  scrollbar-gutter: stable;
+}
+
+/* A picture is dragged; in a drawn node the pointer selects text. */
+.dgv-picture,
+.dgv-centered {
+  cursor: grab;
+}
+
+/* A drawn node keeps its own width; a narrow one sits in the middle. */
+.prv-node {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min-content;
+  margin-inline: auto;
+  padding: var(--familiar-dgv-source-pad);
 }
 
 .dgv-stage.dragging {
@@ -105,12 +126,14 @@ body.dgv {
   user-select: none;
 }
 
-.dgv-stage.dgv-centered {
+.dgv-stage.dgv-centered,
+.dgv-stage.dgv-picture {
   display: flex;
 }
 
 /* A picture smaller than the stage sits in the middle (auto margins in a flex box stay safe when it is larger and scrolls). */
-.dgv-centered img {
+.dgv-centered img,
+.dgv-picture img {
   flex: none;
   margin: auto;
 }

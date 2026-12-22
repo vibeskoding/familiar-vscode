@@ -1,7 +1,7 @@
 'use strict';
 // The Mermaid box of a reply in a real browser (the built page, the panel's policy): its layout at 320, 400 and 600 px, the three actions, Show
 // source, Expand, Copy, an error, a fence that is still open, hostile sources, and many or large diagrams. The separate panel's own page is in
-// diagram-viewer-page.test.js. Skipped, with the reason, when no Chrome or Chromium is found.
+// preview-page.test.js. Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -99,21 +99,22 @@ test('Show source toggles the drawing and the source in the same box and renames
   }
 });
 
-test('Copy puts the source on the clipboard and says so briefly; Expand sends the drawing and the source to the host, only from a click', { skip }, async () => {
+test('Copy puts the source on the clipboard and says so briefly; Expand asks the host to preview the source, only from a click', { skip }, async () => {
   const { page, stand, done } = await open(reply(FLOW));
   try {
     await drawn(page);
-    assert.equal(stand.received.some((m) => m.type === 'diagram.open'), false, 'nothing opens by itself');
+    assert.equal(stand.received.some((m) => m.type === 'preview.open'), false, 'nothing opens by itself');
     await click(page, '[data-act="diagram-copy"]');
     await stand.idle();
     assert.deepEqual(stand.calls.clips, [FLOW]);
     assert.equal(await page.evaluate("document.querySelector('[data-act=\"diagram-copy\"]').getAttribute('aria-label')"), 'Copied');
     await click(page, '.diagram-actions button:nth-child(2)');
     await stand.idle();
-    const sent = stand.received.filter((m) => m.type === 'diagram.open');
+    const sent = stand.received.filter((m) => m.type === 'preview.open');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].source, FLOW);
-    assert.match(sent[0].url, /^data:image\/svg\+xml;charset=utf-8,%3Csvg/);
+    assert.equal(sent[0].lang, 'mermaid');
+    assert.match(sent[0].key, /^diagram:/);
   } finally {
     await done();
   }

@@ -14,10 +14,10 @@ const IMAGE_DATA = /^data:image\//;
 const errorLine = (error) => (String((error && error.message) || error || '').split('\n').find((l) => l.trim()) || '').trim().slice(0, MAX_ERROR_CHARS);
 
 /** The placeholder Markdown makes for a fence of a format: the source, shown until (and whenever) there is no preview. */
-function shellFigure({ text, closed, prefix, format, kind, escapeHtml }) {
+function shellFigure({ text, lang, closed, prefix, format, kind, escapeHtml }) {
   const name = prefix || 'rnd';
   const data = prefix ? '' : ` data-format="${format}" data-kind="${kind}"`;
-  return `<figure class="${name}"${data}${closed ? '' : ' data-open'}><pre class="${name}-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
+  return `<figure class="${name}" data-lang="${escapeHtml(lang || '')}"${data}${closed ? '' : ' data-open'}><pre class="${name}-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
 }
 
 /** The classes of a part of the box: the shared `rnd-` class the styles use, and the format's own when it has a prefix (mermaid: `diagram`). */
@@ -26,17 +26,19 @@ const classNames = (prefix, part) => (prefix ? `rnd-${part} ${prefix}-${part}` :
 /**
  * `{ enhance(figure, key), themeChanged() }` for one format. `spec`: `render(source, { width, kind, env })` (async), `strings` (copy keys
  * `aria`, `showPreview`, `showSource`, `drawing`, `error`, `expand`, `copy`; defaults are the generic ones), `prefix` (class prefix),
- * `themed` (redraw on a colour theme change), `open(result, source)` (replaces the built-in full view), `role` of the preview box.
+ * `themed` (redraw on a colour theme change), `open(result, source)` (replaces the preview panel as the full view), `role` of the preview box.
  * `trust` 'click' starts at the source and renders only on request; 'never' offers no preview.
  */
 function createShell({ spec, trust = 'inline', env }) {
-  const { t, queue, resized, fullView } = env;
+  const { t, queue, resized } = env;
   const { prefix, render, themed = false, open: openFull, role = 'group' } = spec;
   const strings = {
     aria: 'render.preview', showPreview: 'render.showPreview', showSource: 'render.showSource', drawing: 'render.drawing', error: 'render.error', expand: 'render.expand', copy: 'render.copy', ...spec.strings,
   };
   const choices = new Map();
   const figures = new Set();
+  // The block the preview panel was last asked to show, so that a changed source follows it there.
+  let opened;
 
   const button = (name, glyph, act) => {
     const el = h('button', { type: 'button', class: `icon-button ${classNames(prefix, 'icon')}`, 'data-act': act, 'aria-label': t(name), title: t(name) });
@@ -46,6 +48,11 @@ function createShell({ spec, trust = 'inline', env }) {
   function enhance(figure, key) {
     const sourceEl = figure.querySelector('pre');
     const source = sourceEl.textContent;
+    const block = { key: `${figure.dataset.format || prefix}:${key}`, lang: figure.dataset.lang || '', source };
+    if (opened && opened.key === block.key && opened.source !== source) {
+      opened = block;
+      env.post('preview.update', { key: block.key, source });
+    }
     const streaming = figure.hasAttribute('data-open');
     const remembered = choices.get(key);
     const view = { choice: streaming || trust !== 'inline' ? remembered || 'source' : remembered || 'preview', result: undefined, drawing: false, failed: false };
@@ -104,7 +111,10 @@ function createShell({ spec, trust = 'inline', env }) {
     const openView = () => {
       if (!view.result) return;
       if (openFull) openFull(view.result, source, env);
-      else fullView.open(box.firstElementChild.cloneNode(true), t(strings.aria));
+      else {
+        opened = block;
+        env.post('preview.open', block);
+      }
     };
     figure.draw = start;
     figure.redraw = () => {

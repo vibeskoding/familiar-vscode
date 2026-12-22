@@ -122,8 +122,8 @@ test('a mermaid fence is a diagram figure with its source as escaped text and no
 });
 
 test('a mermaid fence that is still open (a streaming reply, a cut message) is marked data-open; a closed one, with backticks or tildes, is not', () => {
-  assert.match(render('```mermaid\ngraph TD; A-->B;'), /<figure class="diagram" data-open>/);
-  assert.match(render('text\n\n```mermaid\ngraph TD;\n``'), /<figure class="diagram" data-open>/);
+  assert.match(render('```mermaid\ngraph TD; A-->B;'), /<figure class="diagram" data-lang="mermaid" data-open>/);
+  assert.match(render('text\n\n```mermaid\ngraph TD;\n``'), /<figure class="diagram" data-lang="mermaid" data-open>/);
   assert.doesNotMatch(render('```mermaid\ngraph TD; A-->B;\n```'), /data-open/);
   assert.doesNotMatch(render('~~~mermaid\ngraph TD;\n~~~'), /data-open/);
   assert.doesNotMatch(render('````mermaid\ngraph TD;\n```\n````'), /data-open/);

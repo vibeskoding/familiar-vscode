@@ -73,7 +73,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:familiar.panel"
+    "onWebviewPanel:familiar.panel",
+    "onWebviewPanel:familiar.preview"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

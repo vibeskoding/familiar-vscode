@@ -75,6 +75,7 @@ module.exports = {
   projects: require('./projects'),
   search: require('./search'),
   'session-state': require('./session-state'),
+  'spool-auth': require('./spool-auth'),
   'session-tokens': require('./session-tokens'),
   settings: require('./settings'),
   'shell-record': require('./shell-record'),

@@ -53,8 +53,8 @@ class PanelCards {
    * copied into `<storage>/hook/bin` and run from there, so a running session keeps its hook when the extension updates. `keys` is the key
    * pair that signs decisions (`{ publicKey, privateKey }`, from the host's secret storage; `setKeys` supplies it later): without it the
    * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown)`,
-   * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId),
-   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist.
+   * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId), enabled() }`
+   * of the key route (panel-waiting.js); without it only hook cards exist.
    */
   constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers }) {
     this.panels = panels;

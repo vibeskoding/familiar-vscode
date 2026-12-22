@@ -182,8 +182,8 @@ test('hostile tool input is drawn as text and never reaches the gateway as bytes
   assert.deepEqual(Object.keys(world.answers[0].ident).sort(), ['callId', 'fingerprint', 'id', 'kind']);
 });
 
-test('the gateway says unconfirmed: the card says so; Retry sends the same choice with retry, never a new choice', async () => {
-  const { rec, waiting, settle, world } = setup({ answer: (w, i, c, o) => (o && o.retry ? { status: 'answered' } : { status: 'unconfirmed' }) });
+test('the gateway says unconfirmed: the card says so; Retry writes nothing for that card, closes it and draws a new card after a fresh check (F-3)', async () => {
+  const { rec, waiting, settle, world } = setup({ answer: async () => ({ status: 'unconfirmed' }) });
   waiting.consider(rec, [WAITING]);
   await settle();
   const [item] = only(rec);
@@ -192,10 +192,32 @@ test('the gateway says unconfirmed: the card says so; Retry sends the same choic
   assert.match(card.present(item).state, /unconfirmed/);
   await waiting.answer(rec, item, { id: item.id, choice: 'once' });
   assert.equal(world.answers.length, 1, 'a click on an unconfirmed card does nothing');
+  const checks = world.checks.length;
   await waiting.retry(rec, item);
-  assert.equal(world.answers.length, 2);
-  assert.deepEqual([world.answers[1].choice, world.answers[1].options], [{ choice: 'no' }, { retry: true }]);
-  assert.equal(item.state, 'answered');
+  await settle();
+  assert.equal(world.answers.length, 1, 'Retry writes nothing');
+  assert.ok(world.checks.length > checks, 'Retry reads the session again');
+  const cards = only(rec);
+  assert.equal(cards.length, 2);
+  assert.equal(item.state, 'expired');
+  assert.notEqual(cards[1].id, item.id, 'the new card has its own id, so its own one key');
+  assert.equal(cards[1].callId, item.callId);
+  assert.equal(cards[1].state, 'pending');
+  await waiting.answer(rec, cards[1], { id: cards[1].id, choice: 'no' });
+  assert.equal(world.answers.length, 2, 'the new card may be clicked once');
+});
+
+test('Retry after the prompt went away draws no new card', async () => {
+  const { rec, waiting, settle, world } = setup({ answer: async () => ({ status: 'unconfirmed' }) });
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  const [item] = only(rec);
+  await waiting.answer(rec, item, { id: item.id, choice: 'no' });
+  world.records.push(result('t1'));
+  await waiting.retry(rec, item);
+  await settle();
+  assert.equal(only(rec).length, 1);
+  assert.equal(world.answers.length, 1);
 });
 
 test('the prompt was answered elsewhere or went away: stale, or gone when its call has a result; a click writes nothing', async () => {
@@ -304,7 +326,7 @@ test('the whole chain on the real gateway and channel: card, check, click, one k
     agentRow: async () => ({ jobId: 'aa000001', cwd: '/w', state: 'waiting', waitingFor: raw.waitingFor, row: { ...raw } }),
     now: () => clock.t, sleep: async (ms) => { clock.t += ms; }, timers: { set: () => 1, clear: () => undefined },
   });
-  const gateway = new AnswerGateway({ channel, needs: async () => 'approve Bash: echo famspike-hello > out1.txt' });
+  const gateway = new AnswerGateway({ channel, needs: async () => 'approve Bash: echo famspike-hello > out1.txt', cliVersion: () => '2.1.348' });
   const rec = { entry: { state: { cwd: '/w', sessionId: SID } }, store: new card.CardStore(), timers: new Map(), sessionId: SID, disposed: false };
   const waiting = new WaitingCards({ gateway, records: async () => records, enabled: () => true, life: { setTimeout: () => 1, clearTimeout: () => undefined }, push: () => undefined, foldersOf: () => [], now: () => clock.t });
   waiting.consider(rec, [WAITING]);
@@ -379,7 +401,7 @@ test('a Task call with a sub-agent prompt on the real gateway: the card offers D
     agentRow: async () => ({ jobId: 'aa000001', cwd: '/w', state: 'waiting', waitingFor: raw.waitingFor, row: { ...raw } }),
     now: () => clock.t, sleep: async (ms) => { clock.t += ms; }, timers: { set: () => 1, clear: () => undefined },
   });
-  const gateway = new AnswerGateway({ channel, needs: async () => 'approve Bash: ls' });
+  const gateway = new AnswerGateway({ channel, needs: async () => 'approve Bash: ls', cliVersion: () => '2.1.348' });
   const rec = { entry: { state: { cwd: '/w', sessionId: SID } }, store: new card.CardStore(), timers: new Map(), sessionId: SID, disposed: false };
   const waiting = new WaitingCards({ gateway, records: async () => records, enabled: () => true, life: { setTimeout: () => 1, clearTimeout: () => undefined }, push: () => undefined, foldersOf: () => [], now: () => clock.t });
   waiting.consider(rec, [WAITING]);

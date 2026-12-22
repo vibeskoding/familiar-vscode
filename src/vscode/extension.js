@@ -174,7 +174,7 @@ function activate(context) {
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and add-folder button follow the views' redraws.
   const panelInput = new PanelInput({
-    life, claudePath, agents, folders,
+    life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onStep: (sessionId, what) => panels.composer.onStep(sessionId, what),
   });

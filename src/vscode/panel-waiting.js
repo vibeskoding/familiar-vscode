@@ -79,12 +79,12 @@ class WaitingCards {
   }
 
   /** Draw the card of the one unresolved call. Several calls, none, or a call of another kind than the row's: no card (fail closed). */
-  async build(rec, sessionId, situation) {
+  async build(rec, sessionId, situation, { again } = {}) {
     rec.building = true;
     try {
       const call = pendingCall(await this.records(sessionId));
       if (!call || call.ambiguous || !hint.agrees(situation, call.kind)) return;
-      if (rec.store.all().some((c) => c.source === 'waiting' && c.callId === call.id && c.fingerprint === call.fingerprint)) return;
+      if (rec.store.all().some((c) => c.source === 'waiting' && c !== again && c.callId === call.id && c.fingerprint === call.fingerprint)) return;
       if (rec.disposed || rec.store.pending().length) return;
       const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call.name, toolInput: call.input };
       const item = card.build({ id: `${BigInt(this.now()) * 1000000n}-k${++this.seq}`, request, folders: this.foldersOf(rec, request) });
@@ -162,7 +162,11 @@ class WaitingCards {
     await this.apply(rec, item, await this.gateway.answer(item.sessionId, this.ident(item), { choice: msg.choice }).catch(() => ({ status: 'failed' })));
   }
 
-  /** The page's `card.retry` on a card that ended "Not confirmed": the same choice again after a full pre-flight, or a new check when no key was written. */
+  /**
+   * The page's `card.retry` on a card that ended "Not confirmed". A card gets ONE key, for good (security review F-3): when a key was written for it,
+   * the old card is closed and a new card is drawn for the same prompt after a fresh pre-flight, and the user must click that one; when no key was
+   * written (the check could not confirm), the same card is checked again. Nothing is written here.
+   */
   async retry(rec, item) {
     if (item.state !== 'unconfirmed') return;
     if (!item.attempted) {
@@ -170,8 +174,8 @@ class WaitingCards {
       await this.settle(rec, item, 0).catch(() => this.move(rec, item, 'unconfirmed'));
       return;
     }
-    this.move(rec, item, 'sending');
-    await this.apply(rec, item, await this.gateway.answer(item.sessionId, this.ident(item), { choice: item.attempted }, { retry: true }).catch(() => ({ status: 'failed' })));
+    this.move(rec, item, 'expired');
+    if (!rec.building && !rec.disposed) await this.build(rec, item.sessionId, item.dialog === 'question' ? 'question' : 'permission', { again: item });
   }
 
   /** Turn the gateway's result into the card's state. `busy` and `used` belong to a click that is still running or done: nothing changes. */

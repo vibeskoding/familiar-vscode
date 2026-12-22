@@ -548,3 +548,17 @@ test('a turn that ended while background work still runs (state done, status bus
     t.cleanup();
   }
 });
+
+test('security: Send now writes nothing from a read-only panel', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'held', 'q1');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    t.panels.composer.state(entry).facts = { ...t.panels.composer.state(entry).facts, readOnly: true };
+    await queue.sendNow(entry, 'q1');
+    assert.deepEqual(input.world.sends, []);
+    assert.deepEqual(ids(panel), ['q1'], 'the item stays queued');
+  } finally {
+    t.cleanup();
+  }
+});

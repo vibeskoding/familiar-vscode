@@ -49,13 +49,28 @@ function commandOf(segment) {
   return at < list.length ? { name: baseName(list[at]), args: list.slice(at + 1) } : undefined;
 }
 
-/** True when the shell text removes or empties files or folders. */
+const GIT_DELETES = /(?:^|[\s;&|])git\s+(?:clean|rm)\b/i;
+// Blanks before the redirect stay on its own line: a pattern that lets them cross lines is retried from every blank line.
+const EMPTYING_REDIRECT = /(?:^|[;&|\n])[ \t\r]*(?::[ \t\r]*)?>(?!>)\s*[^\s&>|]/;
+/** Where one `find` command ends: a shell separator, or a line break that does not lead straight into `-delete`. */
+const FIND_BREAK = /[;&|]|\n(?!-delete\b)/;
+const FIND_ACTIONS = new Set(['-delete', '-exec', '-execdir']);
+
+/** True when a `find` of the text has `-delete` after it. Two linear steps per command: one pattern for both is retried at every `find`. */
+function findDeletes(command) {
+  return command.split(FIND_BREAK).some((part) => {
+    const found = /(?:^|\s)find\b/i.exec(part);
+    return Boolean(found) && /\s-delete\b/i.test(part.slice(found.index + found[0].length));
+  });
+}
+
+/** True when the shell text removes or empties files or folders. O(length). */
 function deletes(command) {
-  if (/(?:^|[\s;&|])(?:find\b[^;&|\n]*\s-delete\b|git\s+clean\b|git\s+rm\b)/i.test(command)) return true;
-  if (/(?:^|[;&|\n])\s*:?\s*>(?!>)\s*[^\s&>|]/.test(command)) return true;
+  if (GIT_DELETES.test(command) || EMPTYING_REDIRECT.test(command) || findDeletes(command)) return true;
   return command.split(SEGMENT_BREAK).some((segment) => {
     const cmd = commandOf(segment);
-    return Boolean(cmd) && (DELETERS.has(cmd.name) || (cmd.name === 'find' && cmd.args.some((a) => a === '-delete' || a === '-exec' || a === '-execdir') && /\brm\b/.test(segment)));
+    if (!cmd) return false;
+    return DELETERS.has(cmd.name) || (cmd.name === 'find' && cmd.args.some((a) => FIND_ACTIONS.has(a)) && /\brm\b/.test(segment));
   });
 }
 

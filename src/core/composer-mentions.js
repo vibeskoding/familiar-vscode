@@ -47,7 +47,7 @@ function search(files, dirs, query, limit = MAX_RESULTS) {
   const out = [];
   const push = (list, dir) => {
     for (const entry of list) {
-      const rank = rankOf(entry, query);
+      const rank = logic.carriesMention(entry) ? undefined : rankOf(entry, query);
       if (rank !== undefined) out.push({ path: entry, dir, rank });
     }
   };

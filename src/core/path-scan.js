@@ -187,9 +187,11 @@ function trimmed(text, from, to) {
   let a = from;
   let b = to;
   while (a < b && LEADING.has(text[a])) a++;
+  // Looked for once, inside the word only: a search back from every trailing `]` reads the whole text again each time.
+  const open = text.slice(a, b).indexOf('[');
   while (b > a && TRAILING.has(text[b - 1])) {
     // A closing bracket that matches one inside the word belongs to it (`[id]`).
-    if (text[b - 1] === ']' && text.lastIndexOf('[', b - 1) >= a) break;
+    if (text[b - 1] === ']' && open >= 0 && a + open < b) break;
     b--;
   }
   return { a, b };

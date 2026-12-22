@@ -79,6 +79,10 @@ class Entry {
     this.changesTitle = undefined;
     this.opening = false;
     this.tx = undefined;
+    /** Why the session of this draft tab did not start (one sentence, shown with Retry), else empty. */
+    this.startError = '';
+    /** The user just opened this tab: its first page focuses the message box (a restored or reshown tab keeps the focus where it is). */
+    this.focusBox = false;
     this.picking = false;
     this.history = undefined;
     this.unnamed = false;
@@ -159,6 +163,7 @@ class ChatPanels {
       .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
       .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
+      .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
     // ---- E3 ----
@@ -322,7 +327,25 @@ class ChatPanels {
     this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
+    this.composer.queue.attached(entry);
+    // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
+    if (entry.ready) {
+      this.transcripts.onReady(entry).catch(NOOP);
+      this.composer.refresh(entry).catch(NOOP);
+    }
     this.events.fire(panelProtocol.event(panelProtocol.EVENTS.newChatStarted, { draftId, sessionId, jobId }));
+  }
+
+  /** The draft's session did not start: the tab stays, with the sentence and Retry in place of the bar, and the typed text in the box. */
+  failDraft(entry, sentence) {
+    entry.startError = sentence;
+    this.post(entry, panelProtocol.message('transcript.status', { epoch: 0, status: 'startFailed', note: sentence }));
+  }
+
+  /** A retried draft is starting again. */
+  restartDraft(entry) {
+    entry.startError = '';
+    this.post(entry, panelProtocol.message('transcript.status', { epoch: 0, status: 'starting' }));
   }
 
   /** File `entry` under `key` (its new session id). False, and nothing changes, when another tab holds that key. */
@@ -361,7 +384,9 @@ class ChatPanels {
     let panel;
     try {
       panel = vscode.window.createWebviewPanel(VIEW_TYPE, state.title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
-      return this.attach(panel, state);
+      const entry = this.attach(panel, state);
+      entry.focusBox = true;
+      return entry;
     } catch (e) {
       if (panel) panel.dispose();
       console.error('Familiar panel: a tab could not load:', e && e.message);
@@ -386,7 +411,7 @@ class ChatPanels {
 
   /** Give `panel` its page and register it. The page is built first: when that throws, nothing is registered and the caller closes the tab. */
   attach(panel, state) {
-    const html = this.html(panel, state.title);
+    const html = this.html(panel, state);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
     panel.webview.options = this.webviewOptions();
     panel.iconPath = this.badge.iconOf(entry);
@@ -410,7 +435,9 @@ class ChatPanels {
     return entry;
   }
 
-  html(panel, title) {
+  /** The page of `state`; the room of the approvals button, which the host names a moment later, is kept from the start. */
+  html(panel, state) {
+    const { title } = state;
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...dir, file))).toString();
     return panelHtml.buildHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), motionUri: uri(MEDIA_DIR, 'motion.css'), agentsStyleUri: uri(MEDIA_DIR, 'agents.css'), title,
@@ -419,6 +446,7 @@ class ChatPanels {
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
+      reserveApprovals: true,
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
@@ -466,6 +494,8 @@ class ChatPanels {
       entry.showDirs = false;
       this.post(entry, panelProtocol.message('dirs.show', {}));
     }
+    if (entry.focusBox) this.post(entry, panelProtocol.message('composer.focus'));
+    entry.focusBox = false;
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */

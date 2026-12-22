@@ -206,13 +206,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // The welcome, the starting and loading lines and the deleted state; the read-only line above the composer (src/webview/session-states.js).
   const sessionStates = createSessionStates({
-    status: el.status, region: byId('composer-region'), box: byId('cmp-box'), t, post,
+    status: el.status, bar: byId('load-bar'), region: byId('composer-region'), box: byId('cmp-box'), t, post,
     focusComposer: () => {
       const box = byId('cmp-text');
       if (box && (document.activeElement === document.body || !document.activeElement)) box.focus();
     },
   });
-  const showStatus = (status, count) => sessionStates.show(status, count);
+  const showStatus = (status, count, note) => sessionStates.show(status, count, note);
+  // The page is loading until the host says otherwise: a load slower than the flash threshold shows the bar.
+  showStatus('loading', 0);
   // A composer.session that arrives before the copy (transcript.init) waits for it: a raw key must never reach the page.
   let earlySession;
 
@@ -445,6 +447,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     requestAnimationFrame(flash);
   }
 
+  /** `shift` older items now stand before the ones on screen: the drawn pictures and the groups the reader opened keep their item. O(entries held). */
+  function shiftItemState(shift) {
+    ui.pics = new Map([...ui.pics].map(([key, value]) => [key.replace(/^\d+/, (i) => String(Number(i) + shift)), value]));
+    for (const name of ['openGroups', 'closedGroups']) ui[name] = new Set([...ui[name]].map((i) => i + shift));
+  }
+
   // ---------- messages from the host ----------
 
   const handlers = {
@@ -456,10 +464,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       repaintDeliveries();
       if (queueView) queueView.refresh();
+      // The older history arrived behind a list that shows the latest page: what the reader sees stays where it is, only the numbers move.
+      const history = Number.isInteger(msg.history) ? msg.history : undefined;
+      const kept = history === undefined ? undefined : list.position();
       epoch = msg.epoch;
       seq = 0;
       ui.full.clear();
-      ui.pics.clear();
+      if (history === undefined) ui.pics.clear();
+      else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
       ui.limit.clear();
@@ -470,7 +482,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       showStatus(msg.status, msg.n);
       if (earlySession) sessionStates.session(earlySession);
       earlySession = undefined;
-      list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
+      let scroll = isObject(msg.scroll) ? msg.scroll : null;
+      if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
+      list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -540,7 +554,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else sessionStates.session(msg);
     },
     'transcript.status'(msg) {
-      if (msg.epoch === epoch) showStatus(msg.status, list.n);
+      if (msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
     },
     'transcript.working'(msg) {
       ui.working = isObject(msg.working) ? msg.working : null;

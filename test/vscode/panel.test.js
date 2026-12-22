@@ -467,6 +467,9 @@ test('focusActive: the active Familiar tab gets the focus message or the History
   try {
     const first = await t.open(1);
     const second = await t.open(2);
+    // The focus of a tab the user just opened is not what is measured here.
+    first.webview.posted.length = 0;
+    second.webview.posted.length = 0;
     first.active = false;
     assert.equal(t.panels.focusActive('composer'), true);
     assert.equal(t.panels.focusActive('history'), true);

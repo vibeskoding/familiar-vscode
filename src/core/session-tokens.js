@@ -12,9 +12,9 @@ const SIZES = Object.freeze({
   'ses-link-gap': '10px',
   'ses-text-size': '13px',
   'ses-small-size': '12px',
-  // The loading glyph (icon-map: status line while loading, 12 px) and its turn; it keeps turning under reduced motion (icon-map).
-  'ses-spinner-size': '12px',
-  'ses-spinner-gap': '8px',
+  // The one loading indicator (ours): a 2 px bar at the header's bottom edge whose segment slides across.
+  'ses-load-height': '2px',
+  'ses-load-segment': '35%',
   // LC-189 deleted session and the read-only line (same slot and box, LC-190): 56 high, 1 px border, 12 inset; button 24 high; the
   // centred form has a 24 glyph, the sentence 8 below and the button 12 below.
   'ses-slot-height': '56px',
@@ -39,6 +39,7 @@ const COLOURS = Object.freeze({
   'ses-fg': 'var(--vscode-foreground)',
   'ses-link': 'var(--vscode-textLink-foreground)',
   'ses-focus': 'var(--vscode-focusBorder)',
+  'ses-load': 'var(--vscode-progressBar-background)',
   // LC-193: the drift dot and the Support row's glyph.
   'ses-info': 'var(--vscode-notificationsInfoIcon-foreground)',
   'ses-button-hover': 'var(--vscode-toolbar-hoverBackground)',

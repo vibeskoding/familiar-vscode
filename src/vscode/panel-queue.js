@@ -36,8 +36,8 @@ class PanelQueue {
     this.timers = timers;
     this.entries = new WeakMap();
     this.live = new Set();
-    /** A later part (the session opening) says a panel is not ready to be written to: messages sent then are held and go out, in order, once it is (the poll sends them). */
-    this.notReady = () => false;
+    /** A tab with no session yet (a new session that is starting, or that failed to start) is not ready: messages sent then are held and go out, in order, once it is (the poll sends them). */
+    this.notReady = (entry) => !entry.state.sessionId;
   }
 
   /** The held state of one panel. */
@@ -94,6 +94,12 @@ class PanelQueue {
     this.post(entry);
     this.save(entry).catch(NOOP);
     this.watch(entry);
+  }
+
+  /** The draft of this tab became a session: what was held is now kept under its id and goes out when it is free. */
+  attached(entry) {
+    this.of(entry).loaded = true;
+    this.changed(entry);
   }
 
   // ---------- the poll that sends the next item ----------
@@ -219,8 +225,9 @@ class PanelQueue {
    */
   async shouldHold(entry, text) {
     const held = this.of(entry);
+    if (this.notReady(entry)) return true;
     if (isCommand(text)) return false;
-    if (held.queue.length || this.notReady(entry)) return true;
+    if (held.queue.length) return true;
     if ((this.composer.state(entry).facts || {}).working !== true) return false;
     const sessionId = entry.state.sessionId;
     let timer;
@@ -242,7 +249,7 @@ class PanelQueue {
     const state = composer.state(entry);
     const files = state.attachments.take(msg.attachments).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
     this.of(entry).queue.add({ id: msg.clientId, text: msg.text, files, named });
-    composer.recordOwners(sessionId, files).catch(NOOP);
+    if (sessionId) composer.recordOwners(sessionId, files).catch(NOOP);
     composer.panels.post(entry, panelProtocol.message('composer.attachments', { items: state.attachments.list() }));
     this.changed(entry);
   }

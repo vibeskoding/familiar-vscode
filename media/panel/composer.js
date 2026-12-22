@@ -308,7 +308,8 @@
 
   /** A live session that is not read-only, or one that Send first continues here. */
   function canSend() {
-    return session.sendContinues === true || (session.live && !session.readOnly);
+    // A new session that is still starting takes messages too: the host holds them until it is ready.
+    return session.sendContinues === true || session.draft === true || (session.live && !session.readOnly);
   }
 
   function renderButtons() {
@@ -1126,7 +1127,8 @@
       const waiting = [clientId, 'sending', text];
       if (Object.keys(pics).length) waiting.push(pics);
       // While the session works (or messages are held) the host holds this one in its queue and draws it above the box: no bubble until it is sent.
-      const holds = !now && (session.working || held.size > 0);
+      // A new session that is still starting is held whatever the key: there is nothing to write to yet.
+      const holds = session.draft === true || (!now && (session.working || held.size > 0));
       if (!holds && window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
       if (!holds) expectWork(text);
     }

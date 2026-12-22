@@ -32,6 +32,24 @@ const MAX_IMAGE_RECORD_BYTES = 2 ** 28;
 /** Bytes per read when the file is scanned for the line a record starts on. */
 const LOCATE_CHUNK_BYTES = 1024 * 1024;
 const NEWLINE = 0x0a;
+/** A file smaller than this is read whole before anything is shown: it takes a few milliseconds. */
+const PREVIEW_MIN_BYTES = 2 * 1024 * 1024;
+/** The first tail of a large file that is indexed for the latest page; it grows fourfold until the page is full. */
+const TAIL_BYTES = 1024 * 1024;
+const LINE_SCAN_BYTES = 64 * 1024;
+
+/** The offset of the first line that starts at or after `from` in `file`, or `size` when no line starts there. O(bytes up to that line). */
+async function lineStartFrom(handle, from, size) {
+  const buf = Buffer.alloc(LINE_SCAN_BYTES);
+  for (let at = from - 1; at < size;) {
+    const { bytesRead } = await handle.read(buf, 0, buf.length, at);
+    if (!bytesRead) break;
+    const found = buf.subarray(0, bytesRead).indexOf(NEWLINE);
+    if (found >= 0) return at + found + 1;
+    at += bytesRead;
+  }
+  return size;
+}
 /** A raw reply record that can hold a digest: the block's tag, or the words of the numbered list heading (spec 6.1, 6.5). */
 const DIGEST_HINT = /familiar-digest|decided for you/i;
 /** Records read after a page of a group, to find the results of its last calls. */
@@ -129,6 +147,57 @@ class TranscriptSession {
   /** Read what was appended: see `TranscriptIndex.update`. Rejects when the file cannot be read. */
   refresh() {
     return this.locked(() => this.index.update(this.file));
+  }
+
+  /**
+   * Index only the end of a large file, enough for the latest page (`INIT_TAIL` entries). False, with nothing changed, when the file is
+   * small or the tail would be the whole file. O(W) time and space, W the bytes of the smallest fourfold window that holds the page: the
+   * cost follows the last turns, not the size of the file. `backfill` then indexes the whole file.
+   */
+  openTail({ minBytes = PREVIEW_MIN_BYTES, firstBytes = TAIL_BYTES } = {}) {
+    return this.locked(async () => {
+      const handle = await openRegular(this.file);
+      try {
+        const { size } = await handle.stat();
+        if (size < minBytes) return false;
+        for (let bytes = firstBytes; bytes < size; bytes *= 4) {
+          const start = await lineStartFrom(handle, size - bytes, size);
+          const tail = new TranscriptIndex();
+          tail.committed = start;
+          await tail.update(this.file);
+          if (tail.size >= INIT_TAIL) {
+            tail.epoch = this.index.epoch + 1;
+            this.index = tail;
+            return true;
+          }
+        }
+        return false;
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
+    });
+  }
+
+  /**
+   * Index the whole file and put it in the place of the tail index (the epoch rises). Resolves how many entries now stand before the ones
+   * the tail had (0 when they cannot be matched), or undefined when the session moved to another file meanwhile. The index reads in
+   * chunks, so the host stays responsive. O(file bytes) time, O(records) space.
+   */
+  async backfill() {
+    const { file, index: tail } = this;
+    const whole = new TranscriptIndex();
+    await whole.update(file);
+    return this.locked(async () => {
+      if (this.file !== file || this.index !== tail) return undefined;
+      await whole.update(file);
+      whole.epoch = tail.epoch + 1;
+      this.index = whole;
+      for (let i = tail.size - 1; i >= 0; i -= 1) {
+        const at = whole.entryOfUuid(tail.idOf(i));
+        if (at >= i) return at - i;
+      }
+      return 0;
+    });
   }
 
   /** Height estimates of every entry from `from` (an array of whole numbers). O(entries). */
@@ -574,4 +643,4 @@ class TranscriptSession {
   }
 }
 
-module.exports = { LARGE_PAGE_BYTES, MAX_PARSED_PROMPT_BYTES, TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };
+module.exports = { LARGE_PAGE_BYTES, MAX_PARSED_PROMPT_BYTES, TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER, PREVIEW_MIN_BYTES, TAIL_BYTES };

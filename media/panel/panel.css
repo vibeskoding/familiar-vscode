@@ -269,6 +269,43 @@ textarea {
   display: none;
 }
 
+/* The host names the state a moment after the page draws: its slot is kept until then, so the buttons before it never move. */
+[id="approvals"][data-state="unknown"][data-reserve] {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+/* The one loading indicator: a thin bar at the header's bottom edge, over the fade. A sliding segment, never a percentage. */
+.load-bar {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  height: var(--familiar-ses-load-height);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.load-bar[hidden] {
+  display: none;
+}
+
+.load-bar::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--familiar-ses-load-segment);
+  background: var(--familiar-ses-load);
+  /* Its movement is in motion.css. */
+}
+
+/* Reduced motion: a still, full-width bar; the line of words still says what happens. */
+@media (prefers-reduced-motion: reduce) {
+  .load-bar::before {
+    width: 100%;
+  }
+}
+
 [id="approvals"] .appr-off,
 [id="approvals"][data-watched="false"] .appr-ok {
   display: none;

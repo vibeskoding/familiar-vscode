@@ -137,7 +137,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -149,7 +149,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
   });
   // Ours: the state of the session's approvals. Both glyphs are in the markup and the state shows one (and the dot); the button stays unseen until the host says which state it is (`card.approvals`), so it never claims one on a guess.
   const cardText = cardCopy.webviewCopy();
-  const approvals = `<button type="button" class="icon-button" id="approvals" data-state="unknown" aria-label="${escapeHtml(cardText['card.appr.watching'])}" title="${escapeHtml(cardText['card.appr.watching'])}" aria-haspopup="dialog" aria-expanded="false">${svg('shield-check', 'appr-ok')}${svg('shield-slash', 'appr-off')}<span class="appr-dot" aria-hidden="true"></span></button>`;
+  const approvals = `<button type="button" class="icon-button" id="approvals" data-state="unknown"${reserveApprovals ? ' data-reserve="true"' : ''} aria-label="${escapeHtml(cardText['card.appr.watching'])}" title="${escapeHtml(cardText['card.appr.watching'])}" aria-haspopup="dialog" aria-expanded="false">${svg('shield-check', 'appr-ok')}${svg('shield-slash', 'appr-off')}<span class="appr-dot" aria-hidden="true"></span></button>`;
   // The task list button: hidden until the session has a list (the page script shows it, names it with the summary and opens its popover).
   const todo = iconButton({
     id: 'todo', icon: 'checklist', label: t('hdr.todo'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
@@ -203,6 +203,7 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
     </div>
     ${historyPopover(t)}
     ${sessionMenu(t)}
+    <div class="load-bar" id="load-bar" role="progressbar" aria-label="${escapeHtml(copy['st.loading.aria'] || '')}" hidden></div>
   </header>
   <div class="body">
     <main class="column" id="column">

@@ -338,6 +338,11 @@ class PanelComposer {
     return run;
   }
 
+  /** A new session that is still starting (or failed to start): the box takes messages, which are held until it is ready. */
+  draft(entry) {
+    return Boolean(entry.state.draftId && !entry.state.sessionId) && this.active;
+  }
+
   /** The footer state before the CLI has answered: nothing is known, so the box is live (typing and Send work) while the window is active. */
   postOptimistic(entry) {
     const composer = this.state(entry);
@@ -345,6 +350,7 @@ class PanelComposer {
     if (composer.facts || this.disposed || entry.disposed || !entry.ready) return;
     const payload = session.sessionPayload({ row: undefined, records: [], nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents: 0, tasks: 0, modePressAt: undefined, ringAt: this.ringAt(), holder: null, takeover: false });
     payload.live = Boolean(sessionId) && this.active;
+    payload.draft = this.draft(entry);
     payload.working = false;
     payload.claudePanel = null;
     payload.sendContinues = false;
@@ -360,9 +366,12 @@ class PanelComposer {
     let holder = null;
     if (sessionId && typeof this.input.agentRow === 'function') {
       row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => undefined);
-      records = await this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []);
     }
-    if (sessionId && typeof this.input.holder === 'function') holder = await this.input.holder(sessionId, { maxAgeMs: holderAgeMs === undefined ? maxAgeMs : holderAgeMs }).catch(() => null);
+    // The transcript tail and who holds the session do not depend on each other: both are asked at once.
+    [records, holder] = await Promise.all([
+      sessionId && typeof this.input.agentRow === 'function' ? this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []) : records,
+      sessionId && typeof this.input.holder === 'function' ? this.input.holder(sessionId, { maxAgeMs: holderAgeMs === undefined ? maxAgeMs : holderAgeMs }).catch(() => null) : holder,
+    ]);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
     let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
@@ -397,6 +406,7 @@ class PanelComposer {
     payload.sendContinues = this.active && (composer.held ? composer.held.tab : composer.fromPanel && !holder);
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
+    payload.draft = this.draft(entry);
     payload.working = payload.working && payload.live;
     composer.records = records;
     payload.compacting = await this.autoCompactStep(entry, records, payload);
@@ -666,23 +676,25 @@ class PanelComposer {
 
   async send(entry, msg) {
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !this.active) {
+    if (!this.active || (!sessionId && !entry.state.draftId)) {
       this.report(entry, msg.clientId, { status: 'noLive' });
       return;
     }
     const text = logic.sanitize(msg.text);
     const side = logic.slashParts(text.trim());
-    if (side && side.name === 'btw') {
+    if (sessionId && side && side.name === 'btw') {
       this.panels.fire(panelProtocol.event(panelProtocol.EVENTS.sideQuestion, { sessionId, text: side.rest.trim() }));
       if (!this.handled.has('sideQuestion')) this.note(entry, 'cmp.note.btw', 'info');
       return;
     }
     const composer = this.state(entry);
     const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
-    if (continues && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
+    // Leaving closes the tab and writes nothing: a starting session does not hold it (a held `/exit` would never go out).
+    if ((continues || !sessionId) && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
     // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
-    if (msg.now !== true && await this.holdInOrder(entry, msg, text, named)) return;
+    // "Send now" skips the queue, except while a new session is still starting: there is nothing to write to yet.
+    if ((msg.now !== true || !sessionId) && await this.holdInOrder(entry, msg, text, named)) return;
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending' };
     composer.pending.set(msg.clientId, record);

@@ -66,7 +66,7 @@ test('the chat panel: New session through the fake CLI opens a draft tab and att
     const tab = u.all[1];
     tab.send({ v: 1, type: 'ready' });
     await waitFor(() => tab.got('init').length, 'init');
-    assert.deepEqual(tab.got('init')[0].state, { v: 1, sessionId: row.sessionId, jobId: row.id, title: 'New session', bookmarksOpen: false, cwd: w.folder });
+    assert.deepEqual(tab.got('init')[0].state, { v: 2, sessionId: row.sessionId, jobId: row.id, title: 'New session', bookmarksOpen: false, cwd: w.folder });
     assert.deepEqual(u.events.map((e) => e.type), ['chat.newRequested', 'chat.started']);
     assert.deepEqual(w.calls().filter((a) => a[0] === '--bg'), [['--bg']]);
   } finally {

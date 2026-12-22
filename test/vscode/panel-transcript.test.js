@@ -66,7 +66,7 @@ test('a session whose file cannot be found says so; a new chat is empty; neither
     const panel = await t.open(7);
     await waitFor(() => inits(panel).length, 'transcript.init');
     assert.deepEqual([init(panel).status, init(panel).n], ['missing', 0]);
-    await t.panels.openNew();
+    t.panels.openDraft();
     const draft = t.all[t.all.length - 1];
     ready(draft);
     await waitFor(() => inits(draft).length, 'the empty init');

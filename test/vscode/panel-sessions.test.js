@@ -283,7 +283,7 @@ test('new session: the pick offers this tab\'s folder first and the open folders
     tab.send({ v: 1, type: 'ready' });
     await waitFor(() => tab.got('init').length, 'init');
     const { state, controls } = tab.got('init')[0];
-    assert.deepEqual(state, { v: 1, sessionId: sid(501), jobId: 'aa000501', title: 'New session', bookmarksOpen: false, cwd: DOCS });
+    assert.deepEqual(state, { v: 2, sessionId: sid(501), jobId: 'aa000501', title: 'New session', bookmarksOpen: false, cwd: DOCS });
     assert.equal(state.draftId, undefined);
     assert.equal(controls.newChat, 'enabled');
   } finally {
@@ -496,7 +496,7 @@ test('follow: when the job gets a new session id (/clear) the tab moves to it: s
     assert.equal(t.panels.entries.get(sid(2)).panel, panel);
     assert.equal(t.all.length, 1, 'no new tab');
     await waitFor(() => panel.got('init').length === 2, 'init for the new session');
-    assert.deepEqual(panel.got('init')[1].state, { v: 1, sessionId: sid(2), jobId: 'aa000001', title: 'Job 1', bookmarksOpen: false, cwd: DOCS });
+    assert.deepEqual(panel.got('init')[1].state, { v: 2, sessionId: sid(2), jobId: 'aa000001', title: 'Job 1', bookmarksOpen: false, cwd: DOCS });
     assert.deepEqual(t.events.filter((e) => e.type === 'session.followed'), [{ type: 'session.followed', from: sid(1), to: sid(2), jobId: 'aa000001' }]);
     const again = t.events.length;
     t.panels.sync();

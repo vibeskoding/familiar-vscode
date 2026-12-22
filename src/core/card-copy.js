@@ -84,7 +84,7 @@ const COPY = Object.freeze({
   'card.appr.all.disabled': 'Hooks are turned off in your Claude Code settings (disableAllHooks), so not every session is watched.',
   'card.appr.all.unsafe': 'The hook that watches all sessions runs a program that another user could replace. Stop watching all sessions.',
   'card.appr.all.blocked': 'Familiar cannot watch all sessions: your Claude Code user settings cannot be read or safely written.',
-  'card.appr.all.what': 'Watch all sessions adds a hook to your Claude Code user settings (all projects on this computer; with Remote-SSH, the remote one). You see it and confirm first.',
+  'card.appr.all.what': 'Adds a hook to your Claude Code user settings at once, for all projects on this computer (with Remote-SSH, the remote one).',
   'card.appr.watchAll': 'Watch all sessions',
   'card.appr.renewAll': 'Renew the hook',
   'card.appr.stopAll': 'Stop watching all sessions',

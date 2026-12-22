@@ -378,6 +378,11 @@ textarea {
   gap: var(--familiar-history-pad);
 }
 
+.appr-hint {
+  flex-basis: 100%;
+  color: var(--familiar-muted);
+}
+
 .appr-pop:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }

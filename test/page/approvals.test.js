@@ -322,6 +322,7 @@ test('watch all: the popover shows the scope and one button that only posts the 
     await page.frames();
     const pop = await page.evaluate(POPOVER);
     assert.deepEqual(pop.lines, [C['card.appr.r.elsewhere'], C['card.appr.all.editor'], C['card.appr.all.what']]);
+    assert.equal(await page.evaluate("(() => { const b = document.querySelector('#approvals-pop button'); const hint = document.getElementById(b.getAttribute('aria-describedby')); return hint === b.previousElementSibling && hint.textContent; })()"), C['card.appr.all.what']);
     assert.deepEqual(pop.buttons, ['Watch all sessions']);
     assert.equal(await page.evaluate("(() => { const r = document.getElementById('approvals-pop').getBoundingClientRect(); return r.left >= 0 && r.right <= 320; })()"), true);
     await shot(page, 'watch-all-off-320');

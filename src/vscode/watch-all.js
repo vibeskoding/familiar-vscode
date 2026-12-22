@@ -1,7 +1,8 @@
 'use strict';
-// The editor side of "Watch all sessions" (owner decision D1): the question, the global setting `familiar.cards.watchAll`, the two commands and the
-// live state. The file work is src/core/watch-all.js. Nothing is written to the CLI's settings without a click in the question of this file; the
-// setting only mirrors that choice, so the button, the command and the Settings page stay one switch.
+// The editor side of "Watch all sessions" (owner decision D1): the click, the question, the global setting `familiar.cards.watchAll`, the two commands and the
+// live state. The file work is src/core/watch-all.js. Nothing is written to the CLI's settings without the user's click: on "Watch all sessions" (the
+// popover button or the command, which is the consent), or, when the change comes from the setting or an earlier choice, in the question of this file.
+// The setting mirrors that choice, so the button, the command and the Settings page stay one switch.
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
@@ -13,6 +14,8 @@ const notify = require('./notify');
 const SETTING = 'cards.watchAll';
 const WATCH = 'Watch All Sessions';
 const REVIEW = 'Review';
+const UNDO = 'Undo';
+const SHOW_FILE = 'Show file';
 /** The user is reading the change in an editor tab: the question waits this long. */
 const READING_MS = 10 * 60 * 1000;
 /** Writes of the settings file arrive in bursts: one look after they settle. */
@@ -62,7 +65,8 @@ function editorUi(life) {
       await vscode.window.showTextDocument(doc, { preview: true });
     },
     ask: (question, buttons) => notify.choose(question, buttons, { severity: 'info', timeoutMs: READING_MS, life }),
-    info: (text) => notify.info(text),
+    open: (file) => vscode.window.showTextDocument(vscode.Uri.file(file)),
+    info: (text, ...buttons) => notify.info(text, ...buttons),
     error: (text) => notify.error(text),
   };
 }
@@ -83,6 +87,7 @@ class WatchAll {
     this.execPath = execPath;
     this.state = 'off';
     this.busy = false;
+    this.asking = false;
   }
 
   get file() {
@@ -121,7 +126,7 @@ class WatchAll {
     return this.state;
   }
 
-  /** Run `task` alone: a second question, or the echo of our own setting change, is ignored meanwhile. */
+  /** Run `task` alone: a second change, or the echo of our own setting change, is ignored meanwhile. */
   async exclusive(task) {
     if (this.busy) return 'busy';
     this.busy = true;
@@ -132,31 +137,64 @@ class WatchAll {
     }
   }
 
-  /** Ask, and only on the click write the hook. Resolves `installed`, `declined`, `unavailable` or `busy`. */
-  turnOn() {
-    return this.exclusive(async () => {
-      const hooks = await this.hooks();
-      if (!hooks) {
-        await this.ui.info(this.platform === 'win32' ? WINDOWS_NOTE : NOT_READY);
-        return this.abandon('unavailable');
-      }
-      const risk = await this.riskOfRun();
-      if (risk) {
-        await this.ui.error(`${UNSAFE[risk]}, so Familiar does not add a hook that runs it. Nothing was changed.`);
-        return this.abandon('unavailable');
-      }
+  /**
+   * The click on "Watch all sessions" (popover button or command) is the consent: write the hook at once, then name the file changed and offer Undo.
+   * Resolves `installed`, `unavailable` or `busy`; after `installed` only when the notification is closed or answered.
+   */
+  async turnOn() {
+    const done = await this.exclusive(() => this.install());
+    if (done !== 'installed') return done;
+    const what = this.state === 'disabled'
+      ? `Familiar added its hook to ${this.file}, but hooks are turned off there (disableAllHooks), so not every session is watched.`
+      : `Familiar is watching all sessions on this computer. It added its hook to ${this.file}.`;
+    const choice = await this.ui.info(what, UNDO, SHOW_FILE);
+    if (choice === UNDO) await this.turnOff();
+    else if (choice === SHOW_FILE) await this.ui.open(this.file);
+    return done;
+  }
+
+  /**
+   * A choice not made by a click in Familiar (the setting changed, or an earlier choice needs the hook again): show the change and ask, then as
+   * `turnOn`. One question at a time, and it does not block a click meanwhile. Resolves also `declined`.
+   */
+  async askToTurnOn() {
+    if (this.busy || this.asking) return 'busy';
+    this.asking = true;
+    try {
+      const { hooks, refusal } = await this.plan();
+      if (refusal) return await this.refuse(refusal);
       await this.ui.show(preview({ file: this.file, backupDir: watch.backupDirOf(this.storageDir), hooks }));
-      if (await this.ui.ask(QUESTION, [WATCH, 'Cancel']) !== WATCH) return this.abandon('declined');
-      const done = await watch.install({ configDir: this.configDir, hookDir: this.cards.binDir, hooks, storageDir: this.storageDir, risk: this.risk });
-      if (!done.ok) {
-        await this.ui.error(REFUSAL[done.reason] || REFUSAL.write);
-        return this.abandon('unavailable');
-      }
-      await this.setting.set(true);
-      await this.refresh();
-      await this.ui.info('Familiar is watching all sessions on this computer.');
-      return 'installed';
-    });
+      if (await this.ui.ask(QUESTION, [WATCH, 'Cancel']) !== WATCH) return await this.abandon('declined');
+    } finally {
+      this.asking = false;
+    }
+    return this.turnOn();
+  }
+
+  /** What would be installed, `{ hooks }`, or why nothing may be, `{ refusal: { level, text } }`. */
+  async plan() {
+    const hooks = await this.hooks();
+    if (!hooks) return { refusal: { level: 'info', text: this.platform === 'win32' ? WINDOWS_NOTE : NOT_READY } };
+    const risk = await this.riskOfRun();
+    if (risk) return { refusal: { level: 'error', text: `${UNSAFE[risk]}, so Familiar does not add a hook that runs it. Nothing was changed.` } };
+    return { hooks };
+  }
+
+  /** Write the hook and the setting. Resolves `installed` or `unavailable`. */
+  async install() {
+    const { hooks, refusal } = await this.plan();
+    if (refusal) return this.refuse(refusal);
+    const done = await watch.install({ configDir: this.configDir, hookDir: this.cards.binDir, hooks, storageDir: this.storageDir, risk: this.risk });
+    if (!done.ok) return this.refuse({ level: 'error', text: REFUSAL[done.reason] || REFUSAL.write });
+    await this.setting.set(true);
+    await this.refresh();
+    return 'installed';
+  }
+
+  /** Say why nothing changed. The message is not waited for: an open error must not hold back the next click. */
+  async refuse({ level, text }) {
+    Promise.resolve(this.ui[level](text)).catch(() => undefined);
+    return this.abandon('unavailable');
   }
 
   /** A turn-on that did not happen: the setting goes back off unless an earlier hook is still there. */
@@ -185,7 +223,7 @@ class WatchAll {
   async onSettingChanged() {
     await this.refresh();
     if (!this.setting.get()) return INSTALLED.includes(this.state) ? this.turnOff() : 'unchanged';
-    return this.state !== 'on' && this.ui.focused() ? this.turnOn() : 'unchanged';
+    return this.state !== 'on' && this.ui.focused() ? this.askToTurnOn() : 'unchanged';
   }
 
   /** Once the signing key is known: look, and bring a choice made while Familiar was not running up to date. */
@@ -199,10 +237,10 @@ class WatchAll {
     // Turned off while we were not running: act only when this editor installed a hook (the removal takes every Familiar hook in the file).
     if (!wanted) return INSTALLED.includes(this.state) && await watch.installedHere(this.storageDir) ? this.turnOff() : 'unchanged';
     if (!this.ui.focused() || !this.cards.signer) return 'unchanged';
-    if (this.state === 'off') return this.turnOn();
+    if (this.state === 'off') return this.askToTurnOn();
     if (this.state !== 'stale') return 'unchanged';
     const answer = await this.ui.ask('Familiar\'s "watch all sessions" hook is out of date (the editor was updated or moved), so those sessions are not watched. Review the change to renew it?', [REVIEW, 'Later']);
-    return answer === REVIEW ? this.turnOn() : 'unchanged';
+    return answer === REVIEW ? this.askToTurnOn() : 'unchanged';
   }
 
   /** Follow the settings file: an edit by the CLI, the user or another window changes what the panel says at once. Returns a disposable. */
@@ -250,4 +288,4 @@ function register({ context, cfg, panels, life, configDir }) {
   };
 }
 
-module.exports = { WatchAll, register, explanation, SETTING, WATCH, REVIEW, REMOVE };
+module.exports = { WatchAll, register, explanation, SETTING, WATCH, REVIEW, REMOVE, UNDO, SHOW_FILE };

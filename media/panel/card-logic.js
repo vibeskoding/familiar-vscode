@@ -74,16 +74,16 @@
 
   /**
    * Which sessions are watched, and the buttons of "watch all sessions" (kept apart from the one next step of this session). `lines` are the copy keys
-   * of the popover's sentences (the scope, and what the button would add), `buttons` what the page can post (turning it on only opens the host's
-   * question). O(1).
+   * of the popover's sentences (the scope), `buttons` what the page can post; `hint` is what a button does, said right at it (the click on "watch all
+   * sessions" installs at once). O(1).
    */
   function watchView(s) {
-    const watch = { type: 'approvals.watchAll', label: 'card.appr.watchAll' };
+    const watch = { type: 'approvals.watchAll', label: 'card.appr.watchAll', hint: 'card.appr.all.what' };
     const renew = { type: 'approvals.watchAll', label: 'card.appr.renewAll' };
     const stop = { type: 'approvals.stopAll', label: 'card.appr.stopAll' };
     // A window that cannot answer anything says so in the reason above; a claim about scope would contradict it.
     const silent = s.route === 'nokey' || s.route === 'nospool';
-    const view = (scope, buttons, more = []) => ({ lines: [...(scope && !silent ? [`card.appr.all.${scope}`] : []), ...more], buttons });
+    const view = (scope, buttons) => ({ lines: scope && !silent ? [`card.appr.all.${scope}`] : [], buttons });
     // A message without `all` offers nothing (the host always sends it).
     if (s.all === undefined || s.all === 'unsupported') return view(null, []);
     if (s.all === 'on') return view('on', [stop]);
@@ -92,7 +92,7 @@
     // Said even when this window cannot answer: it is about the machine, not the scope.
     if (s.all === 'unsafe') return { lines: ['card.appr.all.unsafe'], buttons: [stop] };
     if (s.all === 'link' || s.all === 'unreadable') return view('blocked', []);
-    return view(s.terminals === 'on' ? 'editor' : 'familiar', [watch], ['card.appr.all.what']);
+    return view(s.terminals === 'on' ? 'editor' : 'familiar', [watch]);
   }
 
   /**

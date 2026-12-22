@@ -1,6 +1,6 @@
 'use strict';
 // "Watch all sessions" (no `vscode` import; E5b B6, owner decision D1): the approval hook in the USER-level settings of the CLI, so a permission
-// request of any session on this computer can reach a Familiar card. Never a project's settings. The caller asks the user first; this module only
+// request of any session on this computer can reach a Familiar card. Never a project's settings. The caller has the user's consent; this module only
 // changes the one settings file of `configDir`, through the rules of claude-settings.js (links, bounds, atomic replace, parse refusal):
 //   - our entries are recognised by the hook program they run in Familiar's storage, so a hook of the user's is kept, even one with the same file name;
 //   - a copy of the old bytes goes to Familiar's storage (0600) before every change;

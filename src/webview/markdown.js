@@ -1,7 +1,7 @@
 'use strict';
 // Markdown of assistant text, as a string of HTML that is safe to insert (the page's one use of innerHTML for message content).
-// Transcript text is untrusted, so this renderer is a closed list: raw HTML is shown as literal text, images are never loaded (the
-// alt text is shown instead), a link becomes an inert anchor that carries its checked address in `data-url` (the page opens it
+// Transcript text is untrusted, so this renderer is a closed list: raw HTML is shown as literal text, this renderer loads no image (the
+// alt text is shown instead; renderers/images turns a local one into a placeholder the host answers), a link becomes an inert anchor that carries its checked address in `data-url` (the page opens it
 // through the host), code is escaped here and coloured later by the highlighter, and every other tag comes from marked's own
 // renderer for CommonMark and GFM. The test `markdown.test.js` feeds a hostile corpus and checks every tag and attribute of the
 // output against a whitelist. Complexity: O(length of the text).
@@ -85,7 +85,7 @@ function createRenderer(t, { parse, files } = {}) {
     ...footnotes(t, escapeHtml),
     renderer: {
       html: ({ text }) => escapeHtml(text),
-      // An image is never loaded and never linked: a remote picture would tell its host that the reply was read, and a link the reader did not
+      // No address is loaded or linked from here: a remote picture would tell its host that the reply was read, and a link the reader did not
       // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
       image: ({ text, href }) => `<span class="image-alt">${escapeHtml(text || href || '')}</span>`,
       checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,

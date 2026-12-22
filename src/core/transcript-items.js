@@ -13,6 +13,7 @@ const { shellRecord } = require('./shell-record');
 const { taskIdOf, END_STATE } = require('./task-notes');
 const notice = require('./notice');
 const { splitImageMentions } = require('./message-images');
+const { resultImageSources } = require('./transcript-images');
 const { contentOf } = require('./queued-command');
 const { visibleText, visibleLine } = require('./visible-text');
 const { fromTodoWrite, STATE_OF } = require('./todo-list');
@@ -148,6 +149,8 @@ function toolRow(block, res, ctx) {
   if (res) {
     row.state = 'done';
     if (res.block.is_error === true) Object.assign(row, failureRow(row, text));
+    const pics = resultImageSources(res.block).length;
+    if (pics) row.pics = pics;
   }
   if (kind === 'run') commandBody(row, input, text, res, extra);
   else if (kind === 'edit') editBody(row, input, extra);

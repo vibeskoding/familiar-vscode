@@ -1,0 +1,89 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { tempDir, cleanup } = require('../../../core/helpers');
+const { localImageRef, refKey } = require('../../../../src/core/image-ref');
+const { imageRefs, sniff, locate, readPicture } = require('../../../../src/core/reply-images');
+const { withNamespace } = require('../../../../src/webview/renderers/images/svg');
+const { createRenderer } = require('../../../../src/webview/markdown');
+
+test.after(() => cleanup());
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpcOwAAAABJRU5ErkJggg==', 'base64');
+
+test('only a path or a file address can name a picture; remote and data addresses cannot', () => {
+  for (const good of ['a.png', './a b.png', '/tmp/a.png', '~/a.png', '../x.png', 'C:\\a.png', 'file:///tmp/a.png']) assert.equal(localImageRef(good), good, good);
+  for (const bad of ['https://e.test/a.png', 'HTTP://e.test/a', '//e.test/a.png', '\\\\host\\share\\a.png', 'data:image/png;base64,AA', 'javascript:alert(1)', 'mailto:a@b', '#a', '?q', '']) assert.equal(localImageRef(bad), undefined, bad);
+});
+
+test('Markdown: a local image is a keyed placeholder with its alt text, a remote one stays alt text only', () => {
+  const render = createRenderer((k) => k);
+  const local = render('![the "plot"](out/plot.png)');
+  assert.match(local, new RegExp(`<span class="reply-image" data-key="${refKey('out/plot.png')}" data-alt="the &quot;plot&quot;">`));
+  assert.doesNotMatch(local, /out\/plot\.png|<img|src=/, 'the path is not in the page');
+  assert.doesNotMatch(render('![x](https://e.test/p.png)'), /reply-image|<img|e\.test/);
+});
+
+test('imageRefs: inline, reference and table images, not code; a hostile nesting is no crash', () => {
+  const refs = imageRefs('![a](one.png) `![no](no.png)`\n\n```\n![no](no2.png)\n```\n\n| x |\n|---|\n| ![t](two.png) |\n\n![r][ref]\n\n[ref]: three.png\n\n![w](https://e.test/w.png)');
+  assert.deepEqual([...refs.values()], ['one.png', 'two.png', 'three.png']);
+  assert.doesNotThrow(() => imageRefs(`${'> '.repeat(20000)}x`));
+});
+
+test('sniff: by content, never by name', () => {
+  assert.equal(sniff(PNG), 'image/png');
+  assert.equal(sniff(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
+  assert.equal(sniff(Buffer.from('GIF89a....')), 'image/gif');
+  assert.equal(sniff(Buffer.from('RIFF\0\0\0\0WEBPVP8 ')), 'image/webp');
+  assert.equal(sniff(Buffer.from('\uFEFF<?xml version="1.0"?>\n<!-- c -->\n<!DOCTYPE svg>\n<svg viewBox="0 0 1 1"/>')), 'image/svg+xml');
+  for (const no of ['', '-----BEGIN OPENSSH PRIVATE KEY-----', '<html><svg>', '<svgfoo>', 'text <svg>']) assert.equal(sniff(Buffer.from(no)), undefined, no);
+});
+
+test('locate: symlinks are resolved before inside or outside is decided; traversal, missing files and folders are handled', async () => {
+  const base = tempDir('render-media-');
+  const session = path.join(base, 'session');
+  const other = path.join(base, 'other');
+  fs.mkdirSync(path.join(session, 'sub'), { recursive: true });
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(session, 'sub', 'in.png'), PNG);
+  fs.writeFileSync(path.join(other, 'out.png'), PNG);
+  fs.writeFileSync(path.join(other, 'secret'), 'key');
+  fs.symlinkSync(path.join(other, 'out.png'), path.join(session, 'link.png'));
+  fs.symlinkSync(other, path.join(session, 'dirlink'));
+  fs.symlinkSync(path.join(session, 'sub', 'in.png'), path.join(other, 'back.png'));
+  const places = [{ cwd: session, home: base }];
+  const inside = async (href) => {
+    const found = await locate(href, places, [session]);
+    return found && found.inside;
+  };
+  assert.equal(await inside('sub/in.png'), true);
+  assert.equal(await inside(path.join(session, 'sub', 'in.png')), true);
+  assert.equal(await inside(pathToFileURL(path.join(session, 'sub', 'in.png')).href), true);
+  assert.equal(await inside('~/session/sub/in.png'), true);
+  assert.equal(await inside(path.join(other, 'back.png')), true, 'a link from outside to a file inside is inside');
+  assert.equal(await inside('link.png'), false, 'a link inside that leaves the folder is outside');
+  assert.equal(await inside('dirlink/out.png'), false);
+  assert.equal(await inside('../other/out.png'), false);
+  assert.equal(await inside('sub/%2e%2e/%2e%2e/other/out.png'), false, 'percent-encoded traversal is resolved, and outside');
+  assert.equal(await inside(path.join(other, 'out.png')), false);
+  assert.equal(await inside('nope.png'), undefined);
+  assert.equal(await inside('sub'), undefined);
+  assert.equal(await inside('//host/share/a.png'), undefined);
+  assert.equal(await inside('file://host/share/a.png'), undefined);
+
+  assert.equal((await readPicture(path.join(session, 'sub', 'in.png'))).mime, 'image/png');
+  assert.equal(await readPicture(path.join(other, 'secret')), undefined, 'not a picture: no byte leaves');
+  assert.equal(await readPicture(path.join(session, 'link.png')), undefined, 'the reader takes the resolved path only');
+  assert.equal(await readPicture(path.join(other, 'out.png'), PNG.length - 1), undefined);
+  assert.ok(await readPicture(path.join(other, 'out.png'), PNG.length));
+});
+
+test('withNamespace: added once, only on the root', () => {
+  assert.equal(withNamespace('<svg viewBox="0 0 1 1"/>'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>');
+  const has = '<svg xmlns="http://www.w3.org/2000/svg"><svg/></svg>';
+  assert.equal(withNamespace(has), has);
+  assert.equal(withNamespace('not svg'), 'not svg');
+});

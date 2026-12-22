@@ -399,6 +399,7 @@ Reduced motion: no animation exists except the 120 ms opacity fade of the dialog
 | 9.7 Spoofing | The assistant can still word a question misleadingly; mitigation is that the user sees the exact sent string and the message lands as their own bubble, and the owner's rule that nothing is executed by the click itself: it is a message to the assistant |
 | 9.8 Clutter and ids | A hostile later block cannot hide an earlier answered item (answers stay in the transcript); same-id revisions are labelled "Updated" and the earlier one stays in Earlier |
 | 9.9 Fail closed | Parse error, unknown version, unsafe text: no buttons for that item, never a guessed button |
+| 9.10 Identity of a click | A click names the revision the user read (`row.rev`: the id of the reply plus a fingerprint of the item), not only the item key. The host acts only when that revision is still the latest, not answered and not superseded; otherwise it sends nothing, publishes the rows again and says `digest.stale`. A card is drawn only after the host confirmed the revision, so a block of a reply that is still streaming, or one the host does not hold, has no buttons (risk R-D13) |
 
 ## 10. Copy keys (ours, English, localisable; shared with mobile)
 
@@ -440,6 +441,7 @@ Reduced motion: no animation exists except the 120 ms opacity fade of the dialog
 | `digest.invalid` | {n} items could not be read | card note |
 | `digest.version` | This list uses a newer format. Update Familiar to use it | card note |
 | `digest.unsafe` | This option has hidden characters. Use "Something else…" | option note |
+| `digest.stale` | This changed. Review it again. | notice after a click on a row that was replaced |
 | `digest.tag.text` | Read from text | heuristic items |
 | `digest.empty.title` / `digest.empty.body` | No decisions yet / When the agent asks you something or decides for you, it appears here. | dialog empty |
 | `digest.loading` | Reading the session | dialog loading |

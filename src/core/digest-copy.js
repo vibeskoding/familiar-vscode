@@ -48,6 +48,7 @@ const COPY = Object.freeze({
   'digest.retry': 'Retry',
   'digest.disabled.waiting': 'The session is waiting for an answer. Answer the request above first',
   'digest.disabled.ended': 'This session is not running. You can put the answer in the composer',
+  'digest.stale': 'This changed. Review it again.', // ours: a click on a row the host has replaced since it was drawn
   'digest.invalid': '{n} items could not be read',
   'digest.invalid.one': '1 item could not be read', // ours: plural form
   'digest.version': 'This list uses a newer format. Update Familiar to use it',

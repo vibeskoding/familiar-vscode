@@ -11,13 +11,13 @@ function stateOf(row, local) {
 }
 
 /**
- * `{ key, kind, id | n, text, options?, choice?, evidence?, undoable, tag?, section, state, answer?, at, rev, sends?, undoText?, canSend, why? }`.
+ * `{ key, kind, id | n, text, options?, choice?, evidence?, undoable, tag?, section, state, answer?, at, msg, rev, sends?, undoText?, canSend, why? }` (`msg` is the id of the reply, `rev` names the revision: reply and item fingerprint).
  * `local` is the host's record of a send for this key (`{ state: 'sending' | 'queued' | 'sent' | 'failed' }`); `ctx` is `{ ok, why }`: whether the session takes a
  * message now and, when not, `waiting` or `ended`. O(options).
  */
 function wireRow(row, local, ctx) {
   const state = stateOf(row, local);
-  const out = { key: row.key, kind: row.kind, text: row.text, section: row.section, state, at: row.at, rev: row.rev, undoable: row.kind === 'decision' ? row.undoable : false };
+  const out = { key: row.key, kind: row.kind, text: row.text, section: row.section, state, at: row.at, msg: row.msg, rev: row.rev, undoable: row.kind === 'decision' ? row.undoable : false };
   if (row.kind === 'question') {
     out.id = row.id;
     out.options = row.options.map((o) => ({ label: o.label, rec: o.recommended, safe: o.safe }));

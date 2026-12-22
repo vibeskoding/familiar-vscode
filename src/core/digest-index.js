@@ -2,7 +2,7 @@
 // The digest of a whole session (no `vscode` import; spec section 4 and 6.3 to 6.4): the items of every assistant reply, and the state of
 // each, derived from the transcript alone. It is fed in transcript order, once per message: `addAssistant` parses the reply (digest-parse.js)
 // and `addUser` looks at the start of a prompt to find the item it answers. The same transcript gives the same digest after a reload, in
-// another window and on the phone. Only "Seen" is local, and the host overlays it (`seen(key, rev)` below).
+// another window and on the phone. Only "Seen" is local, and the host overlays it (`seen(key, msg)` below: the id of the reply that carried the revision).
 //
 // States of one revision: `open` (a question waits, or a decision stands), `answered` (a prompt this panel sent answered it), `elsewhere`
 // (a prompt this panel did not send), `undone` (a decision, an undo prompt), `superseded` (a later reply carries the same key while
@@ -15,6 +15,7 @@
 //  - rows: O(items) (messages are kept in transcript order, so newest first is a reverse walk, no sort);
 //  - space: O(items + ids + notes); no reply text is kept beyond the item fields, and an answer's text is kept up to ANSWER_TEXT_CHARS
 //    characters (display only; a memory bound, not a rule: the transcript keeps the whole message).
+const crypto = require('crypto');
 const { parseMessage } = require('./digest-parse');
 
 /** Characters of an answer's text kept for display. */
@@ -88,10 +89,14 @@ function skipBlanks(text) {
 }
 
 /** One version of one item: the item as one reply wrote it and what became of it. */
+/** A short fingerprint of an item's content: with the id of its reply it names one revision, so a click can be bound to exactly what the user read. O(size of the item). */
+const fingerprint = (item) => crypto.createHash('sha256').update(JSON.stringify(item)).digest('hex').slice(0, 16);
+
 class Revision {
   constructor(item, message, order) {
     this.item = item;
     this.msg = message.id;
+    this.id = `${message.id}.${fingerprint(item)}`;
     this.at = message.at;
     this.order = order;
     this.superseded = false;
@@ -199,7 +204,7 @@ class DigestIndex {
     let state = rev.state;
     if (state === 'open' && item.kind === 'decision' && seen && seen(item.key, rev.msg)) state = 'seen';
     const section = state === 'open' ? (item.kind === 'question' ? SECTIONS.waiting : SECTIONS.decided) : SECTIONS.earlier;
-    return { ...item, rev: rev.msg, at: rev.at, state, section, ...(rev.answer ? { answer: rev.answer } : {}) };
+    return { ...item, msg: rev.msg, rev: rev.id, at: rev.at, state, section, ...(rev.answer ? { answer: rev.answer } : {}) };
   }
 
   /** The row of the latest revision of `key`, or undefined. */

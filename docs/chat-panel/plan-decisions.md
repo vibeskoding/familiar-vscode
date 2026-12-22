@@ -107,6 +107,7 @@ Each brief runs only static checks and the build (working agreement); D6 runs th
 | R-D10 | Seen state grows without bound in `globalState` | Low | Stored per session as a set of keys; removed when the session is deleted; no cap | D5 |
 | R-D11 | Heuristic mis-detects a numbered list as decisions | Low | Exact heading, consecutive numbered lines, decisions only, tagged "Read from text", Undo two-step | D1 |
 | R-D12 | Schema drift between desktop and mobile | Medium | Shared vectors; a v2 is a new tag | D1, mobile |
+| R-D13 | A click on a row the user read acts on a newer revision of the same key (the item was superseded or the reply replaced between the draw and the click), so the user sends text they did not read | Medium | Every inbound message that acts on an item carries `rev`, the revision id (reply id plus a fingerprint of the item); `live()` in `panel-digest.js` acts only when it equals the latest, unanswered, unsuperseded revision, else 0 bytes, rows published again and the `digest.stale` note; a card exists only after the host confirmed its revision (found by the security review of 2026-12-22) | D2, D3 |
 
 Threat model note: trust boundary is the assistant's text (untrusted) to the host (parses, builds strings) to the page (renders) and back as indices. Any change that lets the page or the assistant choose the sent string needs a new review.
 

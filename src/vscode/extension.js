@@ -31,6 +31,7 @@ const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
+const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
 const { SessionPicker } = require('./session-picker');
@@ -251,7 +252,7 @@ function activate(context) {
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
-      notify.warn(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
+      notify.attention(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
         .then((c) => { if (c === 'Open' && !life.disposed) handoff.open(s); });
     }
   };
@@ -997,13 +998,18 @@ function activate(context) {
     ])),
     ...terminal.commands,
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
+    'familiar.reportIssue': () => reporter.show(),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {
       if (requireTrust('Open Agent View')) terminals.open('agentView', 'claude agents', ['agents'], folders()[0]);
     },
   };
 
+  const reporter = new Reporter({ context, probe, panels });
+  panels.reporter = reporter;
+
   const teardown = () => {
+    reporter.dispose();
     life.dispose();
     registry.remove(process.pid).catch(() => undefined);
     searching.closeBox();
@@ -1022,6 +1028,7 @@ function activate(context) {
       probe.start().then(() => terminal.apply());
     }
     terminal.onConfigChanged(e);
+    if (e.affectsConfiguration(`familiar.${REPORT_SETTING}`)) reporter.apply();
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 
@@ -1034,7 +1041,12 @@ function activate(context) {
   };
   context.subscriptions.push(sessionEvents.subscribe(onSessionEvent), ...sessionWatch.start());
 
-  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, fn));
+  // The commands the user runs are the steps of a problem report; reporting itself is not one.
+  const stepped = (id, fn) => (...args) => {
+    if (id !== 'familiar.reportIssue') notify.step(`command:${id}`);
+    return fn(...args);
+  };
+  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, fn)));
   context.subscriptions.push(
     ...panels.register(),
     ...Object.values(views),

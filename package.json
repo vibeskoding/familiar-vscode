@@ -353,6 +353,11 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.reportIssue",
+        "title": "Report Issue",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.openAgentView",
         "title": "Open Agent View in Terminal",
         "category": "Familiar",
@@ -639,6 +644,26 @@
           "submenu": "familiar.archived.thisProject",
           "when": "view == familiar.archived && !familiar.grouping.custom && workspaceFolderCount == 1",
           "group": "8_project@1"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.projects && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.background && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.archived && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.search && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
         }
       ],
       "view/item/context": [
@@ -1008,6 +1033,10 @@
         {
           "command": "familiar.manageDirectory",
           "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "config.familiar.reportIssue.enabled"
         }
       ],
       "familiar.background.thisProject": [
@@ -1228,6 +1257,12 @@
           "minimum": 8,
           "maximum": 1024,
           "description": "Most memory, in MB, that the search index of session transcripts may use. A lower value uses less memory; searches then read transcripts from disk more often."
+        },
+        "familiar.reportIssue.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Keep a short local list of the problems Familiar saw (cause and effect only, no message text, titles or paths) and offer **Report Issue**. Nothing is sent: a report opens as a prefilled GitHub issue that you submit yourself. Off deletes the list and hides every report button and command."
         }
       }
     },

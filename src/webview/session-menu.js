@@ -52,7 +52,12 @@ function mountSessionMenu({ root, post, protocol }) {
     gate(terminal, 'terminal');
   }
 
-  const focusItem = (at) => items[(at + items.length) % items.length].focus();
+  // An item the host switched off altogether (Report Issue with reporting off) is hidden and not part of the keyboard order.
+  const shown = () => items.filter((item) => !item.hidden);
+  const focusItem = (at) => {
+    const list = shown();
+    list[(at + list.length) % list.length].focus();
+  };
 
   function close(focusButton) {
     if (menu.hidden) return;
@@ -81,6 +86,8 @@ function mountSessionMenu({ root, post, protocol }) {
     close(true);
     if (name === 'addDir') post('addDir.pick');
     else if (name === 'manageDir') showDirs();
+    // Report Issue is the page's own: the dialog opens on the click itself (report-dialog.js).
+    else if (name === 'report') return;
     else post('menu.run', { item: name });
   }
 
@@ -91,7 +98,7 @@ function mountSessionMenu({ root, post, protocol }) {
     open(event.key === 'ArrowUp' ? -1 : 0);
   });
   menu.addEventListener('keydown', (event) => {
-    const at = items.indexOf(document.activeElement);
+    const at = shown().indexOf(document.activeElement);
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[event.key];
     if (to !== undefined) {
       event.preventDefault();

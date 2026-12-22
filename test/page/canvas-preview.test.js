@@ -1,6 +1,6 @@
 'use strict';
 // draw.io and Excalidraw in the preview tab (full view and referenced files): drawn under its policy, zoom, the page picker, and a
-// .drawio.png given as a data URL. Skipped when no Chrome or Chromium is found.
+// .drawio.svg export. Skipped when no Chrome or Chromium is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const browser = require('./browser');
@@ -25,9 +25,12 @@ test.after(async () => {
   if (server) await server.close();
 });
 
+const escaped = drawio.PAGES.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 const CASES = [
   ['a .drawio file with two pages', { lang: '', name: 'a.drawio', source: drawio.PAGES }],
   ['an .excalidraw file', { lang: '', name: 'b.excalidraw', source: SCENE }],
+  ['a .drawio.svg export', { lang: 'drawio', name: 'a.drawio.svg', source: `<svg xmlns="http://www.w3.org/2000/svg" content="${escaped}"/>` }],
 ];
 
 for (const [title, message] of CASES) {

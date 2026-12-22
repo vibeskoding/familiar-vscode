@@ -1,0 +1,121 @@
+'use strict';
+// What the composer needs to know from the tail of a session's transcript (no `vscode` import): whether a message arrived, whether a
+// restored draft may still sit in the prompt (finding S2, Ctrl+U before a paste), and the session's mode, model, effort and context use.
+// The transcript is the CLI's own, undocumented format: every field is read defensively and a record that does not fit is skipped.
+const cacheClock = require('./cache-clock');
+
+const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>'];
+const INTERRUPT_PREFIX = '[Request interrupted by user';
+
+/** The records of a transcript tail, in file order. The first line may be cut by the read and any line may be garbage: both are skipped. O(length). */
+function parseTail(text) {
+  const records = [];
+  for (const line of String(text).split('\n')) {
+    if (!line.startsWith('{')) continue;
+    try {
+      const record = JSON.parse(line);
+      if (record && typeof record === 'object') records.push(record);
+    } catch {
+      // A cut or damaged line.
+    }
+  }
+  return records;
+}
+
+/** The text of a user record's content (a string, or the text blocks of an array); '' when it holds a tool result or anything else. */
+function userText(record) {
+  const content = record.message && record.message.content;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content) || content.some((b) => b && b.type === 'tool_result')) return '';
+  return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+}
+
+/**
+ * What kind of input a record is: `prompt` (typed by someone), `command` (a slash command's own record: a user record, or the `local_command`
+ * system record the CLI writes for a command that runs locally, such as /context, observed 2026-12-22), `interrupt` (a stop), or undefined.
+ */
+function inputKind(record) {
+  if (record && record.type === 'system' && record.subtype === 'local_command') return String(record.content || '').startsWith('<command-name>') ? 'command' : undefined;
+  if (!record || record.type !== 'user' || record.isSidechain || record.isMeta) return undefined;
+  const text = userText(record);
+  if (!text) return undefined;
+  if (text.startsWith(INTERRUPT_PREFIX)) return 'interrupt';
+  if (COMMAND_PREFIXES.some((p) => text.startsWith(p))) return text.startsWith('<command-name>') ? 'command' : undefined;
+  return record.rowSource === 'harness' ? undefined : 'prompt';
+}
+
+/** True for the record a message typed while the agent works leaves: the CLI's own queue entry (undocumented; the user record follows later). */
+const isQueueEntry = (record) => record.type === 'queue-operation' && record.operation === 'enqueue';
+
+/**
+ * Number of prompt, command and queue records with a timestamp at or after `sinceMs`: a message sent then has arrived when this is above
+ * 0. With `{ queued: false }` the queue entries do not count (a message sent while idle must show as a real user record). O(n).
+ */
+function inputsSince(records, sinceMs, { queued = true } = {}) {
+  let count = 0;
+  for (const record of records) {
+    const kind = inputKind(record);
+    const counts = kind === 'prompt' || kind === 'command' || (queued && isQueueEntry(record));
+    if (counts && Date.parse(record.timestamp) >= sinceMs) count += 1;
+  }
+  return count;
+}
+
+/** True when a stop (Esc) has been written to the transcript at or after `sinceMs`. */
+function interruptedSince(records, sinceMs) {
+  return records.some((r) => inputKind(r) === 'interrupt' && Date.parse(r.timestamp) >= sinceMs);
+}
+
+/**
+ * True when the last prompt has no reply and no interrupt marker after it: a stop before the first token restores the prompt text into
+ * the box, so the next paste would be glued to it (finding S2). Then the panel sends Ctrl+U first. O(n), one backward scan.
+ */
+function draftMayRemain(records) {
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const record = records[i];
+    if (record.type === 'assistant' && cacheClock.isReply(record)) return false;
+    const kind = inputKind(record);
+    if (kind === 'interrupt' || kind === 'command') return false;
+    if (kind === 'prompt') return true;
+  }
+  return false;
+}
+
+/** The last value of `pick(record)` over the records that give one, scanning from the end. */
+function lastOf(records, pick) {
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const value = pick(records[i]);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+/** Tokens the last request read or wrote: what the context holds now (input, cache reads and cache writes of the newest main-thread reply). */
+function contextTokens(record) {
+  if (!cacheClock.isReply(record)) return undefined;
+  const usage = (record.message && record.message.usage) || {};
+  const { read, write5m, write1h } = cacheClock.usageOf(record);
+  const total = (Number.isInteger(usage.input_tokens) ? usage.input_tokens : 0) + read + write5m + write1h;
+  return total > 0 ? total : undefined;
+}
+
+/** The mode of the newest prompt written at or after `sinceMs`, or undefined: the only record that proves a mode change, because the mode is written with a prompt. */
+function modeSince(records, sinceMs) {
+  return lastOf(records, (r) => (r.type === 'user' && typeof r.permissionMode === 'string' && Date.parse(r.timestamp) >= sinceMs ? r.permissionMode : undefined));
+}
+
+/**
+ * The session facts the footer shows, from transcript records: `{ mode, model, effort, contextTokens }`, each undefined when the tail has
+ * none. The mode is the last `permission-mode` record; the model and effort come from the newest main-thread reply. O(n).
+ */
+function sessionInfo(records) {
+  return {
+    // The mode is on the `permission-mode` records and on every prompt; it appears in the transcript only when one of them is written, not when Shift+Tab is pressed.
+    mode: lastOf(records, (r) => ((r.type === 'permission-mode' || r.type === 'user') && typeof r.permissionMode === 'string' ? r.permissionMode : undefined)),
+    model: lastOf(records, (r) => (cacheClock.isReply(r) && r.message && typeof r.message.model === 'string' ? r.message.model : undefined)),
+    effort: lastOf(records, (r) => (cacheClock.isReply(r) && typeof r.effort === 'string' ? r.effort : undefined)),
+    contextTokens: lastOf(records, contextTokens),
+  };
+}
+
+module.exports = { modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };

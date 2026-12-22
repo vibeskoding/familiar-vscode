@@ -1,0 +1,303 @@
+'use strict';
+// The composer's data modules: protocol schemas and the saved draft, the command menu, the footer payload, @ mention ranking,
+// attachments, the markup and the icons. No `vscode`, no files outside .cache.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const protocol = require('../../src/core/panel-protocol');
+const composer = require('../../src/core/composer-protocol');
+const menu = require('../../src/core/composer-menu');
+const sessionInfo = require('../../src/core/composer-session');
+const mentions = require('../../src/core/composer-mentions');
+const attachments = require('../../src/core/composer-attachments');
+const { composerHtml } = require('../../src/core/composer-html');
+const icons = require('../../src/core/composer-icons');
+const copy = require('../../src/core/composer-copy');
+const panelCopy = require('../../src/core/panel-copy');
+const cliversion = require('../../src/core/cliversion');
+
+const SID = '00000000-0000-4000-8000-000000000001';
+const inbound = (type, payload) => protocol.parseInbound({ v: 1, type, ...payload });
+
+// ---------- protocol ----------
+
+test('inbound: a well-formed send passes with only its own keys; extra keys are dropped', () => {
+  const parsed = inbound('composer.send', { text: 'hi', clientId: 'c1', attachments: ['a1', 'b2'], extra: 'x', path: '/etc/passwd' });
+  assert.deepEqual(parsed.msg, { text: 'hi', clientId: 'c1', attachments: ['a1', 'b2'], v: 1, type: 'composer.send' });
+});
+
+test('inbound: text over twice the byte limit, too many or non-string attachments, an unknown mode and a missing id are refused', () => {
+  const ok = { text: 'hi', clientId: 'c1', attachments: [] };
+  assert.equal(inbound('composer.send', { ...ok, text: 'x'.repeat(composer.MAX_SEND_CHARS) }).ok, true);
+  assert.equal(inbound('composer.send', { ...ok, text: 'x'.repeat(composer.MAX_SEND_CHARS + 1) }).ok, false);
+  assert.equal(inbound('composer.send', { ...ok, attachments: Array(composer.MAX_ATTACHMENTS).fill('a') }).ok, true);
+  assert.equal(inbound('composer.send', { ...ok, attachments: Array(composer.MAX_ATTACHMENTS + 1).fill('a') }).ok, false);
+  assert.equal(inbound('composer.send', { ...ok, attachments: [{ id: 'a', path: '/x' }] }).ok, false);
+  assert.equal(inbound('composer.send', { text: 'hi' }).ok, false);
+  assert.equal(inbound('composer.mode', { mode: 'bypassPermissions' }).ok, true);
+  assert.equal(inbound('composer.mode', { mode: 'yolo' }).ok, false);
+  assert.deepEqual(inbound('composer.mode', { mode: 'auto', confirmed: true, extra: 1 }).msg, { mode: 'auto', confirmed: true, v: 1, type: 'composer.mode' });
+  assert.equal(inbound('composer.mode', { mode: 'auto', confirmed: 'yes' }).ok, false);
+  assert.equal(inbound('composer.model', { model: 'gpt' }).ok, false);
+  assert.equal(inbound('composer.effort', { effort: 'xhigh' }).ok, true);
+  assert.equal(inbound('composer.pasteImage', { mime: 'image/svg+xml', data: 'AA==' }).ok, false);
+  assert.equal(inbound('composer.pasteImage', { mime: 'image/png', data: 'A'.repeat(composer.MAX_IMAGE_BASE64_CHARS + 1) }).ok, false);
+  assert.equal(inbound('composer.mention', { seq: -1, query: 'a' }).ok, false);
+  assert.equal(inbound('composer.mention', { seq: 1, query: 'a'.repeat(201) }).ok, false);
+  assert.equal(inbound('composer.command', { id: 'compact' }).ok, true);
+});
+
+test('no inbound composer schema uses the opaque object spec, and none can carry a path or a session id', () => {
+  for (const [type, schema] of Object.entries(composer.INBOUND)) {
+    assert.ok(Object.keys(schema).every((k) => !/path|session|file/i.test(k)), type);
+    assert.ok(JSON.stringify(schema).indexOf('"object"') < 0, type);
+  }
+});
+
+test('outbound: session, menu, notice and delivery payloads validate; a bad payload is a programming error', () => {
+  const clock = { visible: true, state: 'warm', minutes: 5 };
+  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, agents: 0, clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
+  assert.equal(protocol.message('composer.session', body).live, true);
+  assert.throws(() => protocol.message('composer.session', { ...body, mode: 7 }), /does not fit/);
+  assert.throws(() => protocol.message('input.delivery', { clientId: 'c', state: 'lost' }), /does not fit/);
+  assert.equal(protocol.message('input.delivery', { clientId: 'c', state: 'queued' }).state, 'queued');
+  assert.equal(protocol.message('composer.notice', { text: 'x', tone: 'error' }).tone, 'error');
+  assert.throws(() => protocol.message('composer.attachments', { items: [{ id: 'a', kind: 'dir', name: 'n' }] }), /does not fit/);
+});
+
+test('the saved draft: text, caret and chips are kept; chips without the right shape and extra keys are dropped; the caret is clamped', () => {
+  const draft = composer.parseDraft({ text: 'hello', caret: 99, attachments: [{ id: 'a1', kind: 'file', name: 'n.txt', path: '/etc/x' }, { id: 'bad id', kind: 'file', name: 'x' }, { id: 'b', kind: 'dir', name: 'x' }, 'x', null], extra: 1 });
+  assert.deepEqual(draft, { text: 'hello', caret: 5, attachments: [{ id: 'a1', kind: 'file', name: 'n.txt' }] });
+  assert.equal(composer.parseDraft({ text: 'a', caret: -3, attachments: [] }).caret, 0);
+  assert.equal(composer.parseDraft({ text: 'abc' }).caret, 3);
+  for (const bad of [undefined, null, 'x', [], { text: 5 }, { text: 'x'.repeat(composer.MAX_SEND_CHARS + 1) }]) assert.equal(composer.parseDraft(bad), undefined);
+  assert.equal(composer.parseDraft({ text: '', caret: 0, attachments: Array(30).fill({ id: 'a', kind: 'file', name: 'n' }) }).attachments.length, composer.MAX_ATTACHMENTS);
+});
+
+test('parseState keeps a valid draft and survives a bad one (the tab is restored without it)', () => {
+  const base = { v: protocol.STATE_VERSION, sessionId: SID, title: 'Docs sweep', bookmarksOpen: false, scroll: null };
+  assert.deepEqual(protocol.parseState({ ...base, composer: { text: 'hi', caret: 1, attachments: [], junk: 1 } }).composer, { text: 'hi', caret: 1, attachments: [] });
+  const bad = protocol.parseState({ ...base, composer: { text: 5 } });
+  assert.ok(bad && bad.composer === undefined);
+  assert.equal(protocol.parseState(base).composer, undefined);
+});
+
+// ---------- menu ----------
+
+test('the menu has the contract sections in order with 2, 8, 5, 10, 3, 1 (usage; sign-in is a note, DV-P3) and 3 rows', () => {
+  const sections = menu.build({ facts: { live: true } });
+  assert.deepEqual(sections.map((s) => s.id), ['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
+  assert.deepEqual(sections.map((s) => s.rows.length), [2, 8, 5, 10, 3, 2, 3]);
+  assert.deepEqual(sections.find((s) => s.id === 'session').rows.map((r) => r.id), ['rewind', 'bookmarks', 'export', 'clear', 'compact', 'agents', 'runs', 'btw']);
+  assert.equal(sections.find((s) => s.id === 'account').rows[1].state, 'note');
+});
+
+test('menu rows: event rows nobody handles say Coming soon; handled ones are enabled; command rows are enabled', () => {
+  const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
+  const sections = menu.build({ handled: new Set(['bookmarks']), facts: { live: true } });
+  assert.equal(find(sections, 'mcp').state, 'enabled');
+  assert.equal(find(sections, 'hooks').state, 'enabled');
+  assert.equal(find(sections, 'bookmarks').state, 'enabled');
+  assert.deepEqual([find(sections, 'export').state, find(sections, 'export').hint], ['disabled', 'Coming soon']);
+});
+
+test('menu: Compact follows the composer rules (busy, ended), the runs row is off without runs, the agents row shows a count, drift adds a row', () => {
+  const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
+  const registry = undefined;
+  assert.equal(find(menu.build({ registry, facts: { live: true } }), 'compact').state, 'enabled');
+  assert.deepEqual([find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').state, find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').hint], ['disabled', 'Wait for the turn to end']);
+  assert.equal(find(menu.build({ registry, facts: { live: false } }), 'compact').hint, 'Not available in this session');
+  assert.equal(find(menu.build({ registry, facts: { live: true, readOnly: true } }), 'compact').state, 'disabled');
+  assert.equal(find(menu.build({ handled: new Set(['runs']), facts: { live: true, runs: 0 } }), 'runs').hint, 'No workflow runs in this session');
+  assert.equal(find(menu.build({ facts: { agents: 3 } }), 'agents').value, '3');
+  assert.equal(find(menu.build({ facts: { agents: 0 } }), 'agents').value, '');
+  assert.equal(find(menu.build({ facts: { model: 'haiku-5-5', effort: 'high' } }), 'model').value, 'haiku-5-5');
+  assert.equal(find(menu.build({ facts: { effort: 'high' } }), 'effort').label, 'Effort (high)');
+  assert.ok(find(menu.build({ facts: { drift: true } }), 'drift'));
+  assert.equal(find(menu.build({ facts: { drift: false } }), 'drift'), undefined);
+});
+
+test('menu.find: every row id resolves to one action; an unknown id or a prototype key resolves to nothing', () => {
+  for (const section of menu.SECTION_IDS) for (const row of menu.ROWS[section]) assert.equal(menu.find(row.id).id, row.id);
+  for (const bad of ['', 'nope', 'constructor', '__proto__']) assert.equal(menu.find(bad), undefined);
+  for (const section of menu.SECTION_IDS) for (const row of menu.ROWS[section]) assert.equal(Object.keys(row.action).length, 1, row.id);
+});
+
+test('no menu row sends a command that detaches or ends the session', () => {
+  const never = new Set(require('../../src/core/input-commands').NEVER_SENT);
+  for (const section of menu.SECTION_IDS) for (const row of menu.ROWS[section]) if (row.action.command) assert.ok(!never.has(row.action.command.split(' ')[0]), row.id);
+});
+
+// ---------- footer facts ----------
+
+const T0 = Date.parse('2026-12-22T10:00:00.000Z');
+const reply = (extra = {}) => ({ type: 'assistant', timestamp: '2026-12-22T10:00:00.000Z', effort: 'high', message: { model: 'claude-haiku-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 150000, cache_creation: { ephemeral_1h_input_tokens: 40 } } }, ...extra });
+
+test('sessionPayload: a live idle session shows mode, model, effort, context, the clock and the versions', () => {
+  const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID, cwd: '/w' };
+  const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
+  assert.deepEqual(payload, {
+    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
+    tokens: { used: 150050, limit: 200000 }, agents: 0, clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
+  });
+  assert.doesNotThrow(() => protocol.message('composer.session', payload));
+});
+
+test('sessionPayload: working hides the clock; no row means not live; drift needs a newer major or minor; bypass is offered only inside bypass', () => {
+  const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'working', sessionId: SID };
+  const working = sessionInfo.sessionPayload({ row, records: [reply()], nowMs: T0, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
+  assert.deepEqual([working.working, working.clock.visible, working.drift], [true, false, true]);
+  const saved = sessionInfo.sessionPayload({ row: undefined, records: [reply()], nowMs: T0, extensionVersion: '' });
+  assert.deepEqual([saved.live, saved.working, saved.agentVersion, saved.drift], [false, false, null, false]);
+  assert.equal(saved.clock.visible, true, 'a saved session still shows its cache clock');
+  assert.ok(!sessionInfo.modesOf('plan').includes('bypassPermissions'));
+  assert.ok(sessionInfo.modesOf('bypassPermissions').includes('bypassPermissions'));
+  assert.equal(sessionInfo.contextLimit('claude-opus[1m]'), 1000000);
+  assert.equal(sessionInfo.contextLimit('claude-opus'), 200000);
+  assert.equal(sessionInfo.modelLabel('claude-sonnet-5'), 'sonnet-5');
+  assert.equal(sessionInfo.modelLabel(undefined), null);
+  assert.equal(sessionInfo.sessionPayload({ row: undefined, records: [], nowMs: T0, extensionVersion: '' }).tokens, null);
+});
+
+test('modeStep: one step along the order of the CLI, from a known mode only; leaving Plan or landing on Bypass needs the confirmation', () => {
+  const ring = composer.MODES;
+  assert.deepEqual(ring, ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], 'the order observed on the screen, 2026-12-22');
+  const modes = ['default', 'acceptEdits', 'plan', 'auto'];
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'acceptEdits' }), { ok: true, next: 'acceptEdits', needsConfirm: false });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'auto', target: 'default' }), { ok: true, next: 'default', needsConfirm: false }, 'it wraps');
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'plan' }), { ok: false, reason: 'far', next: 'acceptEdits' });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'default' }), { ok: false, reason: 'same' });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto' }), { ok: false, reason: 'bypass', next: 'auto' });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto', confirmed: true }), { ok: true, next: 'auto', needsConfirm: true });
+  for (const current of [null, undefined, '', 'unknown', 'constructor']) assert.deepEqual(sessionInfo.modeStep({ modes, current, target: 'default' }), { ok: false, reason: 'unknown' }, String(current));
+  const withBypass = sessionInfo.modesOf('bypassPermissions');
+  assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'plan', target: 'bypassPermissions' }), { ok: false, reason: 'bypass', next: 'bypassPermissions' });
+  assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'bypassPermissions', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: false });
+  for (const current of withBypass) {
+    const next = withBypass[(withBypass.indexOf(current) + 1) % withBypass.length];
+    const step = sessionInfo.modeStep({ modes: withBypass, current, target: next });
+    assert.equal(step.ok, next !== 'bypassPermissions' && current !== 'plan', current);
+  }
+  assert.deepEqual(sessionInfo.modeOffer(modes, 'acceptEdits'), { modeNext: 'plan', modeNeedsConfirm: false });
+  assert.deepEqual(sessionInfo.modeOffer(modes, null), { modeNext: null, modeNeedsConfirm: false });
+});
+
+test('sessionPayload: after a Shift+Tab the mode is unknown until a prompt written after it shows the mode', () => {
+  const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID };
+  const before = [{ type: 'permission-mode', permissionMode: 'default' }, reply()];
+  const known = sessionInfo.sessionPayload({ row, records: before, nowMs: T0, extensionVersion: '' });
+  assert.deepEqual([known.mode, known.modePending, known.modeNext], ['default', false, 'acceptEdits']);
+  const pending = sessionInfo.sessionPayload({ row, records: before, nowMs: T0, extensionVersion: '', modePressAt: T0 + 5000 });
+  assert.deepEqual([pending.mode, pending.modePending, pending.modeNext, pending.modeNeedsConfirm], [null, true, null, false]);
+  const stale = [...before, { type: 'user', timestamp: new Date(T0 + 1000).toISOString(), permissionMode: 'plan', message: { content: 'x' } }];
+  assert.equal(sessionInfo.sessionPayload({ row, records: stale, nowMs: T0, extensionVersion: '', modePressAt: T0 + 5000 }).modePending, true, 'a prompt from before the press proves nothing');
+  const shown = [...before, { type: 'user', timestamp: new Date(T0 + 6000).toISOString(), permissionMode: 'acceptEdits', message: { content: 'x' } }];
+  const after = sessionInfo.sessionPayload({ row, records: shown, nowMs: T0, extensionVersion: '', modePressAt: T0 + 5000 });
+  assert.deepEqual([after.mode, after.modePending], ['acceptEdits', false]);
+});
+
+test('version drift: a higher major or minor than the highest tested; a higher patch alone is not drift (MNU-A)', () => {
+  assert.equal(cliversion.isDrift('2.6.0', ['2.5.1']), true);
+  assert.equal(cliversion.isDrift('2.5.9', ['2.5.0', '2.4.9']), false);
+  assert.equal(cliversion.isDrift('3.0.0', ['2.5.1']), true);
+  assert.equal(cliversion.isDrift('2.0.9', ['2.5.1']), false);
+  assert.equal(cliversion.isDrift('garbage'), false);
+  assert.equal(cliversion.highestTested(['2.1.9', '2.1.10', '2.0.99']), '2.1.10');
+});
+
+// ---------- mentions ----------
+
+test('mentionPath: relative with slashes inside the session folder, absolute outside it', () => {
+  const cwd = path.resolve('work-docs');
+  assert.equal(mentions.mentionPath(cwd, path.join(cwd, 'src', 'a.js')), 'src/a.js');
+  assert.equal(mentions.mentionPath(cwd, cwd), '.');
+  const outside = path.resolve('work-other', 'b.js');
+  assert.equal(mentions.mentionPath(cwd, outside), outside);
+  assert.equal(mentions.mentionPath(undefined, outside), outside);
+});
+
+test('search: name prefix first, then name contains, then path contains; shorter first; folders marked; a limit', () => {
+  const files = ['src/parser.js', 'docs/parser-notes.md', 'src/lib/my-parser.js', 'a/b/c/parse.txt', 'README.md'];
+  const dirs = mentions.foldersOf(files);
+  assert.deepEqual(dirs.sort(), ['a', 'a/b', 'a/b/c', 'docs', 'src', 'src/lib']);
+  const found = mentions.search(files, dirs, 'pars');
+  assert.deepEqual(found.map((f) => f.path), ['src/parser.js', 'a/b/c/parse.txt', 'docs/parser-notes.md', 'src/lib/my-parser.js']);
+  assert.deepEqual(mentions.search(files, dirs, 'src').slice(0, 2).map((f) => [f.path, f.dir]), [['src', true], ['src/lib', true]]);
+  assert.deepEqual(mentions.search(files, dirs, 'zzz'), []);
+  assert.equal(mentions.search(files, dirs, '', 3).length, 3);
+  assert.deepEqual(mentions.search(['Caf\u00e9/menu.md'], [], 'CAF\u00c9').map((f) => f.path), ['Caf\u00e9/menu.md']);
+});
+
+// ---------- attachments ----------
+
+test('attachments: bounded, host-owned paths, ids are random, an unknown id is skipped, a repeated id counts once', () => {
+  const set = new attachments.AttachmentSet();
+  const file = path.resolve('a.txt');
+  const first = set.add(file);
+  assert.deepEqual(Object.keys(first).sort(), ['id', 'kind', 'name']);
+  assert.match(first.id, /^[0-9a-f]{12}$/);
+  assert.equal(first.name, 'a.txt');
+  assert.deepEqual(set.paths([first.id, first.id, 'nope']), [file]);
+  assert.deepEqual(set.add('relative.txt'), { error: 'bad' });
+  assert.deepEqual(set.add(`${file}\n/exit`), { error: 'bad' });
+  for (let i = 1; i < composer.MAX_ATTACHMENTS; i += 1) assert.ok(set.add(file).id);
+  assert.deepEqual(set.add(file), { error: 'many' });
+  assert.equal(set.list().length, composer.MAX_ATTACHMENTS);
+  assert.equal(set.take([first.id]).length, 1);
+  assert.equal(set.size, composer.MAX_ATTACHMENTS - 1);
+  assert.equal(set.clear().length, composer.MAX_ATTACHMENTS - 1);
+});
+
+test('attachments: kind by extension, image type by its first bytes, names are one clean line, mentions go below the text', () => {
+  assert.deepEqual(['a.PNG', 'b.jpeg', 'c.txt', 'd'].map(attachments.kindOf), ['image', 'image', 'file', 'file']);
+  assert.equal(attachments.imageExtension(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), 'png');
+  assert.equal(attachments.imageExtension(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'jpg');
+  assert.equal(attachments.imageExtension(Buffer.from('GIF89a....')), 'gif');
+  assert.equal(attachments.imageExtension(Buffer.from('RIFF\0\0\0\0WEBPVP8 ')), 'webp');
+  for (const bad of [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), Buffer.from('MZ\x90\0'), Buffer.alloc(0), Buffer.from('RIFF\0\0\0\0WAVE')]) assert.equal(attachments.imageExtension(bad), undefined);
+  assert.equal(attachments.nameOf('/x/y/a\u0007b.txt'), 'a b.txt');
+  assert.equal(attachments.withMentions('look', ['/a/b.txt', '/c.png']), 'look\n@/a/b.txt\n@/c.png');
+  assert.equal(attachments.withMentions('look\n', ['/a']), 'look\n@/a');
+  assert.equal(attachments.withMentions('', ['/a']), '@/a');
+  assert.equal(attachments.withMentions('look', []), 'look');
+});
+
+// ---------- markup, icons, copy ----------
+
+test('composer markup: one box with its controls, accessible names, no inline handler or style attribute', () => {
+  const page = composerHtml((key) => panelCopy.copy(key));
+  for (const id of ['cmp-box', 'cmp-text', 'cmp-add', 'cmp-cmds', 'cmp-agents', 'cmp-ring', 'cmp-model', 'cmp-clock', 'cmp-mode', 'cmp-more', 'cmp-stop', 'cmp-queue', 'cmp-send', 'cmp-pop', 'cmp-notice', 'cmp-size', 'cmp-chips']) assert.match(page, new RegExp(` id="${id}"`), id);
+  assert.doesNotMatch(page, /\son[a-z]+\s*=|\sstyle\s*=|<script|javascript:/i);
+  for (const button of page.matchAll(/<button\b[^>]*>/g)) {
+    assert.match(button[0], /type="button"/);
+    assert.match(button[0], /aria-label="[^"]+"/);
+  }
+  assert.match(page, /<textarea[^>]*aria-label="Message to the session"/);
+  assert.match(page, /id="cmp-send"[^>]*aria-disabled="true"/);
+  assert.match(page, /id="cmp-stop"[^>]*hidden/);
+});
+
+test('the sprite holds every icon once, uses only paths, and every icon the page asks for exists', () => {
+  const sprite = icons.sprite();
+  for (const name of Object.keys(icons.ICONS)) assert.equal(sprite.split(`id="ci-${name}"`).length, 2, name);
+  assert.doesNotMatch(sprite, /<script|on[a-z]+=|style=/i);
+  assert.throws(() => icons.use('nope'), /unknown icon/);
+  const js = require('fs').readFileSync(path.resolve(__dirname, '..', '..', 'media', 'panel', 'composer.js'), 'utf8');
+  const names = [...js.matchAll(/(?:icon\(|iconName: |iconName: [^']*\? )'([a-z-]+)'/g)].map((m) => m[1]);
+  assert.ok(names.length > 5);
+  for (const name of names) assert.ok(icons.ICONS[name], name);
+  for (const section of menu.SECTION_IDS) for (const row of menu.ROWS[section]) assert.ok(icons.ICONS[row.icon], row.icon);
+});
+
+test('copy: every key the menu and the composer use exists, nothing has a trademark word or a spark, and the table is merged', () => {
+  for (const section of menu.SECTION_IDS) for (const row of menu.ROWS[section]) {
+    assert.ok(copy.COPY[row.label], row.label);
+    if (row.hint) assert.ok(copy.COPY[row.hint], row.hint);
+  }
+  for (const [key, value] of Object.entries(copy.COPY)) {
+    assert.doesNotMatch(value.replace(/CLAUDE\.md/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
+    assert.equal(panelCopy.COPY[key], value, `${key} reaches the panel copy table`);
+  }
+  assert.equal(panelCopy.copy('cmp.size.over', { bytes: '102,402', limit: '102,400' }), 'Message too long (102,402 bytes; limit 102,400)');
+  assert.equal(panelCopy.copy('menu.version', { version: '2.0.0', agentVersion: '2.1.353' }), 'Familiar 2.0.0 · agent 2.1.353');
+});

@@ -22,11 +22,12 @@ test('the policy forbids everything by default and allows scripts only with the 
   assert.match(page, /<meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'nonce-/);
 });
 
-test('every script and style element carries the nonce; there is one script, from a file', () => {
+test('every script and style element carries the nonce; the one script is from a file, and the copy is a data block', () => {
   const page = html();
-  const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  const all = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  for (const script of all) assert.match(script, new RegExp(`nonce="${NONCE}"`));
+  const scripts = all.filter((s) => !/type="application\/json"/.test(s));
   assert.equal(scripts.length, 1);
-  assert.match(scripts[0], new RegExp(`nonce="${NONCE}"`));
   assert.match(scripts[0], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
   for (const style of page.matchAll(/<style\b[^>]*>/g)) assert.match(style[0], new RegExp(`nonce="${NONCE}"`));
   assert.equal([...page.matchAll(/<style\b/g)].length, 1);
@@ -63,7 +64,8 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
-  assert.equal([...page.matchAll(/<svg\b[^>]*aria-hidden="true"/g)].length, 6);
+  const header = page.split('<footer')[0];
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 6);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
@@ -150,7 +152,9 @@ test('the webview scripts read the version from the page, build no markup from m
   const header = read('media', 'panel', 'panel.js');
   const webviewDir = path.resolve(__dirname, '..', '..', 'src', 'webview');
   const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
-  const page = files.map((f) => read('src', 'webview', f)).join('\n');
+  const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
+  const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
+  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts].join('\n');
   assert.match(header, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);

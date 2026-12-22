@@ -70,7 +70,7 @@ test('the pane overlay breakpoint in the stylesheet is the constant minus one pi
 });
 
 test('no spark, star or asterisk shape and no reference palette anywhere in the panel assets', () => {
-  const files = ['panel.css', 'panel.js', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'));
+  const files = ['panel.css', 'panel.js', 'transcript.css', 'composer.css', 'composer.js', 'composer-logic.js'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'));
   for (const source of [...files, require('../../src/core/panel-icons').svg('bookmark')]) {
     assert.doesNotMatch(source, /sparkle|starburst|star-full|asterisk|d97757|terracotta|cream/i);
   }

@@ -1,0 +1,669 @@
+'use strict';
+// Familiar chat panel, webview side: the composer (text box, chips, footer, popovers). It shares the page's one `acquireVsCodeApi`
+// through `window.familiarPanel` and its pure rules through `window.familiarComposerLogic`. It never builds markup from a message: every
+// string reaches the page as text (textContent, title, aria-label, placeholder), icons are `<use>` of the page's own sprite, and a
+// message of the wrong shape is ignored. The host owns every path and session id; this script names attachments by the ids it was given.
+(function composer() {
+  const shared = window.familiarPanel;
+  const logic = window.familiarComposerLogic;
+  if (!shared || !logic) return;
+  const { api, protocol, post, remember } = shared;
+  const byId = (id) => document.getElementById(id);
+  const el = Object.fromEntries(['box', 'chips', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
+    'clock', 'clock-text', 'mode', 'mode-name', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+  // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
+  const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
+  const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
+  const SVG = 'http://www.w3.org/2000/svg';
+  const NOTICE_MS = 6000;
+  const MAX_VISIBLE_COMMANDS = 60;
+  const MODEL_ALIASES = ['default', 'sonnet', 'opus', 'haiku'];
+  const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const MAX_IMAGE_BASE64 = 6990508;
+  /** Circumference of the ring (radius 6): the dash that draws it. */
+  const RING_LENGTH = 37.7;
+  const GLYPH = 16;
+  const FOOTER_GAP = 8;
+  const ACTION_SIZE = 26;
+
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let chips = [];
+  let commands = [];
+  let menuSections = [];
+  let menuVersion = '';
+  let focused = false;
+  let popKind = '';
+  let active = -1;
+  let noticeTimer;
+  let mentionSeq = 0;
+  let mentionState;
+  let counter = 0;
+  const pending = new Map();
+  const widths = {};
+
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  /** An element with `cls`, `text`, attributes and children; text goes in as text only. */
+  function h(tag, { cls, text, attrs } = {}, children = []) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    for (const [name, value] of Object.entries(attrs || {})) node.setAttribute(name, value);
+    for (const child of children) node.append(child);
+    return node;
+  }
+
+  /** A codicon of the page's sprite. */
+  function icon(name) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG, 'use');
+    use.setAttribute('href', `#ci-${name}`);
+    svg.append(use);
+    return svg;
+  }
+
+  const disabled = (button, off) => button.setAttribute('aria-disabled', String(off));
+  const isOff = (button) => button.getAttribute('aria-disabled') === 'true';
+  const number = (n) => Number(n).toLocaleString('en-US');
+
+  // ---------- the draft (D-1) ----------
+
+  function saveDraft() {
+    remember({ composer: { text: el.text.value, caret: el.text.selectionStart, attachments: chips } });
+  }
+
+  function restoreDraft(stored) {
+    if (!isObject(stored) || typeof stored.text !== 'string') return;
+    el.text.value = stored.text;
+    chips = Array.isArray(stored.attachments) ? stored.attachments.filter((c) => isObject(c) && typeof c.id === 'string') : [];
+    if (Number.isInteger(stored.caret)) el.text.setSelectionRange(stored.caret, stored.caret);
+  }
+
+  // ---------- rendering the box and the footer ----------
+
+  function autosize() {
+    el.text.style.height = 'auto';
+    const cap = window.innerHeight * 0.4;
+    el.text.style.height = `${Math.min(el.text.scrollHeight, cap)}px`;
+  }
+
+  function renderChips() {
+    el.chips.hidden = chips.length === 0;
+    el.chips.replaceChildren(...chips.map((chip) => {
+      const remove = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': t('cmp.chip.remove'), title: t('cmp.chip.remove') } }, [icon('close')]);
+      remove.addEventListener('click', () => {
+        chips = chips.filter((c) => c.id !== chip.id);
+        post('composer.unattach', { id: chip.id });
+        renderAll();
+        el.text.focus();
+      });
+      return h('span', { cls: 'cmp-chip-item' }, [icon(chip.kind === 'image' ? 'file-media' : 'file'), h('span', { cls: 'cmp-chip-name', text: chip.name }), remove]);
+    }));
+  }
+
+  function renderSize() {
+    const size = logic.sizeOf(el.text.value);
+    el.size.hidden = !size.counter;
+    el.size.dataset.over = String(size.over);
+    const limit = number(logic.MAX_MESSAGE_BYTES);
+    el.size.textContent = size.over ? t('cmp.size.over', { bytes: number(size.bytes), limit }) : t('cmp.size.counter', { bytes: number(size.bytes), limit });
+    return size;
+  }
+
+  function renderButtons(size) {
+    const hasText = el.text.value.trim().length > 0 || chips.length > 0;
+    const state = logic.buttons({ hasText, working: session.working, over: size.over, sendable: session.live && !session.readOnly });
+    el.send.hidden = state.send === 'off';
+    el.stop.hidden = state.stop === 'off';
+    el.queue.hidden = state.queue === 'off';
+    disabled(el.send, state.send !== 'enabled');
+    disabled(el.stop, state.stop !== 'enabled');
+    disabled(el.queue, state.queue !== 'enabled');
+    el.text.placeholder = session.working ? el.text.dataset.placeholderQueue : el.text.dataset.placeholder;
+  }
+
+  function renderRing() {
+    const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
+    el.ring.hidden = !logic.ringVisible(percent);
+    if (el.ring.hidden) return;
+    const tone = logic.ringTone(percent);
+    el.ring.dataset.tone = tone;
+    const label = t('cmp.ctx.aria', { pct: percent });
+    el.ring.setAttribute('aria-label', label);
+    el.ring.title = label;
+    el['ring-fill'].style.strokeDashoffset = String(RING_LENGTH * (1 - percent / 100));
+  }
+
+  function renderFooterFacts() {
+    el.agents.hidden = session.agents <= 0;
+    el['agents-label'].textContent = session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents });
+    el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
+    el['model-name'].textContent = session.model || '';
+    el['model-effort'].textContent = session.effort || '';
+    el.model.hidden = !session.model && !session.effort;
+    const clock = session.clock;
+    el.clock.hidden = !clock.visible;
+    el.clock.dataset.state = clock.state;
+    el['clock-text'].textContent = clock.state === 'cold' ? '' : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
+    el.clock.setAttribute('aria-label', clock.state === 'cold' ? t('cmp.clock.cold') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
+    el.clock.title = el.clock.getAttribute('aria-label');
+    // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
+    const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
+    el['mode-name'].textContent = modeName;
+    el.mode.hidden = !session.mode && !session.modePending;
+    el.mode.dataset.mode = session.mode || '';
+    el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
+    el.box.dataset.mode = session.mode || '';
+    el.cmds.dataset.dot = String(session.drift);
+  }
+
+  function renderBorder() {
+    el.box.dataset.border = logic.borderOf(session.mode, focused);
+    el.box.dataset.working = String(session.working);
+  }
+
+  /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
+  function layoutFooter() {
+    const movable = { model: el.model, ring: el.ring, commands: el.cmds };
+    for (const node of Object.values(movable)) node.style.display = '';
+    el['clock-text'].hidden = false;
+    for (const [name, node] of [['add', el.add], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
+    widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
+    widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
+    for (const [name, node] of Object.entries(movable)) widths[name] = node.hidden ? 0 : node.offsetWidth;
+    const moved = logic.overflow({ available: el.footer.clientWidth, widths, gap: FOOTER_GAP, menuWidth: ACTION_SIZE });
+    el['clock-text'].hidden = moved.includes('clock');
+    for (const [name, node] of Object.entries(movable)) node.style.display = moved.includes(name) ? 'none' : '';
+    el.more.hidden = moved.length === 0;
+    el.more.dataset.moved = moved.join(' ');
+  }
+
+  function renderAll() {
+    renderChips();
+    const size = renderSize();
+    renderButtons(size);
+    renderRing();
+    renderFooterFacts();
+    renderBorder();
+    autosize();
+    layoutFooter();
+  }
+
+  // ---------- notices ----------
+
+  function notice(text, tone) {
+    clearTimeout(noticeTimer);
+    el.notice.hidden = !text;
+    el.notice.textContent = text;
+    el.notice.dataset.tone = tone || 'info';
+    if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
+  }
+
+  // ---------- popovers ----------
+
+  function closePop(refocus) {
+    el.pop.hidden = true;
+    el.pop.replaceChildren();
+    popKind = '';
+    active = -1;
+    mentionState = undefined;
+    el.text.removeAttribute('aria-activedescendant');
+    if (refocus) el.text.focus();
+  }
+
+  function openPop(kind, small) {
+    popKind = kind;
+    el.pop.dataset.kind = small ? 'small' : 'wide';
+    el.pop.hidden = false;
+    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : 'cmp.menu.aria'));
+  }
+
+  const options = () => [...el.pop.querySelectorAll('[role="option"]')];
+
+  function setActive(index) {
+    const all = options();
+    if (!all.length) return;
+    active = (index + all.length) % all.length;
+    all.forEach((node, i) => node.setAttribute('aria-selected', String(i === active)));
+    all[active].scrollIntoView({ block: 'nearest' });
+    el.text.setAttribute('aria-activedescendant', all[active].id);
+  }
+
+  /** A row of a popover: icon, label, hint and value; `run` is its action. */
+  function row({ id, iconName, label, hint, value, off, tone, run }) {
+    const node = h('li', { cls: 'cmp-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-disabled': String(Boolean(off)), tabindex: '-1' } }, [
+      iconName ? icon(iconName) : h('span'), h('span', { cls: 'cmp-row-label', text: label }), h('span', { cls: 'cmp-row-hint', text: hint || '' }), h('span', { cls: 'cmp-row-value', text: value || '' }),
+    ]);
+    if (tone) node.dataset.tone = tone;
+    node.addEventListener('click', () => {
+      if (!off) run();
+    });
+    node.run = off ? undefined : run;
+    return node;
+  }
+
+  /** The command menu (FC-MNU-01 to 10): a filter, the sections of the host's menu, then the session's own slash commands that match. */
+  function openMenu(initialFilter) {
+    openPop('menu');
+    const filter = h('input', { cls: 'cmp-filter', attrs: { type: 'text', 'aria-label': t('menu.filter'), placeholder: t('menu.filter'), spellcheck: 'false', 'aria-controls': 'cmp-menu-list' } });
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', id: 'cmp-menu-list', 'aria-label': t('cmp.menu.aria') } });
+    el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion }));
+    filter.value = initialFilter || '';
+    const draw = () => {
+      list.replaceChildren(...menuRows(filter.value));
+      setActive(0);
+    };
+    filter.addEventListener('input', draw);
+    draw();
+    if (initialFilter === undefined) filter.focus();
+  }
+
+  function menuRows(filterText) {
+    const out = [];
+    const q = filterText.trim();
+    const ask = /^btw\s+(.+)$/i.exec(q);
+    if (ask) out.push(row({ id: 'ask', iconName: 'comment', label: t('menu.btw.ask', { text: ask[1] }), run: () => runRow({ id: 'btw', local: '' }, ask[1]) }));
+    for (const section of menuSections) {
+      const rows = section.rows.filter((r) => logic.matches(q, `${r.label} ${r.hint} ${r.id === 'btw' ? 'btw' : ''}`));
+      if (!rows.length) continue;
+      out.push(h('li', { cls: 'cmp-section', text: section.label, attrs: { role: 'presentation' } }));
+      for (const r of rows) {
+        out.push(r.state === 'note' ? h('li', { cls: 'cmp-note-row', text: r.label, attrs: { role: 'presentation' } })
+          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', run: () => runRow(r) }));
+      }
+    }
+    if (q) {
+      const found = commands.filter((name) => logic.matches(q.replace(/^\//, ''), name)).slice(0, MAX_VISIBLE_COMMANDS);
+      if (found.length) out.push(h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
+      for (const name of found) out.push(row({ id: `cmd-${name}`, iconName: 'terminal-cmd', label: `/${name}`, run: () => insertSlash(name) }));
+    }
+    if (!out.length) out.push(h('li', { cls: 'cmp-note-row', text: t('cmp.menu.empty'), attrs: { role: 'presentation' } }));
+    return out;
+  }
+
+  function runRow(r, text) {
+    if (r.local === 'attach') post('composer.attach');
+    else if (r.local === 'mention') insertAtCaret('@');
+    else if (r.local === 'slash') {
+      el.text.value = '/';
+      onInput();
+      return;
+    } else if (r.local === 'model' || r.local === 'effort') {
+      openModelMenu();
+      return;
+    } else if (r.local === 'drift') {
+      showDrift();
+      return;
+    } else post('composer.command', text ? { id: r.id, text } : { id: r.id });
+    closePop(true);
+  }
+
+  function showDrift() {
+    const body = h('p', { cls: 'cmp-note-row', text: t('menu.drift.text', { agentVersion: session.agentVersion || '', testedVersion: session.testedVersion }) });
+    const open = h('button', { cls: 'cmp-pop-button', text: t('menu.drift.terminal'), attrs: { type: 'button' } });
+    open.addEventListener('click', () => {
+      post('composer.terminal');
+      closePop(true);
+    });
+    el.pop.querySelector('.cmp-list').replaceChildren(body, open);
+  }
+
+  function insertSlash(name) {
+    el.text.value = `/${name} `;
+    closePop(true);
+    onInput();
+    el.text.setSelectionRange(el.text.value.length, el.text.value.length);
+  }
+
+  function insertAtCaret(piece) {
+    const { selectionStart: s, selectionEnd: e, value } = el.text;
+    el.text.value = value.slice(0, s) + piece + value.slice(e);
+    el.text.setSelectionRange(s + piece.length, s + piece.length);
+    el.text.focus();
+    onInput();
+  }
+
+  /** Why a mode row is off: a step is pending, the mode is unknown, or it is not the one next step (modes change one step at a time). */
+  function modeRowHint(mode) {
+    if (mode === session.mode) return t(`mode.${mode}.hint`);
+    if (session.modePending) return t('cmp.mode.pending');
+    return !session.mode ? t('cmp.mode.unknown') : t('cmp.mode.step');
+  }
+
+  function openModeMenu() {
+    openPop('mode', true);
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
+    for (const mode of session.modes) {
+      const next = mode === session.modeNext && !session.modePending;
+      list.append(row({
+        id: `mode-${mode}`, iconName: mode === session.mode ? 'check' : '', label: t(`mode.${mode}`), hint: next ? t(`mode.${mode}.hint`) : modeRowHint(mode),
+        tone: mode === 'bypassPermissions' ? 'danger' : '', off: !next,
+        run: () => stepMode(mode),
+      }));
+    }
+    el.pop.replaceChildren(list);
+    setActive(Math.max(0, session.modes.indexOf(session.mode)));
+  }
+
+  /** One step to the next mode; a step that lands on Bypass or leaves Plan asks first and names what it may do (the host asks again nothing: it takes `confirmed`). */
+  function stepMode(mode) {
+    if (!session.modeNeedsConfirm) {
+      post('composer.mode', { mode });
+      closePop(true);
+      return;
+    }
+    openPop('mode', true);
+    const text = mode === 'bypassPermissions' ? t('mode.bypassPermissions.hint') : t('cmp.mode.confirm.text');
+    const go = h('button', { cls: 'cmp-pop-button', text: t('cmp.mode.confirm', { mode: t(`mode.${mode}`) }), attrs: { type: 'button' } });
+    go.addEventListener('click', () => {
+      post('composer.mode', { mode, confirmed: true });
+      closePop(true);
+    });
+    el.pop.replaceChildren(h('p', { cls: 'cmp-note-row', text }), go);
+    go.focus();
+  }
+
+  function openModelMenu() {
+    openPop('model', true);
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.model.menu.aria') } });
+    const pick = (type, key, value) => () => {
+      post(type, { [key]: value });
+      closePop(true);
+    };
+    list.append(h('li', { cls: 'cmp-section', text: t('menu.sec.model'), attrs: { role: 'presentation' } }));
+    for (const alias of MODEL_ALIASES) list.append(row({ id: `model-${alias}`, label: t(`cmp.model.${alias}`), run: pick('composer.model', 'model', alias) }));
+    list.append(h('li', { cls: 'cmp-section', text: t('cmp.effort'), attrs: { role: 'presentation' } }));
+    for (const level of EFFORT_LEVELS) list.append(row({ id: `effort-${level}`, label: t(`cmp.effort.${level}`), run: pick('composer.effort', 'effort', level) }));
+    el.pop.replaceChildren(list);
+    setActive(0);
+  }
+
+  function openCtxMenu() {
+    if (!session.tokens) return;
+    const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
+    openPop('ctx', true);
+    const block = logic.compactBlocked({ working: session.working, live: session.live, readOnly: session.readOnly });
+    const fill = h('div', { cls: 'cmp-bar-fill' });
+    fill.style.width = `${percent}%`;
+    const button = h('button', { cls: 'cmp-pop-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button', 'aria-disabled': String(Boolean(block)) } });
+    button.addEventListener('click', () => {
+      if (block) return;
+      post('composer.compact');
+      closePop(true);
+    });
+    const parts = [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
+      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) }),
+      h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill]), button];
+    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(block === 'busy' ? 'cmp.ctx.busy' : 'cmp.ctx.off') }));
+    el.pop.replaceChildren(...parts);
+    button.focus();
+  }
+
+  function openMoreMenu() {
+    openPop('more', true);
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.more') } });
+    const moved = (el.more.dataset.moved || '').split(' ').filter(Boolean);
+    const entries = {
+      clock: () => row({ id: 'more-clock', iconName: 'watch', label: el.clock.title, run: () => closePop(true) }),
+      model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, session.effort].filter(Boolean).join(' '), run: openModelMenu }),
+      ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
+      commands: () => row({ id: 'more-cmds', iconName: 'terminal-cmd', label: t('cmp.cmds'), run: () => openMenu() }),
+    };
+    for (const name of moved) list.append(entries[name]());
+    el.pop.replaceChildren(list);
+    setActive(0);
+  }
+
+  /** Keys inside a popover: arrows move, Enter runs, Tab and Escape leave. */
+  function popKey(event) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
+    } else if (event.key === 'Enter') {
+      const node = options()[active];
+      if (node && node.run) {
+        event.preventDefault();
+        node.run();
+      }
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closePop(true);
+    }
+  }
+
+  // ---------- @ mentions ----------
+
+  function openMention(query) {
+    mentionSeq += 1;
+    mentionState = { seq: mentionSeq, query };
+    post('composer.mention', { seq: mentionSeq, query });
+  }
+
+  function showMentions(items) {
+    if (!mentionState) return;
+    openPop('mention');
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mention.aria') } });
+    for (const item of items) {
+      if (!isObject(item) || typeof item.path !== 'string') continue;
+      list.append(row({ id: `m${list.children.length}`, iconName: item.dir ? 'folder' : 'file', label: item.path, run: () => chooseMention(item) }));
+    }
+    if (!list.children.length) list.append(h('li', { cls: 'cmp-note-row', text: t('cmp.mention.none'), attrs: { role: 'presentation' } }));
+    el.pop.replaceChildren(list);
+    setActive(0);
+  }
+
+  function chooseMention(item) {
+    const at = logic.mentionAt(el.text.value, el.text.selectionStart);
+    if (!at) return;
+    const tail = el.text.value.slice(el.text.selectionStart);
+    const text = `@${item.path}${item.dir ? '/' : ' '}`;
+    el.text.value = el.text.value.slice(0, at.start) + text + tail;
+    const caret = at.start + text.length;
+    closePop(true);
+    el.text.setSelectionRange(caret, caret);
+    onInput();
+  }
+
+  // ---------- typing and sending ----------
+
+  function onInput() {
+    const text = el.text.value;
+    renderAll();
+    saveDraft();
+    const at = logic.mentionAt(text, el.text.selectionStart);
+    if (logic.isSlashStart(text) && popKind !== 'menu') openMenu(text.slice(1));
+    else if (logic.isSlashStart(text) && popKind === 'menu') updateMenuFilter(text.slice(1));
+    else if (at && !/^(terminal:|browser)/.test(at.query)) openMention(at.query);
+    else if (popKind === 'mention' || (popKind === 'menu' && !logic.isSlashStart(text) && document.activeElement === el.text)) closePop(false);
+  }
+
+  function updateMenuFilter(value) {
+    const filter = el.pop.querySelector('.cmp-filter');
+    if (!filter) return;
+    filter.value = value;
+    filter.dispatchEvent(new Event('input'));
+  }
+
+  function newClientId() {
+    counter += 1;
+    return `c${Date.now().toString(36)}${counter}`;
+  }
+
+  /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
+  function send() {
+    const text = el.text.value;
+    const size = logic.sizeOf(text);
+    if (size.over || (!text.trim() && !chips.length) || !session.live || session.readOnly) return;
+    const clientId = newClientId();
+    const side = logic.slashParts(text.trim());
+    const bubble = !(side && side.name === 'btw');
+    if (bubble) {
+      pending.set(clientId, text);
+      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text);
+    }
+    post('composer.send', { text, clientId, attachments: chips.map((c) => c.id) });
+    el.text.value = '';
+    chips = [];
+    closePop(false);
+    renderAll();
+    saveDraft();
+    el.text.focus();
+  }
+
+  function onKeydown(event) {
+    if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
+      popKey(event);
+      return;
+    }
+    if (popKind === 'mention' || (popKind === 'menu' && logic.isSlashStart(el.text.value))) {
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        const node = options()[active];
+        if (node && node.run) {
+          event.preventDefault();
+          node.run();
+          return;
+        }
+      }
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      send();
+    } else if (event.key === 'Escape' && session.working) {
+      event.preventDefault();
+      post('composer.stop');
+    } else if (event.key === 'Tab' && event.shiftKey && session.modeNext && !session.modePending) {
+      // Only when one step is possible: otherwise the key keeps its usual job of moving focus back.
+      event.preventDefault();
+      stepMode(session.modeNext);
+    }
+  }
+
+  /** Pasting a picture attaches it (FC-CMP-01): read as base64, size capped here and checked again by the host. */
+  function onPaste(event) {
+    const file = [...((event.clipboardData && event.clipboardData.files) || [])].find((f) => f.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      const data = String(reader.result).split(',')[1] || '';
+      if (data && data.length <= MAX_IMAGE_BASE64) post('composer.pasteImage', { mime: file.type, data });
+    });
+    reader.readAsDataURL(file);
+  }
+
+  // ---------- host messages ----------
+
+  function validSession(msg) {
+    return typeof msg.live === 'boolean' && typeof msg.working === 'boolean' && typeof msg.modePending === 'boolean' && isObject(msg.clock) && Array.isArray(msg.modes);
+  }
+
+  const handlers = {
+    init(msg) {
+      remember({ composer: { text: el.text.value, caret: el.text.selectionStart, attachments: chips } });
+      if (isObject(msg.state) && !msg.state.sessionId) el.text.focus();
+    },
+    'composer.session': (msg) => {
+      if (!validSession(msg)) return;
+      session = msg;
+      renderAll();
+    },
+    'composer.menu': (msg) => {
+      if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
+      menuVersion = String(msg.version || '');
+    },
+    'composer.commands': (msg) => {
+      if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');
+    },
+    'composer.attachments': (msg) => {
+      chips = Array.isArray(msg.items) ? msg.items.filter((c) => isObject(c) && typeof c.id === 'string') : [];
+      renderAll();
+      saveDraft();
+    },
+    'composer.attached': (msg) => {
+      if (typeof msg.id !== 'string' || chips.some((c) => c.id === msg.id)) return;
+      chips = [...chips, { id: msg.id, kind: msg.kind, name: msg.name }];
+      renderAll();
+      saveDraft();
+    },
+    'composer.mentions': (msg) => {
+      if (mentionState && msg.seq === mentionState.seq && Array.isArray(msg.items)) showMentions(msg.items);
+    },
+    'composer.notice': (msg) => notice(String(msg.text || ''), msg.tone),
+    'composer.focus': () => el.text.focus(),
+    'input.delivery': (msg) => {
+      const text = pending.get(msg.clientId);
+      if (text === undefined) return;
+      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(msg.clientId, msg.state, text);
+      if (msg.state === 'sent') pending.delete(msg.clientId);
+    },
+  };
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!isObject(msg) || msg.v !== protocol || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
+    handlers[msg.type](msg);
+  });
+
+  // ---------- wiring ----------
+
+  el.text.addEventListener('input', onInput);
+  el.text.addEventListener('keydown', onKeydown);
+  el.text.addEventListener('paste', onPaste);
+  el.text.addEventListener('focus', () => {
+    focused = true;
+    renderBorder();
+  });
+  el.text.addEventListener('blur', () => {
+    focused = false;
+    renderBorder();
+  });
+  el.text.addEventListener('keyup', () => saveDraft());
+  el.send.addEventListener('click', () => !isOff(el.send) && send());
+  el.queue.addEventListener('click', () => !isOff(el.queue) && send());
+  el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));
+  el.add.addEventListener('click', () => post('composer.attach'));
+  el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
+  el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
+  el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu()));
+  el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
+  el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
+  el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
+  el.pop.addEventListener('keydown', popKey);
+  document.addEventListener('pointerdown', (event) => {
+    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
+  });
+  window.addEventListener('familiar:retry', (event) => {
+    if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
+  });
+  window.addEventListener('resize', () => renderAll());
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
+
+  // Copy on select (pain point 6): letting go of the mouse over selected page text copies it; text in a field is left alone.
+  document.addEventListener('mouseup', () => {
+    const selection = window.getSelection();
+    const inField = document.activeElement && ['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName);
+    if (!selection || inField || selection.isCollapsed || !selection.toString().trim()) return;
+    if (document.execCommand('copy')) notice(t('cmp.copied'), 'info');
+  });
+
+  /** For the transcript: quote selected lines into the box (FC-CMP-13) and focus it. */
+  window.familiarComposer = Object.freeze({
+    insertQuote(text) {
+      const quoted = String(text).split('\n').map((line) => `> ${line}`).join('\n');
+      const { value } = el.text;
+      el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n\n`;
+      el.text.setSelectionRange(el.text.value.length, el.text.value.length);
+      el.text.focus();
+      onInput();
+    },
+    focus: () => el.text.focus(),
+  });
+
+  restoreDraft((api.getState() || {}).composer);
+  renderAll();
+}());

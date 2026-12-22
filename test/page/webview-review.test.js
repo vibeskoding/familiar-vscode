@@ -203,3 +203,67 @@ test('finding 11: redrawing the queue keeps the focus on Undo', { skip }, async 
     await clean(page);
   } finally { await done(); }
 });
+
+const END_GAP = "(() => { const s = document.getElementById('tx-scroller'); return Math.round(s.scrollHeight - s.scrollTop - s.clientHeight); })()";
+const topOf = (selector) => `Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top)`;
+const longPrompt = 'A prompt that goes on. '.repeat(120);
+const bigTable = `| n | word |\n|---|---|\n${Array.from({ length: 80 }, (_, k) => `| ${k} | w${k} |`).join('\n')}\n`;
+
+/** A chat long enough to scroll whose last item holds what is opened. */
+function ending(add) {
+  const t = new Transcript();
+  for (let k = 0; k < 12; k += 1) {
+    t.user(`Question ${k}`);
+    t.text(`Answer ${k}. ${'Some more text. '.repeat(20)}`);
+  }
+  add(t);
+  return t;
+}
+
+const OPENED = [
+  { name: 'the rest of a table', add: (t) => t.text(bigTable), button: '[data-act="table-more"]', anchor: '.tx-item:last-child table', open: "document.querySelectorAll('tr.extra:not([hidden])').length === 30" },
+  { name: 'a long prompt', add: (t) => t.user(longPrompt), button: '.bubble-chev', anchor: '.tx-item:last-child .bubble', open: "Boolean(document.querySelector('.tx-item:last-child .bubble.expanded'))" },
+];
+
+for (const { name, add, button, anchor, open: isOpen } of OPENED) {
+  test(`finding 6: opening ${name} at the end of the chat keeps its start where it was`, { skip }, async () => {
+    const { page, done } = await open(ending(add));
+    try {
+      await page.waitFor(`document.querySelector(${JSON.stringify(button)}) && !document.querySelector(${JSON.stringify(button)}).hidden`, { what: 'the button' });
+      await page.frames();
+      assert.ok(await page.evaluate(END_GAP) <= 8, 'the view starts at the end');
+      const before = await page.evaluate(topOf(anchor));
+      await run(page, `document.querySelector(${JSON.stringify(button)}).click(); return true`);
+      await page.frames();
+      await page.frames();
+      assert.equal(await page.evaluate(isOpen), true);
+      assert.ok(Math.abs(await page.evaluate(topOf(anchor)) - before) <= 2, `the start stays (${before} to ${await page.evaluate(topOf(anchor))})`);
+      await clean(page);
+    } finally { await done(); }
+  });
+
+  test(`finding 7: ${name} stays open after it was scrolled far away and drawn again`, { skip }, async () => {
+    const t = ending(add);
+    for (let k = 0; k < 40; k += 1) t.text(`Later ${k}. ${'Some more text. '.repeat(20)}`);
+    const { page, done } = await open(t);
+    try {
+      const scrollTo = async (where) => { await run(page, `const s = document.getElementById('tx-scroller'); s.scrollTop = ${where}; return true`); await page.frames(); await page.frames(); };
+      const present = `Boolean(document.querySelector(${JSON.stringify(button)}))`;
+      // Walk up from the end until the item is drawn.
+      for (let step = 0; step < 80 && !await page.evaluate(present); step += 1) await scrollTo('s.scrollTop - 500');
+      await run(page, `document.querySelector(${JSON.stringify(button)}).scrollIntoView({ block: 'center' }); return true`);
+      await page.frames();
+      await run(page, `document.querySelector(${JSON.stringify(button)}).click(); return true`);
+      await page.frames();
+      const at = await run(page, "return document.getElementById('tx-scroller').scrollTop");
+      await scrollTo('s.scrollHeight');
+      assert.equal(await page.evaluate(present), false, 'it left the page');
+      await scrollTo(String(at));
+      await page.waitFor(present, { what: 'the item again' });
+      await page.frames();
+      assert.equal(await page.evaluate(isOpen.replace('.tx-item:last-child ', '')), true);
+      assert.equal(await run(page, `return document.querySelector(${JSON.stringify(button)}).getAttribute('aria-expanded')`), 'true');
+      await clean(page);
+    } finally { await done(); }
+  });
+}

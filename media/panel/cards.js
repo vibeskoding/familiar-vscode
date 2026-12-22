@@ -203,7 +203,11 @@
   function metaLine(card) {
     const meta = card.meta;
     if (!isObject(meta)) return [];
-    return [h('p', { cls: 'crd-meta' }, [h('span', { text: text(meta.folder) }), h('span', { cls: 'crd-added', text: text(meta.added) })])];
+    const folder = text(meta.folder);
+    // Cut from the middle, as the header does: the last name always shows, its parents give way.
+    const at = Math.max(folder.lastIndexOf('/'), folder.lastIndexOf('\\')) + 1;
+    const shown = h('span', { cls: 'crd-folder' }, [h('span', { cls: 'dir-parent', text: folder.slice(0, at) }), h('span', { cls: 'dir-name', text: folder.slice(at) })]);
+    return [h('p', { cls: 'crd-meta', attrs: { title: folder } }, [shown, h('span', { cls: 'crd-added', text: text(meta.added) })])];
   }
 
   function post1(type, card, extra) {
@@ -365,11 +369,13 @@
     const node = h('article', { cls: card.source === 'terminal' ? 'crd-card crd-terminal-card' : 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
     const header = head(card);
     header.append(foldButton(card, node));
-    node.append(header, ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
-    if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
-    node.append(...editActions(card), ...riskLine(card));
     const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
-    node.append(...body(card, node, busy));
+    const preview = isObject(card.preview) ? [rowsBlock(card.preview.rows, card.preview.more, 'crd-preview')] : [];
+    const parts = [...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card), ...preview, ...editActions(card), ...riskLine(card), ...body(card, node, busy)];
+    // What is read scrolls by itself; what is pressed (from the first row of buttons or the note on) stays below it, so neither covers the other.
+    const press = parts.findIndex((part) => /\bcrd-(options|actions|note)\b/.test(part.className));
+    const at = press < 0 ? parts.length : press;
+    node.append(header, h('div', { cls: 'crd-scroll' }, parts.slice(0, at)), ...parts.slice(at));
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
       node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
     }

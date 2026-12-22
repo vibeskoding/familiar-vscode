@@ -41,6 +41,14 @@ test('permission card for an edit: file, folder, added count, preview and four c
   assert.equal(view.input, path.join(CWD, 'notes.md'));
 });
 
+test('the folder of an edit reads ~ under the home folder, and whole outside it', () => {
+  const home = path.resolve('/home/u');
+  const folderOf = (dir) => model.present(model.build({ id: '17660000000000000001-1', request: req('Write', { file_path: path.join(dir, 'a.md'), content: 'a\n' }), home })).meta.folder;
+  assert.equal(folderOf(path.join(home, 'work', 'app')), ['~', 'work', 'app'].join(path.sep));
+  assert.equal(folderOf(path.resolve('/srv/app')), path.resolve('/srv/app'));
+  assert.equal(folderOf(path.resolve('/home/uu/app')), path.resolve('/home/uu/app'), 'a folder that only starts with the same letters is not under home');
+});
+
 test('edit preview: Edit shows removed and added lines, MultiEdit adds them up, long files are cut with a count, never the input', () => {
   const edit = model.editPreview('Edit', { old_string: 'a\nb', new_string: 'c' });
   assert.deepEqual(edit.rows.map((r) => `${r.k}${r.text}`), ['-a', '-b', '+c']);

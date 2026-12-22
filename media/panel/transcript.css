@@ -1158,7 +1158,8 @@ figure.code:focus-within .code-copy,
 }
 
 /* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
-.mark[data-state="running"] {
+.mark[data-state="running"],
+.mark[data-state="waiting"] {
   width: var(--familiar-tx-group-ring);
   height: var(--familiar-tx-group-ring);
   margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2);
@@ -1166,7 +1167,8 @@ figure.code:focus-within .code-copy,
   background: none;
 }
 
-.dot[data-state="running"] {
+.dot[data-state="running"],
+.dot[data-state="waiting"] {
   background: var(--familiar-activity);
 }
 

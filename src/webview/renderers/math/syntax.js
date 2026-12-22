@@ -53,17 +53,19 @@ function bodyOf(raw) {
   return { tex: text, display: false };
 }
 
+/** A `$`, or a character marked's plain text always stops in front of. */
+const DOLLAR_OR_STOP = /[$\\<![`*~]/g;
+
 /**
- * Where marked must cut its plain text so the inline tokenizer gets a turn: the first `$` or `\(` that could open math. marked asks
- * again after every token, so the search is `indexOf`, not a walk in script. O(length).
+ * Where marked must cut its plain text so the inline tokenizer gets a turn: a `$` that could open math (`\(` needs no cut, marked stops
+ * at every backslash). marked asks again after every token, so the search ends where marked would stop anyway: linear over a text.
  */
 function inlineStart(src) {
-  let dollar = src.indexOf('$');
-  while (dollar > 0 && GLUED.test(src[dollar - 1])) dollar = src.indexOf('$', dollar + 1);
-  let paren = src.indexOf('\\(');
-  while (paren > 0 && src[paren - 1] === '\\') paren = src.indexOf('\\(', paren + 1);
-  if (dollar < 0 || paren < 0) return dollar >= 0 ? dollar : paren >= 0 ? paren : undefined;
-  return Math.min(dollar, paren);
+  DOLLAR_OR_STOP.lastIndex = 0;
+  for (let found = DOLLAR_OR_STOP.exec(src); found && found[0] === '$'; found = DOLLAR_OR_STOP.exec(src)) {
+    if (!(found.index && GLUED.test(src[found.index - 1]))) return found.index;
+  }
+  return undefined;
 }
 
 /**

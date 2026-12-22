@@ -29,10 +29,10 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const str = (v) => (typeof v === 'string' ? v : '');
 const cap = (text, max) => (text.length > max ? { text: text.slice(0, max), cut: true } : { text, cut: false });
 
-/** The kind label key of a tool by name (the keys are `tool.kind.*`): read, edit, write, run, search, fetch, agent, message, other. */
+/** The kind label key of a tool by name (the keys are `tool.kind.*`): read, edit, write, run, search, fetch, agent, message, plan, other. */
 const KIND_OF_TOOL = Object.freeze({
   Read: 'read', Edit: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Write: 'write', Bash: 'run', BashOutput: 'run', KillShell: 'run',
-  Grep: 'search', Glob: 'search', LS: 'search', WebSearch: 'search', ToolSearch: 'search', WebFetch: 'fetch', Task: 'agent', Agent: 'agent', SendMessage: 'message',
+  Grep: 'search', Glob: 'search', LS: 'search', WebSearch: 'search', ToolSearch: 'search', WebFetch: 'fetch', Task: 'agent', Agent: 'agent', SendMessage: 'message', ExitPlanMode: 'plan',
 });
 const toolKind = (name) => (Object.prototype.hasOwnProperty.call(KIND_OF_TOOL, name) ? KIND_OF_TOOL[name] : 'other');
 
@@ -150,6 +150,7 @@ function toolRow(block, res, ctx) {
   else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
   else if (kind === 'agent') agentTally(row, extra, res);
   else if (kind === 'message') messageBody(row, input, res);
+  else if (kind === 'plan') planBody(row, input, res);
   if (kind === 'run' || kind === 'agent') backgroundState(row, input, extra, res, ctx);
   return cleanRow(row);
 }
@@ -190,10 +191,23 @@ function cleanRow(row) {
   } else if (body && body.t === 'msg') {
     body.to = visibleLine(body.to);
     body.text = visibleText(body.text);
+  } else if (body && body.t === 'plan') {
+    body.md = visibleText(body.md);
   } else if (body && body.t === 'diff') {
     for (const r of body.rows) r.text = visibleLine(r.text);
   }
   return row;
+}
+
+/**
+ * The plan of an ExitPlanMode call (FC-CRD-04): the Markdown text, capped like a reply (the whole text is one click away), and the outcome
+ * once the call has a result: `approved`, or `rejected` when the result is an error (the user kept planning). No result: still waiting.
+ */
+function planBody(row, input, res) {
+  const plan = capped('md', str(input.plan));
+  row.body = { t: 'plan', md: plan.md, cut: plan.cut };
+  row.open = true;
+  if (res) row.outcome = res.block.is_error === true ? 'rejected' : 'approved';
 }
 
 function failureRow(row, text) {
@@ -402,6 +416,7 @@ function fullPart(docs, part) {
     for (const block of blocksOf(doc)) {
       if (block.type !== 'tool_use' || !isObject(block.input)) continue;
       if (part === 'msg') return visibleText(str(block.input.message) || str(block.input.content));
+      if (part === 'plan') return visibleText(str(block.input.plan));
       if (part === 'desc') return visibleLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
       if (part === 'hook') {
         for (const { doc: later } of docs) {

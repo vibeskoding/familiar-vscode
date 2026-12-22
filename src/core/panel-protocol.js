@@ -107,7 +107,7 @@ const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
 const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
 /** The cut fields of a row that can be asked for whole: a tool output, a command, a message to another agent, a hook's text, a description. */
-const PARTS = Object.freeze(['out', 'cmd', 'msg', 'hook', 'desc']);
+const PARTS = Object.freeze(['out', 'cmd', 'msg', 'hook', 'desc', 'plan']);
 const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 /** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
@@ -131,6 +131,7 @@ const INBOUND = Object.freeze({
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } } },
   'transcript.rows': { ...ITEM, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
   'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
+  'transcript.plan': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
   'transcript.rewind': ITEM,

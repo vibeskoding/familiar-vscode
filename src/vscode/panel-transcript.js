@@ -16,6 +16,7 @@ const { Bookmarks } = require('../core/bookmarks');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
+const { openPlanDocument } = require('./panel-cards');
 
 const SAVED_MS = 3000;
 const ITEM_SCHEME = 'familiar-item';
@@ -66,7 +67,7 @@ class Transcripts {
     this.onGrow = onGrow;
     this.content = new ItemContent();
     this.open = {
-      file: openFile, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      file: openFile, plan: openPlanDocument, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
     };
   }
@@ -90,6 +91,7 @@ class Transcripts {
       .on('transcript.full', guarded((entry, msg) => this.onFull(entry, msg)))
       .on('transcript.rows', guarded((entry, msg) => this.onRows(entry, msg)))
       .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
+      .on('transcript.plan', guarded((entry, msg) => this.onPlan(entry, msg)))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
       .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
       .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
@@ -258,6 +260,13 @@ class Transcripts {
     if (!file || !ids.isAbsolutePath(file.path) || NETWORK_PATH.test(file.path)) return;
     const st = await fs.promises.stat(file.path).catch(() => undefined);
     if (st && st.isFile()) await this.open.file(file.path, file.line);
+  }
+
+  /** "Open in editor" on a plan: the whole plan text of the row as an untitled Markdown document (FC-CRD-04). */
+  async onPlan(entry, msg) {
+    const tx = this.current(entry, msg);
+    const text = tx ? await tx.session.resultOf(msg.item, msg.row, 'plan') : undefined;
+    if (text) await this.open.plan(text);
   }
 
   async onCopy(entry, msg) {

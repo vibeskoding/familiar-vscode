@@ -46,32 +46,33 @@ test('the module is the shape the mobile runner loads: cacheClock(records, now, 
 
 // workingClock (decision D-clock): the footer clock while a turn runs. Not pinned by the corpus; the shared cacheClock is untouched.
 const NOW = '2026-12-22T12:00:00Z';
+const WORK = { working: true };
 const writing = (ts, ttl, extra = {}) => ({ type: 'assistant', timestamp: ts, message: { model: 'm', usage: { input_tokens: 1, cache_read_input_tokens: 100, cache_creation: ttl === '1h' ? { ephemeral_1h_input_tokens: 10 } : { ephemeral_5m_input_tokens: 10 } } }, ...extra });
 
 test('workingClock: a last record two hours old still shows the full lifetime, warm, whichever the TTL', () => {
-  assert.deepEqual(workingClock([writing('2026-12-22T10:00:00Z', '1h')], NOW), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
-  assert.deepEqual(workingClock([writing('2026-12-22T10:00:00Z', '5m')], NOW), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
+  assert.deepEqual(workingClock([writing('2026-12-22T10:00:00Z', '1h')], NOW, WORK), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
+  assert.deepEqual(workingClock([writing('2026-12-22T10:00:00Z', '5m')], NOW, WORK), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
 });
 
 test('workingClock: never cooling or cold, at the boundaries of the idle reading', () => {
   const rec = [writing('2026-12-22T11:55:00Z', '5m')];
   for (const [now, idle] of [['2026-12-22T11:59:59Z', 'cooling'], ['2026-12-22T12:00:00Z', 'cold'], ['2026-12-22T12:00:01Z', 'cold']]) {
     assert.equal(cacheClock(rec, now).state, idle, `idle reading at ${now}`);
-    assert.deepEqual(workingClock(rec, now), { state: 'warm', reason: null, ttl: '5m', minutes: 5 }, `working at ${now}`);
+    assert.deepEqual(workingClock(rec, now, WORK), { state: 'warm', reason: null, ttl: '5m', minutes: 5 }, `working at ${now}`);
   }
 });
 
 test('workingClock: an unknown TTL (a read-only record, nothing earlier) uses the default of five minutes', () => {
   const readOnly = { type: 'assistant', timestamp: '2026-12-22T10:00:00Z', message: { model: 'm', usage: { cache_read_input_tokens: 100 } } };
-  assert.deepEqual(workingClock([readOnly], NOW), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
-  assert.deepEqual(workingClock([writing('2026-12-22T09:00:00Z', '1h'), readOnly], NOW), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
+  assert.deepEqual(workingClock([readOnly], NOW, WORK), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
+  assert.deepEqual(workingClock([writing('2026-12-22T09:00:00Z', '1h'), readOnly], NOW, WORK), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
 });
 
 test('workingClock: nothing to show stays hidden (no reply, no cache tokens, a compaction, an error reply only)', () => {
-  assert.equal(workingClock([], NOW).state, 'hidden');
-  assert.equal(workingClock([{ type: 'assistant', timestamp: '2026-12-22T10:00:00Z', message: { model: 'm', usage: { input_tokens: 5 } } }], NOW).state, 'hidden');
-  assert.equal(workingClock([writing('2026-12-22T10:00:00Z', '1h'), { type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-22T10:30:00Z' }], NOW).state, 'hidden');
-  assert.equal(workingClock([writing('2026-12-22T10:00:00Z', '1h', { isApiErrorMessage: true })], NOW).state, 'hidden');
+  assert.equal(workingClock([], NOW, WORK).state, 'hidden');
+  assert.equal(workingClock([{ type: 'assistant', timestamp: '2026-12-22T10:00:00Z', message: { model: 'm', usage: { input_tokens: 5 } } }], NOW, WORK).state, 'hidden');
+  assert.equal(workingClock([writing('2026-12-22T10:00:00Z', '1h'), { type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-22T10:30:00Z' }], NOW, WORK).state, 'hidden');
+  assert.equal(workingClock([writing('2026-12-22T10:00:00Z', '1h', { isApiErrorMessage: true })], NOW, WORK).state, 'hidden');
 });
 
 test('workingClock: the turn ending hands back to cacheClock, which counts from the last real reply of the turn; a failed turn leaves its error reply out', () => {
@@ -80,9 +81,43 @@ test('workingClock: the turn ending hands back to cacheClock, which counts from 
   assert.deepEqual(cacheClock([before, end], NOW), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
   const failed = writing('2026-12-22T11:59:50Z', '1h', { isApiErrorMessage: true });
   assert.equal(cacheClock([before, failed], NOW).state, 'cold', 'the error reply does not refresh the clock; the 10:00 reply counts');
-  assert.equal(workingClock([before, failed], NOW).state, 'warm');
+  assert.equal(workingClock([before, failed], NOW, WORK).state, 'warm');
 });
 
 test('workingClock does not change cacheClock: the working state still hides it there (the corpus, and the mobile app, rely on it)', () => {
   assert.equal(cacheClock([writing('2026-12-22T10:00:00Z', '1h')], NOW, { sessionState: 'working' }).reason, 'busy');
+});
+
+// The four cases where the first version differed from the shared workingClock corpus (familiar-mobile conformance, 84 cases; all 84 agree now).
+const noStamp = (usage) => ({ type: 'assistant', isSidechain: false, message: { model: 'm', usage } });
+const READ_ONLY = { input_tokens: 2, cache_read_input_tokens: 50000, cache_creation_input_tokens: 0 };
+
+test('workingClock: a real reply without a timestamp still gives the full default lifetime while working (corpus case 8)', () => {
+  assert.deepEqual(workingClock([noStamp(READ_ONLY)], NOW, WORK), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
+  assert.equal(workingClock([noStamp(READ_ONLY)], NOW, { working: false }).reason, 'no_usage', 'between turns the same record sets no clock');
+});
+
+test('workingClock: a timestamp with an offset is no timestamp, and a working reply needs none', () => {
+  const offset = { ...noStamp(READ_ONLY), timestamp: '2026-12-22T17:00:00.000+07:00' };
+  assert.deepEqual(workingClock([offset], NOW, WORK), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
+});
+
+test('workingClock: a reply without a timestamp keeps its written lifetime, or inherits the earlier write', () => {
+  const wrote1h = { input_tokens: 2, cache_creation_input_tokens: 500, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 500 } };
+  assert.deepEqual(workingClock([noStamp(wrote1h)], NOW, WORK), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
+  assert.deepEqual(workingClock([writing('2026-12-22T10:00:00Z', '1h'), noStamp(READ_ONLY)], NOW, WORK), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
+});
+
+test('workingClock: still hidden while working for a compaction, no reply, or no cache tokens (also without a timestamp)', () => {
+  assert.equal(workingClock([noStamp({ input_tokens: 2 })], NOW, WORK).reason, 'no_cache_tokens');
+  assert.equal(workingClock([{ type: 'system', subtype: 'compact_boundary' }], NOW, WORK).reason, 'compacted');
+  assert.equal(workingClock([], NOW, WORK).reason, 'no_usage');
+});
+
+test('workingClock: working counts only as JSON true; not working is exactly cacheClock with the host offset; now is not read while working', () => {
+  const rec = [writing('2026-12-22T10:00:00Z', '5m')];
+  for (const w of ['true', 'working', 1, null, {}, [], false, undefined]) assert.deepEqual(workingClock(rec, NOW, { working: w }), cacheClock(rec, NOW, {}), String(w));
+  assert.deepEqual(workingClock(rec, '2026-12-22T10:02:30Z', { hostOffsetMs: 240000 }), cacheClock(rec, '2026-12-22T10:02:30Z', { hostOffsetMs: 240000 }));
+  assert.deepEqual(workingClock(rec, 'not a time', WORK), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
+  assert.deepEqual(workingClock(rec, NOW), cacheClock(rec, NOW, {}), 'no context');
 });

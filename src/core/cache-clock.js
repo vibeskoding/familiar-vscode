@@ -14,6 +14,7 @@ const DEFAULT_TTL = '5m';
 const COOLING_DIVISOR = 5;
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60 * MS_PER_SECOND;
+const SECONDS_PER_MINUTE = 60;
 const MS_DIGITS = 3;
 const TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z$/;
 const DAYS_IN_MONTH = Object.freeze([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]);
@@ -112,20 +113,45 @@ function clockOf(records, index, hostNow) {
   return { state: remaining * COOLING_DIVISOR <= ttlMs ? 'cooling' : 'warm', reason: null, ttl, minutes: Math.ceil(remaining / MS_PER_MINUTE) };
 }
 
+/** The lifetime of the real reply at `index` while a turn works: as `ttlAt`, but an earlier write counts without a timestamp too (a full lifetime has no age). */
+function workingTtlAt(records, index) {
+  const record = records[index];
+  const asked = record.promptCacheRequested;
+  const own = writeTtl(record) || (asked === '5m' || asked === '1h' ? asked : undefined);
+  if (own) return own;
+  for (let j = index - 1; j >= 0; j -= 1) {
+    const inherited = isReply(records[j]) ? writeTtl(records[j]) : undefined;
+    if (inherited) return inherited;
+  }
+  return DEFAULT_TTL;
+}
+
+/** While a turn works: hidden where there is nothing to show (`compacted`, `no_usage`, `no_cache_tokens`), else the full lifetime of the last real reply, warm. */
+function fullLifetime(records) {
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const record = records[i];
+    if (isObject(record) && record.type === 'system' && record.subtype === 'compact_boundary') return hidden('compacted');
+    if (!isReply(record)) continue;
+    const { read, write5m, write1h } = usageOf(record);
+    if (read + write5m + write1h === 0) return hidden('no_cache_tokens');
+    const ttl = workingTtlAt(records, i);
+    return { state: 'warm', reason: null, ttl, minutes: TTL_SECONDS[ttl] / SECONDS_PER_MINUTE };
+  }
+  return hidden('no_usage');
+}
+
 /**
- * The clock of the panel's footer while a turn runs (decision D-clock). The shared `cacheClock` hides the clock while the session works,
- * and the shared corpus pins that, so this is a separate function the corpus does not pin. While a turn works, the turn's own requests keep
- * refreshing the cache (their records are written only when each request ends, p99 about 55 s), so reading the age of the last record would
- * show a false cooling or cold: the clock shows the full lifetime of the last record's TTL, warm, never cooling or cold. Where the idle
- * reading would be hidden (no counting reply, no cache tokens, a compaction) it stays hidden. When the turn ends the caller goes back to
- * `cacheClock`, which counts from the last real reply of the turn (a failed or stopped turn leaves its error reply out, as it always did).
- * O(n) time (one backward scan), O(1) space.
+ * The clock of the panel's footer, with the working state (decision D-clock; shared corpus area `workingClock`, familiar-mobile
+ * `conformance/FORMAT.md`). `context.working` counts only as JSON `true`. Not working: exactly `cacheClock(records, now, { hostOffsetMs })`.
+ * Working: the turn's own requests keep refreshing the cache and their records arrive only when each request ends (p99 about 55 s), so an age
+ * would show a false cooling or cold; the clock shows the full lifetime of the last real reply, warm, never cooling or cold, and reads neither
+ * `now` nor the host offset. A real reply needs no timestamp while working. Never returns the reason `busy`. The shared `cacheClock` is
+ * unchanged. O(n) time (one backward scan), O(1) space.
  */
 function workingClock(records, now, context) {
-  const rest = isObject(context) ? { ...context, sessionState: undefined } : undefined;
-  const idle = cacheClock(records, now, rest);
-  if (idle.state === 'hidden') return idle;
-  return { state: 'warm', reason: null, ttl: idle.ttl, minutes: TTL_SECONDS[idle.ttl] / 60 };
+  const ctx = isObject(context) ? context : {};
+  if (ctx.working === true) return fullLifetime(records);
+  return cacheClock(records, now, { hostOffsetMs: ctx.hostOffsetMs });
 }
 
 module.exports = { TTL_SECONDS, DEFAULT_TTL, parseTimestamp, isReply, qualifies, usageOf, cacheClock, workingClock };

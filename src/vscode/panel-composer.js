@@ -452,6 +452,7 @@ class PanelComposer {
       } else if (effect.type === 'done') {
         this.queue.compacted(entry);
       } else if (effect.type === 'failed') {
+        this.queue.compactionFailed(entry);
         this.note(entry, `cmp.autocompact.failed.${effect.reason}`, 'error', undefined, 'compact');
         if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
         composer.autoKey = undefined;

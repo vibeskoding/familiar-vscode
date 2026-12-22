@@ -80,6 +80,19 @@ class SendQueue {
     return waiting.length > 0;
   }
 
+  /**
+   * The compaction failed, or a reload lost track of it: what waited for it is not sent by itself (not confirmed, the user sends, edits or removes it)
+   * and no longer blocks what is behind it. True when an item did.
+   */
+  compactionFailed() {
+    const waiting = this.items.filter((i) => i.afterCompaction);
+    for (const item of waiting) {
+      delete item.afterCompaction;
+      item.unconfirmed = true;
+    }
+    return waiting.length > 0;
+  }
+
   /** The plain data to keep in saved state. */
   toJSON() {
     return this.list();

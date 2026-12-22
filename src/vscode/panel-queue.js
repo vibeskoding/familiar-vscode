@@ -119,6 +119,8 @@ class PanelQueue {
     const held = this.of(entry);
     const written = saved.filter((i) => i.sentAt !== undefined);
     for (const item of saved.filter((i) => i.sentAt === undefined)) held.queue.add(item);
+    // The machine that waited for the compaction is gone with the window that had it.
+    held.queue.compactionFailed();
     for (const item of written) held.outbox.set(item.id, item);
     this.changed(entry);
     if (!written.length) return;
@@ -209,7 +211,7 @@ class PanelQueue {
     held.releasing = true;
     try {
       const first = held.queue.first();
-      // The failed message waits for its compaction: if that failed it stays, and the user sends, edits or removes it.
+      // The failed message waits for its compaction.
       if (!first || first.afterCompaction || first.unconfirmed) return;
       // An item held with the Queue button waits for the end of the turn; any other one goes in as soon as the session can take it.
       if (!(await this.free(entry, { duringTurn: !first.manual }))) return;
@@ -351,6 +353,10 @@ class PanelQueue {
 
   compacted(entry) {
     if (this.of(entry).queue.compacted()) this.changed(entry);
+  }
+
+  compactionFailed(entry) {
+    if (this.of(entry).queue.compactionFailed()) this.changed(entry);
   }
 
   dispose() {

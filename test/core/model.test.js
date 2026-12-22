@@ -272,33 +272,44 @@ test('backgroundForTab and dedupeBySession', () => {
 });
 
 test('argv builders never let text become a flag', () => {
-  assert.deepEqual(m.newSessionArgs('-x', ' n '), ['--bg', '--name', 'n', '--', '-x']);
+  assert.deepEqual(m.newSessionArgs('-x', ' n '), ['--bg', '--name=n', '--', '-x']);
   assert.deepEqual(m.newSessionArgs('--dangerously-skip-permissions'), ['--bg', '--', '--dangerously-skip-permissions']);
   assert.deepEqual(m.newSessionArgs(), ['--bg'], 'no prompt: the session starts idle and waits for its first message');
-  assert.deepEqual(m.newSessionArgs('', 'n'), ['--bg', '--name', 'n']);
+  assert.deepEqual(m.newSessionArgs('', 'n'), ['--bg', '--name=n']);
   assert.deepEqual(m.newSessionArgs(undefined, undefined), ['--bg']);
-  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: 'n' }), ['--resume', SID, '--bg', '--name', 'n']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: 'n' }), ['--resume', SID, '--bg', '--name=n']);
   assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID }, 'go'), ['--resume', SID, '--bg', '--', 'go']);
   assert.deepEqual(m.renameArgs(SID, '  acme/billing:\n ap '), ['--resume', SID, '--bg', '--', '/rename acme/billing: ap']);
   assert.deepEqual(m.renameArgs(SID, '--dangerously-skip-permissions'), ['--resume', SID, '--bg', '--', '/rename --dangerously-skip-permissions']);
 });
 
-test('argv builders reject a name that starts with a dash and ids that are not UUIDs', () => {
-  assert.throws(() => m.newSessionArgs('p', '--dangerously-skip-permissions'), /start with/);
-  assert.throws(() => m.newSessionArgs('p', '  -p'), /start with/);
-  assert.throws(() => m.moveToBackgroundArgs({ sessionId: SID, name: '-x' }), /start with/);
+test('argv builders pass a name that starts with a dash or holds = as one --name= element, whole, and reject ids that are not UUIDs', () => {
+  assert.deepEqual(m.newSessionArgs('p', '--dangerously-skip-permissions'), ['--bg', '--name=--dangerously-skip-permissions', '--', 'p']);
+  assert.deepEqual(m.newSessionArgs('p', '  -p'), ['--bg', '--name=-p', '--', 'p']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: '-x=y' }), ['--resume', SID, '--bg', '--name=-x=y']);
+  const long = 'x'.repeat(5000);
+  assert.deepEqual(m.newSessionArgs('p', long), ['--bg', `--name=${long}`, '--', 'p']);
+  assert.deepEqual(m.renameArgs(SID, long), ['--resume', SID, '--bg', '--', `/rename ${long}`]);
+  for (const blank of ['', '   ', '\n', null, undefined, '\u202e\u0007']) {
+    assert.deepEqual(m.newSessionArgs('p', blank), ['--bg', '--', 'p'], JSON.stringify(blank));
+    assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: blank }), ['--resume', SID, '--bg'], JSON.stringify(blank));
+    assert.throws(() => m.renameArgs(SID, blank), /name cannot be empty/, JSON.stringify(blank));
+  }
+  assert.throws(() => m.renameArgs('u', ''), /session id/, 'the session id is checked before the name');
   for (const bad of ['u', '-p', '../x', `${SID} --x`, undefined]) {
     assert.throws(() => m.moveToBackgroundArgs({ sessionId: bad }), /session id/, String(bad));
     assert.throws(() => m.renameArgs(bad, 'n'), /session id/, String(bad));
   }
 });
 
-test('cleanName: one clean line of at most 200 characters', () => {
+test('cleanName: one clean line, never cut', () => {
   assert.equal(m.cleanName('\n'), '');
   assert.equal(m.cleanName('a\u001b[31m\r\nb\u202ec'), 'a[31m bc');
   assert.equal(m.cleanName('x'.repeat(200)).length, 200);
-  assert.equal(m.cleanName('x'.repeat(201)).length, 200);
-  assert.equal(m.cleanName('😀'.repeat(150)).length, 200);
+  assert.equal(m.cleanName('x'.repeat(201)).length, 201);
+  assert.equal(m.cleanName('x'.repeat(5000)).length, 5000);
+  assert.equal(m.cleanName('😀'.repeat(150)), '😀'.repeat(150));
+  assert.equal(m.cleanName('--dangerously-skip-permissions'), '--dangerously-skip-permissions');
   assert.equal(m.cleanName(null), '');
   assert.equal(m.cleanName('日本語 \u0007 テスト'), '日本語 テスト');
 });
@@ -655,4 +666,12 @@ test('B3: interrupted and rewound across STATES, icon, state word, labels, count
   assert.deepEqual([...rows].sort(m.comparator('statusDesc')).map((x) => x.name), ['c-rew', 'd-saved', 'b-int', 'a-fail']);
   assert.ok(m.STATUS_ORDER.every((k) => m.STATES[k]), 'every sorted state has a look');
   assert.deepEqual(Object.keys(m.STATES).sort(), [...m.STATUS_ORDER].sort());
+});
+
+test('shared corpus: a field of the wrong type counts as absent, and only objects are agent rows', () => {
+  const sup = { kind: 'background', sessionId: 'old', state: 'stopped', rewoundTo: 'new', continued: true };
+  assert.equal(m.stateOf(sup), 'rewound');
+  for (const continued of [1, 'true', 'yes', {}, []]) assert.equal(m.stateOf({ ...sup, continued }), 'stopped', JSON.stringify(continued));
+  for (const rewoundTo of [5, '', null, {}, ['new']]) assert.equal(m.stateOf({ ...sup, rewoundTo }), 'stopped', JSON.stringify(rewoundTo));
+  assert.deepEqual(m.parseAgents('[{"id":"a"},[],[{"id":"b"}],null,1,"x",true]'), [{ id: 'a' }]);
 });

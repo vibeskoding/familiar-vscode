@@ -21,7 +21,7 @@ const RECENT_LIST_MS = 1000;
 const trashLine = (files, root) => `${files} file(s) move to Familiar's trash (${root}); ${RESTORE_COMMAND_TITLE} brings them back:`;
 
 /** True while the row's process runs anywhere: a background pid, a terminal, or a chat panel here or in another window. */
-const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || r.pid);
+const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || model.hasPid(r) || model.isLiveJob(r));
 
 /** Where a running row lives, for the refusal message. */
 function whereRuns(r) {
@@ -40,7 +40,7 @@ function blockReason(rows, title) {
 const onlyStoppable = (running) => running.every((r) => r.kind === 'background' && !r.inPanel && !r.inOtherWindow && ids.isJobId(r.id));
 
 /** True while a row listed after a stop still has a live process: a chat panel, or a pid that still answers (a listing may be a moment old). */
-const stillRuns = (r) => Boolean(r.inPanel || r.inOtherWindow || (r.pid && host.alive(r.pid)));
+const stillRuns = (r) => Boolean(r.inPanel || r.inOtherWindow || (model.hasPid(r) && host.alive(r.pid)));
 
 /** Identity of a plan item: what is moved to the trash. */
 const itemKey = (item) => `${item.kind}:${item.rel}`;
@@ -126,7 +126,7 @@ class Deletion {
    */
   async isRunning(sessionId, freshness = {}) {
     const asked = freshness.startedAfter === undefined ? freshness : { ...freshness, startedAfter: Date.now() };
-    return (await this.liveRows(sessionId, asked)).some((r) => r.pid && host.alive(r.pid));
+    return (await this.liveRows(sessionId, asked)).some((r) => model.hasPid(r) && host.alive(r.pid));
   }
 
   /**

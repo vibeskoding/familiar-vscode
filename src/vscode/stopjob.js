@@ -14,7 +14,7 @@ const POLL_MS = 500;
 function createStopJob({ runJob, cwdFor, agents, life, timeoutMs }) {
   return async function stopJob(row) {
     await runJob('stop', row.id, cwdFor(row));
-    if (row.pid) return host.waitForExit(row.pid, timeoutMs);
+    if (model.hasPid(row)) return host.waitForExit(row.pid, timeoutMs);
     const end = Date.now() + timeoutMs;
     for (;;) {
       const rows = (await agents.list()).filter((r) => r.sessionId === row.sessionId);

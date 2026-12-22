@@ -16,6 +16,11 @@ const KEY_SEPARATOR = '\u0000';
 /** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
 const newEpoch = () => crypto.randomBytes(EPOCH_BYTES).toString('base64url');
 
+// `inPanel`, `inOtherWindow` and `continued` are written only as the boolean `true` by our own code (`core/sources.js`,
+// `core/projects.js`), so the `src/vscode` files test them by truthiness; the strict rule (`model.isFlag`) governs the
+// model, where a row from `claude agents --json` could carry any type. `pid` is different: it comes from the CLI, so every
+// liveness decision in `src/vscode` uses `model.hasPid` (or `model.isRunningJob`, which adds the listed working state).
+
 /** The tooltip row that says which window a chat-panel session is open in: for the Chat Panel group and for panel rows of Background. */
 function windowRow(session, section) {
   const shown = section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow));
@@ -65,10 +70,10 @@ class SessionItem extends vscode.TreeItem {
  * while its process runs (Stop and Kill match that).
  */
 function contextOf(s, section, folders, retry = false) {
-  if (section === 'archived') return s.pid ? 'archived.running' : 'archived';
+  if (section === 'archived') return model.hasPid(s) ? 'archived.running' : 'archived';
   if (s.inPanel) return `${section}.panelHere`;
   if (s.inOtherWindow) return `${section}.panelOther`;
-  const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
+  const kind = s.kind === 'background' ? `${section}.bg.${model.hasPid(s) ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
   return `${model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind}${retry ? '.retry' : ''}${s.dismissing ? '.dismissing' : ''}`;
 }
 

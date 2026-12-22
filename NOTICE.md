@@ -42,9 +42,15 @@ refers to the following identifiers of Anthropic's software only so that it can 
 
 ### Shipped in the extension package
 
-No third-party code. The packaged extension contains only Familiar's own code (one bundled file, `dist/extension.js`), its
-own media, its manifest, its documentation, and its licence. Familiar has no runtime dependencies. The `vscode` API is
-provided by the editor at run time and is not bundled.
+The extension host bundle (`dist/extension.js`) contains only Familiar's own code; the `vscode` API is provided by the editor
+at run time and is not bundled. The chat panel's page (`dist/webview/`) bundles three libraries, each pinned in
+`package.json` and compared in [`docs/dependencies-transcript.md`](docs/dependencies-transcript.md):
+
+| Library | Version | Licence | Used for |
+|---|---|---|---|
+| [marked](https://github.com/markedjs/marked) | 18.4.2 | MIT, © the marked authors | Markdown of assistant messages |
+| [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause, © the highlight.js contributors; the licence text ships in `dist/webview/LICENSES.txt` | Code colouring, language files loaded on demand |
+| [@mermaid-js/tiny](https://github.com/mermaid-js/mermaid) | 12.4.1 | MIT, © Knut Sveidqvist and the Mermaid contributors, with the licences of the packages it bundles (listed in the header of the file) | Diagram preview, loaded on the first diagram only |
 
 One third-party asset ships: the path data of five icons of the chat panel header (`bookmark`, `history`, `add`,
 `root-folder`, `close`), copied into `src/core/panel-icons.js` from

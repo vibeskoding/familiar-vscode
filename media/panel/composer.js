@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'digest', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -396,7 +396,7 @@
     el.ctxtext.hidden = !session.ctx;
     el.ctxtext.textContent = session.ctx || '';
     el.ctxtext.title = session.ctx ? t('cmp.ctx.text.aria', { text: session.ctx }) : '';
-    el.status.hidden = [el.branch, el.pr, el.tasks, el.ctxtext].every((node) => node.hidden);
+    el.status.hidden = [el.branch, el.pr, el.tasks, el.ctxtext, el.digest].every((node) => node.hidden);
     layoutStatus();
   }
 

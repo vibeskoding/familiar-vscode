@@ -2,6 +2,10 @@
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
   'agents-copy': require('./agents-copy'),
+  'digest-copy': require('./digest-copy'),
+  'digest-seen': require('./digest-seen'),
+  'digest-tokens': require('./digest-tokens'),
+  'digest-view': require('./digest-view'),
   'agents-ledger': require('./agents-ledger'),
   'agents-model': require('./agents-model'),
   'agents-output': require('./agents-output'),

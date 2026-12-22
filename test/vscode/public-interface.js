@@ -41,7 +41,8 @@ function describe(manifest) {
   const views = Object.values(c.views || {}).flat().map((v) => v.id);
   const containers = Object.values(c.viewsContainers || {}).flat().map((v) => v.id);
   const own = new Set([...views, ...containers]);
-  const keys = whenClauses(c).flatMap((w) => w.match(OWN_KEY) || []).filter((k) => !own.has(k));
+  // A quoted string is a value (the webview type in `activeWebviewPanelId == 'familiar.panel'`), not a key.
+  const keys = whenClauses(c).flatMap((w) => w.replace(/'[^']*'/g, "''").match(OWN_KEY) || []).filter((k) => !own.has(k));
   return {
     commands: sorted(c.commands.map((x) => x.command)),
     settings: Object.fromEntries(Object.keys(c.configuration.properties).sort().map((k) => [k, settingShape(c.configuration.properties[k])])),

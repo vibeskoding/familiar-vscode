@@ -173,6 +173,17 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "familiar.panel.focusComposer",
+        "title": "Focus the Message Box",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.panel.history",
+        "title": "Show History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
         "command": "familiar.bookmarks",
         "title": "Bookmarks",
         "category": "Familiar",
@@ -443,6 +454,26 @@
         "command": "familiar.group.moveToFolder",
         "title": "Move All to Folder…",
         "category": "Familiar"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "familiar.panel.focusComposer",
+        "key": "ctrl+shift+l",
+        "mac": "cmd+shift+l",
+        "when": "activeWebviewPanelId == 'familiar.panel'"
+      },
+      {
+        "command": "familiar.panel.history",
+        "key": "ctrl+shift+h",
+        "mac": "cmd+shift+h",
+        "when": "activeWebviewPanelId == 'familiar.panel'"
+      },
+      {
+        "command": "familiar.newSession",
+        "key": "ctrl+shift+o",
+        "mac": "cmd+shift+o",
+        "when": "activeWebviewPanelId == 'familiar.panel'"
       }
     ],
     "menus": {
@@ -835,6 +866,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "familiar.panel.focusComposer",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.history",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
         {
           "command": "familiar.expandAll.projects",
           "when": "false"

@@ -580,6 +580,28 @@
     el.text.focus();
   }
 
+  /** Overlays that own Escape themselves: a dialog (history, side question), an approval card, the Bookmarks pane. */
+  const OVERLAY = '[role="dialog"], .crd-card, #pane';
+
+  /** Ctrl or Cmd+K toggles the Command menu from anywhere on the page; Escape anywhere on the page closes the box's popover first, then stops the turn (FC-SND-05). */
+  function onPageKey(event) {
+    if (logic.isCommandChord(event)) {
+      event.preventDefault();
+      if (popKind === 'menu') closePop(true);
+      else openMenu();
+      return;
+    }
+    if (event.key !== 'Escape' || event.target === el.text) return;
+    const action = logic.escapeAction({
+      popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: event.repeat,
+      composing: event.isComposing, overlay: event.target instanceof Element && Boolean(event.target.closest(OVERLAY)), handled: event.defaultPrevented,
+    });
+    if (!action) return;
+    event.preventDefault();
+    if (action === 'close') closePop(true);
+    else post('composer.stop');
+  }
+
   function onKeydown(event) {
     if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
       popKey(event);
@@ -605,7 +627,7 @@
       onInput();
     } else if (event.key === 'Escape' && session.working) {
       event.preventDefault();
-      post('composer.stop');
+      if (!event.repeat && !event.isComposing) post('composer.stop');
     } else if (event.key === 'Tab' && event.shiftKey && session.modeNext && !session.modePending) {
       // Only when one step is possible: otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
@@ -743,6 +765,7 @@
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.pop.addEventListener('keydown', popKey);
+  document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
     if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
   });

@@ -175,6 +175,8 @@ const OUTBOUND = Object.freeze({
     query: { string: MAX_TITLE_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
     rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_ROWS },
   },
+  // The keybinding of the History command: the page opens the popover, or closes it when it is open.
+  'history.toggle': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
   ...card.OUTBOUND,

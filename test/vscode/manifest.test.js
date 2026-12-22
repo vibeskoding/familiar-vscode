@@ -28,10 +28,25 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 54 commands and 15 settings', () => {
-  assert.equal(commandIds.length, 54);
-  assert.equal(new Set(commandIds).size, 54, 'command ids are unique');
+test('the manifest has 56 commands and 15 settings', () => {
+  assert.equal(commandIds.length, 56);
+  assert.equal(new Set(commandIds).size, 56, 'command ids are unique');
   assert.equal(settingKeys.length, 15);
+});
+
+test('keybindings: each one is a contributed command, scoped to the Familiar chat panel tab, with a Mac key and no duplicate chord', () => {
+  const bindings = contributes.keybindings;
+  assert.deepEqual(bindings.map((b) => b.command), ['familiar.panel.focusComposer', 'familiar.panel.history', 'familiar.newSession']);
+  const chords = new Set();
+  for (const b of bindings) {
+    assert.ok(commandIds.includes(b.command), `${b.command} is contributed`);
+    assert.equal(b.when, "activeWebviewPanelId == 'familiar.panel'", `${b.command} acts only while a Familiar tab is active`);
+    assert.ok(b.key && b.mac, `${b.command} has a key and a Mac key`);
+    for (const chord of [b.key, b.mac]) assert.ok(!chords.has(chord), `${chord} is used once`), chords.add(chord);
+  }
+  for (const id of ['familiar.panel.focusComposer', 'familiar.panel.history']) {
+    assert.equal(contributes.menus.commandPalette.find((e) => e.command === id).when, "activeWebviewPanelId == 'familiar.panel'");
+  }
 });
 
 test('contributed commands equal the commands the extension registers', async () => {

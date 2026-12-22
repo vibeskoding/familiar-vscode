@@ -199,10 +199,49 @@
   animation: cmp-pulse var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
 }
 
+/* The side-question popup's working dots: the same pulse as the transcript's. */
+.sq-dots i {
+  animation: mo-pulse-work var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
+}
+
+.sq-dots i:nth-child(2) {
+  animation-delay: var(--familiar-mo-pulse-step);
+}
+
+.sq-dots i:nth-child(3) {
+  animation-delay: calc(2 * var(--familiar-mo-pulse-step));
+}
+
+/* The agents list mark: a slow, soft pulse. */
+@keyframes mo-pulse-soft {
+  50% {
+    opacity: var(--familiar-mo-pulse-soft);
+  }
+}
+
+.agt-mark[data-state="running"],
+.agt-mark[data-state="working"] {
+  animation: mo-pulse-soft var(--familiar-mo-dur-pulse-slow) var(--familiar-mo-ease-loop) infinite;
+}
+
+/* The loading spinner of the status line keeps turning under reduced motion (icon map): a loading cue, not decoration. */
+@keyframes mo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ses-spinner {
+  animation: mo-spin var(--familiar-mo-spin-turn) linear infinite;
+}
+
 /* Reduced motion: the dots stay on, still and full; nothing else moves (durations are 0s by token). */
 @media (prefers-reduced-motion: reduce) {
   .dots i,
   .cmp-dots i,
+  .sq-dots i,
+  .agt-mark[data-state="running"],
+  .agt-mark[data-state="working"],
   .mark[data-state="running"],
   .row[data-state="running"][data-kind="agent"] .dot,
   .row[data-state="running"][data-bg] .dot,

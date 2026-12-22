@@ -319,16 +319,3 @@
     outline: var(--familiar-focus-width) solid Highlight;
   }
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .agt-mark[data-state="running"],
-  .agt-mark[data-state="working"] {
-    animation: familiar-agt-pulse var(--familiar-agt-pulse) ease-in-out infinite;
-  }
-}
-
-@keyframes familiar-agt-pulse {
-  50% {
-    opacity: var(--familiar-agt-pulse-low);
-  }
-}

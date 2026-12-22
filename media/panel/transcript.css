@@ -1927,13 +1927,6 @@ figure.diagram .diagram-source {
 .ses-spinner {
   flex: none;
   stroke-width: 2.5;
-  animation: familiar-ses-turn var(--familiar-ses-spinner-turn) linear infinite;
-}
-
-@keyframes familiar-ses-turn {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .tx-status .ses-glyph {

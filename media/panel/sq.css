@@ -207,7 +207,7 @@
   font-size: var(--familiar-sq-small-size);
 }
 
-/* The three dots of the working line (LC-165): a pulse in the activity colour, never a spinner. The period is the transcript's. */
+/* The three dots of the working line (LC-165): a pulse in the activity colour, never a spinner. The pulse is in motion.css. */
 .sq-dots {
   display: inline-flex;
   flex: none;
@@ -220,21 +220,6 @@
   height: var(--familiar-sq-dot);
   border-radius: 50%;
   background: var(--familiar-sq-activity);
-  animation: familiar-pulse var(--familiar-sq-pulse) infinite ease-in-out;
-}
-
-.sq-dots i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.sq-dots i:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sq-dots i {
-    animation: none;
-  }
 }
 
 .sq-error {

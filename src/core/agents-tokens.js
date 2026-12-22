@@ -23,9 +23,6 @@ const SIZES = Object.freeze({
   'agt-sub-max': '320px',
   'agt-sub-indent': '20px',
   'agt-gap-small': '4px',
-  // UNMEASURED motion (the reference's agent mark is not recorded): our own slow pulse; off under reduced motion.
-  'agt-pulse': '1.6s',
-  'agt-pulse-low': '0.55',
 });
 
 module.exports = { SIZES, COLOURS: Object.freeze({}) };

@@ -28,6 +28,11 @@ const SIZES = Object.freeze({
   'mo-dur-pulse': '1.2s',
   // Delay between neighbouring dots of the working indicator (UNMEASURED).
   'mo-pulse-step': '0.2s',
+  // One cycle of the slow pulse of the agents list mark (UNMEASURED; the interim value of ui-agents).
+  'mo-dur-pulse-slow': '1.6s',
+  // One turn of the loading spinner of the status line. NOT a `mo-dur-` token on purpose: the icon map keeps this spinner turning under
+  // reduced motion (a loading cue, not decoration), so it is not zeroed; UNMEASURED (the interim value of the session states).
+  'mo-spin-turn': '0.9s',
   'mo-ease-out': 'ease-out',
   'mo-ease-loop': 'ease-in-out',
   // How far a thing rises or sinks while it fades in.
@@ -36,6 +41,8 @@ const SIZES = Object.freeze({
   'mo-pane-shift': '24px',
   // The dimmest opacity of a pulsing dot.
   'mo-pulse-low': '0.3',
+  // The dimmest opacity of the agents list mark's slow pulse (UNMEASURED).
+  'mo-pulse-soft': '0.55',
   // The turn the chevron makes: the old glyph is shown rotated by this and turns to rest. Right to down is a quarter turn.
   'mo-chev-turn': '90deg',
 });

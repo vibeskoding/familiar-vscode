@@ -47,7 +47,6 @@ const SIZES = Object.freeze({
   'sq-undo-inset': '12px',
   'sq-error-glyph': '14px',
   'sq-dot': '3px',
-  'sq-pulse': '1.2s',
   'sq-scrollbar-width': '5px',
   'sq-scrollbar-radius': '3px',
   // Above the pinned prompt bar and the Bookmarks pane (FC-CGP-05), below the composer's own menus.

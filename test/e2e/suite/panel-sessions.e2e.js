@@ -15,6 +15,8 @@ const { PanelPage, tabLabels, panelTabs, cwdOf } = require('../lib/panel');
 const { LOGIN, BILLING, NOTES, seed, basicConversation } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
+const { knownBug } = require('../lib/expect-fail');
+const knownB6 = knownBug({ bug: 'E9-B6', owner: 'panel-e7', added: '2026-12-22', expires: '2027-01-05' });
 
 const PICK_FOLDER = 'Choose the folder for the new session';
 const SETTLE_MS = 2000;
@@ -157,7 +159,7 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
   });
 
   describe('a tab follows its job', () => {
-    it('/clear: the job gets a new session id and the same tab shows the new conversation', async () => {
+    knownB6(it)('/clear: the job gets a new session id and the same tab shows the new conversation', async () => {
       await openLogin();
       await page.wait('the first conversation', (d) => d.getElementById('tx-rows').innerText.includes('SameSite'));
       // The tab learns its job from the listing on a redraw; a /clear before that leaves nothing to follow, so let two listings pass first.

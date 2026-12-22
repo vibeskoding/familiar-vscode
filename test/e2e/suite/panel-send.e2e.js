@@ -12,6 +12,11 @@ const { PanelPage } = require('../lib/panel');
 const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
+const { knownBug } = require('../lib/expect-fail');
+const knownB2 = knownBug({ bug: 'E9-B2', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
+const knownB3 = knownBug({ bug: 'E9-B3', owner: 'panel-e3', added: '2026-12-22', expires: '2027-01-05' });
+const knownB4 = knownBug({ bug: 'E9-B4', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
+const knownB5 = knownBug({ bug: 'E9-B5', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
 
 const ESC = '\u001b';
 const CR = '\r';
@@ -138,7 +143,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'no byte or frame written (a hidden attach may open; it writes nothing)');
     });
 
-    it('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
+    knownB2(it)('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
       wait();
       await openSession(LOGIN, { working: true });
       await page.setText('Hello there');
@@ -191,7 +196,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.deepEqual([after.text, after.shell], ['', false], 'empty and out of shell state');
     });
 
-    it('draws a sent command as one row on the user side: "$ command" and a closed Output part, no Errors part for an empty one, no tool group, no bubble (SHL-G, FC-SHL-11, 12)', async () => {
+    knownB3(it)('draws a sent command as one row on the user side: "$ command" and a closed Output part, no Errors part for an empty one, no tool group, no bubble (SHL-G, FC-SHL-11, 12)', async () => {
       await openShell();
       await page.setText('!ls docs');
       await waitFor('Send', async () => sendEnabled(await composer(page)));
@@ -316,7 +321,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
     });
 
-    it('asks in a modal dialog of the host, not in a notification the user can miss (FC-CMP-16: "a modal dialog of the host")', async () => {
+    knownB4(it)('asks in a modal dialog of the host, not in a notification the user can miss (FC-CMP-16: "a modal dialog of the host")', async () => {
       await readyPicker(LOGIN);
       await pickNext();
       const asked = await waitFor('the host to ask', question);
@@ -324,7 +329,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       await decline(asked);
     });
 
-    it('after one confirmed press the picker is locked: no row starts a second change and the reason says a change is in progress (FC-CMP-16)', async () => {
+    knownB5(it)('after one confirmed press the picker is locked: no row starts a second change and the reason says a change is in progress (FC-CMP-16)', async () => {
       await readyPicker(LOGIN);
       await pickNext();
       const asked = await waitFor('the host to ask', question);

@@ -3250,6 +3250,22 @@
           "source": "text"
         }
       }
+    },
+    {
+      "id": "list-items-text-between-two-separators-is-not-an-item",
+      "description": "text between two separators is not an item: only white space may come before the last separator, so line 1 is no item, the list ends and line 2 is not read",
+      "input": [
+        "Decided for you\n1. \u2028a\u2029x\n2. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
     }
   ]
 }

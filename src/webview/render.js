@@ -19,7 +19,7 @@ const fillText = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name
 /** The agent tally: tokens, tools (singular for one) and elapsed time joined by a middle dot; a part that is not known is left out. */
 function tallyText(tally, t) {
   const known = {
-    tokens: tally.tokens === undefined ? undefined : format.figure(tally.tokens, t),
+    tokens: tally.tokens === undefined ? undefined : format.tokens(tally.tokens, t),
     tools: tally.tools === undefined ? undefined : tally.tools,
     time: tally.ms === undefined ? undefined : format.duration(tally.ms, t),
   };

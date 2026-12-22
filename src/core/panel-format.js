@@ -25,6 +25,12 @@ function figure(n, t) {
   return t('fmt.k', { n: `${Math.floor(tenths / 10)}.${tenths % 10}` });
 }
 
+/** Tokens in an agent tally (FC-TRN-07): exact below 1,000, else thousands with one decimal (`221.7k`), rounded half up. */
+function tokens(n, t) {
+  if (!Number.isInteger(n) || n < 0) throw new RangeError('a token count is a non-negative integer');
+  return n < THOUSAND ? String(n) : t('fmt.k', { n: (Math.floor((n + 50) / 100) / 10).toFixed(1) });
+}
+
 /** Elapsed time: `42s`, `3m 5s`, `2h 7m` (the catalogue's fmt.time keys). `ms` is a non-negative number; fractions of a second are dropped. */
 function duration(ms, t) {
   const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
@@ -40,4 +46,4 @@ function size(bytes, t) {
   return t(key, { n: (Math.round((value / unit) * 10) / 10).toFixed(1) });
 }
 
-module.exports = { figure, duration, size, WHOLE_THOUSANDS_FROM, MILLIONS_FROM };
+module.exports = { figure, tokens, duration, size, WHOLE_THOUSANDS_FROM, MILLIONS_FROM };

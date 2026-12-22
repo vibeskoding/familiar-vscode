@@ -39,3 +39,16 @@ test('size: KiB below 1 MiB, MiB from it, one decimal', () => {
   assert.equal(size(0, t), '0.0 KiB');
   assert.equal(size(-1, t), '0.0 KiB');
 });
+
+test('tokens: the agent tally writes thousands with one decimal even above 10k (FC-TRN-07: 221.7k), exact below 1,000', () => {
+  const { tokens } = require('../../src/core/panel-format');
+  assert.equal(tokens(221700, t), '221.7k');
+  assert.equal(tokens(999, t), '999');
+  assert.equal(tokens(1000, t), '1.0k');
+  assert.equal(tokens(1049, t), '1.0k');
+  assert.equal(tokens(1050, t), '1.1k');
+  assert.equal(tokens(12000, t), '12.0k');
+  assert.equal(tokens(0, t), '0');
+  assert.throws(() => tokens(-1, t), RangeError);
+  assert.throws(() => tokens(1.5, t), RangeError);
+});

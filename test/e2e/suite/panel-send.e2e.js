@@ -11,11 +11,7 @@ const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
 const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
-const { knownBug } = require('../lib/expect-fail');
 const { waitFor, waitPast } = require('../lib/wait');
-
-// Found by wave 3 QA on 6a469b7 (2026-12-22): the typed draft is cleared when Enter is pressed while the session waits (FC-SND-09 says it stays).
-const draftLostWhileWaiting = knownBug({ bug: 'QA-W3-DRAFT-WAIT', owner: 'composer (unassigned)', added: '2026-12-22', expires: '2027-01-05' });
 
 const ESC = '\u001b';
 const CR = '\r';
@@ -165,27 +161,22 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'no byte or frame written (a hidden attach may open; it writes nothing)');
     });
 
-    draftLostWhileWaiting(it)('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
-      try {
-        wait();
-        await openSession(LOGIN, { working: true });
-        await page.setText('Hello there');
-        await page.wait('the reason', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
-        await page.key('Enter');
-        assert.equal((await composer(page)).text, 'Hello there', 'the draft stays in the box (FC-SND-09: "the typed draft stays")');
-        const held = await composer(page);
-        assert.ok(held.send.hidden || held.send.disabled === 'true', `Send is disabled: ${JSON.stringify(held.send)}`);
-        assert.ok(held.queue.hidden || held.queue.disabled === 'true', `Queue is disabled: ${JSON.stringify(held.queue)}`);
-        ends();
-        await waitFor('the reason to go and the draft to be sendable', async () => {
-          const c = await composer(page);
-          return !REASON.test(await page.pageText()) && ((!c.send.hidden && c.send.disabled === 'false') || (!c.queue.hidden && c.queue.disabled === 'false'));
-        });
-        assert.equal((await composer(page)).text, 'Hello there', 'the held-back draft is still there');
-      } finally {
-        // Under the known-bug marker the failure ends the test at once; the held send is still being answered by the host, and its frame must not land in the next test.
-        await waitPast(SETTLE_AND_CONFIRM_MS, 'the host finishes the refused send before the next test resets');
-      }
+    it('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
+      wait();
+      await openSession(LOGIN, { working: true });
+      await page.setText('Hello there');
+      await page.wait('the reason', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
+      await page.key('Enter');
+      assert.equal((await composer(page)).text, 'Hello there', 'the draft stays in the box (FC-SND-09: "the typed draft stays")');
+      const held = await composer(page);
+      assert.ok(held.send.hidden || held.send.disabled === 'true', `Send is disabled: ${JSON.stringify(held.send)}`);
+      assert.ok(held.queue.hidden || held.queue.disabled === 'true', `Queue is disabled: ${JSON.stringify(held.queue)}`);
+      ends();
+      await waitFor('the reason to go and the draft to be sendable', async () => {
+        const c = await composer(page);
+        return !REASON.test(await page.pageText()) && ((!c.send.hidden && c.send.disabled === 'false') || (!c.queue.hidden && c.queue.disabled === 'false'));
+      });
+      assert.equal((await composer(page)).text, 'Hello there', 'the held-back draft is still there');
     });
   });
 

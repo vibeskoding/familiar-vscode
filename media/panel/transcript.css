@@ -894,13 +894,16 @@ figure.diagram {
   font-size: var(--familiar-tx-small-size);
 }
 
-kbd {
+.stop-hint kbd {
   display: inline-block;
   box-sizing: border-box;
   min-width: var(--familiar-tx-kbd-width);
   height: var(--familiar-tx-kbd-height);
   text-align: center;
   line-height: calc(var(--familiar-tx-kbd-height) - 2 * var(--familiar-divider-width));
+}
+
+kbd {
   padding: 0 var(--familiar-tx-chip-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-kbd-border);
   border-radius: var(--familiar-tx-chip-radius);

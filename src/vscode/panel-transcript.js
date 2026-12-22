@@ -184,7 +184,9 @@ class Transcripts {
   workingOf(entry, tx) {
     if (!entry.working) return null;
     const turn = tx.session.turnState();
-    return { since: Math.max(0, Math.floor(turn.open ? turn.since || 0 : 0)), phase: turn.open ? turn.phase : 'think' };
+    // A tail that already shows the answer keeps the start the page has, so the elapsed time does not restart.
+    const since = turn.open ? turn.since || 0 : tx.working ? tx.working.since : 0;
+    return { since: Math.max(0, Math.floor(since)), phase: turn.open ? turn.phase : 'think' };
   }
 
   /** Tell the page when the working line should show or hide. */

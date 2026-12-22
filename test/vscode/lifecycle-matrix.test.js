@@ -748,7 +748,8 @@ test('LC-W01 bullets and menus for one folder seen from this window: same folder
     await w.refresh();
     await waitFor(async () => (await sessionsOf(w.view('background'))).length === 4, 'four rows');
     const by = Object.fromEntries((await sessionsOf(w.view('background'))).map((i) => [i.label, i]));
-    const colour = (name) => by[name].iconPath.color.id;
+    // A working row draws the own amber ring (media/working-*.svg) whatever the folder; no folder colour (purple, orange) replaces it.
+    const colour = (name) => path.basename(by[name].iconPath.dark.path) === 'working-dark.svg' && path.basename(by[name].iconPath.light.path) === 'working-light.svg' ? 'charts.blue' : 'other';
     assert.equal(colour('same'), 'charts.blue');
     assert.equal(colour('sub'), 'charts.blue', 'inside this window\'s folder: its state colour, not a warning colour');
     assert.equal(colour('parent'), 'charts.blue', 'Background shows the state colour, not the purple of a parent folder');

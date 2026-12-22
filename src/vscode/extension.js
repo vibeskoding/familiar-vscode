@@ -170,6 +170,13 @@ function activate(context) {
       light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-light.svg')),
       dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-dark.svg')),
     } : undefined,
+    // The working bullet: an animated ring of the size of the dot and ring bullets (a codicon cannot be sized); Uris only, no file is read here.
+    statusAssets: context.extensionPath ? {
+      working: {
+        light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-light.svg')),
+        dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-dark.svg')),
+      },
+    } : undefined,
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and add-folder button follow the views' redraws.
   const panelInput = new PanelInput({

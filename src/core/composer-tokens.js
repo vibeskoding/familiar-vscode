@@ -69,7 +69,6 @@ const SIZES = Object.freeze({
   // Left footer (LC-075 to LC-079, LC-087): add and commands pitch 28 so their centres sit at 19 and 47; the agents mark is two animated dots; model and effort 5 apart.
   'cmp-icon-btn': '28px',
   'cmp-chip-pad': '4px',
-  'cmp-lead-pull': '2px',
   'cmp-agent-dot': '3px',
   'cmp-agent-dot-gap': '1.5px',
   // UNMEASURED (spec-diff v0, 2026-12-22): the pulse period, easing and offset are our own values until a recording of the reference arrives; no parity is claimed.

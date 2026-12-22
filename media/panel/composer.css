@@ -191,14 +191,7 @@
   color: var(--familiar-fg); /* the reference draws both glyphs in the text colour, not the icon colour (colour sample 14, dE 15 otherwise) */
 }
 
-/* The footer starts 6 in from the box border (LC-081 right inset 6), so the add glyph, 14 into a 28 wide button, would sit at 21: the add button
-   steps back by the lead and the commands button gives it back, which keeps every later item where it was (LC-075: 19, LC-076: 47, LC-087: 75). */
-#cmp-add {
-  margin-left: calc(-1 * var(--familiar-cmp-lead-pull));
-}
-
 .cmp-cmds {
-  margin-right: var(--familiar-cmp-lead-pull);
   margin-left: calc(-1 * var(--familiar-cmp-footer-gap));
 }
 

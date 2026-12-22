@@ -9,6 +9,7 @@ const { PANE_OVERLAY_BELOW_PX } = tokens;
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 // The header and the transcript each have a stylesheet; both follow the same rules.
 const css = ['panel.css', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8')).join('\n');
+const composerTokens = require('../../src/core/composer-tokens');
 const px = (name) => Number.parseFloat(tokens.SIZES[name]);
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {

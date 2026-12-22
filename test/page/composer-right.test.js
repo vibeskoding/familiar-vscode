@@ -42,11 +42,12 @@ const SESSION = (extra = {}) => ({
   clock: { visible: true, state: 'warm', minutes: 60 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
 });
 
-async function open(width) {
-  const page = await browser.openPage(chrome, server, { width, height: 260, theme: 'vscode-dark' });
+async function open(width, theme = 'vscode-dark', extraClass = '') {
+  const page = await browser.openPage(chrome, server, { width, height: 260, theme });
   page.onMessage = () => {};
   await browser.load(page);
   await page.waitFor("document.getElementById('cmp-box') && window.familiarComposerLogic", { what: 'the composer' });
+  if (extraClass) await q(page, `document.body.classList.add(${JSON.stringify(extraClass)}), true`);
   await page.evaluate(`(() => { const v = ${JSON.stringify(DARK)}; for (const k in v) document.documentElement.style.setProperty(k, v[k]); document.body.style.background = '#1f1f1f'; return true; })()`);
   return page;
 }
@@ -69,17 +70,17 @@ test('bypass at 900 px: clock glyph and 60m, crossed shield with the full name, 
   await page.frames();
   assert.equal(await glyph(page, 'cmp-clock'), '#ci-clock');
   assert.equal(await q(page, "document.getElementById('cmp-clock-text').textContent"), '60m');
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-clock-text')).color"), 'rgb(157, 157, 157)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-clock-text')).color"), 'rgb(152, 152, 153)', 'minutes: the fixed dark ink');
   assert.equal(await q(page, "document.getElementById('cmp-mode-name').textContent"), 'Bypass permissions');
   assert.equal(await visible(page, '#cmp-mode-name'), true);
   assert.equal(await visible(page, '#cmp-mode-short'), false);
   assert.equal(await visible(page, '#cmp-mode .icon-off'), true);
   assert.equal(await visible(page, '#cmp-mode .icon:not(.icon-off)'), false);
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-mode')).color"), 'rgb(248, 81, 73)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-mode')).color"), 'rgb(255, 177, 176)');
   assert.equal(await glyph(page, 'cmp-send'), '#ci-arrow-up');
   assert.deepEqual(await rect(page, 'cmp-send'), { w: 26, h: 26 });
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-send')).color"), 'rgb(248, 81, 73)', 'danger arrow');
-  assert.notEqual(await q(page, "getComputedStyle(document.getElementById('cmp-send')).backgroundColor"), 'rgb(248, 81, 73)', 'a tinted fill, not solid');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-send')).color"), 'rgb(182, 73, 81)', 'arrow');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-send')).backgroundColor"), 'rgb(64, 40, 42)', 'the tinted fill');
   const box = await rect(page, 'cmp-box');
   assert.ok(box.h >= 75 && box.h <= 77, `box height ${box.h}`);
   await shot(page, 900, 'cmpR-900-bypass.png');
@@ -94,7 +95,7 @@ test('the border is danger-coloured in bypass only while the box has focus', { s
   assert.equal(await border(), 'rgb(60, 60, 60)');
   await q(page, "document.getElementById('cmp-text').focus(), true");
   await page.frames();
-  assert.equal(await border(), 'rgb(190, 17, 0)');
+  assert.equal(await border(), 'rgb(247, 92, 102)');
   await shot(page, 900, 'cmpR-900-bypass-focus.png');
   await page.close();
 });
@@ -118,8 +119,8 @@ test('working: the clock is hidden and Stop replaces Send as a filled square, ti
   assert.equal(await visible(page, '#cmp-send'), false);
   assert.equal(await glyph(page, 'cmp-stop'), '#ci-stop-fill');
   assert.deepEqual(await rect(page, 'cmp-stop'), { w: 26, h: 26 });
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).color"), 'rgb(248, 81, 73)');
-  assert.notEqual(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).backgroundColor"), 'rgb(248, 81, 73)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).color"), 'rgb(182, 73, 81)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).backgroundColor"), 'rgb(64, 40, 42)');
   assert.equal(await q(page, "getComputedStyle(document.querySelector('#cmp-stop .icon')).width"), '12px');
   await shot(page, 900, 'cmpR-900-working.png');
   await page.close();
@@ -151,4 +152,20 @@ test('unfocused bypass is neutral; typed text enables Send; the chips row (ring,
   assert.equal(await q(page, "document.getElementById('cmp-send').getAttribute('aria-disabled')"), 'false');
   await shot(page, 900, 'cmpR-900-bypass-typed.png');
   await page.close();
+});
+
+test('colour pass: under a dark theme the bypass roles are the measured values; under a light theme and high contrast they stay the theme variables', { skip }, async () => {
+  const roles = (page) => q(page, `(() => { const c = (id, p) => getComputedStyle(document.getElementById(id))[p]; return [c('cmp-mode', 'color'), c('cmp-send', 'color'), c('cmp-send', 'backgroundColor'), c('cmp-clock-text', 'color'), c('cmp-box', 'borderTopColor'), getComputedStyle(document.getElementById('cmp-text'), '::placeholder').color]; })()`);
+  for (const [theme, expected] of [
+    ['vscode-dark', ['rgb(255, 177, 176)', 'rgb(182, 73, 81)', 'rgb(64, 40, 42)', 'rgb(152, 152, 153)', 'rgb(247, 92, 102)', 'rgb(152, 152, 153)']],
+    ['vscode-light', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)', 'rgb(152, 152, 152)']],
+    ['vscode-dark+hc', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)', 'rgb(152, 152, 152)']],
+  ]) {
+    const page = await open(900, theme === 'vscode-dark+hc' ? 'vscode-dark' : theme, theme === 'vscode-dark+hc' ? 'vscode-high-contrast' : '');
+    await page.post(SESSION());
+    await q(page, "document.getElementById('cmp-text').focus(), true");
+    await page.frames();
+    assert.deepEqual(await roles(page), expected, theme);
+    await page.close();
+  }
 });

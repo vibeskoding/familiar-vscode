@@ -268,6 +268,13 @@ const prop = (name) => `${PREFIX}${name}`;
 const FIXED = Object.freeze({
   'ref-muted': '#989899', // F5, 24: action glyphs and the reply time; descriptionForeground and icon.foreground #8C8C8C are dE 4.1 away
   meta: '#989899', // 19-meta: meta text of a tool row
+  // Bypass and clock roles of the composer (SR-11 to SR-15): no 2026 Dark variable is within dE 3.
+  'cmp-bypass-border': '#F75C66',
+  'cmp-bypass-ink': '#FFB1B0',
+  'cmp-bypass-fill': '#40282A',
+  'cmp-bypass-arrow': '#B64951',
+  'cmp-clock-ink': '#989899',
+  'cmp-placeholder': '#989899',
 });
 
 /** Where the fixed colours apply. */

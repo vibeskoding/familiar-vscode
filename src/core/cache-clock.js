@@ -112,4 +112,20 @@ function clockOf(records, index, hostNow) {
   return { state: remaining * COOLING_DIVISOR <= ttlMs ? 'cooling' : 'warm', reason: null, ttl, minutes: Math.ceil(remaining / MS_PER_MINUTE) };
 }
 
-module.exports = { TTL_SECONDS, DEFAULT_TTL, parseTimestamp, isReply, qualifies, usageOf, cacheClock };
+/**
+ * The clock of the panel's footer while a turn runs (decision D-clock). The shared `cacheClock` hides the clock while the session works,
+ * and the shared corpus pins that, so this is a separate function the corpus does not pin. While a turn works, the turn's own requests keep
+ * refreshing the cache (their records are written only when each request ends, p99 about 55 s), so reading the age of the last record would
+ * show a false cooling or cold: the clock shows the full lifetime of the last record's TTL, warm, never cooling or cold. Where the idle
+ * reading would be hidden (no counting reply, no cache tokens, a compaction) it stays hidden. When the turn ends the caller goes back to
+ * `cacheClock`, which counts from the last real reply of the turn (a failed or stopped turn leaves its error reply out, as it always did).
+ * O(n) time (one backward scan), O(1) space.
+ */
+function workingClock(records, now, context) {
+  const rest = isObject(context) ? { ...context, sessionState: undefined } : undefined;
+  const idle = cacheClock(records, now, rest);
+  if (idle.state === 'hidden') return idle;
+  return { state: 'warm', reason: null, ttl: idle.ttl, minutes: TTL_SECONDS[idle.ttl] / 60 };
+}
+
+module.exports = { TTL_SECONDS, DEFAULT_TTL, parseTimestamp, isReply, qualifies, usageOf, cacheClock, workingClock };

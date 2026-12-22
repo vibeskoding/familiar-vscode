@@ -163,6 +163,14 @@ test('working: the clock stays and Stop replaces Send as a filled square, solid 
   await page.frames();
   assert.equal(await visible(page, '#cmp-clock'), true);
   assert.equal(await q(page, "document.getElementById('cmp-clock-text').textContent"), '4m');
+  assert.equal(await q(page, "document.getElementById('cmp-clock').getAttribute('aria-label')"), 'Prompt cache: 4 minutes left');
+  await page.post(SESSION({ working: true, clock: { visible: true, state: 'warm', minutes: 60 } }));
+  await page.frames();
+  assert.equal(await q(page, "document.getElementById('cmp-clock-text').textContent"), '60m');
+  assert.equal(await q(page, "document.getElementById('cmp-clock').getAttribute('aria-label')"), 'Prompt cache: 60 minutes left');
+  assert.equal(await q(page, "document.getElementById('cmp-clock').dataset.state"), 'warm');
+  await page.post(SESSION({ working: true, clock: { visible: true, state: 'warm', minutes: 4 } }));
+  await page.frames();
   assert.equal(await visible(page, '#cmp-send'), false);
   assert.equal(await glyph(page, 'cmp-stop'), '#ci-stop-fill');
   assert.deepEqual(await rect(page, 'cmp-stop'), { w: 26, h: 26 });

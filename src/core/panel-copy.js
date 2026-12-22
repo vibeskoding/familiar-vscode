@@ -319,6 +319,8 @@ const WEBVIEW_KEYS = Object.freeze([
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
+  // ---- opening ----
+  'st.loading.aria',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */

@@ -215,6 +215,20 @@
   background: var(--familiar-code-bg);
 }
 
+.thumb-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+/* A chip inside the text sits on the text line like a word. */
+.chip.inline {
+  vertical-align: middle;
+  margin-inline: 1px;
+}
+
 /* A message that waits (Sending or Queued) is grey until it is Sent (FC-TRN-21). */
 .tx-item.pending[data-state="sending"] .bubble-text,
 .tx-item.pending[data-state="queued"] .bubble-text {

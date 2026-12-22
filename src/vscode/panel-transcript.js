@@ -90,6 +90,7 @@ class Transcripts {
       .on('transcript.full', guarded((entry, msg) => this.onFull(entry, msg)))
       .on('transcript.rows', guarded((entry, msg) => this.onRows(entry, msg)))
       .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
+      .on('transcript.image', (entry, msg) => this.onImage(entry, msg))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
       .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
       .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
@@ -258,6 +259,19 @@ class Transcripts {
     if (!file || !ids.isAbsolutePath(file.path) || NETWORK_PATH.test(file.path)) return;
     const st = await fs.promises.stat(file.path).catch(() => undefined);
     if (st && st.isFile()) await this.open.file(file.path, file.line);
+  }
+
+  /**
+   * A picture of a prompt for the page's thumbnail: read from the session file now, sent as base64 with its type, or `{ n }` alone when the
+   * transcript does not hold it (the page keeps a placeholder). Never throws: a read that fails is the same answer. The page's id is a plain
+   * number; no path or file name comes from the page.
+   */
+  async onImage(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx) return;
+    const found = await tx.session.imageOf(msg.item, msg.n).catch(() => undefined);
+    if (entry.disposed || msg.epoch !== tx.session.epoch) return;
+    this.post(entry, panelProtocol.message('transcript.imageData', { epoch: msg.epoch, item: msg.item, n: msg.n, ...(found ? { mime: found.mime, data: found.data } : {}) }));
   }
 
   async onCopy(entry, msg) {

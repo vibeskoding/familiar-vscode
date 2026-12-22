@@ -150,3 +150,76 @@ test('bubble: radius 12, text #D6D6D6 in a dark theme, chevron 14 wide and 18 fr
     await done();
   }
 });
+
+// A real 8 x 4 PNG (red and blue) the browser can decode.
+const PNG_8X4 = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAQ0lEQVR4nA3LQQHAQAwCQZxEClIiBSm3TpASK+38RxIjLFZEPFFxQjJjbNbEPFNzRgoTHDYkvNBw+UeZ4rIl5ZWWKx+03y3N8IcT5wAAAABJRU5ErkJggg==';
+const image = (data = PNG_8X4) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data } });
+
+test('an image-only message shows its thumbnail and no empty text, no "…" and no chevron; the thumbnail is a real img made from the picture', { skip }, async () => {
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: [image()] } });
+  t.text('seen');
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.tx-item.user .thumb img')", { what: 'the thumbnail' });
+    assert.equal(await q(page, "document.querySelectorAll('.tx-item.user .bubble-text').length"), 0, 'no empty text box');
+    assert.equal(await q(page, "document.querySelectorAll('.tx-item.user .bubble-chev').length"), 0, 'no chevron');
+    assert.equal(await q(page, "document.querySelector('.tx-item.user .bubble').classList.contains('clampable')"), false);
+    assert.ok(!(await q(page, "document.querySelector('.tx-item.user .bubble').textContent")).includes('…'), 'no ellipsis');
+    assert.match(await q(page, "document.querySelector('.thumb img').getAttribute('src')"), /^data:image\/png;base64,/);
+    assert.equal(await q(page, "(() => { const i = document.querySelector('.thumb img'); return i.complete && i.naturalWidth > 0; })()"), true, 'it decodes: the CSP lets a data URL in');
+    const thumb = await box(page, '.chip .thumb');
+    assert.deepEqual([thumb.w, thumb.h], [25, 18]);
+    assert.deepEqual(await q(page, "[...document.querySelectorAll('.chip')].map((c) => c.textContent)"), ['Image 1']);
+  } finally {
+    await done();
+  }
+});
+
+test('a message sent from the composer (text with tokens and an @path line) shows each picture in place of its token and no @path line', { skip }, async () => {
+  const t = new Transcript();
+  t.user('compare [Image #1] with [Image #2] please\n@/data/paste-0000000000000001.png\n@/data/paste-0000000000000002.png');
+  t.add('attachment', { attachment: { type: 'file', filename: '/data/paste-0000000000000001.png', content: { type: 'image', file: { base64: PNG_8X4, type: 'image/png' } } } });
+  t.add('attachment', { attachment: { type: 'file', filename: '/data/paste-0000000000000002.png', content: { type: 'image', file: { base64: PNG_8X4, type: 'image/png' } } } });
+  t.text('ok');
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelectorAll('.bubble-text .chip .thumb img').length === 2", { what: 'two inline thumbnails' });
+    assert.equal(await q(page, "document.querySelectorAll('.bubble .chips').length"), 0, 'no separate row: both pictures are placed by their tokens');
+    assert.equal(await q(page, "document.querySelector('.bubble-text').textContent"), 'compare Image 1 with Image 2 please');
+    assert.ok(!(await q(page, 'document.body.textContent')).includes('@/data/paste'), 'the @path lines are not shown');
+    assert.equal(await q(page, "document.querySelector('.bubble-text .chip').parentElement === document.querySelector('.bubble-text')"), true, 'the chip is inside the text line');
+  } finally {
+    await done();
+  }
+});
+
+test('a picture the transcript does not hold keeps an empty box and the label; text beside it still shows', { skip }, async () => {
+  const t = new Transcript();
+  t.user('see [Image #1]\n@/gone/paste-0000000000000009.png');
+  t.text('ok');
+  const { page, done } = await open(t);
+  try {
+    await page.frames();
+    assert.equal(await q(page, "document.querySelectorAll('.thumb img').length"), 0);
+    assert.equal(await q(page, "document.querySelector('.bubble-text').textContent"), 'see Image 1');
+  } finally {
+    await done();
+  }
+});
+
+test('a prompt record over the render cap that holds a picture is still a bubble with its thumbnail, and the item list holds no bytes', { skip }, async () => {
+  const t = new Transcript();
+  const big = Buffer.concat([Buffer.from(PNG_8X4, 'base64'), Buffer.alloc(1100000)]).toString('base64');
+  t.add('user', { message: { role: 'user', content: [{ type: 'text', text: 'big [Image #1]' }, image(big)] } });
+  t.text('ok');
+  const { page, stand, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.tx-item.user .thumb img')", { what: 'the thumbnail of the big record' });
+    assert.equal(await q(page, "document.querySelectorAll('.tx-item.note.large').length"), 0);
+    assert.equal(await q(page, "document.querySelector('.bubble-text').textContent"), 'big Image 1');
+    assert.ok(stand);
+  } finally {
+    await done();
+  }
+});

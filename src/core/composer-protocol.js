@@ -45,10 +45,11 @@ const INBOUND = Object.freeze({
   'composer.model': { model: { enum: MODELS } },
   'composer.effort': { effort: { enum: EFFORTS } },
   'composer.attach': {},
-  'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  // `ref` is the page's own name for a picture it already shows (chip and token); the host gives it back in `composer.attached`.
+  'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
   // A drop: the `file:` URIs of what the editor handed over (the host checks each one), or the bytes of a file the page could only read.
   'composer.dropUris': { uris: { array: { string: MAX_URI_CHARS }, max: MAX_LIST } },
-  'composer.dropFile': { name: { string: 200 }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  'composer.dropFile': { name: { string: 200 }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
   'composer.unattach': { id: { string: MAX_ID_CHARS } },
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
@@ -72,7 +73,7 @@ const OUTBOUND = Object.freeze({
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
-  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
+  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 }, ref: { optional: { string: MAX_ID_CHARS } } },
   // The editor context (null: no file is open): names and counts only, never a path. `key` changes with the file and the line range.
   'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: 200 } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
   // The picture behind an image chip, to be shrunk to a thumbnail by the page and dropped.

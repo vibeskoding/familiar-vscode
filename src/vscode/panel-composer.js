@@ -30,6 +30,8 @@ const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
 /** An image above this is attached as it is but gets an icon, not a thumbnail: the picture would have to cross the page boundary only to be shrunk. */
 const THUMB_MAX_BYTES = 16 * 1024 * 1024;
+/** The Memento key of `{ file name in the storage folder: session id }` for the files of sent messages. */
+const OWNERS_KEY = 'familiar.attachmentOwners';
 const DROP_DIR = /^drop-[0-9a-f]{16}$/;
 const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
 /** The copy key that says why a send was refused, by the reason the input channel gives. */
@@ -55,7 +57,7 @@ class ComposerState {
     this.registry = undefined;
     /** A mode step is being asked or pressed (a second click finds this and does nothing). */
     this.stepping = false;
-    /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state, files }`, so a rebuilt page gets them back. */
+    /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state }`, so a rebuilt page gets them back. */
     this.pending = new Map();
   }
 }
@@ -160,12 +162,14 @@ class PanelComposer {
     else this.stopTimer(entry);
   }
 
-  /** A panel closed: stop its timer and delete the images the host wrote for it. */
+  /**
+   * A panel closed: stop its timer and forget what it held. The files the host wrote are NOT deleted: a message that was sent names them with
+   * `@path`, and the agent (or another agent that reads the session) may open them later. `sweepAttachments` removes old ones.
+   */
   drop(entry) {
     const composer = this.state(entry);
     this.stopTimer(entry);
-    this.removeFiles(composer.attachments.clear());
-    for (const p of composer.pending.values()) this.removeFiles(p.files);
+    composer.attachments.clear();
     composer.pending.clear();
   }
 
@@ -244,11 +248,8 @@ class PanelComposer {
       const pending = this.state(entry).pending.get(clientId);
       if (pending) {
         pending.state = state;
-        // Pasted images are kept until the message is Sent, so a queued or retried message still finds them.
-        if (state === 'sent') {
-          this.removeFiles(pending.files);
-          this.state(entry).pending.delete(clientId);
-        }
+        // The pasted images stay on disk after the message is Sent: the message names them with `@path`, and the session may read them again.
+        if (state === 'sent') this.state(entry).pending.delete(clientId);
       }
       this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
     }
@@ -315,7 +316,7 @@ class PanelComposer {
     const composer = this.state(entry);
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
-    const record = { text: msg.text, state: 'sending', files: [] };
+    const record = { text: msg.text, state: 'sending' };
     composer.pending.set(msg.clientId, record);
     const result = await this.input.send(sessionId, full, { clientId: msg.clientId });
     if (result.status === 'detach') {
@@ -329,8 +330,7 @@ class PanelComposer {
       // Nothing was written: the chips stay, and the page gets the text back.
       composer.pending.delete(msg.clientId);
     } else {
-      record.files = composer.attachments.take(msg.attachments).filter((i) => i.own).map((i) => ({ ...i }));
-      if (composer.pending.get(msg.clientId) !== record) this.removeFiles(record.files);
+      this.recordOwners(sessionId, composer.attachments.take(msg.attachments)).catch(NOOP);
     }
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
     this.report(entry, msg.clientId, result);
@@ -498,6 +498,26 @@ class PanelComposer {
 
   // ---------- attachments ----------
 
+  /** Remember which session each sent file belongs to (by its name in the storage folder), so the sweep keeps the files of a session that still exists. */
+  async recordOwners(sessionId, items) {
+    const own = items.filter((i) => i.own).map((i) => {
+      const folder = path.basename(path.dirname(i.path));
+      return DROP_DIR.test(folder) ? folder : path.basename(i.path);
+    });
+    if (!this.memento || !own.length) return;
+    await this.memento.update(OWNERS_KEY, { ...(this.memento.get(OWNERS_KEY) || {}), ...Object.fromEntries(own.map((n) => [n, sessionId])) });
+  }
+
+  /** Delete old files of sessions that are gone (see `sweepAttachments`); `exists(sessionId)` says whether the session is still known. Forgets the owners of what was deleted. */
+  async sweep(exists, now = Date.now()) {
+    const owners = (this.memento && this.memento.get(OWNERS_KEY)) || {};
+    await sweepAttachments(this.storageDir, { now, inUse: (name) => Boolean(owners[name]) && exists(owners[name]) });
+    if (!this.memento) return;
+    const left = new Set(await fs.promises.readdir(this.storageDir).catch(() => []));
+    const kept = Object.fromEntries(Object.entries(owners).filter(([name]) => left.has(name)));
+    if (Object.keys(kept).length !== Object.keys(owners).length) await this.memento.update(OWNERS_KEY, kept);
+  }
+
   /** Delete the files the host wrote: a dropped file lives alone in its own `drop-<hex>` folder, which goes with it. */
   removeFiles(items) {
     for (const item of items) {
@@ -547,10 +567,10 @@ class PanelComposer {
     }
   }
 
-  added(entry, added) {
+  added(entry, added, ref) {
     if (added.error) this.note(entry, 'cmp.note.attach.bad');
     else {
-      this.panels.post(entry, panelProtocol.message('composer.attached', added));
+      this.panels.post(entry, panelProtocol.message('composer.attached', ref ? { ...added, ref } : added));
       if (added.kind === 'image') this.sendThumb(entry, added.id, this.state(entry).attachments.items.get(added.id).path).catch(NOOP);
     }
   }
@@ -582,7 +602,7 @@ class PanelComposer {
       await fs.promises.writeFile(file, Buffer.from(msg.data, 'base64'), { mode: IMAGE_FILE_MODE, flag: 'wx' });
       const added = this.state(entry).attachments.add(file, { name, own: true });
       if (added.error) this.removeFiles([{ own: true, path: file }]);
-      this.added(entry, added);
+      this.added(entry, added, msg.ref);
     } catch {
       this.removeFiles([{ own: true, path: file }]);
       this.note(entry, 'cmp.note.attach.bad');
@@ -608,7 +628,7 @@ class PanelComposer {
       composer.images += 1;
       const added = composer.attachments.add(file, { kind: 'image', name: copy('cmp.image', { n: composer.images }), own: true });
       if (added.error) this.removeFiles([{ own: true, path: file }]);
-      this.added(entry, added);
+      this.added(entry, added, msg.ref);
     } catch {
       this.removeFiles([{ own: true, path: file }]);
       this.note(entry, 'cmp.note.attach.bad');
@@ -648,11 +668,25 @@ class PanelComposer {
   }
 }
 
-/** Delete the pasted images a crash or a reload left behind (the host's list of attachments starts empty, so nothing refers to them). Best effort. */
-async function sweepAttachments(dir) {
+/** How long a pasted or dropped file stays on disk after it was written: the message that names it can be read again for as long as its session exists. */
+const ATTACHMENT_KEEP_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and that no live session refers to: `inUse(name)`
+ * says whether a name is still needed (the files of a session that exists). Nothing else in the folder is touched; a file that cannot be read or removed
+ * is left. Best effort. O(files).
+ */
+async function sweepAttachments(dir, { now = Date.now(), keepDays = ATTACHMENT_KEEP_DAYS, inUse = () => false } = {}) {
   if (!dir) return;
   const names = await fs.promises.readdir(dir).catch(() => []);
-  await Promise.all(names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n) || DROP_DIR.test(n)).map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(NOOP)));
+  const ours = names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n) || DROP_DIR.test(n));
+  await Promise.all(ours.map(async (n) => {
+    const full = path.join(dir, n);
+    const st = await fs.promises.stat(full).catch(() => undefined);
+    if (!st || now - st.mtimeMs < keepDays * DAY_MS || inUse(n)) return;
+    await fs.promises.rm(full, { recursive: true, force: true }).catch(NOOP);
+  }));
 }
 
-module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments };
+module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments, ATTACHMENT_KEEP_DAYS };

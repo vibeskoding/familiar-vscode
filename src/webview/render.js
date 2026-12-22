@@ -7,6 +7,7 @@ const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
+const messageImages = require('../core/message-images');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
@@ -62,18 +63,38 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return h('button', { type: 'button', class: `icon-button msg-act ${act}`, 'data-act': act, 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon(glyph));
   }
 
-  /** One attachment chip (LC-035): a thumbnail box and its label. The transcript carries the image count only, never its bytes, so the box is a placeholder. */
-  const attachChip = (n) => h('span', { class: 'chip' }, h('span', { class: 'thumb', 'aria-hidden': 'true' }), h('span', { text: t('trn.attach.n', { n }) }));
+  /**
+   * One attachment chip (LC-035): a thumbnail box and its label. The box holds a real `<img>` once the page has the picture (`ui.picture` asks the
+   * host for it the first time and answers a data URL when it is ready); until then, and for a picture the transcript does not hold, it is an empty box.
+   */
+  function attachChip(item, n, inline) {
+    const url = ui.picture ? ui.picture(item.i, n) : undefined;
+    const thumb = h('span', { class: `thumb${url ? ' has-img' : ''}`, 'aria-hidden': 'true', 'data-pic': `${item.i}:${n}` });
+    if (url) thumb.append(h('img', { class: 'thumb-img', src: url, alt: '' }));
+    return h('span', { class: `chip${inline ? ' inline' : ''}` }, thumb, h('span', { text: t('trn.attach.n', { n }) }));
+  }
+
+  /** The text of a prompt as a node list: each `[Image #N]` token of a picture the message has becomes its chip in place; the rest is text. */
+  function textParts(text, item, used) {
+    return messageImages.segments(text, item.images || 0).map((part) => {
+      if (part.image === undefined) return part.text;
+      used.add(part.image);
+      return attachChip(item, part.image, true);
+    });
+  }
 
   function user(item) {
-    const text = messageText(item, 'text');
-    const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
-    const chips = Array.from({ length: item.images || 0 }, (_, n) => attachChip(n + 1));
+    const text = messageImages.splitImageMentions(messageText(item, 'text')).text;
+    const used = new Set();
+    const parts = textParts(text, item, used);
+    const shown = text.trim() !== '';
+    const long = shown && (text.length > CLAMP_MIN_CHARS || text.includes('\n'));
+    const loose = Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false));
     const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
       actButton('rewind', t('trn.rewind'), 'discard'),
       actButton('edit', t('trn.edit'), 'edit'),
-      chips.length ? h('div', { class: 'chips' }, chips) : undefined,
-      h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}`, text }),
+      loose.length ? h('div', { class: 'chips' }, loose) : undefined,
+      shown ? h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}` }, ...parts) : undefined,
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
     return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item), stamp(item.ts));
   }

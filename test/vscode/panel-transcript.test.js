@@ -562,3 +562,35 @@ test('transcript.full for a message and for a command part answers with the whol
     t.cleanup();
   }
 });
+
+test('transcript.image: the host reads picture N of a prompt from the session file and answers with its bytes; a wrong item, number or epoch gets nothing or a bare answer', async () => {
+  const t = setup();
+  try {
+    const png = Buffer.from('picture').toString('base64');
+    const tr = new Transcript();
+    tr.add('user', { message: { role: 'user', content: [{ type: 'text', text: 'see [Image #1]' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png } }] } });
+    tr.text('ok');
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch, items } = init(panel);
+    assert.equal(items[0].images, 1);
+    assert.ok(!JSON.stringify(init(panel)).includes(png), 'the init holds no bytes');
+    panel.send({ v: 1, type: 'transcript.image', epoch, item: 0, n: 1 });
+    await waitFor(() => panel.got('transcript.imageData').length === 1, 'the picture');
+    assert.deepEqual(panel.got('transcript.imageData')[0], { v: protocol.PROTOCOL_VERSION, type: 'transcript.imageData', epoch, item: 0, n: 1, mime: 'image/png', data: png });
+    panel.send({ v: 1, type: 'transcript.image', epoch, item: 0, n: 2 });
+    await waitFor(() => panel.got('transcript.imageData').length === 2, 'the answer for a missing picture');
+    assert.deepEqual(Object.keys(panel.got('transcript.imageData')[1]).sort(), ['epoch', 'item', 'n', 'type', 'v'], 'no bytes: the page keeps its placeholder');
+    const before = panel.got('transcript.imageData').length;
+    panel.send({ v: 1, type: 'transcript.image', epoch: epoch + 5, item: 0, n: 1 });
+    panel.send({ v: 1, type: 'transcript.image', epoch, item: -1, n: 1 });
+    panel.send({ v: 1, type: 'transcript.image', epoch, item: 0, n: 'x' });
+    panel.send({ v: 1, type: 'transcript.image', epoch, item: 1, n: 1 });
+    await waitFor(() => panel.got('transcript.imageData').length === before + 1, 'the answer for a reply item');
+    assert.equal(panel.got('transcript.imageData').at(-1).mime, undefined, 'a reply has no pictures');
+    assert.equal(panel.got('transcript.imageData').length, before + 1, 'a stale epoch, -1 and a string are dropped by the schema or the epoch check');
+  } finally {
+    t.cleanup();
+  }
+});

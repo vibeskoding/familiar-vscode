@@ -26,7 +26,7 @@ const { BookmarkPicker } = require('./bookmark-picker');
 const { BookmarkPanes } = require('./panel-bookmarks');
 const { PanelCards } = require('./panel-cards');
 const { openChanges } = require('./panel-changes');
-const { PanelComposer, sweepAttachments } = require('./panel-composer');
+const { PanelComposer } = require('./panel-composer');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
@@ -152,8 +152,8 @@ class ChatPanels {
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
-    // Images pasted before a crash or a reload are orphans: nothing refers to them now.
-    sweepAttachments(this.composer.storageDir).catch(NOOP);
+    // Pasted files stay while their session exists (a sent message names them); only old files of sessions that are gone are removed (30 days).
+    this.composer.sweep((id) => (this.rowsOf(new Set([id])).get(id) || []).length > 0).catch(NOOP);
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
@@ -309,6 +309,7 @@ class ChatPanels {
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
+      // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });

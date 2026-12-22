@@ -36,6 +36,27 @@
     return path.includes('"') ? path : `@"${path}"`;
   }
 
+  /** The token that stands for picture `n` of a message in its text: the CLI's own form. */
+  const imageToken = (n) => `[Image #${n}]`;
+
+  /** The numbers of the picture tokens in `text`, in the order they appear (a number may repeat). O(length). */
+  function tokenNumbers(text) {
+    return [...String(text).matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1]));
+  }
+
+  /**
+   * `text` with the token of picture `n` put at the selection `start`..`end` (replacing it), a space on a side where a word touches it. Resolves
+   * `{ text, caret }`, the caret just after the token (and its trailing space). O(length).
+   */
+  function insertToken(text, start, end, n) {
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const lead = before && !/\s$/.test(before) ? ' ' : '';
+    const trail = after && !/^\s/.test(after) ? ' ' : '';
+    const token = `${lead}${imageToken(n)}${trail}`;
+    return { text: before + token + after, caret: before.length + lead.length + imageToken(n).length + trail.length };
+  }
+
   /** The distinct hidden-text characters in `text` as `U+202E` labels, at most five, so the box can say the text holds them. O(length). */
   function hiddenChars(text) {
     const found = new Set();
@@ -180,6 +201,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts, modelLabel,
+    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts, modelLabel,
   });
 }));

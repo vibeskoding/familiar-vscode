@@ -1,0 +1,182 @@
+'use strict';
+// The script of the preview panel (page of `core/preview-viewer.js`). The host sends `{ type: 'show', id, lang, name, source, file, title }`
+// for a block of a reply or a file, again each time the source changes, and `{ type: 'gone' }` when the file is removed. The format is found
+// by the chat page's own detect() and drawn by its own renderer (renderers/registry.js): a picture (`data:image/` only) in an <img>, or a
+// node the format built from text nodes. Show source and Copy are always there; Copy sends no text (the host holds the source).
+const { h } = require('./dom');
+const { createZoomStage } = require('./zoom-stage');
+const { formatFor, createPage } = require('./renderers/registry');
+const { createQueue } = require('./renderers/queue');
+const { createFullView } = require('./renderers/full-view');
+const { errorLine } = require('./renderers/shell');
+const { loadScript } = require('./assets');
+
+const COPIED_MS = 1500;
+const IMAGE_DATA = /^data:image\//;
+
+const api = acquireVsCodeApi();
+const { nonce } = document.currentScript;
+const { assets } = document.body.dataset;
+const copy = JSON.parse(document.getElementById('dgv-copy').textContent);
+const t = (key, vars = {}) => String(copy[key] || '').replace(/\{(\w+)\}/g, (whole, name) => (name in vars ? String(vars[name]) : whole));
+const root = document.getElementById('dgv');
+
+const button = (name, onClick) => {
+  const el = h('button', { type: 'button', class: 'dgv-button', text: t(name), title: t(name) });
+  el.addEventListener('click', onClick);
+  return el;
+};
+
+const state = { data: undefined, choice: 'preview', failed: false, drawn: false, seq: 0 };
+const stage = h('div', { class: 'dgv-stage', tabindex: '0', role: 'group', 'aria-label': t('prv.stage') });
+const pre = h('pre', { class: 'dgv-source', tabindex: '0' });
+const level = h('span', { class: 'dgv-level', role: 'status' });
+const note = h('div', { class: 'dgv-note', role: 'status' });
+const zoom = createZoomStage({ stage, level, format: (n) => t('dgv.level', { n }) });
+const zoomControls = [button('dgv.zoomOut', zoom.zoomOut), button('dgv.zoomIn', zoom.zoomIn), button('dgv.fit', zoom.fit), button('dgv.actual', zoom.actual)];
+const [zoomOut, zoomIn, fitButton, actual] = zoomControls;
+const toggle = button('render.showSource', () => {
+  state.choice = view() === 'source' ? 'preview' : 'source';
+  state.failed = false;
+  apply();
+  if (state.choice === 'preview' && !state.drawn) draw(false);
+});
+const edit = button('prv.edit', () => api.postMessage({ type: 'edit' }));
+const copyButton = button('render.copy', () => copySource());
+const bar = h('div', { class: 'dgv-bar' },
+  h('div', { class: 'dgv-group' }, zoomOut, level, zoomIn, fitButton, actual),
+  h('div', { class: 'dgv-group' }, edit, toggle, copyButton));
+root.append(bar, note, stage, pre);
+
+function copySource() {
+  api.postMessage({ type: 'copy' });
+  copyButton.textContent = t('prv.copied');
+  setTimeout(() => { copyButton.textContent = t('render.copy'); }, COPIED_MS);
+}
+
+const env = {
+  t,
+  assets,
+  nonce,
+  post: (type, payload = {}) => api.postMessage({ type, ...payload }),
+  // The stage scrolls its content itself: a node that grows (Show all) keeps the reader's place.
+  resized: () => {},
+  colour: () => {},
+  copySource,
+  queue: createQueue(),
+  loadAsset: (file) => loadScript(`${assets}/${file}`, nonce),
+};
+env.fullView = createFullView(env);
+// The delegated actions and host messages of the formats, so a drawn node's own buttons work here as in the chat.
+const formats = createPage(env);
+
+const view = () => (state.failed ? 'source' : state.choice);
+
+function apply() {
+  const source = view() === 'source';
+  const unhidden = stage.hidden && !source;
+  stage.hidden = source;
+  pre.hidden = !source;
+  toggle.textContent = t(source ? 'render.showPreview' : 'render.showSource');
+  for (const control of zoomControls) control.disabled = source || !state.drawn;
+  // A stage that was hidden had no size to fit to; a visible one keeps the reader's place.
+  if (unhidden) zoom.refresh();
+}
+
+/** The drawing as an element and, for a picture, its natural size. */
+async function toContent(result, spec) {
+  if (result.url === undefined) return { element: h('div', { class: 'prv-node' }, result.node) };
+  if (!IMAGE_DATA.test(result.url)) throw new Error('a preview address must be image data');
+  const element = h('img', { alt: state.data.title, draggable: 'false', src: result.url });
+  let size = spec.size && spec.size(result.url);
+  if (!size) {
+    await element.decode();
+    size = { width: element.naturalWidth, height: element.naturalHeight };
+  }
+  return { element, size };
+}
+
+function fail(error) {
+  state.failed = true;
+  state.drawn = false;
+  zoom.clear();
+  note.textContent = t('render.error', { message: errorLine(error) });
+  apply();
+}
+
+/** Draw the source on show; an answer that arrives after a newer source is dropped. `keep` holds the reader's zoom (a live update). */
+function draw(keep) {
+  state.seq += 1;
+  const mine = state.seq;
+  const { lang, name, source } = state.data;
+  const found = formatFor({ lang, name, head: source });
+  if (!found || !found.format.preview || found.format.trust === 'never') {
+    fail(new Error(t('prv.sourceOnly')));
+    return;
+  }
+  const { preview } = found.format;
+  if (!state.drawn) note.textContent = t('render.drawing');
+  env.queue.run(async () => {
+    if (mine !== state.seq) return undefined;
+    const result = await preview.render(source, { width: stage.clientWidth || window.innerWidth, kind: found.kind, env });
+    return mine === state.seq ? { content: await toContent(result, preview), themed: preview.themed } : undefined;
+  }).then((done) => {
+    if (!done || mine !== state.seq) return;
+    state.failed = false;
+    state.drawn = true;
+    state.themed = done.themed;
+    note.textContent = '';
+    zoom.show(done.content.element, done.content.size, { keep });
+    apply();
+  }).catch((error) => {
+    if (mine === state.seq) fail(error);
+  });
+}
+
+/** A new or changed source from the host. The same block or file keeps the reader's view and zoom. */
+function show(msg) {
+  const data = { id: String(msg.id), lang: String(msg.lang || ''), name: String(msg.name || ''), source: String(msg.source), file: typeof msg.file === 'string' ? msg.file : '', title: String(msg.title || '') };
+  const before = state.data;
+  const same = Boolean(before) && before.id === data.id;
+  state.data = data;
+  edit.hidden = !data.file;
+  api.setState(data.file ? { file: data.file } : { lang: data.lang, source: data.source, title: data.title });
+  if (same && before.source === data.source && before.lang === data.lang && !note.dataset.gone) return;
+  delete note.dataset.gone;
+  pre.textContent = data.source;
+  if (!same) {
+    state.choice = 'preview';
+    state.drawn = false;
+    zoom.clear();
+    note.textContent = '';
+  }
+  state.failed = false;
+  apply();
+  draw(same);
+}
+
+window.addEventListener('message', (event) => {
+  const msg = event.data;
+  if (!msg) return;
+  if (msg.type === 'show') show(msg);
+  else if (msg.type === 'gone') {
+    note.textContent = t('prv.gone');
+    note.dataset.gone = '1';
+  } else formats.message(msg);
+});
+
+stage.addEventListener('click', (event) => {
+  const target = event.target.closest && event.target.closest('[data-act]');
+  if (!target) return;
+  const action = formats.actions[target.dataset.act];
+  if (action) action(target, event);
+});
+
+// A colour theme change redraws the formats that paint the theme into their drawing.
+new MutationObserver(() => {
+  formats.themeChanged();
+  if (state.data && state.themed) draw(true);
+}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+apply();
+api.postMessage({ type: 'ready' });

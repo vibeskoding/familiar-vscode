@@ -8,9 +8,12 @@ const { MAX_KEY_CHARS } = require('./digest-schema');
 /** Keys the page watches at once (the cards it draws); no product limit. */
 const MAX_KEYS = 100000;
 const MAX_OPTION = 2 ** 31 - 1;
+const MAX_REV_CHARS = 128;
 /** What a click asks for: send at once, or put the text in the composer (Shift). Omitted: the host reads `familiar.digest.answerMode`. */
 const MODES = Object.freeze(['send', 'draft']);
 const KEY = { string: MAX_KEY_CHARS };
+/** The revision a row was drawn from (`row.rev`: the id of the reply plus a fingerprint of the item). The host acts only when it is still the latest one: a click is bound to what the user read, not to the key. */
+const REV = { string: MAX_REV_CHARS };
 /** The delivery states of one row, besides those the transcript gives (open, answered, elsewhere, undone, seen, superseded). */
 const LOCAL_STATES = Object.freeze(['sending', 'queued', 'failed']);
 const STATES = Object.freeze(['open', 'sending', 'queued', 'answered', 'elsewhere', 'failed', 'undone', 'seen', 'superseded']);
@@ -21,17 +24,20 @@ const INBOUND = Object.freeze({
   'digest.watch': { keys: { array: KEY, max: MAX_KEYS } },
   // The dialog opened or closed: `digest.items` is pushed only while it is open.
   'digest.open': { open: 'boolean' },
-  'digest.answer': { key: KEY, option: { int: [0, MAX_OPTION] }, mode: { optional: { enum: MODES } } },
+  'digest.answer': { key: KEY, rev: REV, option: { int: [0, MAX_OPTION] }, mode: { optional: { enum: MODES } } },
   // Undo puts `undo #n` in the composer (owner decision Q-D2: two steps, the second is the user's Send).
-  'digest.undo': { key: KEY },
-  'digest.other': { key: KEY },
-  'digest.seen': { key: KEY },
-  'digest.retry': { key: KEY },
+  'digest.undo': { key: KEY, rev: REV },
+  'digest.other': { key: KEY, rev: REV },
+  'digest.seen': { key: KEY, rev: REV },
+  'digest.retry': { key: KEY, rev: REV },
 });
 
-/** Host to webview. A row is made by `digest-wire.js`; `rows` is opaque here (host to page only). */
+/**
+ * Host to webview. A row is made by `digest-wire.js`; `rows` is opaque here (host to page only). A watched key the host does not know (once the transcript
+ * is read) comes back as `{ key, state: 'missing' }`: the page then keeps the block as an ordinary code block and offers no button for it.
+ */
 const OUTBOUND = Object.freeze({
-  'digest.counts': { waiting: { int: [0, 1e9] }, decided: { int: [0, 1e9] }, scanning: 'boolean' },
+  'digest.counts': { waiting: { int: [0, 1e9] }, decided: { int: [0, 1e9] }, scanning: 'boolean', enabled: 'boolean' },
   'digest.state': { rows: { array: 'object', max: MAX_KEYS } },
   'digest.items': { rows: { array: 'object', max: 1e9 }, scanning: 'boolean' },
   // The Decisions row of the Commands menu was chosen: the page opens its dialog.

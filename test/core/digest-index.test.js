@@ -98,13 +98,26 @@ test('undo of a number beyond 2^53 and of one that has no decision', () => {
   assert.equal(stateOf(ix, 'd:3'), 'open');
 });
 
+test('the revision id names the reply and the content: equal items in two replies, and one item with another label, differ', () => {
+  const ix = new DigestIndex();
+  const a = reply(ix, 'a1', [q('X', ['yes'])])[0];
+  const b = reply(ix, 'a2', [q('X', ['yes'])])[0];
+  const c = reply(ix, 'a3', [q('X', ['no'])])[0];
+  assert.equal(a.id.split('.')[1], b.id.split('.')[1]);
+  assert.notEqual(a.id, b.id);
+  assert.notEqual(b.id.split('.')[1], c.id.split('.')[1]);
+});
+
 test('the same key in a later reply supersedes an open one and the older row keeps no buttons', () => {
   const ix = new DigestIndex();
   const first = reply(ix, 'a1', [q('O-4')])[0];
   const second = reply(ix, 'a2', [q('O-4', ['x'])])[0];
   assert.equal(first.state, 'superseded');
   assert.equal(second.state, 'open');
-  assert.equal(ix.row('q:O-4').rev, 'a2');
+  assert.equal(ix.row('q:O-4').msg, 'a2');
+  assert.equal(ix.row('q:O-4').rev, second.id);
+  assert.match(second.id, /^a2\.[0-9a-f]{16}$/);
+  assert.notEqual(first.id, second.id);
   assert.deepEqual(ix.counts(), { waiting: 1, decided: 0 });
   user(ix, 'u1', 'O-4: x');
   assert.equal(first.state, 'superseded');

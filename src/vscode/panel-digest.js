@@ -106,7 +106,11 @@ class PanelDigest {
 
   /** The page is ready (or rebuilt): it will send `digest.watch` again; the counts go now. */
   onReady(entry) {
-    if (!this.enabled()) return;
+    if (!this.enabled()) {
+      // The page learns that the digest is off and draws every block as ordinary code.
+      this.panels.post(entry, panelProtocol.message('digest.counts', { waiting: 0, decided: 0, scanning: false, enabled: false }));
+      return;
+    }
     const dg = this.state(entry);
     dg.lastCounts = '';
     dg.lastRows.clear();
@@ -183,7 +187,7 @@ class PanelDigest {
   // ---------- what the page sees ----------
 
   seenOf(dg) {
-    return (key, rev) => dg.seen.has(`${rev} ${key}`);
+    return (key, msg) => dg.seen.has(`${msg} ${key}`);
   }
 
   /** `{ ok, why }`: whether the session takes a message now (nothing is guessed: no facts yet is live, as the footer says). */
@@ -204,7 +208,7 @@ class PanelDigest {
     if (!this.enabled() || entry.disposed || !entry.ready) return;
     const dg = this.state(entry);
     const seen = this.seenOf(dg);
-    const counts = { ...dg.index.counts(seen), scanning: dg.scanning };
+    const counts = { ...dg.index.counts(seen), scanning: dg.scanning, enabled: true };
     const signature = JSON.stringify(counts);
     if (signature !== dg.lastCounts) {
       dg.lastCounts = signature;
@@ -214,8 +218,9 @@ class PanelDigest {
     const changed = [];
     for (const key of dg.watch) {
       const row = dg.index.row(key, seen);
-      if (!row) continue;
-      const wired = this.rowFor(entry, dg, row, ctx);
+      // A key the transcript does not hold is reported once the transcript was read (until then it may only be late).
+      if (!row && dg.scanning) continue;
+      const wired = row ? this.rowFor(entry, dg, row, ctx) : { key, state: 'missing' };
       const sig = JSON.stringify(wired);
       if (dg.lastRows.get(key) !== sig) {
         dg.lastRows.set(key, sig);
@@ -247,11 +252,16 @@ class PanelDigest {
 
   // ---------- clicks ----------
 
-  /** The latest revision of `key` when it can still be acted on (not answered, not superseded), else undefined and the page is refreshed. */
-  live(entry, dg, key) {
-    const rev = dg.index.find(key);
-    if (rev && !rev.answer && !rev.superseded) return rev;
+  /**
+   * The latest revision of `key` when it can still be acted on: not answered, not superseded, and the very revision the page drew (`rev`). Any other
+   * click is stale (the item changed since the user read it, or the page made the revision up): nothing is sent, the page gets the rows again and
+   * the user is told to look again (risk R-D13).
+   */
+  live(entry, dg, key, rev) {
+    const found = dg.index.find(key);
+    if (found && !found.answer && !found.superseded && found.id === rev) return found;
     this.publishNow(entry, dg);
+    if (found && found.id !== rev && !found.answer) this.composer.note(entry, 'digest.stale', 'info');
     return undefined;
   }
 
@@ -270,7 +280,7 @@ class PanelDigest {
   /** An option button. Plain click: send (or, with `familiar.digest.answerMode` = draft, insert); Shift: insert. Single flight per key. */
   async answer(entry, msg) {
     const dg = this.state(entry);
-    const rev = this.live(entry, dg, msg.key);
+    const rev = this.live(entry, dg, msg.key, msg.rev);
     const value = rev ? text.answerText(rev.item, msg.option) : undefined;
     if (!value) return;
     if ((msg.mode || this.answerMode()) === 'draft') {
@@ -333,7 +343,7 @@ class PanelDigest {
   async retry(entry, msg) {
     const dg = this.state(entry);
     const local = dg.local.get(msg.key);
-    if (!local || local.state !== 'failed' || !this.live(entry, dg, msg.key)) return;
+    if (!local || local.state !== 'failed' || !this.live(entry, dg, msg.key, msg.rev)) return;
     dg.local.set(msg.key, { ...local, state: 'sending' });
     this.publish(entry);
     await this.composer.retry(entry, { clientId: local.clientId });
@@ -342,7 +352,7 @@ class PanelDigest {
   /** Undo: `undo #n` goes into the composer (owner decision Q-D2: the second step is the user's own Send). */
   undo(entry, msg) {
     const dg = this.state(entry);
-    const rev = this.live(entry, dg, msg.key);
+    const rev = this.live(entry, dg, msg.key, msg.rev);
     const value = rev ? text.undoText(rev.item) : undefined;
     if (value) this.insert(entry, value);
   }
@@ -350,7 +360,7 @@ class PanelDigest {
   /** "Something else...": the question quoted, then `{id}: ` for the user to finish. */
   other(entry, msg) {
     const dg = this.state(entry);
-    const rev = this.live(entry, dg, msg.key);
+    const rev = this.live(entry, dg, msg.key, msg.rev);
     const value = rev ? text.quoteForComposer(rev.item) : undefined;
     if (value) this.insert(entry, value);
   }
@@ -358,7 +368,7 @@ class PanelDigest {
   /** Seen: local to this panel, saved in its state, sends nothing (owner decision Q-D4, Q-D5). */
   seen(entry, msg) {
     const dg = this.state(entry);
-    const rev = this.live(entry, dg, msg.key);
+    const rev = this.live(entry, dg, msg.key, msg.rev);
     if (!rev || rev.item.kind !== 'decision') return;
     dg.seen.add(`${rev.msg} ${rev.item.key}`);
     this.panels.update(entry, { digest: { seen: [...dg.seen].map((s) => ({ rev: s.slice(0, s.indexOf(' ')), key: s.slice(s.indexOf(' ') + 1) })) } });

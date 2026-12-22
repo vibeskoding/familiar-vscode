@@ -42,6 +42,8 @@ class AttachmentSet {
   add(file, { kind = kindOf(file), name = nameOf(file), own = false } = {}) {
     if (this.items.size >= MAX_ATTACHMENTS) return { error: 'many' };
     if (!ids.isAbsolutePath(file) || /[\u0000-\u001f\u007f-\u009f]/.test(file)) return { error: 'bad' };
+    // A space or an @ in the path would start another mention in the message; the CLI's quoting is not documented, so such a path is refused.
+    if (/[@\s]/.test(file)) return { error: 'name' };
     const id = crypto.randomBytes(ID_BYTES).toString('hex');
     this.items.set(id, { kind, name, path: file, own });
     return { id, kind, name };

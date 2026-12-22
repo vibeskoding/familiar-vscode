@@ -15,7 +15,7 @@ const SID = '00000000-0000-4000-8000-000000000001';
 const JOB = 'aa000001';
 const PROGRAM = process.execPath;
 
-function setup({ trusted = true, rows = [], runner } = {}) {
+function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')] } = {}) {
   const fake = createFake({ trusted });
   const hook = installFake(fake);
   const created = [];
@@ -32,7 +32,7 @@ function setup({ trusted = true, rows = [], runner } = {}) {
   const configDir = tempDir('test-input-');
   const calls = { list: 0 };
   const agents = { list: async () => { calls.list += 1; return rows; } };
-  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, onDelivery() {}, onStep() {}, runner });
+  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner });
   return { fake, input, created, closeListeners, configDir, calls, rows, cleanup() { input.dispose(); life.dispose(); hook.uninstall(); } };
 }
 
@@ -112,6 +112,42 @@ test('commands and checkText: the list comes from the CLI run in the session fol
     assert.deepEqual(await broken.input.checkText(SID, 'plain'), { ok: true });
   } finally {
     broken.cleanup();
+  }
+});
+
+test('the command probe never runs in Restricted Mode or for a folder that is not open in the window: no spawn, the static lists stand in', async () => {
+  const calls = [];
+  const runner = async (file, args, options) => { calls.push(options.cwd); return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['security-review'] }); };
+  const restricted = setup({ rows: [row()], runner, trusted: false });
+  try {
+    assert.equal(await restricted.input.commands(SID), undefined);
+    assert.equal((await restricted.input.checkText(SID, '/security-review')).reason, 'unknown', 'a skill is not known without the list');
+    assert.equal((await restricted.input.checkText(SID, '/add-dir /x')).ok, true, 'the static commands still pass');
+    assert.equal((await restricted.input.checkText(SID, ' /exit')).reason, 'blocked');
+  } finally {
+    restricted.cleanup();
+  }
+  const outside = setup({ rows: [row({ cwd: path.resolve('work-other') })], runner });
+  try {
+    assert.equal(await outside.input.commands(SID), undefined, 'the folder is not open in this window');
+  } finally {
+    outside.cleanup();
+  }
+  assert.deepEqual(calls, [], 'the runner was never called');
+});
+
+test('the command probe runs in a trusted window for an open folder, with the whole process group ended on a timeout', async () => {
+  const seen = [];
+  const runner = async (file, args, options) => { seen.push(options); return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['security-review'], terminal_slash_commands: ['doctor'] }); };
+  const t = setup({ rows: [row()], runner });
+  try {
+    assert.ok((await t.input.commands(SID)).names.has('security-review'));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].group, true);
+    assert.equal((await t.input.checkText(SID, '/doctor')).ok, true, 'a terminal-only name from the list passes');
+    assert.equal((await t.input.checkText(SID, '/cost')).reason, 'unknown', 'a static name the list does not have is not sent once the list is known');
+  } finally {
+    t.cleanup();
   }
 });
 

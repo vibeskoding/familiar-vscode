@@ -120,7 +120,7 @@ test('a session with no live job shows not live and the composer asks nothing of
     assert.equal(p.got('composer.session')[0].live, false);
     p.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c1', attachments: [] });
     await waitFor(() => notices(p).length > 0, 'a note');
-    assert.deepEqual(p.got('input.delivery').at(-1), { v: 1, type: 'input.delivery', clientId: 'c1', state: 'failed' });
+    assert.deepEqual(p.got('input.refused').at(-1), { v: 1, type: 'input.refused', clientId: 'c1', reason: 'noLive' });
   } finally {
     stub.cleanup();
   }
@@ -170,7 +170,8 @@ test('send: a refusal shows its note and turns the bubble into Not sent; a comma
     panel.send({ v: 1, type: 'composer.send', text: '/exit', clientId: 'c1', attachments: [] });
     await waitFor(() => notices(panel).length > 0, 'a note');
     assert.deepEqual(notices(panel), ['That command is not sent from the panel']);
-    assert.equal(panel.got('input.delivery').at(-1).state, 'failed');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['c1', 'blocked']], 'a refusal gives the text back to the box: no Not sent bubble, no Retry');
+    assert.equal(panel.got('input.delivery').length, 0);
     input.state.sendResult = { status: 'refused', reason: 'unknown' };
     panel.send({ v: 1, type: 'composer.send', text: '/access', clientId: 'c2', attachments: [] });
     await waitFor(() => notices(panel).length > 1, 'a second note');
@@ -180,6 +181,7 @@ test('send: a refusal shows its note and turns the bubble into Not sent; a comma
     await waitFor(() => notices(panel).length > 2, 'a third note');
     assert.equal(notices(panel)[2], 'The message could not be sent');
     assert.ok(!panel.got('input.delivery').some((m) => m.clientId === 'c3'), 'a failed write is reported by the channel, not twice');
+    assert.ok(!panel.got('input.refused').some((m) => m.clientId === 'c3'), 'a channel failure keeps its bubble and its Retry');
   } finally {
     t.cleanup();
   }
@@ -274,113 +276,174 @@ test('stop asks the channel; an unconfirmed stop says so', async () => {
 
 const prompt = (mode, at) => ({ type: 'user', timestamp: new Date(at).toISOString(), permissionMode: mode, message: { content: 'hi' } });
 const modeOf = (panel) => panel.got('composer.session').at(-1);
-const mode = (panel, target, extra = {}) => panel.send({ v: 1, type: 'composer.mode', mode: target, ...extra });
+/** A mode click from the page; `answer` is what the user does with the host's question (the label of its button, or nothing). */
+const mode = (t, panel, target, { answer = 'Switch', extra = {} } = {}) => {
+  if (answer) t.fake.state.answers.push(answer);
+  panel.send({ v: 1, type: 'composer.mode', mode: target, ...extra });
+};
+const PRESS = 'familiar.panel.modePress';
 
-test('mode: one step to the next mode, once; afterwards the mode is unknown and nothing more is pressed until a prompt shows it', async () => {
+test('mode: the host asks the user about every step and presses only after the answer; one press, then the mode is unknown until a prompt shows it', async () => {
   const input = makeInput();
   input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
   const { t, panel } = await open({ input });
   try {
-    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext, modeOf(panel).modeNeedsConfirm], ['default', 'acceptEdits', false]);
-    mode(panel, 'acceptEdits');
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], ['default', 'acceptEdits']);
+    mode(t, panel, 'acceptEdits');
     await waitFor(() => input.calls.press.length === 1, 'the press');
+    const asked = t.fake.state.messages.find((m) => /Switch this session to Edit freely\?/.test(m.message));
+    assert.ok(asked, 'the question names the step');
+    assert.match(asked.message, /Edits workspace files without asking/, 'and its effect');
     await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
     assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], [null, null]);
-    assert.deepEqual(notices(panel), ['Mode change sent. It shows here after your next message']);
-    mode(panel, 'plan');
-    mode(panel, 'acceptEdits');
+    mode(t, panel, 'plan');
+    mode(t, panel, 'acceptEdits');
     await waitFor(() => notices(panel).length === 3, 'two refusals');
     assert.equal(notices(panel)[1], 'The mode is not known yet. Send a message and it shows here');
     assert.equal(input.calls.press.length, 1, 'no second press from a stale reading');
     input.state.records.push(prompt('acceptEdits', Date.now() + 1000));
     await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
     assert.deepEqual([modeOf(panel).mode, modeOf(panel).modePending, modeOf(panel).modeNext], ['acceptEdits', false, 'plan']);
+    assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'a prompt that shows the mode ends the lock');
   } finally {
     t.cleanup();
   }
 });
 
-test('mode: an unknown mode presses nothing, and neither does a target that is not the next step or the current mode', async () => {
+test('mode: a forged composer.mode with confirmed:true presses nothing; so does a question that is closed or not answered', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'plan' }];
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'auto', { answer: null, extra: { confirmed: true } });
+    await waitFor(() => t.fake.state.messages.some((m) => /Switch this session to Auto\?/.test(m.message)), 'the question');
+    await flush();
+    await flush();
+    assert.equal(input.calls.press.length, 0, 'the flag from the page is not an answer');
+    assert.equal(t.context.globalState.get(PRESS), undefined, 'no lock is left behind');
+    mode(t, panel, 'auto', { answer: 'Switch' });
+    await waitFor(() => input.calls.press.length === 1, 'the real answer');
+    assert.match(t.fake.state.messages.at(-1).message, /Auto/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: an unknown mode presses nothing, and neither does a target that is not the next step or the current mode; no question is asked for them', async () => {
   const input = makeInput();
   const { t, panel } = await open({ input });
   try {
-    mode(panel, 'acceptEdits');
+    mode(t, panel, 'acceptEdits', { answer: null });
     await waitFor(() => notices(panel).length === 1, 'a note');
     assert.equal(notices(panel)[0], 'The mode is not known yet, so it is not changed');
     input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
     await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
-    mode(panel, 'auto');
-    mode(panel, 'plan');
-    mode(panel, 'default');
+    mode(t, panel, 'auto', { answer: null });
+    mode(t, panel, 'plan', { answer: null });
+    mode(t, panel, 'default', { answer: null });
     await waitFor(() => notices(panel).length === 4, 'three notes');
     assert.deepEqual(notices(panel).slice(1), ['The mode changes one step at a time', 'The mode changes one step at a time', 'That is the current mode']);
     assert.equal(input.calls.press.length, 0);
+    assert.equal(t.fake.state.messages.filter((m) => /Switch this session/.test(m.message)).length, 0);
   } finally {
     t.cleanup();
   }
 });
 
-test('mode: two clicks that arrive together press once (the lock is taken before the press is sent)', async () => {
+test('mode: three clicks that arrive together ask once and press once', async () => {
   const input = makeInput();
   input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
   input.state.pressDelay = 50;
   const { t, panel } = await open({ input });
   try {
-    mode(panel, 'acceptEdits');
-    mode(panel, 'acceptEdits');
-    mode(panel, 'acceptEdits');
-    await waitFor(() => notices(panel).length === 3, 'one sent and two refused');
+    t.fake.state.answers.push('Switch', 'Switch', 'Switch');
+    for (let i = 0; i < 3; i += 1) panel.send({ v: 1, type: 'composer.mode', mode: 'acceptEdits' });
+    await waitFor(() => notices(panel).length >= 3, 'one sent and two refused');
     assert.equal(input.calls.press.length, 1);
+    assert.equal(t.fake.state.messages.filter((m) => /Switch this session/.test(m.message)).length, 1);
   } finally {
     t.cleanup();
   }
 });
 
-test('mode: leaving Plan may land on Bypass, so it needs the confirmation; Bypass is never offered unless the session already runs in it', async () => {
+test('mode: the lock is kept in the editor state, so a closed and reopened tab, a reload or another window cannot press a second time', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => input.calls.press.length === 1, 'the press');
+    assert.ok(Number.isFinite(t.context.globalState.get(PRESS)[sid(1)]));
+    panel.dispose();
+    const again = await t.open(1);
+    await waitFor(() => again.got('composer.session').length > 0, 'facts');
+    assert.equal(again.got('composer.session').at(-1).modePending, true, 'the new tab reads the lock: the mode is unknown');
+    mode(t, again, 'acceptEdits');
+    await waitFor(() => notices(again).length === 1, 'a refusal');
+    assert.equal(input.calls.press.length, 1);
+    t.context.globalState.update(PRESS, { [sid(1)]: Date.now() - 25 * 60 * 60 * 1000 });
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.equal(again.got('composer.session').at(-1).modePending, false, 'a press nobody answered for a day is forgotten');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a prompt from before the press does not end the lock; the transcript reading older than the press leaves the mode unknown', async () => {
+  const input = makeInput();
+  input.state.records = [prompt('default', Date.now() - 60000)];
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modePending], [null, true]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: leaving Plan and Bypass go through the same question; Bypass is never offered unless the session already runs in it; a failed press releases the lock; a waiting session is not pressed', async () => {
   const input = makeInput();
   input.state.records = [{ type: 'permission-mode', permissionMode: 'plan' }];
   const { t, panel } = await open({ input });
   try {
-    assert.deepEqual([modeOf(panel).modeNext, modeOf(panel).modeNeedsConfirm, modeOf(panel).modes.includes('bypassPermissions')], ['auto', true, false]);
-    mode(panel, 'auto');
+    assert.deepEqual([modeOf(panel).modeNext, modeOf(panel).modes.includes('bypassPermissions')], ['auto', false]);
+    mode(t, panel, 'bypassPermissions');
     await waitFor(() => notices(panel).length === 1, 'a note');
-    assert.equal(notices(panel)[0], 'This step needs your confirmation');
-    assert.equal(input.calls.press.length, 0);
-    mode(panel, 'bypassPermissions', { confirmed: true });
+    assert.equal(notices(panel)[0], 'The mode changes one step at a time');
+    input.state.pressResult = 'noLive';
+    mode(t, panel, 'auto');
     await waitFor(() => notices(panel).length === 2, 'a second note');
-    assert.equal(notices(panel)[1], 'The mode changes one step at a time', 'a confirmation never makes a far target reachable');
-    mode(panel, 'auto', { confirmed: true });
-    await waitFor(() => input.calls.press.length === 1, 'the confirmed press');
+    assert.match(t.fake.state.messages.find((m) => /Auto/.test(m.message)).message, /may be Bypass/, 'the question for leaving Plan names Bypass');
+    assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'the failed press released the lock');
+    input.state.pressResult = 'waiting';
+    mode(t, panel, 'auto');
+    await waitFor(() => notices(panel).length === 3, 'the waiting note');
+    assert.equal(notices(panel)[2], 'The session is waiting for an answer. Answer it in the terminal first');
+    assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined);
   } finally {
     t.cleanup();
   }
-});
-
-test('mode: from Bypass the next step is Auto and needs no confirmation; a failed press releases the lock; no live session presses nothing', async () => {
-  const input = makeInput();
-  input.state.records = [{ type: 'permission-mode', permissionMode: 'bypassPermissions' }];
-  const { t, panel } = await open({ input });
+  const bypass = makeInput();
+  bypass.state.records = [{ type: 'permission-mode', permissionMode: 'bypassPermissions' }];
+  const second = await open({ input: bypass });
   try {
-    assert.deepEqual([modeOf(panel).modeNext, modeOf(panel).modeNeedsConfirm, modeOf(panel).modes], ['auto', false, ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto']]);
-    input.state.pressResult = 'noLive';
-    mode(panel, 'auto');
-    await waitFor(() => notices(panel).length === 1, 'a note');
-    assert.equal(notices(panel)[0], 'No live session to send to');
-    input.state.pressResult = 'sent';
-    mode(panel, 'auto');
-    await waitFor(() => input.calls.press.length === 2, 'a second press after the lock was released');
+    assert.deepEqual([modeOf(second.panel).modeNext, modeOf(second.panel).modes], ['auto', ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto']]);
+    mode(second.t, second.panel, 'auto');
+    await waitFor(() => bypass.calls.press.length === 1, 'the press');
   } finally {
-    t.cleanup();
+    second.t.cleanup();
   }
   const dead = makeInput();
   dead.state.row = undefined;
-  const second = await open({ input: dead });
+  const third = await open({ input: dead });
   try {
-    mode(second.panel, 'acceptEdits');
-    await waitFor(() => notices(second.panel).length === 1, 'a note');
+    mode(third.t, third.panel, 'acceptEdits', { answer: null });
+    await waitFor(() => notices(third.panel).length === 1, 'a note');
     assert.equal(dead.calls.press.length, 0);
   } finally {
-    second.t.cleanup();
+    third.t.cleanup();
   }
 });
 
@@ -588,4 +651,148 @@ test('dispose: every timer of the composer ends', async () => {
   }
   assert.equal(t.panels.composer.tracker, undefined);
   assert.equal(entry.composer.timer, undefined);
+});
+
+// ---------- a session that waits, refusals, pending messages, pasted images ----------
+
+test('a send into a waiting session is refused with a note and an offer of the terminal; the text goes back to the box and the chips stay', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'refused', reason: 'waiting' };
+    t.fake.state.answers.push('Open terminal');
+    panel.send({ v: 1, type: 'composer.send', text: 'looks fine', clientId: 'w1', attachments: [] });
+    await waitFor(() => notices(panel).length > 0, 'the note');
+    assert.equal(notices(panel)[0], 'The session is waiting for an answer. Answer it in the terminal first');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['w1', 'waiting']]);
+    await waitFor(() => input.calls.reveal.length === 1, 'the terminal');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a message that is not Sent comes back when the page is rebuilt (tab switch): its state and its text; a Sent one does not', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'composer.send', text: 'later please', clientId: 'q1', attachments: [] });
+    panel.send({ v: 1, type: 'composer.send', text: 'also this', clientId: 'q2', attachments: [] });
+    await waitFor(() => input.calls.send.length === 2, 'both sends');
+    t.panels.composer.onDelivery(sid(1), 'q1', 'queued');
+    t.panels.composer.onDelivery(sid(1), 'q2', 'failed');
+    t.panels.composer.onDelivery(sid(1), 'q3', 'sent');
+    panel.hide();
+    panel.show();
+    panel.send({ v: 1, type: 'ready' });
+    await waitFor(() => panel.got('input.pending').length >= 2, 'the replay');
+    assert.deepEqual(panel.got('input.pending').at(-1).items, [{ clientId: 'q1', state: 'queued', text: 'later please' }, { clientId: 'q2', state: 'failed', text: 'also this' }]);
+    t.panels.composer.onDelivery(sid(1), 'q1', 'sent');
+    panel.send({ v: 1, type: 'ready' });
+    await waitFor(() => panel.got('input.pending').length >= 3, 'the second replay');
+    assert.deepEqual(panel.got('input.pending').at(-1).items.map((i) => i.clientId), ['q2']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a pasted image is kept until the message is Sent (queued and failed ones keep it for Retry) and deleted then', async () => {
+  const { t, panel, entry, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
+    const id = panel.got('composer.attached')[0].id;
+    const stored = entry.composer.attachments.paths([id])[0];
+    input.state.sendResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'p1', attachments: [id] });
+    await waitFor(() => input.calls.send.length === 1, 'the send');
+    await flush();
+    assert.ok(fs.existsSync(stored), 'still there while the message is only queued');
+    t.panels.composer.onDelivery(sid(1), 'p1', 'failed');
+    await flush();
+    assert.ok(fs.existsSync(stored), 'still there for Retry');
+    t.panels.composer.onDelivery(sid(1), 'p1', 'sent');
+    await waitFor(() => !fs.existsSync(stored), 'the file to go after Sent');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a refused send does not delete the pasted image: the chip is still there for the next try', async () => {
+  const { t, panel, entry, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
+    const id = panel.got('composer.attached')[0].id;
+    const stored = entry.composer.attachments.paths([id])[0];
+    input.state.sendResult = { status: 'refused', reason: 'waiting' };
+    panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'p2', attachments: [id] });
+    await waitFor(() => panel.got('input.refused').length === 1, 'the refusal');
+    assert.ok(fs.existsSync(stored));
+    assert.deepEqual(panel.got('composer.attachments').at(-1).items.map((i) => i.id), [id]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('forty pasted images in one tick leave at most ten files, none for the extra ones, and the extra ones say why', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    for (let i = 0; i < 40; i += 1) panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => notices(panel).length >= 30 && entry.composer.attachments.size === 10, 'thirty refusals and ten files');
+    await flush();
+    assert.equal(entry.composer.attachments.size, 10);
+    assert.equal(fs.readdirSync(storage).length, 10, 'no file beyond the limit was written');
+    assert.equal(entry.composer.reserved, 0);
+    panel.dispose();
+    await waitFor(() => fs.readdirSync(storage).length === 0, 'every file to go with the panel');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('images a crash or a reload left behind are swept when the panels register; other files are left alone', async () => {
+  const t = setup({ input: makeInput() });
+  try {
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    fs.mkdirSync(storage, { recursive: true });
+    fs.writeFileSync(path.join(storage, 'paste-0123456789abcdef.png'), 'x');
+    fs.writeFileSync(path.join(storage, 'keep.txt'), 'x');
+    const { sweepAttachments } = require('../../src/vscode/panel-composer');
+    await sweepAttachments(storage);
+    assert.deepEqual(fs.readdirSync(storage), ['keep.txt']);
+    await sweepAttachments(path.join(storage, 'does-not-exist'));
+    await sweepAttachments(undefined);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: a file or folder whose path holds a space or an @ is not offered', async () => {
+  const { t, panel } = await open();
+  try {
+    const files = ['src/a.js', 'my docs/b.js', 'x @.env', 'dl/invoice @/id.pdf'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
+    t.fake.vscode.workspace.findFiles = async () => files;
+    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: '' });
+    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
+    assert.deepEqual(panel.got('composer.mentions')[0].items.map((i) => i.path).sort(), ['src', 'src/a.js']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('attach: a path with a space or an @ says it cannot be attached', async () => {
+  const { t, panel } = await open();
+  try {
+    const dir = path.join(DOCS, 'attach name');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'x');
+    t.fake.state.openDialog = () => [t.fake.vscode.Uri.file(path.join(dir, 'a.txt'))];
+    panel.send({ v: 1, type: 'composer.attach' });
+    await waitFor(() => notices(panel).length === 1, 'a note');
+    assert.equal(notices(panel)[0], 'A path with a space or an @ cannot be attached');
+    assert.equal(panel.got('composer.attached').length, 0);
+  } finally {
+    fs.rmSync(path.join(DOCS, 'attach name'), { recursive: true, force: true });
+    t.cleanup();
+  }
 });

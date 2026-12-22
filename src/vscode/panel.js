@@ -19,7 +19,7 @@ const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
-const { PanelComposer } = require('./panel-composer');
+const { PanelComposer, sweepAttachments } = require('./panel-composer');
 const { Router } = require('./panel-router');
 
 const VIEW_TYPE = 'familiar.panel';
@@ -93,11 +93,14 @@ class ChatPanels {
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
       input, cli, folders, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
+      memento: context.globalState, life,
     }).register(this.router);
   }
 
   /** Register the panel serializer, the content provider of the changes view and the save listener; the returned disposables go to `context.subscriptions`. */
   register() {
+    // Images pasted before a crash or a reload are orphans: nothing refers to them now.
+    sweepAttachments(this.composer.storageDir).catch(NOOP);
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.content),

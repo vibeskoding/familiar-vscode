@@ -32,6 +32,13 @@ const STOP_RETRY_MS = 1000;
 const TRACK_POLL_MS = 1000;
 
 const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor || ''));
+/** A session that waits for the user (permission, question, plan, sandbox, dialog): nothing is typed into it, because Enter would answer. */
+const isWaiting = (row) => Boolean(row) && (row.state === 'waiting' || Boolean(row.waitingFor));
+/** Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */
+const DRAFT_MIN_AGE_MS = 2000;
+/** Polls inside a step or a stop may use a listing this old. */
+const POLL_AGE_MS = 300;
+const STEP_BACKOFF_MS = 2000;
 const refused = (reason) => ({ status: 'refused', reason });
 
 class InputChannel {
@@ -101,6 +108,14 @@ class InputChannel {
 
   /** The attached terminal of the session (created once, settled for SETTLE_MS), or `{ error }`. A closed one is replaced. */
   async ensure(sessionId) {
+    try {
+      return await this.ensureTerminal(sessionId);
+    } catch {
+      return { error: 'failed' };
+    }
+  }
+
+  async ensureTerminal(sessionId) {
     if (this.disposed) return { error: 'disposed' };
     const row = await this.deps.agentRow(sessionId);
     if (!row || !row.jobId) return { error: 'noLive' };
@@ -110,6 +125,7 @@ class InputChannel {
       entry = undefined;
     }
     if (!entry) entry = await this.attach(sessionId, row);
+    entry.gen += 1;
     const wait = entry.readyAt - this.now();
     if (wait > 0) await this.sleep(wait);
     if (this.disposed) return { error: 'disposed' };
@@ -120,7 +136,11 @@ class InputChannel {
     let opening = this.opening.get(sessionId);
     if (!opening) {
       opening = Promise.resolve(this.deps.openTerminal({ jobId: row.jobId, cwd: row.cwd })).then((terminal) => {
-        const entry = { terminal, jobId: row.jobId, readyAt: this.now() + SETTLE_MS };
+        if (this.disposed) {
+          terminal.dispose();
+          throw new Error('the channel was disposed while the terminal opened');
+        }
+        const entry = { terminal, jobId: row.jobId, readyAt: this.now() + SETTLE_MS, gen: 0 };
         this.sessions.set(sessionId, entry);
         return entry;
       }).finally(() => this.opening.delete(sessionId));
@@ -160,9 +180,14 @@ class InputChannel {
   }
 
   async release(sessionId) {
-    if (this.chains.has(sessionId) || this.opening.has(sessionId)) return this.touch(sessionId);
-    const row = await this.deps.agentRow(sessionId).catch(() => undefined);
-    if (row && (row.state === 'working' || isDialog(row))) return this.touch(sessionId);
+    const busy = () => this.chains.has(sessionId) || this.opening.has(sessionId);
+    const before = this.sessions.get(sessionId);
+    if (busy() || !before) return this.touch(sessionId);
+    const gen = before.gen;
+    const row = await this.deps.agentRow(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined);
+    // A send that started while the listing was read has taken the terminal: leave it.
+    if (busy() || this.sessions.get(sessionId) !== before || before.gen !== gen) return this.touch(sessionId);
+    if (row && (row.state === 'working' || isWaiting(row))) return this.touch(sessionId);
     return this.drop(sessionId);
   }
 
@@ -188,16 +213,23 @@ class InputChannel {
    * `blocked`, `unknown`, `unavailable`). `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command
    * opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
    */
-  async send(sessionId, text, { clientId, answer, retry = false } = {}) {
+  async send(sessionId, rawText, { clientId, answer, retry = false } = {}) {
+    // The gate and the frame look at the same string: sanitised and trimmed, so a leading space or control cannot hide a command.
+    const text = logic.sanitize(rawText).trim();
     const frame = frames.pasteFrame(text);
-    if (!frame) return refused(logic.sanitize(text).trim() ? 'tooLong' : 'empty');
+    if (!frame) return refused(text ? 'tooLong' : 'empty');
     const verdict = await this.deps.checkText(sessionId, text);
     if (!verdict.ok) return refused(verdict.reason || 'unknown');
-    const dialog = verdict.cls === 'dialog' || verdict.name === 'add-dir';
+    // A command with an argument (/model sonnet) runs without a dialog; /add-dir may open the trust dialog.
+    const dialog = (verdict.cls === 'dialog' && !/\s/.test(text)) || verdict.name === 'add-dir';
     return this.serial(sessionId, async () => {
       const got = await this.ensure(sessionId);
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
       try {
+        // The row read before the settle may be old: read it again before anything is written.
+        const fresh = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+        if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
+        got.row = fresh || got.row;
         const result = await this.deliver(sessionId, got, { frame, text, clientId, retry });
         if (dialog && result.status !== 'failed' && result.status !== 'queued') result.step = await this.step(sessionId, got.entry, answer);
         return result;
@@ -210,7 +242,7 @@ class InputChannel {
   async deliver(sessionId, { entry, row }, { frame, text, clientId, retry }) {
     const queued = row.state === 'working';
     if (clientId && !(retry && this.delivery.get(clientId))) this.delivery.start(clientId, { text, queued, sessionId });
-    if (probes.draftMayRemain(await this.records(sessionId))) {
+    if (!queued && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS })) {
       this.write(entry, frames.KEYS.clearLine);
       await this.sleep(CLEAR_SETTLE_MS);
     }
@@ -223,6 +255,13 @@ class InputChannel {
         return { status: 'sent' };
       }
       if (attempt === 0) {
+        // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
+        const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+        if (isWaiting(row)) break;
+        if ((row && row.state === 'working') || await this.arrived(sessionId, sentAt)) {
+          if (clientId) this.delivery.seen(clientId);
+          return { status: 'sent' };
+        }
         this.write(entry, frames.KEYS.clearLine);
         await this.sleep(CLEAR_SETTLE_MS);
         sentAt = this.now();
@@ -277,10 +316,15 @@ class InputChannel {
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'unconfirmed';
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt) {
+          // A second Esc on an idle empty prompt may open the rewind dialog: only when the turn still runs.
+          const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+          if (!row || row.state !== 'working') return 'stopped';
+        }
         const at = this.now();
         this.write(got.entry, frames.KEYS.escape);
         const done = await this.until(async () => {
-          const row = await this.deps.agentRow(sessionId);
+          const row = await this.deps.agentRow(sessionId, { maxAgeMs: POLL_AGE_MS });
           return probes.interruptedSince(await this.records(sessionId), at) || (row && row.state !== 'working');
         }, STOP_RETRY_MS, POLL_MS);
         if (done) return 'stopped';
@@ -300,6 +344,7 @@ class InputChannel {
     const got = await this.ensure(sessionId);
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
     try {
+      if (isWaiting(await this.deps.agentRow(sessionId, { maxAgeMs: 0 }))) return 'waiting';
       this.write(got.entry, frames.KEYS.cycleMode);
       return 'sent';
     } finally {
@@ -321,24 +366,35 @@ class InputChannel {
 
   /** After a command that may open a dialog: nothing within DIALOG_WAIT_MS is `none`; Enter is `answered`; anything else is the terminal step (`terminal`). */
   async step(sessionId, entry, answer) {
-    const open = await this.until(async () => isDialog(await this.deps.agentRow(sessionId)), DIALOG_WAIT_MS, DIALOG_POLL_MS);
+    const open = await this.until(async () => isDialog(await this.deps.agentRow(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
     if (!open) return 'none';
-    if (answer === 'enter') {
+    // Enter answers the dialog that /add-dir opened, and only that one: exactly "dialog open", and the session was not waiting before the paste (send refused it).
+    const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+    if (answer === 'enter' && row && row.waitingFor === 'dialog open') {
       this.write(entry, frames.KEYS.enter);
-      const gone = await this.until(async () => !isDialog(await this.deps.agentRow(sessionId)), DIALOG_WAIT_MS, DIALOG_POLL_MS);
+      const gone = await this.until(async () => !isDialog(await this.deps.agentRow(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
       if (gone) return 'answered';
     }
     return this.terminalStep(sessionId, entry);
   }
 
-  /** DV-3: show the session's terminal until its dialog is closed (at most STEP_MAX_MS), then hide it again. */
+  /**
+   * DV-3: show the session's terminal until its dialog is closed, the user closes the terminal, or STEP_MAX_MS passes. The listing is read
+   * every STEP_POLL_MS and then every STEP_BACKOFF_MS. The terminal is not hidden afterwards (hiding closes the user's whole terminal panel);
+   * the idle release disposes it.
+   */
   async terminalStep(sessionId, entry) {
     entry.terminal.show();
     this.deps.onStep(sessionId, 'shown');
+    const end = this.now() + STEP_MAX_MS;
+    let wait = STEP_POLL_MS;
     try {
-      await this.until(async () => !isDialog(await this.deps.agentRow(sessionId)), STEP_MAX_MS, STEP_POLL_MS);
+      while (!this.disposed && this.now() < end && !entry.terminal.isClosed()) {
+        if (!isDialog(await this.deps.agentRow(sessionId, { maxAgeMs: POLL_AGE_MS }))) break;
+        await this.sleep(wait);
+        wait = Math.min(STEP_BACKOFF_MS, wait * 2);
+      }
     } finally {
-      entry.terminal.hide();
       this.deps.onStep(sessionId, 'returned');
     }
     return 'terminal';
@@ -351,8 +407,9 @@ class InputChannel {
    */
   async addDir(sessionId, folder) {
     if (!ids.isAbsolutePath(folder) || /[\u0000-\u001f\u007f-\u009f]/.test(folder)) return refused('path');
-    const row = await this.deps.agentRow(sessionId);
+    const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
     if (!row || !row.jobId) return { status: 'noLive' };
+    if (isWaiting(row)) return refused('waiting');
     const outside = !ids.isInside(folder, row.cwd);
     return this.send(sessionId, `/add-dir ${folder}`, { answer: outside ? 'enter' : undefined });
   }
@@ -374,5 +431,5 @@ class InputChannel {
 }
 
 module.exports = {
-  InputChannel, STATES, SETTLE_MS, CONFIRM_MS, IDLE_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog,
+  InputChannel, STATES, SETTLE_MS, CONFIRM_MS, IDLE_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
 };

@@ -11,6 +11,8 @@ const MAX_COMMANDS = 2000;
 const LIST_TIMEOUT_MS = 30000;
 const LIST_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHED_FOLDERS = 20;
+/** The list is about 20 KB: a run that prints more than this is not the list. */
+const LIST_MAX_BYTES = 1024 * 1024;
 
 /** Command classes: `text` runs by paste with output in the transcript, `model` starts a turn, `dialog` opens a TUI menu, `unavailable`, `never` must not be sent. */
 const CLASS = Object.freeze({ TEXT: 'text', MODEL: 'model', DIALOG: 'dialog', UNAVAILABLE: 'unavailable', NEVER: 'never', UNKNOWN: 'unknown' });
@@ -65,25 +67,32 @@ function parseInit(output) {
   return undefined;
 }
 
-/**
- * True when `name` may be sent: it is in the session's own list (`registry`, a Set), or it is a command that runs in an attached session but
- * is left out of the headless list (the terminal-only commands such as /add-dir, /status, /cost; observed 2026-12-22: the list had 285 names
- * and no /add-dir). A name in neither is not sent: the CLI could complete it to another command (/access to /access-review).
- */
-const isKnown = (name, registry) => Boolean(registry && registry.has(name)) || TEXT_SET.has(name) || DIALOG_SET.has(name);
+/** The commands the panel itself emits (menu rows, the model and effort pickers, Compact, the add-folder button): allowed even though the headless list omits some. */
+const PANEL_COMMANDS = new Set(['compact', 'model', 'effort', 'add-dir', 'rewind', 'fast', 'mcp', 'plugin', 'hooks', 'memory', 'output-style', 'permissions', 'sandbox', 'usage', 'status']);
 
 /**
- * What typing `text` would do, for a text that starts with a slash: `{ ok: true, name, cls }` when the first word is a command of the
- * session's own list (`registry`, a Set of names) and may be sent, else `{ ok: false, reason }` with `blocked` (never sent), `unknown`
- * (not in the list: the CLI could complete it to another command, so it is not sent) or `unavailable`. Text without a slash is `{ ok: true }`.
+ * True when `name` may be sent. With the session's own list (`registry`, a Set, and `terminal`, the names the CLI marks terminal-only) a name
+ * passes when the list has it or the panel itself emits it (observed 2026-12-22: the headless list had 285 names and no /add-dir). Without a
+ * list (the probe did not run: Restricted Mode, an untrusted folder, a failure) the static text and dialog sets stand in. A name in neither
+ * is not sent: the CLI could complete it to another command (/access to /access-review).
  */
-function check(text, registry) {
-  const found = /^\/([^\s/]+)/.exec(text);
+function isKnown(name, registry, terminal) {
+  if (!registry) return TEXT_SET.has(name) || DIALOG_SET.has(name) || PANEL_COMMANDS.has(name);
+  return registry.has(name) || Boolean(terminal && terminal.has(name)) || PANEL_COMMANDS.has(name);
+}
+
+/**
+ * What typing `text` would do, for a text that starts with a slash (after trimming leading blanks): `{ ok: true, name, cls }` when the first
+ * word may be sent, else `{ ok: false, reason }` with `blocked` (never sent), `unknown` or `unavailable`. The never-send list wins over every
+ * list. Text without a slash is `{ ok: true }`.
+ */
+function check(text, registry, terminal) {
+  const found = /^\/([^\s/]+)/.exec(String(text).trim());
   if (!found) return { ok: true };
   const name = found[1];
   const cls = classify(name);
   if (cls === CLASS.NEVER) return { ok: false, reason: 'blocked', name };
-  if (!isKnown(name, registry)) return { ok: false, reason: 'unknown', name };
+  if (!isKnown(name, registry, terminal)) return { ok: false, reason: 'unknown', name };
   return cls === CLASS.UNAVAILABLE ? { ok: false, reason: 'unavailable', name } : { ok: true, name, cls };
 }
 
@@ -99,10 +108,17 @@ class CommandRegistry {
     this.flight = new SingleFlight();
   }
 
-  /** The commands of `cwd` as `{ names: Set, terminal: Set }`; `fresh` forces a new run. Rejects when none was ever read. O(1) cached, else one process. */
+  /**
+   * The commands of `cwd` as `{ names: Set, terminal: Set }`. A list older than the lifetime is returned at once and refreshed in the background
+   * (one run per folder at a time), so a send never waits for the process; with no list yet the first run is awaited. `fresh` forces a run.
+   * Rejects when none was ever read. O(1) cached, else one process.
+   */
   async commands(cwd, { fresh = false } = {}) {
     const hit = this.byFolder.get(cwd);
-    if (hit && !fresh && this.clock() - hit.at < this.ttlMs) return hit.value;
+    if (hit && !fresh) {
+      if (this.clock() - hit.at >= this.ttlMs) this.flight.run(cwd, () => this.read(cwd)).catch(() => undefined);
+      return hit.value;
+    }
     try {
       return await this.flight.run(cwd, () => this.read(cwd));
     } catch (err) {
@@ -111,8 +127,13 @@ class CommandRegistry {
     }
   }
 
+  /** Forget the list of `cwd` (after /reload-skills, /reload-plugins or /add-dir changed it). */
+  forget(cwd) {
+    this.byFolder.delete(cwd);
+  }
+
   async read(cwd) {
-    const output = await this.runner(this.claudePath(), ['-p', '/context', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd, timeoutMs: LIST_TIMEOUT_MS });
+    const output = await this.runner(this.claudePath(), ['-p', '/context', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd, timeoutMs: LIST_TIMEOUT_MS, group: true, maxBuffer: LIST_MAX_BYTES });
     const parsed = parseInit(output);
     if (!parsed) throw Object.assign(new Error('the command list was not in the output'), { code: 'ENOLIST' });
     const value = { names: new Set(parsed.names), terminal: new Set(parsed.terminal) };
@@ -122,4 +143,4 @@ class CommandRegistry {
   }
 }
 
-module.exports = { isKnown, CLASS, NEVER_SENT, DIALOG, TEXT, UNAVAILABLE, MAX_COMMANDS, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };
+module.exports = { isKnown, PANEL_COMMANDS, CLASS, NEVER_SENT, DIALOG, TEXT, UNAVAILABLE, MAX_COMMANDS, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };

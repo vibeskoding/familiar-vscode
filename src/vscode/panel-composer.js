@@ -16,6 +16,7 @@ const probes = require('../core/input-probe');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
+const notify = require('./notify');
 
 const REFRESH_MS = 20000;
 const TRACK_MS = 1000;
@@ -28,8 +29,12 @@ const IMAGE_FILE_MODE = 0o600;
 const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
 /** The copy key that says why a send was refused, by the reason the input channel gives. */
 /** The note for a mode step that was not taken, by the reason of `modeStep`. */
-const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far: 'cmp.note.mode.step', same: 'cmp.note.mode.same', bypass: 'cmp.note.mode.bypass' });
-const REFUSED_NOTE = Object.freeze({ blocked: 'cmp.note.blocked', unknown: 'cmp.note.unknown', unavailable: 'cmp.note.unavailable', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
+const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far: 'cmp.note.mode.step', same: 'cmp.note.mode.same' });
+const PRESS_KEY = 'familiar.panel.modePress';
+/** A press that no prompt has answered for this long is forgotten (the session probably ended). */
+const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_PENDING = 50;
+const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', blocked: 'cmp.note.blocked', unknown: 'cmp.note.unknown', unavailable: 'cmp.note.unavailable', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
 
 /** What the host keeps for one panel's composer. */
 class ComposerState {
@@ -44,7 +49,12 @@ class ComposerState {
     this.commandsAt = 0;
     this.loadingCommands = false;
     this.registry = undefined;
-    this.modePressAt = undefined;
+    /** A mode step is being asked or pressed (a second click finds this and does nothing). */
+    this.stepping = false;
+    /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state, files }`, so a rebuilt page gets them back. */
+    this.pending = new Map();
+    /** Slots of the attachment limit taken by pasted images that are still being written. */
+    this.reserved = 0;
   }
 }
 
@@ -54,8 +64,10 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], clock = Date.now }) {
+  constructor({ panels, input, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], clock = Date.now, memento, life }) {
     this.panels = panels;
+    this.memento = memento;
+    this.life = life;
     this.input = input;
     this.cli = cli;
     this.extensionVersion = extensionVersion;
@@ -114,6 +126,9 @@ class PanelComposer {
     composer.lastMenu = '';
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    // A rebuilt page gets the messages that are not Sent yet back (D-1): switching tabs loses nothing.
+    const items = [...composer.pending].map(([clientId, p]) => ({ clientId, state: p.state, text: p.text.slice(0, protocol.MAX_SEND_CHARS) }));
+    this.panels.post(entry, panelProtocol.message('input.pending', { items }));
     await this.refresh(entry);
     this.startTimer(entry);
   }
@@ -142,6 +157,8 @@ class PanelComposer {
     const composer = this.state(entry);
     this.stopTimer(entry);
     this.removeFiles(composer.attachments.clear());
+    for (const p of composer.pending.values()) this.removeFiles(p.files);
+    composer.pending.clear();
   }
 
   /** Read the session and post what changed: the footer facts, and the menu built from them. At most one read per call; failures leave the last facts. */
@@ -157,8 +174,12 @@ class PanelComposer {
     }
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
-    if (composer.modePressAt !== undefined && probes.modeSince(records, composer.modePressAt) !== undefined) composer.modePressAt = undefined;
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: composer.modePressAt });
+    let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
+    if (pressAt !== undefined && probes.modeSince(records, pressAt) !== undefined) {
+      await this.setPress(sessionId, undefined);
+      pressAt = undefined;
+    }
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: pressAt });
     payload.live = payload.live && this.active;
     payload.working = payload.working && payload.live;
     composer.facts = payload;
@@ -211,7 +232,18 @@ class PanelComposer {
   /** A delivery state from the input channel: it goes to the page of that session, and the poll timer runs while any message waits. */
   onDelivery(sessionId, clientId, state) {
     const entry = this.panels.entries.get(sessionId);
-    if (entry) this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
+    if (entry) {
+      const pending = this.state(entry).pending.get(clientId);
+      if (pending) {
+        pending.state = state;
+        // Pasted images are kept until the message is Sent, so a queued or retried message still finds them.
+        if (state === 'sent') {
+          this.removeFiles(pending.files);
+          this.state(entry).pending.delete(clientId);
+        }
+      }
+      this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
+    }
     this.track();
   }
 
@@ -239,13 +271,24 @@ class PanelComposer {
 
   // ---------- sending ----------
 
-  /** One note for the outcome of a send, and a Not sent for the bubble when nothing was written. */
+  /**
+   * One note for a send that did not go out. A refusal (blocked, unknown, too long, waiting, no live session) writes nothing, so the page takes the
+   * bubble back and puts the text in the box again (`input.refused`); only a failure of the channel is a Not sent with Retry.
+   */
   report(entry, clientId, result) {
+    const refusal = result.status === 'refused' || result.status === 'noLive';
     if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed');
     else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result.status === 'failed') this.note(entry, 'cmp.note.failed');
     else return;
-    if (clientId && result.status !== 'failed') this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state: 'failed' }));
+    if (refusal && result.reason === 'waiting') this.offerTerminal(entry);
+    if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
+  }
+
+  /** The session waits for an answer: say so, and offer the terminal step. */
+  offerTerminal(entry) {
+    notify.choose(copy('cmp.note.waiting'), [copy('cmp.note.waiting.open')], { severity: 'info', life: this.life })
+      .then((choice) => (choice === copy('cmp.note.waiting.open') && !entry.disposed ? this.terminal(entry) : undefined)).catch(NOOP);
   }
 
   async send(entry, msg) {
@@ -263,8 +306,17 @@ class PanelComposer {
     }
     const composer = this.state(entry);
     const full = attachments.withMentions(text, composer.attachments.paths(msg.attachments));
+    if (composer.pending.size >= MAX_PENDING) composer.pending.delete(composer.pending.keys().next().value);
+    const record = { text: msg.text, state: 'sending', files: [] };
+    composer.pending.set(msg.clientId, record);
     const result = await this.input.send(sessionId, full, { clientId: msg.clientId });
-    this.removeFiles(composer.attachments.take(msg.attachments));
+    if (result.status === 'refused' || result.status === 'noLive') {
+      // Nothing was written: the chips stay, and the page gets the text back.
+      composer.pending.delete(msg.clientId);
+    } else {
+      record.files = composer.attachments.take(msg.attachments).filter((i) => i.own).map((i) => ({ ...i }));
+      if (composer.pending.get(msg.clientId) !== record) this.removeFiles(record.files);
+    }
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
     this.report(entry, msg.clientId, result);
     this.track();
@@ -287,28 +339,62 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
+  /** When the last press was made for `sessionId` (kept in the editor's state, so a reload or a second window sees it), or undefined. */
+  pressedAt(sessionId) {
+    const map = this.memento && this.memento.get(PRESS_KEY);
+    const at = map && map[sessionId];
+    return Number.isFinite(at) && this.clock() - at < PRESS_MAX_AGE_MS ? at : undefined;
+  }
+
+  async setPress(sessionId, at) {
+    if (!this.memento) return;
+    const map = { ...(this.memento.get(PRESS_KEY) || {}) };
+    if (at === undefined) delete map[sessionId];
+    else map[sessionId] = at;
+    for (const [id, when] of Object.entries(map)) if (!(this.clock() - when < PRESS_MAX_AGE_MS)) delete map[id];
+    await this.memento.update(PRESS_KEY, map);
+  }
+
+  /** What a step to `next` does, in the words of the question the host asks. */
+  modeEffect(current, next) {
+    if (next === 'bypassPermissions') return copy('mode.bypassPermissions.hint');
+    return current === 'plan' ? copy('cmp.mode.confirm.text') : copy(`mode.${next}.hint`);
+  }
+
   /**
-   * One step of Shift+Tab, only from a mode the transcript showed, and only to the next mode. A press cannot be confirmed (the transcript shows the
-   * mode with the next prompt), so the mode is unknown afterwards and every further click is refused until a prompt shows it: clicks never stack,
-   * and nothing is pressed from a stale reading. A step that lands on Bypass, or leaves Plan (whose next mode may be Bypass), needs `confirmed`.
+   * One step of Shift+Tab, only from a mode the transcript showed, only to the next mode, and only after the HOST asked the user (a notification
+   * the page cannot answer; nothing the page sends can stand for the answer). A press cannot be confirmed (the transcript shows the mode with the
+   * next prompt), so the press is remembered in the editor's state and the mode is unknown until a prompt written after it shows the mode: no
+   * second press from another click, another tab, a reload or another window.
    */
   async setMode(entry, msg) {
     const sessionId = entry.state.sessionId;
     const composer = this.state(entry);
     const facts = composer.facts;
     if (!sessionId || !this.active || !facts || !facts.live) return this.note(entry, 'cmp.note.noLive');
-    if (composer.modePressAt !== undefined) return this.note(entry, 'cmp.note.mode.pending');
-    const step = session.modeStep({ modes: facts.modes, current: facts.mode, target: msg.mode, confirmed: msg.confirmed === true && (msg.mode === facts.modeNext) });
+    if (composer.stepping || this.pressedAt(sessionId) !== undefined) return this.note(entry, 'cmp.note.mode.pending');
+    const step = session.modeStep({ modes: facts.modes, current: facts.mode, target: msg.mode, confirmed: true });
     if (!step.ok) return this.note(entry, MODE_REFUSED_NOTE[step.reason]);
-    // Lock before the press: a second click that arrives while the first one is being sent finds the lock and presses nothing.
-    composer.modePressAt = this.clock();
-    const result = await this.input.pressMode(sessionId);
-    if (result !== 'sent') {
-      composer.modePressAt = undefined;
-      return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
+    composer.stepping = true;
+    try {
+      const question = copy('cmp.mode.modal', { mode: copy(`mode.${step.next}`) });
+      if (!(await notify.confirm(question, this.modeEffect(facts.mode, step.next), copy('cmp.mode.modal.button'), { life: this.life }))) return undefined;
+      if (this.disposed || entry.disposed || composer.facts !== facts) return this.note(entry, 'cmp.note.mode.unknown');
+      await this.setPress(sessionId, this.clock());
+      const result = await this.input.pressMode(sessionId);
+      if (result !== 'sent') {
+        await this.setPress(sessionId, undefined);
+        if (result === 'waiting') {
+          this.note(entry, 'cmp.note.waiting');
+          return this.offerTerminal(entry);
+        }
+        return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
+      }
+      this.note(entry, 'cmp.note.mode.sent', 'info');
+      return await this.refresh(entry);
+    } finally {
+      composer.stepping = false;
     }
-    this.note(entry, 'cmp.note.mode.sent', 'info');
-    return this.refresh(entry);
   }
 
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
@@ -398,11 +484,15 @@ class PanelComposer {
   }
 
   added(entry, added) {
-    if (added.error) this.note(entry, added.error === 'many' ? 'cmp.note.attach.many' : 'cmp.note.attach.bad', 'error', { n: protocol.MAX_ATTACHMENTS });
+    if (added.error) this.note(entry, { many: 'cmp.note.attach.many', name: 'cmp.note.attach.name' }[added.error] || 'cmp.note.attach.bad', 'error', { n: protocol.MAX_ATTACHMENTS });
     else this.panels.post(entry, panelProtocol.message('composer.attached', added));
   }
 
-  /** A pasted image: decoded, size checked, its first bytes must say it is that image type; it is written to the extension's storage with mode 0600. */
+  /**
+   * A pasted image: decoded, size checked, its first bytes must say it is that image type; it is written to the extension's storage with mode 0600.
+   * The slot of the attachment limit is taken before the first await, so messages that arrive together cannot write more files than the limit,
+   * and a file that is not added is deleted.
+   */
   async pasteImage(entry, msg) {
     const composer = this.state(entry);
     const bytes = Buffer.from(msg.data, 'base64');
@@ -411,15 +501,25 @@ class PanelComposer {
       this.note(entry, bytes.length > protocol.MAX_IMAGE_BYTES ? 'cmp.note.attach.big' : 'cmp.note.attach.bad');
       return;
     }
-    if (composer.attachments.size >= protocol.MAX_ATTACHMENTS) {
+    if (composer.attachments.size + composer.reserved >= protocol.MAX_ATTACHMENTS) {
       this.note(entry, 'cmp.note.attach.many', 'error', { n: protocol.MAX_ATTACHMENTS });
       return;
     }
+    composer.reserved += 1;
     const file = path.join(this.storageDir, `paste-${crypto.randomBytes(8).toString('hex')}.${extension}`);
-    await fs.promises.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
-    await fs.promises.writeFile(file, bytes, { mode: IMAGE_FILE_MODE, flag: 'wx' });
-    composer.images += 1;
-    this.added(entry, composer.attachments.add(file, { kind: 'image', name: copy('cmp.image', { n: composer.images }), own: true }));
+    try {
+      await fs.promises.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(file, bytes, { mode: IMAGE_FILE_MODE, flag: 'wx' });
+      composer.images += 1;
+      const added = composer.attachments.add(file, { kind: 'image', name: copy('cmp.image', { n: composer.images }), own: true });
+      if (added.error) this.removeFiles([{ own: true, path: file }]);
+      this.added(entry, added);
+    } catch {
+      this.removeFiles([{ own: true, path: file }]);
+      this.note(entry, 'cmp.note.attach.bad');
+    } finally {
+      composer.reserved -= 1;
+    }
   }
 
   unattach(entry, id) {
@@ -434,7 +534,8 @@ class PanelComposer {
     const hit = this.indexes.get(cwd);
     if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit;
     const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE, mentions.MAX_INDEXED).catch(() => []) : [];
-    const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath));
+    // A path with a space or an @ cannot be named in a message without starting another mention: it is not offered.
+    const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath)).filter(mentions.isMentionable);
     const value = { at: this.clock(), files, dirs: mentions.foldersOf(files) };
     this.indexes.set(cwd, value);
     return value;
@@ -454,4 +555,11 @@ class PanelComposer {
   }
 }
 
-module.exports = { PanelComposer, ComposerState, REFUSED_NOTE };
+/** Delete the pasted images a crash or a reload left behind (the host's list of attachments starts empty, so nothing refers to them). Best effort. */
+async function sweepAttachments(dir) {
+  if (!dir) return;
+  const names = await fs.promises.readdir(dir).catch(() => []);
+  await Promise.all(names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n)).map((n) => fs.promises.unlink(path.join(dir, n)).catch(NOOP)));
+}
+
+module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments };

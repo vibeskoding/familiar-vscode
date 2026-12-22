@@ -19,10 +19,24 @@
   // C0 controls except TAB (09) and LF (0A), DEL, and the C1 controls (80 to 9F). A lone CR is a control; CR LF is first made LF.
   const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
   const NEWLINES = /\r\n?/g;
+  // Unicode tag characters (U+E0000 to U+E007F) draw nothing and are read by models: text smuggled in them is removed.
+  const TAGS = /[\u{E0000}-\u{E007F}]/gu;
+  // Characters that change how text reads or hide it: bidi controls and zero-width characters. They are kept and shown to the user.
+  const HIDDEN = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
 
   /** The text as it will be sent: line breaks as LF, every control character except LF and TAB removed (ESC too, so a paste cannot close itself). O(length). */
   function sanitize(text) {
-    return String(text === undefined || text === null ? '' : text).replace(NEWLINES, '\n').replace(CONTROLS, '');
+    return String(text === undefined || text === null ? '' : text).replace(NEWLINES, '\n').replace(CONTROLS, '').replace(TAGS, '');
+  }
+
+  /** The distinct hidden-text characters in `text` as `U+202E` labels, at most five, so the box can say the text holds them. O(length). */
+  function hiddenChars(text) {
+    const found = new Set();
+    for (const ch of String(text).match(HIDDEN) || []) {
+      found.add(`U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+      if (found.size === 5) break;
+    }
+    return [...found];
   }
 
   /** UTF-8 length of `text`, counted without building a buffer. O(length). */
@@ -162,6 +176,6 @@
 
   return Object.freeze({
     MAX_MESSAGE_BYTES, COUNTER_FROM_BYTES, WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, utf8Bytes, sizeOf, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
+    sanitize, hiddenChars, utf8Bytes, sizeOf, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
   });
 }));

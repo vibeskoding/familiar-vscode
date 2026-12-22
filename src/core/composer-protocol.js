@@ -40,7 +40,8 @@ const INBOUND = Object.freeze({
   'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_ATTACHMENTS } },
   'composer.stop': {},
   'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
-  'composer.mode': { mode: { enum: MODES }, confirmed: { optional: 'boolean' } },
+  // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
+  'composer.mode': { mode: { enum: MODES } },
   'composer.model': { model: { enum: MODELS } },
   'composer.effort': { effort: { enum: EFFORTS } },
   'composer.attach': {},
@@ -71,6 +72,8 @@ const OUTBOUND = Object.freeze({
   'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error'] } },
+  'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: 50 } },
+  'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
   'composer.focus': {},
 });
@@ -79,6 +82,14 @@ const OUTBOUND = Object.freeze({
 const EVENTS = Object.freeze({ menuAction: 'composer.menuAction', sideQuestion: 'composer.sideQuestion' });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const MAX_UNSENT = 5;
+
+/** A message that was not sent, kept in the saved draft so it can go back into the box: `{ clientId, text }` or undefined. */
+function cleanUnsent(raw) {
+  if (!isObject(raw) || typeof raw.clientId !== 'string' || raw.clientId.length > MAX_CLIENT_ID_CHARS || typeof raw.text !== 'string' || raw.text.length > MAX_SEND_CHARS) return undefined;
+  return { clientId: raw.clientId, text: raw.text };
+}
 
 /** One attachment chip of a saved draft: `{ id, kind, name }` or undefined. The path is not part of it. */
 function cleanChip(raw) {
@@ -95,7 +106,8 @@ function parseDraft(raw) {
   if (!isObject(raw) || typeof raw.text !== 'string' || raw.text.length > MAX_SEND_CHARS) return undefined;
   const caret = Number.isInteger(raw.caret) ? Math.min(Math.max(raw.caret, 0), Math.min(raw.text.length, MAX_CARET)) : raw.text.length;
   const chips = Array.isArray(raw.attachments) ? raw.attachments.slice(0, MAX_ATTACHMENTS).map(cleanChip).filter(Boolean) : [];
-  return { text: raw.text, caret, attachments: chips };
+  const unsent = Array.isArray(raw.unsent) ? raw.unsent.slice(0, MAX_UNSENT).map(cleanUnsent).filter(Boolean) : [];
+  return { text: raw.text, caret, attachments: chips, unsent };
 }
 
 module.exports = {

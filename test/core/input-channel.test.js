@@ -44,6 +44,7 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
     openTerminal: async (target) => { log.opened.push({ ...target, at: clock.t }); closed = false; return terminal; },
     probe: async () => world.records,
     agentRow: async () => {
+      if (world.gate) await world.gate;
       if (world.row && world.row.waitingFor && world.closeDialogAfterPolls !== undefined) {
         world.polls += 1;
         if (world.polls > world.closeDialogAfterPolls) world.row.waitingFor = undefined;
@@ -311,11 +312,11 @@ test('add-dir: a dialog that Enter does not close is handed to the terminal step
   assert.equal(enters, 1);
   assert.equal(result.step, 'terminal');
   assert.equal(log.shown, 1);
-  assert.equal(log.hidden, 1);
+  assert.equal(log.hidden, 0, 'hiding would close the whole terminal panel of the user');
   channel.dispose();
 });
 
-test('a command that opens a dialog reveals the terminal, waits until the dialog closes, then hides it and reports return (DV-3)', async () => {
+test('a command that opens a dialog reveals the terminal, waits until the dialog closes and reports the return (DV-3)', async () => {
   const { channel, log, world } = setup();
   world.dialogOnPaste = true;
   world.closeDialogAfterPolls = 30;
@@ -324,18 +325,39 @@ test('a command that opens a dialog reveals the terminal, waits until the dialog
   assert.equal(result.step, 'terminal');
   assert.deepEqual(log.steps, ['shown', 'returned']);
   assert.equal(log.shown, 1);
-  assert.equal(log.hidden, 1);
+  assert.equal(log.hidden, 0);
   assert.deepEqual(log.writes, [paste('/status')]);
   channel.dispose();
 });
 
-test('the terminal step is bounded: the terminal is hidden again after at most 10 minutes', async () => {
+test('the terminal step is bounded to 10 minutes and its polls back off', async () => {
   const { channel, log, world, clock } = setup();
   world.dialogOnPaste = true;
+  let reads = 0;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => { reads += 1; return original(...args); };
   const start = clock.t;
   await channel.send(SID, '/status');
-  assert.equal(log.hidden, 1);
+  assert.deepEqual(log.steps, ['shown', 'returned']);
   assert.ok(clock.t - start <= STEP_MAX_MS + 10000);
+  assert.ok(reads < 400, `the step polls with a backoff, not every 500 ms (${reads} reads)`);
+  channel.dispose();
+});
+
+test('the terminal step ends when the user closes the terminal', async () => {
+  const { channel, log, world, terminal } = setup();
+  world.dialogOnPaste = true;
+  let reads = 0;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    if (reads === 12) terminal.dispose();
+    return original(...args);
+  };
+  const result = await channel.send(SID, '/status');
+  assert.equal(result.step, 'terminal');
+  assert.deepEqual(log.steps, ['shown', 'returned']);
+  assert.ok(reads < 30);
   channel.dispose();
 });
 
@@ -406,4 +428,232 @@ test('dispose ends sleeps and idle timers and disposes terminals; nothing is wri
   assert.equal((await pending).status, 'failed');
   assert.equal(real.disposedTerminals, 1);
   assert.equal((await real.send(SID, 'more')).status, 'failed');
+});
+
+// ---------- a session that waits for the user ----------
+
+const WAITING = [
+  { name: 'permission prompt', state: 'waiting', waitingFor: 'permission prompt' },
+  { name: 'input needed (question or plan)', state: 'waiting', waitingFor: 'input needed' },
+  { name: 'sandbox request', state: 'waiting', waitingFor: 'sandbox request' },
+  { name: 'worker request', state: 'waiting', waitingFor: 'worker request' },
+  { name: 'dialog open', state: 'waiting', waitingFor: 'dialog open' },
+  { name: 'blocked state without waitingFor', state: 'waiting', waitingFor: undefined },
+  { name: 'waitingFor on a state that reads done', state: 'done', waitingFor: 'permission prompt' },
+];
+
+for (const kind of WAITING) {
+  test(`waiting (${kind.name}): a send, a mode press, an add-dir and a retry write nothing; Stop is still allowed`, async () => {
+    const { channel, log, world } = setup();
+    Object.assign(world.row, { state: kind.state, waitingFor: kind.waitingFor });
+    assert.deepEqual(await channel.send(SID, 'looks fine, continue', { clientId: 'w1' }), { status: 'refused', reason: 'waiting' });
+    assert.equal(await channel.pressMode(SID), 'waiting');
+    assert.deepEqual(await channel.addDir(SID, OUTSIDE), { status: 'refused', reason: 'waiting' });
+    assert.deepEqual(await channel.send(SID, '/status'), { status: 'refused', reason: 'waiting' });
+    assert.deepEqual(log.writes, [], 'not one byte: no paste, no CR, no Enter, no Ctrl+U, no Shift+Tab');
+    assert.equal(await channel.stop(SID), 'stopped');
+    assert.equal(log.writes.every((w) => w === ESC), true, 'only Esc was written');
+    channel.dispose();
+  });
+}
+
+test('waiting: a prompt that appears after the settle is caught by the second read, before the paste', async () => {
+  const { channel, log, world } = setup();
+  const original = channel.deps.agentRow;
+  let calls = 0;
+  channel.deps.agentRow = async (...args) => {
+    calls += 1;
+    if (calls === 2) Object.assign(world.row, { state: 'waiting', waitingFor: 'permission prompt' });
+    return original(...args);
+  };
+  assert.deepEqual(await channel.send(SID, 'hello'), { status: 'refused', reason: 'waiting' });
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('waiting: a dialog that was already open is not answered by the add-dir Enter', async () => {
+  const { channel, log, world } = setup();
+  world.row.waitingFor = 'dialog open';
+  world.row.state = 'waiting';
+  assert.equal((await channel.addDir(SID, OUTSIDE)).status, 'refused');
+  assert.ok(!log.writes.includes(CR));
+  channel.dispose();
+});
+
+test('add-dir: Enter only for exactly "dialog open"; another kind of wait that appears after the paste is handed to the terminal', async () => {
+  const { channel, log, world } = setup();
+  const write = channel.write.bind(channel);
+  channel.write = (entry, bytes) => {
+    write(entry, bytes);
+    if (bytes.includes('/add-dir')) Object.assign(world.row, { state: 'waiting', waitingFor: 'permission prompt' });
+  };
+  const result = await channel.addDir(SID, OUTSIDE);
+  assert.ok(!log.writes.includes(CR), 'no Enter into a permission prompt');
+  assert.equal(result.step, 'none');
+  channel.dispose();
+});
+
+// ---------- Ctrl+U ----------
+
+test('Ctrl+U only for an idle session and a prompt older than 2 s: never during a turn, never after a quick double send', async () => {
+  const unanswered = (age) => [{ type: 'user', timestamp: iso(T0 - age), message: { content: 'earlier' } }];
+  const working = setup({ state: 'working', records: unanswered(5000) });
+  await working.channel.send(SID, 'queued one');
+  assert.deepEqual(working.log.writes, [paste('queued one')]);
+  working.channel.dispose();
+  const quick = setup({ records: unanswered(500) });
+  await quick.channel.send(SID, 'second');
+  assert.deepEqual(quick.log.writes, [paste('second')], 'the previous prompt is half a second old: it is a turn, not a restored draft');
+  quick.channel.dispose();
+  const old = setup({ records: unanswered(5000) });
+  await old.channel.send(SID, 'third');
+  assert.deepEqual(old.log.writes, [frames.KEYS.clearLine, paste('third')]);
+  old.channel.dispose();
+});
+
+// ---------- the gate looks at the string that is written ----------
+
+test('a command is gated on the sanitised, trimmed text: a leading space, tab, newline or control cannot hide it; the written frame is the same string', async () => {
+  const { channel, log } = setup();
+  for (const text of [' /exit', '\t/clear', '\n\n/quit', '\u0000/exit', '\u001b/stop', '  \u0001 /fork']) assert.deepEqual(await channel.send(SID, text), { status: 'refused', reason: 'blocked' }, JSON.stringify(text));
+  assert.deepEqual(log.writes, []);
+  assert.equal((await channel.send(SID, '  /context  ')).status, 'sent');
+  assert.deepEqual(log.writes, [paste('/context')], 'trimmed');
+  channel.dispose();
+});
+
+test('a shell command with a leading ! is not a slash command: the never-send list does not apply, and it is written as one paste', async () => {
+  const { channel, log } = setup();
+  assert.equal((await channel.send(SID, '! echo famspike')).status, 'sent');
+  assert.equal((await channel.send(SID, '!/exit')).status, 'sent', 'a shell command that names exit is a shell command');
+  assert.deepEqual(log.writes, [paste('! echo famspike'), paste('!/exit')]);
+  channel.dispose();
+});
+
+test('a shell command typed while the agent works is written once and stays Queued', async () => {
+  const { channel, log } = setup({ state: 'working' });
+  assert.equal((await channel.send(SID, '!ls', { clientId: 's1' })).status, 'queued');
+  assert.deepEqual(log.writes, [paste('!ls')]);
+  assert.deepEqual(log.deliveries, [['s1', 'queued']]);
+  channel.dispose();
+});
+
+test('Ctrl+U before a shell command only when the session is idle: a leftover draft would be glued to the "!"', async () => {
+  const { channel, log } = setup({ records: [{ type: 'user', timestamp: iso(T0 - 5000), message: { content: 'old' } }] });
+  await channel.send(SID, '!pwd');
+  assert.deepEqual(log.writes, [frames.KEYS.clearLine, paste('!pwd')], 'Ctrl+U first, then the paste into an empty prompt switches to shell mode');
+  channel.dispose();
+});
+
+test('a command with an argument (/model sonnet) is not waited on for a dialog; a bare dialog command is', async () => {
+  const { channel, log, world } = setup();
+  world.dialogOnPaste = false;
+  const withArg = await channel.send(SID, '/model sonnet');
+  assert.equal(withArg.step, undefined);
+  const bare = await channel.send(SID, '/status');
+  assert.equal(bare.step, 'none');
+  assert.equal(log.shown, 0);
+  channel.dispose();
+});
+
+// ---------- timing and lifetime ----------
+
+test('the idle release does not drop a terminal that a send took while the listing was read', async () => {
+  const { channel, log, world, timers } = setup();
+  await channel.send(SID, 'one');
+  const [[, idle]] = [...timers.handles.entries()];
+  let release;
+  world.gate = new Promise((resolve) => { release = resolve; });
+  idle.fn();
+  await new Promise((r) => setImmediate(r));
+  world.gate = undefined;
+  await channel.send(SID, 'two');
+  release();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(log.disposed, 0, 'the terminal under the write was not disposed');
+  assert.equal(log.opened.length, 1);
+  channel.dispose();
+});
+
+test('dispose while the terminal is still opening disposes that terminal when it arrives and sends nothing', async () => {
+  let resolveOpen;
+  let disposed = 0;
+  const terminal = { write() { throw new Error('written'); }, show() {}, hide() {}, dispose() { disposed += 1; }, isClosed: () => false };
+  const channel = new InputChannel({
+    openTerminal: () => new Promise((resolve) => { resolveOpen = resolve; }),
+    probe: async () => [],
+    agentRow: async () => ({ jobId: 'aa000001', cwd: CWD, state: 'done' }),
+  });
+  const pending = channel.send(SID, 'hi');
+  await new Promise((r) => setTimeout(r, 20));
+  channel.dispose();
+  resolveOpen(terminal);
+  assert.equal((await pending).status, 'failed');
+  assert.equal(disposed, 1);
+  assert.equal(channel.sessions.size, 0);
+});
+
+test('a terminal that cannot be opened is a failed message with Not sent, not an unhandled rejection', async () => {
+  const channel = new InputChannel({
+    openTerminal: async () => { throw new Error('refused'); },
+    probe: async () => [],
+    agentRow: async () => ({ jobId: 'aa000001', cwd: CWD, state: 'done' }),
+    sleep: async () => {},
+  });
+  assert.deepEqual(await channel.send(SID, 'hi', { clientId: 'k' }), { status: 'failed' });
+  assert.equal(await channel.stop(SID), 'unconfirmed');
+  assert.equal(await channel.pressMode(SID), 'failed');
+  channel.dispose();
+});
+
+test('Stop sends the second Esc only while the turn still runs: a turn that ended after the first Esc gets no second one', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  let reads = 0;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    const row = await original(...args);
+    return reads >= 3 ? { ...row, state: 'done' } : row;
+  };
+  world.onEsc = undefined;
+  const result = await channel.stop(SID);
+  assert.equal(result, 'stopped');
+  assert.equal(log.writes.filter((w) => w === ESC).length, 1);
+  channel.dispose();
+});
+
+test('a late first write: the check before the second write sees the message and does not write it again; a turn that started counts as arrival', async () => {
+  const late = setup();
+  late.world.accept = () => false;
+  const write = late.terminal.write;
+  late.terminal.write = (bytes) => {
+    write(bytes);
+    if (bytes === paste('slow')) late.clock.t += 0;
+  };
+  // The record shows up just after the confirm window, before the second write is decided.
+  const original = late.channel.deps.agentRow;
+  let reads = 0;
+  late.channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    const row = await original(...args);
+    if (reads === 3) late.world.records.push({ type: 'user', timestamp: iso(late.clock.t), message: { content: 'slow' } });
+    return row;
+  };
+  const result = await late.channel.send(SID, 'slow', { clientId: 'k1' });
+  assert.equal(result.status, 'sent');
+  assert.equal(late.log.writes.filter((w) => w === paste('slow')).length, 1, 'not written twice');
+  late.channel.dispose();
+  const started = setup();
+  started.world.accept = () => false;
+  const o2 = started.channel.deps.agentRow;
+  let n = 0;
+  started.channel.deps.agentRow = async (...args) => {
+    n += 1;
+    const row = await o2(...args);
+    return n >= 3 ? { ...row, state: 'working' } : row;
+  };
+  assert.equal((await started.channel.send(SID, 'x')).status, 'sent');
+  assert.equal(started.log.writes.filter((w) => w === paste('x')).length, 1);
+  started.channel.dispose();
 });

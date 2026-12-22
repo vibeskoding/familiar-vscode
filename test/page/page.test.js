@@ -225,7 +225,7 @@ test('code colouring: a language file is loaded only for a block that needs it, 
   }
 });
 
-test('FC-TRN-26: a diagram draws as an image on first sight and loads the library then; Source and Preview switch; the choice survives a redraw; a bad diagram selects Source with one error line', { skip }, async () => {
+test('FC-TRN-26: a diagram draws as an image on first sight and loads the library then; Show source and Show diagram switch; the choice survives a redraw; a bad diagram selects Source with one error line', { skip }, async () => {
   const t = new Transcript();
   t.user('draw');
   t.text('```mermaid\ngraph TD; A-->B;\n```\n\n```mermaid\ngraph TD; A-->\n```\n');
@@ -241,7 +241,7 @@ test('FC-TRN-26: a diagram draws as an image on first sight and loads the librar
     assert.equal(bad[0], 'source', 'a diagram that does not parse selects Source');
     assert.match(bad[1], /^Diagram error: .+/);
     assert.ok(bad[1].length <= 'Diagram error: '.length + 140, 'one line of at most 140 characters');
-    await click(page, 'figure.diagram [data-seg="source"]', 0);
+    await click(page, 'figure.diagram .diagram-toggle', 0);
     assert.equal(await page.evaluate("document.querySelectorAll('figure.diagram')[0].dataset.view"), 'source');
     assert.match((await text(page, 'figure.diagram .diagram-source'))[0], /graph TD; A-->B;/);
     // A re-render of the same item (a new window of items for it) keeps the choice.
@@ -254,32 +254,6 @@ test('FC-TRN-26: a diagram draws as an image on first sight and loads the librar
     assert.deepEqual(stand.calls.clips, ['graph TD; A-->B;'], 'Copy copies the source, never the picture');
   } finally {
     await done();
-  }
-});
-
-test('FC-TRN-26: a diagram of 201 nodes is held back with its message and a Show preview button; 200 draw at once', { skip }, async () => {
-  const flow = (n) => `graph LR\n${Array.from({ length: n }, (_, i) => `N${i}`).join('\n')}\n`;
-  const t = new Transcript();
-  t.user('big');
-  t.text(`\`\`\`mermaid\n${flow(201)}\`\`\`\n`);
-  const { page, done } = await open(t);
-  try {
-    await page.waitFor("document.querySelector('figure.diagram .diagram-status').dataset.state === 'gated'", { what: 'the gate', ms: 30000 });
-    assert.match((await text(page, 'figure.diagram .diagram-status'))[0], /^Large diagram \(201 nodes\)\. The preview may be slow\./);
-    assert.equal(await count(page, 'figure.diagram img'), 0);
-    assert.deepEqual(await text(page, 'figure.diagram .diagram-status button'), ['Show preview']);
-  } finally {
-    await done();
-  }
-  const exact = new Transcript();
-  exact.user('big');
-  exact.text(`\`\`\`mermaid\n${flow(200)}\`\`\`\n`);
-  const second = await open(exact);
-  try {
-    await second.page.waitFor("document.querySelector('figure.diagram img')", { what: 'the 200-node diagram', ms: 60000 });
-    assert.equal(await count(second.page, 'figure.diagram .diagram-status button'), 0);
-  } finally {
-    await second.done();
   }
 });
 
@@ -889,24 +863,6 @@ test('appsec F-2: a diagram cannot switch on HTML labels or a font with a remote
       assert.doesNotMatch(svg, /url\(\s*['"]?https?:/i, 'no remote url in the style');
     }
     assert.deepEqual((await page.evaluate('window.__csp')).filter((v) => /^img-src/.test(v)), [], 'nothing asked the browser for a remote picture');
-  } finally {
-    await done();
-  }
-});
-
-test('appsec F-3: a reply of 400 diagrams draws at most 3 on its own, the rest wait behind Show preview, and the page stays responsive', { skip }, async () => {
-  const t = new Transcript();
-  t.user('many');
-  t.text(Array.from({ length: 400 }, (_, i) => `\`\`\`mermaid\ngraph TD; A${i}-->B${i};\n\`\`\``).join('\n\n'));
-  const { page, done } = await open(t);
-  try {
-    await new Promise((r) => setTimeout(r, 2500));
-    const drawn = await count(page, 'figure.diagram img');
-    assert.ok(drawn <= 3, `${drawn} drawn without a click`);
-    assert.ok((await count(page, 'figure.diagram .diagram-status[data-state="gated"]')) >= 1);
-    const started = Date.now();
-    await page.evaluate('1');
-    assert.ok(Date.now() - started < 200, 'the page answers');
   } finally {
     await done();
   }

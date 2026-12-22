@@ -196,8 +196,6 @@ const SIZES = Object.freeze({
   'tx-todo-ring': '1.5px',
   'tx-todo-max': '30vh',
   'tx-status-pad': '24px',
-  'tx-diagram-min': '120px',
-  'tx-diagram-max': '320px',
   // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
   'history-margin': '4%',
   'history-max-height': '320px',
@@ -344,6 +342,17 @@ const FIXED = Object.freeze({
     'hl-variable': '#9CDCFE',
     'hl-property': '#9CDCFE',
     'hl-meta': '#4EC9B0',
+    // Mermaid box and drawing (colour-samples LC-285, pixel-sampled in 2026 Dark): no theme variable is within dE 3 of the edge grey or the underline.
+    'dg-bg': '#1C1D1E',
+    'dg-border': '#323334',
+    'dg-node-fill': '#2A2B2C',
+    'dg-node-border': '#7E7E7F',
+    'dg-text': '#BFBFBF',
+    'dg-line': '#7E7E7F',
+    'dg-actor-line': '#7E7E7F',
+    'dg-signal': '#BFBFBF',
+    'dg-action': '#989899',
+    'dg-underline': '#79797A',
     'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
@@ -367,8 +376,9 @@ const motionTokens = require('./motion-tokens');
 const sessionTokens = require('./session-tokens');
 const sqTokens = require('./sq-tokens');
 const agentsTokens = require('./agents-tokens');
+const diagramTokens = require('./diagram-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS, ...diagramTokens.SIZES, ...diagramTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 

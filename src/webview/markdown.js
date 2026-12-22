@@ -32,13 +32,23 @@ const langOf = (info) => {
   return LANG.test(word) ? word.toLowerCase() : '';
 };
 
+/** True when the fenced block `raw` (as the parser saw it) ends in a closing fence line of the same character as the opening one. O(length of the last lines). */
+function fenceClosed(raw) {
+  const lines = String(raw || '').trimEnd().split('\n');
+  if (lines.length < 2) return false;
+  const open = /^ {0,3}(`{3,}|~{3,})/.exec(lines[0]);
+  const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines[lines.length - 1]);
+  return Boolean(open && close && close[1][0] === open[1][0] && close[1].length >= open[1].length);
+}
+
 /** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam). */
 function createRenderer(t, { parse } = {}) {
   const copyIcon = svg('copy');
-  const codeBlock = ({ text, lang }) => {
+  const codeBlock = ({ text, lang, raw }) => {
     const language = langOf(lang);
     if (language === 'mermaid') {
-      return `<figure class="diagram"><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
+      // A fence that is still open (the reply is streaming) is marked: the page shows its source and draws only once the fence has closed.
+      return `<figure class="diagram"${fenceClosed(raw) ? '' : ' data-open'}><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
     }
     const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : '<span class="code-lang"></span>';
     return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}><figcaption class="code-head">${label}`
@@ -103,4 +113,4 @@ function fallback(text) {
   return `<p class="md-fallback">${escapeHtml(text)}</p>\n`;
 }
 
-module.exports = { createRenderer, escapeHtml, langOf, tooDeep, TABLE_ROWS, MAX_NESTING };
+module.exports = { createRenderer, escapeHtml, langOf, fenceClosed, tooDeep, TABLE_ROWS, MAX_NESTING };

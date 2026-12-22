@@ -1,71 +1,47 @@
 'use strict';
-// Mermaid diagrams (FC-TRN-26). A fenced `mermaid` block is a figure with a Preview | Source switch and one Copy button (it copies the
-// source, never the picture). The diagram library (@mermaid-js/tiny, bundled, no network) is loaded by a nonce'd script on the first
-// diagram only. It runs with securityLevel 'strict' and no HTML labels, one call at a time (parse first, draw second), and its SVG is
-// shown as an image (a data: URL), so no style, script or link of a diagram ever reaches the page's own document. States: drawing,
-// preview, error (Source selected and one line with the parser's message), gated (over 200 nodes, or this source took over 500 ms
-// before: a button asks first). Zoom 1x to 8x of the fit with the + - 0 keys and Ctrl or Cmd with the wheel; arrows and a drag pan.
+// Mermaid diagrams (FC-TRN-26, restyled to the reference's box). A fenced `mermaid` block is a rounded box with three actions at its top
+// right: "Show source" (a link that toggles the drawing and the source text in the same box, and says "Show diagram" while the source is
+// shown), Expand (opens the drawing in a separate panel, see `vscode/panel-diagram.js`) and Copy (the source, never the picture). The diagram
+// library (@mermaid-js/tiny, bundled, no network) is loaded by a nonce'd script on the first diagram only. It runs with securityLevel
+// 'strict' and no HTML labels, and its SVG is shown as an image (a data: URL), so no style, script or link of a diagram ever reaches the
+// page's own document. The theme comes from one function of the design tokens (`diagram-theme.js`).
+// Timing: a diagram is drawn only when it is on screen and the browser is idle, one at a time, with a yield to the browser between two, so a
+// long transcript paints first and a very large diagram never delays a click; there is no size limit (the library's own limits are lifted).
+// A fence that is still open (the reply is streaming) shows its source and is drawn once, after it closes (a new figure). A diagram that
+// does not parse shows its source and one line with the parser's message.
 const { h } = require('./dom');
 const { loadScript } = require('./assets');
 const { svg: icon } = require('../core/panel-icons');
+const { themeVariables, themeCss, tokenReader } = require('./diagram-theme');
+const { naturalSize } = require('./diagram-zoom');
 
-const MAX_NODES = 200;
-/** Connections beyond which a diagram is held back, and the limits Mermaid itself enforces (a longer source or more edges is an error, not a freeze). */
-const MAX_EDGES = 150;
-const HARD_MAX_EDGES = 500;
-const MAX_TEXT_SIZE = 10000;
-/** Diagrams of one reply drawn without a click (the rest wait behind Show preview); a diagram also waits until it is on screen. */
-const AUTO_PER_REPLY = 3;
-/**
- * Configuration keys that a diagram's own `%%{init}%%` directive or front matter must not change: the page's choices stay. Without this a
- * diagram can switch on HTML labels (an `<img>` then asks the browser for a remote picture) or put a `url(...)` into the style.
- */
+/** Configuration keys that a diagram's own `%%{init}%%` directive or front matter must not change: the page's choices stay. */
 const SECURE_KEYS = Object.freeze(['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'suppressErrorRendering', 'htmlLabels', 'flowchart', 'themeCSS', 'themeVariables', 'fontFamily', 'theme', 'look', 'dompurifyConfig']);
-const SLOW_MS = 500;
 const MAX_ERROR_CHARS = 140;
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 8;
-const ZOOM_STEP = 1.25;
-const PAN_STEP = 40;
-
-/** The Mermaid theme for the page's colour theme kind (the `vscode-*` class of the body). */
-function themeOf(body) {
+/** Drawings kept for a re-render of the same source in the same theme (a transcript row scrolled out and back): a memory bound, each can be megabytes. */
+const CACHE_ENTRIES = 24;
+/** The page's colour theme kind as the library's `darkMode` flag (the `vscode-*` class of the body). */
+function isDark(body) {
   const list = body.classList;
-  return list.contains('vscode-dark') || list.contains('vscode-high-contrast') ? 'dark' : 'default';
+  return list.contains('vscode-dark') || list.contains('vscode-high-contrast');
 }
 
 /** The first line of a parser message, cut to MAX_ERROR_CHARS. */
 const errorLine = (error) => (String((error && error.message) || error || '').split('\n').find((l) => l.trim()) || '').trim().slice(0, MAX_ERROR_CHARS);
 
-/** A best-effort count of the nodes of a parsed diagram from the database of its type; the line count when the type has none we know. */
-function nodeCount(diagram, source) {
-  const db = diagram && diagram.db;
-  for (const getter of ['getVertices', 'getActors', 'getClasses', 'getStates', 'getEntities']) {
-    if (db && typeof db[getter] === 'function') {
-      const found = db[getter]();
-      const size = found instanceof Map ? found.size : found && typeof found === 'object' ? Object.keys(found).length : 0;
-      if (size) return size;
-    }
-  }
-  return source.split('\n').filter((l) => l.trim()).length;
-}
+/** Let the browser paint and answer input before the next job: a macrotask, so a click between two drawings is handled first. */
+const yieldToBrowser = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Run `fn` when the browser is idle (soon at the latest). */
+const whenIdle = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 500 }) : setTimeout(fn, 0));
 
-/** The number of connections of a parsed diagram when its type exposes them, else 0. */
-function edgeCount(diagram) {
-  const db = diagram && diagram.db;
-  if (!db || typeof db.getEdges !== 'function') return 0;
-  const found = db.getEdges();
-  return Array.isArray(found) ? found.length : found instanceof Map ? found.size : 0;
-}
-
-/** `{ enhance(figure, key) }`: turn each `figure.diagram` made by the Markdown renderer into the interactive figure. */
-function createDiagrams({ assets, nonce, t, body = document.body }) {
+/** `{ enhance(figure, key), themeChanged() }` (`resized()` tells the list that a drawing changed a row's height): turn each `figure.diagram` made by the Markdown renderer into the interactive box. */
+function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = document.body }) {
   let library;
   let chain = Promise.resolve();
   let counter = 0;
-  const slow = new Set();
   const choices = new Map();
   const figures = new Set();
+  const cache = new Map();
 
   const load = () => {
     if (!library) {
@@ -79,138 +55,119 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
     return library;
   };
 
-  /** Draw `source`: parse first, then draw; calls are serialised. Resolves `{ url }` or `{ gated, nodes }`, rejects with the parser's error. */
-  const draw = (source, force) => {
+  /** Draw `source`: calls are serialised and each yields to the browser first. Resolves the data URL, rejects with the parser's error. */
+  const draw = (source) => {
     const run = async () => {
+      await yieldToBrowser();
+      const read = tokenReader(body);
+      const variables = themeVariables(read, isDark(body));
+      const css = themeCss(read);
+      const key = `${JSON.stringify(variables)}\n${css}\n${source}`;
+      if (cache.has(key)) {
+        const url = cache.get(key);
+        cache.delete(key);
+        cache.set(key, url);
+        return url;
+      }
       const mermaid = await load();
       mermaid.initialize({
-        startOnLoad: false, securityLevel: 'strict', htmlLabels: false, flowchart: { htmlLabels: false }, theme: themeOf(body), fontFamily: 'sans-serif',
-        maxTextSize: MAX_TEXT_SIZE, maxEdges: HARD_MAX_EDGES, secure: [...SECURE_KEYS],
+        startOnLoad: false, securityLevel: 'strict', htmlLabels: false, flowchart: { htmlLabels: false }, theme: 'base', themeVariables: variables, themeCSS: css,
+        fontFamily: variables.fontFamily, maxTextSize: Number.MAX_SAFE_INTEGER, maxEdges: Number.MAX_SAFE_INTEGER, secure: [...SECURE_KEYS],
       });
       await mermaid.parse(source);
-      const diagram = mermaid.mermaidAPI && mermaid.mermaidAPI.getDiagramFromText ? await mermaid.mermaidAPI.getDiagramFromText(source) : undefined;
-      const nodes = nodeCount(diagram, source);
-      const edges = edgeCount(diagram);
-      if (!force && (nodes > MAX_NODES || edges > MAX_EDGES || slow.has(source))) return { gated: true, nodes, edges };
-      const start = performance.now();
+      await yieldToBrowser();
       const { svg } = await mermaid.render(`familiar-diagram-${counter += 1}`, source);
-      if (performance.now() - start > SLOW_MS) slow.add(source);
-      return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` };
+      const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      cache.set(key, url);
+      if (cache.size > CACHE_ENTRIES) cache.delete(cache.keys().next().value);
+      return url;
     };
     const result = chain.then(run, run);
     chain = result.then(() => undefined, () => undefined);
     return result;
   };
 
-  function enhance(figure, key, ordinal = 0) {
-    const pre = figure.querySelector('.diagram-source');
-    const source = pre.textContent;
-    const view = { choice: choices.get(key) || 'preview', zoom: 1, drawn: false };
-    const previewBtn = h('button', { type: 'button', class: 'seg', 'data-seg': 'preview', 'aria-pressed': 'true', text: t('code.mermaid.preview') });
-    const sourceBtn = h('button', { type: 'button', class: 'seg', 'data-seg': 'source', 'aria-pressed': 'false', text: t('code.mermaid.source') });
-    const copyBtn = h('button', { type: 'button', class: 'icon-button', 'data-act': 'diagram-copy', 'aria-label': t('code.copy'), title: t('code.copy') });
-    copyBtn.innerHTML = icon('copy');
-    const head = h('div', { class: 'diagram-head' }, h('div', { class: 'segments', role: 'group', 'aria-label': t('code.mermaid.aria') }, previewBtn, sourceBtn), copyBtn);
+  function enhance(figure, key) {
+    const source = figure.querySelector('.diagram-source').textContent;
+    const streaming = figure.hasAttribute('data-open');
+    const view = { choice: streaming ? 'source' : choices.get(key) || 'preview', url: undefined, drawing: false, failed: false };
+    const mk = (act, name, glyph) => {
+      const button = h('button', { type: 'button', class: 'icon-button diagram-icon', 'data-act': act, 'aria-label': t(name), title: t(name) });
+      button.innerHTML = icon(glyph);
+      return button;
+    };
+    const toggle = h('button', { type: 'button', class: 'link-button diagram-toggle' });
+    const expand = mk(undefined, 'code.mermaid.expand', 'expand');
+    const copyBtn = mk('diagram-copy', 'code.mermaid.copy', 'copy');
+    expand.hidden = true;
+    const actions = h('div', { class: 'diagram-actions' }, toggle, expand, copyBtn);
     const status = h('div', { class: 'diagram-status', role: 'status' });
     const box = h('div', { class: 'diagram-box', tabindex: '0', role: 'img', 'aria-label': t('code.mermaid.aria') });
-    const showBtn = h('button', { type: 'button', class: 'link-button', text: t('code.mermaid.show') });
-    figure.prepend(head, status, box);
-    figure.dataset.view = view.choice;
+    figure.prepend(actions, status, box);
     figures.add(figure);
 
     const select = (choice) => {
       view.choice = choice;
-      choices.set(key, choice);
+      if (!streaming) choices.set(key, choice);
       figure.dataset.view = choice;
-      previewBtn.setAttribute('aria-pressed', String(choice === 'preview'));
-      sourceBtn.setAttribute('aria-pressed', String(choice === 'source'));
+      toggle.textContent = t(choice === 'source' ? 'code.mermaid.showDiagram' : 'code.mermaid.showSource');
+      expand.hidden = !view.url;
     };
-    const setError = (message) => {
-      status.textContent = t('code.mermaid.error', { message });
-      status.dataset.state = 'error';
+    const setStatus = (state, message) => {
+      status.textContent = message || '';
+      status.dataset.state = state || '';
     };
-    const zoomTo = (zoom) => {
-      view.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-      const img = box.querySelector('img');
-      if (img) img.style.width = view.zoom > MIN_ZOOM ? `${view.zoom * 100}%` : '';
-      box.toggleAttribute('data-zoomed', view.zoom > MIN_ZOOM);
-      box.dataset.zoom = String(view.zoom);
+    const show = (url) => {
+      const size = naturalSize(url);
+      box.replaceChildren(h('img', { alt: '', draggable: 'false', src: url, width: size && Math.round(size.width), height: size && Math.round(size.height) }));
+      view.url = url;
+      view.failed = false;
+      setStatus('');
+      expand.hidden = false;
+      resized();
     };
-    const show = (result) => {
-      box.replaceChildren(h('img', { alt: '', draggable: 'false', src: result.url }));
-      status.textContent = '';
-      status.dataset.state = '';
-      view.drawn = true;
-      zoomTo(1);
-    };
-    const hold = (message) => {
-      status.textContent = message;
-      status.dataset.state = 'gated';
-      status.append(' ', showBtn);
-    };
-    const start = (force) => {
-      if (!force && ordinal >= AUTO_PER_REPLY) {
-        hold(t('code.mermaid.many'));
-        return;
-      }
-      status.textContent = t('code.mermaid.drawing');
-      status.dataset.state = 'drawing';
-      draw(source, force).then((result) => {
-        if (!figure.isConnected) return;
-        if (result.gated) {
-          hold(result.edges > MAX_EDGES && result.nodes <= MAX_NODES ? t('code.mermaid.dense', { n: result.edges }) : t('code.mermaid.large', { n: result.nodes }));
-        } else {
-          show(result);
-        }
+    const start = () => {
+      if (view.drawing || streaming) return;
+      view.drawing = true;
+      setStatus('drawing', t('code.mermaid.drawing'));
+      draw(source).then((url) => {
+        view.drawing = false;
+        if (figure.isConnected) show(url);
       }, (error) => {
+        view.drawing = false;
         if (!figure.isConnected) return;
+        view.failed = true;
         select('source');
-        setError(errorLine(error));
+        setStatus('error', t('code.mermaid.error', { message: errorLine(error) }));
+        resized();
       });
     };
-    figure.draw = () => start(false);
-    figure.redraw = () => {
-      if (view.drawn && view.choice === 'preview') start(false);
-      else view.drawn = false;
+    const open = () => {
+      if (view.url) post('diagram.open', { url: view.url, source });
     };
+    figure.draw = start;
+    figure.redraw = () => {
+      if (!view.url) return;
+      view.url = undefined;
+      if (view.choice === 'preview') start();
+    };
+    figure.source = source;
 
-    head.addEventListener('click', (event) => {
-      const seg = event.target.closest('[data-seg]');
-      if (!seg) return;
-      select(seg.dataset.seg);
-      if (seg.dataset.seg === 'preview' && !view.drawn && status.dataset.state !== 'error' && status.dataset.state !== 'gated') start(false);
+    toggle.addEventListener('click', () => {
+      select(view.choice === 'source' ? 'preview' : 'source');
+      if (view.choice === 'preview' && !view.url && !view.failed) start();
+      resized();
     });
-    showBtn.addEventListener('click', () => start(true));
+    expand.addEventListener('click', open);
     box.addEventListener('keydown', (event) => {
-      const pan = { ArrowLeft: [-PAN_STEP, 0], ArrowRight: [PAN_STEP, 0], ArrowUp: [0, -PAN_STEP], ArrowDown: [0, PAN_STEP] }[event.key];
-      if (event.key === '+' || event.key === '=') zoomTo(view.zoom * ZOOM_STEP);
-      else if (event.key === '-') zoomTo(view.zoom / ZOOM_STEP);
-      else if (event.key === '0') zoomTo(1);
-      else if (pan && view.zoom > 1) box.scrollBy(pan[0], pan[1]);
-      else return;
+      if (event.key !== 'Enter') return;
       event.preventDefault();
+      open();
     });
-    box.addEventListener('wheel', (event) => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      event.preventDefault();
-      zoomTo(view.zoom * (event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
-    }, { passive: false });
-    let drag;
-    box.addEventListener('pointerdown', (event) => {
-      if (view.zoom > 1) drag = { x: event.clientX, y: event.clientY };
-    });
-    box.addEventListener('pointermove', (event) => {
-      if (!drag) return;
-      box.scrollBy(drag.x - event.clientX, drag.y - event.clientY);
-      drag = { x: event.clientX, y: event.clientY };
-    });
-    for (const end of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(end, () => { drag = undefined; });
 
     select(view.choice);
-    view.drawn = false;
-    // Drawing waits until the figure is on screen: a reply of many diagrams costs nothing until they are read.
-    if (view.choice === 'preview') whenVisible(figure, () => start(false));
-    figure.source = source;
+    // Nothing is drawn while the reply streams (the source is shown), nor before the figure is on screen and the browser idle.
+    if (!streaming && view.choice === 'preview') whenVisible(figure, start);
   }
 
   const visible = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries) => {
@@ -219,14 +176,14 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
       visible.unobserve(entry.target);
       const run = entry.target.__whenVisible;
       entry.target.__whenVisible = undefined;
-      if (run && entry.target.isConnected) run();
+      if (run && entry.target.isConnected) whenIdle(() => { if (entry.target.isConnected) run(); });
     }
   }) : undefined;
 
-  /** Run `run` when `figure` is first on screen (at once without an IntersectionObserver). */
+  /** Run `run` when `figure` is first on screen and the browser idle (at once, but not before the first paint, without an IntersectionObserver). */
   function whenVisible(figure, run) {
     if (!visible) {
-      run();
+      whenIdle(run);
       return;
     }
     figure.__whenVisible = run;
@@ -244,4 +201,4 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
   return { enhance, themeChanged, draw };
 }
 
-module.exports = { createDiagrams, themeOf, errorLine, nodeCount, edgeCount, MAX_NODES, MAX_EDGES, AUTO_PER_REPLY, SECURE_KEYS, SLOW_MS, MAX_ERROR_CHARS };
+module.exports = { createDiagrams, isDark, errorLine, naturalSize, SECURE_KEYS, MAX_ERROR_CHARS, CACHE_ENTRIES };

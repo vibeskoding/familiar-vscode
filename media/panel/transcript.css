@@ -636,16 +636,14 @@
   margin: 0;
 }
 
-figure.code,
-figure.diagram {
+figure.code {
   margin-inline: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-table-radius);
   background: var(--familiar-code-bg);
 }
 
-.code-head,
-.diagram-head {
+.code-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1784,35 +1782,49 @@ button.shell-label:focus-visible {
   background: var(--familiar-activity);
 }
 
-/* ----- diagrams (FC-TRN-26) ----- */
+/* ----- diagrams (FC-TRN-26; the box and the drawing measured from the reference, rows LC-279 to LC-285) ----- */
 
-.diagram-head {
-  padding-block: var(--familiar-tx-chip-pad-x);
+figure.diagram {
+  position: relative;
+  box-sizing: border-box;
+  margin-inline: 0;
+  padding: var(--familiar-dg-pad-top) 0 var(--familiar-dg-pad-bottom);
+  border: var(--familiar-dg-border-width) solid var(--familiar-dg-border);
+  border-radius: var(--familiar-dg-radius);
+  background: var(--familiar-dg-bg);
 }
 
-.segments {
-  display: inline-flex;
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-chip-radius);
+/* The three actions sit inside the top padding, at the right: Show source, Expand, Copy. */
+.diagram-actions {
+  position: absolute;
+  top: var(--familiar-dg-action-top);
+  inset-inline-end: var(--familiar-dg-action-right);
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dg-action-gap);
 }
 
-.seg {
-  padding: 0 var(--familiar-tx-bubble-pad-x);
-  border: 0;
-  background: none;
-  color: var(--familiar-muted);
-  font: inherit;
-  font-size: var(--familiar-tx-small-size);
-  cursor: pointer;
+.diagram-toggle {
+  margin-inline-end: var(--familiar-dg-link-gap);
+  color: var(--familiar-dg-action);
+  font-size: var(--familiar-dg-link-size);
+  text-decoration: underline;
+  text-decoration-color: var(--familiar-dg-underline);
+  text-underline-offset: var(--familiar-dg-underline-offset);
+  margin-block: 0;
 }
 
-.seg[aria-pressed="true"] {
-  background: var(--familiar-widget-bg);
-  color: var(--familiar-fg);
+.diagram-icon {
+  color: var(--familiar-dg-action);
+}
+
+.diagram-icon .icon {
+  width: var(--familiar-dg-icon-size);
+  height: var(--familiar-dg-icon-size);
 }
 
 .diagram-status {
-  padding-inline: var(--familiar-tx-bubble-pad-x);
+  padding-inline: var(--familiar-dg-side-pad);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
 }
@@ -1825,24 +1837,16 @@ button.shell-label:focus-visible {
   display: none;
 }
 
+/* The drawing keeps its own size and is centred; a wider one shrinks to the box (never stretched). */
 .diagram-box {
-  min-height: var(--familiar-tx-diagram-min);
-  max-height: var(--familiar-tx-diagram-max);
-  overflow: auto;
   text-align: center;
 }
 
 .diagram-box img {
   display: block;
   max-width: 100%;
-  max-height: var(--familiar-tx-diagram-max);
+  height: auto;
   margin-inline: auto;
-}
-
-/* Zoomed: the picture is scaled against the box width and the box scrolls (FC-TRN-26: 1x to 8x of the fit). */
-.diagram-box[data-zoomed] img {
-  max-width: none;
-  max-height: none;
 }
 
 figure.diagram[data-view="source"] .diagram-box,
@@ -1851,7 +1855,8 @@ figure.diagram[data-view="preview"] .diagram-source {
 }
 
 figure.diagram .diagram-source {
-  padding: 0 var(--familiar-tx-bubble-pad-x) var(--familiar-tx-bubble-pad-x);
+  margin: 0;
+  padding: 0 var(--familiar-dg-side-pad);
   overflow-x: auto;
 }
 

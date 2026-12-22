@@ -154,6 +154,10 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
   const todo = iconButton({
     id: 'todo', icon: 'checklist', label: t('hdr.todo'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
   });
+  // Ours: the decision digest (questions that wait for the user, decisions made for them). Hidden until the host counts at least one; it takes no room while hidden.
+  const decisions = iconButton({
+    id: 'decisions', icon: 'decisions', label: t('digest.menu'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
+  }).replace('</button>', '<span class="dec-badge" aria-hidden="true" hidden></span></button>');
   const history = iconButton({
     id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',
   });
@@ -176,13 +180,14 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
 <!--sprite-->
 <div class="panel" id="panel" data-pane="closed">
   <header class="header" id="header">
-    <!-- Header order, left to right (owner, 2026-12-22): title, context window text, task list, diff pill, bookmark, history, new chat, session menu. -->
+    <!-- Header order, left to right (owner, 2026-12-22): title, context window text, task list, diff pill, approvals (ours), decisions (ours), bookmark, history, new chat, session menu. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
       <span class="ctx" id="hdr-ctx" role="img" hidden></span>
       ${todo}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       ${approvals}
+      ${decisions}
       <div class="actions">
         ${bookmark}
         ${history}

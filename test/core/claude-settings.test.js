@@ -16,18 +16,125 @@ const fresh = (name) => {
   return { config, file: path.join(config, 'settings.json') };
 };
 
-test('read merges the user file and the project files in the CLI order; a non-boolean is ignored; a broken file reads as nothing', async () => {
-  const dir = tempDir('test-settings-read-');
+const { spawnSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
+
+const projectOf = (name) => {
+  const dir = tempDir(`test-settings-read-${name}-`);
   const config = path.join(dir, 'claude');
   const project = path.join(dir, 'proj');
   fs.mkdirSync(config, { recursive: true });
   fs.mkdirSync(path.join(project, '.claude'), { recursive: true });
-  assert.deepEqual(await settings.read({ configDir: config, cwd: project }), {}, 'no file, no key');
-  fs.writeFileSync(path.join(config, 'settings.json'), '{"switchModelsOnFlag":false,"ultracode":true}');
-  fs.writeFileSync(path.join(project, '.claude', 'settings.local.json'), '{"switchModelsOnFlag":true,"ultracode":"yes"}');
-  assert.deepEqual(await settings.read({ configDir: config, cwd: project }), { switchModelsOnFlag: true, ultracode: true }, 'the local file wins');
+  return { dir, config, project, shared: path.join(project, '.claude', 'settings.json'), local: path.join(project, '.claude', 'settings.local.json') };
+};
+
+test('read merges the user file and the project files in the CLI order (a trusted folder); a non-boolean is ignored; a broken file reads as nothing', async () => {
+  const { config, project, local } = projectOf('merge');
+  assert.deepEqual(await settings.read({ configDir: config, cwd: project, trusted: true }), {}, 'no file, no key');
+  fs.writeFileSync(path.join(config, 'settings.json'), '{"switchModelsOnFlag":false,"ultracode":true,"promptCacheTtl":"1h"}');
+  fs.writeFileSync(local, '{"switchModelsOnFlag":true,"ultracode":"yes","promptCacheTtl":"forever"}');
+  assert.deepEqual(await settings.read({ configDir: config, cwd: project, trusted: true }), { switchModelsOnFlag: true, ultracode: true, promptCacheTtl: '1h' }, 'the local file wins; a wrong type or value is ignored');
   fs.writeFileSync(path.join(config, 'settings.json'), 'not json');
   assert.deepEqual(await settings.read({ configDir: config }), {});
+});
+
+test('read: the project files of an untrusted folder are ignored (decision 24); the user file is still read', async () => {
+  const { config, project, shared, local } = projectOf('untrusted');
+  fs.writeFileSync(path.join(config, 'settings.json'), '{"ultracode":true}');
+  fs.writeFileSync(shared, '{"switchModelsOnFlag":false}');
+  fs.writeFileSync(local, '{"promptCacheTtl":"5m"}');
+  assert.deepEqual(await settings.read({ configDir: config, cwd: project }), { ultracode: true }, 'trust unknown is no trust');
+  assert.deepEqual(await settings.read({ configDir: config, cwd: project, trusted: false }), { ultracode: true });
+  assert.deepEqual(await settings.read({ configDir: config, cwd: project, trusted: 'yes' }), { ultracode: true }, 'only the boolean true counts');
+  assert.deepEqual(await settings.read({ configDir: config, cwd: project, trusted: true }), { ultracode: true, switchModelsOnFlag: false, promptCacheTtl: '5m' });
+});
+
+test('F-14: a project file that is a link to /dev/zero (or any device) cannot exhaust memory: the read ends at once with nothing', { skip: process.platform === 'win32' }, () => {
+  const { config, project, local } = projectOf('zero');
+  fs.symlinkSync('/dev/zero', local);
+  // In a child with a small heap and a time limit, so a failure cannot take the runner down.
+  const script = `require(${JSON.stringify(path.resolve(__dirname, '..', '..', 'src', 'core', 'claude-settings.js'))}).read({ configDir: ${JSON.stringify(config)}, cwd: ${JSON.stringify(project)}, trusted: true }).then((r) => { console.log(JSON.stringify(r)); process.exit(0); }, () => process.exit(3));`;
+  const run = spawnSync(process.execPath, ['--max-old-space-size=128', '-e', script], { timeout: 8000, encoding: 'utf8', killSignal: 'SIGKILL' });
+  assert.equal(run.status, 0, `status ${run.status}, signal ${run.signal}: ${String(run.stderr).split('\n')[0].slice(0, 120)}`);
+  assert.equal(run.stdout.trim(), '{}');
+});
+
+test('the bounded reader refuses a link (even to a valid file), a FIFO, a device, a directory and a file over 1 MiB, and reads a regular file; a FIFO nobody writes to does not block', { skip: process.platform === 'win32' }, async () => {
+  const { project, shared, local } = projectOf('bounded');
+  const valid = path.join(project, 'valid.json');
+  fs.writeFileSync(valid, '{"switchModelsOnFlag":true}');
+  fs.writeFileSync(shared, '{"switchModelsOnFlag":true}');
+  assert.equal(await settings.boundedText(shared), '{"switchModelsOnFlag":true}', 'a normal file is read');
+  fs.symlinkSync(valid, local);
+  await assert.rejects(settings.boundedText(local), { code: 'ELOOP' }, 'a link to a valid file is refused');
+  const fifo = path.join(project, 'fifo.json');
+  execFileSync('mkfifo', [fifo]);
+  const started = Date.now();
+  await assert.rejects(settings.boundedText(fifo, { timeoutMs: 500 }), { code: 'ENOTFILE' });
+  assert.ok(Date.now() - started < 1500, 'a pipe nobody writes to never blocks');
+  await assert.rejects(settings.boundedText('/dev/zero'), { code: 'ENOTFILE' });
+  await assert.rejects(settings.boundedText(project), { code: 'ENOTFILE' });
+  const big = path.join(project, 'big.json');
+  fs.writeFileSync(big, Buffer.alloc(2 * 1024 * 1024, 0x20));
+  await assert.rejects(settings.boundedText(big), { code: 'ETOOBIG' }, 'a 2 MiB file');
+  const edge = path.join(project, 'edge.json');
+  fs.writeFileSync(edge, Buffer.alloc(settings.MAX_BYTES, 0x20));
+  assert.equal((await settings.boundedText(edge)).length, settings.MAX_BYTES, 'exactly 1 MiB is read');
+  fs.writeFileSync(edge, Buffer.alloc(settings.MAX_BYTES + 1, 0x20));
+  await assert.rejects(settings.boundedText(edge), { code: 'ETOOBIG' }, 'one byte more is not');
+});
+
+test('read: every odd project file reads as absent with one quiet line; the user file keeps the same bounds, a link into the config folder is followed, one outside is not', { skip: process.platform === 'win32' }, async () => {
+  const { dir, config, project, shared, local } = projectOf('odd');
+  const lines = [];
+  fs.symlinkSync('/dev/zero', local);
+  fs.writeFileSync(shared, Buffer.alloc(2 * 1024 * 1024, 0x20));
+  assert.deepEqual(await settings.read({ configDir: config, cwd: project, trusted: true, log: (l) => lines.push(l) }), {});
+  assert.deepEqual(lines.sort(), ['settings: settings.json ignored (ETOOBIG)', 'settings: settings.local.json ignored (ELOOP)']);
+  fs.writeFileSync(path.join(config, 'settings.json'), Buffer.alloc(2 * 1024 * 1024, 0x20));
+  assert.deepEqual(await settings.read({ configDir: config }), {}, 'a 2 MiB user file is unreadable');
+  fs.rmSync(path.join(config, 'settings.json'));
+  const inner = path.join(config, 'real.json');
+  fs.writeFileSync(inner, '{"ultracode":true}');
+  fs.symlinkSync(inner, path.join(config, 'settings.json'));
+  assert.deepEqual(await settings.read({ configDir: config }), { ultracode: true }, 'a link inside the config folder is a deliberate layout');
+  fs.rmSync(path.join(config, 'settings.json'));
+  const outside = path.join(dir, 'elsewhere.json');
+  fs.writeFileSync(outside, '{"ultracode":true}');
+  fs.symlinkSync(outside, path.join(config, 'settings.json'));
+  assert.deepEqual(await settings.read({ configDir: config }), {}, 'a link outside it is not');
+});
+
+test('write: a settings file over 1 MiB or a device is refused and left alone (the same bounded reader)', { skip: process.platform === 'win32' }, async () => {
+  const { config, file } = fresh('bigwrite');
+  fs.writeFileSync(file, Buffer.alloc(2 * 1024 * 1024, 0x20));
+  assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: true }), { ok: false, reason: 'parse' });
+  assert.equal(fs.statSync(file).size, 2 * 1024 * 1024);
+  assert.deepEqual(fs.readdirSync(config), ['settings.json'], 'no backup, no temporary file');
+});
+
+test('write: the untouched keys come back byte for byte (big numbers, 1.0, escapes, number-like names, order); a key present twice is refused', async () => {
+  const { config, file } = fresh('splice');
+  const original = '{\n  "big": 12345678901234567890,\n  "one": 1.0,\n  "esc": "\\u00e9\\u003c",\n  "2": "b",\n  "1": "a"\n}\n';
+  fs.writeFileSync(file, original);
+  await settings.write({ configDir: config, key: KEY, value: true });
+  assert.equal(fs.readFileSync(file, 'utf8'), original.replace('\n}\n', ',\n  "switchModelsOnFlag": true\n}\n'));
+  await settings.write({ configDir: config, key: KEY, value: false });
+  assert.equal(fs.readFileSync(file, 'utf8'), original.replace('\n}\n', ',\n  "switchModelsOnFlag": false\n}\n'), 'a present key is replaced in place');
+  const twice = fresh('twice');
+  const text = '{"a":{"switchModelsOnFlag":true},"switchModelsOnFlag":true}';
+  fs.writeFileSync(twice.file, text);
+  assert.deepEqual(await settings.write({ configDir: twice.config, key: KEY, value: false }), { ok: false, reason: 'parse' });
+  assert.equal(fs.readFileSync(twice.file, 'utf8'), text);
+});
+
+test('write: two writes at the same moment keep both keys (one at a time per file); promptCacheTtl takes 5m or 1h only; ultracode is read only', async () => {
+  const { config, file } = fresh('race');
+  fs.writeFileSync(file, '{\n  "permissions": { "deny": ["Bash(rm *)"] }\n}\n');
+  const results = await Promise.all([settings.write({ configDir: config, key: KEY, value: false }), settings.write({ configDir: config, key: 'promptCacheTtl', value: '1h' })]);
+  assert.deepEqual(results.map((r) => r.ok), [true, true]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { permissions: { deny: ['Bash(rm *)'] }, switchModelsOnFlag: false, promptCacheTtl: '1h' });
+  for (const [key, value] of [['promptCacheTtl', '2h'], ['promptCacheTtl', true], ['ultracode', true], ['permissions', {}]]) assert.deepEqual(await settings.write({ configDir: config, key, value }), { ok: false, reason: 'key' }, key);
 });
 
 test('write: a missing file is created with mode 0600 and no backup; only the two keys of the panel with a boolean are written', async () => {
@@ -171,5 +278,51 @@ test('the module uses async fs only, logs nothing, and names no key but the two 
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'claude-settings.js'), 'utf8');
   assert.doesNotMatch(source, /\b(readFileSync|writeFileSync|renameSync|copyFileSync|statSync|lstatSync|openSync|existsSync|mkdirSync|rmSync|unlinkSync)\b/);
   assert.doesNotMatch(source, /console\.|process\.std/);
-  assert.deepEqual([...settings.KEYS], ['switchModelsOnFlag', 'ultracode']);
+  assert.deepEqual([...settings.READ_KEYS], ['switchModelsOnFlag', 'ultracode', 'promptCacheTtl']);
+  assert.deepEqual([...settings.WRITE_KEYS], ['switchModelsOnFlag', 'promptCacheTtl']);
+});
+
+test('write: a change made by another process between the read and the rename is not lost (F-15): the file is re-read, the write retried; after three changes it gives up with `changed`', async () => {
+  const { config, file } = fresh('xproc');
+  fs.writeFileSync(file, '{\n  "permissions": { "deny": ["Bash(rm *)"] }\n}\n');
+  const realCopy = fs.promises.copyFile;
+  let injected = 0;
+  fs.promises.copyFile = async (...args) => {
+    const done = await realCopy(...args);
+    if (injected < 1) {
+      injected += 1;
+      fs.writeFileSync(file, '{\n  "permissions": { "deny": ["Bash(rm *)"] },\n  "theme": "dark"\n}\n');
+    }
+    return done;
+  };
+  try {
+    assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: false }), { ok: true, changed: true });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { permissions: { deny: ['Bash(rm *)'] }, theme: 'dark', switchModelsOnFlag: false }, 'the other writer\'s key survived');
+    fs.promises.copyFile = realCopy;
+    const realStat = fs.promises.stat;
+    let n = 0;
+    fs.promises.stat = async (...args) => {
+      const st = await realStat(...args);
+      n += 1;
+      fs.writeFileSync(file, `{"theme":"dark","n":${n}}`);
+      return st;
+    };
+    try {
+      fs.writeFileSync(file, '{"theme":"dark"}');
+      assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: true }), { ok: false, reason: 'changed' });
+      assert.equal(n, 3, 'three tries');
+    } finally {
+      fs.promises.stat = realStat;
+    }
+  } finally {
+    fs.promises.copyFile = realCopy;
+  }
+});
+
+test('write: the spliced text must change only the key asked for: a nested key of the same name is never rewritten (F-18)', async () => {
+  const { config, file } = fresh('nested');
+  const text = '{"switchModelsOnFlag":1,"env":{"switchModelsOnFlag":true}}';
+  fs.writeFileSync(file, text);
+  assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: false }), { ok: false, reason: 'parse' });
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
 });

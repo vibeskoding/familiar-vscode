@@ -284,6 +284,8 @@ for (const width of [320, 360, 400, 600]) {
         return { ids: ['pill', 'approvals', 'bookmark', 'history', 'new-chat', 'session-menu-button'].map((id) => [id, r('#' + id)]), title: r('#title'), truncated: title.scrollWidth > title.clientWidth, inner: r('.header-inner'), doc: document.documentElement.scrollWidth, view: window.innerWidth };
       })()`);
       assert.ok(m.doc <= m.view, `the page is ${m.doc} wide in a ${m.view} wide viewport`);
+      // The diff pill drops at 400 px and below (display none): it has no box then.
+      m.ids = m.ids.filter(([, box]) => box.width > 0);
       for (const [id, box] of m.ids) assert.ok(box.left >= m.inner.left - 0.5 && box.right <= m.inner.right + 8.5, `${id} ${JSON.stringify(box)} inside the header ${JSON.stringify(m.inner)}`);
       const lefts = m.ids.map(([, box]) => box.left);
       assert.deepEqual([...lefts].sort((a, b) => a - b), lefts, 'pill, approvals, bookmark, history, new chat, session menu from left to right');

@@ -38,11 +38,11 @@ const SIZES = Object.freeze({
   'header-pill-radius': '4px',
   'header-pill-size': '12px',
   'header-figure-gap': '8px',
-  // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); the add-folder button sits left of the pill (Q-21): its 2 right margin
+  // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); our buttons sit right of the pill (Q-21): its 2 right margin
   // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
   'header-pill-gap': '4px',
   'header-pill-gap-before': '2px',
-  // The context window text before the add-folder button (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
+  // The context window text before the header buttons (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
   'header-ctx-size': '12px',
   'header-ctx-gap': '8px',
   'header-ctx-gap-after': '6px',
@@ -130,8 +130,12 @@ const SIZES = Object.freeze({
   'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
-  // N-63 (LC-040): the chip is 17 high with its 1 px border (13 + 2 + 2); the font's own line (15.3 at 13 px) made it 19.3.
-  'tx-chip-line': '13px',
+  // The chip line is 0.9 of its font size: with 1 px padding and the 1 px border the box is 0.9 x size + 4 (15.9 at 13.25 px), never taller than the body's 1.25 x size line content,
+  // and the line pitch of the paragraph does not change. The glyphs overflow the line box, inside the padding.
+  'tx-chip-line': '0.9',
+  // The chip's vertical margins are negative, so its margin box (8.6 px at 14 px) is always inside the body line: the font's own ascent and descent (they differ from face to
+  // face) never add to the line pitch. The chip draws over the line's leading, which is 4 px above and below its box.
+  'tx-chip-margin-block': '-4px',
   // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
   'tx-chip-gap': '-1px',
   'tx-chip-radius': '4px',
@@ -454,6 +458,7 @@ const FIXED = Object.freeze({
     'cmp-dot-fill': '#A7CBDB',
     'cmp-dot-rest': '#636565',
     'cmp-title-checked': '#D6D6D6',
+    'cmp-level-ink': '#A1A2A2',
     // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
     // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
     'hl-keyword': '#569CD6',

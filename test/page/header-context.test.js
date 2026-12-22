@@ -1,5 +1,5 @@
 'use strict';
-// The context window as text in the header, before the add-folder button, and the background-tasks chip before the agents chip in the footer (owner,
+// The context window as text in the header, before the pill, and the background-tasks chip before the agents chip in the footer (owner,
 // 2026-12-22), in a real browser at 320, 360, 400 and 600 px. The header text: figures and tones, accessible name in words, hidden when unknown, dropped
 // below 480 px with nothing overflowing and the buttons on their places. The tasks chip: hidden at zero, singular and plural, before the agents chip,
 // clickable with the word `tasks`, counts only and then the menu when the footer is narrow. Skipped, with the reason, when no Chrome or Chromium is found.
@@ -54,6 +54,7 @@ test('header context at 600 px: the text, 12 px with tabular figures and the war
     const pill = await rect(page, '#pill');
     assert.equal(ctx.hidden, false);
     assert.ok(title.right <= ctx.left + 0.5 && ctx.right <= pill.left + 0.5, 'order: title, context, pill');
+    near(pill.left - ctx.right, 8, 0.6, 'context to the pill (its 6 and the pill\'s 2)');
     const s = await page.evaluate(`(() => { const n = document.getElementById('hdr-ctx'); const c = getComputedStyle(n); return { text: n.textContent, size: c.fontSize, colour: c.color, digits: c.fontVariantNumeric, tone: n.dataset.tone, label: n.getAttribute('aria-label'), tip: n.title, role: n.getAttribute('role') }; })()`);
     assert.deepEqual([s.text, s.size, s.digits, s.role, s.tone], ['861k/1M 86%', '12px', 'tabular-nums', 'img', 'warning']);
     assert.notEqual(s.colour, 'rgb(152, 152, 153)', '86 % is past 80: the warning tone');
@@ -112,13 +113,14 @@ for (const width of [320, 360, 400, 600]) {
       near(newChat.cx - history.cx, 30, 0.1, 'history to new session');
       near(menu.cx - newChat.cx, 30, 0.1, 'new session to session menu');
       near(inner.right - menu.cx, 6, 0.6, 'last glyph centre inside the column edge');
-      // With the approvals shield between the pill and the bookmark (fix/approvals-button-safe) the pill's 18 goes to the shield and the shield keeps the 30 pitch.
+      // The pill is first of the buttons and drops at 400 px and below; then the approvals shield keeps the 30 pitch to the bookmark.
       const approvals = await rect(page, '#approvals');
-      if (approvals && !approvals.hidden) {
-        near(approvals.cx - pill.right, 18, 0.6, 'pill to approvals');
-        near(bookmark.cx - approvals.cx, 30, 0.1, 'approvals to bookmark');
-      } else near(bookmark.cx - pill.right, 18, 0.6, 'pill to bookmark');
-      assert.ok(title.right <= (ctx.hidden ? pill.left : ctx.left) + 0.5, 'the title ends before what follows it');
+      const shield = approvals && !approvals.hidden;
+      if (shield) near(bookmark.cx - approvals.cx, 30, 0.1, 'approvals to bookmark');
+      assert.equal(pill.hidden, width <= 400, 'the pill drops at 400 px and below');
+      if (!pill.hidden) near((shield ? approvals : bookmark).cx - pill.right, 18, 0.6, 'pill to the next button');
+      const next = ctx.hidden ? (pill.hidden ? (shield ? approvals : bookmark) : pill) : ctx;
+      assert.ok(title.right <= next.left + 0.5, 'the title ends before what follows it');
       assert.ok(title.width > 0, 'the title keeps some width');
       const overflow = await page.evaluate("(() => { const t = document.getElementById('title'); const w = document.documentElement.clientWidth; return { cut: t.scrollWidth > t.clientWidth, page: document.documentElement.scrollWidth > w, inside: [...document.querySelectorAll('.header button, .header .ctx')].filter((n) => getComputedStyle(n).display !== 'none' && !n.hidden).every((n) => n.getBoundingClientRect().right <= w) }; })()");
       assert.deepEqual(overflow, { cut: true, page: false, inside: true });

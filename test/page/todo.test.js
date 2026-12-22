@@ -1,5 +1,5 @@
 'use strict';
-// The task list in a real browser (owner order 2026-12-22): a header button between the context text and the add-folder button, shown only while
+// The task list in a real browser (owner order 2026-12-22): a header button between the context text and the pill, shown only while
 // the session has a list, a text tooltip, a popover anchored under it, and the row each TodoWrite leaves in the transcript. There is no dock above
 // the composer any more.
 const test = require('node:test');
@@ -114,13 +114,15 @@ test('header order: the button sits after the title and before the pill, a 28 bo
       const inner = document.querySelector('.header-inner');
       const ids = [...inner.children].filter((e) => !e.hidden).map((e) => e.id || e.className);
       const box = (id) => document.getElementById(id).getBoundingClientRect();
-      return { ids, todo: box('todo'), pill: box('pill'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
+      return { ids, todo: box('todo'), next: box('approvals').width ? box('approvals') : box('bookmark'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
     })())`));
     assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('title') && m.ids.indexOf('todo') < m.ids.indexOf('actions'), `order ${m.ids}`);
-    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 4)'), ['title', 'hdr-ctx', 'todo', 'pill'], 'title, context text, task list, pill');
+    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 5)'), ['title', 'hdr-ctx', 'todo', 'pill', 'approvals'], 'title, context text, task list, pill, approvals');
     assert.equal(m.todo.width, 28);
     assert.equal(m.todo.height, 28);
     assert.equal(m.glyph, 16);
+    const pillShown = await page.evaluate("getComputedStyle(document.getElementById('pill')).display !== 'none'");
+    if (!pillShown) assert.ok(Math.abs((m.next.left + 14) - (m.todo.left + 14) - 30) <= 0.5, 'centres 30 apart');
   } finally {
     await done();
   }

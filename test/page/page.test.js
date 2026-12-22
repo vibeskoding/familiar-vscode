@@ -484,6 +484,36 @@ test('a turn that lands right after a programmatic scroll to the end is followed
   }
 });
 
+test('a waiting bubble drawn before the strings arrive shows no raw copy key, is drawn again with its text once they do, and a picture token is a chip, never raw text', { skip }, async () => {
+  const { t } = sample();
+  const file = path.join(tempDir('test-page-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const stand = new StandIn({ file, scroll: null, working: null, live: undefined, bookmarks: [] });
+  const page = await browser.openPage(chrome, server, {});
+  const handler = stand.attach(page);
+  const early = [];
+  page.onMessage = (message) => early.push(message);
+  try {
+    await browser.load(page);
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', '[Image #1] berkali2 saya bilang'), window.familiarTranscript.setDelivery('c2', 'failed', 'plain'), true");
+    assert.deepEqual(await text(page, '.pending .delivery'), ['', ''], 'no string yet: nothing is drawn, least of all a key');
+    assert.equal(await count(page, '.queue-bar'), 0);
+    assert.deepEqual(await text(page, '.pending .bubble-text'), ['', ''], 'the text waits for the strings too: a chip label is a string');
+    page.onMessage = handler;
+    early.forEach(handler);
+    await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the transcript' });
+    await page.waitFor("document.querySelector('.pending .delivery').textContent !== ''", { what: 'the delivery line' });
+    assert.deepEqual(await text(page, '.pending .delivery'), ['Queued', 'Not sent Retry']);
+    assert.equal(await count(page, '.pending .bubble-text .chip'), 1, 'the token is a chip without a thumbnail');
+    assert.equal(await count(page, '.pending .bubble-text .thumb.has-img'), 0);
+    assert.doesNotMatch((await text(page, '.pending .bubble-text'))[0], /\[Image #1\]/);
+    assert.equal(await count(page, '.queue-bar'), 1);
+    assert.equal(await page.evaluate("[...document.querySelectorAll('.pending, .queue-bar, .tx-tail')].map((e) => e.textContent).join(' ').match(/\\b(trn|tool|work|cmp)\\.[a-z]/g)"), null, 'no copy key on a waiting bubble or the queue bar');
+  } finally {
+    await page.close();
+  }
+});
+
 test('the queued entries list: bubbles stay in the order sent and grey, one bar offers Send now and Edit (take back), and the bar goes with the last queued entry', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t);
@@ -1082,7 +1112,7 @@ test('Show the full text: a message to another agent, a hook text and a tool des
   }
 });
 
-test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order pill, bookmark, history, new session, session menu, and no Files edited button (Q-21)', { skip }, async () => {
+test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order pill, bookmark, history, new session, session menu, and no Files edited button (owner 2026-12-22)', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t, { width: 900 });
   try {

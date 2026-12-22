@@ -80,6 +80,8 @@ const FLUSH_MS = 250;
 const DRAFT_MIN_AGE_MS = 2000;
 /** Polls inside a step or a stop may use a listing this old. */
 const POLL_AGE_MS = 300;
+/** A Queued message of an idle session older than this is no longer in the CLI's queue (the queue drains at turn end). */
+const QUEUE_STALE_MS = 15000;
 const STEP_BACKOFF_MS = 2000;
 const refused = (reason) => ({ status: 'refused', reason });
 const CANCELLED = Object.freeze({ cancelled: true });
@@ -109,7 +111,7 @@ class InputChannel {
     this.opening = new Map();
     this.holds = new Map();
     this.rewinding = new Set();
-    this.matched = new Map();
+    this.claimed = new Map();
     this.limits = new Map();
     this.keepWhileWorking = keepWhileWorking;
     this.watching = new Map();
@@ -499,33 +501,59 @@ class InputChannel {
   }
 
   /**
-   * Match what the session's transcript shows against the messages still waiting (Sending, Queued, Not sent): the n oldest become Sent
-   * when n real prompts arrived since the oldest one was written. The prompts already matched are counted (`matched`), so the prompt of an
-   * older entry is never read again as the start of a younger one: a queued entry stays Queued until Claude starts on it. O(records + waiting).
+   * Match what the session's transcript shows against the messages still waiting (Sending, Queued, Not sent). Each prompt record written since the
+   * oldest waiting message goes to the waiting message with the same text (pictures and image lines left out, `matchKey`); a record that no waiting
+   * message says (picture-only, edited by the CLI) goes to the oldest one left. A record is matched once (`claimed`), so the prompt of an older
+   * entry is never read as the start of a younger one and a message stuck at the front cannot take the record of a newer one. O(records * waiting).
    */
   async reconcile(sessionId) {
-    const waiting = this.delivery.pending().filter((p) => this.delivery.get(p.clientId).sessionId === sessionId);
+    const waiting = this.delivery.pending().filter((p) => this.delivery.get(p.clientId).sessionId === sessionId).sort((a, b) => a.sentAt - b.sentAt)
+      .map((p) => this.delivery.get(p.clientId));
     if (!waiting.length) {
-      this.matched.delete(sessionId);
+      this.claimed.delete(sessionId);
       return;
     }
-    const since = Math.min(...waiting.map((w) => w.sentAt));
-    const book = this.matched.get(sessionId);
-    const before = book && book.since <= since ? book.count : 0;
-    const from = book && book.since <= since ? book.since : since;
+    const since = waiting[0].sentAt;
     const records = await this.records(sessionId);
-    const shown = records.filter((r) => probes.inputKind(r) === 'prompt' && Date.parse(r.timestamp) >= from).length;
-    const fresh = Math.max(0, shown - before);
-    waiting.sort((a, b) => a.sentAt - b.sentAt).slice(0, fresh).forEach((w) => this.delivery.seen(w.clientId));
-    if (fresh >= waiting.length) this.matched.delete(sessionId);
-    else this.matched.set(sessionId, { since: from, count: before + fresh });
+    const keyOf = (r) => r.uuid || `${r.timestamp}|${probes.matchKey(probes.userText(r))}`;
+    const claimed = this.claimed.get(sessionId) || new Set();
+    const fresh = records.filter((r) => probes.inputKind(r) === 'prompt' && Date.parse(r.timestamp) >= since && !claimed.has(keyOf(r)));
+    const left = [...waiting];
+    const unmatched = [];
+    for (const record of fresh) {
+      const says = probes.matchKey(probes.userText(record));
+      const at = says ? left.findIndex((w) => probes.matchKey(w.text) === says) : -1;
+      if (at >= 0) this.delivery.seen(left.splice(at, 1)[0].clientId);
+      else unmatched.push(record);
+    }
+    for (const record of unmatched) {
+      if (!left.length) break;
+      this.delivery.seen(left.shift().clientId);
+    }
+    this.claimed.set(sessionId, new Set([...claimed, ...fresh.map(keyOf)].filter((k) => records.some((r) => keyOf(r) === k))));
   }
 
-  /** Apply the Sending timeout and look for queued messages that have been taken up; the panel calls this about once a second while any wait. */
+  /**
+   * A Queued message of a session that no longer works cannot still be in the CLI's queue (it drains when the turn ends), so once it is older than
+   * QUEUE_STALE_MS and its prompt was not matched it is let go: it was taken back in the terminal, cleared, or its record reads differently. The
+   * bubble goes; nothing is claimed about delivery. O(queued).
+   */
+  async settleQueued(sessionId) {
+    const queued = this.delivery.queuedOf(sessionId).filter((q) => this.now() - q.sentAt >= QUEUE_STALE_MS);
+    if (!queued.length) return;
+    const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
+    if (!row || row.state === 'working' || isWaiting(row)) return;
+    for (const item of queued) this.delivery.seen(item.clientId);
+  }
+
+  /** Apply the Sending timeout, match what the transcript shows and let go of stale queued messages; the panel calls this about once a second while any wait. */
   async poll() {
     this.delivery.tick();
     const sessions = new Set(this.delivery.pending().map((p) => this.delivery.get(p.clientId).sessionId));
-    for (const sessionId of sessions) await this.reconcile(sessionId);
+    for (const sessionId of sessions) {
+      await this.reconcile(sessionId);
+      await this.settleQueued(sessionId);
+    }
   }
 
   /** True while any message waits to show in the transcript (the panel keeps its poll timer only then). */

@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'digest', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -19,7 +19,7 @@
   const MAX_VISIBLE_COMMANDS = 60;
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
-  const PICKER_KINDS = ['mode', 'model'];
+  const PICKER_KINDS = ['mode', 'model', 'ttl'];
   /** How long a level or switch the user just chose is drawn before the session's own state (confirmed by the CLI through the transcript) replaces it. */
   const PENDING_MS = 4000;
   /** The levels shown when the host names none (an older host, a test page): the five the CLI has had since the slider was designed. */
@@ -39,7 +39,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -53,6 +53,7 @@
   let commands = [];
   let menuSections = [];
   let menuVersion = '';
+  let menuVersionTitle = '';
   /** What the CLI (or the seed catalogue) offers, sent by the host as `composer.capabilities`: the picker (Default row, families with versions, other models) and the toggles; null until it arrives. */
   let catalogue = null;
   let toggles = null;
@@ -384,7 +385,7 @@
   const tasksLabel = () => (tasksCount() === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasksCount() }));
 
   /**
-   * The context window as text in the header, before the add-folder button: "861k/1M 86%" (the host's figures, the ring's data), muted, warning from 80 % and
+   * The context window as text in the header, before the header buttons: "861k/1M 86%" (the host's figures, the ring's data), muted, warning from 80 % and
    * danger from 95 % like the ring; hidden when the figures are unknown. Its name and tooltip say it in words. The header is the page's, the facts are the session's.
    */
   const headerContext = byId('hdr-ctx');
@@ -467,7 +468,7 @@
   /** The host's last word on the branch and the pull request (`composer.git`). */
   let git = { branch: null, pr: null };
 
-  /** Branch, pull request and digest in one line under the box; the branch name is cut with an ellipsis by the style. */
+  /** Branch and pull request in one line under the box; the branch name is cut with an ellipsis by the style. */
   function renderStatus() {
     const { branch, pr } = git;
     el.branch.hidden = !branch;
@@ -485,7 +486,7 @@
       el.pr.setAttribute('aria-label', label);
       el.pr.title = label;
     }
-    el.status.hidden = [el.branch, el.pr, el.digest].every((node) => node.hidden);
+    el.status.hidden = [el.branch, el.pr].every((node) => node.hidden);
   }
 
   // ---------- notices ----------
@@ -531,7 +532,7 @@
     popKind = kind;
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
     el.pop.hidden = false;
-    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : 'cmp.menu.aria'));
+    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : kind === 'ttl' ? 'cmp.ttl.title' : 'cmp.menu.aria'));
   }
 
   const options = () => [...el.pop.querySelectorAll('[role="option"]')];
@@ -603,14 +604,21 @@
   /** A switch row's state: true or false only when the host read it, otherwise null (unknown, drawn neutral and exposed as mixed). */
   const switchState = (r) => (typeof r.on === 'boolean' ? r.on : null);
 
+  /** The label of a row; the level of the effort row, in its brackets, is muted (`Effort (High)`). */
+  function labelNode(id, label) {
+    const split = id === 'effort' ? /^(.*?)( \(.*\))$/.exec(label) : null;
+    return split ? h('span', { cls: 'cmp-row-label' }, [document.createTextNode(split[1]), h('span', { cls: 'cmp-level', text: split[2] })]) : h('span', { cls: 'cmp-row-label', text: label });
+  }
+
   /** A row of a popover: icon, label, hint and value; `run` is its action. */
   function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current, level, onLevel }) {
     const slot = h('span', { cls: 'cmp-row-value', text: value || '' });
+    if (id === 'terminal') slot.append(icon('terminal'));
     if (Number.isInteger(level) && level >= 0) slot.append(slider(level, onLevel));
     const isSwitch = on === true || on === false || on === null;
     if (isSwitch) slot.append(h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }));
     const node = h('li', { cls: 'cmp-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-disabled': String(Boolean(off)), tabindex: '-1' } }, [
-      iconName ? icon(iconName) : h('span'), h('span', { cls: 'cmp-row-label', text: label }), h('span', { cls: 'cmp-row-hint', text: hint || '' }), slot,
+      iconName ? icon(iconName) : h('span'), labelNode(id, label), h('span', { cls: 'cmp-row-hint', text: hint || '' }), slot,
     ]);
     if (isSwitch) node.setAttribute('aria-checked', on === null ? 'mixed' : String(on));
     if (hint) node.title = hint;
@@ -635,7 +643,7 @@
     openPop('menu');
     const filter = h('input', { cls: 'cmp-filter', attrs: { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-label': t('menu.filter'), placeholder: t('menu.filter'), spellcheck: 'false', 'aria-controls': 'cmp-menu-list' } });
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', id: 'cmp-menu-list', 'aria-label': t('cmp.menu.aria') } });
-    el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion }));
+    el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion, attrs: menuVersionTitle ? { title: menuVersionTitle } : {} }));
     filter.value = initialFilter || '';
     const draw = () => {
       list.replaceChildren(...menuRows(filter.value));
@@ -900,12 +908,41 @@
     button.focus();
   }
 
+  /** The cache lifetime popover under the clock: the lifetime now, the two the CLI accepts with their cost, and the scope; read-only when the choice is not offered. */
+  function openTtlMenu() {
+    openPop('ttl', true);
+    const live = session.clock.ttl;
+    const parts = [h('p', { cls: 'cmp-pop-note', attrs: { 'data-role': 'title' }, text: t('cmp.ttl.title') }),
+      h('p', { cls: 'cmp-pop-note', text: live ? t('cmp.ttl.now', { ttl: t(`cmp.ttl.${live}`) }) : t('cmp.ttl.unknown') })];
+    if (!session.ttlSupported || session.ttlLocked) {
+      parts.push(h('p', { cls: 'cmp-pop-note', text: t(session.ttlSupported ? 'cmp.ttl.locked' : 'cmp.ttl.unsupported') }));
+      el.pop.replaceChildren(...parts);
+      return;
+    }
+    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.ttl.title') } });
+    for (const ttl of ['5m', '1h']) {
+      list.append(row({ id: `ttl-${ttl}`, iconName: ttl === session.ttlSetting ? 'check' : '', label: t(`cmp.ttl.${ttl}`), hint: t(`cmp.ttl.${ttl}.hint`), current: ttl === session.ttlSetting, run: () => chooseTtl(ttl) }));
+    }
+    parts.push(list);
+    if (!session.ttlSetting) parts.push(h('p', { cls: 'cmp-pop-note', text: t('cmp.ttl.default') }));
+    parts.push(h('p', { cls: 'cmp-pop-note', text: t('cmp.ttl.scope') }));
+    el.pop.replaceChildren(...parts);
+    focusList(list);
+    setActive(Math.max(0, ['5m', '1h'].indexOf(session.ttlSetting)));
+  }
+
+  /** The host writes the CLI setting; the footer follows the transcript once the next request shows the new lifetime. */
+  function chooseTtl(ttl) {
+    post('composer.cacheTtl', { ttl });
+    closePop(true);
+  }
+
   function openMoreMenu() {
     openPop('more', true);
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.more') } });
     const moved = (el.more.dataset.moved || '').split(' ').filter(Boolean);
     const entries = {
-      clock: () => row({ id: 'more-clock', iconName: 'clock', label: el.clock.title, run: () => closePop(true) }),
+      clock: () => row({ id: 'more-clock', iconName: 'clock', label: el.clock.title, run: openTtlMenu }),
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, el['model-effort'].textContent].filter(Boolean).join(' '), run: () => openModelMenu('') }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
@@ -1361,6 +1398,7 @@
       renderAll();
       // The check mark follows a switch made anywhere, the terminal included.
       if (popKind === 'model') openModelMenu(modelStep, true);
+      if (popKind === 'ttl') openTtlMenu();
       if (waitChanged) notice('', 'info');
     },
     'composer.git': (msg) => {
@@ -1378,6 +1416,7 @@
     'composer.menu': (msg) => {
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
       menuVersion = String(msg.version || '');
+      menuVersionTitle = String(msg.versionTitle || '');
     },
     'composer.commands': (msg) => {
       if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');
@@ -1553,6 +1592,7 @@
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
   el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
+  el.clock.addEventListener('click', () => (popKind === 'ttl' ? closePop(true) : openTtlMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));

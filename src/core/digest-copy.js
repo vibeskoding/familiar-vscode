@@ -13,6 +13,8 @@ const COPY = Object.freeze({
   'digest.card.summary': '{waiting} waiting · {decided} decided', // ours
   'digest.card.summary.none': 'Nothing waiting · {decided} decided', // ours
   'digest.openAll': 'Open all', // ours
+  'digest.header': 'Decisions: {waiting} waiting · {decided} decided', // ours: the header button's name and tooltip
+  'digest.header.none': 'Decisions: nothing waiting · {decided} decided', // ours
   'digest.chip.waiting': '{n} waiting',
   'digest.chip.decided': '{n} decided',
   'digest.chip.aria': '{n} decisions waiting. Open the list',

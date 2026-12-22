@@ -104,7 +104,9 @@ function gate(def, facts) {
   if (def.id === 'workflows' && caps && !caps.ultracode) return { hide: true };
   if (def.id === 'fallback' && caps && !caps.fallback) return { hide: true };
   if (def.id === 'effort' && ((caps && !caps.effort) || (Array.isArray(facts.efforts) && facts.efforts.length === 0))) return { hide: true };
-  if (def.id === 'fast' && caps && !caps.fast.available) return { reason: copy(caps.fast.reason ? 'menu.fast.account' : 'menu.fast.model') };
+  // Fast mode is our addition (the reference has no such row): shown only when the CLI offers it for the current model, disabled with the reason when the account cannot use it.
+  if (def.id === 'fast' && (!caps || !caps.fast.listed)) return { hide: true };
+  if (def.id === 'fast' && !caps.fast.available) return { reason: copy(caps.fast.reason ? 'menu.fast.account' : 'menu.fast.model') };
   return {};
 }
 
@@ -119,7 +121,7 @@ function rowOf(def, { handled, facts }) {
   if (def.action.note) return { ...row, state: 'note' };
   if (def.action.local) row.local = def.action.local;
   if (def.id === 'model') row.value = facts.model || '';
-  if (def.id === 'effort') row.label = copy('menu.effort', { level: facts.effort || '-' });
+  if (def.id === 'effort') row.label = facts.effort ? copy('menu.effort', { level: copy(`cmp.effort.${facts.effort}`) }) : copy('cmp.effort');
   if (def.id === 'agents' && facts.agents > 0) row.value = String(facts.agents);
   if (def.id === 'digest' && facts.digest > 0) row.value = String(facts.digest);
   if (def.action.event && !handled.has(def.action.event)) return { ...row, state: 'disabled', hint: copy('menu.hint.soon') };

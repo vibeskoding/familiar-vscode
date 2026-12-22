@@ -26,6 +26,7 @@ const SIZES = Object.freeze({
   'cmp-action-radius': '6px',
   'cmp-icon': '16px',
   'cmp-small-size': '12px',
+  'cmp-notice-line': '16px',
   'cmp-btn-size': '24px',
   'cmp-btn-radius': '4px',
   // Attachment chip (LC-085) and the size strip (LC-182).

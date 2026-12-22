@@ -155,7 +155,7 @@ test('item 5: a system line is an info glyph 14 and 12 px muted text with 10 abo
     await click(page, '.tx-item.notice [data-act="notice"]');
     await page.frames();
     assert.match((await text(page, '.tx-item.notice .notice-detail'))[0], /task-id: a1/);
-    assert.equal(await page.evaluate('document.querySelector(\'.tx-item.notice [data-act="notice"]\').getAttribute("aria-expanded")'), 'true');
+    assert.equal(await page.evaluate('document.querySelector(\'.tx-item.notice .notice-toggle\').getAttribute("aria-expanded")'), 'true');
   } finally {
     await done();
   }

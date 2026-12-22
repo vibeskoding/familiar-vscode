@@ -410,6 +410,7 @@ test('unsafe and hostile text: a hidden character in a label is a chip and not a
       sends: ['O-7: ok', ''],
     });
     await openDialog(page, [hostile]);
+    await page.waitFor("document.querySelector('.dgs-pop [data-act=text-toggle]')", { what: 'the cut text' });
     const state = await page.evaluate(`(() => ({ pwned: window.__pwned === 1, imgs: document.querySelectorAll('.dgs-pop img').length, buttons: document.querySelectorAll('[data-act=opt]').length, unsafe: document.querySelector('.dgs-unsafe').textContent, chips: [...document.querySelectorAll('.dgs-esc')].map((n) => n.textContent),
       scroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth, dialog: (() => { const d = document.querySelector('.dgs-pop'); return d.scrollWidth <= d.clientWidth; })(), clamp: document.querySelector('.dgs-text').classList.contains('dgs-clamp'), toggle: !!document.querySelector('.dgs-pop [data-act=text-toggle]') }))()`);
     assert.equal(state.pwned, false);
@@ -420,7 +421,8 @@ test('unsafe and hostile text: a hidden character in a label is a chip and not a
     assert.match(await page.evaluate("document.querySelector('.dgs-text').textContent"), /⟨U\+202E⟩/, 'a hidden character in the text is spelled out');
     assert.equal(state.scroll, true);
     assert.equal(state.dialog, true);
-    assert.equal(state.clamp, true, 'clamped past 6 lines');
+    assert.equal(state.clamp, false, 'cut by measure, not by CSS');
+    assert.ok(await page.evaluate("document.querySelector('.dgs-text').textContent.length < 1000"), 'the 300 KB text is cut to 3 lines');
     assert.equal(state.toggle, true);
     await click(page, '.dgs-pop [data-act=text-toggle]');
     assert.equal(await page.evaluate("document.querySelector('.dgs-text').classList.contains('dgs-clamp')"), false);
@@ -553,7 +555,7 @@ test('accessibility tree: dialog, sections, option sets and every control have r
     assert.ok(names.includes('yes, recommended'), `an option names its label and that it is recommended: ${names.join(' | ')}`);
     assert.ok(names.includes('no'));
     assert.ok(names.includes('Something else…'));
-    assert.ok(names.includes('Undo') && names.includes('Seen'));
+    assert.ok(['Undo #3', 'Explain #3', 'Mark as seen #3', 'Explain O-4'].every((n) => names.includes(n)), names.join(' | '));
     assert.ok(nodes.some((n) => n.role === 'group' && n.name === 'Options for O-4'), 'the option set is a named group');
     assert.ok(nodes.some((n) => n.role === 'group' && /^O-4, Allow O-4\?/.test(n.name)), 'the item is a group labelled by its id and text');
     const disabled = nodes.find((n) => n.role === 'button' && n.name === 'yes, recommended' && n.props.disabled === true);
@@ -578,6 +580,8 @@ test('real keys: Tab order, arrows move within the option set, Enter sends, Shif
     await page.waitFor("document.querySelector('.dgs-item')", { what: 'rows' });
     assert.equal(await page.evaluate("document.activeElement.classList.contains('dgs-item')"), true, 'the dialog opens on the row, not on a button');
     await realKey(page, 'Tab');
+    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'explain', 'the meta line comes first');
+    await realKey(page, 'Tab');
     assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'opt0');
     await realKey(page, 'ArrowRight');
     assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'opt1');
@@ -587,6 +591,7 @@ test('real keys: Tab order, arrows move within the option set, Enter sends, Shif
     await realKey(page, 'Home');
     await realKey(page, 'Tab');
     assert.equal(await page.evaluate("document.activeElement.closest('.dgs-item').dataset.key"), 'q:O-1', 'one Tab stop per option set: the next Tab is the next row');
+    await realKey(page, 'Tab');
     await realKey(page, 'Enter');
     assert.deepEqual(sent.filter((m) => m.type === 'digest.answer').map((m) => [m.key, m.option, m.mode]), [['q:O-1', 0, undefined]]);
     await realKey(page, 'ArrowRight');
@@ -673,8 +678,8 @@ test('the settled states read as one muted line each, and expand to the full que
     ];
     await openDialog(page, rows);
     const lines = await page.evaluate("[...document.querySelectorAll('.dgs-summary-text')].map((n) => n.textContent)");
-    assert.deepEqual(lines, ['Answered: A: yes', 'Answered in the session: custom words', 'Undo requested', 'Seen', 'Replaced by a newer version']);
-    assert.equal(await count(page, '.dgs-pop [data-act=opt], .dgs-pop [data-act=undo], .dgs-pop [data-act=seen]'), 0, 'a settled row offers no action');
+    assert.deepEqual(lines, ['Answered: A: yes', 'Answered in the session: custom words', 'Undo requested', 'Replaced by a newer version']);
+    assert.equal(await count(page, '.dgs-item:has(.dgs-summary) [data-act=opt], .dgs-item:has(.dgs-summary) [data-act=undo], .dgs-item:has(.dgs-summary) [data-act=seen]'), 0, 'a settled row offers no action');
     await click(page, '[data-key="q:B"] .dgs-summary');
     assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:B\"] .dgs-expanded .dgs-text').textContent.trim()"), 'Allow B?');
     assert.equal(await count(page, '[data-key="q:B"] [data-act=opt]'), 0, 'expanded, still no buttons');
@@ -771,9 +776,9 @@ test('no limit on length: a 5,000-character key and id, a very long label and a 
     assert.equal(await page.evaluate("document.querySelector('.dgs-label').textContent.length"), 4000, 'the whole label is there');
     assert.equal(await page.evaluate("!!document.querySelector('.dgs-label.dgs-clamp')"), false);
     await click(page, '[data-key="q:O-9"] .dgs-summary');
-    assert.equal(await page.evaluate("document.querySelector('.dgs-answer').classList.contains('dgs-clamp')"), true);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-answer').textContent.length < 2000"), true, 'cut to 3 lines');
     await click(page, '[data-act=answer-toggle]');
-    assert.equal(await page.evaluate("document.querySelector('.dgs-answer').textContent.length"), 20000, 'the whole answer');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-answer').textContent.replace(/ Show less$/, '').length"), 20000, 'the whole answer');
     await click(page, '[data-act=opt][data-i="0"]');
     assert.equal(sent.filter((m) => m.type === 'digest.answer').pop().key.length > 5000, true);
     await clean(page);
@@ -871,41 +876,33 @@ test('the item text is inline Markdown through the panel renderer: bold, code ch
   }
 });
 
-test('compact rows: one meta line (id, age, muted tag) with Undo and Seen as small text buttons at its right, the text clamped to 3 lines with Show more inside the clamp, a tight pitch, dividers, no boxed buttons and no pill (owner, 2026-12-22)', { skip }, async () => {
+test('compact rows: one meta line (id, age, muted tag) with small icon buttons at its right, the text cut to 3 lines with Show more after the ellipsis, a tight pitch, dividers, no boxed buttons and no pill (owner, 2026-12-22)', { skip }, async () => {
   const { page, sent, done } = await open(900, 800);
   try {
     const long = 'Footer menu shows only the version, right aligned like the reference. The Familiar version moved to the tooltip. The reason is the 1:1 rule by default. To undo it, ask for the Familiar version to show again in the footer. '.repeat(2);
     const plain = { choice: undefined, evidence: undefined };
     const rows = [decision(92, { tag: 'text', text: long, ...plain }), decision(91, { tag: 'text', text: 'One short line.', ...plain }), decision(90, { text: 'Second short line.', ...plain })];
     await openDialog(page, rows);
+    await page.waitFor("document.querySelector('.dgs-pop [data-act=text-toggle]')", { what: 'the cut text' });
     const g = await page.evaluate(`(() => { const items = [...document.querySelectorAll('.dgs-pop .dgs-item')]; const box = (e) => e.getBoundingClientRect();
       const first = items[0]; const meta = first.querySelector('.dgs-meta'); const acts = [...first.querySelectorAll('.dgs-act')]; const text = first.querySelector('.dgs-text'); const more = first.querySelector('[data-act=text-toggle]'); const tag = first.querySelector('.dgs-tagtext');
       const lh = parseFloat(getComputedStyle(text).lineHeight) || 20;
       return { heights: items.map((i) => box(i).height), metaTop: box(meta).top, actsTop: acts.map((a) => box(a).top), actsH: acts.map((a) => box(a).height), actBorder: acts.map((a) => getComputedStyle(a).borderTopWidth + ' ' + getComputedStyle(a).backgroundColor), textLines: Math.round(box(text).height / lh),
-        textClamped: getComputedStyle(text).webkitLineClamp, moreBelow: more && box(more).top >= box(text).bottom - 0.5, moreHidden: more && more.hidden, tagBg: tag && getComputedStyle(tag).backgroundColor, tagPad: tag && getComputedStyle(tag).paddingLeft, tagSize: tag && [box(tag).height, box(meta).height],
+        textClamped: getComputedStyle(text).webkitLineClamp, moreInLine: more && text.contains(more) && box(more).bottom <= box(text).bottom + 2 && box(more).top >= box(text).bottom - 2 * lh, moreHidden: more && more.hidden, tagBg: tag && getComputedStyle(tag).backgroundColor, tagPad: tag && getComputedStyle(tag).paddingLeft, tagSize: tag && [box(tag).height, box(meta).height],
         metaId: first.querySelector('.dgs-meta .dgs-id').textContent, metaAge: !!first.querySelector('.dgs-meta .dgs-age'), pills: document.querySelectorAll('.dgs-pop .dgs-tagline, .dgs-pop .dgs-actions').length, actsOpacity: getComputedStyle(items[1].querySelector('.dgs-acts')).opacity, focusedOpacity: getComputedStyle(first.querySelector('.dgs-acts')).opacity }; })()`);
     assert.equal(g.metaId, '#92');
     assert.equal(g.metaAge, true);
     assert.ok(g.actsTop.every((top) => Math.abs(top - g.metaTop) <= 4), `Undo and Seen are on the meta line: ${g.actsTop} against ${g.metaTop}`);
-    assert.ok(g.actsH.every((h) => h <= 26), `small buttons: ${g.actsH}`);
-    assert.ok(g.actBorder.every((b) => b.startsWith('1px')), `real buttons with the outline of the dialogs' secondary ones: ${g.actBorder}`);
+    assert.ok(g.actsH.every((h) => h === 24), `small buttons: ${g.actsH}`);
+    assert.ok(g.actBorder.every((b) => b.startsWith('0px')), `icons, not boxed: ${g.actBorder}`);
     assert.equal(g.pills, 0, 'no boxed action row and no tag pill');
     assert.equal(g.tagBg, 'rgba(0, 0, 0, 0)', 'the tag is muted text, not a filled pill');
     assert.equal(g.tagPad, '0px');
     assert.ok(g.textLines <= 3, `at most 3 lines: ${g.textLines}`);
-    assert.equal(g.textClamped, '3');
     assert.equal(g.moreHidden, false);
-    assert.equal(g.moreBelow, true, 'Show more is a button under the clamped text, never over it');
+    assert.equal(g.moreInLine, true, 'Show more is on the last line, inside the text');
         assert.ok(g.heights[1] <= 56 && g.heights[2] <= 56, `a one-line row is tight: ${g.heights}`);
-    // The test browser has no pointer (hover: none), where the actions are always shown; the rules themselves say: hidden at rest, shown on hover or focus within, shown on touch.
-    const rules = await page.evaluate(`(() => { const out = { base: '', hover: false, touch: '' };
-      const walk = (list, inTouch) => { for (const r of list) { if (r.cssRules && r.media) walk(r.cssRules, /hover:\\s*none/.test(r.media.mediaText)); else if (r.selectorText === '.dgs-acts') { if (inTouch) out.touch = r.style.opacity; else out.base = r.style.opacity; } else if (r.selectorText && /dgs-item:hover \\.dgs-acts/.test(r.selectorText)) out.hover = r.style.opacity === '1'; } };
-      for (const sheet of document.styleSheets) walk(sheet.cssRules, false); return out; })()`);
-    assert.deepEqual(rules, { base: '0', hover: true, touch: '1' });
-    assert.equal(g.focusedOpacity, '1', 'the focused first row shows them');
-    assert.equal(g.focusedOpacity, '1', 'the focused first row shows them');
-    await page.evaluate("document.querySelector('.dgs-pop .dgs-item').focus(), true");
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.dgs-pop .dgs-item .dgs-acts')).opacity"), '1', 'always visible for the focused row');
+    assert.equal(g.actsOpacity, '1', 'the icons show at rest: a green check has to be seen');
     await click(page, '.dgs-pop [data-act=text-toggle]');
     assert.equal(await page.evaluate("document.querySelector('.dgs-pop .dgs-text').classList.contains('dgs-clamp')"), false);
     assert.equal(await page.evaluate("document.querySelector('.dgs-pop [data-act=text-toggle]').textContent"), 'Show less');
@@ -925,7 +922,10 @@ test('keyboard: Tab reaches Undo and Seen of a row, Enter on Undo posts digest.u
     assert.equal(await page.evaluate("document.activeElement.dataset.act"), 'undo');
     assert.equal(await page.evaluate("getComputedStyle(document.activeElement.closest('.dgs-acts')).opacity"), '1');
     await realKey(page, 'Tab');
+    assert.equal(await page.evaluate("document.activeElement.dataset.act"), 'explain');
+    await realKey(page, 'Tab');
     assert.equal(await page.evaluate("document.activeElement.dataset.act"), 'seen');
+    await realKey(page, 'Tab', 8);
     await realKey(page, 'Tab', 8);
     await realKey(page, 'Enter');
     assert.deepEqual(sent.filter((m) => m.type === 'digest.undo').map((m) => [m.key, m.rev]), [['d:3', 'a0.3']]);
@@ -935,24 +935,110 @@ test('keyboard: Tab reaches Undo and Seen of a row, Enter on Undo posts digest.u
   }
 });
 
-test('at 320, 600 and 900 px every action of the Decisions popover is a small button and Show more never covers the text', { skip }, async () => {
-  const long = 'Mindmap stays as source with a one line note and is not widened to full Mermaid, because the light library does not load it. '.repeat(3);
+const LONG = 'Mindmap stays as source with a one line note and is not widened to full Mermaid, because the light library does not load it. '.repeat(3);
+const darkButtons = (page) => page.evaluate("document.body.classList.replace('vscode-light', 'vscode-dark'), Object.entries({ '--vscode-button-secondaryBackground': '#313233', '--vscode-button-secondaryForeground': '#cccccc', '--vscode-widget-border': '#3c3c3c', '--vscode-input-background': '#313131', '--vscode-charts-green': '#40a34d', '--vscode-editor-findMatchHighlightBackground': '#ea5c0055' }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true");
+
+test('at 320, 600 and 900 px: Show more follows the ellipsis on the third line, the actions are icons, and a seen check is green', { skip }, async () => {
   for (const width of [320, 600, 900]) {
-    const { page, sent, done } = await open(width, 700);
+    const { page, done } = await open(width, 700);
     try {
-      await page.evaluate("document.body.classList.replace('vscode-light', 'vscode-dark'), Object.entries({ '--vscode-button-secondaryBackground': '#313233', '--vscode-button-secondaryForeground': '#cccccc', '--vscode-widget-border': '#3c3c3c' }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true");
-      await openDialog(page, [decision(89, { tag: 'text', text: long }), decision(88, { tag: 'text', text: long })]);
-      await page.evaluate("document.querySelector('.dgs-pop .dgs-item').focus(), true");
-      const found = await page.evaluate(`(() => {
-        const buttons = [...document.querySelectorAll('.dgs-pop .dgs-item button')].filter((b) => !b.hidden);
-        const covered = [...document.querySelectorAll('.dgs-pop .dgs-bodytext')].filter((t) => { const more = t.querySelector('[data-act=text-toggle]'); return more && !more.hidden && more.getBoundingClientRect().top < t.querySelector('.dgs-text').getBoundingClientRect().bottom - 0.5; }).length;
-        return [buttons.length > 0, buttons.filter((b) => getComputedStyle(b).borderTopWidth !== '1px' || b.getBoundingClientRect().height < 24).map((b) => b.textContent), covered, document.documentElement.scrollWidth <= innerWidth];
-      })()`);
-      assert.deepEqual(found, [true, [], 0, true], `${width} px`);
+      await darkButtons(page);
+      await openDialog(page, [decision(92, { tag: 'text', text: LONG, state: 'seen' }), decision(91, { tag: 'text', text: `**${LONG.trim()}** with a \`code\` chip` }), decision(90, { text: 'Short.' })]);
+      await page.waitFor("document.querySelectorAll('.dgs-pop [data-act=text-toggle]').length === 2", { what: 'the cut texts' });
+      const found = await page.evaluate(`(() => [...document.querySelectorAll('.dgs-pop .dgs-text')].filter((t) => t.querySelector('[data-act=text-toggle]')).map((t) => {
+        const more = t.querySelector('[data-act=text-toggle]'); const lh = parseFloat(getComputedStyle(t).lineHeight) || 16; const box = t.getBoundingClientRect(); const m = more.getBoundingClientRect();
+        const before = more.previousSibling.previousSibling; const prev = before.nodeType === 3 ? before : before.lastChild; const range = document.createRange(); range.setStart(prev, Math.max(0, prev.data.trimEnd().length - 1)); range.setEnd(prev, prev.data.trimEnd().length); const last = range.getBoundingClientRect();
+        return { lines: box.height / lh <= 3.3, sameLine: Math.abs((m.top + m.height / 2) - (last.top + last.height / 2)) < lh / 2, after: m.left - last.right, ellipsis: (prev.data.trimEnd() + more.textContent).includes('…'), label: more.textContent, size: parseFloat(getComputedStyle(more).fontSize) <= parseFloat(getComputedStyle(t).fontSize) };
+      }))()`);
+      for (const f of found) {
+        assert.deepEqual([f.lines, f.sameLine, f.ellipsis, f.label, f.size], [true, true, true, 'Show more', true], `${width} px: ${JSON.stringify(f)}`);
+        assert.ok(f.after >= -1 && f.after < 12, `${width} px: the button follows the ellipsis (${f.after})`);
+      }
+      const seen = await page.evaluate(`(() => { const item = document.querySelector('[data-key="d:92"]'); const b = item.querySelector('[data-act=seen]'); return [getComputedStyle(item).opacity, getComputedStyle(b).color, b.getAttribute('aria-label'), b.getAttribute('aria-disabled'), !!item.querySelector('.dgs-summary'), [...item.querySelectorAll('.dgs-acts button')].map((x) => x.dataset.act), b.textContent]; })()`);
+      assert.deepEqual(seen, ['1', 'rgb(64, 163, 77)', 'Seen #92', 'true', false, ['undo', 'explain', 'seen'], ''], 'a seen decision is a full, readable row with a green check');
+      assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+      assert.equal(await page.evaluate("[...document.querySelectorAll('.dgs-pop .dgs-meta')].every((m) => Math.abs(m.querySelector('.dgs-acts').getBoundingClientRect().top - m.querySelector('.dgs-id').getBoundingClientRect().top) < 12)"), true, `${width} px: the actions are on the meta line`);
       await shot(page, `decisions-${width}`);
+      await click(page, '[data-key="d:91"] [data-act=text-toggle]');
+      assert.equal(await page.evaluate("(() => { const t = document.querySelector('[data-key=\"d:91\"] .dgs-text'); const more = t.querySelector('[data-act=text-toggle]'); return more.textContent === 'Show less' && t.textContent.includes('chip') && more === t.lastElementChild.lastChild; })()"), true, 'open: the whole text, Show less at its end');
+      await page.evaluate("document.querySelector('[data-key=\"d:91\"] [data-act=text-toggle]').focus(), true");
+      await page.send('Emulation.setDeviceMetricsOverride', { width: width + 40, height: 700, deviceScaleFactor: 1, mobile: false });
+      await page.frames();
+      await page.frames();
+      assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'text-toggle', 'a refit after a width change keeps the focus on the button');
       await clean(page);
     } finally {
       await done();
     }
+  }
+});
+
+test('search: number, text and reason, without case or accents; counts, highlights, opens a cut match, covers rows beyond the first page; Esc clears, then closes', { skip }, async () => {
+  const { page, done } = await open(600, 800);
+  try {
+    await darkButtons(page);
+    const rows = Array.from({ length: 70 }, (_, i) => decision(100 - i, { text: `Choice number ${i}` }));
+    rows[1] = decision(99, { text: `${LONG}The zebra hides past the cut.` });
+    rows[65] = decision(35, { text: 'Deep down', evidence: 'Décision Über alles' });
+    rows.push(question('O-9', { state: 'answered', section: 'earlier', answer: 'O-9: yes', text: 'A quiet question' }));
+    await openDialog(page, rows);
+    const type = async (value) => {
+      await page.evaluate(`(() => { const q = document.querySelector('.dgs-query'); q.value = ${JSON.stringify(value)}; q.dispatchEvent(new Event('input', { bubbles: true })); })(), true`);
+      await page.frames();
+    };
+    const view = () => page.evaluate(`(() => ({ keys: [...document.querySelectorAll('.dgs-pop .dgs-item')].map((n) => n.dataset.key), found: document.querySelector('.dgs-found').textContent, marks: CSS.highlights.has('familiar-dgs-hit') ? [...CSS.highlights.get('familiar-dgs-hit')].map((r) => r.toString()) : [] }))()`);
+    assert.equal((await view()).keys.includes('d:35'), false, 'not drawn yet: it is past the first page');
+    await type('uber DECISION');
+    let now = await view();
+    assert.deepEqual([now.keys, now.found], [['d:35'], '1 of 71']);
+    assert.deepEqual(now.marks.sort(), ['Décision', 'Über']);
+    await type('#97');
+    assert.deepEqual((await view()).keys, ['d:97']);
+    await type('zebra');
+    await page.waitFor("document.querySelector('.dgs-pop [data-act=text-toggle]')", { what: 'the opened text' });
+    // A row is fitted after it gets its layout, which draws its text anew; the marks follow.
+    await page.waitFor("[...(CSS.highlights.get('familiar-dgs-hit') || [])].some((r) => r.toString() === 'zebra')", { what: 'the mark in the fitted text' });
+    await page.frames();
+    await page.frames();
+    now = await view();
+    assert.deepEqual([now.keys, now.marks], [['d:99'], ['zebra']]);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-pop [data-act=text-toggle]').textContent"), 'Show less', 'a match in the cut part opens the text');
+    await shot(page, 'decisions-search-600');
+    await type('quiet');
+    assert.equal(await page.evaluate("!!document.querySelector('[data-key=\"q:O-9\"] .dgs-expanded')"), true, 'a settled row opens to show its match');
+    await type('nothing like this');
+    assert.deepEqual(await page.evaluate("[document.querySelectorAll('.dgs-pop .dgs-item').length, document.querySelector('.dgs-found').textContent, [...document.querySelectorAll('.dgs-empty')].filter((e) => !e.hidden).map((e) => e.textContent)]"), [0, '0 of 71', ['No decisions match']]);
+    await key(page, '.dgs-query', 'Escape');
+    assert.deepEqual(await page.evaluate("[document.querySelector('.dgs-query').value, document.querySelector('.dgs-pop').hidden, document.querySelector('.dgs-found').textContent, document.querySelectorAll('.dgs-pop .dgs-item').length > 40]"), ['', false, '', true], 'the first Esc clears');
+    assert.equal((await view()).marks.length, 0);
+    await key(page, '.dgs-query', 'Escape');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-pop').hidden"), true, 'the next closes');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('Explain: on every decision and waiting question; one click posts the key and revision; the row says Asked and the button is off until then', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await openDialog(page, [question('O-4'), decision(3), decision(2, { state: 'undone', section: 'earlier' })]);
+    await click(page, '[data-key="d:2"] .dgs-summary');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.dgs-pop .dgs-item')].map((i) => [i.dataset.key, [...i.querySelectorAll('.dgs-acts button')].map((b) => b.dataset.act)])"),
+      [['q:O-4', ['explain']], ['d:3', ['undo', 'explain', 'seen']], ['d:2', ['explain']]]);
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"d:3\"] [data-act=explain]').title"), 'Explain');
+    await click(page, '[data-key="d:3"] [data-act=explain]');
+    assert.deepEqual(sent.filter((m) => m.type === 'digest.explain').map((m) => [m.key, m.rev]), [['d:3', 'a0.3']]);
+    await items(page, [question('O-4'), decision(3, { asked: true }), decision(2, { state: 'undone', section: 'earlier' })]);
+    await page.waitFor("document.querySelector('.dgs-asked')", { what: 'Asked' });
+    assert.deepEqual(await page.evaluate("(() => { const i = document.querySelector('[data-key=\"d:3\"]'); return [i.querySelector('.dgs-asked').textContent, i.querySelector('[data-act=explain]').getAttribute('aria-disabled')]; })()"), ['Asked', 'true']);
+    await click(page, '[data-key="d:3"] [data-act=explain]');
+    assert.equal(sent.filter((m) => m.type === 'digest.explain').length, 1, 'no second request while one is awaited');
+    await shot(page, 'decisions-asked');
+    await items(page, [question('O-4'), decision(3), decision(2, { state: 'undone', section: 'earlier' })]);
+    await page.waitFor("!document.querySelector('.dgs-asked')", { what: 'the reply arrived' });
+    await clean(page);
+  } finally {
+    await done();
   }
 });

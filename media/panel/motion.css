@@ -185,7 +185,8 @@
 }
 
 /* A hit of the History search inside a message that was jumped to (CSS Custom Highlight API: no markup is added to the message). */
-::highlight(familiar-hit) {
+::highlight(familiar-hit),
+::highlight(familiar-dgs-hit) {
   background-color: var(--familiar-hit-bg);
   color: inherit;
 }

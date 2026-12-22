@@ -723,3 +723,11 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Known limit.** A command that dies without any of these records stays "running" (the files hold no other sign).
 
 **The hand-off guard** (`core/tasks.js`, rules in `core/work-scan.js`) counts the same way: sub-agents' commands, `TaskStop`, Monitor, and nothing of an agent that was stopped or failed. It fails closed: a sub-agent file it cannot read makes the count unknown. It reads every file whole (a shell can run for hours), once and then only what was added, asynchronously; the first check of a very large session takes a few seconds.
+
+## D-decisions-compact. The Decisions popover: icon actions, inline Show more, search and Explain (2026-12-23, owner, `fix/decisions-compact`)
+
+**Decision.** Replaces the text buttons of `fix/popovers` and the dim one-line "Seen" row. Undo, Explain and Seen are 24 px icon buttons in the meta line, always shown; Seen is final and turns the check the status green. A text over 3 lines is cut by measuring so that "…" and a small "Show more" end the third line (`webview/inline-clamp.js`; CSS line clamping cannot place a control there). The search covers every row, drawn or not.
+
+**Explain** is a message of the user's own, built by the host (`digest-text.js`): the item's number, a title of at most 80 characters (left out when it is text the composer would have to show first) and a fixed request that asks for the reply in the user's language and to change nothing. Unlike Undo, which only fills the composer, it is sent at once through the composer's path (queued while the agent works). With `familiar.digest.answerMode` = `draft`, or a session that takes no message, it goes into the composer. It marks nothing; the transcript never reads it as an answer or an undo. "Asked" ends with the first reply after the prompt.
+
+**Mobile parity.** `digest-view.matchesRow` and `digest-text.explainText` are pure and can be ported as they are.

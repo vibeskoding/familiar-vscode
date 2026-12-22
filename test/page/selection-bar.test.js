@@ -364,7 +364,15 @@ test('Side question with a very long selection (50,000 characters) sends the who
   t.text(long);
   const { page, done } = await open(t);
   try {
-    await run(page, "getSelection().selectAllChildren([...document.querySelectorAll('.tx-item.reply .md p')].pop())");
+    // A reply this long is drawn in parts as they come near the view (long-text.js): a reader who selects all of it has passed every part.
+    const empty = "[...document.querySelectorAll('.tx-item.reply .long-part')].filter((p) => !p.childElementCount)";
+    await run(page, `${empty}[0]?.scrollIntoView()`);
+    for (let n = 0; n < 40 && await ev(page, `${empty}.length`); n += 1) {
+      await run(page, `${empty}[0].scrollIntoView()`);
+      await page.frames();
+    }
+    assert.equal(await ev(page, `${empty}.length`), 0, 'every part is drawn');
+    await run(page, "getSelection().selectAllChildren(document.querySelector('.tx-item.reply .md'))");
     await page.waitFor("document.querySelector('.tx-selbar') && !document.querySelector('.tx-selbar').hidden", { what: 'the toolbar' });
     await run(page, "document.querySelector('.tx-selbar [data-act=side]').click()");
     await page.frames();
@@ -372,8 +380,9 @@ test('Side question with a very long selection (50,000 characters) sends the who
     await shot(page, 'side-question-long');
     await run(page, "document.querySelector('.sq-ask').click()");
     const asked = page.sent.filter((m) => m.type === 'sq.ask').pop();
-    assert.equal(asked.text, long.trim(), 'the whole selection arrives, uncut');
-    assert.equal(asked.text.length, 50000 - (long.length - long.trim().length));
+    // Where one part ends and the next starts, the selection reads a line break; every character in between is the reply's.
+    const bare = (value) => value.replace(/\s+/g, '');
+    assert.equal(bare(asked.text), bare(long), 'the whole selection arrives, uncut');
   } finally {
     await done();
   }

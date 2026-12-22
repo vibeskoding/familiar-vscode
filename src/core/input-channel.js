@@ -1,7 +1,7 @@
 'use strict';
 // The input channel of the Familiar chat panel (no `vscode` import; epic E4). It types into a background session through a terminal
 // that runs `claude attach <job id>`, following the rules of spikes/io/REPORT.md section 5 (2026-12-22):
-//   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more;
+//   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, or, when the terminal gives a readiness signal, READY_FLOOR_MS and the signal; confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more;
 //   2 one write per message: bracketed paste, sanitised text, end of paste, CR;
 //   3 Stop is Esc, never Ctrl+C; confirm it, and send Esc once more after 1 s;
 //   4 Ctrl+U before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
@@ -34,6 +34,12 @@ const { DeliveryTracker, STATES } = require('./input-delivery');
  * is a proposed API). A paste that is lost anyway is caught by the confirmation and written once more, and is never shown as Sent.
  */
 const SETTLE_MS = 400;
+/**
+ * With a readiness signal from the terminal (`terminal.ready`, see attach-ready.js) the first byte goes out when the signal has come and at least this
+ * long after the terminal was created, instead of after SETTLE_MS. 150 ms is the longest input loss seen right after the editor created a terminal
+ * (spike 2026-12-22, input within 150 ms of createTerminal was lost); without a signal, or when it does not come in time, SETTLE_MS applies.
+ */
+const READY_FLOOR_MS = 150;
 /** A `claude agents --json` read or a transcript read that takes longer than this is a failure of the step, not a wait (the CLI's own spawn limit is 30 s). */
 const ROW_MS = 3000;
 /** Creating the hidden terminal (a Windows pseudoterminal starts slower than a listing). */
@@ -89,6 +95,7 @@ class InputChannel {
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
+    this.wakers = new Map();
     this.disposed = false;
     this.sleep = sleep || ((ms) => this.realSleep(ms));
     this.sessions = new Map();
@@ -123,15 +130,38 @@ class InputChannel {
     });
   }
 
-  /** Poll `fn` every `pollMs` until it returns something truthy or `maxMs` passes; resolves that value or undefined. */
-  async until(fn, maxMs, pollMs) {
+  /**
+   * Poll `fn` every `pollMs` until it returns something truthy or `maxMs` passes; resolves that value or undefined. With `wakeFor` (a session id) a
+   * `wake(sessionId)` ends the wait at once, so a confirmation is read the moment the transcript grows instead of at the next poll (latency).
+   */
+  async until(fn, maxMs, pollMs, wakeFor) {
     const end = this.now() + maxMs;
     for (;;) {
       const value = await fn();
       if (value) return value;
       if (this.disposed || this.now() >= end) return undefined;
-      await this.sleep(pollMs);
+      await (wakeFor === undefined ? this.sleep(pollMs) : this.nap(wakeFor, pollMs));
     }
+  }
+
+  /** Sleep `ms`, or until `wake(sessionId)`: whichever comes first. O(1); the sleep's timer is the one `realSleep` already disposes. */
+  nap(sessionId, ms) {
+    return new Promise((resolve) => {
+      const set = this.wakers.get(sessionId) || new Set();
+      this.wakers.set(sessionId, set);
+      const finish = () => {
+        set.delete(finish);
+        if (!set.size && this.wakers.get(sessionId) === set) this.wakers.delete(sessionId);
+        resolve();
+      };
+      set.add(finish);
+      this.sleep(ms).then(finish, finish);
+    });
+  }
+
+  /** The session's transcript has grown: end the naps of its confirmations now. */
+  wake(sessionId) {
+    for (const finish of [...(this.wakers.get(sessionId) || [])]) finish();
   }
 
   /** Run `task` after the earlier ones of the same session: writes of one session never interleave. */
@@ -198,10 +228,22 @@ class InputChannel {
       entry = undefined;
     }
     if (!entry) entry = await this.attach(sessionId, row);
-    const wait = entry.readyAt - this.now();
-    if (wait > 0) await this.sleep(wait);
+    await this.settled(entry);
     if (this.disposed) return { error: 'disposed' };
     return { entry, row };
+  }
+
+  /** Wait until the first byte may be written: the signal and READY_FLOOR_MS, or the full SETTLE_MS, whichever is first. Never longer than SETTLE_MS after the open. */
+  async settled(entry) {
+    const wait = entry.readyAt - this.now();
+    if (wait <= 0) return;
+    if (!entry.ready) {
+      await this.sleep(wait);
+      return;
+    }
+    const signalled = await Promise.race([Promise.resolve(entry.ready).then(() => true, () => false), this.sleep(wait).then(() => false)]);
+    const rest = (signalled ? entry.floorAt : entry.readyAt) - this.now();
+    if (rest > 0) await this.sleep(rest);
   }
 
   /**
@@ -219,7 +261,7 @@ class InputChannel {
           terminal.dispose();
           throw new Error('nobody needs the terminal any more');
         }
-        const entry = { terminal, jobId: row.jobId, readyAt: this.now() + SETTLE_MS };
+        const entry = { terminal, jobId: row.jobId, readyAt: this.now() + SETTLE_MS, floorAt: this.now() + READY_FLOOR_MS, ready: terminal.ready };
         this.sessions.set(sessionId, entry);
         return entry;
       }, (err) => {
@@ -406,7 +448,7 @@ class InputChannel {
     for (const part of parts) put(part);
     if (queued) {
       // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
-      await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS);
+      await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS, sessionId);
       entry.expectWorking = true;
       // A "send now" that came in while this message was still on its way goes out right behind it, through the same attach.
       if (this.flushAfter.delete(sessionId)) {
@@ -416,7 +458,7 @@ class InputChannel {
       return { status: 'queued' };
     }
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS)) {
+      if (await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS, sessionId)) {
         if (clientId) this.delivery.seen(clientId);
         entry.expectWorking = true;
         return { status: 'sent' };
@@ -735,5 +777,5 @@ class InputChannel {
 }
 
 module.exports = {
-  InputChannel, STATES, SETTLE_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
+  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
 };

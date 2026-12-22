@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { InputChannel, SETTLE_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, STEP_MAX_MS } = require('../../src/core/input-channel');
+const { InputChannel, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, STEP_MAX_MS } = require('../../src/core/input-channel');
 const frames = require('../../src/core/input-frames');
 const cmd = require('../../src/core/input-commands');
 
@@ -17,7 +17,7 @@ const paste = (text) => frames.pasteFrame(text);
 const iso = (t) => new Date(t).toISOString();
 
 /** A channel on fakes. `world` holds the pretend CLI: what a write does to the transcript and to the agent row. */
-function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false } = {}) {
+function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false, ready } = {}) {
   const clock = { t: T0 };
   const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined };
   const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], deliveries: [], at: [] };
@@ -39,6 +39,7 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
     hide() { log.hidden += 1; },
     dispose() { log.disposed += 1; closed = true; },
     isClosed: () => closed,
+    ready,
   };
   const channel = new InputChannel({
     openTerminal: async (target) => { log.opened.push({ ...target, at: clock.t }); closed = false; return terminal; },
@@ -1227,4 +1228,97 @@ test('a queued entry stays Queued until its own prompt shows: the prompt of the 
   await channel.poll();
   assert.deepEqual(log.deliveries.filter(([, s]) => s === 'sent'), [['q1', 'sent'], ['q2', 'sent']]);
   channel.dispose();
+});
+
+test('wake: a send that waits to see its message reads the transcript the moment it grows, not at the next poll', async () => {
+  const { channel, world, clock } = setup();
+  const naps = [];
+  channel.sleep = (ms) => {
+    // The confirmation poll (100 ms) blocks until woken; the settle and the other short waits pass at once.
+    if (ms !== 100) {
+      clock.t += ms;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => naps.push(resolve));
+  };
+  world.accept = () => false;
+  const sending = channel.send(SID, 'hello', { clientId: 'm1' });
+  for (let i = 0; i < 100 && !naps.length; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(naps.length, 1, 'the send is waiting in its poll');
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'hello' } });
+  channel.wake(SID);
+  assert.equal((await sending).status, 'sent');
+  assert.equal(naps.length, 1, 'no second wait was needed');
+  channel.dispose();
+});
+
+test('wake: another session, or nobody waiting, does nothing and leaves no waiter behind', async () => {
+  const { channel } = setup();
+  channel.wake(SID);
+  channel.wake('00000000-0000-4000-8000-000000000002');
+  assert.equal(channel.wakers.size, 0);
+  assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'sent');
+  assert.equal(channel.wakers.size, 0, 'every nap removed itself');
+  channel.dispose();
+});
+
+/** A virtual clock whose sleeps end only when the test moves time forward, so a race between a sleep and a signal can be seen. */
+function virtualTime(clock) {
+  const pending = [];
+  return {
+    sleep: (ms) => new Promise((resolve) => pending.push({ at: clock.t + ms, resolve })),
+    async run(to) {
+      for (let guard = 0; guard < 1000; guard += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+        pending.sort((a, b) => a.at - b.at);
+        if (!pending.length || pending[0].at > to) break;
+        const next = pending.shift();
+        clock.t = Math.max(clock.t, next.at);
+        next.resolve();
+      }
+      clock.t = Math.max(clock.t, to);
+    },
+  };
+}
+
+async function firstWrite({ ready }) {
+  const { channel, clock, log } = setup({ ready });
+  const time = virtualTime(clock);
+  channel.sleep = time.sleep;
+  const opened = clock.t;
+  const sending = channel.send(SID, 'hello', { clientId: 'm1' });
+  await time.run(opened + 5000);
+  channel.dispose();
+  await sending.catch(() => undefined);
+  return log.at[0] - opened;
+}
+
+test('a readiness signal from the terminal lets the first byte go out after READY_FLOOR_MS instead of SETTLE_MS', async () => {
+  const elapsed = await firstWrite({ ready: Promise.resolve() });
+  assert.ok(elapsed >= READY_FLOOR_MS, `waited the floor (${elapsed} ms)`);
+  assert.ok(elapsed < SETTLE_MS, `did not wait the full settle (${elapsed} ms)`);
+});
+
+test('a signal that never comes, or fails, leaves the full SETTLE_MS in force', async () => {
+  for (const make of [() => new Promise(() => undefined), () => Promise.reject(new Error('watch failed')), () => undefined]) {
+    const elapsed = await firstWrite({ ready: make() });
+    assert.ok(elapsed >= SETTLE_MS, `settled for ${elapsed} ms`);
+  }
+});
+
+test('a signal that comes after the floor is waited for, never past SETTLE_MS', async () => {
+  let release;
+  const ready = new Promise((resolve) => { release = resolve; });
+  const { channel, clock, log } = setup({ ready });
+  const time = virtualTime(clock);
+  channel.sleep = time.sleep;
+  const opened = clock.t;
+  const sending = channel.send(SID, 'hello', { clientId: 'm1' });
+  await time.run(opened + READY_FLOOR_MS + 100);
+  assert.equal(log.writes.length, 0, 'nothing written before the signal');
+  release();
+  await time.run(opened + 5000);
+  assert.ok(log.at[0] - opened >= READY_FLOOR_MS + 100 && log.at[0] - opened < SETTLE_MS, `written at ${log.at[0] - opened} ms`);
+  channel.dispose();
+  await sending.catch(() => undefined);
 });

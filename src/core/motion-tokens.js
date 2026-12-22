@@ -35,6 +35,9 @@ const SIZES = Object.freeze({
   'mo-dur-pulse': '1.2s',
   // Delay between neighbouring dots of the working indicator (UNMEASURED).
   'mo-pulse-step': '0.2s',
+  // One slide of the wavy line of a compaction in progress, and one turn of the context ring while it compacts (UNMEASURED: no reference capture exists).
+  'mo-dur-wave': '1.6s',
+  'mo-dur-ring': '1.1s',
   // One cycle of the slow pulse of the agents list mark (UNMEASURED; the interim value of ui-agents).
   'mo-dur-pulse-slow': '1.6s',
   // One pass of the loading bar's segment. NOT a `mo-dur-` token: a zeroed infinite loop is not defined to hold still, so motion.css switches it off.

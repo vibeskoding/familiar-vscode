@@ -127,6 +127,7 @@ textarea {
 }
 
 .header-inner {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   box-sizing: border-box;
@@ -1034,6 +1035,135 @@ textarea {
    button moves, and the todo button and the vendor buttons never drop. All of the optional buttons together leave the title almost no room at 320 px. */
 @media (max-width: 400px) {
   .pill {
+    display: none;
+  }
+}
+
+/* The title is not drawn (owner, 2026-12-22: the tab shows the session name). The heading stays in the page for assistive technology and for the host's readers, and takes
+   the room the folder and its tags leave, so the buttons stay anchored to the right. */
+.title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  user-select: none;
+}
+
+/* The session folder in the title's place: 14 px, the parent muted and cut first, the last name strong; a click shows the folder in the file manager. */
+.dir {
+  flex: 0 100 auto;
+  display: inline-flex;
+  min-width: var(--familiar-header-dir-min);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-header-dir);
+  font: inherit;
+  font-size: var(--familiar-header-title-size);
+  white-space: nowrap;
+  text-align: start;
+  cursor: pointer;
+  align-items: center;
+}
+
+.dir-parent,
+.dir-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dir-parent {
+  flex: 0 100 auto;
+  color: var(--familiar-muted);
+  font-weight: 400;
+}
+
+.dir-name {
+  flex: 0 1 auto;
+  font-weight: var(--familiar-header-title-weight);
+}
+
+.dir:focus-visible,
+.gtag:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The git tags after the folder (our design, no reference counterpart): 12 px muted, as high as the pill with its edge, 6 apart; branch first, then the worktree, then the pull
+   request. The branch is cut with an ellipsis at 40 % of the header at most (container units of the header row), the folder is cut before the tags give way. At 400 px and below the pull request drops first and the worktree keeps its glyph. */
+.gtags {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-header-gtag-gap);
+  min-width: 0;
+  overflow: hidden;
+  margin-inline-start: var(--familiar-header-gtag-lead);
+}
+
+.gtag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--familiar-header-gtag-gap);
+  box-sizing: border-box;
+  height: var(--familiar-header-pill-height);
+  padding: 0 var(--familiar-header-gtag-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-header-pill-border);
+  border-radius: var(--familiar-header-gtag-radius);
+  background: transparent;
+  color: var(--familiar-muted);
+  font: inherit;
+  font-size: var(--familiar-header-gtag-size);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+button.gtag {
+  cursor: pointer;
+}
+
+button.gtag:hover {
+  background: var(--familiar-hover);
+  color: var(--familiar-text);
+}
+
+.gtag .icon {
+  flex: none;
+  width: var(--familiar-header-gtag-size);
+  height: var(--familiar-header-gtag-size);
+}
+
+#gt-branch {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: var(--familiar-header-gtag-max);
+}
+
+.gtag-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gtag[data-state="MERGED"] .icon {
+  color: var(--familiar-cmp-activity);
+}
+
+.gtag[data-state="DRAFT"] {
+  border-style: dashed;
+}
+
+@media (max-width: 400px) {
+  #gt-pr {
+    display: none;
+  }
+
+  .gtag-wt .gtag-text {
     display: none;
   }
 }

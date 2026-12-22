@@ -128,10 +128,10 @@ function rowOf(def, { handled, facts }) {
   return def.id === 'compact' ? compactRow(row, facts) : row;
 }
 
-/** Compact conversation is off while the agent works and for an ended or read-only session (FC-CMP-14). */
+/** Compact conversation is off for an ended or read-only session (FC-CMP-14); while the agent works it is queued, never blocked. */
 function compactRow(row, facts) {
   if (!facts.live || facts.readOnly) return { ...row, state: 'disabled', hint: copy('cmp.ctx.off') };
-  return facts.working ? { ...row, state: 'disabled', hint: copy('cmp.ctx.busy') } : row;
+  return facts.working ? { ...row, hint: copy('cmp.ctx.queued') } : row;
 }
 
 module.exports = { SECTION_IDS, ROWS, find, build };

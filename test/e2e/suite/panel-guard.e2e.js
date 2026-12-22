@@ -18,7 +18,6 @@ const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
 
 const [HELD] = SAVED;
-const OFFICIAL = /Open in the Claude Code panel, or close it there first/;
 const UNKNOWN = /already runs \(pid \d+\) in a terminal or in a window Familiar cannot identify/;
 const TERMINAL_BOUND_MS = 20000;
 
@@ -63,14 +62,19 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
     return session.openRow(pane, HELD.title, { what: 'the refusal', until: async () => (await session.ownNotices()).find((n) => text.test(n.text)) });
   }
 
-  it('a session held by the Claude Code panel is refused with one line while the switch is off, and nothing is opened (D-5)', async () => {
+  it('a session held by the Claude Code panel opens with a banner above the composer, and nothing is started or attached', async () => {
     assert.equal(session.familiar().get('officialPanel.enabled'), false, 'the switch is off by default');
     listHeld(session.startProcess());
     await vscode.commands.executeCommand('familiar.refresh');
-    await openHeld(OFFICIAL);
-    assert.equal((await session.ownNotices()).length, 1, 'one line');
-    await session.settle();
-    assert.deepEqual(didNothing(), NOTHING);
+    await waitFor('the held session in Background', async () => (await textsOf('Background')).some((t) => t.includes(HELD.title)));
+    await session.openRow('Background', HELD.title, { what: 'its tab', until: () => tabLabels().some((l) => l.includes(HELD.title)) });
+    page = await PanelPage.connect(HELD.title);
+    const slot = await page.wait('the banner', (d) => {
+      const el = d.querySelector('[data-state="held"]');
+      return el && !el.hidden ? el.textContent : null;
+    });
+    assert.match(slot, /open in the Claude Code panel/);
+    assert.deepEqual(session.actionCallsSinceReset().map((c) => c.args), [], 'no call but the listing: nothing attached or resumed');
   });
 
   /** Clicks the Projects row of HELD: its tab opens, and the page says it is read-only and names the holder (FC-SES-06, FC-OPN-04, Q-11). */

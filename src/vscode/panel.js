@@ -201,8 +201,8 @@ class ChatPanels {
         onCounts: (entry) => this.composer.refresh(entry),
       }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
-      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
-      input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
+      input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
     }).register(this.router);
@@ -250,6 +250,7 @@ class ChatPanels {
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
+      vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       this.events,
       // ---- E3 ----
     ];
@@ -263,7 +264,10 @@ class ChatPanels {
   update(entry, patch) {
     const moved = 'cwd' in patch && patch.cwd !== entry.state.cwd;
     entry.state = { ...entry.state, ...patch };
-    if (moved) this.transcripts.sendPaths(entry);
+    if (moved) {
+      this.transcripts.sendPaths(entry);
+      if (this.composer && this.composer.status) this.composer.status.onFolder(entry).catch(NOOP);
+    }
   }
 
   // ---------- opening ----------
@@ -427,7 +431,7 @@ class ChatPanels {
     return entry;
   }
 
-  /** The page of `state`; the rooms of things the host names a moment later (the branch row, the approvals button) are kept from the start. */
+  /** The page of `state`; the room of the approvals button, which the host names a moment later, is kept from the start. */
   html(panel, state) {
     const { title } = state;
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...dir, file))).toString();
@@ -438,7 +442,6 @@ class ChatPanels {
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
-      reserveStatus: Boolean(state.cwd),
       reserveApprovals: true,
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },

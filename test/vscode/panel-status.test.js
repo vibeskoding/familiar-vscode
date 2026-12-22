@@ -38,16 +38,16 @@ async function open(cwd, { run, trusted = true, folders = [cwd] } = {}) {
   const lookup = new PrLookup({ run: async (...args) => { calls.push(args); return run ? run(...args) : PR; }, ttlMs: 60000, timeoutMs: 1000 });
   const t = setup({ fake: { folders, trusted }, gitOptions: { lookup, debounceMs: 5 }, input: undefined });
   const panel = await t.open(1, { cwd });
-  return { t, panel, calls, git: () => panel.got('composer.git') };
+  return { t, panel, calls, git: () => panel.got('header.git') };
 }
 
 test('branch: posted when the page is ready, with a watcher on the git directory HEAD; no pull request yet is null', async () => {
   const root = makeRepo();
   const { t, panel } = await open(root, { run: () => new Promise(() => {}) });
   try {
-    await waitFor(() => panel.got('composer.git').length > 0, 'the git facts');
-    assert.deepEqual(panel.got('composer.git')[0].branch, { name: 'main', detached: false });
-    assert.equal(panel.got('composer.git')[0].pr, null);
+    await waitFor(() => panel.got('header.git').length > 0, 'the git facts');
+    assert.deepEqual(panel.got('header.git')[0].branch, { name: 'main', detached: false });
+    assert.equal(panel.got('header.git')[0].pr, null);
     const watcher = t.fake.state.watchers.at(-1);
     assert.equal(watcher.pattern.pattern, 'HEAD');
     assert.equal(watcher.pattern.base.fsPath, path.join(root, '.git'));
@@ -60,18 +60,18 @@ test('watcher: a checkout shows at once (HEAD changed), a detached HEAD shows a 
   const root = makeRepo();
   const { t, panel } = await open(root);
   try {
-    await waitFor(() => panel.got('composer.git').length > 0, 'the first facts');
+    await waitFor(() => panel.got('header.git').length > 0, 'the first facts');
     const watcher = t.fake.state.watchers.at(-1);
     fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/feat/x\n');
     watcher.changed.fire(); watcher.created.fire(); watcher.changed.fire();
-    await waitFor(() => panel.got('composer.git').some((m) => m.branch && m.branch.name === 'feat/x'), 'the new branch');
+    await waitFor(() => panel.got('header.git').some((m) => m.branch && m.branch.name === 'feat/x'), 'the new branch');
     await delay(50);
-    assert.equal(panel.got('composer.git').filter((m) => m.branch && m.branch.name === 'feat/x' && m.pr === null).length, 1, 'one post for the burst');
+    assert.equal(panel.got('header.git').filter((m) => m.branch && m.branch.name === 'feat/x' && m.pr === null).length, 1, 'one post for the burst');
     fs.writeFileSync(path.join(root, '.git', 'HEAD'), `${'ab12'.repeat(10)}\n`);
     watcher.changed.fire();
-    await waitFor(() => panel.got('composer.git').some((m) => m.branch && m.branch.detached), 'the detached HEAD');
-    assert.equal(panel.got('composer.git').at(-1).branch.name, 'ab12ab1');
-    assert.equal(panel.got('composer.git').at(-1).pr, null, 'a detached HEAD has no pull request');
+    await waitFor(() => panel.got('header.git').some((m) => m.branch && m.branch.detached), 'the detached HEAD');
+    assert.equal(panel.got('header.git').at(-1).branch.name, 'ab12ab1');
+    assert.equal(panel.got('header.git').at(-1).pr, null, 'a detached HEAD has no pull request');
     panel.dispose();
     await waitFor(() => watcher.disposed, 'the watcher disposed');
   } finally {
@@ -88,8 +88,8 @@ test('worktree: .git is a file that names the git directory; the watcher follows
   fs.writeFileSync(path.join(main, 'wt', '.git'), `gitdir: ${gitDir}\n`);
   const { t, panel } = await open(path.join(main, 'wt'), { folders: [main] });
   try {
-    await waitFor(() => panel.got('composer.git').length > 0, 'the facts');
-    assert.equal(panel.got('composer.git')[0].branch.name, 'feat/wt');
+    await waitFor(() => panel.got('header.git').length > 0, 'the facts');
+    assert.equal(panel.got('header.git')[0].branch.name, 'feat/wt');
     assert.equal(t.fake.state.watchers.at(-1).pattern.base.fsPath, gitDir);
   } finally {
     t.cleanup();
@@ -99,8 +99,8 @@ test('worktree: .git is a file that names the git directory; the watcher follows
 test('not a repository: the facts say no branch and no watcher is made', async () => {
   const { t, panel } = await open(os.tmpdir(), { folders: [os.tmpdir()] });
   try {
-    await waitFor(() => panel.got('composer.git').length > 0, 'the facts');
-    assert.deepEqual([panel.got('composer.git')[0].branch, panel.got('composer.git')[0].pr], [null, null]);
+    await waitFor(() => panel.got('header.git').length > 0, 'the facts');
+    assert.deepEqual([panel.got('header.git')[0].branch, panel.got('header.git')[0].pr], [null, null]);
     await delay(30);
     assert.equal(t.fake.state.watchers.length, 0);
   } finally {
@@ -112,15 +112,15 @@ test('pull request: asked for a trusted folder, posted when it came, opened by a
   const root = makeRepo();
   const { t, panel, calls } = await open(root);
   try {
-    await waitFor(() => panel.got('composer.git').some((m) => m.pr), 'the pull request');
-    assert.deepEqual(panel.got('composer.git').at(-1).pr, { number: 15, state: 'OPEN' });
-    assert.equal(JSON.stringify(panel.got('composer.git')).includes('github.com'), false, 'the URL never reaches the page');
-    assert.deepEqual(calls[0][1], ['pr', 'view', '--json', 'number,url,state']);
+    await waitFor(() => panel.got('header.git').some((m) => m.pr), 'the pull request');
+    assert.deepEqual(panel.got('header.git').at(-1).pr, { number: 15, state: 'OPEN', draft: false });
+    assert.equal(JSON.stringify(panel.got('header.git')).includes('github.com'), false, 'the URL never reaches the page');
+    assert.deepEqual(calls[0][1], ['pr', 'view', '--json', 'number,url,state,isDraft']);
     assert.equal(calls[0][2].cwd, root);
-    panel.send({ v: 1, type: 'composer.git', action: 'pr' });
+    panel.send({ v: 1, type: 'header.act', action: 'pr' });
     await waitFor(() => t.fake.state.opened.length > 0, 'the browser');
     assert.equal(t.fake.state.opened[0], 'https://github.com/vibeskoding/familiar-vscode/pull/15');
-    panel.send({ v: 1, type: 'composer.git', action: 'copy' });
+    panel.send({ v: 1, type: 'header.act', action: 'copy' });
     await waitFor(() => t.fake.state.clipboard.length > 0, 'the clipboard');
     assert.equal(t.fake.state.clipboard[0], 'main');
     assert.equal(panel.got('composer.notice').at(-1).tone, 'info');
@@ -133,11 +133,11 @@ test('pull request: a new branch is asked again; an unknown action does nothing'
   const root = makeRepo();
   const { t, panel, calls } = await open(root);
   try {
-    await waitFor(() => panel.got('composer.git').some((m) => m.pr), 'the pull request');
+    await waitFor(() => panel.got('header.git').some((m) => m.pr), 'the pull request');
     fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/other\n');
     t.fake.state.watchers.at(-1).changed.fire();
     await waitFor(() => calls.length === 2, 'a second ask');
-    panel.send({ v: 1, type: 'composer.git', action: 'bogus' });
+    panel.send({ v: 1, type: 'header.act', action: 'bogus' });
     await delay(30);
     assert.equal(t.fake.state.opened.length + t.fake.state.clipboard.length, 0);
   } finally {
@@ -149,11 +149,11 @@ test('pull request: an untrusted window never runs gh; the branch still shows', 
   const root = makeRepo();
   const { t, panel, calls } = await open(root, { trusted: false });
   try {
-    await waitFor(() => panel.got('composer.git').length > 0, 'the facts');
+    await waitFor(() => panel.got('header.git').length > 0, 'the facts');
     await delay(60);
     assert.equal(calls.length, 0);
-    assert.equal(panel.got('composer.git').at(-1).pr, null);
-    assert.equal(panel.got('composer.git')[0].branch.name, 'main');
+    assert.equal(panel.got('header.git').at(-1).pr, null);
+    assert.equal(panel.got('header.git')[0].branch.name, 'main');
   } finally {
     t.cleanup();
   }
@@ -165,7 +165,7 @@ test('pull request: a folder outside every open folder, or a repository above th
   for (const [cwd, folders] of [[root, [os.tmpdir()]], [path.join(root, 'sub'), [path.join(root, 'sub')]]]) {
     const { t, panel, calls } = await open(cwd, { folders });
     try {
-      await waitFor(() => panel.got('composer.git').length > 0, 'the facts');
+      await waitFor(() => panel.got('header.git').length > 0, 'the facts');
       await delay(60);
       assert.equal(calls.length, 0, cwd);
     } finally {
@@ -179,15 +179,118 @@ test('pull request: gh that hangs, fails or is missing never blocks, never shows
     const root = makeRepo();
     const { t, panel } = await open(root, { run });
     try {
-      await waitFor(() => panel.got('composer.git').length > 0, 'the branch');
+      await waitFor(() => panel.got('header.git').length > 0, 'the branch');
       await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
       await delay(40);
-      assert.equal(panel.got('composer.git').every((m) => m.pr === null), true);
+      assert.equal(panel.got('header.git').every((m) => m.pr === null), true);
       assert.equal(panel.got('composer.notice').length, 0);
     } finally {
       t.cleanup();
     }
   }
+});
+
+// ---------- the header's folder ----------
+
+test('folder: posted when the page is ready (home-relative, the parent apart from the name, the absolute path); Unicode names survive', async () => {
+  const root = makeRepo();
+  const { t, panel } = await open(root);
+  try {
+    await waitFor(() => panel.got('header.dir').length > 0, 'the folder');
+    const dir = panel.got('header.dir')[0].dir;
+    assert.equal(dir.full, root);
+    assert.equal(dir.parent + dir.name === root || dir.parent.startsWith('~'), true, 'the parent keeps its trailing separator and the name is the last segment');
+    assert.equal(dir.name, path.basename(root));
+    assert.equal(panel.got('header.dir').length, 1, 'once');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('folder reveal: the host reveals the session folder in the file manager; the page names an action, never a path, and an unknown action does nothing', async () => {
+  const root = makeRepo();
+  const { t, panel } = await open(root);
+  try {
+    await waitFor(() => panel.got('header.dir').length > 0, 'the folder');
+    panel.send({ v: 1, type: 'header.act', action: 'reveal' });
+    await waitFor(() => t.fake.state.executed.some(([id]) => id === 'revealFileInOS'), 'the reveal command');
+    const [, uri] = t.fake.state.executed.find(([id]) => id === 'revealFileInOS');
+    assert.equal(uri.fsPath, root, 'only the session folder');
+    assert.deepEqual(Object.keys(require('../../src/core/composer-protocol').INBOUND['header.act']), ['action'], 'a path is not part of the message');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a folder that arrives after the panel opened (the session rows name it later, or /cd moves it) shows the folder and its git tags at once, with no 20 s wait, and follows the new HEAD', async () => {
+  const root = makeRepo();
+  const { t, panel } = await open(os.tmpdir(), { folders: [root, os.tmpdir()] });
+  try {
+    await waitFor(() => panel.got('header.git').length > 0, 'the first facts');
+    assert.equal(panel.got('header.git')[0].branch, null, 'a folder that is no repository: no tags');
+    const entry = t.panels.entries.get(sid(1));
+    t.panels.update(entry, { cwd: root });
+    await waitFor(() => panel.got('header.dir').some((m) => m.dir && m.dir.full === root), 'the new folder');
+    await waitFor(() => panel.got('header.git').some((m) => m.branch && m.branch.name === 'main'), 'the new folder\'s branch');
+    const watcher = t.fake.state.watchers.at(-1);
+    assert.equal(watcher.pattern.base.fsPath, path.join(root, '.git'), 'the watcher follows the new repository');
+    fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/after-cd\n');
+    watcher.changed.fire();
+    await waitFor(() => panel.got('header.git').some((m) => m.branch && m.branch.name === 'after-cd'), 'a switch after the move');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a linked worktree and a draft pull request reach the header; a kept answer posts nothing new', async () => {
+  const main = makeRepo();
+  const gitDir = path.join(main, '.git', 'worktrees', 'ui');
+  fs.mkdirSync(gitDir, { recursive: true });
+  fs.writeFileSync(path.join(gitDir, 'HEAD'), 'ref: refs/heads/feat/wt\n');
+  fs.mkdirSync(path.join(main, 'wt'));
+  fs.writeFileSync(path.join(main, 'wt', '.git'), `gitdir: ${gitDir}\n`);
+  let draft = true;
+  let hold;
+  const { t, panel, calls } = await open(path.join(main, 'wt'), { folders: [main], run: async () => { if (hold) await hold; return JSON.stringify({ number: 15, url: 'https://github.com/x/y/pull/15', state: 'OPEN', isDraft: draft }); } });
+  try {
+    await waitFor(() => panel.got('header.git').some((m) => m.pr), 'the pull request');
+    const first = panel.got('header.git').at(-1);
+    assert.deepEqual([first.linked, first.pr.draft, first.branch.name], [true, true, 'feat/wt']);
+    assert.equal(calls.length, 1);
+    const entry = t.panels.entries.get(sid(1));
+    const before = panel.got('header.git').length;
+    t.panels.update(entry, { cwd: path.join(main, 'wt') });
+    await t.panels.composer.status.pushGit(entry);
+    assert.equal(panel.got('header.git').length, before, 'nothing new while the answer is kept');
+    assert.ok(draft, 'unchanged');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the pull request tag stays while an expired answer is renewed (no flicker), then follows the new answer; the tab coming to the front asks again', async () => {
+  const { PanelStatus, hook } = loadStatus();
+  const posts = [];
+  const open = { number: 15, url: 'https://github.com/x/y/pull/15', state: 'OPEN', draft: false };
+  let kept = open;
+  let asked = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const git = { state: async () => ({ branch: { name: 'feat/x', detached: false }, linked: false }), cachedPr: () => kept, pr: async () => { asked += 1; await gate; kept = { ...open, state: 'MERGED' }; return kept; } };
+  const status = new PanelStatus({ panels: { post: (e, m) => posts.push(m) }, git, agentRows: async () => [] });
+  status.prAllowed = async () => true;
+  const entry = { state: { cwd: '/w' }, disposed: false };
+  await status.pushGit(entry);
+  assert.deepEqual(posts.map((m) => m.pr && m.pr.state), ['OPEN']);
+  kept = undefined;
+  status.onShown(entry);
+  await delay(20);
+  assert.equal(asked, 1, 'the tab coming to the front asked again');
+  assert.equal(posts.length, 1, 'the old tag stays while the answer is awaited: nothing posted, nothing flickers');
+  release();
+  await delay(20);
+  assert.equal(posts.at(-1).pr.state, 'MERGED');
+  hook.uninstall();
 });
 
 // ---------- the running agents ----------

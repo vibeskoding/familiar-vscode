@@ -92,6 +92,24 @@ test('new session: a message sent while it starts is held, goes out once after t
   }
 });
 
+test('new session: /exit while it starts closes the tab and is never held or written', async () => {
+  const sent = [];
+  const t = setup({ input: makeInput(sent), start: () => new Promise(() => {}) });
+  try {
+    t.fake.state.quickPick = (items) => items[0];
+    t.panels.openNew(DOCS).catch(() => {});
+    await waitFor(() => t.all.length === 1, 'the draft tab');
+    const draft = t.all[0];
+    draft.send({ v: 1, type: 'ready' });
+    await waitFor(() => draft.got('composer.session').length > 0, 'the footer');
+    draft.send({ v: 1, type: 'composer.send', text: '/exit', clientId: 'x1', attachments: [] });
+    await waitFor(() => draft.disposed, 'the tab closed');
+    assert.deepEqual(sent, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a tab the user opens focuses the box once; a tab shown again does not', async () => {
   const t = setup();
   try {

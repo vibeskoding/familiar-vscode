@@ -51,10 +51,11 @@ function holderOf(rows, sessionId) {
 
 /**
  * What the slot above the composer holds: `deleted` (the session no longer exists, FC-SES-08), `live` (the holder let go, FC-SES-07),
- * `readonly` (held elsewhere, FC-SES-06) or `composer`. `deleted` wins, then `live`, then `readonly`. O(1).
+ * `held` (the Claude Code panel holds it: a banner above a composer that stays usable), `readonly` (held elsewhere, FC-SES-06) or `composer`. `deleted` wins, then `live`, then `readonly`. O(1).
  */
-function slotState({ deleted, readOnly, liveSwitch }) {
+function slotState({ deleted, readOnly, liveSwitch, claudePanel }) {
   if (deleted) return 'deleted';
+  if (claudePanel) return 'held';
   if (liveSwitch) return 'live';
   return readOnly ? 'readonly' : 'composer';
 }

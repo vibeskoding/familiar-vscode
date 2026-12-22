@@ -1169,6 +1169,12 @@
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
         },
+        "familiar.autoCompact": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "When a message fails with \"Prompt is too long\" and the CLI has not started compacting by itself, compact the conversation once and queue the failed message again. Never loops; off leaves the error as it is."
+        },
         "familiar.contextRing.threshold": {
           "type": "number",
           "default": 50,

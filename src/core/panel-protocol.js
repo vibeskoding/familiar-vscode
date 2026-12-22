@@ -170,6 +170,7 @@ const INBOUND = Object.freeze({
   // Retry of the one error a load or a start shows.
   'transcript.retry': {},
   'session.takeover': {},
+  'session.showTab': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...agents.AGENTS_INBOUND,

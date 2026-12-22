@@ -116,6 +116,7 @@ async function open({ theme = 'vscode-light' } = {}) {
   page.onMessage = stand.attach(page);
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 4", { what: 'the items' });
+  await page.post({ type: 'header.dir', dir: { parent: '~/Developer/', name: 'familiar-vscode', full: '/home/u/Developer/familiar-vscode' } });
   await page.evaluate(`(() => { for (const [k, v] of Object.entries(${JSON.stringify(DARK)})) document.documentElement.style.setProperty(k, v); return true; })()`);
   await page.frames();
   return page;
@@ -380,9 +381,9 @@ const COLOURS = `(() => {
   const scroller = document.getElementById('tx-scroller');
   return {
     body: c(md.querySelector('p'), 'color'),
-    title: c(document.querySelector('#title'), 'color'),
+    title: c(document.querySelector('#dir-name'), 'color'),
     strong: c(md.querySelector('strong'), 'color'),
-    title: c(document.querySelector('#title'), 'color'),
+    title: c(document.querySelector('#dir-name'), 'color'),
     code: c(md.querySelector('p code.inline'), 'color'),
     muted: c(md.querySelector('blockquote'), 'color'),
     tableFill: c(md.querySelector('.table table'), 'backgroundColor'),
@@ -398,7 +399,7 @@ test('colour pass: under a dark theme the measured colours apply (body BFBFBF, b
     const c = await page.evaluate(COLOURS);
     assert.equal(c.body, 'rgb(191, 191, 191)');
     assert.equal(c.strong, 'rgb(214, 214, 214)');
-    assert.equal(c.title, 'rgb(214, 214, 214)', 'the header title (OD-12)');
+    assert.equal(c.title, 'rgb(214, 214, 214)', 'the header folder name, which took the title\'s place (OD-12)');
     assert.equal(c.code, 'rgb(242, 242, 242)'); // the inline chip text: the owner-requested stronger chip (2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');
@@ -462,7 +463,7 @@ test('LC-TYPE-01: the host body font (a later rule or an inline style) does not 
       document.body.style.fontFamily = 'Ubuntu, system-ui, sans-serif';
       document.body.style.fontSize = '13px';
       const read = (el) => getComputedStyle(el).fontFamily + '|' + getComputedStyle(el).fontSize;
-      return { panel: read(document.querySelector('#panel')), title: read(document.querySelector('#title')), text: read(document.querySelector('.md p')) };
+      return { panel: read(document.querySelector('#panel')), title: read(document.querySelector('#dir-name')), text: read(document.querySelector('.md p')) };
     })()`);
     for (const [name, value] of Object.entries(got)) {
       assert.match(value, /^Arial, "Liberation Sans", Arimo, Helvetica, sans-serif\|14px$/, name);

@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -39,7 +39,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -306,9 +306,15 @@
     el.size.textContent = hidden.length ? t('cmp.hidden', { list: hidden.join(', ') }) : '';
   }
 
+  /** A live session that is not read-only, or one that Send first continues here. */
+  function canSend() {
+    // A new session that is still starting takes messages too: the host holds them until it is ready.
+    return session.sendContinues === true || session.draft === true || (session.live && !session.readOnly);
+  }
+
   function renderButtons() {
     const hasText = el.text.value.trim().length > 0 || visibleChips().length > 0;
-    const state = logic.buttons({ hasText, working: session.working, sendable: takesMessages() && !session.readOnly, held: session.waiting === true });
+    const state = logic.buttons({ hasText, working: session.working, sendable: canSend(), held: session.waiting === true });
     el.send.hidden = state.send === 'off';
     el.stop.hidden = state.stop === 'off';
     el.queue.hidden = state.queue === 'off';
@@ -320,11 +326,12 @@
 
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    el.ring.hidden = !logic.ringVisible(percent, session.ringAt);
+    el.ring.dataset.compacting = String(Boolean(session.compacting));
+    el.ring.hidden = !(session.compacting && percent !== undefined) && !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const tone = logic.ringTone(percent);
     el.ring.dataset.tone = tone;
-    const label = t('cmp.ctx.aria', { pct: percent });
+    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
     el['ring-fill'].style.strokeDashoffset = String(RING_LENGTH * (1 - percent / 100));
@@ -451,7 +458,6 @@
   }
 
   function renderAll() {
-    renderStatus();
     renderChips();
     renderSize();
     renderButtons();
@@ -463,32 +469,47 @@
     layoutFooter();
   }
 
-  // ---------- status row and running agents ----------
+  // ---------- the header's folder and git tags ----------
 
-  /** The host's last word on the branch and the pull request (`composer.git`). */
-  let git = { branch: null, pr: null };
-  let gitSeen = false;
+  /**
+   * The session's folder and its git tags live in the header (owner, 2026-12-22): the folder home-relative, its parent muted and its last name strong; the
+   * branch (or the short sha of a detached HEAD), a linked worktree and the pull request as tags after it. The host decides what is shown and holds the path,
+   * the branch name and the URL: a click names an action (`reveal`, `copy`, `pr`), never a path. The composer shows none of it.
+   */
+  const head = Object.fromEntries(['dir', 'dir-parent', 'dir-name', 'gtags', 'gt-branch', 'gt-branch-text', 'gt-wt', 'gt-pr', 'gt-pr-text'].map((k) => [k, byId(k)]));
+  let headerDir = null;
+  let headerGit = { branch: null, linked: false, pr: null };
 
-  /** Branch and pull request in one line under the box; the branch name is cut with an ellipsis by the style. */
-  function renderStatus() {
-    const { branch, pr } = git;
-    el.branch.hidden = !branch;
+  function renderHeaderDir() {
+    if (!head.dir) return;
+    head.dir.hidden = !headerDir;
+    if (!headerDir) return;
+    head['dir-parent'].textContent = headerDir.parent;
+    head['dir-name'].textContent = headerDir.name;
+    head.dir.title = headerDir.full;
+    head.dir.setAttribute('aria-label', t('hdr.dir.aria', { path: headerDir.full }));
+  }
+
+  function renderHeaderGit() {
+    if (!head.gtags) return;
+    const { branch, linked, pr } = headerGit;
+    head['gt-branch'].hidden = !branch;
     if (branch) {
-      el['branch-text'].textContent = branch.name;
+      head['gt-branch-text'].textContent = branch.name;
       const label = t(branch.detached ? 'cmp.git.detached.aria' : 'cmp.git.aria', { name: branch.name });
-      el.branch.setAttribute('aria-label', label);
-      el.branch.title = label;
+      head['gt-branch'].setAttribute('aria-label', label);
+      head['gt-branch'].title = label;
     }
-    el.pr.hidden = !pr;
+    head['gt-wt'].hidden = !(branch && linked);
+    head['gt-pr'].hidden = !(branch && pr);
     if (pr) {
-      el['pr-text'].textContent = t('cmp.pr', { n: pr.number });
-      el.pr.dataset.state = pr.state;
-      const label = t('cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
-      el.pr.setAttribute('aria-label', label);
-      el.pr.title = label;
+      head['gt-pr-text'].textContent = t('hdr.pr', { n: pr.number });
+      head['gt-pr'].dataset.state = pr.draft ? 'DRAFT' : pr.state;
+      const label = t(pr.draft ? 'cmp.pr.aria.draft' : 'cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
+      head['gt-pr'].setAttribute('aria-label', label);
+      head['gt-pr'].title = label;
     }
-    // The room the host reserved stays until the first git facts: the row never appears under a box that is already drawn.
-    el.status.hidden = [el.branch, el.pr].every((node) => node.hidden) && !(el.status.dataset.reserve && !gitSeen);
+    head.gtags.hidden = head['gt-branch'].hidden;
   }
 
   // ---------- notices ----------
@@ -508,6 +529,15 @@
       const open = h('button', { cls: 'link-button', text: t('cmp.note.waiting.open'), attrs: { type: 'button' } });
       open.addEventListener('click', () => post('composer.terminal'));
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
+    } else if (action === 'compact' && text) {
+      // A failed compaction stays until it is answered: Compact now tries again (the host queues it behind a running turn).
+      const retry = h('button', { cls: 'link-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button' } });
+      retry.addEventListener('click', () => {
+        post('composer.compact');
+        notice('', 'info');
+      });
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
+      return;
     } else el.notice.textContent = text;
     if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
@@ -893,19 +923,22 @@
     if (!session.tokens) return;
     const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
     openPop('ctx', true);
-    const block = logic.compactBlocked({ working: session.working, live: session.live, readOnly: session.readOnly });
+    const block = logic.compactBlocked({ live: session.live, readOnly: session.readOnly });
     const fill = h('div', { cls: 'cmp-bar-fill' });
     fill.style.width = `${percent}%`;
-    const button = h('button', { cls: 'cmp-pop-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button', 'aria-disabled': String(Boolean(block)) } });
+    // The button sits beside the figures (owner, 2026-12-22). It is never disabled by a running turn: the host queues `/compact` as a visible item that runs when the turn ends.
+    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.compactNow');
+    const button = h('button', { cls: 'cmp-pop-button', text: label, attrs: { type: 'button', 'aria-disabled': String(Boolean(block) || session.compacting) } });
+    if (session.working && !block && !session.compacting) button.title = t('cmp.ctx.queued');
     button.addEventListener('click', () => {
-      if (block) return;
+      if (block || session.compacting) return;
       post('composer.compact');
       closePop(true);
     });
-    const parts = [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
-      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) }),
-      h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill]), button];
-    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(block === 'busy' ? 'cmp.ctx.busy' : 'cmp.ctx.off') }));
+    const figures = h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
+      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
+    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill])];
+    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
     el.pop.replaceChildren(...parts);
     button.focus();
   }
@@ -1067,9 +1100,6 @@
     return { context: { key: context.key, file: Boolean(context.file) && !dropped.has('file'), selection: Boolean(context.selection) && !dropped.has('selection') } };
   }
 
-  /** A live session, or a new one that is still starting (the host holds its messages until it is ready). */
-  const takesMessages = () => session.live || session.draft === true;
-
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   /** `now` (Ctrl or Cmd+Enter): the message goes to the CLI at once, as a held item's Send now does, instead of waiting for the end of the turn. */
   function send({ now = false } = {}) {
@@ -1079,7 +1109,7 @@
     // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
-    if ((!text.trim() && !shown.length) || (!leaving && (!takesMessages() || session.readOnly || session.waiting === true))) return;
+    if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
       sendWhenNamed = { now };
       return;
@@ -1382,17 +1412,25 @@
       chosen = {};
       clearTimeout(pendingTimer);
       renderAll();
+      const tx = window.familiarTranscript;
+      if (tx && tx.setContextLimit) tx.setContextLimit(session.tokens ? session.tokens.limit : undefined);
+      if (tx && tx.setCompacting) tx.setCompacting(session.compacting);
+      if (tx && tx.setOwnCompactions) tx.setOwnCompactions(Array.isArray(session.ownCompactions) ? session.ownCompactions : []);
       // The check mark follows a switch made anywhere, the terminal included.
       if (popKind === 'model') openModelMenu(modelStep, true);
+      if (popKind === 'ctx') openCtxMenu();
       if (popKind === 'ttl') openTtlMenu();
       if (waitChanged) notice('', 'info');
     },
-    'composer.git': (msg) => {
+    'header.dir': (msg) => {
+      headerDir = isObject(msg.dir) && typeof msg.dir.name === 'string' && typeof msg.dir.parent === 'string' && typeof msg.dir.full === 'string' ? { parent: msg.dir.parent, name: msg.dir.name, full: msg.dir.full } : null;
+      renderHeaderDir();
+    },
+    'header.git': (msg) => {
       const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;
-      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
-      git = { branch, pr };
-      gitSeen = true;
-      renderStatus();
+      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state, draft: msg.pr.draft === true } : null;
+      headerGit = { branch, linked: msg.linked === true, pr };
+      renderHeaderGit();
     },
     'composer.capabilities': (msg) => {
       if (!isObject(msg.picker) || !Array.isArray(msg.picker.families) || !isObject(msg.picker.default)) return;
@@ -1573,8 +1611,11 @@
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
-  el.branch.addEventListener('click', () => post('composer.git', { action: 'copy' }));
-  el.pr.addEventListener('click', () => post('composer.git', { action: 'pr' }));
+  if (head.dir) {
+    head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));
+    head['gt-branch'].addEventListener('click', () => post('header.act', { action: 'copy' }));
+    head['gt-pr'].addEventListener('click', () => post('header.act', { action: 'pr' }));
+  }
   el.pop.addEventListener('keydown', popKey);
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);

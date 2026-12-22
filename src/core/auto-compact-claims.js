@@ -1,0 +1,48 @@
+'use strict';
+// Which "Prompt is too long" errors Familiar already answered with `/compact`, and which compaction boundaries came of that (no `vscode` import).
+// One small file per error in a folder every window shares (the extension's global storage), created with `wx`, so exactly one window ever sends for one
+// error, whatever is reopened or reloaded. A claim holds `{ key, boundary, failed }`; no message text. Without a folder the claims live in memory.
+// claim and write are O(1); list is O(claims in the folder).
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const NAME_CHARS = 32;
+const hash = (value) => crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, NAME_CHARS);
+
+function createClaims(dir) {
+  const memory = new Map();
+  const nameOf = (sessionId, key) => `${hash(sessionId)}.${hash(key)}.json`;
+
+  async function put(name, claim, flag) {
+    if (!dir) {
+      if (flag === 'wx' && memory.has(name)) return false;
+      memory.set(name, claim);
+      return true;
+    }
+    try {
+      await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(path.join(dir, name), JSON.stringify(claim), { flag, mode: 0o600 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return {
+    /** True when this caller is the first to claim the error. Anything else, a folder that cannot be written included, is false: nothing is sent. */
+    claim: (sessionId, key) => put(nameOf(sessionId, key), { key, boundary: null, failed: false }, 'wx'),
+    /** The compaction for `key` ended: at `boundary` (its uuid), or without one (`failed`). */
+    settle: (sessionId, key, { boundary = null, failed = false } = {}) => put(nameOf(sessionId, key), { key, boundary, failed }, 'w'),
+    /** Every claim of the session. */
+    async list(sessionId) {
+      const prefix = `${hash(sessionId)}.`;
+      if (!dir) return [...memory].filter(([name]) => name.startsWith(prefix)).map(([, claim]) => claim);
+      const names = (await fs.promises.readdir(dir).catch(() => [])).filter((name) => name.startsWith(prefix));
+      const claims = await Promise.all(names.map((name) => fs.promises.readFile(path.join(dir, name), 'utf8').then(JSON.parse).catch(() => null)));
+      return claims.filter((c) => c && typeof c.key === 'string');
+    },
+  };
+}
+
+module.exports = { createClaims };

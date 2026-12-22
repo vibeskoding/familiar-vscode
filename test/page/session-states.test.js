@@ -188,3 +188,30 @@ test('narrow panel: at 320 px the read-only line wraps and nothing scrolls sidew
     await page.close();
   }
 });
+
+test('held by the Claude Code panel: a banner above a usable composer; Continue here and Show tab only for a tab of this window', { skip }, async () => {
+  const { page, posted } = await open('ready', 1, 320);
+  try {
+    await page.post(SESSION({ live: false, readOnly: true, holder: 'Claude Code', claudePanel: { where: 'here', tab: true }, sendContinues: true }));
+    await page.waitFor('!document.getElementById("ses-slot").hidden', { what: 'the banner' });
+    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'This chat is open in the Claude Code panel.');
+    assert.equal(await shown(page, '#cmp-box'), true);
+    await page.evaluate('(() => { const b = document.getElementById("cmp-text"); b.value = "go on"; b.dispatchEvent(new Event("input", { bubbles: true })); })()');
+    assert.equal(await page.evaluate('document.getElementById("cmp-send").getAttribute("aria-disabled")'), 'false');
+    assert.equal(await page.evaluate('[...document.querySelectorAll("#ses-slot .ses-button")].map((b) => b.textContent).join("|")'), 'Continue here|Show tab');
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true);
+    await page.evaluate('document.querySelectorAll("#ses-slot .ses-button").forEach((b) => b.click()), true');
+    await wait(50);
+    assert.ok(posted.includes('session.takeover') && posted.includes('session.showTab'));
+    await shoot(page, 'held-320.png');
+    await page.post(SESSION({ live: false, readOnly: true, holder: 'Claude Code', claudePanel: { where: 'other', tab: false }, sendContinues: false }));
+    assert.match(await text(page, '#ses-slot .ses-slot-text'), /of another window\. Close it there/);
+    assert.equal(await page.evaluate('document.querySelectorAll("#ses-slot .ses-button").length'), 0);
+    assert.equal(await page.evaluate('document.getElementById("cmp-text").value'), 'go on', 'the draft is kept');
+    await page.post(SESSION({ claudePanel: null, sendContinues: true }));
+    assert.equal(await shown(page, '#ses-slot'), false);
+    assert.equal(await page.evaluate('document.getElementById("cmp-text").value'), 'go on');
+  } finally {
+    await page.close();
+  }
+});

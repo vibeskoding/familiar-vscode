@@ -19,9 +19,9 @@ class GitInfo {
     this.debounceMs = debounceMs;
   }
 
-  /** `{ name, detached }` of the repository that holds `cwd`, or undefined (not a repository). */
-  branch(cwd) {
-    return gitHead.readBranch(cwd).catch(() => undefined);
+  /** `{ branch: { name, detached }, linked }` of the repository that holds `cwd`, or undefined (not a repository). */
+  state(cwd) {
+    return gitHead.readState(cwd).catch(() => undefined);
   }
 
   /** `{ root, gitDir }` of the repository that holds `cwd`, or undefined. */

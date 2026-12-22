@@ -18,7 +18,7 @@ let server;
 test.before(async () => {
   if (skip) return;
   browser.ensureBuilt();
-  server = await browser.startServer({ composer: true, extra: { reserveStatus: true, reserveApprovals: true } });
+  server = await browser.startServer({ composer: true, extra: { reserveApprovals: true } });
   chrome = await browser.launchBrowser(executable);
 });
 
@@ -174,7 +174,7 @@ test('320 and 600 px: the bar spans the panel, nothing overflows, and the box an
       assert.equal((await rect(page, '#load-bar'))[2], width);
       const before = [await rect(page, '#header'), await rect(page, '#cmp-box')];
       await page.post(protocol.message('composer.session', composerSession({ agents: 2 })));
-      await page.post(protocol.message('composer.git', { branch: { name: 'feat/a-long-branch-name', detached: false }, pr: null }));
+      await page.post(protocol.message('header.git', { branch: { name: 'feat/a-long-branch-name', detached: false }, linked: false, pr: null }));
       await page.post(initMessage('ready', 2, { items: [item(0), item(1)] }));
       await page.frames();
       assert.deepEqual([await rect(page, '#header'), await rect(page, '#cmp-box')], before);

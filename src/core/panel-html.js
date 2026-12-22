@@ -9,7 +9,7 @@ const { webviewCopy } = require('./panel-copy');
 const cardCopy = require('./card-copy');
 const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
-const { sprite, spareIcons, usedIcons } = require('./composer-icons');
+const { sprite, spareIcons, usedIcons, use } = require('./composer-icons');
 
 const NONCE_PATTERN = /^[A-Za-z0-9]{16,64}$/;
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -102,7 +102,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveStatus = false, reserveApprovals = false }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -148,11 +148,17 @@ ${toCss()}</style>
 ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <!--sprite-->
-<div class="panel" id="panel" data-pane="closed">
+<div class="panel" id="panel" role="region" data-pane="closed">
   <header class="header" id="header">
-    <!-- Header order, left to right (owner, 2026-12-22): title, context window text, task list, diff pill, add folder (ours), approvals (ours), decisions (ours), bookmark, history, new chat. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
+    <!-- Header order, left to right (owner, 2026-12-22): the session folder and its git tags (the title is not drawn: the tab shows the session name), context window text, task list, diff pill, add folder (ours), approvals (ours), decisions (ours), bookmark, history, new chat. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
     <div class="header-inner">
-      <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
+      <button type="button" class="dir" id="dir" aria-label="${escapeHtml(t('hdr.dir'))}" title="${escapeHtml(t('hdr.dir'))}" hidden><span class="dir-parent" id="dir-parent"></span><span class="dir-name" id="dir-name"></span></button>
+      <div class="gtags" id="gtags" hidden>
+        <button type="button" class="gtag" id="gt-branch" aria-label="${escapeHtml(t('hdr.git.branch'))}" title="${escapeHtml(t('hdr.git.branch'))}" hidden>${use('git-branch')}<span class="gtag-text" id="gt-branch-text"></span></button>
+        <span class="gtag gtag-wt" id="gt-wt" title="${escapeHtml(t('hdr.git.worktree.aria'))}" hidden>${use('repo-forked')}<span class="gtag-text">${escapeHtml(t('hdr.git.worktree'))}</span></span>
+        <button type="button" class="gtag" id="gt-pr" aria-label="${escapeHtml(t('hdr.git.pr'))}" title="${escapeHtml(t('hdr.git.pr'))}" hidden>${use('git-pull-request')}<span class="gtag-text" id="gt-pr-text"></span></button>
+      </div>
+      <h1 class="title" id="title">${escapeHtml(title)}</h1>
       <span class="ctx" id="hdr-ctx" role="img" hidden></span>
       ${todo}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
@@ -183,7 +189,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
   </div>
   <div class="dock" id="dock">
     ${cardHtml((key) => cardText[key])}
-    ${composerHtml(t, { reserveStatus })}
+    ${composerHtml(t)}
   </div>
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>

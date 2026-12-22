@@ -20,6 +20,10 @@ const SAVED_MS = 3000;
 const ITEM_SCHEME = 'familiar-item';
 /** Large items kept for the read-only editor tab (each can be many MiB). */
 const KEEP_ITEMS = 3;
+/** How long Undo stays possible after a bookmark is removed (FC-BMK-14). */
+const UNDO_MS = 8000;
+/** A path that names a network share or a device (`\\\\host\\share`, `\\\\.\\pipe`): never opened, whatever the transcript says. */
+const NETWORK_PATH = /^[\\/]{2}/;
 
 /** A read-only document provider for large items (FC-TRN-24: Open shows the record's text in a read-only editor tab). */
 class ItemContent {
@@ -51,7 +55,8 @@ class Transcripts {
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
    * (a Memento for the bookmarks). Test seams: `bookmarks`, `open` (`{ file, text, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), open = {} }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), open = {}, undoMs = UNDO_MS }) {
+    this.undoMs = undoMs;
     this.post = post;
     this.update = update;
     this.rowsOf = rowsOf;
@@ -71,16 +76,31 @@ class Transcripts {
 
   /** Add the handlers of the page's `transcript.*` messages to `router`. */
   attach(router) {
+    const guarded = (fn) => async (entry, msg) => {
+      try {
+        await fn(entry, msg);
+      } catch {
+        this.fail(entry);
+      }
+    };
     router
-      .on('transcript.want', (entry, msg) => this.onWant(entry, msg))
-      .on('transcript.full', (entry, msg) => this.onFull(entry, msg))
-      .on('transcript.file', (entry, msg) => this.onFile(entry, msg))
-      .on('transcript.copy', (entry, msg) => this.onCopy(entry, msg))
-      .on('transcript.open', (entry, msg) => this.onOpen(entry, msg))
-      .on('transcript.bookmark', (entry, msg) => this.onBookmark(entry, msg))
+      .on('transcript.want', guarded((entry, msg) => this.onWant(entry, msg)))
+      .on('transcript.full', guarded((entry, msg) => this.onFull(entry, msg)))
+      .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
+      .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
+      .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
+      .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
       .on('transcript.scroll', (entry, msg) => this.update(entry, { scroll: msg.scroll }))
-      .on('transcript.link', (entry, msg) => this.onLink(msg))
-      .on('transcript.clip', (_entry, msg) => this.open.copy(msg.text));
+      .on('transcript.link', guarded((_entry, msg) => this.onLink(msg)))
+      .on('transcript.clip', guarded((_entry, msg) => this.open.copy(msg.text)));
+  }
+
+  /** A handler failed (a file read, the editor): the page is told once that the transcript has a problem; nothing else changes. */
+  fail(entry) {
+    const tx = entry.tx;
+    if (!tx || !tx.inited || tx.errored || entry.disposed) return;
+    tx.errored = true;
+    this.post(entry, panelProtocol.message('transcript.status', { epoch: tx.session.epoch, status: 'error' }));
   }
 
   /** The runtime of one panel (created on first use). */
@@ -93,14 +113,15 @@ class Transcripts {
     tx.tail = new Tail({
       session,
       resolve: () => resolveTranscript(sessionId, { configDir: this.configDir, hint: session.file }),
-      onUpdate: (result) => this.pushUpdate(entry, tx, result).catch(NOOP),
+      onUpdate: (result) => {
+        tx.errored = false;
+        this.pushUpdate(entry, tx, result).catch(() => this.fail(entry));
+      },
       onMissing: () => {
         tx.missing = true;
         if (tx.inited) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
       },
-      onError: () => {
-        if (tx.inited) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'error' }));
-      },
+      onError: () => this.fail(entry),
     });
     entry.tx = tx;
     return tx;
@@ -114,6 +135,9 @@ class Transcripts {
     }
     const tx = this.runtime(entry);
     tx.inited = false;
+    tx.errored = false;
+    // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
+    if (tx.session.size === 0) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
     await tx.tail.start();
     if (entry.disposed || !entry.ready) return;
     await this.sendInit(entry, tx);
@@ -212,7 +236,7 @@ class Transcripts {
     const tx = this.current(entry, msg);
     if (!tx) return;
     const file = await tx.session.fileOf(msg.item, msg.row);
-    if (!file || !ids.isAbsolutePath(file.path)) return;
+    if (!file || !ids.isAbsolutePath(file.path) || NETWORK_PATH.test(file.path)) return;
     const st = await fs.promises.stat(file.path).catch(() => undefined);
     if (st && st.isFile()) await this.open.file(file.path, file.line);
   }
@@ -242,7 +266,14 @@ class Transcripts {
       this.open.status(panelCopy.copy('bm.saved'));
     } else if (result.removed) {
       const undo = panelCopy.copy('bm.undo');
-      Promise.resolve(notify.info(panelCopy.copy('bm.removed'), undo)).then(async (choice) => {
+      // Undo is possible for 8 seconds, not for as long as the notification sits in the notification centre (FC-BMK-14).
+      let timer;
+      const expired = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(undefined), this.undoMs);
+        if (timer.unref) timer.unref();
+      });
+      Promise.race([Promise.resolve(notify.info(panelCopy.copy('bm.removed'), undo)), expired]).then(async (choice) => {
+        clearTimeout(timer);
         if (choice === undo && await this.bookmarks.restore(result.removed) && !entry.disposed) {
           this.post(entry, panelProtocol.message('transcript.bookmarks', { ids: this.bookmarks.idsOf(sessionId) }));
         }

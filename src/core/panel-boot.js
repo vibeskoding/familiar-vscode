@@ -6,6 +6,8 @@
 // stylesheet and script is in and the host has spoken. A stylesheet or script that fails, or that is not in after STALL_MS, gives one
 // sentence with Reload panel, never the bare page.
 
+const { SIZES } = require('./panel-tokens');
+
 /** After this long without the files the page says it could not load (files that arrive later still reveal it). */
 const STALL_MS = 10000;
 /** How long after the files the page waits for the host's first facts, so the app appears complete and not piece by piece. */
@@ -22,7 +24,7 @@ const CHECK_MS = 30;
 const bootCss = () => `html:not([data-ready]) body { overflow: hidden; }
 html:not([data-ready]) body > :not(.boot) { opacity: 0 !important; pointer-events: none !important; }
 html[data-ready] .boot { display: none; }
-.boot { position: fixed; inset: 0; color: var(--vscode-descriptionForeground); font: 13px/1.4 var(--vscode-font-family, system-ui, sans-serif); }
+.boot { position: fixed; inset: 0; color: var(--vscode-descriptionForeground); font: 13px/1.4 ${SIZES['font-sans']}; }
 .boot-wait { animation: boot-in 0s ${FLASH_MS}ms both; }
 .boot-bar { position: absolute; inset-inline: 0; top: 35px; height: 2px; overflow: hidden; }
 .boot-bar::before { content: ''; position: absolute; inset-block: 0; left: 0; width: 35%; background: var(--vscode-progressBar-background); animation: boot-slide 1200ms linear infinite; }

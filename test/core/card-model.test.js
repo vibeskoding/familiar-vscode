@@ -294,3 +294,40 @@ test('every card the model builds carries a decision the hook accepts (round tri
   ];
   for (const [card, answer] of cases) assert.ok(hook.isDecision(hook.buildDecision(card.kind, card.request, answer)), card.kind);
 });
+
+test('the states of the key route: checking, unconfirmed, stale and gone move as planned and a resolved card stays', () => {
+  const store = new model.CardStore();
+  const open = (n) => {
+    const item = make(n, 'Bash', { command: 'ls' });
+    item.state = 'checking';
+    return store.add(item);
+  };
+  const a = open(10);
+  assert.ok(model.PENDING_STATES.includes('checking') && model.PENDING_STATES.includes('unconfirmed'));
+  assert.equal(store.move(a.id, 'pending').state, 'pending');
+  assert.equal(store.move(a.id, 'checking').state, 'checking', 'a card may be checked again');
+  assert.equal(store.move(a.id, 'sending'), undefined, 'a checking card is not answerable');
+  assert.equal(store.move(a.id, 'pending').state, 'pending');
+  assert.equal(store.move(a.id, 'sending').state, 'sending');
+  assert.equal(store.move(a.id, 'unconfirmed').state, 'unconfirmed');
+  assert.equal(store.move(a.id, 'sending').state, 'sending', 'Retry sends again');
+  assert.equal(store.stale(a.id).state, 'stale');
+  assert.equal(model.outcomeText(a), 'This request is no longer open');
+  assert.equal(store.answered(a.id, 'once'), undefined, 'a stale card is not answered later');
+  assert.equal(store.gone(a.id), undefined);
+  const b = open(11);
+  assert.equal(store.gone(b.id).state, 'gone');
+  assert.equal(model.outcomeText(b), 'Answered elsewhere');
+  assert.ok(Number.isFinite(b.resolvedAt));
+  const c = open(12);
+  assert.equal(store.pending().filter((x) => x.id === c.id).length, 1, 'checking counts as waiting for the Needs you bar');
+});
+
+test('present marks a card of the key route with its source, its keys and its line', () => {
+  const item = make(20, 'Bash', { command: 'ls' });
+  assert.equal(model.present(item).source, undefined);
+  Object.assign(item, { source: 'waiting', keys: ['once', 'no'] });
+  const out = model.present(item);
+  assert.deepEqual([out.source, out.keys], ['waiting', ['once', 'no']]);
+  assert.match(out.srcLine, /^Read from the session/);
+});

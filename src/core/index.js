@@ -8,6 +8,8 @@ module.exports = {
   'agents-protocol': require('./agents-protocol'),
   'agents-side': require('./agents-side'),
   'agents-tokens': require('./agents-tokens'),
+  'answer-gateway': require('./answer-gateway'),
+  'answer-keys': require('./answer-keys'),
   'attach-plan': require('./attach-plan'),
   'bookmark-reader': require('./bookmark-reader'),
   'bookmark-rows': require('./bookmark-rows'),
@@ -66,6 +68,7 @@ module.exports = {
   'panel-protocol': require('./panel-protocol'),
   'panel-tokens': require('./panel-tokens'),
   'panel-trust': require('./panel-trust'),
+  'pending-call': require('./pending-call'),
   pending: require('./pending'),
   'pr-lookup': require('./pr-lookup'),
   'program-cache': require('./program-cache'),
@@ -94,5 +97,6 @@ module.exports = {
   trash: require('./trash'),
   util: require('./util'),
   'visible-text': require('./visible-text'),
+  'waiting-hint': require('./waiting-hint'),
   windows: require('./windows'),
 };

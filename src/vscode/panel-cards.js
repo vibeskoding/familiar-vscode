@@ -16,6 +16,7 @@ const { HookSpool, ensureFolder } = require('../core/hook-spool');
 const hookSettings = require('../core/hook-settings');
 const panelProtocol = require('../core/panel-protocol');
 const copyTable = require('../core/card-copy');
+const { WaitingCards } = require('./panel-waiting');
 
 /** A decision that is not consumed by the hook within this time leaves the card "Not sent" with Retry (FC-CRD-09). */
 const SEND_TIMEOUT_MS = 10000;
@@ -48,9 +49,9 @@ class PanelCards {
   /**
    * `panels` is `{ post(entry, message), entries (Map), fire(event), onEmit(listener) }` of the container. `storageDir` is where the spool
    * folders and settings files live (undefined: cards are off and `sessionSettings` throws). `hookDir` holds media/hook. Seams:
-   * `openTerminal(sessionId)`, `openPlan(markdown)`, `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests).
+   * `openTerminal(sessionId)`, `openPlan(markdown)`, `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId), enabled() }` of the key route (panel-waiting.js); without it only hook cards exist.
    */
-  constructor({ panels, storageDir, hookDir, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {} }) {
+  constructor({ panels, storageDir, hookDir, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers }) {
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
@@ -62,6 +63,7 @@ class PanelCards {
     this.spoolOptions = spoolOptions;
     this.recs = new Map();
     this.subscription = undefined;
+    this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
   }
 
   /** Everything of the cards lives under one folder of the extension's own storage. */
@@ -227,11 +229,12 @@ class PanelCards {
     for (const item of rec.store.all()) this.push(rec, item);
   }
 
-  /** The views redrew (a session id or a folder may be known now): start a spool that has a folder, and refresh the notice. */
-  refresh(entry) {
+  /** The views redrew (a session id or a folder may be known now): start a spool that has a folder, refresh the notice, and give the key route the session's rows. */
+  refresh(entry, rows) {
     const rec = this.attach(entry);
     if (!rec.sessionId && entry.state.sessionId) rec.sessionId = entry.state.sessionId;
     this.syncNotice(rec);
+    if (this.waiting && rows) this.waiting.consider(rec, rows);
   }
 
   syncNotice(rec) {
@@ -246,7 +249,8 @@ class PanelCards {
     const rec = this.recs.get(entry.key);
     if (!rec) return;
     this.recs.delete(entry.key);
-    for (const item of rec.store.pending()) this.cancel(rec, item.id);
+    rec.disposed = true;
+    for (const item of rec.store.pending()) if (item.source !== 'waiting') this.cancel(rec, item.id);
     for (const timer of rec.timers.values()) this.life.clearTimeout(timer);
     rec.timers.clear();
     if (rec.spool) rec.spool.stop();
@@ -385,6 +389,8 @@ class PanelCards {
   /** A choice from a card: build the decision from the stored request, write it once, and wait for the hook to take it. */
   answer(entry, msg) {
     const rec = this.recOf(entry);
+    const waiting = rec && this.waiting && rec.store.get(msg.id);
+    if (waiting && waiting.source === 'waiting') return this.waiting.answer(rec, waiting, msg);
     const item = rec && rec.spool && rec.store.get(msg.id);
     if (!item || item.state !== 'pending' || card.grantLocked(item, msg.choice)) return;
     const answer = this.answerOf(item, msg);
@@ -428,6 +434,8 @@ class PanelCards {
   /** Retry sends the same answer once more; if the request was answered elsewhere meanwhile, the card says so. */
   retry(entry, msg) {
     const rec = this.recOf(entry);
+    const waiting = rec && this.waiting && rec.store.get(msg.id);
+    if (waiting && waiting.source === 'waiting') return this.waiting.retry(rec, waiting);
     const item = rec && rec.spool && rec.store.get(msg.id);
     if (!item || item.state !== 'notSent' || !item.pendingDecision) return;
     this.push(rec, rec.store.move(item.id, 'sending'));

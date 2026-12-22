@@ -177,6 +177,7 @@ class ChatPanels {
       storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
       hookDir: path.join(context.extensionPath, 'media', 'hook'),
       life,
+      answers: input.answers,
     }).register(this.router);
   }
 
@@ -543,7 +544,7 @@ class ChatPanels {
       }
       this.updateLive(entry, rows);
       this.composer.refresh(entry).catch(NOOP);
-      this.cards.refresh(entry);
+      this.cards.refresh(entry, rows);
     }
   }
 

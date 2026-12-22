@@ -96,6 +96,10 @@
         "custom"
       ]
     },
+    "familiar.cards.keyAnswers": {
+      "type": "boolean",
+      "scope": "machine"
+    },
     "familiar.claudePath": {
       "type": "string",
       "scope": "machine"

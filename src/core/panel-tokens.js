@@ -272,7 +272,6 @@ const COLOURS = Object.freeze({
   'hl-constant': 'var(--vscode-symbolIcon-constantForeground)',
   'hl-meta': 'var(--vscode-symbolIcon-namespaceForeground)',
   'hl-comment': 'var(--vscode-descriptionForeground)',
-  'chip-bg': 'var(--vscode-textCodeBlock-background)',
   // History popover: the editor widget look, the list selection colours and the input colours of the theme.
   'widget-fg': 'var(--vscode-editorWidget-foreground)',
   shadow: 'var(--vscode-widget-shadow)',
@@ -303,7 +302,6 @@ const FIXED = Object.freeze({
     'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
     'inline-code-text': '#F2F2F2',
-    'chip-bg': '#28292A', // SR-07: inline code fill; textCodeBlock-background (the fallback) is dE 1.3 away
     'table-border': '#323334',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.

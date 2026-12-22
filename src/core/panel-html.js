@@ -153,14 +153,6 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
       </div>
       <div class="pane-body bm-body" id="pane-body"></div>
     </aside>
-    <aside class="pane agents-pane" id="agents-pane" aria-labelledby="agents-title" hidden>
-      <div class="pane-header">
-        ${svg('hubot')}
-        <h2 class="pane-title" id="agents-title">${escapeHtml(t('agt.title'))}</h2>
-        ${iconButton({ id: 'agents-close', icon: 'close', label: t('agt.close') })}
-      </div>
-      <div class="pane-body agents-body" id="agents-body"></div>
-    </aside>
   </div>
   ${cardHtml((key) => cardCopy.webviewCopy()[key])}
   ${composerHtml(t)}

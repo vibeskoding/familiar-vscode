@@ -1,27 +1,101 @@
 /* Familiar chat panel: the Agents pane, the inline transcript of an Agent row and the peek rows of a closed group (FC-AGT-01 to 03,
    FC-CGP-01; layout contract LC-191). Only the custom properties of src/core/panel-tokens.js are used: no literal colour, no literal measure. */
 
-.agents-body {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: auto;
+/* The popup: a layer over the whole panel (backdrop) holding one dialog, centred, sized to its content. One level of chrome: the dialog's own
+   border and the popover surface tokens of the composer's popovers; no nested box inside it. */
+.panel {
+  position: relative;
 }
 
-.agents-body [hidden] {
+.agt-layer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--familiar-agt-layer);
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--familiar-bg) var(--familiar-agt-backdrop-mix), transparent);
+}
+
+.agt-layer[hidden] {
   display: none;
 }
 
-.agt-list {
-  flex: none;
+.agt-dialog {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  padding-block: var(--familiar-agt-row-pad);
-  padding-inline: var(--familiar-bm-row-inset-start) var(--familiar-bm-row-inset-end);
+  box-sizing: border-box;
+  width: min(var(--familiar-agt-width), calc(100% - var(--familiar-agt-margin)));
+  max-height: var(--familiar-agt-max-height);
+  overflow: hidden;
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border, var(--familiar-divider));
+  border-radius: var(--familiar-cmp-pop-radius);
+  background: var(--familiar-cmp-pop-bg, var(--familiar-widget-bg));
+  color: var(--familiar-fg);
+  box-shadow: var(--familiar-history-shadow) var(--familiar-cmp-pop-shadow, var(--familiar-shadow));
+}
+
+.agt-dialog:focus {
+  outline: none;
+}
+
+.agt-dialog [hidden] {
+  display: none;
+}
+
+.agt-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-agt-row-pad);
+  box-sizing: border-box;
+  height: var(--familiar-agt-head-height);
+  padding-inline: var(--familiar-pane-icon-inset) var(--familiar-agt-scroll-pad);
+}
+
+.agt-title {
+  margin: 0;
+  font-size: var(--familiar-header-title-size);
+  font-weight: var(--familiar-header-title-weight);
+}
+
+.agt-count {
+  flex: 1 1 auto;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-agt-small-size);
+}
+
+.agt-head .agt-close {
+  margin-inline-start: auto;
+}
+
+.agt-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--familiar-agt-scroll-pad) var(--familiar-agt-scroll-pad);
+}
+
+.agt-scroll::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.agt-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.agt-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.agt-item {
+  --agt-depth: 0;
 }
 
 .agt-row {
-  --agt-depth: 0;
   display: flex;
   align-items: center;
   gap: var(--familiar-agt-row-pad);
@@ -29,7 +103,7 @@
   width: 100%;
   min-height: var(--familiar-agt-row-height);
   padding-block: 0;
-  padding-inline: calc(var(--familiar-agt-row-pad) + var(--agt-depth) * var(--familiar-agt-indent)) var(--familiar-agt-row-pad);
+  padding-inline: var(--familiar-agt-row-pad);
   border: 0;
   border-radius: var(--familiar-agt-row-radius);
   background: transparent;
@@ -39,15 +113,15 @@
   cursor: pointer;
 }
 
-.agt-row.two {
-  min-height: var(--familiar-agt-row-two-height);
+.agt-item {
+  padding-inline-start: calc(var(--agt-depth) * var(--familiar-agt-indent));
 }
 
 .agt-row:hover {
   background: var(--familiar-list-hover);
 }
 
-.agt-row[aria-current="true"] {
+.agt-row[aria-expanded="true"] {
   background: var(--familiar-list-active-bg);
   color: var(--familiar-list-active-fg);
 }
@@ -94,18 +168,29 @@
   flex-direction: column;
 }
 
-.agt-title,
+.agt-line,
 .agt-last {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+.agt-task {
+  margin-inline-start: var(--familiar-agt-gap-small);
+  color: var(--familiar-muted);
+}
+
+.agt-task:empty {
+  display: none;
+}
+
 .agt-last {
   font-size: var(--familiar-agt-small-size);
 }
 
-.agt-row[aria-current="true"] .agt-last {
+.agt-row[aria-expanded="true"] .agt-last,
+.agt-row[aria-expanded="true"] .agt-task,
+.agt-row[aria-expanded="true"] .agt-tally {
   color: inherit;
 }
 
@@ -116,11 +201,25 @@
   white-space: nowrap;
 }
 
-.agt-row[aria-current="true"] .agt-tally {
-  color: inherit;
+/* A narrow dialog (320 px panel): the figures drop under the name instead of cutting it. The 400 px is the dialog's own width, in step with
+   `agt-width` less its content. */
+@container (max-width: 399px) {
+  .agt-row {
+    flex-wrap: wrap;
+    padding-block: var(--familiar-agt-gap-small);
+  }
+
+  .agt-main {
+    flex-basis: calc(100% - var(--familiar-agt-mark) - var(--familiar-agt-row-pad));
+  }
+
+  .agt-tally {
+    margin-inline-start: calc(var(--familiar-agt-mark) + var(--familiar-agt-row-pad));
+  }
 }
 
 .agt-section {
+  margin: 0;
   flex: none;
   box-sizing: border-box;
   height: var(--familiar-agt-section-height);
@@ -142,10 +241,8 @@
 }
 
 .agt-detail {
-  flex: none;
   box-sizing: border-box;
-  padding: var(--familiar-pane-body-pad) var(--familiar-pane-icon-inset);
-  border-block-start: var(--familiar-divider-width) solid var(--familiar-divider);
+  padding: 0 var(--familiar-agt-row-pad) var(--familiar-agt-row-pad) calc(var(--familiar-agt-mark) + 2 * var(--familiar-agt-row-pad));
 }
 
 .agt-label {

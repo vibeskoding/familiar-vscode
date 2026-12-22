@@ -116,7 +116,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const shown = viewText(String(text));
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
     const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
-    return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])));
+    return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])), t('trn.quote.more'));
   }
 
   /** `text` as strings and file-link spans (file-links.js); plain strings when the page has no file links. */
@@ -142,7 +142,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       if (part.image === undefined) return mentions(part.text);
       used.add(part.image);
       return [attachChip(item, part.image, true)];
-    }));
+    }), t('trn.quote.more'));
   }
 
   function user(item) {

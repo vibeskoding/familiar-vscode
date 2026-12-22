@@ -97,6 +97,15 @@ const SIZES = Object.freeze({
   // are kept as measured; ours are marked.
   'tx-body-line': '21px',
   'tx-small-size': '12px',
+  // A quote block in the user's own message (ours, owner 2026-12-23: like a reply quote in a messenger): text a step under the body size, the
+  // lines it shows before "Show more", its padding, corner, and the room around it.
+  'tx-quote-size': '13px',
+  'tx-quote-line': '20px',
+  'tx-quote-lines': '3',
+  'tx-quote-pad-x': '10px',
+  'tx-quote-pad-y': '6px',
+  'tx-quote-radius': '6px',
+  'tx-quote-gap': '6px',
   'tx-tiny-size': '11px',
   'tx-para-gap': '9px',
   'tx-leadin-gap': '14px',

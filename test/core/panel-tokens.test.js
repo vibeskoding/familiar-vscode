@@ -64,7 +64,9 @@ test('the stylesheet has no literal colour, no literal length for the measured v
   const runtime = new Set(fs.readdirSync(web).filter((f) => f.endsWith('.js')).flatMap((f) => [...fs.readFileSync(path.join(web, f), 'utf8').matchAll(/setProperty\('(--[a-z-]+)'/g)].map((m) => m[1])));
   // panel.js sets the two measured heights of the floating bars; it names them as plain strings.
   for (const m of fs.readFileSync(path.join(MEDIA, 'panel.js'), 'utf8').matchAll(/'(--familiar-[a-z-]+)'/g)) runtime.add(m[1]);
-  for (const name of used) assert.ok(known.has(name) || runtime.has(name), `${name} is not a token`);
+  // A property the stylesheet declares itself (a local sum of tokens, such as the dock's floors) is not a token either.
+  const declared = new Set([...css.matchAll(/(--[a-z-]+)\s*:/g)].map((m) => m[1]));
+  for (const name of used) assert.ok(known.has(name) || runtime.has(name) || declared.has(name), `${name} is not a token`);
   assert.ok(!/var\(--vscode-/.test(css), 'colours reach the stylesheet only through tokens');
   for (const [name, value] of Object.entries(tokens.SIZES)) {
     if (/px$/.test(value) && px(name) > 5) assert.ok(!new RegExp(`:\\s*${value}\\b`).test(css), `${name} (${value}) is written out in the stylesheet`);

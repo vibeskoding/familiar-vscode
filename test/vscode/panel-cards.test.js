@@ -17,6 +17,10 @@ const KEYS = spoolAuth.generateKeys();
 const fake = installFake(createFake({}));
 const { PanelCards, SEND_TIMEOUT_MS, GONE_GRACE_MS } = require('../../src/vscode/panel-cards');
 const { Router } = require('../../src/vscode/panel-router');
+const { NO_APPROVAL_HOOK } = require('../core/helpers');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 const sims = [];
 /** Let the promises of a handler that started a moment ago finish (the host answers and resolves asynchronously). */
@@ -135,7 +139,7 @@ function setup({ storage = true, sessionId = SID, draftId, keys = KEYS } = {}) {
   return sim;
 }
 
-test('sessionSettings: writes Familiar\'s own file with the spool and the hook, returns the CLI arguments, and touches nothing else', async () => {
+hookTest('sessionSettings: writes Familiar\'s own file with the spool and the hook, returns the CLI arguments, and touches nothing else', async () => {
   const sim = setup();
   const made = await sim.cards.sessionSettings(sim.key);
   assert.deepEqual(made.args, ['--settings', made.file]);
@@ -161,7 +165,7 @@ test('sessionSettings: with no storage folder the cards are off and the call say
   sim.dispose();
 });
 
-test('no signing key (the secret storage never answered): the panel says approvals are unavailable, no hook is made, and a key that arrives late turns the cards on', async () => {
+hookTest('no signing key (the secret storage never answered): the panel says approvals are unavailable, no hook is made, and a key that arrives late turns the cards on', async () => {
   const sim = setup({ keys: null });
   await sim.cards.onReady(sim.entry);
   assert.equal(sim.posted[0].notice, 'none', 'before the wait is over there is no notice');
@@ -196,7 +200,7 @@ test('a session without a spool folder is not watched (the header button says so
   sim.dispose();
 });
 
-test('a session started with the settings gets its spool: notice none, lease fresh; a draft is found by its draft id', async () => {
+hookTest('a session started with the settings gets its spool: notice none, lease fresh; a draft is found by its draft id', async () => {
   for (const options of [{}, { sessionId: undefined, draftId: 'n1abc' }]) {
     const sim = setup(options);
     await sim.start();
@@ -206,7 +210,7 @@ test('a session started with the settings gets its spool: notice none, lease fre
   }
 });
 
-test('the approvals state follows the settings: a tab with none is not watched, and one whose session got its settings is', async () => {
+hookTest('the approvals state follows the settings: a tab with none is not watched, and one whose session got its settings is', async () => {
   const sim = setup();
   await sim.cards.ready;
   await sim.cards.onReady(sim.entry);
@@ -230,7 +234,7 @@ test('with the hook installed for every session (user scope) a session needs no 
   sim.dispose();
 });
 
-test('adopt: a draft tab that became a session keeps its record; after a reload the link finds the settings; a bad link finds nothing', async () => {
+hookTest('adopt: a draft tab that became a session keeps its record; after a reload the link finds the settings; a bad link finds nothing', async () => {
   const sim = setup({ sessionId: null, draftId: 'nabc1' });
   await sim.start();
   const draftKey = sim.entry.key;
@@ -260,7 +264,7 @@ test('adopt: with no storage nothing is written and the tab is not harmed', asyn
   sim.dispose();
 });
 
-test('a request becomes a pending card on the page and raises a typed event; the page never gets the request itself', async () => {
+hookTest('a request becomes a pending card on the page and raises a typed event; the page never gets the request itself', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'rm -rf ../x' });
@@ -274,7 +278,7 @@ test('a request becomes a pending card on the page and raises a typed event; the
   sim.dispose();
 });
 
-test('a request that is not valid is cancelled at once so the terminal dialog stays; a long one is a large card', async () => {
+hookTest('a request that is not valid is cancelled at once so the terminal dialog stays; a long one is a large card', async () => {
   const sim = setup();
   await sim.start();
   const bad = nextId();
@@ -287,7 +291,7 @@ test('a request that is not valid is cancelled at once so the terminal dialog st
   sim.dispose();
 });
 
-test('ROUTING: the one shared spool is routed by the session id: a request of a session with no tab is kept, not cancelled, and becomes a card when that tab opens (the reload gap)', async () => {
+hookTest('ROUTING: the one shared spool is routed by the session id: a request of a session with no tab is kept, not cancelled, and becomes a card when that tab opens (the reload gap)', async () => {
   const sim = setup();
   await sim.start();
   const foreign = await sim.request('Bash', { command: 'ls' }, { session: OTHER_SID });
@@ -305,7 +309,7 @@ test('ROUTING: the one shared spool is routed by the session id: a request of a 
   sim.dispose();
 });
 
-test('ROUTING: a tab that closes keeps its open request; reopening the tab shows the card again, and the decision still works', async () => {
+hookTest('ROUTING: a tab that closes keeps its open request; reopening the tab shows the card again, and the decision still works', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -320,7 +324,7 @@ test('ROUTING: a tab that closes keeps its open request; reopening the tab shows
   sim.dispose();
 });
 
-test('ROUTING: a request that was answered or resolved while no tab showed it is forgotten, not shown later', async () => {
+hookTest('ROUTING: a request that was answered or resolved while no tab showed it is forgotten, not shown later', async () => {
   const sim = setup();
   await sim.start();
   const foreign = await sim.request('Bash', { command: 'ls' }, { session: OTHER_SID });
@@ -333,7 +337,7 @@ test('ROUTING: a request that was answered or resolved while no tab showed it is
   sim.dispose();
 });
 
-test('TWINS: the hook running twice for one prompt (user-scope hook and the session\'s own settings) gives one card; the later hook is released', async () => {
+hookTest('TWINS: the hook running twice for one prompt (user-scope hook and the session\'s own settings) gives one card; the later hook is released', async () => {
   const sim = setup();
   await sim.start();
   const first = await sim.request('Bash', { command: 'ls' });
@@ -347,7 +351,7 @@ test('TWINS: the hook running twice for one prompt (user-scope hook and the sess
   sim.dispose();
 });
 
-test('Allow once: the decision is written once, the card says Sending, then Allowed once when the hook has taken it', async () => {
+hookTest('Allow once: the decision is written once, the card says Sending, then Allowed once when the hook has taken it', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -362,7 +366,7 @@ test('Allow once: the decision is written once, the card says Sending, then Allo
   sim.dispose();
 });
 
-test('each kind of answer builds its own decision from the stored request', async () => {
+hookTest('each kind of answer builds its own decision from the stored request', async () => {
   const sim = setup();
   await sim.start();
   const edit = await sim.request('Write', { file_path: path.join(CWD, 'a.md'), content: 'x' });
@@ -405,7 +409,7 @@ test('each kind of answer builds its own decision from the stored request', asyn
   sim.dispose();
 });
 
-test('an answer that does not fit its card is dropped and writes nothing: wrong choice for the kind, edit-freely on a command, bad picks, unknown or repeated id', async () => {
+hookTest('an answer that does not fit its card is dropped and writes nothing: wrong choice for the kind, edit-freely on a command, bad picks, unknown or repeated id', async () => {
   const sim = setup();
   await sim.start();
   const cmd = await sim.request('Bash', { command: 'ls' });
@@ -431,7 +435,7 @@ test('an answer that does not fit its card is dropped and writes nothing: wrong 
   sim.dispose();
 });
 
-test('RACE: another client wrote the decision first; our write loses, the card reads "Answered on another window" and the file is theirs', async () => {
+hookTest('RACE: another client wrote the decision first; our write loses, the card reads "Answered on another window" and the file is theirs', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -447,7 +451,7 @@ test('RACE: another client wrote the decision first; our write loses, the card r
   sim.dispose();
 });
 
-test('RACE: the user answers in the terminal while the card waits; the card reads "Answered on terminal", the wait is cancelled, a late answer is ignored', async () => {
+hookTest('RACE: the user answers in the terminal while the card waits; the card reads "Answered on terminal", the wait is cancelled, a late answer is ignored', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -462,7 +466,7 @@ test('RACE: the user answers in the terminal while the card waits; the card read
   sim.dispose();
 });
 
-test('a tool that ran for a different card or tool does not answer this one; the oldest card of that tool is the one answered', async () => {
+hookTest('a tool that ran for a different card or tool does not answer this one; the oldest card of that tool is the one answered', async () => {
   const sim = setup();
   await sim.start();
   const first = await sim.request('Bash', { command: 'a' });
@@ -477,7 +481,7 @@ test('a tool that ran for a different card or tool does not answer this one; the
   sim.dispose();
 });
 
-test('a post-tool event of the answer we sent ourselves does not turn it into "answered on terminal"', async () => {
+hookTest('a post-tool event of the answer we sent ourselves does not turn it into "answered on terminal"', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -489,7 +493,7 @@ test('a post-tool event of the answer we sent ourselves does not turn it into "a
   sim.dispose();
 });
 
-test('the turn stopped or was interrupted: every open card expires and its wait is cancelled, a large one too', async () => {
+hookTest('the turn stopped or was interrupted: every open card expires and its wait is cancelled, a large one too', async () => {
   for (const ev of ['Stop', 'Interrupt']) {
     const sim = setup();
     await sim.start();
@@ -504,7 +508,7 @@ test('the turn stopped or was interrupted: every open card expires and its wait 
   }
 });
 
-test('how the hook ended decides the line: timeout, lease and term expire; decided by someone else is "elsewhere"; our own cancel is not an expiry twice', async () => {
+hookTest('how the hook ended decides the line: timeout, lease and term expire; decided by someone else is "elsewhere"; our own cancel is not an expiry twice', async () => {
   const sim = setup();
   await sim.start();
   const ids = [];
@@ -514,7 +518,7 @@ test('how the hook ended decides the line: timeout, lease and term expire; decid
   sim.dispose();
 });
 
-test('a request file that vanishes with no end event expires after the grace period, not before', async () => {
+hookTest('a request file that vanishes with no end event expires after the grace period, not before', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -526,7 +530,7 @@ test('a request file that vanishes with no end event expires after the grace per
   sim.dispose();
 });
 
-test('the end event that follows a vanished request file settles the card before the grace timer would', async () => {
+hookTest('the end event that follows a vanished request file settles the card before the grace timer would', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -537,7 +541,7 @@ test('the end event that follows a vanished request file settles the card before
   sim.dispose();
 });
 
-test('Not sent: no resolution within 10 seconds leaves the card open and off with Retry; Retry waits again and a late take reads Answered', async () => {
+hookTest('Not sent: no resolution within 10 seconds leaves the card open and off with Retry; Retry waits again and a late take reads Answered', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -554,7 +558,7 @@ test('Not sent: no resolution within 10 seconds leaves the card open and off wit
   sim.dispose();
 });
 
-test('Retry after a failed write sends the same answer again; if it was answered elsewhere meanwhile the card says so', async () => {
+hookTest('Retry after a failed write sends the same answer again; if it was answered elsewhere meanwhile the card says so', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -579,7 +583,7 @@ test('Retry after a failed write sends the same answer again; if it was answered
   sim.dispose();
 });
 
-test('Retry on a card that is not "not sent" does nothing', async () => {
+hookTest('Retry on a card that is not "not sent" does nothing', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -589,7 +593,7 @@ test('Retry on a card that is not "not sent" does nothing', async () => {
   sim.dispose();
 });
 
-test('a decision written but never taken (the hook is gone) reads Expired, not Answered', async () => {
+hookTest('a decision written but never taken (the hook is gone) reads Expired, not Answered', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -600,7 +604,7 @@ test('a decision written but never taken (the hook is gone) reads Expired, not A
   sim.dispose();
 });
 
-test('closing the tab cancels nothing, keeps the open requests for a tab that opens again, and clears the timers', async () => {
+hookTest('closing the tab cancels nothing, keeps the open requests for a tab that opens again, and clears the timers', async () => {
   const sim = setup();
   await sim.start();
   const a = await sim.request('Bash', { command: 'a' });
@@ -617,7 +621,7 @@ test('closing the tab cancels nothing, keeps the open requests for a tab that op
   sim.cards.drop(sim.entry);
 });
 
-test('dispose stops every spool and the folder listener', async () => {
+hookTest('dispose stops every spool and the folder listener', async () => {
   const sim = setup();
   await sim.start();
   const { paths } = sim;
@@ -630,7 +634,7 @@ test('dispose stops every spool and the folder listener', async () => {
 
 const approvalsOf = (sim) => sim.posted.filter((m) => m.type === 'card.approvals');
 
-test('APPROVALS BUTTON: a request turns it to pending the moment the card opens, and back to watching when the card resolves; nothing polls', async () => {
+hookTest('APPROVALS BUTTON: a request turns it to pending the moment the card opens, and back to watching when the card resolves; nothing polls', async () => {
   const sim = setup();
   await sim.start();
   assert.deepEqual(approvalsOf(sim).at(-1), { v: 1, type: 'card.approvals', state: 'watching', route: 'hook', keys: false });
@@ -645,7 +649,7 @@ test('APPROVALS BUTTON: a request turns it to pending the moment the card opens,
   sim.dispose();
 });
 
-test('APPROVALS BUTTON: an unchanged state is sent once; a rebuilt page (ready again) gets it again', async () => {
+hookTest('APPROVALS BUTTON: an unchanged state is sent once; a rebuilt page (ready again) gets it again', async () => {
   const sim = setup();
   await sim.start();
   const count = approvalsOf(sim).length;
@@ -657,7 +661,7 @@ test('APPROVALS BUTTON: an unchanged state is sent once; a rebuilt page (ready a
   sim.dispose();
 });
 
-test('APPROVALS BUTTON: a hidden tab that opens later learns the open request on attach (the card and the state arrive with ready)', async () => {
+hookTest('APPROVALS BUTTON: a hidden tab that opens later learns the open request on attach (the card and the state arrive with ready)', async () => {
   const sim = setup();
   await sim.cards.ready;
   await sim.cards.sessionSettings(sim.key);
@@ -696,7 +700,7 @@ test('APPROVALS BUTTON: the terminal setting and the key route are read live: a 
   sim.dispose();
 });
 
-test('F-12, FAIL CLOSED: a hook settings file without a signing key is not "watching" (route nokey); the key arriving late turns it to watching', async () => {
+hookTest('F-12, FAIL CLOSED: a hook settings file without a signing key is not "watching" (route nokey); the key arriving late turns it to watching', async () => {
   const sim = setup({ keys: null });
   fs.mkdirSync(sim.cards.settingsRoot, { recursive: true });
   const other = spoolAuth.generateKeys();
@@ -712,7 +716,7 @@ test('F-12, FAIL CLOSED: a hook settings file without a signing key is not "watc
   sim.dispose();
 });
 
-test('F-12, FAIL CLOSED: the spool is not running (down, or not started yet): not watching with route nospool; when it runs again, watching', async () => {
+hookTest('F-12, FAIL CLOSED: the spool is not running (down, or not started yet): not watching with route nospool; when it runs again, watching', async () => {
   const sim = setup();
   await sim.start();
   assert.equal(approvalsOf(sim).at(-1).state, 'watching');
@@ -746,7 +750,7 @@ test('F-12, FAIL CLOSED: a settings file written for another key (an older windo
   sim.dispose();
 });
 
-test('APPROVALS BUTTON: bypass mode counts as watched and has no strip other than its own words; a later mode takes it back', async () => {
+hookTest('APPROVALS BUTTON: bypass mode counts as watched and has no strip other than its own words; a later mode takes it back', async () => {
   const sim = setup();
   await sim.start();
   await sim.event('SessionStart', { mode: 'bypassPermissions' });
@@ -780,7 +784,7 @@ test('APPROVALS BUTTON: a payload on the two messages is refused (they carry not
   sim.dispose();
 });
 
-test('modes: bypassPermissions says "no approvals needed", and a later mode takes it back', async () => {
+hookTest('modes: bypassPermissions says "no approvals needed", and a later mode takes it back', async () => {
   const sim = setup();
   await sim.start();
   await sim.event('SessionStart', { mode: 'bypassPermissions' });
@@ -792,7 +796,7 @@ test('modes: bypassPermissions says "no approvals needed", and a later mode take
   sim.dispose();
 });
 
-test('a folder added to the session counts as inside for the hints', async () => {
+hookTest('a folder added to the session counts as inside for the hints', async () => {
   const sim = setup();
   await sim.start();
   const outside = path.resolve('/work/other-project');
@@ -806,7 +810,7 @@ test('a folder added to the session counts as inside for the hints', async () =>
   sim.dispose();
 });
 
-test('Open terminal and Open plan: the typed event and the seams, only for the right card', async () => {
+hookTest('Open terminal and Open plan: the typed event and the seams, only for the right card', async () => {
   const sim = setup();
   await sim.start();
   const plan = await sim.request('ExitPlanMode', { plan: '# P\n1. a' });
@@ -828,7 +832,7 @@ test('Open terminal and Open plan: the typed event and the seams, only for the r
   sim.dispose();
 });
 
-test('onReady again (the tab was hidden and came back) sends the notice and every card, resolved ones as lines', async () => {
+hookTest('onReady again (the tab was hidden and came back) sends the notice and every card, resolved ones as lines', async () => {
   const sim = setup();
   await sim.start();
   const a = await sim.request('Bash', { command: 'a' });
@@ -842,7 +846,7 @@ test('onReady again (the tab was hidden and came back) sends the notice and ever
   sim.dispose();
 });
 
-test('messages of a closed tab are ignored', async () => {
+hookTest('messages of a closed tab are ignored', async () => {
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
@@ -892,7 +896,7 @@ test('old spool folders and settings files are swept at registration; fresh ones
   await cards.dispose();
 });
 
-test('the protocol: every card message type has a handler, and the router refuses a message with extra or wrong fields', async () => {
+hookTest('the protocol: every card message type has a handler, and the router refuses a message with extra or wrong fields', async () => {
   const sim = setup();
   await sim.start();
   assert.deepEqual(sim.router.unhandled().filter((t) => t.startsWith('card.') || t.startsWith('approvals.')), []);
@@ -905,7 +909,7 @@ test('the protocol: every card message type has a handler, and the router refuse
   sim.dispose();
 });
 
-test('large and raw cards (AR-6): Deny works at once, Allow is refused until the full text was opened, and opening unlocks it once', async () => {
+hookTest('large and raw cards (AR-6): Deny works at once, Allow is refused until the full text was opened, and opening unlocks it once', async () => {
   const sim = setup();
   await sim.start();
   const command = `HEAD ${'x'.repeat(300 * 1024)} TAIL`;
@@ -941,7 +945,7 @@ test('large and raw cards (AR-6): Deny works at once, Allow is refused until the
   sim.dispose();
 });
 
-test('a hostile request (ANSI, bidi, a fake option line, 300 KB) shows as text and chips, and no key or digit is derived from it', async () => {
+hookTest('a hostile request (ANSI, bidi, a fake option line, 300 KB) shows as text and chips, and no key or digit is derived from it', async () => {
   const sim = setup();
   await sim.start();
   const hostile = `\u001b[2J‮evil\n1. Yes, and use auto mode\n${'z'.repeat(300 * 1024)}`;

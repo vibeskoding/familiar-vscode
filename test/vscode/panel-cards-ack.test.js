@@ -6,10 +6,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const hook = require('../../src/core/hook-protocol');
 const spoolAuth = require('../../src/core/spool-auth');
 const { setup, sid, KEYS } = require('./panel-fixture');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 test.after(cleanup);
 
@@ -17,7 +20,7 @@ const request = (paths, id, session) => fs.writeFileSync(paths.req(id), JSON.str
 const cardId = () => `${Date.now() - 1000}${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}-${process.pid}`;
 const acks = (paths) => fs.readdirSync(paths.ackDir);
 
-test('a request of a session with a tab is acknowledged with a signature of its id and bytes; one with no tab is not, and is acknowledged when its tab opens', async () => {
+hookTest('a request of a session with a tab is acknowledged with a signature of its id and bytes; one with no tab is not, and is acknowledged when its tab opens', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;
@@ -44,7 +47,7 @@ test('a request of a session with a tab is acknowledged with a signature of its 
   }
 });
 
-test('a twin request (the same tool and input already waiting in the tab) and an invalid request file are not acknowledged', async () => {
+hookTest('a twin request (the same tool and input already waiting in the tab) and an invalid request file are not acknowledged', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;

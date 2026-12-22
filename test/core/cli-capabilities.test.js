@@ -16,6 +16,7 @@ const { tempDir, cleanup } = require('./helpers');
 /** The shared temporary folder: only read here (to show nothing is made in it), never written; folders of these tests come from tempDir. */
 const { tmpdir: sharedTemp } = os;
 
+const POSIX = process.platform !== 'win32';
 test.after(cleanup);
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures', 'cli-capabilities');
@@ -225,7 +226,7 @@ test('discover: runs inert in the extension\'s private folder (not the shared te
   assert.deepEqual(snapshot.probes.filter((p) => p.ok).map((p) => p.id).sort(), ['claude-opus-5-6', 'claude-sonnet-5-6'], 'the candidates the CLI confirmed');
   assert.deepEqual(cli.record.killed, ['SIGTERM'], 'the process is stopped');
   assert.deepEqual(fs.readdirSync(dir), [], 'the folder stays empty: nothing a run wrote is left');
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'created private, never opened up');
+  if (POSIX) assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'created private, never opened up');
 });
 
 test('discover: a planted .claude, CLAUDE.md or .mcp.json in the folder stops the run before the CLI is started; nothing is repaired or deleted', async () => {
@@ -251,12 +252,15 @@ test('discover: a planted .claude in /tmp (the shared folder) has no effect, bec
 });
 
 test('discover: a folder that is a link, open to others or not ours is refused and not repaired; a parent that holds a .claude others can write is refused', async () => {
-  const open = storageOf('open');
-  fs.mkdirSync(open.dir, { recursive: true });
-  fs.chmodSync(open.dir, 0o755);
   const cli = fakeCli(() => undefined);
-  await assert.rejects(caps.discover({ claudePath: 'claude', cwd: open.dir, home: open.home, spawner: cli.spawner }), { code: 'EPRIVATE' });
-  assert.equal(fs.statSync(open.dir).mode & 0o777, 0o755, 'not repaired silently');
+  // Windows has no permission bits: the "open to others" rules exist on POSIX only, the link rule on every platform.
+  if (POSIX) {
+    const open = storageOf('open');
+    fs.mkdirSync(open.dir, { recursive: true });
+    fs.chmodSync(open.dir, 0o755);
+    await assert.rejects(caps.discover({ claudePath: 'claude', cwd: open.dir, home: open.home, spawner: cli.spawner }), { code: 'EPRIVATE' });
+    assert.equal(fs.statSync(open.dir).mode & 0o777, 0o755, 'not repaired silently');
+  }
 
   const link = storageOf('link');
   const target = path.join(link.base, 'elsewhere');
@@ -268,7 +272,7 @@ test('discover: a folder that is a link, open to others or not ours is refused a
   const parent = storageOf('parent');
   fs.mkdirSync(path.join(parent.base, 'globalStorage', '.claude'), { recursive: true });
   fs.chmodSync(path.join(parent.base, 'globalStorage', '.claude'), 0o777);
-  await assert.rejects(caps.discover({ claudePath: 'claude', cwd: parent.dir, home: parent.home, spawner: cli.spawner }), { code: 'EPARENT' });
+  if (POSIX) await assert.rejects(caps.discover({ claudePath: 'claude', cwd: parent.dir, home: parent.home, spawner: cli.spawner }), { code: 'EPARENT' });
   fs.chmodSync(path.join(parent.base, 'globalStorage', '.claude'), 0o700);
   await caps.discover({ claudePath: 'claude', cwd: parent.dir, home: parent.home, spawner: fakeCli(healthy(fixture('real-cli-2.1.348'))).spawner });
 

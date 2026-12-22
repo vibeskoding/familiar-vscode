@@ -6,9 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-60 commands and 24 settings in total.
+62 commands and 25 settings in total (Watch all sessions: 2 commands and 1 setting added).
 
 ### Added
+- Watch all sessions: one button in the approvals popover (or **Familiar: Watch All Sessions**, or the setting `familiar.cards.watchAll`, off by default) adds a hook to your user-level Claude Code settings after you confirm, so a permission request of any session on this computer can be answered in the chat panel while that session is open there. Your other settings and hooks stay, a copy of the file is saved first, and **Stop Watching All Sessions** removes exactly what was added. The hook does nothing when Familiar is not there. Linux and macOS.
 - Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
 
 ### Security

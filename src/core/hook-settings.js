@@ -17,6 +17,13 @@ const PATIENCE_SECONDS = 600;
 /** Events that only append a metadata line (the panel learns the session's mode, and when a turn or a tool call ended). */
 const LOG_EVENTS = Object.freeze(['PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * The guard of a hook that lives in the user's own settings: it may outlive Familiar (uninstalled, storage removed, editor updated). `sh` exits 2
+ * for a script it cannot open and an exit code of 2 blocks some events (a `Stop` hook), so a missing program or file must end with 0 and no
+ * output. `$0` is a name, then the program and its arguments; `exec` keeps one process, so the CLI's signals reach the hook.
+ */
+const SH_GUARD = '[ -r "$1" ] || exit 0; exec /bin/sh "$@"';
+const NODE_GUARD = '[ -x "$2" ] && [ -r "$3" ] || exit 0; exec /usr/bin/env "$@"';
 const NODE_HOOK = 'familiar-hook.js';
 const SH_HOOK = 'familiar-hook.sh';
 
@@ -31,11 +38,13 @@ const SH_HOOK = 'familiar-hook.sh';
  * editor could only run as Node through a session-wide variable, which would make every editor started from the agent's shell run as Node, or
  * through cmd.exe with quoting that cannot be verified here. The call throws; the session keeps its terminal dialog and the key route.
  */
-function hookCommand(hookDir, event, tail, platform = process.platform, execPath = process.execPath) {
+function hookCommand(hookDir, event, tail, platform = process.platform, execPath = process.execPath, guarded = false) {
   const file = (name) => path.join(hookDir, name);
   if (platform === 'win32') throw new Error('the approval hook is not available on Windows');
-  if (event === 'PermissionRequest') return { command: '/usr/bin/env', args: ['ELECTRON_RUN_AS_NODE=1', execPath, file(NODE_HOOK), event, ...tail] };
-  return { command: '/bin/sh', args: [file(SH_HOOK), event, ...tail] };
+  const node = event === 'PermissionRequest';
+  const args = node ? ['ELECTRON_RUN_AS_NODE=1', execPath, file(NODE_HOOK), event, ...tail] : [file(SH_HOOK), event, ...tail];
+  if (guarded) return { command: '/bin/sh', args: ['-c', node ? NODE_GUARD : SH_GUARD, 'familiar', ...args] };
+  return { command: node ? '/usr/bin/env' : '/bin/sh', args };
 }
 
 /**
@@ -43,11 +52,11 @@ function hookCommand(hookDir, event, tail, platform = process.platform, execPath
  * key that checks a decision are arguments (never the environment, which the session's own shell can read). Throws when a folder is not
  * absolute (a relative path would depend on the session's folder) or the key is missing.
  */
-function buildHooks({ spoolDir, hookDir, publicKey, platform = process.platform, execPath = process.execPath, waitSeconds = WAIT_SECONDS, ackMs }) {
+function buildHooks({ spoolDir, hookDir, publicKey, platform = process.platform, execPath = process.execPath, waitSeconds = WAIT_SECONDS, ackMs, guarded = false }) {
   if (!ids.isAbsolutePath(spoolDir) || !ids.isAbsolutePath(hookDir)) throw new Error('the hook folders must be absolute paths');
   if (!spoolAuth.isPublicKey(publicKey)) throw new Error('the hook needs the public key that checks a decision');
   const entry = (event, tail, timeout) => {
-    const { command, args } = hookCommand(hookDir, event, tail, platform, execPath);
+    const { command, args } = hookCommand(hookDir, event, tail, platform, execPath, guarded);
     return [{ hooks: [{ type: 'command', command, args, timeout }] }];
   };
   if (ackMs !== undefined && !(Number.isInteger(ackMs) && ackMs > 0 && ackMs <= 999999)) throw new Error('the acknowledgement bound must be a whole number of milliseconds');

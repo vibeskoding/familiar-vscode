@@ -39,10 +39,13 @@ function stateOf({ pending, route }) {
   return WATCHED.includes(route) ? 'watching' : 'off';
 }
 
+/** How "watch all sessions" stands (watch-all.js `inspect`, plus `unsupported` for Windows). */
+const ALL_STATES = Object.freeze(['on', 'off', 'stale', 'disabled', 'link', 'unreadable', 'unsupported']);
+
 /** The payload of the `card.approvals` message. `keys` is the setting of the key route (an already open prompt can be answered here). */
-function describe({ pending, bypass, covered, terminals, keys, unavailable }) {
+function describe({ pending, bypass, covered, terminals, keys, unavailable, all = 'off' }) {
   const route = routeOf({ bypass, covered, terminals, unavailable });
-  return { state: stateOf({ pending, route }), route, keys: keys === true };
+  return { state: stateOf({ pending, route }), route, keys: keys === true, all };
 }
 
-module.exports = { ROUTES, STATES, terminalsOf, routeOf, needsYou, stateOf, describe };
+module.exports = { ROUTES, STATES, ALL_STATES, terminalsOf, routeOf, needsYou, stateOf, describe };

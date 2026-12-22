@@ -108,7 +108,7 @@ The tooltip of a row names the status, the location, the session it was forked f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 60 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 62 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
@@ -177,6 +177,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.digest.answerMode` | `send` | `send`, `draft`; machine scope | What a click on a digest answer does: `send` sends it at once as your own message with the text shown under the button, `draft` puts the text in the message box. Shift+Click does the other one for that click |
 | `familiar.cards.keyAnswers` | `true` (development line) | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. With sub-agents, a key is offered only while exactly one call of the whole session has no result; otherwise the card shows what is open, has no button and offers Open terminal. A release needs the owner's written approval to keep this on |
 | `familiar.cards.terminalSessions` | `true` (development line) | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel; one notice says so, once. **Familiar: Stop Approval Cards in Terminals** turns it off |
+| `familiar.cards.watchAll` | `false` | true / false; machine scope | Watch all sessions: after asking, adds a hook to your user-level Claude Code settings (all projects on this computer; with Remote-SSH, the remote one), so a permission request of any session can be answered in the panel while the session is open there. A copy of the file is saved first, your own hooks stay, project settings are not touched. **Familiar: Stop Watching All Sessions** or turning the setting off removes exactly that hook. The hook does nothing when no Familiar window shows the request within 2 seconds, and after Familiar is uninstalled. Running sessions normally pick a change up at once; restart one that does not. Not on Windows |
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
 | `familiar.contextRing.threshold` | `50` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |

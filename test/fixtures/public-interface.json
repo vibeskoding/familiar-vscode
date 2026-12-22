@@ -57,9 +57,11 @@
     "familiar.sort",
     "familiar.stop",
     "familiar.stopTerminalCards",
+    "familiar.stopWatchingAll",
     "familiar.switchSession",
     "familiar.unarchive",
-    "familiar.ungroup"
+    "familiar.ungroup",
+    "familiar.watchAll"
   ],
   "views": [
     "familiar.archived",
@@ -109,6 +111,10 @@
       "scope": "machine"
     },
     "familiar.cards.terminalSessions": {
+      "type": "boolean",
+      "scope": "machine"
+    },
+    "familiar.cards.watchAll": {
       "type": "boolean",
       "scope": "machine"
     },

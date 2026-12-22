@@ -35,6 +35,7 @@ const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
 const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
+const watchAllSessions = require('./watch-all');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
@@ -206,6 +207,7 @@ function activate(context) {
     iconOf: (row) => data.statusIcon(model.iconNameOf(row, { folders: folders(), archived: row.kind === 'background' && data.archived(row, store.get()) })),
   });
   const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
+  const watch = watchAllSessions.register({ context, cfg, panels, life, configDir: host.configDir() });
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -970,6 +972,7 @@ function activate(context) {
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),
     ...terminal.commands,
+    ...watch.commands,
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {
@@ -996,6 +999,7 @@ function activate(context) {
       probe.start().then(() => terminal.apply());
     }
     terminal.onConfigChanged(e);
+    watch.onConfigChanged(e);
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 

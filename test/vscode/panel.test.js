@@ -29,7 +29,8 @@ test('open: one webview tab in the editor area, titled with the session label, w
     assert.equal(panel.webview.options.enableScripts, true);
     assert.equal(panel.creationOptions.retainContextWhenHidden, false, 'nothing is kept while the tab is hidden');
     const roots = panel.webview.options.localResourceRoots.map((u) => u.fsPath);
-    assert.deepEqual(roots, [path.join(path.resolve(__dirname, '..', '..'), 'media', 'panel')], 'only media/panel');
+    const repo = path.resolve(__dirname, '..', '..');
+    assert.deepEqual(roots, [path.join(repo, 'media', 'panel'), path.join(repo, 'dist', 'webview')], 'only media/panel and the built page files');
     const html = panel.webview.html;
     const nonce = /script-src 'nonce-([0-9a-f]+)'/.exec(html)[1];
     assert.match(html, new RegExp(`<script nonce="${nonce}" src="https://fake\\.vscode-cdn\\.net/[^"]*media/panel/panel\\.js">`));
@@ -106,7 +107,7 @@ test('ready: the host answers with init (state, diff, add-folder state); message
     const panel = await t.open(1);
     const init = panel.got('init')[0];
     assert.equal(init.v, protocol.PROTOCOL_VERSION);
-    assert.deepEqual(init.state, { v: 1, sessionId: sid(1), title: 'Session 1', bookmarksOpen: false, cwd: DOCS });
+    assert.deepEqual(init.state, { v: 2, sessionId: sid(1), title: 'Session 1', bookmarksOpen: false, cwd: DOCS });
     assert.deepEqual(init.controls, { addDir: 'noLive', newChat: 'enabled' });
     const before = t.calls.readDiff.length;
     for (const bad of [undefined, null, 'ready', 7, { type: 'history.open' }, { v: 2, type: 'chat.new' }, { v: 1, type: 'nope' }, { v: 1, type: 'bookmarks.toggle', open: 'yes' }]) {
@@ -440,7 +441,7 @@ test('reload: the serializer gives the saved state back, validated; the tab come
     assert.equal(t.panels.size, 1);
     panel.send({ v: 1, type: 'ready' });
     await waitFor(() => panel.got('init').length, 'init');
-    assert.deepEqual(panel.got('init')[0].state, { v: 1, sessionId: sid(5), title: 'Docs sweep', cwd: DOCS, bookmarksOpen: true });
+    assert.deepEqual(panel.got('init')[0].state, { v: 2, sessionId: sid(5), title: 'Docs sweep', cwd: DOCS, bookmarksOpen: true, scroll: null }, 'a tab saved by version 1 is migrated, not closed');
     await t.panels.open({ sessionId: sid(5), name: 'x', cwd: DOCS });
     assert.equal(t.all.length, 1, 'opening the restored session reveals the restored tab');
   } finally {
@@ -462,7 +463,7 @@ test('reload: a draft chat comes back as a draft', async () => {
 test('reload: a state that cannot be trusted closes the tab (another version, no identity, a bad id or folder, a duplicate)', async () => {
   const t = setup();
   try {
-    const bad = [undefined, null, 'x', { v: 2, sessionId: sid(1), title: 't' }, { v: 1, title: 't' }, { v: 1, sessionId: 'nope', title: 't' },
+    const bad = [undefined, null, 'x', { v: 3, sessionId: sid(1), title: 't' }, { v: 1, title: 't' }, { v: 1, sessionId: 'nope', title: 't' },
       { v: 1, sessionId: sid(1), title: 't', cwd: 'relative' }, { v: 1, sessionId: sid(1), draftId: 'd', title: 't' }];
     for (const state of bad) {
       const panel = await t.fake.restorePanel('familiar.panel', state);

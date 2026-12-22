@@ -31,12 +31,14 @@ function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entr
   const input = stubs ? undefined : { available: true, addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return { status: 'sent' }; } };
   const starter = stubs ? undefined : { available: true, start: async (draftId) => { calls.start.push(draftId); return { status: 'unavailable' }; } };
   const context = createContext(tempDir('test-panel-'));
-  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter });
+  // The session files of the panels' transcripts: a fake tree under .cache, never the real ~/.claude.
+  const configDir = path.join(tempDir('test-panel-config-'), 'claude');
+  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter, configDir });
   const subscriptions = panels.register();
   const events = [];
   subscriptions.push(panels.onDidEmit((e) => events.push(e)));
   return {
-    fake, panels, data, life, calls, events, context,
+    fake, panels, data, life, calls, events, context, configDir,
     /** The panels this run created, newest last. */
     get all() { return fake.state.panels; },
     /** Open session `n` and play the page's `ready`; resolves its panel. */

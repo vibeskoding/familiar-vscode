@@ -1,0 +1,72 @@
+'use strict';
+// The sentence of a finished tool-call group header (FC-TRN-29) and the figures that follow it (no `vscode` import, no Node module:
+// the page bundles this file too). Rows are the objects of `transcript-items.js` (`kind`, `state`, `file`, `add`, `del`).
+//
+// Parts, in this order: read, searched, fetched, ran, agents, used (any other tool, a message included), created, edited. A part
+// appears only when the group holds such a call. Reads and edits count DISTINCT files, the other parts count calls. One reads
+// "a" or "an" with the noun, more read the number; the first part starts with a capital, later parts in lowercase.
+
+/** Part order and the catalogue key of each (the "(s)" of the key is the noun). */
+const PARTS = Object.freeze([
+  ['read', 'tool.sum.read'], ['search', 'tool.sum.search'], ['fetch', 'tool.sum.fetch'], ['run', 'tool.sum.run'],
+  ['agent', 'tool.sum.agent'], ['other', 'tool.sum.other'], ['write', 'tool.sum.write'], ['edit', 'tool.sum.edit'],
+]);
+const PART_OF_KIND = Object.freeze({ read: 'read', search: 'search', fetch: 'fetch', run: 'run', agent: 'agent', message: 'other', other: 'other', write: 'write', edit: 'edit' });
+const DISTINCT = new Set(['read', 'edit']);
+const VOWEL = /^[aeiou]/i;
+
+/** `Read {n} file(s)` for `n`: "Read a file", "Read 3 files". `{n}` is followed by the noun with "(s)". */
+function phrase(template, n) {
+  const m = /\{n\} (\w+)\(s\)/.exec(template);
+  if (!m) return template.replace('{n}', String(n));
+  const noun = m[1];
+  const counted = n === 1 ? `${VOWEL.test(noun) ? 'an' : 'a'} ${noun}` : `${n} ${noun}s`;
+  return template.replace(m[0], counted);
+}
+
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/**
+ * `{ sentence, added, removed, blocked, stopped, count }` of a group's rows. `sentence` is the finished-group header text without
+ * the figures; `added` and `removed` sum the edit and write rows; `count` is the number of calls (thinking rows excluded). O(rows).
+ */
+function summarize(rows, t) {
+  const counts = new Map();
+  const files = new Map();
+  let added = 0;
+  let removed = 0;
+  let blocked = 0;
+  let stopped = 0;
+  let count = 0;
+  for (const row of rows) {
+    if (row.kind === 'think') continue;
+    count += 1;
+    const part = Object.prototype.hasOwnProperty.call(PART_OF_KIND, row.kind) ? PART_OF_KIND[row.kind] : 'other';
+    if (DISTINCT.has(part)) {
+      if (!files.has(part)) files.set(part, new Set());
+      files.get(part).add(row.file ? row.file.path : `#${count}`);
+    } else {
+      counts.set(part, (counts.get(part) || 0) + 1);
+    }
+    added += row.add || 0;
+    removed += row.del || 0;
+    if (row.state === 'blocked') blocked += 1;
+    if (row.state === 'stopped') stopped += 1;
+  }
+  const texts = [];
+  for (const [part, key] of PARTS) {
+    const n = DISTINCT.has(part) ? (files.get(part) || new Set()).size : counts.get(part) || 0;
+    if (n > 0) texts.push(phrase(t(key), n));
+  }
+  const sentence = texts.map((text, i) => (i === 0 ? text : lowerFirst(text))).join(', ');
+  return { sentence, added, removed, blocked, stopped, count };
+}
+
+/** The header of a group that is still running: "Running a command" for one command, else "{n} tool calls". */
+function runningHeader(rows, t) {
+  const calls = rows.filter((r) => r.kind !== 'think');
+  if (calls.length === 1 && calls[0].kind === 'run') return t('tool.running.run');
+  return t('tool.running.count', { n: calls.length });
+}
+
+module.exports = { summarize, runningHeader, phrase, PARTS };

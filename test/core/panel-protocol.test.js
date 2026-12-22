@@ -8,7 +8,7 @@ const copy = require('../../src/core/panel-copy');
 const SID = '00000000-0000-4000-8000-000000000001';
 // An absolute folder in the notation of the machine the test runs on (`/work/docs` is not absolute on Windows).
 const CWD = path.resolve('/work/docs');
-const state = (extra = {}) => ({ v: 1, sessionId: SID, title: 'Docs sweep', cwd: CWD, bookmarksOpen: false, ...extra });
+const state = (extra = {}) => ({ v: 2, sessionId: SID, title: 'Docs sweep', cwd: CWD, bookmarksOpen: false, ...extra });
 
 test('message: every host message carries the protocol version and its type, and an unknown type is refused', () => {
   assert.deepEqual(protocol.message('title', { title: 'x' }), { title: 'x', v: protocol.PROTOCOL_VERSION, type: 'title' });
@@ -41,14 +41,14 @@ test('parseInbound: keys the type does not declare are dropped, never passed on 
 });
 
 test('parseState: a valid session state round-trips; unknown keys are dropped', () => {
-  assert.deepEqual(protocol.parseState(state({ extra: 'x' })), state());
+  assert.deepEqual(protocol.parseState(state({ extra: 'x' })), state({ scroll: null }), 'unknown keys are dropped and a missing scroll is null');
   assert.deepEqual(protocol.parseState(state({ bookmarksOpen: true })).bookmarksOpen, true);
   assert.equal(protocol.parseState(state({ bookmarksOpen: 'yes' })).bookmarksOpen, false, 'only a real true opens the pane');
 });
 
 test('parseState: a draft (new chat) state has a draft id and no session id; a missing cwd is allowed', () => {
-  const draft = protocol.parseState({ v: 1, draftId: 'd1_a-B', title: 'New chat', bookmarksOpen: false });
-  assert.deepEqual(draft, { v: 1, draftId: 'd1_a-B', title: 'New chat', bookmarksOpen: false });
+  const draft = protocol.parseState({ v: 2, draftId: 'd1_a-B', title: 'New chat', bookmarksOpen: false });
+  assert.deepEqual(draft, { v: 2, draftId: 'd1_a-B', title: 'New chat', bookmarksOpen: false, scroll: null });
   assert.equal(protocol.keyOfState(draft), 'draft:d1_a-B');
   assert.equal(protocol.keyOfState(protocol.parseState(state())), SID);
 });
@@ -56,9 +56,9 @@ test('parseState: a draft (new chat) state has a draft id and no session id; a m
 test('parseState: refuses a state it cannot trust', () => {
   const bad = [
     undefined, null, 'x', [],
-    state({ v: 2 }), state({ v: undefined }), state({ v: '1' }),
+    state({ v: 3 }), state({ v: undefined }), state({ v: '2' }),
     state({ sessionId: 'not-a-uuid' }), state({ sessionId: undefined }), state({ draftId: 'd1' }),
-    { v: 1, draftId: 'has space', title: 't' }, { v: 1, draftId: '', title: 't' }, { v: 1, draftId: 'x'.repeat(65), title: 't' },
+    { v: 2, draftId: 'has space', title: 't' }, { v: 2, draftId: '', title: 't' }, { v: 2, draftId: 'x'.repeat(65), title: 't' },
     state({ cwd: 'relative/path' }), state({ cwd: '/a\0b' }), state({ cwd: `/${'a'.repeat(5000)}` }),
     state({ title: 42 }), state({ title: 'x'.repeat(4097) }),
   ];
@@ -69,7 +69,7 @@ test('parseState: a title is one clean line of at most 200 characters, with a fa
   assert.equal(protocol.parseState(state({ title: ' a\n\u202eb\u0007 ' })).title, 'a b');
   assert.equal(protocol.parseState(state({ title: '日本語 😀' })).title, '日本語 😀');
   assert.equal(protocol.parseState(state({ title: '\u0007\u202e ' })).title, 'session');
-  assert.equal(protocol.parseState({ v: 1, draftId: 'd', title: '', bookmarksOpen: false }).title, 'New chat');
+  assert.equal(protocol.parseState({ v: 2, draftId: 'd', title: '', bookmarksOpen: false }).title, 'New chat');
   assert.equal(protocol.parseState(state({ title: 'x'.repeat(protocol.MAX_TITLE_CHARS) })).title.length, protocol.MAX_TITLE_CHARS, 'limit');
   assert.equal(protocol.parseState(state({ title: 'x'.repeat(protocol.MAX_TITLE_CHARS + 1) })).title.length, protocol.MAX_TITLE_CHARS, 'limit + 1 is cut');
 });
@@ -120,7 +120,7 @@ test('check: every spec kind accepts what it describes and refuses its edges', (
 test('every schema of the protocol uses only specs that exist (a typo shows here)', () => {
   const probe = (spec) => protocol.check(spec, {}) || protocol.check(spec, null) || protocol.check(spec, 'x') || protocol.check(spec, true) || protocol.check(spec, 0) || protocol.check(spec, undefined);
   for (const [type, schema] of [...Object.entries(protocol.INBOUND), ...Object.entries(protocol.OUTBOUND)]) {
-    for (const [key, spec] of Object.entries(schema)) assert.ok(probe(spec) || spec.enum || spec.shape, `${type}.${key} has a known spec`);
+    for (const [key, spec] of Object.entries(schema)) assert.ok(probe(spec) || spec.enum || spec.shape || spec.array || (spec.nullable && (spec.nullable.shape || spec.nullable.enum)), `${type}.${key} has a known spec`);
   }
 });
 
@@ -148,20 +148,98 @@ test('parseInbound reads own properties only (an inherited key is not something 
 // ---------- state versions ----------
 
 test('migrate: an older state is brought up one version at a time; a missing or wrong step refuses', () => {
-  const steps = { 0: (state) => ({ ...state, v: 1, title: state.name, name: undefined }) };
-  const old = { v: 0, sessionId: SID, name: 'Docs sweep', bookmarksOpen: true };
+  const steps = { 1: (state) => ({ ...state, v: 2, title: state.name, name: undefined }) };
+  const old = { v: 1, sessionId: SID, name: 'Docs sweep', bookmarksOpen: true };
   const restored = protocol.parseState(old, { migrations: steps });
-  assert.deepEqual(restored, { v: 1, sessionId: SID, title: 'Docs sweep', bookmarksOpen: true });
-  assert.equal(protocol.parseState(old), undefined, 'no step for version 0: the tab cannot be trusted');
-  assert.equal(protocol.parseState(old, { migrations: { 0: (state) => ({ ...state, v: 5 }) } }), undefined, 'a step must move up by exactly one');
-  assert.equal(protocol.parseState(old, { migrations: { 0: () => 'not a state' } }), undefined);
-  assert.equal(protocol.parseState(old, { migrations: { 0: (state) => ({ ...state, v: 0 }) } }), undefined, 'a step that stays put cannot loop');
-  assert.equal(protocol.parseState({ ...old, v: 2 }, { migrations: steps }), undefined, 'a newer state (a downgrade) is not understood');
+  assert.deepEqual(restored, { v: 2, sessionId: SID, title: 'Docs sweep', bookmarksOpen: true, scroll: null });
+  assert.equal(protocol.parseState(old, { migrations: {} }), undefined, 'no step for version 1: the tab cannot be trusted');
+  assert.equal(protocol.parseState(old, { migrations: { 1: (state) => ({ ...state, v: 5 }) } }), undefined, 'a step must move up by exactly one');
+  assert.equal(protocol.parseState(old, { migrations: { 1: () => 'not a state' } }), undefined);
+  assert.equal(protocol.parseState(old, { migrations: { 1: (state) => ({ ...state, v: 1 }) } }), undefined, 'a step that stays put cannot loop');
+  assert.equal(protocol.parseState({ ...old, v: 3 }, { migrations: steps }), undefined, 'a newer state (a downgrade) is not understood');
 });
 
 test('migrate: a migrated state is validated like any other (a bad id after the step is refused)', () => {
-  const steps = { 0: (state) => ({ ...state, v: 1, sessionId: 'broken' }) };
-  assert.equal(protocol.parseState({ v: 0, sessionId: SID, title: 't' }, { migrations: steps }), undefined);
-  assert.deepEqual(Object.keys(protocol.MIGRATIONS), [], 'no migration is defined yet: add one with the first bump of STATE_VERSION');
-  for (const bad of [{ v: -1 }, { v: 0.5 }, { v: '0' }, { v: NaN }]) assert.equal(protocol.parseState({ ...bad, sessionId: SID, title: 't' }, { migrations: { 0: (x) => ({ ...x, v: 1 }) } }), undefined, JSON.stringify(bad));
+  const steps = { 1: (state) => ({ ...state, v: 2, sessionId: 'broken' }) };
+  assert.equal(protocol.parseState({ v: 1, sessionId: SID, title: 't' }, { migrations: steps }), undefined);
+  assert.deepEqual(Object.keys(protocol.MIGRATIONS), ['1'], 'one step so far: 1 to 2 adds the scroll position');
+  for (const bad of [{ v: -1 }, { v: 0.5 }, { v: '1' }, { v: NaN }]) assert.equal(protocol.parseState({ ...bad, sessionId: SID, title: 't' }, { migrations: { 1: (x) => ({ ...x, v: 2 }) } }), undefined, JSON.stringify(bad));
+});
+
+// ---------- E3: nested values, the transcript messages and the scroll state ----------
+
+const walk = (spec, visit) => {
+  visit(spec);
+  if (!spec || typeof spec !== 'object') return;
+  for (const inner of [spec.optional, spec.nullable, spec.array]) if (inner !== undefined) walk(inner, visit);
+  if (spec.shape) for (const inner of Object.values(spec.shape)) walk(inner, visit);
+};
+
+test('O-1: no inbound schema uses the opaque object spec, so a nested value always lists every key it accepts', () => {
+  for (const [type, schema] of Object.entries(protocol.INBOUND)) {
+    for (const [key, spec] of Object.entries(schema)) walk(spec, (s) => assert.notEqual(s, 'object', `${type}.${key} is an opaque object`));
+  }
+});
+
+test('O-1: sanitize rebuilds a shape and an array from the keys the schema names, at every depth', () => {
+  const spec = { shape: { a: { shape: { b: 'boolean', c: { array: { shape: { d: { int: [0, 9] } } }, max: 3 } } } } };
+  const dirty = { a: { b: true, evil: 1, c: [{ d: 1, x: 'y', __proto__: { p: 1 } }, { d: 2 }] }, top: 1 };
+  assert.deepEqual(protocol.sanitize(spec, dirty), { a: { b: true, c: [{ d: 1 }, { d: 2 }] } });
+  assert.equal(Object.prototype.hasOwnProperty.call(protocol.sanitize(spec, dirty).a, 'evil'), false);
+  assert.equal(protocol.sanitize(spec, { a: { b: true, c: [{ d: 10 }] } }), protocol.MISFIT, 'a nested value out of range');
+  assert.equal(protocol.sanitize(spec, { a: { b: true, c: [{ d: 1 }, { d: 1 }, { d: 1 }, { d: 1 }] } }), protocol.MISFIT, 'array limit + 1');
+  assert.deepEqual(protocol.sanitize(spec, { a: { b: false, c: [{ d: 1 }, { d: 1 }, { d: 1 }] } }).a.c.length, 3, 'array limit');
+  assert.equal(protocol.sanitize({ array: 'boolean', max: 2 }, 'not an array'), protocol.MISFIT);
+  assert.deepEqual(protocol.sanitize({ array: 'boolean', max: 0 }, []), []);
+});
+
+test('transcript.scroll: the nested scroll position keeps only its three keys; each is range checked (limit and limit + 1)', () => {
+  const ok = protocol.parseInbound({ v: 1, type: 'transcript.scroll', scroll: { anchor: 5, offset: -3, stick: false, path: '/etc/passwd' }, sessionId: SID });
+  assert.deepEqual(ok.msg, { v: 1, type: 'transcript.scroll', scroll: { anchor: 5, offset: -3, stick: false } });
+  const reason = (scroll) => protocol.parseInbound({ v: 1, type: 'transcript.scroll', scroll }).reason;
+  assert.equal(protocol.parseInbound({ v: 1, type: 'transcript.scroll', scroll: { anchor: protocol.MAX_INDEX, offset: 1000000, stick: true } }).ok, true);
+  for (const scroll of [{ anchor: protocol.MAX_INDEX + 1, offset: 0, stick: true }, { anchor: -1, offset: 0, stick: true }, { anchor: 0, offset: 1000001, stick: true }, { anchor: 1.5, offset: 0, stick: true }, { anchor: 0, offset: 0, stick: 'yes' }, { anchor: 0, offset: 0 }, null, 'x', []]) {
+    assert.equal(reason(scroll), 'payload', JSON.stringify(scroll));
+  }
+});
+
+test('transcript inbound messages: indexes are bounded, text limits hold at the boundary, unknown keys are dropped', () => {
+  const parse = (type, body) => protocol.parseInbound({ v: 1, type, ...body });
+  assert.deepEqual(parse('transcript.want', { epoch: 3, from: 0, to: 60, extra: 1 }).msg, { v: 1, type: 'transcript.want', epoch: 3, from: 0, to: 60 });
+  assert.equal(parse('transcript.want', { epoch: -1, from: 0, to: 1 }).ok, false);
+  assert.equal(parse('transcript.want', { epoch: 1, from: 0, to: protocol.MAX_INDEX + 1 }).ok, false);
+  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 100000 }).ok, true);
+  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 100001 }).ok, false);
+  assert.equal(parse('transcript.clip', { text: 'x'.repeat(300000) }).ok, true);
+  assert.equal(parse('transcript.clip', { text: 'x'.repeat(300001) }).ok, false);
+  assert.equal(parse('transcript.link', { url: 'x'.repeat(2048) }).ok, true);
+  assert.equal(parse('transcript.link', { url: 'x'.repeat(2049) }).ok, false);
+  assert.equal(parse('transcript.bookmark', { epoch: 1, id: 'x'.repeat(64) }).ok, true);
+  assert.equal(parse('transcript.bookmark', { epoch: 1, id: 'x'.repeat(65) }).ok, false);
+  for (const type of ['transcript.copy', 'transcript.open']) assert.deepEqual(parse(type, { epoch: 1, item: 9, path: '/x' }).msg, { v: 1, type, epoch: 1, item: 9 });
+  assert.equal(parse('transcript.file', { epoch: 1, item: 'a', row: 0 }).ok, false);
+});
+
+test('transcript host messages: a window of items, an append and the init carry only their declared keys; too many items are a programming error', () => {
+  const items = [{ k: 'user', i: 0 }];
+  assert.deepEqual(protocol.message('transcript.items', { epoch: 1, from: 0, items, extra: 1 }), { epoch: 1, from: 0, items, v: 1, type: 'transcript.items' });
+  assert.throws(() => protocol.message('transcript.items', { epoch: 1, from: 0, items: Array.from({ length: 101 }, () => ({})) }), /does not fit/);
+  const init = protocol.message('transcript.init', {
+    epoch: 2, status: 'ready', n: 1, est: [28], from: 0, items, copy: { strings: {}, verbs: [] }, bookmarks: ['a'], scroll: { anchor: 0, offset: 0, stick: true, evil: 1 }, working: { since: 5, phase: 'run', evil: 1 },
+  });
+  assert.deepEqual(init.scroll, { anchor: 0, offset: 0, stick: true });
+  assert.deepEqual(init.working, { since: 5, phase: 'run' });
+  assert.throws(() => protocol.message('transcript.init', { ...init, status: 'bogus' }), /does not fit/);
+  assert.throws(() => protocol.message('transcript.init', { ...init, est: [0] }), /does not fit/, 'a height is at least 1');
+  assert.deepEqual(protocol.message('transcript.working', { working: null }).working, null);
+  assert.deepEqual(protocol.message('transcript.bookmarks', { ids: ['a', 'b'] }).ids, ['a', 'b']);
+});
+
+test('state version 2: the scroll position is cleaned, bad values become null, and a version 1 state migrates with scroll null', () => {
+  assert.deepEqual(protocol.parseState(state({ scroll: { anchor: 4, offset: 7, stick: false, extra: 1 } })).scroll, { anchor: 4, offset: 7, stick: false });
+  for (const bad of [{ anchor: -1, offset: 0, stick: true }, { anchor: 'a', offset: 0, stick: true }, 'x', 5, [], { anchor: 1 }]) assert.equal(protocol.parseState(state({ scroll: bad })).scroll, null, JSON.stringify(bad));
+  assert.equal(protocol.parseState(state({ scroll: undefined })).scroll, null);
+  const migrated = protocol.parseState({ v: 1, sessionId: SID, title: 'Docs sweep', cwd: CWD, bookmarksOpen: true });
+  assert.deepEqual(migrated, { v: 2, sessionId: SID, title: 'Docs sweep', cwd: CWD, bookmarksOpen: true, scroll: null });
+  assert.equal(protocol.STATE_VERSION, 2);
 });

@@ -7,7 +7,8 @@ const tokens = require('../../src/core/panel-tokens');
 const { PANE_OVERLAY_BELOW_PX } = tokens;
 
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
-const css = fs.readFileSync(path.join(MEDIA, 'panel.css'), 'utf8');
+// The header and the transcript each have a stylesheet; both follow the same rules.
+const css = ['panel.css', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8')).join('\n');
 const px = (name) => Number.parseFloat(tokens.SIZES[name]);
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {
@@ -69,8 +70,29 @@ test('the pane overlay breakpoint in the stylesheet is the constant minus one pi
 });
 
 test('no spark, star or asterisk shape and no reference palette anywhere in the panel assets', () => {
-  const files = ['panel.css', 'panel.js'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'));
+  const files = ['panel.css', 'panel.js', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'));
   for (const source of [...files, require('../../src/core/panel-icons').svg('bookmark')]) {
     assert.doesNotMatch(source, /sparkle|starburst|star-full|asterisk|d97757|terracotta|cream/i);
   }
+});
+
+test('E3 tokens: the contract values of the transcript are the token values (LC rows), code text keeps its fixed pitch and a starting size', () => {
+  const expected = {
+    'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 11, 'tx-turn-gap': 38, 'tx-para-gap': 9, 'tx-leadin-gap': 14, 'tx-list-gap': 4,
+    'tx-block-pad-x': 11, 'tx-block-pad-y': 6, 'tx-block-radius': 5, 'tx-block-radius-lg': 6, 'tx-group-height': 29, 'tx-group-mark': 7, 'tx-group-text-start': 20,
+    'tx-row-pitch': 31, 'tx-dot': 8, 'tx-dot-center': 22.6, 'tx-label-start': 36.3, 'tx-desc-gap': 7.5, 'tx-path-line': 20.2, 'tx-badge-height': 15.5, 'tx-scroll-button': 29,
+    'tx-scroll-gap': 9, 'tx-code-line': 16,
+  };
+  for (const [name, value] of Object.entries(expected)) assert.equal(px(name), value, name);
+  // LC-231: the code line pitch is at most 0.80 of the body line pitch, and 15 to 17 px.
+  assert.ok(px('tx-code-line') <= 0.8 * px('tx-body-line') && px('tx-code-line') >= 15 && px('tx-code-line') <= 17);
+  // LC-140, LC-203: the row dot centre is about 16 right of the group mark centre (7 from the column left); the contract's 22.6 minus 7 is 15.6.
+  assert.ok(Math.abs(px('tx-dot-center') - px('tx-group-mark-center') - 16) <= 0.5);
+  // LC-203: the kind label starts 13.7 after the dot centre.
+  assert.ok(Math.abs(px('tx-label-start') - px('tx-dot-center') - 13.7) < 1e-9);
+});
+
+test('E3 tokens: syntax and diff colours are theme variables, and no token names a spark, a star or the reference palette', () => {
+  for (const name of Object.keys(tokens.COLOURS).filter((n) => n.startsWith('hl-') || n.startsWith('diff-'))) assert.match(tokens.COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
+  assert.doesNotMatch(JSON.stringify(tokens.ALL), /sparkle|starburst|d97757|terracotta|cream/i);
 });

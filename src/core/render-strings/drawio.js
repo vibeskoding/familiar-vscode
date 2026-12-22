@@ -5,4 +5,5 @@ module.exports = {
   'render.drawio.pages': 'Page',
   'render.drawio.pageNumber': 'Page {n}',
   'render.drawio.notDrawio': 'This is not a draw.io file',
+  'render.drawio.tooLarge': 'This diagram unpacks to more than can be drawn',
 };

@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('zlib');
+const { LIMITS } = require('../../../../src/webview/renderers/drawio/source');
 const { parseXml, decodeEntities } = require('../../../../src/webview/renderers/drawio/xml');
 const { pagesOf, mxfileFromPng } = require('../../../../src/webview/renderers/drawio/source');
 const { drawPage } = require('../../../../src/webview/renderers/drawio/svg');
@@ -141,4 +142,70 @@ test('detection: the fence, the file name and mxfile inside xml', () => {
   assert.equal(detect({ lang: 'drawio' }).kind, 'drawio');
   assert.equal(detect({ name: 'a.drawio' }).kind, 'drawio');
   assert.equal(detect({ lang: 'xml', head: s.PAGES }).kind, 'drawio');
+});
+
+/** Each sample of the security review (2026-12-23) finishes fast or is refused; the bound is generous for a loaded machine. */
+const quick = async (work) => {
+  const started = Date.now();
+  await work();
+  assert.ok(Date.now() - started < 4000, `${Date.now() - started} ms`);
+};
+
+test('guard: a 100 KB tag or attribute name is read in linear time', async () => {
+  const name = 'a'.repeat(100 * 1024);
+  await quick(() => {
+    parseXml(`<${name}></${name}>`);
+    parseXml(`<a ${name}></a>`);
+    parseXml(`<a ${`b${' '.repeat(100 * 1024)}`}c></a>`);
+  });
+});
+
+test('guard: a very long word wraps in linear time', async () => {
+  await quick(async () => {
+    assert.ok(wrap(['x'.repeat(500000)], 60, 12).length > 1000);
+    await svgOf(s.model([s.vertex('a', 'y'.repeat(200000), 'whiteSpace=wrap;', 0, 0, 60, 40)]));
+  });
+});
+
+test('guard: 40,000 unclosed <br and empty lines are stripped in linear time', async () => {
+  await quick(() => {
+    labelLines('<br'.repeat(40000), true);
+    labelLines('<br>'.repeat(200000), true);
+    labelLines(`${'\n'.repeat(200000)}x`, false);
+  });
+});
+
+test('guard: many labels on a long edge are placed in linear time', async () => {
+  const points = Array.from({ length: 20000 }, (_, i) => `<mxPoint x="${i}" y="${i % 2}"/>`).join('');
+  const labels = Array.from({ length: 5000 }, (_, i) => `<mxCell id="l${i}" value="x" vertex="1" parent="e"><mxGeometry x="0.5" relative="1" as="geometry"/></mxCell>`).join('');
+  const edgeCell = `<mxCell id="e" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="0" as="sourcePoint"/><mxPoint x="9" y="9" as="targetPoint"/><Array as="points">${points}</Array></mxGeometry></mxCell>`;
+  await quick(() => svgOf(s.model([edgeCell, labels])));
+});
+
+test('guard: a page or PNG chunk that inflates past the bound is refused, not held in memory', async () => {
+  const bomb = zlib.deflateRawSync(Buffer.alloc(LIMITS.bytes * 4, 0x61));
+  assert.ok(bomb.length < 300 * 1024);
+  const [page] = await pagesOf(`<mxfile><diagram>${bomb.toString('base64')}</diagram></mxfile>`);
+  await quick(() => assert.rejects(page.load(), { code: 'TOO_LARGE' }));
+  const data = Buffer.concat([Buffer.from('mxfile\0\0'), zlib.deflateSync(Buffer.alloc(LIMITS.bytes * 4, 0x61))]);
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length);
+  head.write('zTXt', 4, 'latin1');
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), head, data, Buffer.alloc(4)]);
+  await quick(() => assert.rejects(pagesOf(`data:image/png;base64,${png.toString('base64')}`), { code: 'TOO_LARGE' }));
+});
+
+test('guard: a page of too many elements is refused, and absurd sizes are held at the bound', async () => {
+  const [page] = await pagesOf(`<mxfile><diagram>${s.compressed(`<mxGraphModel>${'<a/>'.repeat(LIMITS.elements + 1)}</mxGraphModel>`)}</diagram></mxfile>`);
+  await assert.rejects(page.load(), { code: 'TOO_LARGE' });
+  const svg = await svgOf(s.model([s.vertex('a', 'x', 'fontSize=1e308;whiteSpace=wrap;', 1e308, -1e308, 1e308, 1e308)]));
+  assert.doesNotMatch(svg, /NaN|Infinity|e\+308/);
+});
+
+test('guard: repeated declarations are linear, and style words that name object members draw as a rectangle', async () => {
+  await quick(() => parseXml(`${'<!a>'.repeat(200000)}<a/>`));
+  const svg = await svgOf(s.model([
+    s.vertex('a', 'x', 'shape=constructor;', 0, 0, 40, 40), s.vertex('b', 'y', 'toString;__proto__;', 50, 0, 40, 40), s.edge('e', '', 'endArrow=constructor;', 'a', 'b'),
+  ]));
+  assert.doesNotMatch(svg, /undefined|NaN|\[native/);
 });

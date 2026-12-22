@@ -21,6 +21,9 @@ async function drawUrl(page, env) {
   return urlOf(drawPage(await page.load(), { dark: isDark(document.body) }).svg);
 }
 
+/** A guard that tripped, said in the panel's words. */
+const explained = (error, env) => (error.code === 'TOO_LARGE' ? new Error(env.t('render.drawio.tooLarge')) : error);
+
 function picture(url, name, env) {
   const img = h('img', { alt: name, draggable: 'false' });
   const set = (next) => {
@@ -52,17 +55,25 @@ function pickerNode(source, pages, first, url, env) {
       image.set(next);
       image.img.alt = nameOf(i);
     } catch (error) {
-      if (mine === turn) status.textContent = env.t('render.error', { message: error.message });
+      if (mine === turn) status.textContent = env.t('render.error', { message: explained(error, env).message });
     }
   });
   return h('div', { class: 'rnd-paged' }, select, status, image.img);
 }
 
 async function render(source, { env }) {
-  const pages = await (await library(env)).pagesOf(source);
-  if (!pages) throw new Error(env.t('render.drawio.notDrawio'));
-  const first = chosen.get(source) < pages.length ? chosen.get(source) : 0;
-  const url = await drawUrl(pages[first], env);
+  const { pagesOf } = await library(env);
+  let pages;
+  let first;
+  let url;
+  try {
+    pages = await pagesOf(source);
+    if (!pages) throw new Error(env.t('render.drawio.notDrawio'));
+    first = chosen.get(source) < pages.length ? chosen.get(source) : 0;
+    url = await drawUrl(pages[first], env);
+  } catch (error) {
+    throw explained(error, env);
+  }
   return pages.length === 1 ? { url } : { node: pickerNode(source, pages, first, url, env) };
 }
 
@@ -75,7 +86,5 @@ module.exports = {
     size: naturalSize,
     strings: { aria: 'render.drawio.aria' },
     render,
-    // The separate diagram panel zooms and pans (vscode/panel-diagram.js).
-    open: (result, source, env) => env.post('diagram.open', { url: result.url || result.node.querySelector('img').src, source }),
   },
 };

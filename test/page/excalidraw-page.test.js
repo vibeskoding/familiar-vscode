@@ -7,7 +7,6 @@ const { cleanup } = require('../core/helpers');
 const browser = require('./browser');
 const { openReply, drawn } = require('./canvas-samples');
 const s = require('../webview/renderers/excalidraw/sample');
-const { isDiagramUrl } = require('../../src/core/diagram-viewer');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -55,8 +54,9 @@ test('a scene in a json fence, full view and Show source', { skip }, async () =>
     await drawn(page, 'excalidraw');
     await page.evaluate("document.querySelector('figure[data-format=excalidraw] [aria-label=\"Open full view\"]').click(), true");
     await page.frames();
-    const opened = posted.find((m) => m.type === 'diagram.open');
-    assert.ok(opened && isDiagramUrl(opened.url), 'the separate panel accepts the drawing');
+    const opened = posted.find((m) => m.type === 'preview.open');
+    assert.ok(opened, 'the preview panel is asked to show the block');
+    assert.equal(opened.lang, 'json');
     await page.evaluate("document.querySelector('figure[data-format=excalidraw] .link-button').click(), true");
     assert.equal(await page.evaluate("document.querySelector('figure[data-format=excalidraw]').dataset.view"), 'source');
     await clean(page);

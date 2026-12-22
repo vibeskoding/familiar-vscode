@@ -24,30 +24,41 @@ function tagEnd(text, from) {
   return -1;
 }
 
-/** The index after a `<!DOCTYPE …>` with an optional `[ … ]` subset. */
+/** The index after a `<!DOCTYPE …>` with an optional `[ … ]` subset. O(length of the declaration). */
 function skipDoctype(text, from) {
-  const open = text.indexOf('[', from);
   const close = text.indexOf('>', from);
-  if (open >= 0 && open < close) {
-    const end = text.indexOf(']', open);
-    return end < 0 ? text.length : text.indexOf('>', end) + 1 || text.length;
-  }
-  return close < 0 ? text.length : close + 1;
+  if (close < 0) return text.length;
+  const open = text.slice(from, close).indexOf('[');
+  if (open < 0) return close + 1;
+  const end = text.indexOf(']', from + open);
+  return end < 0 ? text.length : text.indexOf('>', end) + 1 || text.length;
 }
 
-const ATTRIBUTE = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// The value is optional so that every match eats its whole name: with a required value a long name without one is scanned from each of
+// its characters.
+const ATTRIBUTE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
+
+/** A draw.io file that would take too much time or memory to draw: the source is shown instead. */
+const tooLarge = () => Object.assign(new Error('too large to draw'), { code: 'TOO_LARGE' });
 
 function element(body) {
   const name = /^[^\s/>]+/.exec(body);
   if (!name) throw new Error('invalid XML');
   const attrs = Object.create(null);
   ATTRIBUTE.lastIndex = name[0].length;
-  for (let m = ATTRIBUTE.exec(body); m; m = ATTRIBUTE.exec(body)) attrs[m[1]] = decodeEntities(m[2] === undefined ? m[3] : m[2]);
+  for (let m = ATTRIBUTE.exec(body); m; m = ATTRIBUTE.exec(body)) {
+    const value = m[2] === undefined ? m[3] : m[2];
+    if (value !== undefined) attrs[m[1]] = decodeEntities(value);
+  }
   return { name: name[0], attrs, children: [], text: '' };
 }
 
-/** The root element `{ name, attrs, children, text }` of an XML document. Throws on a document that does not close. */
-function parseXml(source) {
+/**
+ * The root element `{ name, attrs, children, text }` of an XML document. Throws on a document that does not close, and (`code`
+ * TOO_LARGE) on one with more than `maxElements` elements.
+ */
+function parseXml(source, { maxElements = Infinity } = {}) {
+  let elements = 0;
   const text = String(source).replace(/^﻿/, '');
   const stack = [];
   let root;
@@ -80,6 +91,8 @@ function parseXml(source) {
         const closed = stack.pop();
         if (!closed || closed.name !== body.slice(1).trim()) throw new Error('invalid XML');
       } else {
+        elements += 1;
+        if (elements > maxElements) throw tooLarge();
         const node = element(body);
         if (stack.length) stack[stack.length - 1].children.push(node);
         else if (!root) root = node;
@@ -95,4 +108,4 @@ function parseXml(source) {
 const child = (node, name) => node.children.find((c) => c.name === name);
 const childrenOf = (node, name) => node.children.filter((c) => c.name === name);
 
-module.exports = { parseXml, decodeEntities, child, childrenOf };
+module.exports = { parseXml, decodeEntities, tooLarge, child, childrenOf };

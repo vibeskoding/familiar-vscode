@@ -1,6 +1,6 @@
 'use strict';
 // A scene as SVG text, shown in an <img> (a data: URL): nothing in it runs or loads; only data: images and the bundled fonts are used.
-// Pure. O(elements + points + text), plus the hatch lines rough.js draws (bounded per shape, see rough.js).
+// Pure. O(elements + points + text), plus the hatch lines rough.js draws (bounded per shape and per scene, see rough.js).
 const { readScene, finite } = require('./scene');
 const rough = require('./rough');
 const { familyOf } = require('./metrics');
@@ -147,6 +147,7 @@ function drawScene(source, { dark = false, fonts = [] } = {}) {
   const { elements, background, files } = readScene(source);
   const ctx = { files, dark, defs: [], families: new Set(), frames: new Map(), labels: new Map() };
   prepare(elements, ctx);
+  rough.planHatching(elements);
   const [minX, minY, maxX, maxY] = extent(elements);
   const x = Math.floor(minX - PADDING);
   const y = Math.floor(minY - PADDING);

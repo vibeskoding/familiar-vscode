@@ -92,20 +92,35 @@ function route(edge, byId, origin) {
   return isOrtho ? orthogonal(path, start, end, source, target) : path;
 }
 
-/** The point at fraction `at` (0 to 1) of the polyline's length and the direction of that leg. O(points). */
-function alongPath(points, at) {
-  const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
-  let left = lengths.reduce((a, b) => a + b, 0) * Math.min(1, Math.max(0, at));
-  for (let i = 0; i < lengths.length; i += 1) {
-    if (left <= lengths[i] || i === lengths.length - 1) {
-      const k = lengths[i] ? left / lengths[i] : 0;
-      const a = points[i];
-      const b = points[i + 1];
-      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, angle: Math.atan2(b.y - a.y, b.x - a.x) };
-    }
-    left -= lengths[i];
+const measured = new WeakMap();
+
+/** The length of the polyline up to each of its points, computed once per path (an edge can hold many labels). */
+function lengthsOf(points) {
+  if (!measured.has(points)) {
+    const upTo = [0];
+    for (let i = 1; i < points.length; i += 1) upTo.push(upTo[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+    measured.set(points, upTo);
   }
-  return { ...points[0], angle: 0 };
+  return measured.get(points);
+}
+
+/** The point at fraction `at` (0 to 1) of the polyline's length and the direction of that leg. O(log points) after the first call. */
+function alongPath(points, at) {
+  if (points.length < 2) return { ...points[0], angle: 0 };
+  const upTo = lengthsOf(points);
+  const goal = upTo[upTo.length - 1] * Math.min(1, Math.max(0, at));
+  let low = 1;
+  let high = points.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (upTo[middle] < goal) low = middle + 1;
+    else high = middle;
+  }
+  const a = points[low - 1];
+  const b = points[low];
+  const leg = upTo[low] - upTo[low - 1];
+  const k = leg ? (goal - upTo[low - 1]) / leg : 0;
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, angle: Math.atan2(b.y - a.y, b.x - a.x) };
 }
 
 /** The path of a polyline: straight, with rounded corners, or a smooth curve through the middles. */
@@ -140,7 +155,7 @@ function arrow(type, tip, angle, size, filled) {
     return `M${at(dist - r, 0)} A${r},${r} 0 1 1 ${at(dist + r, 0)} A${r},${r} 0 1 1 ${at(dist - r, 0)} Z`;
   };
   const crow = `M${at(s, 0)} L${at(0, s / 2)} M${at(s, 0)} L${at(0, -s / 2)} M${at(s, 0)} L${at(0, 0)}`;
-  const head = {
+  const heads = {
     classic: () => ({ d: `M${at(0, 0)} L${at(s, s / 2)} L${at(s * 0.7, 0)} L${at(s, -s / 2)} Z`, filled, back: s * 0.7 }),
     classicThin: () => ({ d: `M${at(0, 0)} L${at(s, s / 3)} L${at(s * 0.7, 0)} L${at(s, -s / 3)} Z`, filled, back: s * 0.7 }),
     block: () => ({ d: `M${at(0, 0)} L${at(s, s / 2)} L${at(s, -s / 2)} Z`, filled, back: s }),
@@ -158,8 +173,8 @@ function arrow(type, tip, angle, size, filled) {
     ERzeroToMany: () => ({ d: `${crow} ${circle(s * 1.6)}`, open: true, back: 0 }),
     cross: () => ({ d: `M${at(s, s / 2)} L${at(0, -s / 2)} M${at(s, -s / 2)} L${at(0, s / 2)}`, open: true, back: 0 }),
     dash: () => ({ d: `M${at(s / 2, s / 2)} L${at(s / 2, -s / 2)}`, open: true, back: 0 }),
-  }[type];
-  return head ? head() : undefined;
+  };
+  return Object.prototype.hasOwnProperty.call(heads, type) ? heads[type]() : undefined;
 }
 
 module.exports = { route, alongPath, pathData, arrow, perimeter };

@@ -26,7 +26,5 @@ module.exports = {
     size: naturalSize,
     strings: { aria: 'render.excalidraw.aria' },
     render,
-    // The separate diagram panel zooms and pans (vscode/panel-diagram.js).
-    open: ({ url }, source, env) => env.post('diagram.open', { url, source }),
   },
 };

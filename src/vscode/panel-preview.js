@@ -6,6 +6,7 @@
 // runs the policy of the chat page (core/render-csp.js) and this host takes only `ready`, `copy` and `edit` from it.
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const panelCopy = require('../core/panel-copy');
@@ -13,6 +14,8 @@ const { renderCsp } = require('../core/render-csp');
 const { viewerHtml } = require('../core/diagram-viewer');
 const { isSourceOnly, restoredState, blockTitle } = require('../core/preview-viewer');
 const { cleanTitle } = require('../core/panel-protocol');
+const { realpathNoShare } = require('../core/safe-path');
+const { pagesOf } = require('../webview/renderers/drawio/source');
 const { formatFor } = require('../webview/renderers/registry');
 const { HEAD_CHARS } = require('../webview/renderers/detect');
 
@@ -23,6 +26,11 @@ const WEBVIEW_DIR = ['dist', 'webview'];
 /** A save is often several file events; the file is read once after they stop. */
 const RELOAD_MS = 100;
 const NOOP = () => {};
+/** A draw.io export: a picture that carries the diagram file inside it. */
+const DRAWIO_EXPORT = /\.drawio\.(svg|png)$/i;
+
+/** The user's own folders: a link into a network share is followed only inside one of them. */
+const ownFolders = () => [os.homedir(), ...(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath)];
 
 /** True when a format of the chat page draws this input. O(formats). */
 const drawable = (input) => {
@@ -41,15 +49,49 @@ async function headOf(file) {
   }
 }
 
+/** `file` with its links followed; throws when it leads to a network share outside the `trusted` folders, or is not there. */
+async function reach(file, trusted) {
+  const real = await realpathNoShare(file, trusted);
+  if (!real) throw new Error('not reachable');
+  return real;
+}
+
 /** Throws unless `file` is a regular file: a pipe or a device put where the file was would never end. */
 async function assertFile(file) {
   if (!(await fs.promises.stat(file)).isFile()) throw new Error('not a file');
 }
 
 /** The text of a file without a byte order mark. O(size). */
-async function textOf(file) {
-  await assertFile(file);
-  return (await fs.promises.readFile(file, 'utf8')).replace(/^\uFEFF/, '');
+async function textOf(file, trusted) {
+  const real = await reach(file, trusted);
+  await assertFile(real);
+  return (await fs.promises.readFile(real, 'utf8')).replace(/^\uFEFF/, '');
+}
+
+/** A PNG as the data URL the draw.io format reads. O(size). */
+async function pngOf(file, trusted) {
+  const real = await reach(file, trusted);
+  await assertFile(real);
+  return `data:image/png;base64,${(await fs.promises.readFile(real)).toString('base64')}`;
+}
+
+/**
+ * The source of a draw.io export to be drawn as draw.io: one with several pages (the page picker), or a one-page SVG that no picture
+ * format draws. Undefined otherwise: the picture itself (draw.io's own rendering) is the better view. O(size).
+ */
+async function drawnExport(file, trusted) {
+  const kind = DRAWIO_EXPORT.exec(file);
+  if (!kind) return undefined;
+  const png = kind[1].toLowerCase() === 'png';
+  const load = png ? pngOf : textOf;
+  try {
+    const source = await load(file, trusted);
+    const pages = await pagesOf(source);
+    if (!pages || (pages.length === 1 && (png || drawable({ name: path.basename(file), head: source })))) return undefined;
+    return { load, source };
+  } catch {
+    return undefined;
+  }
 }
 
 class PreviewPanel {
@@ -93,20 +135,27 @@ class PreviewPanel {
     return true;
   }
 
-  /** Show `file` (an absolute path that was checked to be a file). Resolves false when it is not one to draw: the caller opens it in the editor. */
-  async openFile(file) {
-    const content = await this.read(file);
+  /**
+   * Show `file` (an absolute path that was checked to be a file). `trusted` are the folders of the chat that names it, beside the user's
+   * own. Resolves false when it is not one to draw: the caller opens it in the editor.
+   */
+  async openFile(file, trusted = []) {
+    const content = await this.read(file, [...trusted, ...ownFolders()]);
     return content !== undefined && this.show(content);
   }
 
-  async read(file) {
+  async read(file, trusted) {
     const name = path.basename(file);
     if (isSourceOnly(name)) return undefined;
+    const shared = { id: file, file, name, trusted, title: cleanTitle(name, name) };
     try {
-      await assertFile(file);
-      const head = await headOf(file);
+      const drawn = await drawnExport(file, trusted);
+      if (drawn) return { ...shared, lang: 'drawio', ...drawn };
+      const real = await reach(file, trusted);
+      await assertFile(real);
+      const head = await headOf(real);
       if (head.includes('\0') || !drawable({ name, head })) return undefined;
-      return { id: file, file, name, lang: '', source: await textOf(file), title: cleanTitle(name, name) };
+      return { ...shared, lang: '', source: await textOf(file, trusted), load: textOf };
     } catch {
       return undefined;
     }
@@ -166,7 +215,7 @@ class PreviewPanel {
       panel.dispose();
       return;
     }
-    const content = saved.file ? await this.read(saved.file) : drawable({ lang: saved.lang, head: saved.source }) && { id: 'restored', name: '', ...saved };
+    const content = saved.file ? await this.read(saved.file, ownFolders()) : drawable({ lang: saved.lang, head: saved.source }) && { id: 'restored', name: '', ...saved };
     if (!content || this.panel) panel.dispose();
     else this.show(content, panel);
   }
@@ -220,9 +269,11 @@ class PreviewPanel {
 
   /** Read the file on show again and send it (the page redraws only a changed text); a file that cannot be read is said to be gone. */
   async reload(file) {
+    const shown = this.current;
+    if (!shown || shown.file !== file) return;
     let source;
     try {
-      source = await textOf(file);
+      source = await shown.load(file, shown.trusted);
     } catch {
       if (this.current && this.current.file === file) this.post({ type: 'gone' });
       return;

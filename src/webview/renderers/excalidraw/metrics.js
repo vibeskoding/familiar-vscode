@@ -11,6 +11,6 @@ const FAMILIES = Object.freeze({
   7: { name: 'Lilita One', file: 'lilita', ascender: 923, descender: -220, em: 1000, lineHeight: 1.15, fallback: 'sans-serif' },
   8: { name: 'Comic Shanns', file: 'comicshanns', ascender: 750, descender: -250, em: 1000, lineHeight: 1.25, fallback: 'cursive' },
 });
-const familyOf = (id) => FAMILIES[id] || FAMILIES[5];
+const familyOf = (id) => (Number.isInteger(id) && FAMILIES[id]) || FAMILIES[5];
 
 module.exports = { FAMILIES, familyOf };

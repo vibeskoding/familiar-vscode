@@ -11,8 +11,16 @@ const generator = roughjs.generator();
 const INK = '#1e1e1e';
 const HOLLOW = '#ffffff';
 const transparent = (c) => !c || c === 'transparent';
-/** Rough draws each hatch line: the gap grows with the size so one huge shape cannot make millions of them. */
+/**
+ * Rough draws each hatch line, and walks the shape one pixel at a time (whatever the gap), looking at its corners as it goes. So one
+ * shape gets at most MAX_HATCH_LINES, and a scene shares SCENE_HATCH_LINES lines and HATCH_WORK of pixels times corners; a shape past
+ * that is filled solid.
+ */
 const MAX_HATCH_LINES = 2000;
+const SCENE_HATCH_LINES = 60000;
+const HATCH_WORK = 2e7;
+const CORNERS = 4;
+const MIN_HATCH_LINES = 8;
 const FILLS = ['solid', 'hachure', 'cross-hatch', 'zigzag'];
 
 function options(el) {
@@ -27,13 +35,45 @@ function options(el) {
     disableMultiStroke: !solid,
     strokeWidth: solid ? width : width + 0.5,
     fillWeight: width / 2,
-    hachureGap: Math.max(width * 4, size / MAX_HATCH_LINES, 1),
+    hachureGap: Math.max(width * 4, el.extent / el.hatchLines, 1),
     roughness: small ? Math.min(el.roughness, 0.5) : el.roughness,
     stroke: colour(el.strokeColor, INK),
     preserveVertices: el.roughness < 2,
     fill: transparent(el.backgroundColor) ? undefined : colour(el.backgroundColor, undefined),
     fillStyle: FILLS.includes(el.fillStyle) ? el.fillStyle : 'hachure',
   };
+}
+
+/** The longer side of what the shape covers: its points where it has them (width and height need not match them), else its box. */
+function extentOf(el) {
+  let [minX, minY, maxX, maxY] = [0, 0, Math.abs(el.width), Math.abs(el.height)];
+  for (const [x, y] of el.points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return Math.max(maxX - minX, maxY - minY);
+}
+
+/** Share the scene's hatch lines out to its filled shapes (`el.hatchLines`, `el.extent`). O(elements + points). */
+function planHatching(elements) {
+  let lines = SCENE_HATCH_LINES;
+  let work = HATCH_WORK;
+  for (const el of elements) {
+    el.extent = extentOf(el);
+    el.hatchLines = MAX_HATCH_LINES;
+    if (transparent(el.backgroundColor) || el.fillStyle === 'solid') continue;
+    const passes = el.fillStyle === 'cross-hatch' ? 2 : 1;
+    const cost = el.extent * Math.max(CORNERS, el.points.length) * passes;
+    const wanted = Math.min(MAX_HATCH_LINES, Math.ceil(el.extent / Math.max(el.strokeWidth * 4, 1)));
+    if (cost > work || lines < Math.min(wanted, MIN_HATCH_LINES)) el.fillStyle = 'solid';
+    else {
+      el.hatchLines = Math.max(1, Math.min(wanted, lines));
+      lines -= el.hatchLines * passes;
+      work -= cost;
+    }
+  }
 }
 
 /** The SVG of a rough drawable. */
@@ -104,7 +144,7 @@ const HEADS = Object.freeze({
 
 /** The arrow head `type` at `tip`, the line arriving from `from`. */
 function arrowhead(el, type, tip, from) {
-  const head = HEADS[type];
+  const head = Object.prototype.hasOwnProperty.call(HEADS, type) ? HEADS[type] : undefined;
   const length = Math.hypot(tip[0] - from[0], tip[1] - from[1]);
   if (!head || !length) return '';
   const size = Math.min(head.size, length * (type === 'arrow' || type.startsWith('crowfoot') ? 1 : 0.5));
@@ -164,4 +204,4 @@ function freedraw(el) {
   return background + tag('path', { d, fill: colour(el.strokeColor, INK), stroke: 'none' });
 }
 
-module.exports = { rectangle, diamond, ellipse, linear, arrow, freedraw, radius };
+module.exports = { rectangle, diamond, ellipse, linear, arrow, freedraw, radius, planHatching };

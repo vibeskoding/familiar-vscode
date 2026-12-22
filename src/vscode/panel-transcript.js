@@ -391,14 +391,14 @@ class Transcripts {
       if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
     }
     if (entry.disposed) return;
-    if (found.state === 'exists') await this.openFound(found.real || target.abs, line, col);
+    if (found.state === 'exists') await this.openFound(found.real || target.abs, line, col, trusted);
     else if (found.state === 'dir') await this.open.dir(found.real || target.abs);
     else this.notice(entry, this.willBeWritten(entry, target.abs, place) ? 'pending' : 'missing', written);
   }
 
   /** A file of a type a format draws opens in the preview tab; a path with a line, and every other file, opens in the editor. */
-  async openFound(file, line, col) {
-    if (!line && this.preview && await this.preview.openFile(file)) return;
+  async openFound(file, line, col, trusted) {
+    if (!line && this.preview && await this.preview.openFile(file, trusted)) return;
     await this.open.file(file, line, col);
   }
 

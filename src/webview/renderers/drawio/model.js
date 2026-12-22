@@ -2,9 +2,11 @@
 // The cells of one `mxGraphModel`: style, value, geometry, parent and children, with absolute positions. Pure. O(cells).
 const { child, childrenOf } = require('./xml');
 
+/** Coordinates and sizes beyond this are not a drawing; they are held at the bound. */
+const MAX_MAGNITUDE = 1e6;
 const number = (value, fallback = 0) => {
   const n = Number.parseFloat(value);
-  return Number.isFinite(n) ? n : fallback;
+  return Number.isFinite(n) ? Math.min(MAX_MAGNITUDE, Math.max(-MAX_MAGNITUDE, n)) : fallback;
 };
 
 /** `key=value;name;` as `{ key: value }`; the words without `=` are the style names (`ellipse`, `swimlane`), kept in `names`. */

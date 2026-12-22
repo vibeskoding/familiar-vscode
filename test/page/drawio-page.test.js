@@ -7,7 +7,6 @@ const { cleanup } = require('../core/helpers');
 const browser = require('./browser');
 const { openReply, drawn } = require('./canvas-samples');
 const s = require('../webview/renderers/drawio/sample');
-const { isDiagramUrl } = require('../../src/core/diagram-viewer');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -60,9 +59,9 @@ test('page picker, Show source and full view', { skip }, async () => {
     await page.evaluate("document.querySelector('figure[data-format=drawio] [aria-label=\"Open full view\"]').click(), true");
     await page.waitFor('true');
     await page.frames();
-    const opened = posted.find((m) => m.type === 'diagram.open');
-    assert.ok(opened && isDiagramUrl(opened.url), 'the separate panel accepts the drawing');
-    assert.match(decodeURIComponent(opened.url), /retries/);
+    const opened = posted.find((m) => m.type === 'preview.open');
+    assert.ok(opened, 'the preview panel is asked to show the block');
+    assert.match(opened.source, /<mxfile/);
     await page.evaluate("document.querySelector('figure[data-format=drawio] .link-button').click(), true");
     assert.equal(await page.evaluate("document.querySelector('figure[data-format=drawio]').dataset.view"), 'source');
     await clean(page);

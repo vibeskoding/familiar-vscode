@@ -80,3 +80,34 @@ test('detection: the fence, the file name and a scene inside json', () => {
   assert.equal(detect({ name: 'a.excalidraw' }).kind, 'excalidraw');
   assert.equal(detect({ lang: 'json', head: s.SCENE }).kind, 'excalidraw');
 });
+
+/** Each sample of the security review (2026-12-23); the time bound is generous for a loaded machine. */
+const bounded = (elements) => {
+  const started = Date.now();
+  const { svg } = drawScene(scene(elements));
+  assert.ok(Date.now() - started < 8000, `${Date.now() - started} ms`);
+  assert.ok(svg.length < 3e7, `${svg.length} characters`);
+  finiteSvg(svg);
+  return svg;
+};
+
+test('guard: an ellipse 1e308 wide', () => {
+  const svg = bounded([{ type: 'ellipse', width: 1e308, height: 1e308 }]);
+  assert.doesNotMatch(svg, /e\+308/);
+  bounded([{ type: 'ellipse', width: 1e308, height: 1e308, backgroundColor: '#ff0000', strokeWidth: 1e-9, roughness: 1e308 }]);
+});
+
+test('guard: a closed filled line with no width or height and points far out', () => {
+  bounded([{ type: 'line', width: 0, height: 0, backgroundColor: '#ff0000', strokeWidth: 0, points: [[0, 0], [4e6, 0], [4e6, 4e6], [0, 4e6], [0, 0]] }]);
+});
+
+test('guard: many filled shapes and a many-cornered one share a bounded number of hatch lines', () => {
+  bounded(Array.from({ length: 2000 }, (_, i) => s.base(`w${i}`, 'rectangle', 0, 0, 1e6, 1e6, { backgroundColor: '#eee' })));
+  bounded(Array.from({ length: 3000 }, (_, i) => s.base(`h${i}`, 'rectangle', 0, 0, 9000, 9000, { backgroundColor: '#eee', fillStyle: 'cross-hatch', strokeWidth: 0.1 })));
+  const corners = Array.from({ length: 20000 }, (_, i) => [(i % 2) * 1e6, i * 50]);
+  bounded([s.base('p', 'line', 0, 0, 0, 0, { backgroundColor: '#eee', points: [...corners, [0, 0]] })]);
+});
+
+test('guard: values that name object members are ignored', () => {
+  bounded([s.base('a', 'arrow', 0, 0, 100, 0, { points: [[0, 0], [100, 0]], endArrowhead: 'constructor' }), s.words('t', 'x', 0, 20, 50, { fontFamily: 'constructor', textAlign: 'toString' })]);
+});

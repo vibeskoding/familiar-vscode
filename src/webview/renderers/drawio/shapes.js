@@ -158,10 +158,12 @@ const ALIASES = Object.freeze({
   'mxgraph.basic.cross2': 'cross', 'mxgraph.basic.rect': 'rectangle', 'mxgraph.bpmn.task': 'rectangle', 'mxgraph.bpmn.event': 'ellipse', 'mxgraph.bpmn.gateway2': 'rhombus', 'mxgraph.bpmn.shape': 'ellipse',
 });
 
+const own = (table, key) => (Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined);
+
 /** `{ name, known }` of a vertex: the shape of its `shape=` style, else its first style name. */
 function shapeName({ style, names }) {
-  const raw = style.shape || names.find((n) => SHAPES[n] || ALIASES[n]) || 'rectangle';
-  const name = SHAPES[raw] ? raw : ALIASES[raw];
+  const raw = style.shape || names.find((n) => own(SHAPES, n) || own(ALIASES, n)) || 'rectangle';
+  const name = own(SHAPES, raw) ? raw : own(ALIASES, raw);
   return name ? { name, known: true } : { name: 'rectangle', known: false, raw };
 }
 

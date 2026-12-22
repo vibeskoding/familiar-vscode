@@ -1,0 +1,853 @@
+[
+ {
+  "name": "fence exact info string",
+  "text": "Text before.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n\nAfter.",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "fence with trailing spaces in info",
+  "text": "```familiar-digest  \n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "tilde fence",
+  "text": "~~~familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n~~~",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "four backtick fence",
+  "text": "````familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n````",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "fence indented three spaces",
+  "text": "   ```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n   ```",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "fence indented four spaces is code, not a fence",
+  "text": "    ```familiar-digest\n    {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n    ```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "info string case differs",
+  "text": "```Familiar-Digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "info string with suffix",
+  "text": "```familiar-digest2\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "info string with a second word",
+  "text": "```familiar-digest extra\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "info string json",
+  "text": "```json\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "block inside a longer fence is text",
+  "text": "````markdown\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n````",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "block inside a tilde fence is text",
+  "text": "~~~text\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n~~~",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "closing fence shorter than the opening does not close",
+  "text": "````familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [
+    {
+     "status": "open"
+    }
+   ],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "unclosed fence",
+  "text": "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [
+    {
+     "status": "open"
+    }
+   ],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "closing fence with text after it does not close",
+  "text": "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n``` x\n",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [
+    {
+     "status": "open"
+    }
+   ],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "backtick info string holding a backtick is not a fence",
+  "text": "```familiar-digest`x\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "version 2 block",
+  "text": "```familiar-digest\n{\"v\":2,\"items\":[]}\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [
+    {
+     "status": "version",
+     "version": 2
+    }
+   ],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "unreadable block",
+  "text": "```familiar-digest\n{\"v\":1,\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [
+    {
+     "status": "invalid"
+    }
+   ],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "two blocks with the same key keep none of its items",
+  "text": "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"first\"}]}\n```\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"second\"}]}\n```",
+  "expect": {
+   "items": [],
+   "invalid": [
+    {
+     "index": -1,
+     "field": "key",
+     "reason": "duplicate"
+    },
+    {
+     "index": -1,
+     "field": "key",
+     "reason": "duplicate"
+    }
+   ],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "bad block and good block",
+  "text": "```familiar-digest\nnope\n```\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [
+    {
+     "status": "invalid"
+    }
+   ],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "crlf line endings",
+  "text": "```familiar-digest\r\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\r\n```",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "fence wins over the list",
+  "text": "```familiar-digest\n{\"v\":1,\"items\":[]}\n```\n\nDecided for you\n1. a thing",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "unreadable fence also wins over the list",
+  "text": "```familiar-digest\nnope\n```\n\nDecided for you\n1. a thing",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [
+    {
+     "status": "invalid"
+    }
+   ],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "heuristic plain heading",
+  "text": "Some text\n\nDecided for you\n1. Use Mermaid\n2. Keep the table\n\nAfter.",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "source": "text"
+    },
+    {
+     "kind": "decision",
+     "key": "d:2",
+     "n": 2,
+     "text": "Keep the table",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic heading with hashes",
+  "text": "Some text\n\n## Decided for you\n1. Use Mermaid\n\nAfter.",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic bold heading",
+  "text": "Some text\n\n**Decided for you**\n1. Use Mermaid\n\nAfter.",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic colon heading",
+  "text": "Some text\n\nDecided for you:\n1. Use Mermaid\n\nAfter.",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic case insensitive",
+  "text": "Some text\n\nDECIDED FOR YOU\n1. Use Mermaid\n\nAfter.",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic item markers",
+  "text": "Some text\n\nDecided for you\n1. one\n#2 two\n3) three\n4: four\n\nAfter.",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "one",
+     "undoable": true,
+     "source": "text"
+    },
+    {
+     "kind": "decision",
+     "key": "d:2",
+     "n": 2,
+     "text": "two",
+     "undoable": true,
+     "source": "text"
+    },
+    {
+     "kind": "decision",
+     "key": "d:3",
+     "n": 3,
+     "text": "three",
+     "undoable": true,
+     "source": "text"
+    },
+    {
+     "kind": "decision",
+     "key": "d:4",
+     "n": 4,
+     "text": "four",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic stops at a blank line",
+  "text": "Decided for you\n1. one\n\n2. two",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "one",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic stops at a line that does not match",
+  "text": "Decided for you\n1. one\nplain\n2. two",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "one",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic number zero skipped",
+  "text": "Decided for you\n0. zero\n1. one",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "one",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic ten digit number ends the list",
+  "text": "Decided for you\n1. one\n1234567890. big\n3. three",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "one",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic repeated number last wins",
+  "text": "Decided for you\n1. old\n1. new",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "new",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic never makes a question",
+  "text": "Decided for you\n1. Should we use Mermaid? Options: yes, no",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "Should we use Mermaid? Options: yes, no",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic phrase inside a sentence",
+  "text": "The things Decided for you are below.\n1. one",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic heading with extra words",
+  "text": "Decided for you today\n1. one",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic not read inside a code fence",
+  "text": "```\nDecided for you\n1. one\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic list inside a code fence after the heading",
+  "text": "Decided for you\n```\n1. one\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic heading in a code fence list after it",
+  "text": "~~~\nDecided for you\n~~~\n1. one",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic text keeps unsafe characters for display",
+  "text": "Decided for you\n1. a\u202eb",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "a\u202eb",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "no marker at all",
+  "text": "Just a reply with `code` and\n```js\nlet a = 1;\n```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "empty text",
+  "text": "",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ }
+]

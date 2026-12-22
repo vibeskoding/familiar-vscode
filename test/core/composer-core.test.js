@@ -91,9 +91,9 @@ test('parseState keeps a valid draft and survives a bad one (the tab is restored
 test('the menu has the contract sections in order with 2, 8, 5, 10, 3, 1 (usage; sign-in is a note, DV-P3) and 3 rows', () => {
   const sections = menu.build({ facts: { live: true } });
   assert.deepEqual(sections.map((s) => s.id), ['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
-  assert.deepEqual(sections.map((s) => s.rows.length), [3, 8, 5, 10, 3, 2, 3]);
+  assert.deepEqual(sections.map((s) => s.rows.length), [3, 9, 5, 10, 3, 2, 3]);
   assert.equal(sections[0].rows[2].id, 'shell', 'the Shell command row puts the box in Shell state');
-  assert.deepEqual(sections.find((s) => s.id === 'session').rows.map((r) => r.id), ['rewind', 'bookmarks', 'export', 'clear', 'compact', 'agents', 'runs', 'btw']);
+  assert.deepEqual(sections.find((s) => s.id === 'session').rows.map((r) => r.id), ['rewind', 'bookmarks', 'export', 'clear', 'compact', 'agents', 'digest', 'runs', 'btw']);
   assert.equal(sections.find((s) => s.id === 'account').rows[1].state, 'note');
 });
 

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 - Selecting text in the chat panel shows a small toolbar next to the end of the selection with Copy, Quote and Side question, reachable with Tab. Copy confirms in place; Side question opens the popup with the selected text as the quoted context (asking with no typed question asks the text itself). Selecting no longer copies by itself.
 - Mermaid diagrams in the chat panel are drawn in a clean rounded box with Show source, Expand and Copy; Expand opens the diagram in a separate editor tab with zoom, fit, 100%, pan, Copy source and Show source. The limits on the number and size of diagrams are gone.
+- Decision digest in the chat panel: an assistant reply that ends with a `familiar-digest` block gets answer buttons, and a **Decisions** chip in the status row under the message box shows what waits for you ("2 waiting"). The chip opens a list of every open question and decision of the session, newest first with its age, with the answered ones muted below; a new item waits behind an "N new" button so no row moves under the pointer. A click sends the answer at once as your own message with the text shown under the button (`O-4: yes`); Shift+Click puts it in the message box instead; Undo puts `undo #3` in the box for you to send. The text is always built by Familiar from what the button shows, never by the assistant. New settings `familiar.digest.enabled` and `familiar.digest.answerMode` (`send` or `draft`).
 
 ### Changed
 - The status column of the session tree is even: a working session shows a ring of the size and weight of the dot and ring bullets with a turning arc in Familiar's amber (a light and a dark file in `media/`), instead of the larger, thinner blue spinner. The row's description and screen-reader label still say "Working"; the arc stops under reduced motion.
@@ -31,7 +32,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The approval hook of terminal sessions waits for an answer only when a Familiar tab for the session shows the request: the panel acknowledges it within moments, and without an acknowledgement in 2 seconds the hook lets the terminal (or a `claude -p` run) decide, so scripts are not held up for ten minutes.
 - A session that waits in a terminal Familiar cannot answer (an external terminal, the Claude Code panel) shows a read-only card in its Familiar tab: the full request and the line "This request is waiting in the terminal where the session started". It has no button and writes nothing; it reads the CLI's own session file and the session's transcript.
 
-57 commands and 20 settings in total (5 commands and 7 settings added).
+57 commands and 22 settings in total (5 commands and 9 settings added).
 
 ### Fixed
 - Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).

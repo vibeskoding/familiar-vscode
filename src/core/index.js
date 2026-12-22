@@ -2,6 +2,9 @@
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
   'agents-copy': require('./agents-copy'),
+  'digest-copy': require('./digest-copy'),
+  'digest-tokens': require('./digest-tokens'),
+  'digest-view': require('./digest-view'),
   'agents-ledger': require('./agents-ledger'),
   'agents-model': require('./agents-model'),
   'agents-output': require('./agents-output'),
@@ -42,6 +45,12 @@ module.exports = {
   diffrebuild: require('./diffrebuild'),
   diffsnip: require('./diffsnip'),
   diffstat: require('./diffstat'),
+  'digest-index': require('./digest-index'),
+  'digest-parse': require('./digest-parse'),
+  'digest-protocol': require('./digest-protocol'),
+  'digest-schema': require('./digest-schema'),
+  'digest-text': require('./digest-text'),
+  'digest-wire': require('./digest-wire'),
   'git-head': require('./git-head'),
   grouping: require('./grouping'),
   'hook-protocol': require('./hook-protocol'),

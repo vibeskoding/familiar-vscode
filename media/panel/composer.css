@@ -932,3 +932,59 @@
 .cmp-status[data-fit="natural"] .cmp-branch {
   flex: none;
 }
+
+/* The decision digest's chip in the status row (docs/chat-panel/design/decision-digest.md section 5.2); its dialog is in agents.css. */
+.cmp-digest {
+  gap: var(--familiar-dgs-chip-gap);
+  min-width: var(--familiar-dgs-chip-min);
+  height: var(--familiar-dgs-chip-height);
+  padding-inline: var(--familiar-dgs-chip-gap);
+  border-radius: var(--familiar-dgs-button-radius);
+  color: var(--familiar-fg);
+}
+
+.cmp-digest:hover {
+  background: var(--familiar-hover);
+}
+
+/* The row is a little taller while the chip shows, so its hit area is 26 high (the chip's own rule, spec 5.2). */
+.cmp-status:has(.cmp-digest:not([hidden])) {
+  height: var(--familiar-dgs-chip-height);
+}
+
+.cmp-digest .dgs-dot {
+  flex: none;
+  width: var(--familiar-dgs-dot);
+  height: var(--familiar-dgs-dot);
+  border-radius: 50%;
+  background: var(--familiar-dgs-dot-colour);
+}
+
+.cmp-digest[data-kind="decided"] {
+  color: var(--familiar-muted);
+}
+
+.cmp-digest[data-kind="decided"] .dgs-dot {
+  display: none;
+}
+
+.cmp-digest .dgs-count {
+  display: none;
+}
+
+/* Below 400 px the words drop and the count stays as a badge; the accessible name does not change. */
+@media (max-width: 399px) {
+  .cmp-digest .cmp-stat-text {
+    display: none;
+  }
+
+  .cmp-digest .dgs-count {
+    display: inline-block;
+    min-width: var(--familiar-dgs-small-size);
+    padding-inline: var(--familiar-dgs-row-gap);
+    border-radius: var(--familiar-dgs-button-radius);
+    background: var(--familiar-dgs-chip-bg);
+    color: var(--familiar-dgs-chip-fg);
+    text-align: center;
+  }
+}

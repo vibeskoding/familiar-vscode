@@ -31,7 +31,7 @@ The id of the trash command still says "permanently" although its label is **Del
 
 ### Settings
 
-A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface. The scope of a setting (where a user can set it) is: `familiar.claudePath` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.cards.terminalSessions` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
+A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface. The scope of a setting (where a user can set it) is: `familiar.claudePath` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.cards.terminalSessions` is `machine`, `familiar.digest.answerMode` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
 
 | Key | Type | Values |
 |---|---|---|
@@ -39,6 +39,8 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.attachInTerminal.enabled` | boolean | true or false |
 | `familiar.composer.attachOpenFile` | boolean | true or false |
 | `familiar.composer.attachSelection` | boolean | true or false |
+| `familiar.digest.answerMode` | string | `send` or `draft` |
+| `familiar.digest.enabled` | boolean | true or false |
 | `familiar.officialPanel.enabled` | boolean | true or false |
 | `familiar.keepOnClose` | boolean | true or false |
 | `familiar.contextRing.threshold` | number | any number from 0 to 100 |

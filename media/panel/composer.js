@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'digest', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -421,7 +421,7 @@
     el.ctxtext.hidden = !session.ctx;
     el.ctxtext.textContent = session.ctx || '';
     el.ctxtext.title = session.ctx ? t('cmp.ctx.text.aria', { text: session.ctx }) : '';
-    el.status.hidden = [el.branch, el.pr, el.tasks, el.ctxtext].every((node) => node.hidden);
+    el.status.hidden = [el.branch, el.pr, el.tasks, el.ctxtext, el.digest].every((node) => node.hidden);
     layoutStatus();
   }
 
@@ -1187,6 +1187,26 @@
       notice(String(msg.text || ''), msg.tone, msg.action);
     },
     'composer.focus': () => el.text.focus(),
+    // Text the user chose with a click (a digest button with Shift, Undo, Something else): after the draft and a blank line, never replacing it; the caret goes after it.
+    'composer.insert': (msg) => {
+      const added = typeof msg.text === 'string' ? msg.text : '';
+      if (!added) return;
+      const current = el.text.value;
+      const gap = !current.trim() ? '' : current.endsWith('\n\n') ? '' : current.endsWith('\n') ? '\n' : '\n\n';
+      el.text.value = !current.trim() ? plain(added) : `${current}${gap}${added}`;
+      el.text.setSelectionRange(el.text.value.length, el.text.value.length);
+      renderAll();
+      saveDraft();
+      if (msg.focus) el.text.focus();
+    },
+    // A bubble that is not going out (a digest send refused): it goes, and the box keeps what the user typed.
+    'input.dropped': (msg) => {
+      pending.delete(msg.clientId);
+      queued.delete(msg.clientId);
+      unsent = unsent.filter((u) => u.clientId !== msg.clientId);
+      if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
+      saveDraft();
+    },
     'input.delivery': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;

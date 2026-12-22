@@ -694,3 +694,349 @@
     outline: var(--familiar-focus-width) solid Highlight;
   }
 }
+
+/* ---- The decision digest: the dialog and the row (docs/chat-panel/design/decision-digest.md sections 5.3, 8; the footer chip is in composer.css). ----
+   The dialog is the Agents popup's own layer, dialog, head and scroll (classes agt-*); the rules below add what the digest needs. Only tokens. */
+.dgs-head-bar {
+  height: auto;
+  min-height: var(--familiar-agt-head-height);
+  align-items: flex-start;
+  padding-block: var(--familiar-agt-row-pad) 0;
+}
+
+.dgs-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dgs-summary-line {
+  margin: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.dgs-new {
+  order: 1;
+  flex: none;
+  box-sizing: border-box;
+  min-height: var(--familiar-dgs-new-height);
+  padding: 0 var(--familiar-dgs-button-pad-x);
+  border: 0;
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-primary-bg);
+  color: var(--familiar-dgs-primary-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dgs-head-bar .agt-close {
+  order: 2;
+  margin-inline-start: 0;
+}
+
+.dgs-new:hover {
+  background: var(--familiar-dgs-primary-hover);
+}
+
+.dgs-block[hidden],
+.dgs-new[hidden],
+.dgs-empty[hidden],
+.dgs-loading[hidden] {
+  display: none;
+}
+
+.dgs-section {
+  position: static;
+}
+
+.dgs-item {
+  box-sizing: border-box;
+  padding-block: var(--familiar-dgs-row-pad-y);
+  padding-inline: var(--familiar-agt-row-pad);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-dgs-divider);
+  overflow-wrap: anywhere;
+}
+
+.dgs-item:focus {
+  outline: none;
+}
+
+.dgs-item:focus-visible,
+.dgs-btn:focus-visible,
+.dgs-summary:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: var(--familiar-focus-width);
+}
+
+.dgs-head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--familiar-dgs-row-gap) var(--familiar-dgs-button-gap);
+}
+
+.dgs-id {
+  flex: none;
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-dgs-id-size);
+  color: var(--familiar-muted);
+}
+
+.dgs-text {
+  flex: 1 1 12ch;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.dgs-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--familiar-dgs-line-clamp);
+}
+
+.dgs-age {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.dgs-line,
+.dgs-state,
+.dgs-why,
+.dgs-sends,
+.dgs-tagline {
+  margin: var(--familiar-dgs-row-gap) 0 0;
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.dgs-muted,
+.dgs-why,
+.dgs-sends {
+  color: var(--familiar-muted);
+}
+
+.dgs-sends {
+  min-height: 1.4em;
+}
+
+.dgs-failed {
+  color: var(--familiar-fg);
+  font-weight: 600;
+}
+
+.dgs-options,
+.dgs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-dgs-button-gap);
+  margin-block-start: var(--familiar-dgs-button-gap);
+}
+
+.dgs-btn {
+  box-sizing: border-box;
+  min-width: var(--familiar-dgs-button-min);
+  min-height: var(--familiar-dgs-button-height);
+  padding: 0 var(--familiar-dgs-button-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-secondary-bg);
+  color: var(--familiar-dgs-secondary-fg);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.dgs-btn:hover {
+  background: var(--familiar-dgs-secondary-hover);
+}
+
+.dgs-btn[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.dgs-rec {
+  background: var(--familiar-dgs-primary-bg);
+  color: var(--familiar-dgs-primary-fg);
+  border-color: var(--familiar-dgs-contrast);
+}
+
+.dgs-rec:hover {
+  background: var(--familiar-dgs-primary-hover);
+}
+
+.dgs-outline {
+  background: transparent;
+  color: var(--familiar-fg);
+}
+
+.dgs-tag {
+  margin-inline-start: var(--familiar-dgs-button-gap);
+  font-size: var(--familiar-dgs-small-size);
+  opacity: 0.85;
+}
+
+.dgs-tagline .dgs-tag {
+  margin: 0;
+  padding: 0 var(--familiar-dgs-button-gap);
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-chip-bg);
+  color: var(--familiar-dgs-chip-fg);
+}
+
+.dgs-unsafe {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--familiar-dgs-row-gap);
+  color: var(--familiar-muted);
+}
+
+.dgs-esc {
+  display: inline-block;
+  padding: 0 var(--familiar-dgs-row-gap);
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-chip-bg);
+  color: var(--familiar-dgs-chip-fg);
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.dgs-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dgs-button-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--familiar-dgs-button-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dgs-summary-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dgs-mark {
+  flex: none;
+  width: var(--familiar-dgs-dot);
+  height: var(--familiar-dgs-dot);
+  border-radius: 50%;
+  background: var(--familiar-muted);
+}
+
+.dgs-item[data-state="superseded"],
+.dgs-item[data-state="seen"] {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.dgs-expanded {
+  margin-block-start: var(--familiar-dgs-row-gap);
+}
+
+.dgs-empty,
+.dgs-loading {
+  padding: var(--familiar-agt-scroll-pad);
+  text-align: center;
+  color: var(--familiar-muted);
+}
+
+.dgs-empty-title {
+  margin: 0;
+  color: var(--familiar-fg);
+}
+
+/* High contrast: the recommended button keeps an outline besides its fill, and the dialog and rows a border. */
+body.vscode-high-contrast .dgs-dialog,
+body.vscode-high-contrast .dgs-item {
+  border-color: var(--familiar-dgs-contrast-border);
+}
+
+body.vscode-high-contrast .dgs-rec {
+  border-color: var(--familiar-dgs-contrast);
+}
+
+/* The inline decision card (brief D3): the dialog's surface, border and radius tokens around the same rows; no new colour. */
+.dgs-card {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-block: var(--familiar-dgs-row-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border, var(--familiar-divider));
+  border-radius: var(--familiar-cmp-pop-radius);
+  background: var(--familiar-cmp-pop-bg, var(--familiar-widget-bg));
+  color: var(--familiar-fg);
+  overflow-wrap: anywhere;
+}
+
+.dgs-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--familiar-dgs-row-gap) var(--familiar-dgs-button-gap);
+  padding-block: var(--familiar-dgs-row-pad-y);
+  padding-inline: var(--familiar-agt-row-pad);
+}
+
+.dgs-card-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.dgs-card-sum {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--familiar-dgs-small-size);
+  color: var(--familiar-muted);
+}
+
+.dgs-card-note {
+  margin: 0;
+  padding-block: var(--familiar-dgs-row-gap);
+  padding-inline: var(--familiar-agt-row-pad);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.dgs-card > .dgs-link {
+  margin-inline: var(--familiar-agt-row-pad);
+  margin-block-end: var(--familiar-dgs-row-pad-y);
+}
+
+/* A long id or label wraps instead of widening the card (320 px, AC-14). */
+.dgs-card .dgs-list,
+.dgs-card .dgs-item,
+.dgs-card .dgs-head > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+body.vscode-high-contrast .dgs-card {
+  border-color: var(--familiar-dgs-contrast-border);
+}
+
+/* A summary line is one line (the expanded row shows the whole answer); a very long id or label is clamped until Show more. */
+.dgs-summary-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dgs-label.dgs-clamp,
+.dgs-id.dgs-clamp,
+.dgs-answer.dgs-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--familiar-dgs-line-clamp);
+}

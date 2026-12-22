@@ -17,7 +17,7 @@ const SWITCHES = new Set(['workflows', 'fast', 'fallback', 'focus']);
 
 const SECTION_IDS = Object.freeze(['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
 
-/** `[sectionId, rows]`: a row is `{ id, icon, label, hint?, action }`; `label` and `hint` are copy keys. Row counts: 2, 8, 5, 10, 3, 3, 3 (FC-MNU-02, 0.3). */
+/** `[sectionId, rows]`: a row is `{ id, icon, label, hint?, action }`; `label` and `hint` are copy keys. Row counts: 2, 8, 5, 10, 3, 3, 3 (FC-MNU-02, 0.3); the Session section has one more, Decisions (the digest, 2026-12-22). */
 const ROWS = Object.freeze({
   context: [
     { id: 'attach', icon: 'attach', label: 'menu.attach', action: { local: 'attach' } },
@@ -31,6 +31,7 @@ const ROWS = Object.freeze({
     { id: 'clear', icon: 'trash', label: 'menu.clear', hint: 'menu.clear.hint', action: { event: 'clear' } },
     { id: 'compact', icon: 'fold', label: 'menu.compact', hint: 'menu.compact.hint', action: { command: 'compact' } },
     { id: 'agents', icon: 'hubot', label: 'menu.agents', hint: 'menu.agents.hint', action: { event: 'agents' } },
+    { id: 'digest', icon: 'checklist', label: 'menu.digest', hint: 'menu.digest.hint', action: { event: 'digest' } },
     { id: 'runs', icon: 'play-circle', label: 'menu.runs', hint: 'menu.runs.hint', action: { event: 'runs' } },
     { id: 'btw', icon: 'comment', label: 'menu.btw', hint: 'menu.btw.hint', action: { event: 'sideQuestion' } },
   ],
@@ -105,6 +106,7 @@ function rowOf(def, { handled, facts }) {
   if (def.id === 'model') row.value = facts.model || '';
   if (def.id === 'effort') row.label = copy('menu.effort', { level: facts.effort || '-' });
   if (def.id === 'agents' && facts.agents > 0) row.value = String(facts.agents);
+  if (def.id === 'digest' && facts.digest > 0) row.value = String(facts.digest);
   if (def.action.event && !handled.has(def.action.event)) return { ...row, state: 'disabled', hint: copy('menu.hint.soon') };
   if (def.id === 'runs' && !facts.runs) return { ...row, state: 'disabled', hint: copy('menu.runs.none') };
   return def.id === 'compact' ? compactRow(row, facts) : row;

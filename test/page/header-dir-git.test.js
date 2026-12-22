@@ -69,7 +69,8 @@ for (const width of [320, 400, 600, 900]) {
       assert.equal(parent.colour, 'rgb(152, 152, 153)');
       assert.equal(name.colour, 'rgb(214, 214, 214)');
       assert.ok(dir.right <= tags.left + 0.5, 'the tags come after the folder');
-      near(tags.left - dir.right, 8, 0.6, 'folder to tags');
+      const tight = await page.evaluate("document.getElementById('header').hasAttribute('data-tight')");
+      near(tags.left - dir.right, tight ? 1 : 8, 0.6, 'folder to tags (1 in the tight header)');
       const next = await page.evaluate(NEXT);
       assert.ok(tags.right <= next + 0.5, `the tags (${tags.right}) stay left of the next header item (${next})`);
       const title = await rect(page, '#title');

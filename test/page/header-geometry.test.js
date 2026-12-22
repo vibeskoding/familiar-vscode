@@ -133,7 +133,7 @@ test('the focus order is folder, diff pill, bookmark, history, approvals, new se
     near((await rect(page, '#bookmark')).cx, bookmark.cx, 0.1, 'the buttons do not move when the pill shows');
     const order = await page.evaluate("[...document.querySelectorAll('.header button')].filter((b) => !b.hidden && getComputedStyle(b).display !== 'none').map((b) => b.id)");
     assert.deepEqual(order.slice(0, 7), ['dir', 'pill', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button']);
-    assert.equal(await page.evaluate("document.querySelectorAll('.header [tabindex]:not([tabindex="-1"])').length"), 0, 'no positive tabindex reorders them');
+    assert.equal(await page.evaluate("document.querySelectorAll('.header [tabindex]:not([tabindex=\"-1\"])').length"), 0, 'no positive tabindex reorders them');
   } finally {
     await page.close();
   }

@@ -35,6 +35,8 @@
     el.pane.hidden = !open;
     el.bookmark.setAttribute('aria-pressed', String(open));
     setLabel(el.bookmark, open ? el.bookmark.dataset.labelOn : el.bookmark.dataset.label);
+    // The Bookmarks pane script (src/webview/bookmarks.js) listens: it asks the host for the rows when the pane opens.
+    window.dispatchEvent(new CustomEvent('familiar:pane', { detail: { open } }));
   }
 
   function togglePane(open) {

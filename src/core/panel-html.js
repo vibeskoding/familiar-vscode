@@ -149,10 +149,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
         <h2 class="pane-title" id="pane-title">${escapeHtml(t('bm.title'))}</h2>
         ${iconButton({ id: 'pane-close', icon: 'close', label: t('bm.close') })}
       </div>
-      <div class="pane-body">
-        <p class="pane-text">${escapeHtml(t('bm.empty'))}</p>
-        <p class="pane-text">${escapeHtml(t('bm.empty.hint'))}</p>
-      </div>
+      <div class="pane-body bm-body" id="pane-body"></div>
     </aside>
   </div>
   ${composerHtml(t)}

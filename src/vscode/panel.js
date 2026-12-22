@@ -16,10 +16,14 @@ const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
 const panelProtocol = require('../core/panel-protocol');
 const panelTrust = require('../core/panel-trust');
+const { BookmarkReader } = require('../core/bookmark-reader');
+const { Bookmarks } = require('../core/bookmarks');
 const { isTrusted } = require('./cli');
 const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
+const { BookmarkPicker } = require('./bookmark-picker');
+const { BookmarkPanes } = require('./panel-bookmarks');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
 const { PanelComposer, sweepAttachments } = require('./panel-composer');
 const { PanelDiffs } = require('./panel-diffs');
@@ -87,18 +91,39 @@ class ChatPanels {
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.content = new BaseContent({ life, trustOf: (cwd) => this.trustOf(cwd), folders, readBase });
+    this.bookmarks = new Bookmarks(context.globalState);
     this.transcripts = new Transcripts({
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
       configDir,
       store: context.globalState,
+      bookmarks: this.bookmarks,
+      onInit: (entry) => this.bookmarkPanes.flushReveal(entry),
+    });
+    this.bookmarkPanes = new BookmarkPanes({
+      post: (entry, message) => this.post(entry, message),
+      bookmarks: this.bookmarks,
+      reader: new BookmarkReader({ configDir, live: (sessionId) => this.liveSession(sessionId) }),
+      titlesOf: (wanted) => this.titlesOf(wanted),
+      entries: () => this.entries.values(),
+      openSession: (sessionId) => this.open({ sessionId }),
+    });
+    this.picker = new BookmarkPicker({
+      bookmarks: this.bookmarks,
+      reader: this.bookmarkPanes.reader,
+      titlesOf: (wanted) => this.titlesOf(wanted),
+      open: (bookmark) => this.openBookmark(bookmark),
+      afterChange: (bookmark) => this.bookmarkPanes.syncGlyphs(bookmark.session),
     });
     this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, ...diffOptions });
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry) => this.onReady(entry))
       .on('diff.open', (entry) => this.onDiffClick(entry))
-      .on('bookmarks.toggle', (entry, msg) => this.update(entry, { bookmarksOpen: msg.open }))
+      .on('bookmarks.toggle', (entry, msg) => {
+        this.update(entry, { bookmarksOpen: msg.open });
+        this.bookmarkPanes.onPane(entry, msg.open);
+      })
       .on('history.open', (entry) => this.sessions.openHistory(entry))
       .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query))
       .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
@@ -107,6 +132,8 @@ class ChatPanels {
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // ---- E3 ----
     this.transcripts.attach(this.router);
+    // ---- E7b ----
+    this.bookmarkPanes.attach(this.router);
     this.composer = new PanelComposer({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
       input, cli, folders, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
@@ -505,6 +532,33 @@ class ChatPanels {
     }
   }
 
+  /** The bookmarks picker of every session (the command and the sessions view's title action, FC-BMK-17). */
+  showBookmarks() {
+    return this.picker.show();
+  }
+
+  /** Open or reveal the tab of the bookmark's session and scroll to its reply (a gone reply opens the session without a jump). */
+  async openBookmark(bookmark) {
+    const entry = await this.open({ sessionId: bookmark.session });
+    if (entry) this.bookmarkPanes.reveal(entry, bookmark.id);
+  }
+
+  /** The TranscriptSession of the open panel of `sessionId` once its page has the list, else undefined (the bookmark reader reads through it). */
+  liveSession(sessionId) {
+    const entry = this.entries.get(sessionId);
+    return entry && !entry.disposed && entry.tx && entry.tx.inited ? entry.tx.session : undefined;
+  }
+
+  /** The labels of the sessions in `wanted` (a Set of ids): a Map from id to the label the History list would show, else the title of an open tab. O(rows). */
+  titlesOf(wanted) {
+    const titles = new Map();
+    for (const [sessionId, rows] of this.rowsOf(wanted)) titles.set(sessionId, panelHistory.labelOf(rows));
+    for (const entry of this.entries.values()) {
+      if (wanted.has(entry.state.sessionId) && !titles.get(entry.state.sessionId)) titles.set(entry.state.sessionId, entry.state.title);
+    }
+    return titles;
+  }
+
   /** The transcript file of the session a tab shows, found by session id, so a `/cd` that moved it does not lose it; undefined when there is none. */
   transcriptOf(entry) {
     return this.sessions.transcriptOf(entry);
@@ -531,6 +585,7 @@ class ChatPanels {
    * and gives them back through the serializer after the reload, and disposing them here would close them.
    */
   dispose() {
+    this.bookmarkPanes.dispose();
     this.composer.dispose();
     for (const entry of this.entries.values()) this.detach(entry);
     this.entries.clear();

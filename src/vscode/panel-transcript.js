@@ -13,6 +13,7 @@ const { safeUrl } = require('../core/panel-links');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
 const { Bookmarks } = require('../core/bookmarks');
+const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 
@@ -20,8 +21,6 @@ const SAVED_MS = 3000;
 const ITEM_SCHEME = 'familiar-item';
 /** Large items kept for the read-only editor tab (each can be many MiB). */
 const KEEP_ITEMS = 3;
-/** How long Undo stays possible after a bookmark is removed (FC-BMK-14). */
-const UNDO_MS = 8000;
 /** A path that names a network share or a device (`\\\\host\\share`, `\\\\.\\pipe`): never opened, whatever the transcript says. */
 const NETWORK_PATH = /^[\\/]{2}/;
 
@@ -53,15 +52,17 @@ class ItemContent {
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks). Test seams: `bookmarks`, `open` (`{ file, text, link, copy, status }` replacing the editor calls).
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list). Test seams: `bookmarks`,
+   * `open` (`{ file, text, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), open = {}, undoMs = UNDO_MS }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, open = {}, undoMs = UNDO_MS }) {
     this.undoMs = undoMs;
     this.post = post;
     this.update = update;
     this.rowsOf = rowsOf;
     this.configDir = configDir;
     this.bookmarks = bookmarks;
+    this.onInit = onInit;
     this.content = new ItemContent();
     this.open = {
       file: openFile, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
@@ -163,6 +164,7 @@ class Transcripts {
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working,
     }));
+    this.onInit(entry);
   }
 
   /** The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. */

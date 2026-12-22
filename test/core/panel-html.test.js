@@ -92,7 +92,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this session', 'No live session to add a folder to', 'Bookmarks', 'Close bookmarks', 'No bookmarks yet', 'Use the bookmark icon under a reply to keep it here.']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this session', 'No live session to add a folder to', 'Close bookmarks']) {
     assert.ok(page.includes(text), text);
   }
 });

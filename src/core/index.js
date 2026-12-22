@@ -1,6 +1,8 @@
 'use strict';
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
+  'bookmark-reader': require('./bookmark-reader'),
+  'bookmark-rows': require('./bookmark-rows'),
   bookmarks: require('./bookmarks'),
   'cache-clock': require('./cache-clock'),
   cliversion: require('./cliversion'),
@@ -31,6 +33,7 @@ module.exports = {
   lock: require('./lock'),
   model: require('./model'),
   'panel-copy': require('./panel-copy'),
+  'panel-bookmarks-protocol': require('./panel-bookmarks-protocol'),
   'panel-follow': require('./panel-follow'),
   'panel-format': require('./panel-format'),
   'panel-history': require('./panel-history'),

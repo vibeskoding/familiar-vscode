@@ -74,7 +74,8 @@
   "activationEvents": [
     "onStartupFinished",
     "onWebviewPanel:familiar.panel",
-    "onWebviewPanel:familiar.preview"
+    "onWebviewPanel:familiar.preview",
+    "onWebviewPanel:familiar.planReview"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

@@ -1223,6 +1223,14 @@
     // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
+    // `/plan` alone while the session plans or waits opens the plan in its review tab and types nothing; otherwise it is the CLI's own command.
+    if (text.trim() === '/plan' && !shown.length && (session.waiting === true || session.mode === 'plan')) {
+      post('plan.review');
+      el.text.value = '';
+      renderAll();
+      saveDraft();
+      return true;
+    }
     if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
     if (shown.some((c) => c.gone)) {
       notice(t('cmp.note.chip.gone'), 'error');

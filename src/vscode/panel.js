@@ -48,6 +48,8 @@ const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts, openFile } = require('./panel-transcript');
 const { PreviewPanel } = require('./panel-preview');
+const { PlanReviewPanel } = require('./panel-plan');
+const { ReviewStore } = require('../core/plan-review');
 const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
@@ -155,6 +157,7 @@ class ChatPanels {
       images: this.images,
       attachmentsDir,
       preview: this.preview,
+      open: { plan: (text, entry) => this.planReview.show(entry, text) },
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
@@ -279,7 +282,15 @@ class ChatPanels {
         const entry = [...this.entries.values()].find((e) => e.state.sessionId === sessionId);
         return entry ? this.composer.terminal(entry) : undefined;
       },
+      openPlan: (text, entry) => this.planReview.show(entry, text),
     }).register(this.router);
+    // The plan review tab: comments on a plan and the answers of its card (the plan card's own gates).
+    this.cards.reviews = new ReviewStore({ memento: context.globalState });
+    this.planReview = new PlanReviewPanel({
+      extensionPath: context.extensionPath, store: this.cards.reviews, cards: this.cards, entries: this.entries,
+      latestPlan: (entry) => this.transcripts.latestPlan(entry), note: (entry, key) => this.composer.note(entry, key, 'info'),
+    }).register(this.router);
+    this.cards.onPlanChange = (entry) => this.planReview.planChanged(entry);
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
     if (context.secrets && context.globalStorageUri) {
       const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
@@ -302,6 +313,7 @@ class ChatPanels {
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
       this.preview.serialize(),
+      this.planReview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       this.events,
       this.stream,
@@ -500,6 +512,7 @@ class ChatPanels {
     }
     this.images.closeOf(sessionId);
     this.preview.closeOf(sessionId);
+    this.planReview.closeOf(sessionId, purge);
     if (!purge) return;
     this.dismissed.delete(sessionId);
     this.composer.queue.discard(sessionId);
@@ -935,6 +948,7 @@ class ChatPanels {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
     this.preview.dispose();
+    this.planReview.dispose();
     this.digest.dispose();
     this.images.dispose();
     this.composer.dispose();

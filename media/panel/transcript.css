@@ -613,6 +613,7 @@
   display: inline-flex;
   align-items: center;
   min-block-size: var(--familiar-target-min);
+  min-inline-size: var(--familiar-target-min);
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
@@ -1187,7 +1188,7 @@ figure.code:focus-within .code-copy,
 
 .row-line .file-link {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: var(--familiar-target-min);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

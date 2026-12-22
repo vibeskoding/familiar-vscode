@@ -886,6 +886,7 @@ figure.code:focus-within .code-copy,
 /* The action line hangs below the table without taking room, so the next paragraph starts 12 clear of it (LC-242); "Show all rows" stays in the flow. */
 .md .table {
   position: relative;
+  container-type: inline-size;
 }
 
 .md .table + * {
@@ -914,6 +915,22 @@ figure.code:focus-within .code-copy,
 
 @media (hover: none) {
   .table-copy {
+    opacity: 1;
+  }
+}
+
+/* In a narrow column the table is scrolled or fills the box, so any corner of it is cell area: the button leaves the table and sits in its own
+   strip above it, at the end, always shown (same breakpoint as the panel's narrow layout). */
+@container (max-width: 639px) {
+  .table {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .table-copy {
+    position: static;
+    order: -1;
+    align-self: flex-end;
     opacity: 1;
   }
 }

@@ -343,3 +343,31 @@ test('tables: the copy button sits inside the box, never touches the next paragr
     }
   }
 });
+
+test('tables: the copy button never covers table text, in a narrow column (own strip above) or a wide one', { skip }, async () => {
+  for (const width of [320, 400, 639, 900]) {
+    const page = await open(width, 'vscode-light', IDS);
+    try {
+      const m = await page.evaluate(`(() => {
+        const md = [...document.querySelectorAll('.md')].pop();
+        const btn = md.querySelector('.table-copy');
+        btn.focus();
+        const b = btn.getBoundingClientRect();
+        const table = md.querySelector('table').getBoundingClientRect();
+        const hits = [];
+        for (const cell of md.querySelectorAll('th, td')) {
+          const r = document.createRange();
+          r.selectNodeContents(cell);
+          for (const q of r.getClientRects()) if (b.right > q.left && b.left < q.right && b.bottom > q.top && b.top < q.bottom) hits.push(cell.textContent.slice(0, 20));
+        }
+        return { hits, aboveTable: b.bottom <= table.top + 1, opacity: getComputedStyle(btn).opacity, page: document.getElementById('tx-scroller').scrollWidth - document.getElementById('tx-scroller').clientWidth };
+      })()`);
+      assert.deepEqual(m.hits, [], `the button covers no cell text at ${width}`);
+      assert.equal(m.opacity, '1');
+      if (width < 640) assert.ok(m.aboveTable, `in its own strip above the table at ${width}`);
+      assert.ok(m.page <= 0, `no sideways scroll at ${width}`);
+    } finally {
+      await page.close();
+    }
+  }
+});

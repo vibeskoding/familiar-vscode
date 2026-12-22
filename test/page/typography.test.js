@@ -198,14 +198,14 @@ test('LC-TYPE-04: the body is 14 on a 21 pitch whatever the host sets; the famil
   }
 });
 
-test('LC-033, 045: the user bubble hugs its text on the right, before the actions gutter, rounded 10 to 12, 35 high for one line, with a chevron when clamped', { skip }, async () => {
+test('LC-033, 045: the user bubble hugs its text at the right edge of the column, rounded 10 to 12, 35 high for one line, with a chevron when clamped', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
     const [short, long, letter] = m.bubbles;
-    // The gutter of Rewind and Copy (two 25 px buttons and 4) lies right of every sent bubble.
-    const edge = m.item.right - 54;
-    near(short.right, edge, 'right edge before the gutter');
+    // Rewind and Copy lie left of the bubble (owner, 2026-12-23): nothing is reserved on its right.
+    const edge = m.item.right;
+    near(short.right, edge, 'right edge at the column edge');
     assert.ok(short.width < 100, `a short answer hugs its text: ${short.width}`);
     near(short.height, 35, 'one-line height');
     near(px(short.radius), 12, 'radius', 0.5);

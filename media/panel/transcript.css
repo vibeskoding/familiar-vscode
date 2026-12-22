@@ -239,20 +239,6 @@
 
 /* ----- user bubble (LC-033, LC-045, LC-046) ----- */
 
-/* Room to the right of a sent message for Rewind and Copy. */
-.tx-item.user,
-.pinned-bar {
-  --familiar-tx-user-gutter: calc(2 * var(--familiar-tx-action-pitch) + var(--familiar-tx-note-gap));
-}
-
-.pinned-bar {
-  margin-inline-end: var(--familiar-tx-user-gutter);
-}
-
-.tx-item.user > .delivery {
-  padding-inline-end: var(--familiar-tx-user-gutter);
-}
-
 .tx-item.user {
   --familiar-tx-user-pad: var(--familiar-tx-turn-gap);
   position: relative;
@@ -284,10 +270,9 @@
   position: relative;
   box-sizing: border-box;
   width: fit-content;
+  /* The room left of the widest bubble holds Rewind and Copy at every width. */
   max-width: min(var(--familiar-tx-bubble-max), 100% - var(--familiar-tx-user-gutter));
   margin-inline-start: auto;
-  /* The gutter of Rewind and Copy, always reserved. */
-  margin-inline-end: var(--familiar-tx-user-gutter);
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
   background: var(--familiar-bubble-bg);
@@ -546,6 +531,7 @@
 /* The time, under its own bubble and right-aligned, in a row whose room the message always holds, so nothing moves when it shows and it never
    touches the next block. */
 .tx-item.user {
+  --familiar-tx-user-gutter: calc(2 * var(--familiar-tx-action-pitch) + var(--familiar-tx-note-gap));
   position: relative;
   padding-bottom: var(--familiar-tx-user-row);
 }
@@ -560,7 +546,7 @@
   align-items: center;
   justify-content: flex-end;
   position: absolute;
-  inset-inline-end: var(--familiar-tx-user-gutter);
+  inset-inline-end: 0;
   bottom: 0;
   height: var(--familiar-tx-user-row);
 }
@@ -1174,17 +1160,17 @@ figure.code[data-long]:not(.open) .code-body {
   pointer-events: none;
 }
 
-/* ----- Rewind and Copy at the right of the user bubble (LC-037, FC-TRN-11) ----- */
+/* ----- Rewind and Copy at the left of the user bubble (LC-037, FC-TRN-11; side by owner request 2026-12-23) ----- */
 
-/* The same small buttons as a reply's row, centred on the bubble's right edge. The gap to the bubble is padding, so the pointer crossing it
+/* The same small buttons as a reply's row, centred on the bubble's left edge. The gap to the bubble is padding, so the pointer crossing it
    keeps the hover. */
 .user-tools {
   display: flex;
   position: absolute;
-  inset-inline-start: 100%;
+  inset-inline-end: 100%;
   top: 50%;
   translate: 0 -50%;
-  padding-inline-start: var(--familiar-tx-note-gap);
+  padding-inline-end: var(--familiar-tx-note-gap);
 }
 
 .user-tools .icon-button {

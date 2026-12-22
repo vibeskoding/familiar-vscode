@@ -152,7 +152,7 @@ function oneBubble() {
   return t;
 }
 
-test('Rewind and Copy: nothing built at rest, hidden and inert until hover, at the right of the bubble and centred on it, the time under it, and the bubble does not move', { skip }, async () => {
+test('Rewind and Copy: nothing built at rest, hidden and inert until hover, at the left of the bubble and centred on it, the time under it, and the bubble does not move', { skip }, async () => {
   const { page, done } = await open(oneBubble(), { width: 400, theme: 'vscode-dark' });
   try {
     const icon = "getComputedStyle(document.querySelector('.rewind'))";
@@ -166,7 +166,7 @@ test('Rewind and Copy: nothing built at rest, hidden and inert until hover, at t
     const rewind = await box(page, '.rewind');
     const copy = await box(page, '.user-tools [data-act="copy"]');
     const when = await box(page, '.user-row .msg-time');
-    assert.ok(before[0].right <= rewind.left && rewind.right <= copy.left + 0.5, 'bubble, Rewind, Copy');
+    assert.ok(rewind.right <= copy.left + 0.5 && copy.right <= before[0].left, 'Rewind, Copy, bubble');
     assert.ok(Math.abs((copy.top + copy.bottom) / 2 - (before[0].top + before[0].bottom) / 2) <= 1, 'centred on the bubble');
     assert.deepEqual([rewind.w, rewind.h, copy.w, copy.h], [25, 25, 25, 25], 'the size of a reply row button');
     assert.ok(when.top >= before[0].bottom && Math.abs(when.right - before[0].right) <= 1, 'the time under the bubble, ending on its edge');

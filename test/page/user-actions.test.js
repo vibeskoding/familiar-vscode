@@ -58,17 +58,17 @@ const shot = async (page, name) => {
 const epochOf = (stand) => stand.session.epoch;
 
 for (const width of [320, 900]) {
-  test(`${width} px: Rewind and Copy are 25 px, at the right of their bubble, inside the column`, { skip }, async () => {
+  test(`${width} px: Rewind and Copy are 25 px, at the left of their bubble, inside the column, the bubble at the column edge`, { skip }, async () => {
     const { page, done } = await open({ width });
     try {
       const found = await page.evaluate(`[...document.querySelectorAll('.tx-item.user')].map((item) => {
         const bubble = item.querySelector('.bubble').getBoundingClientRect(); const column = item.getBoundingClientRect();
-        return [...item.querySelectorAll('.user-tools button')].map((b) => { const r = b.getBoundingClientRect(); return { w: r.width, h: r.height, inside: column.right - r.right, gap: r.left - bubble.right }; });
+        return [...item.querySelectorAll('.user-tools button')].map((b) => { const r = b.getBoundingClientRect(); return { w: r.width, h: r.height, inside: r.left - column.left, gap: bubble.left - r.right, edge: column.right - bubble.right }; });
       })`);
       assert.equal(found.length, 2);
       for (const buttons of found) {
         assert.equal(buttons.length, 2);
-        for (const b of buttons) assert.ok(b.w === 25 && b.h === 25 && b.inside >= -0.5 && b.gap >= 0, JSON.stringify(b));
+        for (const b of buttons) assert.ok(b.w === 25 && b.h === 25 && b.inside >= -0.5 && b.gap >= 0 && Math.abs(b.edge) <= 0.5, JSON.stringify(b));
       }
       const spot = await page.evaluate("(() => { const r = document.querySelector('.tx-item.user .bubble').getBoundingClientRect(); return { x: r.left + 10, y: r.top + 5 }; })()");
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...spot });

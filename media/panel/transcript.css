@@ -54,6 +54,8 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* The list keeps the view in place itself (heights above it change, rows stay in the DOM): the browser's own scroll anchoring would correct a second time. */
+  overflow-anchor: none;
   /* Body text follows the host's chat font settings (LC-030). Assumption: these variables may be missing in older hosts (engine 1.94
      minimum, not verified); the editor font is then the fallback. */
   font-family: var(--familiar-chat-font-family);
@@ -274,7 +276,7 @@
 }
 
 .mention {
-  padding-inline: var(--familiar-tx-mention-pad-x);
+  padding: var(--familiar-tx-mention-pad-y) var(--familiar-tx-mention-pad-x);
   border-radius: var(--familiar-tx-mention-radius);
   background: var(--familiar-mention-bg);
   color: var(--familiar-mention-text);
@@ -1756,22 +1758,68 @@ button.shell-label:focus-visible {
   color: var(--familiar-error);
 }
 
-.tx-quote {
-  position: absolute;
-  z-index: 3;
-  padding: 0 var(--familiar-tx-bubble-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-block-radius);
-  background: var(--familiar-widget-bg);
+.tx-selbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--familiar-sel-layer);
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-sel-button-gap);
+  box-sizing: border-box;
+  height: var(--familiar-sel-height);
+  padding: var(--familiar-sel-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
+  border-radius: var(--familiar-cmp-pop-radius);
+  background: var(--familiar-cmp-pop-bg);
+  box-shadow: var(--familiar-history-shadow) var(--familiar-cmp-pop-shadow);
   color: var(--familiar-fg);
-  font: inherit;
   font-size: var(--familiar-tx-small-size);
-  line-height: var(--familiar-tx-group-height);
+  white-space: nowrap;
+}
+
+.tx-selbar[hidden] {
+  display: none;
+}
+
+.tx-selbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-sel-button-gap);
+  height: 100%;
+  padding: 0 var(--familiar-sel-button-pad);
+  border: 0;
+  border-radius: var(--familiar-tx-block-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 
-.tx-quote:focus-visible {
+.tx-selbar-btn:hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.tx-selbar-btn:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.tx-selbar-glyph {
+  display: inline-flex;
+  color: var(--familiar-muted);
+}
+
+@container (max-width: 360px) {
+  .tx-selbar-label {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .tx-selbar {
+    border-color: ButtonText;
+  }
 }
 
 .tx-latest {

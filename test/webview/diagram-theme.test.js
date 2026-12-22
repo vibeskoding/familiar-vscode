@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { themeVariables, themeCss, fontFamily, tokenReader, COLOUR_VARIABLES } = require('../../src/webview/diagram-theme');
+const { themeVariables, themeCss, diagramLayout, fontFamily, tokenReader, COLOUR_VARIABLES } = require('../../src/webview/diagram-theme');
 const { COLOURS, SIZES } = require('../../src/core/diagram-tokens');
 const tokens = require('../../src/core/panel-tokens');
 
@@ -60,4 +60,16 @@ test('tokenReader reads the computed custom property of the body', () => {
   const win = { getComputedStyle: () => ({ getPropertyValue: (name) => (name === '--familiar-dg-line' ? '#7E7E7F' : '') }) };
   assert.equal(tokenReader({}, win)('dg-line'), '#7E7E7F');
   assert.equal(tokenReader({}, win)('dg-text'), '');
+});
+
+test('themeCss: an edge label sits on the box fill and masks the line; a hostile fill value is dropped', () => {
+  assert.match(themeCss(reader({ 'dg-bg': '#1C1D1E' })), /\.edgeLabel rect, \.labelBkg \{ fill: #1C1D1E; opacity: 1; \}/);
+  assert.doesNotMatch(themeCss(reader({ 'dg-bg': 'red;} body{x:url(https://evil.test)' })), /edgeLabel/);
+});
+
+test('diagramLayout: spacing from the tokens, actors fitted to their text and not repeated at the bottom', () => {
+  const l = diagramLayout(reader({ 'dg-node-pad': '10px', 'dg-node-min': '0px', 'dg-node-gap': '28px', 'dg-rank-gap': '37px', 'dg-actor-height': '36px', 'dg-actor-pad': '20px' }));
+  assert.deepEqual(l.flowchart, { padding: 10, minNodeWidth: 0, nodeSpacing: 28, rankSpacing: 37 });
+  assert.deepEqual(l.sequence, { mirrorActors: false, width: 1, height: 36, wrapPadding: 20 });
+  assert.deepEqual(diagramLayout(reader({})), { flowchart: {}, sequence: { mirrorActors: false, width: 1 } });
 });

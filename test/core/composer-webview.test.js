@@ -1026,56 +1026,15 @@ test('context chips alone do not enable Send: only text or an attachment does', 
 
 // ---------- quote ----------
 
-test('selecting transcript text offers Quote at the selection; choosing it quotes the text, clears the selection and removes the offer', () => {
+test('the composer no longer copies on select or draws a Quote button: the transcript owns the selection toolbar', () => {
   const t = load();
   live(t);
-  const up = () => t.document.mouseup.forEach((fn) => fn());
-  let cleared = 0;
-  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => 'first\nsecond', getRangeAt: () => ({ getBoundingClientRect: () => ({ right: 700, bottom: 300 }) }), removeAllRanges: () => { cleared += 1; } };
-  up();
-  const button = t.window.document.body.children[0];
-  assert.equal(button.textContent, 'Quote');
-  assert.deepEqual([button.style.left, button.style.top], ['700px', '306px']);
-  button.emit('click');
-  assert.equal(t.el('text').value, '> first\n> second\n\n');
-  assert.equal(cleared, 1);
+  t.page.selection = { isCollapsed: false, toString: () => 'some text', rangeCount: 1, anchorNode: {}, getRangeAt: () => ({ getBoundingClientRect: () => ({ right: 1, bottom: 1 }) }) };
+  (t.document.mouseup || []).forEach((fn) => fn());
+  (t.document.keyup || []).forEach((fn) => fn({ key: 'ArrowRight', shiftKey: true }));
+  assert.equal(t.page.copied || 0, 0);
+  assert.equal(t.el('notice').hidden, true);
   assert.equal(t.window.document.body.children.length, 0);
-});
-
-test('Quote is not offered for a collapsed or blank selection or text typed in the box, and Escape removes it', () => {
-  const t = load();
-  const up = () => t.document.mouseup.forEach((fn) => fn());
-  const range = { getBoundingClientRect: () => ({ right: 10, bottom: 10 }) };
-  t.page.selection = { isCollapsed: true, rangeCount: 1, anchorNode: {}, toString: () => 'x', getRangeAt: () => range };
-  up();
-  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => ' \n', getRangeAt: () => range };
-  up();
-  t.el('text').focus();
-  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => 'typed', getRangeAt: () => range };
-  up();
-  assert.equal(t.window.document.body.children.length, 0);
-  t.page.active = undefined;
-  up();
-  assert.equal(t.window.document.body.children.length, 1);
-  t.document.keydown.forEach((fn) => fn({ key: 'Escape' }));
-  assert.equal(t.window.document.body.children.length, 0);
-});
-
-test('copy on select: letting go of the mouse over selected page text copies it once; a collapsed selection, blank text or a field is left alone', () => {
-  const t = load();
-  const up = () => t.document.mouseup.forEach((fn) => fn());
-  t.page.selection = { isCollapsed: false, toString: () => 'some text' };
-  up();
-  assert.equal(t.page.copied, 1);
-  assert.equal(t.el('notice').textContent, 'Copied');
-  t.page.selection = { isCollapsed: true, toString: () => 'some text' };
-  up();
-  t.page.selection = { isCollapsed: false, toString: () => '   ' };
-  up();
-  t.el('text').focus();
-  t.page.selection = { isCollapsed: false, toString: () => 'in the field' };
-  up();
-  assert.equal(t.page.copied, 1);
 });
 
 test('quote: the transcript can put selected lines in the box with a quote prefix, a blank line and focus', () => {

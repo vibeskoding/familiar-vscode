@@ -108,6 +108,8 @@ const SIZES = Object.freeze({
   // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
   'tx-mention-radius': '4px',
   'tx-mention-pad-x': '4px',
+  // 1.3 above and below the text's content area (14 high) gives the measured 16.7; an inline box's vertical padding does not move the lines.
+  'tx-mention-pad-y': '1.3px',
   // Inline code chip height (LC-040), the th row of a table (LC-268: 27.2 high), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-th-pad-y': '3.4px',
@@ -212,6 +214,14 @@ const SIZES = Object.freeze({
   'history-radius': '9px',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
+  // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
+  'sel-height': '28px',
+  'sel-gap': '6px',
+  'sel-margin': '8px',
+  'sel-pad': '2px',
+  'sel-button-pad': '8px',
+  'sel-button-gap': '4px',
+  'sel-layer': '4',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */

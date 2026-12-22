@@ -18,6 +18,11 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/** `text` as Markdown quote lines. O(length). */
+function quoteLines(text) {
+  return text.split('\n').map((line) => `> ${line}`).join('\n');
+}
+
 /** The exchange list of an `sq.state` message cleaned, or undefined when the message does not fit. */
 function cleanState(msg) {
   if (!Array.isArray(msg.items) || typeof msg.open !== 'boolean') return undefined;
@@ -46,10 +51,11 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     return text === key ? '' : text;
   };
 
-  const ui = { open: false, items: [], pending: null, reason: null, undo: false, expanded: null, earlierShown: EARLIER_SHOWN, lastKey: '', opener: null, copied: null, copiedTimer: undefined };
+  const ui = { open: false, items: [], pending: null, reason: null, undo: false, expanded: null, earlierShown: EARLIER_SHOWN, lastKey: '', context: '', opener: null, copied: null, copiedTimer: undefined };
 
   const title = h('h2', { class: 'sq-title', id: 'sq-title' });
   const clear = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'clear' });
+  if (panel.ensureIcon) panel.ensureIcon('trash');
   markup(clear, use('trash'));
   const close = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'close' });
   markup(close, svg('close'));
@@ -59,11 +65,13 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   const undoText = h('span', { class: 'sq-undo-text' });
   const undoButton = h('button', { type: 'button', class: 'sq-link', 'data-act': 'undo' });
   const undoBar = h('div', { class: 'sq-undo', role: 'status', hidden: true }, undoText, undoButton);
+  const contextText = h('p', { class: 'sq-context-text' });
+  const contextBox = h('div', { class: 'sq-context', hidden: true }, contextText);
   const field = h('input', { type: 'text', class: 'sq-input', autocomplete: 'off', spellcheck: 'false' });
   const ask = h('button', { type: 'button', class: 'sq-ask', 'data-act': 'ask' });
   const fieldRow = h('div', { class: 'sq-field' }, field, ask);
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
-  const frame = h('div', { class: 'sq-frame', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sq-title', tabindex: '-1' }, head, body, reason, undoBar, fieldRow);
+  const frame = h('div', { class: 'sq-frame', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sq-title', tabindex: '-1' }, head, body, reason, undoBar, contextBox, fieldRow);
   root.append(frame);
   // The announcement lives beside the popup, not in it: an answer that arrives after the popup was closed is still announced.
   root.after(live);
@@ -83,8 +91,15 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     button.title = label;
   }
 
+  /** What is asked: the quoted selection and then the typed question; with no question the selection itself is the question. */
+  function composed() {
+    const typed = field.value.trim();
+    if (!ui.context) return typed;
+    return typed ? `${quoteLines(ui.context)}\n\n${typed}` : ui.context;
+  }
+
   function askState() {
-    const text = field.value;
+    const text = composed();
     const blank = !text.trim();
     const label = ui.pending ? t('sq.wait') : t('sq.ask');
     setEnabled(ask, !ui.pending && !ui.reason && !blank, label);
@@ -204,6 +219,8 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   function closePopup() {
     if (!ui.open) return;
     ui.open = false;
+    ui.context = '';
+    renderContext();
     root.hidden = true;
     post('sq.close');
     show(true);
@@ -211,7 +228,27 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
 
   function submit() {
     if (ask.getAttribute('aria-disabled') === 'true') return;
-    post('sq.ask', { text: field.value.trim() });
+    post('sq.ask', { text: composed() });
+    ui.context = '';
+    renderContext();
+  }
+
+  function renderContext() {
+    contextBox.hidden = !ui.context;
+    contextText.textContent = ui.context;
+    askState();
+  }
+
+  /** Open the popup on the selected text as quoted context (the selection toolbar): the reader types a question about it, or asks at once. */
+  function openWith(text) {
+    ui.context = String(text).trim();
+    const wasOpen = ui.open;
+    ui.open = true;
+    render();
+    renderContext();
+    show(wasOpen);
+    if (!field.disabled) field.focus();
+    post('sq.open');
   }
 
   function flashCopied(id) {
@@ -302,7 +339,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
 
   render();
   root.hidden = true;
-  return { apply, state: ui, field, frame };
+  return { apply, openWith, state: ui, field, frame };
 }
 
 module.exports = { mountSideQuestion, cleanState, EARLIER_SHOWN };

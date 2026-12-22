@@ -1273,54 +1273,6 @@
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutStatus()).observe(el.status);
 
-  // Copy on select (pain point 6): letting go of the mouse over selected page text copies it; text in a field is left alone.
-  // The same selection gets a Quote offer (FC-CMP-13).
-  let quoteButton;
-
-  function hideQuote() {
-    if (quoteButton) quoteButton.remove();
-    quoteButton = undefined;
-  }
-
-  /** The selected transcript text, or '' when the selection is empty, inside a field or inside the composer. */
-  function selectedText() {
-    const selection = window.getSelection();
-    const inField = document.activeElement && ['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName);
-    if (!selection || inField || selection.isCollapsed || !selection.toString().trim()) return '';
-    if (!selection.rangeCount) return selection.toString();
-    const region = document.getElementById('composer-region');
-    return region && region.contains(selection.anchorNode) ? '' : selection.toString();
-  }
-
-  /** Offer to quote the selection from a button at the end of it, kept inside the page. */
-  function offerQuote() {
-    hideQuote();
-    const text = selectedText();
-    if (!text || !window.getSelection().rangeCount) return;
-    const box = window.getSelection().getRangeAt(0).getBoundingClientRect();
-    quoteButton = h('button', { cls: 'cmp-quote', attrs: { type: 'button' } }, [h('span', { text: t('cmp.quote') })]);
-    quoteButton.addEventListener('pointerdown', (event) => event.preventDefault());
-    quoteButton.addEventListener('click', () => {
-      window.familiarComposer.insertQuote(text);
-      window.getSelection().removeAllRanges();
-      hideQuote();
-    });
-    document.body.append(quoteButton);
-    const size = quoteButton.getBoundingClientRect();
-    const gap = parseFloat(getComputedStyle(quoteButton).gap) || 0;
-    quoteButton.style.left = `${Math.max(0, Math.min(box.right, window.innerWidth - size.width - gap))}px`;
-    quoteButton.style.top = `${Math.max(0, Math.min(box.bottom + gap, window.innerHeight - size.height))}px`;
-  }
-
-  document.addEventListener('mouseup', () => {
-    if (selectedText() && document.execCommand('copy')) notice(t('cmp.copied'), 'info');
-    offerQuote();
-  });
-  document.addEventListener('keyup', (event) => (event.shiftKey || event.key.startsWith('Arrow') ? offerQuote() : undefined));
-  document.addEventListener('keydown', (event) => event.key === 'Escape' && hideQuote());
-  document.addEventListener('scroll', hideQuote, true);
-  document.addEventListener('pointerdown', (event) => !(quoteButton && quoteButton.contains(event.target)) && hideQuote());
-
   /** For the transcript: quote selected lines into the box (FC-CMP-13) and focus it. */
   window.familiarComposer = Object.freeze({
     insertQuote(text) {

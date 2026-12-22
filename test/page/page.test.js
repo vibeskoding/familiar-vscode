@@ -531,29 +531,6 @@ test('FC-TRN-21: the composer can draw a message that is not in the transcript y
   }
 });
 
-test('FC-CMP-13: a selection in the transcript offers Quote and hands the text to the composer; a selection elsewhere or none offers nothing', { skip }, async () => {
-  const { t } = sample();
-  const { page, done } = await open(t);
-  try {
-    await page.evaluate("window.__quotes = []; window.familiarComposer = { insertQuote: (text) => window.__quotes.push(text) }, true");
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true);
-    await page.evaluate("(() => { const p = document.querySelector('.md p'); getSelection().selectAllChildren(p); return true; })()");
-    await page.waitFor("!document.querySelector('.tx-quote').hidden", { what: 'the quote button' });
-    assert.deepEqual(await text(page, '.tx-quote'), ['Quote']);
-    await click(page, '.tx-quote');
-    const quotes = await page.evaluate('window.__quotes');
-    assert.equal(quotes.length, 1);
-    assert.match(quotes[0], /^Here is bold, code, a link and a table:$/);
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden && getSelection().isCollapsed"), true);
-    await page.evaluate("(() => { getSelection().selectAllChildren(document.querySelector('.header .title')); return true; })()");
-    await page.frames();
-    await page.frames();
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true, 'a selection outside the transcript offers nothing');
-  } finally {
-    await done();
-  }
-});
-
 test('the pinned prompt shows while its bubble is above the view and hides at the top', { skip }, async () => {
   const t = new Transcript();
   t.user('Pinned question about the parser');
@@ -754,7 +731,6 @@ test('integration: no raw copy key ever shows in the page, before the copy arriv
     await click(page, '.group-head');
     await page.frames();
     assert.doesNotMatch(await everyString(page, 'body *:not(script)'), RAW_KEY, 'after the copy arrived and the items are drawn');
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').textContent"), 'Quote');
   } finally {
     await page.close();
   }
@@ -766,7 +742,8 @@ test('appsec F-1: a reply of 5,000 nested quote marks does not blank the list: i
   t.text('Reply A before');
   t.text('> '.repeat(5000));
   t.text('Reply B after');
-  const { page, done } = await open(t);
+  // A view tall enough for all three replies: what the list draws beyond the view is its own business (the overscan), not this test's.
+  const { page, done } = await open(t, { height: 2400 });
   try {
     const replies = await text(page, '.tx-item.reply .md');
     assert.equal(replies.length, 3);

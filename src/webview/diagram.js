@@ -12,11 +12,11 @@
 const { h } = require('./dom');
 const { loadScript } = require('./assets');
 const { svg: icon } = require('../core/panel-icons');
-const { themeVariables, themeCss, tokenReader } = require('./diagram-theme');
+const { themeVariables, themeCss, diagramLayout, tokenReader } = require('./diagram-theme');
 const { naturalSize } = require('./diagram-zoom');
 
 /** Configuration keys that a diagram's own `%%{init}%%` directive or front matter must not change: the page's choices stay. */
-const SECURE_KEYS = Object.freeze(['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'suppressErrorRendering', 'htmlLabels', 'flowchart', 'themeCSS', 'themeVariables', 'fontFamily', 'theme', 'look', 'dompurifyConfig']);
+const SECURE_KEYS = Object.freeze(['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'suppressErrorRendering', 'htmlLabels', 'flowchart', 'sequence', 'themeCSS', 'themeVariables', 'fontFamily', 'theme', 'look', 'dompurifyConfig']);
 const MAX_ERROR_CHARS = 140;
 /** Drawings kept for a re-render of the same source in the same theme (a transcript row scrolled out and back): a memory bound, each can be megabytes. */
 const CACHE_ENTRIES = 24;
@@ -62,7 +62,8 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
       const read = tokenReader(body);
       const variables = themeVariables(read, isDark(body));
       const css = themeCss(read);
-      const key = `${JSON.stringify(variables)}\n${css}\n${source}`;
+      const layout = diagramLayout(read);
+      const key = `${JSON.stringify(variables)}\n${css}\n${JSON.stringify(layout)}\n${source}`;
       if (cache.has(key)) {
         const url = cache.get(key);
         cache.delete(key);
@@ -71,7 +72,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
       }
       const mermaid = await load();
       mermaid.initialize({
-        startOnLoad: false, securityLevel: 'strict', htmlLabels: false, flowchart: { htmlLabels: false }, theme: 'base', themeVariables: variables, themeCSS: css,
+        startOnLoad: false, securityLevel: 'strict', look: 'classic', htmlLabels: false, flowchart: { htmlLabels: false, ...layout.flowchart }, sequence: layout.sequence, theme: 'base', themeVariables: variables, themeCSS: css,
         fontFamily: variables.fontFamily, maxTextSize: Number.MAX_SAFE_INTEGER, maxEdges: Number.MAX_SAFE_INTEGER, secure: [...SECURE_KEYS],
       });
       await mermaid.parse(source);
@@ -98,7 +99,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
     };
     const toggle = h('button', { type: 'button', class: 'link-button diagram-toggle' });
     const expand = mk(undefined, 'code.mermaid.expand', 'expand');
-    const copyBtn = mk('diagram-copy', 'code.mermaid.copy', 'copy');
+    const copyBtn = mk('diagram-copy', 'code.mermaid.copy', 'copy-sheets');
     expand.hidden = true;
     const actions = h('div', { class: 'diagram-actions' }, toggle, expand, copyBtn);
     const status = h('div', { class: 'diagram-status', role: 'status' });

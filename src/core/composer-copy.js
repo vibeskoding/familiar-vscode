@@ -49,13 +49,11 @@ const COPY = Object.freeze({
   'cmp.sel.chip.one': '1 line selected',
   'cmp.sel.drop': 'Leave out the selection',
   'cmp.file.drop': 'Leave out this file',
-  'cmp.quote': 'Quote',
   'cmp.mention.none': 'No match',
   'cmp.box.aria': 'Message to the session',
   'cmp.readonly': 'Open in {client}. You can read it here.',
   'cmp.readonly.unknown': 'another program',
   'cmp.noLive': 'This session is not running, so there is nothing to type into',
-  'cmp.copied': 'Copied',
   // E4 additions: one short note for each refusal or failure of the input channel.
   'cmp.note.noLive': 'No live session to send to',
   'cmp.note.failed': 'The message could not be sent',

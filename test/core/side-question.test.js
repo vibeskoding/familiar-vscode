@@ -177,7 +177,7 @@ test('protocol: the inbound messages are cleaned to their keys; sq.state fits it
   assert.equal(protocol.parseInbound({ v: 1, type: 'sq.ask' }).ok, false);
   assert.equal(protocol.parseInbound({ v: 1, type: 'sq.retry', id: -1 }).ok, false);
   assert.equal(protocol.parseInbound({ v: 1, type: 'sq.retry', id: 3 }).ok, true);
-  for (const type of ['sq.clear', 'sq.undo', 'sq.close']) assert.equal(protocol.parseInbound({ v: 1, type }).ok, true, type);
+  for (const type of ['sq.open', 'sq.clear', 'sq.undo', 'sq.close']) assert.equal(protocol.parseInbound({ v: 1, type }).ok, true, type);
   const base = { open: true, items: [], pending: null, reason: null, undo: false };
   assert.equal(protocol.message('sq.state', base).type, 'sq.state');
   const item = { id: 1, q: 'q', a: 'a', err: null };

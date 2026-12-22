@@ -73,6 +73,7 @@ module.exports = {
   'program-cache': require('./program-cache'),
   projects: require('./projects'),
   search: require('./search'),
+  'selection-place': require('./selection-place'),
   'session-state': require('./session-state'),
   'session-tokens': require('./session-tokens'),
   settings: require('./settings'),

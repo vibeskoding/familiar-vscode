@@ -649,9 +649,9 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
-  /** Clear: a new session, so the user is asked first (the tab follows the new transcript). */
+  /** Clear: a new session, so the user is asked first, in a notification (only a mode step is a modal dialog, decision #25); the tab follows the new transcript. */
   async clearSession(entry) {
-    if (!(await notify.confirm(copy('menu.clear.ask'), copy('menu.clear.detail'), copy('menu.clear.button'), { life: this.life, modal: true }))) return;
+    if (!(await notify.confirm(copy('menu.clear.ask'), copy('menu.clear.detail'), copy('menu.clear.button'), { life: this.life }))) return;
     await this.runCommand(entry, 'clear');
   }
 

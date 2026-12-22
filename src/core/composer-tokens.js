@@ -63,8 +63,8 @@ const SIZES = Object.freeze({
   // The two-line model row (LC-360): 46 with a one-line hint, the title line 14 below the top.
   'cmp-row-height-model': '46px',
   'cmp-slider-first': '9px',
-  'cmp-menu-lead': '7px',
-  'cmp-menu-trail': '11px',
+  'cmp-menu-lead': '6px',
+  'cmp-menu-trail': '5px',
   'cmp-slider-track': '4px',
   'cmp-switch-thumb-off': '11px',
   'cmp-slider-pitch': '14px',

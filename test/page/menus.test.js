@@ -99,10 +99,10 @@ test('LC-090 to LC-100: the command menu is a popover above the box with the fil
     await page.evaluate("document.querySelector('.cmp-slider').scrollIntoView({ block: 'center' }), true");
     const slider = await rect(page, '.cmp-slider');
     const popNow = await rect(page, '#cmp-pop');
-    assert.deepEqual([Math.round(slider.width), Math.round(slider.height)], [77, 18], 'the effort track is 77 x 18 (LC-097)');
-    near(popNow.right - slider.right, 19, 'controls end 19 from the right edge (LC-094)');
+    assert.deepEqual([Math.round(slider.width), Math.round(slider.height)], [76, 18], 'the effort track is 76 x 18 (LC-358)');
+    near(popNow.right - slider.right, 17.2, 'controls end 17.2 from the right edge (LC-355)');
     const ends = await page.evaluate("[...document.querySelectorAll('.cmp-switch, .cmp-slider')].map((n) => Math.round(document.getElementById('cmp-pop').getBoundingClientRect().right - n.getBoundingClientRect().right))");
-    assert.ok(ends.length >= 2 && ends.every((e) => Math.abs(e - 19) <= TOLERANCE), `switches and the track end 19 from the right (${ends})`);
+    assert.ok(ends.length >= 2 && ends.every((e) => Math.abs(e - 17.2) <= TOLERANCE), `switches and the track end 17.2 from the right (${ends})`);
     await page.evaluate("document.querySelector('.cmp-list').scrollTop = 0, true");
     await shot(page, 'command-menu');
   } finally {
@@ -116,10 +116,10 @@ test('the command menu: the keyboard moves the outline through the rows, Enter r
     await page.evaluate("document.getElementById('cmp-cmds').click(), true");
     await page.waitFor("document.querySelector('.cmp-row')", { what: 'the menu' });
     const selected = () => page.evaluate("document.querySelector('.cmp-row[aria-selected=\"true\"] .cmp-row-label').textContent");
-    assert.equal(await selected(), 'Attach a file');
+    assert.equal(await selected(), 'Attach file');
     const key = (k) => page.evaluate(`document.getElementById('cmp-pop').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })), true`);
     await key('ArrowDown');
-    assert.equal(await selected(), 'Mention a project file');
+    assert.equal(await selected(), 'Mention file from this project');
     await key('ArrowUp');
     await key('ArrowUp');
     assert.equal(await selected(), 'Report a problem', 'Up from the first row wraps to the last');
@@ -186,22 +186,7 @@ test('the mode picker is a centred list: every mode has its one-line effect, the
   }
 });
 
-test('the model picker (FC-CMP-04): models, effort with the current one checked, then the switches with their state', { skip }, async () => {
-  const page = await open();
-  try {
-    await page.evaluate("document.getElementById('cmp-model').click(), true");
-    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"model\"] .cmp-row')", { what: 'the model picker' });
-    const checked = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].filter((r) => (r.querySelector('use') || document.body).getAttribute('href') === '#ci-check').map((r) => r.children[1].textContent)");
-    assert.deepEqual(checked, ['Opus', 'High']);
-    const switches = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row[aria-checked]')].map((r) => [r.children[1].textContent, r.getAttribute('aria-checked')])");
-    assert.deepEqual(switches, [['Workflows', 'true'], ['Fast mode', 'mixed'], ['Fall back when a message is flagged', 'mixed']]);
-    assert.equal(await page.evaluate("document.querySelectorAll('#cmp-pop .cmp-switch').length"), 3);
-    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-switch')].map((n) => [n.dataset.on, getComputedStyle(n).borderTopStyle])"), [['true', 'solid'], ['unknown', 'dashed'], ['unknown', 'dashed']], 'a state the host did not read is drawn neutral, not Off');
-    await shot(page, 'model-picker');
-  } finally {
-    await page.close();
-  }
-});
+// The model picker (two steps, the effort slider, the Ultracode switch) is covered by test/page/model-picker.test.js.
 
 test('at 320 px the popovers stay inside the panel and the rows do not wrap', { skip }, async () => {
   const page = await open(320, 700);

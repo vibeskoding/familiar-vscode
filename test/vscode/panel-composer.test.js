@@ -1048,7 +1048,7 @@ test('Clear session asks first, then types /clear; export copies the whole sessi
   const { t, panel, entry } = await open({ input });
   try {
     panel.send({ v: 1, type: 'composer.command', id: 'clear' });
-    await waitFor(() => t.fake.state.messages.some((m) => m.message === 'Start a new session?' && m.modal), 'the question');
+    await waitFor(() => t.fake.state.messages.some((m) => m.message.startsWith('Start a new session?') && !m.modal), 'the question (a notification: only a mode step is modal)');
     await flush();
     assert.equal(input.calls.send.length, 0, 'no answer, nothing typed');
     t.fake.state.answers.push('Clear');

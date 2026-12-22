@@ -1,0 +1,300 @@
+'use strict';
+// The two-step model picker and the command menu's switches in the real page (LC-352 to LC-363, FC-CMP-04): families then versions, the check mark that
+// follows the session, the price text, the effort slider and the Ultracode switch with their states, the version line, keyboard and mouse, narrow
+// widths. A screenshot of each state is saved in `.cache/20261222_ui-model/shots/` (git-ignored). Skipped, with the reason, when no browser is found.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const browser = require('./browser');
+const menu = require('../../src/core/composer-menu');
+const models = require('../../src/core/models');
+const { composerSession } = require('../support/composer-session');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+const SHOTS = path.join(browser.REPO, '.cache', '20261222_ui-model', 'shots');
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await browser.startServer({ composer: true });
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+});
+
+const THEME = {
+  '--vscode-foreground': '#bfbfbf', '--vscode-descriptionForeground': '#a1a2a2', '--vscode-editor-background': '#1d1e1f', '--vscode-quickInput-background': '#1d1e1f', '--vscode-widget-border': '#373839',
+  '--vscode-list-hoverBackground': '#2a2b2c', '--vscode-focusBorder': '#3d8caf', '--vscode-button-background': '#3d8caf', '--vscode-button-foreground': '#ffffff', '--vscode-input-placeholderForeground': '#a1a2a2',
+  '--vscode-menu-separatorBackground': '#2e2f30', '--vscode-font-family': 'Arial, sans-serif', '--vscode-font-size': '13px',
+};
+const sessionOf = (extra = {}) => ({ type: 'composer.session', ...composerSession({ model: 'Sonnet 5.6', modelKey: 'claude-sonnet-5-6', modelRaw: 'claude-sonnet-5-6', effort: 'high', ultracode: false, ...extra }) });
+
+/** A page with a live session on Sonnet 5.6 at High effort and the catalogue the host sends; `posted` collects what the page posts. */
+async function open(width = 900, height = 800, session = {}) {
+  const page = await browser.openPage(chrome, server, { width, height });
+  page.posted = [];
+  page.onMessage = (message) => page.posted.push(message);
+  await browser.load(page);
+  await page.waitFor("document.getElementById('cmp-text')", { what: 'the composer' });
+  await page.evaluate(`Object.entries(${JSON.stringify(THEME)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
+  await page.post(sessionOf(session));
+  await page.post({ type: 'composer.models', models: models.catalogue() });
+  await page.post({ type: 'composer.menu', sections: menu.build({ handled: new Set(), facts: { model: 'Sonnet 5.6', effort: 'high', live: true, switches: { workflows: false } } }), version: 'v2.1.348' });
+  return page;
+}
+
+async function shot(page, name) {
+  await page.evaluate('new Promise((r) => setTimeout(r, 200))');
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(SHOTS, { recursive: true });
+  fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
+}
+
+const key = (page, k) => page.evaluate(`document.getElementById('cmp-pop').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })), true`);
+const rows = (page) => page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].map((r) => ({ title: r.querySelector('.cmp-model-name').textContent, tag: (r.querySelector('.cmp-model-tag') || {}).textContent || '', hint: r.querySelector('.cmp-model-hint').textContent, checked: r.getAttribute('aria-checked') === 'true' }))");
+const openPicker = async (page) => {
+  await page.evaluate("document.getElementById('cmp-model').click(), true");
+  await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"model\"] .cmp-model-row')", { what: 'the picker' });
+};
+const sent = (page, type) => page.posted.filter((m) => m.type === type);
+
+test('the footer chip says the family, the version and the effort word; an unknown model shows its raw id', { skip }, async () => {
+  const page = await open();
+  try {
+    assert.equal(await page.evaluate("[document.getElementById('cmp-model-name').textContent, document.getElementById('cmp-model-effort').textContent].filter(Boolean).join(' ')"), 'Sonnet 5.6 High');
+    await page.post(sessionOf({ model: 'opus-6-0', modelKey: null, modelRaw: 'claude-opus-6-0', effort: null }));
+    assert.equal(await page.evaluate("document.getElementById('cmp-model-name').textContent"), 'opus-6-0');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the menus are built when they open: nothing of the picker is in the page before (DOM canary)', { skip }, async () => {
+  const page = await open();
+  try {
+    assert.equal(await page.evaluate("document.querySelectorAll('.cmp-model-row, .cmp-slider, .cmp-switch').length"), 0);
+    await openPicker(page);
+    assert.ok(await page.evaluate("document.querySelectorAll('.cmp-model-row').length") > 0);
+    await key(page, 'Escape');
+    assert.equal(await page.evaluate("document.querySelectorAll('.cmp-model-row').length"), 0, 'closing removes it');
+  } finally {
+    await page.close();
+  }
+});
+
+test('step 1 lists Default and the families with description and price; the current family is checked; Default is not', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    const list = await rows(page);
+    assert.deepEqual(list.map((r) => r.title), ['Default (recommended)', 'Opus', 'Fable', 'Sonnet', 'Haiku']);
+    assert.deepEqual(list.map((r) => r.checked), [false, false, false, true, false]);
+    assert.equal(list[0].hint, 'Use the default model (currently Opus 5.6) · $4/$20 per Mtok');
+    assert.equal(list[1].hint, 'For long-running agentic coding and knowledge work · $4/$20 per Mtok');
+    assert.equal(list[2].hint, 'For demanding reasoning and long-horizon agentic work · $8/$40 per Mtok');
+    assert.equal(list[3].hint, 'The best combination of speed and intelligence · $2/$10 per Mtok');
+    assert.match(list[4].hint, /\$0\.10\/\$0\.50 per Mtok, over 100k tokens \$0\.50\/\$2\.50$/);
+    assert.equal(await page.evaluate("document.querySelector('#cmp-pop .cmp-model-row[data-current] svg use').getAttribute('href')"), '#ci-check');
+    assert.equal(await page.evaluate("document.activeElement.className"), 'cmp-list cmp-model-list', 'the list owns the focus');
+    await shot(page, 'picker-step1');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a family opens its versions in the same surface (title with a back arrow); the current version is checked, the newest tagged Latest; a version switches and closes', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].find((r) => r.textContent.startsWith('Sonnet')).click(), true");
+    assert.equal(await page.evaluate("document.querySelector('#cmp-pop .cmp-model-family').textContent"), 'Sonnet');
+    assert.equal(await page.evaluate("document.querySelectorAll('#cmp-pop').length"), 1, 'the same surface');
+    const list = await rows(page);
+    assert.deepEqual(list.map((r) => [r.title, r.tag, r.checked]), [['Sonnet 5.6', 'Latest', true], ['Sonnet 5.5', '', false], ['Sonnet 5', '', false]]);
+    assert.equal(list[0].hint, 'The best combination of speed and intelligence · $2/$10 per Mtok');
+    await shot(page, 'picker-step2');
+    await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].find((r) => r.textContent.startsWith('Sonnet 5.5')).click(), true");
+    assert.deepEqual(sent(page, 'composer.model').map((m) => m.model), ['claude-sonnet-5-5']);
+    assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), true, 'the choice closes the picker');
+    // The Default row sends `default`, never an argument of the page's own.
+    await openPicker(page);
+    await page.evaluate("document.querySelector('#cmp-pop .cmp-model-row').click(), true");
+    assert.deepEqual(sent(page, 'composer.model').map((m) => m.model), ['claude-sonnet-5-5', 'default']);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the back arrow, Left and Backspace return to the families; Right and Enter open a family; Escape closes; the arrows wrap', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    const title = () => page.evaluate("(document.querySelector('#cmp-pop .cmp-model-family') || { textContent: '' }).textContent");
+    const selected = () => page.evaluate("document.querySelector('#cmp-pop [aria-selected=\"true\"]').id");
+    assert.equal(await selected(), 'cmp-opt-model-sonnet', 'the current family is the highlighted row');
+    await key(page, 'ArrowDown');
+    assert.equal(await selected(), 'cmp-opt-model-haiku');
+    await key(page, 'ArrowDown');
+    assert.equal(await selected(), 'cmp-opt-effort', 'the effort row follows the families');
+    await key(page, 'ArrowDown');
+    assert.equal(await selected(), 'cmp-opt-ultracode');
+    await key(page, 'ArrowDown');
+    assert.equal(await selected(), 'cmp-opt-model-default', 'wraps to the first row');
+    await key(page, 'ArrowDown');
+    await key(page, 'Enter');
+    assert.equal(await title(), 'Opus');
+    await key(page, 'ArrowLeft');
+    assert.equal(await title(), '');
+    await key(page, 'ArrowDown');
+    await key(page, 'ArrowRight');
+    assert.equal(await title(), 'Haiku');
+    await key(page, 'Backspace');
+    assert.equal(await title(), '');
+    await key(page, 'ArrowDown');
+    await key(page, 'ArrowRight');
+    await page.evaluate("document.querySelector('#cmp-pop .cmp-back').click(), true");
+    assert.equal(await title(), '');
+    assert.equal(sent(page, 'composer.model').length, 0, 'navigating chooses nothing');
+    await key(page, 'Escape');
+    assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the checked model follows the session in real time, also while the picker is open: a switch made in the terminal moves the check', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    assert.deepEqual((await rows(page)).map((r) => r.checked), [false, false, false, true, false]);
+    await page.post(sessionOf({ model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5' }));
+    assert.deepEqual((await rows(page)).map((r) => r.checked), [false, false, false, false, true]);
+    await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].find((r) => r.textContent.startsWith('Haiku')).click(), true");
+    assert.deepEqual((await rows(page)).map((r) => [r.title, r.checked]), [['Haiku 5.5', true]]);
+    await page.post(sessionOf({ model: 'Opus 5.6', modelKey: 'claude-opus-5-6', modelRaw: 'claude-opus-5-6' }));
+    assert.deepEqual((await rows(page)).map((r) => [r.title, r.checked]), [['Haiku 5.5', false]], 'the open step stays; its check follows the session');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a model the catalogue does not list is the checked first row under its raw id; no family is checked; its family still opens', { skip }, async () => {
+  const page = await open(900, 800, { model: 'opus-6-0', modelKey: null, modelRaw: 'claude-opus-6-0' });
+  try {
+    await openPicker(page);
+    const list = await rows(page);
+    assert.deepEqual([list[0].title, list[0].checked, list[0].hint], ['claude-opus-6-0', true, 'Not in the list']);
+    assert.equal(list.filter((r) => r.checked).length, 1, 'only the raw id is checked');
+    assert.equal(await page.evaluate("document.querySelector('#cmp-pop .cmp-model-row').getAttribute('aria-selected')"), 'true', 'and it is the highlighted row');
+    await shot(page, 'picker-unknown');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the effort slider shows the level (five dots, a thumb), a click on a step and Left or Right ask for /effort through an enumerated level; the thumb moves at once', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (High)');
+    assert.equal(await page.evaluate("document.querySelectorAll('#cmp-opt-effort .cmp-slider-dot').length"), 5);
+    const geometry = await page.evaluate("(() => { const s = document.querySelector('#cmp-opt-effort .cmp-slider').getBoundingClientRect(); const t = document.querySelector('#cmp-opt-effort .cmp-slider-thumb').getBoundingClientRect(); const d = [...document.querySelectorAll('#cmp-opt-effort .cmp-slider-dot')].map((n) => n.getBoundingClientRect().left + n.getBoundingClientRect().width / 2 - s.left); return { w: s.width, h: s.height, thumb: t.width, dots: d, thumbAt: t.left + t.width / 2 - s.left }; })()");
+    assert.deepEqual([geometry.w, geometry.h, geometry.thumb], [76, 18, 14]);
+    assert.ok(Math.abs(geometry.dots[0] - 9) < 0.6 && Math.abs(geometry.dots[1] - geometry.dots[0] - 14) < 0.6, `dots from 9, 14 apart: ${geometry.dots}`);
+    assert.ok(Math.abs(geometry.thumbAt - geometry.dots[2]) < 0.6, 'the thumb sits on the third step (High)');
+    await shot(page, 'picker-effort-high');
+    await page.evaluate("(() => { const s = document.querySelector('#cmp-opt-effort .cmp-slider').getBoundingClientRect(); document.querySelector('#cmp-opt-effort .cmp-slider').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: s.left + 66, clientY: s.top + 9 })); })(), true");
+    assert.deepEqual(sent(page, 'composer.effort').map((m) => m.effort), ['max']);
+    assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (Max)', 'the thumb moves before the CLI confirms');
+    assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), false, 'the picker stays open');
+    assert.equal(await page.evaluate("document.querySelector('#cmp-pop [aria-selected=\"true\"]').id"), 'cmp-opt-effort', 'the row of the slider stays highlighted after a click');
+    await key(page, 'ArrowLeft');
+    await key(page, 'ArrowLeft');
+    assert.deepEqual(sent(page, 'composer.effort').map((m) => m.effort), ['max', 'xhigh', 'high']);
+    await key(page, 'ArrowRight');
+    assert.equal(sent(page, 'composer.effort').at(-1).effort, 'xhigh');
+    // The CLI's confirmation (the session says medium) replaces what was drawn.
+    await page.post(sessionOf({ effort: 'medium' }));
+    assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (Medium)');
+    assert.equal(await page.evaluate("[document.getElementById('cmp-model-name').textContent, document.getElementById('cmp-model-effort').textContent].filter(Boolean).join(' ')"), 'Sonnet 5.6 Medium');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the Ultracode switch shows its state (white knob on a blue track when on); Enter or a click asks for the other state; an unknown state is drawn unknown', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    const state = () => page.evaluate("[document.querySelector('#cmp-opt-ultracode .cmp-switch').dataset.on, document.getElementById('cmp-opt-ultracode').getAttribute('aria-checked')]");
+    assert.deepEqual(await state(), ['false', 'false']);
+    await page.evaluate("document.getElementById('cmp-opt-ultracode').click(), true");
+    assert.deepEqual(sent(page, 'composer.ultracode').map((m) => m.on), [true]);
+    assert.deepEqual(await state(), ['true', 'true'], 'drawn on at once');
+    const look = await page.evaluate("(() => { const s = document.querySelector('#cmp-opt-ultracode .cmp-switch'); const r = s.getBoundingClientRect(); return { w: r.width, h: r.height, bg: getComputedStyle(s).backgroundColor, dashed: getComputedStyle(s).borderTopStyle }; })()");
+    assert.deepEqual([look.w, look.h, look.bg], [32, 18, 'rgb(61, 140, 175)']);
+    await shot(page, 'picker-ultracode-on');
+    await page.post(sessionOf({ ultracode: false }));
+    assert.deepEqual(await state(), ['false', 'false'], 'the session\'s state replaces what was drawn');
+    await page.post(sessionOf({ ultracode: null }));
+    assert.deepEqual(await state(), ['unknown', 'mixed']);
+    await key(page, 'Enter');
+    assert.deepEqual(sent(page, 'composer.ultracode').map((m) => m.on), [true, true], 'unknown is asked to turn on');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the commands menu: the version line is the CLI version at the bottom right; the Model rows show the value, the slider and the switches; Focus view and Bookmarks act in the page', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.getElementById('cmp-cmds').click(), true");
+    await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the menu' });
+    assert.equal(await page.evaluate("document.querySelector('#cmp-pop .cmp-version').textContent"), 'v2.1.348');
+    const align = await page.evaluate("(() => { const v = document.querySelector('#cmp-pop .cmp-version'); return getComputedStyle(v).textAlign; })()");
+    assert.ok(['end', 'right'].includes(align));
+    assert.equal(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Switch model')).querySelector('.cmp-row-value').textContent"), 'Sonnet 5.6');
+    assert.equal(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].some((r) => r.textContent.startsWith('Workflow runs'))"), false, 'the placeholder row is gone');
+    // Focus view: a page switch that hides the tool-call groups and is remembered.
+    assert.equal(await page.evaluate("document.body.dataset.focus"), 'false');
+    await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Focus view')).click(), true");
+    assert.equal(await page.evaluate("document.body.dataset.focus"), 'true');
+    assert.equal(await page.evaluate("window.__saved && window.__saved.focusView"), true);
+    await page.evaluate("document.getElementById('cmp-cmds').click(), true");
+    await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the menu again' });
+    assert.equal(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Focus view')).querySelector('.cmp-switch').dataset.on"), 'true');
+    assert.equal(sent(page, 'composer.command').length, 0, 'Focus view asks nothing of the host');
+    await shot(page, 'commands-menu');
+  } finally {
+    await page.close();
+  }
+});
+
+test('narrow widths: at 320 and 480 px the picker stays inside the panel, rows wrap their hint instead of being cut, and nothing scrolls sideways', { skip }, async () => {
+  for (const width of [320, 480, 900]) {
+    const page = await open(width, 700);
+    try {
+      await openPicker(page);
+      const check = async (what) => {
+        const pop = await page.evaluate("(() => { const r = document.getElementById('cmp-pop').getBoundingClientRect(); return { left: r.left, right: r.right }; })()");
+        assert.ok(pop.left >= -1 && pop.right <= width + 1, `${what} at ${width}: ${pop.left} to ${pop.right}`);
+        assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= ${width}`), true, `${what} at ${width}: no sideways scroll`);
+        assert.equal(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-hint, #cmp-pop .cmp-model-name')].every((n) => n.scrollWidth <= n.clientWidth + 1)"), true, `${what} at ${width}: no cut text`);
+      };
+      await check('families');
+      await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].find((r) => r.textContent.startsWith('Haiku')).click(), true");
+      await check('versions');
+      await shot(page, `picker-${width}`);
+    } finally {
+      await page.close();
+    }
+  }
+});

@@ -557,7 +557,10 @@
     chosen = { ...chosen, effort: EFFORT_LEVELS[index] };
     holdPending();
     post('composer.effort', { effort: EFFORT_LEVELS[index] });
-    if (popKind === 'model') openModelMenu(modelStep, true);
+    if (popKind === 'model') {
+      active = options().findIndex((n) => n.id === 'cmp-opt-effort');
+      openModelMenu(modelStep, true);
+    }
   }
 
   function holdPending() {
@@ -781,6 +784,7 @@
       chosen = { ...chosen, ultracode: on !== true };
       holdPending();
       post('composer.ultracode', { on: on !== true });
+      active = options().findIndex((n) => n.id === 'cmp-opt-ultracode');
       openModelMenu(modelStep, true);
     };
     const node = controlRow({ id: 'ultracode', label: t('cmp.ultracode'), control: h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }), run: toggle });
@@ -832,7 +836,7 @@
     else familyRows(list);
     el.pop.replaceChildren(list);
     focusList(list);
-    const checked = options().findIndex((n) => n.getAttribute('aria-checked') === 'true' && n.classList.contains('cmp-model-row'));
+    const checked = options().findIndex((n) => n.getAttribute('aria-checked') === 'true' && n.className.includes('cmp-model-row'));
     setActive(keep && before >= 0 ? before : Math.max(0, checked));
   }
 
@@ -892,7 +896,7 @@
       const act = node && node[event.key === 'ArrowLeft' ? 'left' : 'right'];
       if (act) act();
       else if (event.key === 'ArrowLeft' && modelStep) openModelMenu('');
-      else if (event.key === 'ArrowRight' && node && node.run && !modelStep && node.classList.contains('cmp-model-row')) node.run();
+      else if (event.key === 'ArrowRight' && node && node.run && !modelStep && node.className.includes('cmp-model-row')) node.run();
       else return;
       event.preventDefault();
     } else if (event.key === 'Backspace' && popKind === 'model' && modelStep) {

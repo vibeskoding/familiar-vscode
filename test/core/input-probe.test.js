@@ -84,8 +84,8 @@ test('sessionInfo: mode, model, effort and context tokens from the newest record
     { type: 'permission-mode', permissionMode: 'plan', sessionId: 's' }, reply(1), { type: 'permission-mode', permissionMode: 'acceptEdits' },
     reply(2, { effort: 'low', message: { model: 'claude-sonnet-5', usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 0 } } }),
   ];
-  assert.deepEqual(probe.sessionInfo(records), { mode: 'acceptEdits', model: 'claude-sonnet-5', effort: 'low', contextTokens: 100 });
-  assert.deepEqual(probe.sessionInfo([]), { mode: undefined, model: undefined, effort: undefined, contextTokens: undefined });
+  assert.deepEqual(probe.sessionInfo(records), { mode: 'acceptEdits', model: 'claude-sonnet-5', effort: 'low', ultracode: undefined, contextTokens: 100 });
+  assert.deepEqual(probe.sessionInfo([]), { mode: undefined, model: undefined, effort: undefined, ultracode: undefined, contextTokens: undefined });
   assert.equal(probe.sessionInfo([{ type: 'permission-mode', permissionMode: 7 }]).mode, undefined);
   assert.equal(probe.sessionInfo([{ type: 'permission-mode', permissionMode: 'plan' }, user('hi', 1, { permissionMode: 'bypassPermissions' })]).mode, 'bypassPermissions', 'the mode is on every prompt');
   assert.equal(probe.sessionInfo([reply(1, { isSidechain: true })]).model, undefined);

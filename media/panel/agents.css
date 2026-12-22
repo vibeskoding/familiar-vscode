@@ -758,7 +758,7 @@
   outline: none;
 }
 
-.dgs-item:focus-visible,
+.dgs-dialog[data-keys] .dgs-item:focus-visible,
 .dgs-btn:focus-visible,
 .dgs-summary:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);

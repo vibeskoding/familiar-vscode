@@ -110,8 +110,8 @@ test('the chip: hidden at 0 and 0, "N waiting" with a name, quiet "N decided", t
     const waiting = await page.evaluate(`(() => { const c = document.getElementById('cmp-digest'); const r = c.getBoundingClientRect(); return { hidden: c.hidden, text: c.querySelector('.cmp-stat-text').textContent, label: c.getAttribute('aria-label'), kind: c.dataset.kind, popup: c.getAttribute('aria-haspopup'), h: r.height, w: r.width, status: document.getElementById('cmp-status').hidden, dot: getComputedStyle(c.querySelector('.dgs-dot')).display }; })()`);
     assert.deepEqual([waiting.hidden, waiting.text, waiting.label, waiting.kind, waiting.popup, waiting.status, waiting.dot], [false, '2 waiting', '2 decisions waiting. Open the list', 'waiting', 'dialog', false, 'block']);
     assert.ok(waiting.h >= 26 && waiting.w >= 28, `hit area ${waiting.w} x ${waiting.h}`);
-    const edges = await page.evaluate("({ chip: document.querySelector('#cmp-digest .dgs-dot').getBoundingClientRect().left, text: document.getElementById('cmp-text').getBoundingClientRect().left + parseFloat(getComputedStyle(document.getElementById('cmp-text')).paddingLeft) })");
-    assert.ok(Math.abs(edges.chip - edges.text) <= 1, `the chip's left edge is the composer's content edge: ${edges.chip} against ${edges.text}`);
+    const edges = await page.evaluate("({ chip: document.querySelector('#cmp-digest svg').getBoundingClientRect().left, text: document.getElementById('cmp-text').getBoundingClientRect().left + parseFloat(getComputedStyle(document.getElementById('cmp-text')).paddingLeft) })");
+    assert.ok(Math.abs(edges.chip - edges.text) <= 1, `the chip's icon is on the composer's content edge: ${edges.chip} against ${edges.text}`);
     await shot(page, 'chip-waiting');
     await counts(page, 1, 0);
     assert.equal((await q(page, '#cmp-digest')).label, '1 decision waiting. Open the list');
@@ -768,6 +768,27 @@ test('a held Enter or Space (repeat) never activates a button; a first press sti
     assert.equal(await page.evaluate("document.querySelector('[data-act=opt][data-i=\"0\"]') !== null && document.activeElement.dataset.fid"), 'opt0');
     assert.equal(sent.filter((m) => m.type === 'digest.answer').length, 0, 'repeats send nothing');
     assert.equal(await page.evaluate("(() => { const e = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return e.defaultPrevented; })()"), true, 'the repeat is prevented');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('equal rows have equal heights whether or not one holds the focus or shows its Sends line; no focus ring is drawn on open, only after the keyboard is used (N-70)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await openDialog(page, [question('O-1'), question('O-2'), question('O-3')]);
+    const heights = () => page.evaluate("[...document.querySelectorAll('.dgs-item')].map((n) => n.getBoundingClientRect().height)");
+    const rest = await heights();
+    assert.equal(new Set(rest).size, 1, `rows equal at open: ${rest}`);
+    const ring = () => page.evaluate("(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle + ' ' + s.outlineWidth; })()");
+    assert.equal(await page.evaluate("document.activeElement.classList.contains('dgs-item')"), true);
+    assert.match(await ring(), /^none/, 'no ring on open');
+    await page.evaluate("document.querySelector('[data-act=opt][data-i=\"0\"]').focus(), true");
+    assert.equal(new Set(await heights()).size, 1, 'a row showing its Sends line is as high as the others');
+    await realKey(page, 'Tab');
+    await realKey(page, 'Tab');
+    assert.match(await ring(), /solid/, 'a ring after the keyboard is used');
     await clean(page);
   } finally {
     await done();

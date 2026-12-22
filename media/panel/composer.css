@@ -975,6 +975,7 @@
 }
 
 .cmp-digest .dgs-dot {
+  order: 4;
   flex: none;
   width: var(--familiar-dgs-dot);
   height: var(--familiar-dgs-dot);

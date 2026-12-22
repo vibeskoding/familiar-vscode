@@ -54,6 +54,7 @@
     "familiar.sendToBackground",
     "familiar.sort",
     "familiar.stop",
+    "familiar.stopTerminalCards",
     "familiar.unarchive",
     "familiar.ungroup"
   ],
@@ -97,6 +98,10 @@
       ]
     },
     "familiar.cards.keyAnswers": {
+      "type": "boolean",
+      "scope": "machine"
+    },
+    "familiar.cards.terminalSessions": {
       "type": "boolean",
       "scope": "machine"
     },

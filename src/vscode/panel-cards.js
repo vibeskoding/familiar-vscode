@@ -79,6 +79,10 @@ class PanelCards {
     /** True when the owner consented to the hook in the user settings: every session has it, so none needs its own settings file. */
     this.userHook = false;
     this.subscription = undefined;
+    /** Called once the signing key is known and the spool listens (the terminal environment waits for it). */
+    this.onKeys = undefined;
+    /** Called when a tab of the panel attaches (the first-run question about the terminal cards hangs on it). */
+    this.onTab = undefined;
     this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
   }
 
@@ -115,8 +119,20 @@ class PanelCards {
     this.signer = spoolAuth.signerOf(keys);
     this.ready = this.ready.then(() => this.startSpool()).then(() => {
       for (const entry of this.panels.entries.values()) this.refresh(entry);
+      if (this.onKeys) this.onKeys();
     });
     return this.ready;
+  }
+
+  /**
+   * What the terminal plugin needs (src/vscode/terminal-env.js): the shared spool folder, the folder of the copied hook programs and the public
+   * key; undefined until the signing key is known. Waits for the start-up work, so the hook programs exist.
+   */
+  async terminalInputs() {
+    if (!this.storageDir || !this.signer) return undefined;
+    await this.ready;
+    for (const dir of [this.root, this.spoolRoot, this.sharedDir]) await ensureFolder(dir);
+    return { spoolDir: this.sharedDir, hookDir: this.binDir, publicKey: this.signer.publicKey };
   }
 
   /** The user-scope hook is (or is no longer) installed: new sessions then start without their own settings file, and every tab is covered. */
@@ -262,6 +278,7 @@ class PanelCards {
     }
     if (!rec.sessionId && entry.state.sessionId) rec.sessionId = entry.state.sessionId;
     this.claim(rec);
+    if (this.onTab) Promise.resolve(this.onTab()).catch(() => undefined);
     return rec;
   }
 

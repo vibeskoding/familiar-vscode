@@ -10,8 +10,6 @@ const { summary, tipText, markOf } = require('../core/todo-list');
 const icon = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
 /** Rows drawn before "Show {n} more": a cost limit of the rendering only, every task stays reachable. */
 const PAGE_ROWS = 100;
-/** The share of the panel's height the popover may take. */
-const MAX_HEIGHT_SHARE = 0.6;
 
 /** One task as a list item: a mark per state (hollow ring waiting, activity ring running, check done), the text (present tense while running), the state in words for a screen reader. */
 function itemParts(item, t) {

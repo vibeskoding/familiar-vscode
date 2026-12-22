@@ -15,8 +15,6 @@ const view = require('../core/digest-view');
 const { pluralKey } = require('../core/digest-copy');
 
 const AGE_TICK_MS = 30000;
-/** The share of the panel's height the popover may take. */
-const MAX_HEIGHT_SHARE = 0.7;
 /** The polite announcement of a rising count waits this long and is sent at most once in this time. */
 const ANNOUNCE_MS = 1000;
 

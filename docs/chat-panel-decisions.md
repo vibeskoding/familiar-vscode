@@ -208,7 +208,7 @@ A file is read only inside the session folder and its added folders (after `real
 
 ## D-15. Open goes to the Familiar panel, in this window, for any folder (2026-12-22)
 
-**Decision.** Open, a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open` open the session in a Familiar panel tab of the current window, whatever its folder: this project, a folder below it (a nested project) or a folder outside every open folder. No other window opens, no "Move to This Project" question and no Attach question is asked. **Change Directory…** and **Move to This Project** stay separate commands that only move.
+**Decision.** Open, a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open` open the session in a Familiar panel tab of the current window, whatever its folder: this project, a folder below it (a nested project) or a folder outside every open folder. No other window opens, no "Move to This Project" question and no Attach question is asked. **Change Directory** and **Move to This Project** stay separate commands that only move.
 
 **Why.** Owner, 2026-12-22: "familiar tidak akan pakai lagi claude panel. jadi open itu harus ke panel saya, attach on terminal, dan open with claude ext di nonaktifkan dari config, defaultnya nonaktif", and: "nested session pada project yg sama harus bisa di buka di vscode saat ini, begitu juga project diluar project".
 

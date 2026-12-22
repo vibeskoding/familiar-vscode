@@ -981,7 +981,8 @@
   const ttlNote = (text) => h('p', { cls: 'cmp-ttl-note', text });
 
   function ttlOption(ttl, current) {
-    const label = h('span', { cls: 'cmp-ttl-label' }, [current ? icon('check') : h('span'), document.createTextNode(t(`cmp.ttl.${ttl}`))]);
+    const name = h('span', { text: t(`cmp.ttl.${ttl}`) });
+    const label = h('span', { cls: 'cmp-ttl-label' }, current ? [icon('check'), name] : [name]);
     if (current) label.append(h('span', { cls: 'cmp-sr', text: ` ${t('cmp.ttl.current')}` }));
     const node = h('li', { cls: 'cmp-ttl-option', attrs: { role: 'option', id: `cmp-opt-ttl-${ttl}`, 'aria-selected': 'false' } }, [label, h('span', { cls: 'cmp-ttl-hint', text: t(`cmp.ttl.${ttl}.hint`) })]);
     if (current) node.dataset.current = 'true';

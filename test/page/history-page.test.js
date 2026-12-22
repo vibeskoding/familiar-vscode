@@ -88,7 +88,7 @@ const conversation = (pairs = 3) => {
   return t;
 };
 
-test('layout at 600 and 320 px: 92 % of the panel, search row 41, rows 35 with the text left and the time right-aligned, nothing overflows sideways', { skip }, async () => {
+test('layout at 600 and 320 px: the width and anchor of every header popover, search row 41, Decisions-dense rows with the text left and the time right-aligned, nothing overflows sideways', { skip }, async () => {
   for (const width of [600, 320]) {
     const page = await open(conversation(), { width });
     try {
@@ -97,17 +97,17 @@ test('layout at 600 and 320 px: 92 % of the panel, search row 41, rows 35 with t
       const m = await page.evaluate(`(() => {
         const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x, w: r.width, h: r.height, top: r.top, right: r.right }; };
         const options = [...document.querySelectorAll('.history-option')];
-        return { pop: box('.history'), search: box('.history-search-row'), header: box('.header'), rows: options.map((o) => o.getBoundingClientRect().height),
+        return { pop: box('.history'), search: box('.history-search-row'), button: box('#history'), header: box('.header'), rows: options.map((o) => o.getBoundingClientRect().height),
           radius: getComputedStyle(document.querySelector('.history')).borderTopLeftRadius, doc: document.documentElement.scrollWidth,
           ends: options.map((o) => ({ time: o.querySelector('.history-time').getBoundingClientRect().right - o.getBoundingClientRect().right, over: o.scrollWidth > o.clientWidth })),
           kids: options.map((o) => [...o.children].map((c) => c.className)), placeholder: document.getElementById('history-search').placeholder,
           label: document.getElementById('history').getAttribute('aria-label'), title: document.getElementById('history').title };
       })()`);
-      assert.ok(Math.abs(m.pop.w / width - 0.92) < 0.01, `width ${m.pop.w} of ${width}`);
-      assert.ok(Math.abs(m.pop.top - (m.header.top + m.header.h)) <= 1, 'under the title row');
+      assert.ok(Math.abs(m.pop.w - Math.min(520, width - 16)) <= 0.5, `width ${m.pop.w} of ${width}`);
+      assert.ok(Math.abs(m.pop.top - (m.button.top + m.button.h + 4)) <= 1, 'under its button');
       assert.equal(m.radius, '9px');
       assert.equal(m.search.h, 41);
-      assert.deepEqual(m.rows, [35, 35, 35]);
+      assert.ok(m.rows.every((h) => h >= 28 && h <= 36) && Math.max(...m.rows) - Math.min(...m.rows) <= 1.5, `dense, even rows ${m.rows}`);
       assert.ok(m.ends.every((e) => e.time < 0 && !e.over), 'the time is right-aligned inside its row; nothing overflows');
       assert.ok(m.doc <= width, 'no sideways scroll');
       assert.deepEqual(m.kids, [['history-label', 'history-time'], ['history-label', 'history-time'], ['history-label', 'history-time']], 'the user\'s own messages carry no role marker');

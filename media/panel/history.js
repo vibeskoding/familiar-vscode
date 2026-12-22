@@ -163,6 +163,7 @@
     el.list.replaceChildren();
     el.status.textContent = '';
     el.pop.hidden = false;
+    bridge.placePopover(el.pop, el.button);
     el.button.setAttribute('aria-expanded', 'true');
     el.search.focus();
     bridge.post('history.open');

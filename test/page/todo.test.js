@@ -162,7 +162,7 @@ test('click opens a dialog named Task list, anchored under the button: title, co
     const m = await geometry(page);
     assert.ok(m.pop.top >= m.button.bottom, 'under the button');
     assert.ok(Math.abs(m.pop.right - m.button.right) <= 1, 'right edges aligned when it fits');
-    assert.ok(m.pop.width <= 362 + 0.5);
+    assert.ok(m.pop.width <= 520 + 0.5);
     assert.equal(await page.evaluate('document.activeElement.dataset.state'), 'active', 'focus goes to the running task');
     assert.equal(await page.evaluate('getComputedStyle(document.getElementById("todo-pop")).backgroundColor === getComputedStyle(document.getElementById("history-pop")).backgroundColor'), true, 'the History popover surface');
   } finally {
@@ -170,7 +170,7 @@ test('click opens a dialog named Task list, anchored under the button: title, co
   }
 });
 
-test('position and clamping at 320, 360, 400 and 600: inside the panel with 8 px, at most 362 and the panel minus 16, at most 60 % high, nothing overflows', { skip }, async () => {
+test('position and clamping at 320, 360, 400 and 600: inside the panel with 8 px, at most 520 and the panel minus 16, at most 70 % high, nothing overflows', { skip }, async () => {
   for (const width of [320, 360, 400, 600]) {
     const many = Array.from({ length: 40 }, (_, i) => todo(`Task number ${i + 1} with a long name that has to wrap inside the narrow popover`, i < 5 ? 'completed' : 'pending'));
     const { page, done } = await open(session([many]), { width, height: 500 });
@@ -180,8 +180,8 @@ test('position and clamping at 320, 360, 400 and 600: inside the panel with 8 px
       const m = await geometry(page);
       assert.ok(m.pop.left >= m.panel.left + 8 - 0.5, `${width}: left clamp ${m.pop.left}`);
       assert.ok(m.pop.right <= m.panel.right - 8 + 0.5, `${width}: right clamp ${m.pop.right}`);
-      assert.ok(m.pop.width <= Math.min(362, width - 16) + 0.5, `${width}: width ${m.pop.width}`);
-      assert.ok(m.pop.height <= 0.6 * m.panel.height + 1, `${width}: height ${m.pop.height}`);
+      assert.ok(m.pop.width <= Math.min(520, width - 16) + 0.5, `${width}: width ${m.pop.width}`);
+      assert.ok(m.pop.height <= 0.7 * m.panel.height + 1, `${width}: height ${m.pop.height}`);
       assert.ok(m.scrollW <= m.innerW, `${width}: no horizontal overflow`);
       if (width === 320) assert.ok(Math.abs(m.pop.width - 304) <= 0.5, 'fills the panel minus the margins at 320');
       assert.equal(await page.evaluate('(() => { const b = document.querySelector("#todo-pop .todo-pop-body"); return b.scrollHeight > b.clientHeight; })()'), true, 'inner scroll');

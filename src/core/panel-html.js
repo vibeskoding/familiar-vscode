@@ -105,15 +105,15 @@ function sessionMenu(t) {
 
 /** Manage Directory: a modal with the primary folder, the added ones and how to remove one. The page fills the list. */
 function dirsDialog(t) {
-  const data = ['primary', 'session', 'settings', 'none', 'loading'].map((name) => ` data-${name}="${escapeHtml(t(`dirs.${name}`))}"`).join('');
+  const data = ['primary', 'primary.tip', 'session', 'settings', 'none', 'loading'].map((name) => ` data-${name.replace('.', '-')}="${escapeHtml(t(`dirs.${name}`))}"`).join('');
   return `<div class="dirs-layer" id="dirs-layer" hidden>
     <div class="dirs-dialog" id="dirs-dialog" role="dialog" aria-modal="true" aria-labelledby="dirs-title" tabindex="-1"${data}>
       <div class="dirs-head"><h2 class="dirs-title" id="dirs-title">${escapeHtml(t('dirs.title'))}</h2>${iconButton({ id: 'dirs-close', icon: 'close', label: t('dirs.close') })}</div>
       <ul class="dirs-list" id="dirs-list" aria-live="polite"></ul>
       <p class="dirs-hint" id="dirs-hint">${escapeHtml(t('dirs.hint'))}</p>
       <div class="dirs-actions">
-        <button type="button" class="dirs-btn dirs-primary" id="dirs-add">${escapeHtml(t('smn.addDir'))}</button>
-        <button type="button" class="dirs-btn" id="dirs-terminal">${escapeHtml(t('smn.terminal'))}</button>
+        <button type="button" class="dgs-btn" id="dirs-terminal">${escapeHtml(t('smn.terminal'))}</button>
+        <button type="button" class="dgs-btn dgs-rec" id="dirs-add">${escapeHtml(t('smn.addDir'))}</button>
       </div>
     </div>
   </div>`;

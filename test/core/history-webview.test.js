@@ -125,7 +125,7 @@ function load() {
   const context = vm.createContext({
     Element, Node: Element, document,
     window: {
-      familiarPanel: { post: (type, payload) => posted.push({ type, ...payload }), protocol: V, ensureIcon: () => undefined },
+      familiarPanel: { post: (type, payload) => posted.push({ type, ...payload }), protocol: V, ensureIcon: () => undefined, placePopover: () => undefined },
       addEventListener: (type, fn) => windowListeners.push([type, fn]),
       setTimeout: (fn) => timers.push(fn) && timers.length,
       clearTimeout: (id) => { if (id) timers[id - 1] = undefined; },

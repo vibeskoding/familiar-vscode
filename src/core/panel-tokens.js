@@ -271,11 +271,10 @@ const SIZES = Object.freeze({
   'tx-todo-mark': '14px',
   'tx-todo-ring': '1.5px',
   'tx-status-pad': '24px',
-  // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
+  // History popover (LC-106, LC-107): the search row 41; its size and anchor are those of every header popover (`pop-width`).
   'history-margin': '4%',
   'history-max-height': '320px',
   'history-search-height': '41px',
-  'history-row-height': '35px',
   'history-pad': '4px',
   'history-gap': '8px',
   'history-radius': '9px',

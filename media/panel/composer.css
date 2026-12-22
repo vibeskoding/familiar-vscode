@@ -860,17 +860,7 @@
   align-items: center;
   gap: var(--familiar-cmp-pop-gap);
   font-weight: 600;
-}
-
-/* The empty cell mirrors the check, so the two labels stay centred alike. */
-.cmp-ttl-label > :first-child {
-  flex: none;
-  width: var(--familiar-cmp-icon);
-}
-
-.cmp-ttl-label::after {
-  content: "";
-  width: var(--familiar-cmp-icon);
+  white-space: nowrap;
 }
 
 .cmp-ttl-status:empty {

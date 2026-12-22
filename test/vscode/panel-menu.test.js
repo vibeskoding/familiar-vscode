@@ -197,7 +197,7 @@ test('manage directory: the list has the primary folder, follows the session fil
     panel.send({ v: 1, type: 'dirs.open' });
     await waitFor(() => panel.got('dirs').length === 1, 'the list');
     assert.equal(panel.got('dirs')[0].primary, DOCS);
-    assert.deepEqual(panel.got('dirs')[0].rows, [{ path: '/x y', source: 'session' }]);
+    assert.deepEqual(panel.got('dirs')[0].rows, [{ path: '/x y', short: '/x y', source: 'session' }]);
     fs.appendFileSync(file, say('Removed directory /x y from workspace'));
     await t.panels.menu.refreshDirs(entry);
     await waitFor(() => panel.got('dirs').some((m) => m.rows.length === 0), 'the update');

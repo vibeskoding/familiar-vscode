@@ -68,8 +68,8 @@ test('themeCss: an edge label sits on the box fill and masks the line; a hostile
 });
 
 test('diagramLayout: spacing from the tokens, actors fitted to their text and not repeated at the bottom', () => {
-  const l = diagramLayout(reader({ 'dg-node-pad': '10px', 'dg-node-min': '0px', 'dg-node-gap': '28px', 'dg-rank-gap': '37px', 'dg-actor-height': '36px', 'dg-actor-pad': '20px' }));
-  assert.deepEqual(l.flowchart, { padding: 10, minNodeWidth: 0, nodeSpacing: 28, rankSpacing: 37 });
-  assert.deepEqual(l.sequence, { mirrorActors: false, width: 1, height: 36, wrapPadding: 20 });
+  const l = diagramLayout(reader({ 'dg-node-pad': '10px', 'dg-node-min': '0px', 'dg-node-gap': '28px', 'dg-rank-gap': '37px', 'dg-actor-height': '36px', 'dg-actor-pad': '12px', 'dg-diagram-pad': '0px', 'dg-sequence-pad-y': '6px', 'dg-message-gap': '45px' }));
+  assert.deepEqual(l.flowchart, { padding: 10, minNodeWidth: 0, diagramPadding: 0, nodeSpacing: 28, rankSpacing: 37 });
+  assert.deepEqual(l.sequence, { mirrorActors: false, width: 1, diagramMarginX: 0, diagramMarginY: 6, messageMargin: 45, height: 36, wrapPadding: 12 });
   assert.deepEqual(diagramLayout(reader({})), { flowchart: {}, sequence: { mirrorActors: false, width: 1 } });
 });

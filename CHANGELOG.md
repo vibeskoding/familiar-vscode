@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 - A pasted or attached picture of a message sent while the agent was working shows its thumbnail and opens again (it was a blank chip and "no longer in the session file"), also when several waiting messages were joined into one. The picture is read from its file: one in Familiar's attachment folder or the session's folder shows by itself, one elsewhere opens when clicked.
+- Taking up an earlier message again (Up arrow, or pasting a copy of it) brings back its pictures and files as chips instead of showing `@path` lines, so sending it writes the same message; a file that is gone is marked and not sent. Up arrow and Copy now also include messages sent while the agent was working.
 - Old pasted and dropped files are deleted only when no session's transcript can show them; the clean-up at start no longer depends on the session list having loaded.
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned), with the text after them outside; copying still gives the `>`.

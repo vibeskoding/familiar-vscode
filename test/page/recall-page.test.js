@@ -243,3 +243,41 @@ test('live: a message that arrives while walking joins at the front and the walk
     await page.close();
   }
 });
+
+test('a recalled message with a picture: chip and token, no path; send waits for the file; a gone file says so and is not sent; a pasted copy does the same', { skip }, async () => {
+  const image = '/h/attachments/paste-0123456789abcdef.png';
+  const t = new Transcript({ start: Date.now() - 3600000 });
+  t.user(`[Image #1] look\n@${image}`);
+  t.text('ok');
+  const page = await open(t);
+  const chips = () => page.evaluate("[...document.querySelectorAll('.cmp-chip-item')].map((c) => [c.querySelector('.cmp-chip-name').textContent, c.dataset.gone || ''])");
+  const of = (type) => page.stand.received.filter((m) => m.type === type);
+  const enter = () => page.evaluate("document.getElementById('cmp-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), true");
+  try {
+    await key(page, 'ArrowUp');
+    // The file of this chat does not exist on disk, so the host marks it gone.
+    assert.equal((await box(page)).text, '[Image #1] look');
+    assert.deepEqual(await chips(), [['Image 1: file no longer available', 'true']]);
+    await enter();
+    assert.equal(of('composer.send').length, 0, 'a dead path is never sent');
+    await key(page, 'ArrowDown');
+    assert.deepEqual(await chips(), [], 'the draft is back, without the recalled chips');
+
+    await page.evaluate(`(() => { const data = new DataTransfer(); data.setData('text', ${JSON.stringify(`[Image #1] look\n@${image}`)}); document.getElementById('cmp-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); return true; })()`);
+    for (let k = 0; k < 50 && !of('composer.reuse').some((m) => m.text); k += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    const { ref } = of('composer.reuse').find((m) => m.text);
+    assert.equal((await box(page)).text, '', 'no path ever reaches the box');
+    await page.post({ type: 'composer.reused', ref, text: '[Image #1] look', chips: [{ ref: `${ref}-0`, kind: 'image', name: 'paste-0123456789abcdef.png', token: 1 }] });
+    await page.waitFor("document.getElementById('cmp-text').value === '[Image #1] look'", { what: 'the pasted words' });
+    assert.deepEqual(await chips(), [['Image 1', '']]);
+    await setBox(page, '[Image #1] look\nand one more');
+    await enter();
+    assert.equal(of('composer.send').length, 0, 'the send waits for the host to name the file');
+    await page.post({ type: 'composer.attached', ref: `${ref}-0`, id: 'abc', kind: 'image', name: 'x.png' });
+    await page.waitFor("document.getElementById('cmp-text').value === ''", { what: 'sent once the file is attached' });
+    assert.deepEqual(of('composer.send').map((m) => [m.text, m.attachments]), [['[Image #1] look\nand one more', ['abc']]]);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await page.close();
+  }
+});

@@ -14,6 +14,22 @@ const MENTION_LINE = /^@(?:"([^"\n]+)"|(\S+))$/;
 /** A file Familiar wrote for a pasted or dropped picture (`panel-composer`), by the shape of its path. */
 const OWN_FILE = /[\\/]attachments[\\/](?:paste-[0-9a-f]{16}\.[a-z]+|drop-[0-9a-f]{16}[\\/][^\\/]+)$/;
 
+/** True when `name` has the shape of a file Familiar wrote. */
+const isOwnFile = (name) => OWN_FILE.test(name);
+
+/** `text` without the mention lines of files Familiar wrote that are no pictures (a dropped document), and their paths. O(length). */
+function splitOwnFiles(text) {
+  const names = [];
+  const lines = String(text).split('\n').filter((line) => {
+    const m = MENTION_LINE.exec(line.trim());
+    const name = m ? m[1] || m[2] : '';
+    if (!isOwnFile(name)) return true;
+    names.push(name);
+    return false;
+  });
+  return { text: names.length ? lines.join('\n').trimEnd() : text, names };
+}
+
 /** The image file a mention line names, else ''. O(length). */
 function mentionedImage(line) {
   const m = MENTION_LINE.exec(line.trim());
@@ -97,4 +113,4 @@ function segments(text, count) {
   return out;
 }
 
-module.exports = { TOKEN, splitImageMentions, segments };
+module.exports = { TOKEN, splitImageMentions, splitOwnFiles, isOwnFile, segments };

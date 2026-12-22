@@ -1,0 +1,72 @@
+'use strict';
+// A sent message taken up again (Up-arrow recall, or a pasted Copy of it): its words without the `@path` lines, and the files it carried as
+// chips, so sending it gives the same record (no `vscode` import). The page gets names only. O(text + files x path components).
+const path = require('path');
+const fs = require('fs');
+const { TOKEN, splitImageMentions, splitOwnFiles, isOwnFile } = require('./message-images');
+const { resolveWritten } = require('./file-target');
+const { realpathNoShare } = require('./safe-path');
+const { mentionToken } = require('./composer-logic');
+const { nameOf } = require('./composer-attachments');
+
+/** Tokens numbered from 1 in order of first appearance, when one is above the number of pictures (a terminal's own numbering). */
+function renumbered(text, pictures) {
+  const seen = [...new Set([...text.matchAll(TOKEN)].map((m) => Number(m[1])))];
+  if (seen.every((n) => n <= pictures)) return text;
+  return text.replace(TOKEN, (whole, n) => `[Image #${seen.indexOf(Number(n)) + 1}]`);
+}
+
+/**
+ * `{ text, files }` of the message `raw`: the pictures first (`blocks` image blocks of the record, then the named image files), each with the
+ * token it has in the text, then other files Familiar wrote. `ownOnly` (a paste): only Familiar's own files become chips, any other mention
+ * line stays in the text, where the user can see it.
+ */
+function parse(raw, { blocks = 0, ownOnly = false } = {}) {
+  const split = splitImageMentions(raw);
+  const own = splitOwnFiles(split.text);
+  const kept = ownOnly ? split.names.filter((n) => !isOwnFile(n)) : [];
+  const pictures = [
+    ...Array.from({ length: blocks }, (_, k) => ({ kind: 'image', block: k + 1 })),
+    ...split.names.filter((n) => !kept.includes(n)).map((name) => ({ kind: 'image', path: name })),
+  ];
+  const text = renumbered(own.text, pictures.length);
+  const present = new Set([...text.matchAll(TOKEN)].map((m) => Number(m[1])));
+  const files = [
+    ...pictures.map((f, k) => (present.has(k + 1) ? { ...f, token: k + 1 } : f)),
+    ...own.names.map((name) => ({ kind: 'file', path: name })),
+  ].map((f, k) => ({ ...f, name: f.path ? nameOf(f.path) : `image ${k + 1}` }));
+  return { text: [text, ...kept.map(mentionToken)].filter(Boolean).join('\n'), files };
+}
+
+/**
+ * The file a named path stands for now, or `{ ...file, gone: true }`. `where` is `{ place, trusted, inside }`: `inside` (a paste) is the only
+ * folder the file may really lie in. A picture from an image block is in the record itself.
+ */
+async function locate(file, { place, trusted, inside }) {
+  if (!file.path) return file;
+  try {
+    const { abs } = resolveWritten(file.path, place);
+    const real = abs && await realpathNoShare(abs, trusted);
+    if (!real || !(await fs.promises.stat(real)).isFile()) return { ...file, gone: true };
+    if (inside && path.relative(await fs.promises.realpath(inside), real).startsWith('..')) return { ...file, gone: true };
+    return { ...file, path: real };
+  } catch {
+    return { ...file, gone: true };
+  }
+}
+
+const locateAll = (files, where) => Promise.all(files.map((file) => locate(file, where)));
+
+/** What the page is told of a file: never its path. */
+const chipOf = ({ kind, name, token, gone }) => ({ kind, name, ...(token ? { token } : {}), ...(gone ? { gone: true } : {}) });
+
+/** The parsed prompt at entry `i` of `session`, or undefined when it is not a prompt with files. */
+async function ofEntry(session, i) {
+  const pictures = await session.imageCountOf(i);
+  const raw = await session.textOf(i);
+  if (raw === undefined) return undefined;
+  const parsed = parse(raw, { blocks: Math.max(0, pictures - splitImageMentions(raw).names.length) });
+  return parsed.files.length ? parsed : undefined;
+}
+
+module.exports = { parse, locate, locateAll, chipOf, ofEntry };

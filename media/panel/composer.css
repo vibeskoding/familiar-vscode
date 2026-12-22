@@ -1449,3 +1449,8 @@
   height: 12.2px;
   color: var(--familiar-muted);
 }
+
+/* A file of a reused message that is no longer on disk: the chip says so in words and takes the error colour. */
+.cmp-chip-item[data-gone] .cmp-chip-name {
+  color: var(--familiar-cmp-error);
+}

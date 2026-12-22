@@ -113,7 +113,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
    */
   function pendingParts(text, pics) {
     const known = pics || {};
-    const shown = viewText(String(text));
+    const shown = viewText(messageImages.splitImageMentions(String(text)).text);
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
     const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
     return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])));

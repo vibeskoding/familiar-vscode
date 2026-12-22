@@ -8,6 +8,7 @@ const path = require('path');
 
 const { waitFor } = require('./harness');
 const { cleanup } = require('../core/helpers');
+const { Transcript } = require('../core/transcript-fixture');
 const { setup, sid, DOCS } = require('./panel-fixture');
 
 test.after(cleanup);
@@ -1561,6 +1562,60 @@ test('the sweep keeps an old file that any transcript names, records its owner, 
     await t.panels.composer.sweep();
     assert.deepEqual(fs.readdirSync(storage), [names[0]]);
     assert.deepEqual(t.context.globalState.get('familiar.attachmentOwners'), { [names[0]]: sid(9) });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a sent message taken up again with one more sentence is written as the original plus the sentence; a file that is gone is never attached', async () => {
+  const input = makeInput();
+  const t = setup({ input });
+  try {
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    fs.mkdirSync(storage, { recursive: true });
+    const pasted = path.join(storage, 'paste-0123456789abcdef.png');
+    const doc = path.join(storage, 'drop-0123456789abcdef', 'notes.pdf');
+    fs.mkdirSync(path.dirname(doc));
+    fs.writeFileSync(pasted, PNG);
+    fs.writeFileSync(doc, 'x');
+    const original = `[Image #1] look\n@${pasted}\n@${doc}`;
+    const tr = new Transcript();
+    tr.user('go');
+    tr.text('ok');
+    tr.midTurn(original);
+    tr.text('done');
+    const project = path.join(t.configDir, 'projects', '-work-docs');
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, `${sid(1)}.jsonl`), tr.text_());
+    const panel = await t.open(1);
+    await waitFor(() => panel.got('transcript.init').some((m) => m.n), 'the transcript');
+
+    panel.send({ v: 1, type: 'recall.want', below: null, count: 10 });
+    await waitFor(() => panel.got('recall.page').length, 'the recall page');
+    const [item] = panel.got('recall.page')[0].items;
+    assert.equal(item.text, '[Image #1] look', 'no path in the box');
+    assert.deepEqual(item.files, [{ kind: 'image', name: 'paste-0123456789abcdef.png', token: 1 }, { kind: 'file', name: 'notes.pdf' }]);
+
+    panel.send({ v: 1, type: 'composer.reuse', ref: 'r1', i: item.i });
+    await waitFor(() => panel.got('composer.attached').length === 2, 'both files attached');
+    const ids = ['r1-0', 'r1-1'].map((ref) => panel.got('composer.attached').find((m) => m.ref === ref).id);
+    panel.send({ v: 1, type: 'composer.send', text: `${item.text}\nand one more`, clientId: 'c1', attachments: ids });
+    await waitFor(() => input.calls.send.length, 'the send');
+    assert.equal(input.calls.send[0][1], `[Image #1] look\nand one more\n@${pasted}\n@${doc}`);
+    assert.ok(fs.existsSync(pasted), 'the file of the first message stays');
+
+    panel.send({ v: 1, type: 'composer.reuse', ref: 'p1', text: `${original}\n@/elsewhere/key.png` });
+    await waitFor(() => panel.got('composer.reused').some((m) => m.ref === 'p1'), 'the paste');
+    const paste = panel.got('composer.reused').find((m) => m.ref === 'p1');
+    assert.equal(paste.text, '[Image #1] look\n@/elsewhere/key.png', 'a path that is not ours stays visible');
+    assert.equal(paste.chips.length, 2);
+
+    fs.rmSync(pasted);
+    panel.send({ v: 1, type: 'composer.reuse', ref: 'r2', i: item.i });
+    await waitFor(() => panel.got('composer.reused').some((m) => m.ref === 'r2'), 'the second reuse');
+    assert.deepEqual(panel.got('composer.reused').find((m) => m.ref === 'r2').chips.map((c) => Boolean(c.gone)), [true, false]);
+    await waitFor(() => panel.got('composer.attached').some((m) => m.ref === 'r2-1'), 'the other file');
+    assert.ok(!panel.got('composer.attached').some((m) => m.ref === 'r2-0'));
   } finally {
     t.cleanup();
   }

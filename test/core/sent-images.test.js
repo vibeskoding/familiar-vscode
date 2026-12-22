@@ -107,3 +107,16 @@ test('referencedBy and sessionFiles: a name is found across a chunk boundary; no
   assert.deepEqual([...sessions.keys()], ['s1']);
   assert.deepEqual([...await refs.referencedBy(sessions, [name, 'drop-0123456789abcdef'])], [[name, 's1']]);
 });
+
+test('a message taken up again: words without @path lines, pictures with their tokens, other own files, and a paste keeps foreign paths as text', () => {
+  const reuse = require('../../src/core/reuse-message');
+  const doc = '/h/attachments/drop-0123456789abcdef/a.pdf';
+  const raw = `see [Image #1]\n@${own('a')}\n@${doc}`;
+  assert.deepEqual(reuse.parse(raw), { text: 'see [Image #1]', files: [{ kind: 'image', path: own('a'), token: 1, name: `paste-${'a'.repeat(16)}.png` }, { kind: 'file', path: doc, name: 'a.pdf' }] });
+  assert.equal(reuse.parse(`x [Image #7]\n@${own('a')}`).text, 'x [Image #1]', "a terminal's own number");
+  assert.deepEqual(reuse.parse('[Image #1] x', { blocks: 1 }).files, [{ kind: 'image', block: 1, token: 1, name: 'image 1' }]);
+  const pasted = reuse.parse(`t [Image #1]\n@${own('a')}\n@/elsewhere/key.png`, { ownOnly: true });
+  assert.ok(pasted.text.includes('@/elsewhere/key.png'), 'the user sees what they pasted');
+  assert.equal(pasted.files.length, 1);
+  assert.deepEqual(reuse.parse('no files at all'), { text: 'no files at all', files: [] });
+});

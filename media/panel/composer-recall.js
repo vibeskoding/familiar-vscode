@@ -55,7 +55,7 @@
    * The recall of one box. `post(type, payload)` talks to the host; `get()` resolves `{ text, chips, start, end }` of the box and `set({ text, chips, caret })`
    * puts a state in it (`caret`: `start` or `end`); `lines()` is `{ first, last }` of the caret. Returns `{ key, reset, onMessage, want }`.
    */
-  function create({ post, get, set, lines }) {
+  function create({ post, get, set, lines, reuse = () => [] }) {
     let held = [];
     let view;
     let end = false;
@@ -67,11 +67,14 @@
     let draft;
     let owed = 0;
 
+    /** What makes two neighbours the same message: the words and the files. */
+    const keyOf = (item) => (item.files ? JSON.stringify([item.text, item.files]) : item.text);
+
     /** The held messages without consecutive duplicates, newest first (the newest of a run stands for it). */
     function distinct() {
       if (view) return view;
       view = [];
-      for (const item of held) if (!view.length || view[view.length - 1].text !== item.text) view.push(item);
+      for (const item of held) if (!view.length || keyOf(view[view.length - 1]) !== keyOf(item)) view.push(item);
       return view;
     }
 
@@ -96,7 +99,7 @@
       cursor = pos;
       at = list[pos].i;
       atText = list[pos].text;
-      set({ text: list[pos].text, chips: [], caret });
+      set({ text: list[pos].text, chips: reuse(list[pos]), caret });
       prefetch(pos);
     }
 
@@ -217,9 +220,10 @@
   }
 
   /** Wire a recall to the page: the host messages, and the text box through `box` and the composer's `chips` accessors. */
-  function mount({ shared, box, chips, apply }) {
+  function mount({ shared, box, chips, apply, reuse }) {
     const recall = create({
       post: shared.post,
+      reuse,
       get: () => ({ text: box.value, chips: chips.get(), start: box.selectionStart, end: box.selectionEnd }),
       set: ({ text, chips: next, caret }) => {
         box.value = text;

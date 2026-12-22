@@ -4,11 +4,13 @@
 // path (attachments, mentions) is owned here: the page names an id the host gave it. Nothing in this file touches a terminal itself.
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
 const refs = require('../core/attachment-refs');
+const reuse = require('../core/reuse-message');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
 const { isWaiting } = require('../core/input-channel');
@@ -190,6 +192,7 @@ class PanelComposer {
       .on('composer.dropFile', (e, m) => this.dropFile(e, m))
       .on('composer.view', (e, m) => this.viewImage(e, m))
       .on('composer.unattach', (e, m) => this.unattach(e, m.id))
+      .on('composer.reuse', (e, m) => this.reuse(e, m))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
@@ -1347,6 +1350,41 @@ class PanelComposer {
     } catch {
       this.removeFiles([{ own: true, path: file }]);
       this.note(entry, 'cmp.note.attach.bad');
+    }
+  }
+
+  /**
+   * A sent message taken up again (recall, or a pasted copy): tell the page its chips, then attach each file as a pick would, under the page's
+   * `ref`. A file that is gone is named as such and never attached. A picture only the record holds is written out again.
+   */
+  async reuse(entry, { ref, i, text }) {
+    const session = entry.tx && entry.tx.session;
+    const parsed = i === undefined ? reuse.parse(text || '', { ownOnly: true }) : session && await reuse.ofEntry(session, i).catch(() => undefined);
+    const home = os.homedir();
+    const cwd = folderOf(entry);
+    const files = parsed ? await reuse.locateAll(parsed.files, { place: { cwd, home }, trusted: [cwd, home], inside: i === undefined ? this.storageDir : undefined }) : [];
+    for (const file of files) if (file.block) Object.assign(file, await this.writeOut(session, i, file.block));
+    if (entry.disposed) return;
+    const chips = files.map((file, k) => ({ ref: `${ref}-${k}`, ...reuse.chipOf(file) }));
+    this.panels.post(entry, panelProtocol.message('composer.reused', { ref, ...(i === undefined ? { text: parsed.text } : {}), chips }));
+    for (const [k, file] of files.entries()) {
+      if (!file.gone) this.added(entry, this.state(entry).attachments.add(file.path, { kind: file.kind, name: file.name, own: Boolean(file.block) }), chips[k].ref);
+    }
+  }
+
+  /** Picture `n` of the prompt at entry `i`, saved as a new attachment file: `{ path }`, or `{ gone: true }`. */
+  async writeOut(session, i, n) {
+    const picture = await session.imageOf(i, n).catch(() => undefined);
+    const bytes = picture && Buffer.from(picture.data, 'base64');
+    const extension = bytes && attachments.imageExtension(bytes);
+    if (!extension) return { gone: true };
+    const file = path.join(this.storageDir, `paste-${crypto.randomBytes(8).toString('hex')}.${extension}`);
+    try {
+      await fs.promises.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(file, bytes, { mode: IMAGE_FILE_MODE, flag: 'wx' });
+      return { path: file };
+    } catch {
+      return { gone: true };
     }
   }
 

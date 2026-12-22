@@ -83,6 +83,7 @@ module.exports = {
   'preview-viewer': require('./preview-viewer'),
   'render-copy': require('./render-copy'),
   'render-csp': require('./render-csp'),
+  'reuse-message': require('./reuse-message'),
   'send-queue': require('./send-queue'),
   'sent-image': require('./sent-image'),
   'queued-command': require('./queued-command'),

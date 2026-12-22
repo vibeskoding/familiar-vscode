@@ -495,7 +495,7 @@ function fullShell(docs, rowIndex) {
 function fullText(entryKind, docs) {
   const first = docs[0] && docs[0].doc;
   if (!first) return '';
-  return entryKind === E.USER ? contentText(isObject(first.message) ? first.message.content : undefined).text : assistantText(first);
+  return entryKind === E.USER ? contentText(contentOf(first)).text : assistantText(first);
 }
 
 /**

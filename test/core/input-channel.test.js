@@ -1322,3 +1322,69 @@ test('a signal that comes after the floor is waited for, never past SETTLE_MS', 
   channel.dispose();
   await sending.catch(() => undefined);
 });
+
+// ---------- bug "sent twice": a delivered message replaces its bubble exactly once ----------
+
+const imageRecord = (t, text) => ({ type: 'user', timestamp: iso(t), message: { role: 'user', content: [{ type: 'text', text }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] } });
+const pictureOnly = (t) => ({ type: 'user', timestamp: iso(t), message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] } });
+const sentIds = (log) => log.deliveries.filter(([, s]) => s === 'sent').map(([id]) => id);
+
+test('a queued message with a picture becomes Sent once, when its record shows (a text plus picture record, a picture-only record)', async () => {
+  for (const make of [(t) => imageRecord(t, 'look [Image #1]\n@/x/attachments/paste-0123456789abcdef.png'), pictureOnly]) {
+    const { channel, log, world, clock } = setup({ state: 'working' });
+    world.accept = () => false;
+    await channel.send(SID, 'look [Image #1]\n@/x/attachments/paste-0123456789abcdef.png', { clientId: 'p1' });
+    await channel.poll();
+    assert.deepEqual(sentIds(log), [], 'still Queued while the CLI has not started on it');
+    clock.t += 1000;
+    world.records.push(make(clock.t));
+    await channel.poll();
+    await channel.poll();
+    assert.deepEqual(sentIds(log), ['p1']);
+    assert.equal(channel.tracking, false, 'nothing is left to show');
+    channel.dispose();
+  }
+});
+
+test('an idle message with a picture is confirmed by its record and written once, whatever the record holds', async () => {
+  for (const make of [(t) => imageRecord(t, 'x [Image #1]'), pictureOnly]) {
+    const { channel, log, world, clock } = setup();
+    world.accept = () => {
+      world.records.push(make(clock.t));
+      return false;
+    };
+    const result = await channel.send(SID, 'x [Image #1]\n@/x/paste.png', { clientId: 'i1' });
+    assert.equal(result.status, 'sent');
+    assert.equal(log.writes.filter((w) => w.startsWith(`${ESC}[200~`)).length, 1, 'one paste');
+    assert.deepEqual(sentIds(log), ['i1']);
+    channel.dispose();
+  }
+});
+
+test('two identical messages sent on purpose both stay until each has its own record', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  await channel.send(SID, 'same', { clientId: 'a' });
+  await channel.send(SID, 'same', { clientId: 'b' });
+  clock.t += 1000;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'same' } });
+  await channel.poll();
+  await channel.poll();
+  assert.deepEqual(sentIds(log), ['a']);
+  clock.t += 1000;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'same' } });
+  await channel.poll();
+  assert.deepEqual(sentIds(log), ['a', 'b']);
+  channel.dispose();
+});
+
+test('a message the CLI edited (trailing whitespace trimmed, picture token added) still matches its bubble', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  await channel.send(SID, 'edited   \n\n', { clientId: 'e1' });
+  clock.t += 1000;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'edited' } });
+  await channel.poll();
+  assert.deepEqual(sentIds(log), ['e1']);
+  channel.dispose();
+});

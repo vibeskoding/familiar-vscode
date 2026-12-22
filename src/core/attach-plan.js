@@ -8,6 +8,8 @@
 const ATTACH_COLS = 500;
 const ATTACH_ROWS = 60;
 const POSIX_SHELL = '/bin/sh';
+/** The folders `stty` is looked up in: system folders only, so a planted `stty` earlier in the user's PATH (a relative or workspace entry) never runs. */
+const SYSTEM_PATH = '/usr/bin:/bin';
 
 /**
  * `{ file, args }` for a launch plan `{ file, args }` of the attach (from `host.spawnPlan`). POSIX: `sh -c 'stty cols C rows R; exec "$@"'
@@ -17,8 +19,9 @@ const POSIX_SHELL = '/bin/sh';
  */
 function attachLaunch(launch, { platform = process.platform } = {}) {
   if (platform === 'win32') return { file: launch.file, args: launch.args };
-  const script = `stty cols ${ATTACH_COLS} rows ${ATTACH_ROWS} 2>/dev/null; exec "$@"`;
+  // The PATH assignment is a prefix of `stty` alone: it is gone when `exec` starts the program, which keeps the user's own environment and PATH.
+  const script = `PATH=${SYSTEM_PATH} stty cols ${ATTACH_COLS} rows ${ATTACH_ROWS} 2>/dev/null; exec "$@"`;
   return { file: POSIX_SHELL, args: ['-c', script, 'sh', launch.file, ...launch.args] };
 }
 
-module.exports = { attachLaunch, ATTACH_COLS, ATTACH_ROWS, POSIX_SHELL };
+module.exports = { attachLaunch, ATTACH_COLS, ATTACH_ROWS, POSIX_SHELL, SYSTEM_PATH };

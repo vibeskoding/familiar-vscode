@@ -103,7 +103,7 @@ class PanelComposer {
   /** Register the handlers of every `composer.*` message on `router`. */
   register(router) {
     router
-      .on('composer.send', (e, m) => this.trackSend(e, m))
+      .on('composer.send', (e, m) => this.send(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
       .on('composer.sendNow', (e) => this.sendNow(e))
@@ -399,18 +399,10 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
-  /** `send`, with the run kept: the page posts a send and then send now in that order, and the second must reach the channel after the first. */
-  trackSend(entry, msg) {
-    const run = this.send(entry, msg);
-    this.state(entry).sending = run.catch(NOOP);
-    return run;
-  }
-
-  /** The queue's two keys share one route: wait for a send in flight, ask the channel, and say only what went wrong. Resolves the channel's result, or undefined. */
+  /** The queue's two keys share one route: ask the channel at once (it never waits behind a send; a send now that outruns its message goes out behind it) and say only what went wrong. Resolves the channel's result, or undefined. */
   async queueKey(entry, method, failedNote) {
     const sessionId = entry.state.sessionId;
     if (!sessionId || !this.active) return undefined;
-    await this.state(entry).sending;
     const result = await this.input[method](sessionId);
     if (result.status === 'refused') {
       this.note(entry, REFUSED_NOTE[result.reason] || failedNote);

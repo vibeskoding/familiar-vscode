@@ -72,6 +72,36 @@ test('agentRow: a waiting dialog is reported through waitingFor; a bad job id is
   }
 });
 
+test('agentRow reads the light listing (no process snapshot) when the source has one, and falls back to the full one', async () => {
+  const t = setup({ rows: [] });
+  try {
+    const calls = [];
+    t.input.agents = { listLight: async (o) => { calls.push(['light', o.maxAgeMs]); return [row()]; }, list: async () => { throw new Error('the full listing must not be used'); } };
+    const found = await t.input.agentRow(SID, { maxAgeMs: 2000 });
+    assert.deepEqual([found.jobId, calls], [JOB, [['light', 2000]]]);
+    t.input.agents = { list: async () => [row()] };
+    assert.equal((await t.input.agentRow(SID)).jobId, JOB);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('open: a session folder that never answers a stat is not waited for: the terminal starts in the default folder', async () => {
+  const cwd = tempDir('test-input-dead-');
+  const t = setup({ rows: [row({ cwd })] });
+  const original = fs.promises.stat;
+  fs.promises.stat = () => new Promise(() => {});
+  try {
+    const started = Date.now();
+    await t.input.open({ jobId: JOB, cwd });
+    assert.equal(t.created[0].options.cwd, undefined);
+    assert.ok(Date.now() - started < 2000, 'bounded by the folder check, not by the dead path');
+  } finally {
+    fs.promises.stat = original;
+    t.cleanup();
+  }
+});
+
 test('records: the transcript tail of the session, found by session id in the folder the listing gives; unreadable is an empty list', async () => {
   const cwd = path.resolve('work-docs');
   const t = setup({ rows: [row({ cwd })] });
@@ -158,7 +188,7 @@ test('open: a hidden transient terminal that runs claude attach <job id> in the 
     assert.equal(options.hideFromUser, true);
     assert.equal(options.isTransient, true);
     assert.equal(options.shellPath, '/bin/sh');
-    assert.deepEqual(options.shellArgs.slice(0, 2), ['-c', `stty cols ${ATTACH_COLS} rows ${ATTACH_ROWS} 2>/dev/null; exec "$@"`]);
+    assert.deepEqual(options.shellArgs.slice(0, 2), ['-c', `PATH=/usr/bin:/bin stty cols ${ATTACH_COLS} rows ${ATTACH_ROWS} 2>/dev/null; exec "$@"`]);
     assert.deepEqual(options.shellArgs.slice(2, 4), ['sh', PROGRAM]);
     assert.deepEqual(options.shellArgs.slice(-2), ['attach', JOB]);
     assert.equal(options.cwd, cwd);

@@ -69,6 +69,7 @@ class AgentsSource {
     this.windows = windows;
     this.clock = clock;
     this.last = undefined;
+    this.lastLight = undefined;
     this.jobs = new Map();
     this.flight = new SingleFlight();
   }
@@ -85,6 +86,23 @@ class AgentsSource {
     const fresh = (at) => startedAfter === undefined || at >= startedAfter;
     if (maxAgeMs > 0 && this.last && this.clock() - this.last.at < maxAgeMs && fresh(this.last.startedAt)) return Promise.resolve(this.last.rows);
     return startedAfter === undefined ? this.run() : this.runStartedAfter(startedAfter);
+  }
+
+  /**
+   * The sessions as the CLI lists them, with no process snapshot, no other-window read and no state-file or transcript reads (audit B6): what the
+   * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). A full listing younger
+   * than `maxAgeMs` is used as it is; concurrent calls share one run. O(sessions) and one external command; on Windows it avoids a PowerShell query.
+   */
+  listLight({ maxAgeMs = 0 } = {}) {
+    const young = (at) => maxAgeMs > 0 && this.clock() - at < maxAgeMs;
+    if (this.last && young(this.last.at)) return Promise.resolve(this.last.rows);
+    if (this.lastLight && young(this.lastLight.at)) return Promise.resolve(this.lastLight.rows);
+    return this.flight.run('light', async () => {
+      const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
+      const rows = model.withHiddenJobs(raw, model.dedupeBySession(raw));
+      this.lastLight = { at: this.clock(), rows };
+      return rows;
+    });
   }
 
   /** The run in flight, or a new one (`runStartedAt` is its start time while it runs). */

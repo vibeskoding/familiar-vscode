@@ -1,7 +1,7 @@
 'use strict';
 // The input channel of the Familiar chat panel (no `vscode` import; epic E4). It types into a background session through a terminal
 // that runs `claude attach <job id>`, following the rules of spikes/io/REPORT.md section 5 (2026-12-22):
-//   1 wait at least 1 s after the terminal exists, confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more;
+//   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more;
 //   2 one write per message: bracketed paste, sanitised text, end of paste, CR;
 //   3 Stop is Esc, never Ctrl+C; confirm it, and send Esc once more after 1 s;
 //   4 Ctrl+U before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
@@ -26,12 +26,19 @@ const ids = require('./ids');
 const probes = require('./input-probe');
 const { DeliveryTracker, STATES } = require('./input-delivery');
 
-const SETTLE_MS = 1000;
+/**
+ * How long a new attach settles before the first byte. Measured 2026-12-22 (Linux, CLI 2.1.348, 20 trials per value, pty harness): a paste is lost
+ * exactly when it is written before the CLI has drawn its first frame (first output 45 ms median, 85 ms at most in 120 trials); 50 ms lost 9 of
+ * 20, 100, 150, 200, 300 and 500 ms lost none. 400 ms is 4 times the smallest clean value, and covers the start of the pseudoterminal in the
+ * editor (a spike saw input lost within 150 ms of creation there). No readiness signal exists in the stable editor API (the terminal's own output
+ * is a proposed API). A paste that is lost anyway is caught by the confirmation and written once more, and is never shown as Sent.
+ */
+const SETTLE_MS = 400;
 /** A `claude agents --json` read or a transcript read that takes longer than this is a failure of the step, not a wait (the CLI's own spawn limit is 30 s). */
 const ROW_MS = 3000;
 /** Creating the hidden terminal (a Windows pseudoterminal starts slower than a listing). */
 const OPEN_MS = 5000;
-/** One send from the call to the end of its confirmation: past this it is Not sent (retry shows). Worst honest case: row 3 s, open 5 s, settle 1 s, row 3 s, two confirms of 1.5 s and a row between. */
+/** One send from the call to the end of its confirmation: past this it is Not sent (retry shows). Worst honest case: row 3 s, open 5 s, settle 0.4 s, row 3 s, two confirms of 1.5 s and a row between. */
 const SEND_MAX_MS = 20000;
 /** The first listing of a send may be this old; the one right before the write is always fresh (the waiting rule). */
 const ROW_AGE_MS = 2000;
@@ -87,6 +94,8 @@ class InputChannel {
     this.matched = new Map();
     this.limits = new Map();
     this.known = new Map();
+    this.inflight = new Map();
+    this.flushAfter = new Set();
     this.delivery = new DeliveryTracker((clientId, state) => this.report(clientId, state), { now });
   }
 
@@ -281,11 +290,18 @@ class InputChannel {
     // The bubble is tracked from here: Sending shows at once and its clock runs, whatever the later steps do.
     const resend = retry && Boolean(clientId) && Boolean(this.delivery.get(clientId));
     if (clientId && !resend) this.delivery.start(clientId, { text, queued: false, sessionId });
+    this.inflight.set(sessionId, (this.inflight.get(sessionId) || 0) + 1);
     let result;
     try {
       result = await this.sendTracked(sessionId, { parts, text, clientId, answer, retry });
     } catch {
       result = { status: 'failed' };
+    }
+    const left = (this.inflight.get(sessionId) || 1) - 1;
+    if (left > 0) this.inflight.set(sessionId, left);
+    else {
+      this.inflight.delete(sessionId);
+      this.flushAfter.delete(sessionId);
     }
     this.settle(clientId, result, resend);
     return result;
@@ -353,6 +369,11 @@ class InputChannel {
     if (queued) {
       // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
       await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS);
+      // A "send now" that came in while this message was still on its way goes out right behind it, through the same attach.
+      if (this.flushAfter.delete(sessionId)) {
+        put(frames.KEYS.sendNow);
+        await this.sleep(FLUSH_MS);
+      }
       return { status: 'queued' };
     }
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -431,8 +452,14 @@ class InputChannel {
    * `nothing` (the turn ended, so the queue already went out) or `refused`. Resolves `{ status }`: `sent`, `nothing`, `refused`, `noLive`, `failed`.
    */
   async sendNow(sessionId) {
-    if (!this.delivery.queuedOf(sessionId).length) return { status: 'nothing' };
-    return this.using(sessionId, () => this.serial(sessionId, () => this.bounded(async (job) => {
+    if (!this.delivery.queuedOf(sessionId).length) {
+      // A message of this session is still on its way (the page posts it and then "send now"): the chord goes out right behind it, in its own
+      // attach. Nothing waits for it here, so a stuck send cannot hold this key back (the flag ends with the last send in flight).
+      if (!this.inflight.get(sessionId)) return { status: 'nothing' };
+      this.flushAfter.add(sessionId);
+      return { status: 'pending' };
+    }
+    return this.using(sessionId, () => this.bounded(async (job) => {
       const got = await this.ensure(sessionId);
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
       const row = await this.row(sessionId, { maxAgeMs: 0 });
@@ -442,7 +469,7 @@ class InputChannel {
       this.write(got.entry, frames.KEYS.sendNow);
       await this.sleep(FLUSH_MS);
       return { status: 'sent' };
-    }, SEND_MAX_MS)));
+    }, SEND_MAX_MS));
   }
 
   /**
@@ -464,7 +491,7 @@ class InputChannel {
   async takeBack(sessionId) {
     await this.reconcile(sessionId);
     if (!this.takeable(sessionId).length) return { status: 'nothing' };
-    return this.using(sessionId, () => this.serial(sessionId, () => this.bounded(async (job) => {
+    return this.using(sessionId, () => this.bounded(async (job) => {
       const got = await this.ensure(sessionId);
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
       const row = await this.row(sessionId, { maxAgeMs: 0 });
@@ -481,7 +508,7 @@ class InputChannel {
       const taken = items.filter((i) => this.delivery.get(i.clientId));
       for (const item of taken) this.delivery.take(item.clientId);
       return { status: 'taken', items: taken.map(({ clientId, text }) => ({ clientId, text })) };
-    }, SEND_MAX_MS)));
+    }, SEND_MAX_MS));
   }
 
   /** Empty the terminal's prompt that holds `lines` lines: Ctrl+U on the last line, then Backspace to join and Ctrl+U for each line above. */

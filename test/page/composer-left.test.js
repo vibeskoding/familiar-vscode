@@ -25,7 +25,7 @@ test.after(async () => {
   if (server) await server.close();
 });
 
-const SESSION = (extra = {}) => ({ type: 'composer.session', ...composerSession({ model: 'claude-opus-5-5', effort: 'medium', ...extra }) });
+const SESSION = (extra = {}) => ({ type: 'composer.session', ...composerSession({ model: 'Opus 5.5', effort: 'medium', ...extra }) });
 
 async function open(width, session) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
@@ -106,7 +106,7 @@ test('LC-079, FC-CMP-04: the model shows a friendly name in the text colour and 
     await page.frames();
     assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), false);
     assert.match(await page.evaluate("document.getElementById('cmp-pop').getAttribute('aria-label')"), /Model and effort/);
-    await page.post(SESSION({ model: 'fable-5-2', effort: 'xhigh' }));
+    await page.post(SESSION({ model: 'Fable 5.2', effort: 'xhigh' }));
     assert.equal(await page.evaluate("document.getElementById('cmp-model').textContent.trim()"), 'Fable 5.2Extra high');
   } finally {
     await page.close();

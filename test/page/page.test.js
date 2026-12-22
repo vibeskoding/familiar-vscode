@@ -615,6 +615,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
         bars: document.querySelectorAll('.pinned-bar').length, tag: bar.tagName, lines: Math.round(text.getBoundingClientRect().height / line),
         clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
+        chevron: !!bar.querySelector('.pinned-chev'),
         fade: getComputedStyle(bar.parentElement.querySelector('.pinned-mask'), '::after').backgroundImage,
         cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top) }; })(),
       };
@@ -623,6 +624,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
     assert.equal(m.tag, 'BUTTON');
     assert.equal(m.lines, 2, 'clamped to two lines');
     assert.equal(m.clipped, true, 'the overflow is cut');
+    assert.equal(m.chevron, true, 'a prompt cut to two lines shows the chevron');
     assert.equal(m.border, '0px', 'no second border under the header divider');
     assert.equal(m.anchor, 0, 'the anchor takes no room, so nothing shifts when it appears or leaves');
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
@@ -648,6 +650,14 @@ test('the next prompt pushes the sticky one out and then replaces it; only one i
     await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
     assert.equal(await count(page, '.pinned-bar'), 1);
     assert.equal(await page.evaluate(PUSH), 0);
+    const short = await page.evaluate(`(() => {
+      const bar = ${BAR}.getBoundingClientRect();
+      const wrap = ${BAR}.parentElement.getBoundingClientRect();
+      return { hugs: bar.width < wrap.width - 100, right: Math.round(wrap.right - bar.right), chevron: !!${BAR}.querySelector('.pinned-chev'), top: Math.round((wrap.top - document.getElementById('tx-scroller').getBoundingClientRect().top + 11.7 - bar.top + document.getElementById('tx-scroller').getBoundingClientRect().top) * 10) / 10 };
+    })()`);
+    assert.equal(short.hugs, true, 'a short prompt hugs its text');
+    assert.equal(short.right, 0, 'right-aligned on the column edge');
+    assert.equal(short.chevron, false, 'a prompt that fits shows no chevron');
   } finally {
     await done();
   }

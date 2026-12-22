@@ -4,6 +4,7 @@
 // text; the Markdown of a reply is rendered from a closed list of tags (markdown.js); a link is opened by the host after a check.
 // The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
 // hidden panel's page is destroyed and rebuilt from the host's index.
+const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
@@ -184,6 +185,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
+    const label = bar.querySelector('.pinned-text');
+    if (label.scrollHeight > label.clientHeight) {
+      bar.classList.add('clamped');
+      bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
+    }
   }
 
   // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049).

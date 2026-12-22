@@ -208,11 +208,12 @@ test('every glyph a card can pick exists in the page sprite, and a long title ke
   const tools = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'mcp__x__y', 'Bash', 'Edit'];
   const cards = tools.map((toolName, i) => ({ ...CARDS.command, id: ID(20 + i), toolName, title: `Allow ${toolName}? ${'long '.repeat(40)}` }));
   const states = ['answered', 'elsewhere', 'expired'].map((state, i) => ({ ...CARDS.command, id: ID(40 + i), state, outcome: state }));
-  const page = await open([...cards, ...states, CARDS.question, CARDS.plan]);
+  const sending = { ...CARDS.command, id: ID(50), state: 'sending' };
+  const page = await open([...cards, ...states, sending, CARDS.question, CARDS.plan]);
   try {
     const missing = await page.evaluate("[...document.querySelectorAll('#crd use')].map((u) => u.getAttribute('href')).filter((h) => !document.querySelector('symbol' + h))");
     assert.deepEqual(missing, []);
-    assert.equal(await page.evaluate("document.querySelectorAll('#crd use').length >= 13"), true);
+    assert.equal(await page.evaluate("document.querySelectorAll('#crd use').length >= 14"), true);
     assert.equal(await page.evaluate("document.querySelector('.crd-title').title === document.querySelector('.crd-title').textContent"), true);
   } finally { await page.close(); }
 });

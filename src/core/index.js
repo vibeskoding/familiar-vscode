@@ -34,6 +34,7 @@ module.exports = {
   'claude-settings': require('./claude-settings'),
   'code-language': require('./code-language'),
   'link-gesture': require('./link-gesture'),
+  'text-parts': require('./text-parts'),
   'watch-all': require('./watch-all'),
   'program-safety': require('./program-safety'),
   'cli-capabilities': require('./cli-capabilities'),

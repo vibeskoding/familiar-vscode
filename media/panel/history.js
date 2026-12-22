@@ -46,7 +46,10 @@
     const time = document.createElement('span');
     time.className = 'history-time';
     time.textContent = row.time;
-    item.append(label, time);
+    const folder = document.createElement('span');
+    folder.className = 'history-folder';
+    folder.textContent = row.folder;
+    item.append(label, folder, time);
     return item;
   }
 

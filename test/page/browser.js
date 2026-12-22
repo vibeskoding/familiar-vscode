@@ -165,7 +165,7 @@ function startServer({ title = 'Session' } = {}) {
     if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(buildHtml({
-        cspSource: origin, nonce, title, scriptUri: `${origin}/media/panel/panel.js`, styleUri: `${origin}/media/panel/panel.css`, csp: { 'img-src': ['data:'] },
+        cspSource: origin, nonce, title, scriptUri: `${origin}/media/panel/panel.js`, styleUri: `${origin}/media/panel/panel.css`, historyUri: `${origin}/media/panel/history.js`, csp: { 'img-src': ['data:'] },
         transcript: { scriptUri: `${origin}/dist/webview/transcript.js`, styleUri: `${origin}/media/panel/transcript.css`, assetBase: `${origin}/dist/webview` },
       }));
       return;

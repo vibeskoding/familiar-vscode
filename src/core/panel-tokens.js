@@ -118,13 +118,15 @@ const SIZES = Object.freeze({
   'tx-status-pad': '24px',
   'tx-diagram-min': '120px',
   'tx-diagram-max': '320px',
-  // History popover (ours, re-check in E9): under the title row, as wide as the Bookmarks pane, never wider than the panel less the column margins.
-  'history-width': '362px',
+  // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
+  'history-margin': '4%',
   'history-max-height': '320px',
-  'history-row-height': '28px',
+  'history-search-height': '41px',
+  'history-row-height': '35px',
   'history-pad': '4px',
   'history-gap': '8px',
-  'history-radius': '6px',
+  'history-radius': '9px',
+  'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
 });
 

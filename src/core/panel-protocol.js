@@ -130,6 +130,8 @@ const RECALL_PAGE_MAX = 500;
 const SETTLED = { array: { string: 64 }, max: 1000 };
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
+/** A byte position in a session file: a record paged in the list is larger than the parse bound, far over MAX_INDEX. */
+const MAX_BYTE = Number.MAX_SAFE_INTEGER;
 /** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
 const MAX_CLIP_CHARS = 67108864;
 /** A picture to the page: base64 characters (the ceiling of one message, not a product limit; composer-protocol holds the same bound for a pasted image). */
@@ -194,7 +196,7 @@ const INBOUND = Object.freeze({
   'transcript.view': { ...ITEM, n: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
-  'transcript.large': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] } },
+  'transcript.large': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_BYTE] } },
   'transcript.rewind': ITEM,
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
@@ -279,7 +281,7 @@ const OUTBOUND = Object.freeze({
   // WP3 and WP4 (docs/rendering.md).
   'render.toolImageData': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   'render.replyImageData': { ...ITEM, key: { string: 16 }, state: { enum: ['shown', 'ask', 'none'] }, name: { optional: { string: MAX_PATH_CHARS } }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
-  'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_INDEX] }, next: { optional: { int: [0, MAX_INDEX] } } },
+  'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_BYTE] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_BYTE] }, next: { optional: { int: [0, MAX_BYTE] } } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, note: { optional: { string: 500 } } },
   'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },

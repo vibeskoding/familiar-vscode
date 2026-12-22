@@ -167,7 +167,8 @@ test('question and plan cards follow the same layout: header, numbered choices, 
   const plan = await open([CARDS.plan]);
   try {
     assert.equal(await plan.evaluate("document.querySelector('.crd-head use').getAttribute('href')"), '#ci-checklist');
-    assert.equal(await plan.evaluate("document.querySelector('.crd-hint').textContent"), 'Esc');
+    assert.equal(await plan.evaluate("document.querySelector('.crd-actions + .crd-hint').textContent"), 'Esc');
+    assert.equal(await plan.evaluate("document.querySelectorAll('.crd-hint:not([hidden])').length"), 1, 'the too-long warning stays hidden');
     await shot(plan, 'plan');
   } finally { await plan.close(); }
 });

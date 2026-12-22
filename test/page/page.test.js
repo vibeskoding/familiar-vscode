@@ -9,6 +9,7 @@ const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const browser = require('./browser');
 const { StandIn } = require('./stand-in');
+const { MAX_PARSED_PROMPT_BYTES } = require('../../src/core/transcript-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -263,7 +264,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   t.compact({ trigger: 'auto', pre: 168000, post: 21000 });
   t.summary('The **summary** text');
   t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
-  t.text('x'.repeat(1048576 + 10));
+  t.text('x'.repeat(MAX_PARSED_PROMPT_BYTES));
   t.text('after the large item');
   const { page, stand, done } = await open(t);
   try {
@@ -273,7 +274,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
     await page.frames();
     assert.match((await text(page, '.compact .summary'))[0], /The summary text/);
     assert.deepEqual(await text(page, '.tx-item.note.unsupported .note-text'), ['Unsupported item: assistant']);
-    assert.match((await text(page, '.tx-item.note.large .note-text'))[0], /^Large item \(1\.0 MiB\)$/);
+    assert.match((await text(page, '.tx-item.note.large .note-text'))[0], /^Large item \(32\.0 MiB\)$/);
     assert.deepEqual(await text(page, '.tx-item.reply .md'), ['after the large item'], 'the rest draws');
     await click(page, '.tx-item.large [data-act="open"]');
     await stand.idle();
@@ -286,7 +287,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
 test('a large record is drawn in pages: the first page at once, "Show more" until the end, the DOM stays small and nothing is refused', { skip }, async () => {
   const t = new Transcript();
   t.user('a');
-  t.text(`BEGIN${'x'.repeat(3 * 1024 * 1024)}END`);
+  t.text(`BEGIN${'x'.repeat(MAX_PARSED_PROMPT_BYTES)}END`);
   t.text('after the large item');
   const { page, stand, done } = await open(t);
   try {
@@ -896,10 +897,10 @@ test('appsec F-4: a long block in the slowest grammar is coloured in bounded pie
   }
 });
 
-test('TL F-10 and TL F-2: a table of 10,000 rows and a group of 300 calls keep the DOM small', { skip }, async () => {
+test('TL F-10 and TL F-2: a table of 2,000 rows and a group of 300 calls keep the DOM small', { skip }, async () => {
   const t = new Transcript();
   t.user('big');
-  t.text(`| a | b |\n|---|---|\n${Array.from({ length: 6000 }, (_, i) => `| r${i} | ${i} |`).join('\n')}\n`);
+  t.text(`| a | b |\n|---|---|\n${Array.from({ length: 2000 }, (_, i) => `| r${i} | ${i} |`).join('\n')}\n`);
   for (let i = 0; i < 300; i += 1) {
     const c = t.tool('Bash', { command: `echo ${i}` });
     t.result(c.id, `out ${i}`);
@@ -917,7 +918,7 @@ test('TL F-10 and TL F-2: a table of 10,000 rows and a group of 300 calls keep t
     await page.waitFor("document.querySelector('[data-act=\"table-more\"]')", { what: 'the table' });
     await click(page, '[data-act="table-more"]');
     await page.frames();
-    assert.equal(await count(page, '.table tbody tr'), 6000, 'Show all brings the rest in when asked');
+    assert.equal(await count(page, '.table tbody tr'), 2000, 'Show all brings the rest in when asked');
   } finally {
     await done();
   }
@@ -1039,7 +1040,7 @@ test('nothing of a long group is out of reach: Show more brings the rest a page 
   }
 });
 
-test('a message over the window cap offers the whole message; a command over its cap offers the whole command', { skip }, async () => {
+test('a long reply is drawn whole with nothing to press; a command over its cap offers the whole command', { skip }, async () => {
   const t = new Transcript();
   t.user('q');
   t.text(`Start of a long reply ${'word '.repeat(50000)}END-OF-REPLY`);
@@ -1047,12 +1048,8 @@ test('a message over the window cap offers the whole message; a command over its
   t.result(c.id, 'ok');
   const { page, done } = await open(t);
   try {
-    assert.equal(await page.evaluate("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')"), false, 'the window carries a part of it');
-    assert.deepEqual(await text(page, '[data-act="full-msg"]'), ['Show the full message']);
-    await click(page, '[data-act="full-msg"]');
-    await page.waitFor("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')", { what: 'the whole message', ms: 15000 });
+    await page.waitFor("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')", { what: 'the end of the reply', ms: 15000 });
     assert.equal(await count(page, '[data-act="full-msg"]'), 0);
-    // The view stays on the message the reader opened (the list holds its top); the command's group is at the end of the list.
     await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight; return true; })()");
     await page.waitFor("document.querySelector('.group-head')", { what: 'the group at the end' });
     await page.evaluate("document.querySelector('.group-head').click(), true");

@@ -684,3 +684,17 @@ test('a message says it follows a reply with an action row, and only then', asyn
   const later = await session.appendPayload(2, 1);
   assert.equal(later.items[0].afterActions, true, 'also when the reply is outside the sent window');
 });
+
+test('the protocol carries every byte position of a paged record: a record over the parse bound is far over 10 million bytes', async () => {
+  const panelProtocol = require('../../src/core/panel-protocol');
+  const t = new Transcript();
+  t.user('a');
+  t.text('x'.repeat(MAX_PARSED_PROMPT_BYTES));
+  const { s } = await sessionOf(t);
+  const [, large] = (await s.window(0, 2)).items;
+  const from = MAX_PARSED_PROMPT_BYTES - 100;
+  const page = await s.largePage(1, large.rec, from);
+  const base = { epoch: 1, item: 1, rec: large.rec, from };
+  assert.doesNotThrow(() => panelProtocol.message('transcript.largePage', { ...base, text: page.text, total: page.total, ...(page.next === undefined ? {} : { next: page.next }) }));
+  assert.equal(panelProtocol.parseInbound({ v: panelProtocol.PROTOCOL_VERSION, type: 'transcript.large', ...base }).ok, true, 'the next page can be asked for');
+});

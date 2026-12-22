@@ -13,8 +13,12 @@ const hint = require('../core/waiting-hint');
 /** A pre-flight that cannot confirm yet (the transcript may lag the dialog by a moment) is tried this often before the card says "Not confirmed". */
 const CHECK_TRIES = 3;
 const CHECK_RETRY_MS = 200;
-/** The choices a card of each dialog kind offers: only those the key table can answer without a verified label layout. */
+/**
+ * The choices a card of each dialog kind offers: only those the key table can answer without a verified label layout. A tool permission offers
+ * Allow only while the job file confirms which request is open (`identified`); until then, and always for a plan and a question, Esc is the only key.
+ */
 const KEYS = Object.freeze({ permission: ['once', 'no'], plan: ['revise'], question: ['skip'] });
+const DENY_ONLY = Object.freeze(['no']);
 /** Reasons that say the prompt is no longer the one the card shows. */
 const DEFINITIVE = new Set(['notWaiting', 'kind', 'call', 'noLive', 'session']);
 
@@ -84,7 +88,7 @@ class WaitingCards {
       if (rec.disposed || rec.store.pending().length) return;
       const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call.name, toolInput: call.input };
       const item = card.build({ id: `${BigInt(this.now()) * 1000000n}-k${++this.seq}`, request, folders: this.foldersOf(rec, request) });
-      Object.assign(item, { source: 'waiting', dialog: call.kind, callId: call.id, fingerprint: call.fingerprint, keys: KEYS[call.kind], state: 'checking' });
+      Object.assign(item, { source: 'waiting', dialog: call.kind, callId: call.id, fingerprint: call.fingerprint, keys: call.kind === 'permission' ? DENY_ONLY : KEYS[call.kind], unverified: call.kind === 'permission', state: 'checking' });
       rec.store.add(item);
       this.push(rec, item);
       await this.settle(rec, item, 0);
@@ -98,6 +102,7 @@ class WaitingCards {
     const result = await this.gateway.check(item.sessionId, this.ident(item));
     if (item.state !== 'checking') return;
     if (result.ok) {
+      this.identify(item, result.identified);
       this.move(rec, item, 'pending');
     } else if (DEFINITIVE.has(result.reason) && result.reason !== 'call') {
       await this.retire(rec, item);
@@ -117,7 +122,18 @@ class WaitingCards {
   /** An open card is still the prompt that waits: a read-only check on each row refresh; a prompt that moved on retires the card. */
   async verify(rec, item) {
     const result = await this.gateway.check(item.sessionId, this.ident(item));
-    if (item.state === 'pending' && !result.ok && DEFINITIVE.has(result.reason)) await this.retire(rec, item);
+    if (item.state !== 'pending') return;
+    if (!result.ok && DEFINITIVE.has(result.reason)) await this.retire(rec, item);
+    else if (result.ok && this.identify(item, result.identified)) this.push(rec, item);
+  }
+
+  /** Allow is offered only while the open request is positively identified (the job file may lag a moment behind the dialog, so a later read can add it, and an earlier one can take it away). True when the keys changed. */
+  identify(item, identified) {
+    if (item.dialog !== 'permission') return false;
+    const keys = identified ? KEYS.permission : DENY_ONLY;
+    if (keys === item.keys) return false;
+    Object.assign(item, { keys, unverified: !identified });
+    return true;
   }
 
   /** The prompt of an open card is gone: `gone` when its call has a result in the transcript, else `stale`. A failed read counts as stale. */
@@ -166,6 +182,10 @@ class WaitingCards {
       this.move(rec, item, 'unconfirmed');
     } else if (result.status === 'refused' && (result.reason === 'busy' || result.reason === 'used')) {
       return;
+    } else if (result.status === 'refused' && result.reason === 'identity') {
+      this.identify(item, false);
+      this.move(rec, item, 'checking');
+      await this.settle(rec, item, 0);
     } else if (result.status === 'refused' && (DEFINITIVE.has(result.reason) || result.reason === 'nokey' || result.reason === 'off')) {
       await this.retire(rec, item);
     } else {

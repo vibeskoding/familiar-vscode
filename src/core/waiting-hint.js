@@ -36,27 +36,49 @@ function agrees(situation, kind) {
   return (situation === 'permission' && (kind === 'permission' || kind === 'plan')) || (situation === 'question' && kind === 'question');
 }
 
-const NEEDS = /^approve (\S+)(?::|$)/;
+const NEEDS = /^approve (\S+)(?::[ \t]*(.*))?$/s;
+/** The tools whose `needs` line has been observed: `approve Bash: <first line of the command>` (spikes/confirmations E1). Any other tool, and a tool that never prompts itself (Task, Agent), is never confirmed. */
+const CONFIRMABLE = Object.freeze({ Bash: (input) => (typeof input.command === 'string' ? input.command.split(/\r\n|\r|\n/)[0].trim() : '') });
 
 /**
- * The job file's `needs` line as `{ verb, tool }` for the one shape observed (`approve Bash: echo hi`), `{}` for any other text, or undefined
- * when there is none. The text after the colon is the first line of the command and is never read. O(length of the first token).
+ * The job file's `needs` line as `{ verb, tool, rest }` for the one shape observed (`approve Bash: echo hi`: `rest` is the text after the colon),
+ * `{}` for any other text, or undefined when there is none. O(length).
  */
 function parseNeeds(needs) {
   if (!isText(needs)) return undefined;
-  const m = NEEDS.exec(needs.trimStart());
-  return m ? { verb: 'approve', tool: m[1] } : {};
+  const m = NEEDS.exec(needs.trim());
+  return m ? { verb: 'approve', tool: m[1], rest: (m[2] || '').trim() } : {};
 }
 
 /**
- * The job-file check of the pre-flight (step 4): true when there is no `needs`, or when the call is a tool permission and the line says
- * `approve <the call's tool>`. A line of another shape fails a permission check (fail closed; the card then reads "not confirmed"). For a
- * question or a plan the line's shape was not observed, so it is not used. O(1).
+ * Positive identity of the open prompt (the review finding of 2026-12-22): true only when the job file's `needs` line says `approve <tool>: <request>`
+ * for a tool whose line was observed (CONFIRMABLE), the tool is the unresolved call's, and the text is the first line of that call's input. The job file
+ * is the CLI's own account of the prompt that is open now, so a sub-agent's prompt (the open call is a Task), a tool that never prompts, a newer
+ * prompt, a missing line or a line of another shape all give false, and nothing that grants is offered or written. O(length of the first line).
  */
-function needsAgrees(needs, call) {
+function needsConfirms(needs, call) {
   const parsed = parseNeeds(needs);
-  if (!parsed || !call || call.kind !== 'permission') return true;
-  return parsed.verb === 'approve' && parsed.tool === call.name;
+  if (!parsed || parsed.verb !== 'approve' || !call || call.kind !== 'permission' || !Object.prototype.hasOwnProperty.call(CONFIRMABLE, call.name)) return false;
+  const expected = CONFIRMABLE[call.name](call.input || {});
+  return parsed.tool === call.name && expected !== '' && parsed.rest === expected;
 }
 
-module.exports = { SITUATIONS, classify, agrees, parseNeeds, needsAgrees };
+const firstLine = (value) => (typeof value === 'string' ? value.split(/\r\n|\r|\n/).map((l) => l.trim()).find(Boolean) || '' : '');
+/** What a dialog signature must quote to name the open request: the first line of the command, of the plan, or the first question (the contract of dialog-signatures.js, B5). */
+const SIGNED = Object.freeze({
+  ...CONFIRMABLE,
+  ExitPlanMode: (input) => firstLine(input.plan),
+  AskUserQuestion: (input) => (Array.isArray(input.questions) && input.questions[0] ? firstLine(input.questions[0].question) : ''),
+});
+
+/**
+ * The other positive identity: a matched dialog signature (read from the screen at this moment) that names the same tool and quotes the same request
+ * as the unresolved call: `{ tool, request, options }`. No signature exists until route D is built, so this is false today. O(length of the first line).
+ */
+function signatureConfirms(signature, call) {
+  if (!signature || typeof signature !== 'object' || !call || !Object.prototype.hasOwnProperty.call(SIGNED, call.name)) return false;
+  const expected = SIGNED[call.name](call.input || {});
+  return signature.tool === call.name && expected !== '' && signature.request === expected;
+}
+
+module.exports = { SITUATIONS, CONFIRMABLE, SIGNED, classify, agrees, parseNeeds, needsConfirms, signatureConfirms };

@@ -264,7 +264,7 @@ function outcomeText(card) {
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
   const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
-  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy('card.src.waiting') });
+  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy(card.unverified ? 'card.src.unverified' : 'card.src.waiting') });
   if (card.large) {
     out.large = { hidden: card.large.hidden, text: copy('card.large.hidden', { n: card.large.hidden }), locked: !card.opened };
   }
@@ -311,7 +311,7 @@ const MOVES = Object.freeze({
   sending: ['pending', 'notSent', 'unconfirmed'],
   notSent: ['sending'],
   pending: ['checking'],
-  checking: ['pending', 'unconfirmed'],
+  checking: ['pending', 'unconfirmed', 'sending'],
   unconfirmed: ['sending', 'checking'],
   answered: ['pending', 'sending', 'notSent', 'unconfirmed'],
   elsewhere: ['pending', 'sending', 'notSent'],

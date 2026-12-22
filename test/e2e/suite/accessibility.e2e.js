@@ -130,7 +130,7 @@ describe('Accessibility of the views', () => {
       drawn.projects = await hoverTitle(cdp, 'Projects');
       drawn.background = await hoverTitle(cdp, 'Background');
       await setUser('familiar', 'background.groupBy', 'custom');
-      await waitFor('custom groups', async () => ((await session.rows('Background')) || []).some((r) => /Ungrouped/.test(r.text)));
+      await waitFor('custom groups (no group yet: no folder rows)', async () => !((await session.rows('Background')) || []).some((r) => r.text.startsWith('beta')));
       drawn.custom = await hoverTitle(cdp, 'Background');
       await setUser('familiar', 'background.groupBy', undefined);
       for (const [view, labels] of Object.entries(drawn)) {

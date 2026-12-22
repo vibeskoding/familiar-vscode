@@ -140,7 +140,8 @@ function show(msg) {
   const same = Boolean(before) && before.id === data.id;
   state.data = data;
   edit.hidden = !data.file;
-  api.setState(data.file ? { file: data.file } : { lang: data.lang, source: data.source, title: data.title });
+  // The session is kept too: a restored preview closes when that session was deleted meanwhile.
+  api.setState({ ...(data.file ? { file: data.file } : { lang: data.lang, source: data.source, title: data.title }), session: data.session });
   if (same && before.source === data.source && before.lang === data.lang && !note.dataset.gone) return;
   delete note.dataset.gone;
   pre.textContent = data.source;

@@ -90,7 +90,7 @@ test('every folder and group of Projects, Background and Archived starts collaps
 });
 
 test('custom groups of Background start collapsed too', async () => {
-  const t = populated({ settings: { 'familiar.background.groupBy': 'custom' } });
+  const t = populated({ settings: { 'familiar.background.groupBy': 'custom' }, globalState: { 'familiar.groups': ['mine'] } });
   try {
     await ready(t, { custom: true });
     const groups = await expandable(t, 'background');

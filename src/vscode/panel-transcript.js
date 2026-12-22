@@ -429,14 +429,14 @@ class Transcripts {
       if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
     }
     if (entry.disposed) return;
-    if (found.state === 'exists') await this.openFound(found.real || target.abs, line, col, trusted);
+    if (found.state === 'exists') await this.openFound(found.real || target.abs, line, col, trusted, entry.state.sessionId);
     else if (found.state === 'dir') await this.open.dir(found.real || target.abs);
     else this.notice(entry, this.willBeWritten(entry, target.abs, place) ? 'pending' : 'missing', written);
   }
 
   /** A file of a type a format draws opens in the preview tab; a path with a line, and every other file, opens in the editor. */
-  async openFound(file, line, col, trusted) {
-    if (!line && this.preview && await this.preview.openFile(file, trusted)) return;
+  async openFound(file, line, col, trusted, sessionId) {
+    if (!line && this.preview && await this.preview.openFile(file, trusted, sessionId)) return;
     await this.open.file(file, line, col);
   }
 
@@ -478,7 +478,7 @@ class Transcripts {
     const tx = this.current(entry, msg);
     if (!tx || !this.images) return;
     const count = await tx.session.imageCountOf(msg.item);
-    this.images.open({ n: msg.n, count, load: (n) => tx.session.imageOf(msg.item, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
+    this.images.open({ n: msg.n, count, owner: entry.state.sessionId, load: (n) => tx.session.imageOf(msg.item, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
   }
 
   async onCopy(entry, msg) {

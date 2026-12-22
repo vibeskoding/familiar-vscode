@@ -1213,7 +1213,7 @@
           "default": "folder",
           "enumDescriptions": [
             "One group per project folder, like Projects: the folder of this window first, then the others. Archived is grouped the same way.",
-            "Your own groups, made with New Group and Move to Group, with Ungrouped last. Archived stays one flat list."
+            "Your own groups, made with New Group and Move to Group, with Ungrouped last (a flat list while you have no group). Archived stays one flat list."
           ],
           "description": "How the Background section groups its sessions. The toggle button in the section title switches between the two."
         },

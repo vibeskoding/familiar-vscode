@@ -34,9 +34,9 @@ class ImageViewer {
    * Show picture `n` (1-based) of a message of `count` pictures. `load(n)` resolves `{ mime, data }` (base64) or undefined when the picture is gone;
    * `back()` gives the focus back to the chat. Resolves false, and opens nothing, for a bad position.
    */
-  open({ n, count, load, back = NOOP }) {
+  open({ n, count, load, back = NOOP, owner }) {
     if (!isPosition(n, count) || typeof load !== 'function') return false;
-    this.current = { n, count, load, back };
+    this.current = { n, count, load, back, owner };
     const title = this.title();
     if (this.panel) {
       this.panel.title = title;
@@ -60,6 +60,11 @@ class ImageViewer {
       return false;
     }
     return true;
+  }
+
+  /** Close the viewer when what it shows belongs to session `sessionId`. */
+  closeOf(sessionId) {
+    if (this.current && this.current.owner === sessionId) this.dispose();
   }
 
   title() {

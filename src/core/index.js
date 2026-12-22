@@ -133,6 +133,7 @@ module.exports = {
   search: require('./search'),
   'selection-place': require('./selection-place'),
   'session-export': require('./session-export'),
+  'session-events': require('./session-events'),
   'session-size': require('./session-size'),
   'session-state': require('./session-state'),
   'session-tokens': require('./session-tokens'),

@@ -401,3 +401,72 @@ test('a ledger read of a session with many spawns is O(bytes): 3,000 agents with
   assert.equal(rows.filter((r) => r.state === 'done').length, 3000);
   assert.ok(ms < 3000, `read took ${ms} ms`);
 });
+
+const shellUse = (id, command, { name = 'Bash', at = 1, description = '' } = {}) => ({
+  type: 'assistant', timestamp: iso(at), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: { command, description } }] },
+});
+const noteWith = (taskId, status, summary) => ({ type: 'queue-operation', timestamp: iso(60), content: `<task-notification>\n<task-id>${taskId}</task-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>` });
+const taskStop = (id, taskId, extra = {}) => result(id, { message: 'Successfully stopped task', task_id: taskId, task_type: 'local_bash', command: 'x' }, extra);
+
+test('the ledger lists a Bash call moved to the background later and a Monitor; a foreground call is not a task and is forgotten', async () => {
+  const { file } = fixture();
+  writeMain(file, [
+    shellUse('toolu_fg', 'ls'), result('toolu_fg', { stdout: 'a', stderr: '' }),
+    shellUse('toolu_moved', 'npm test', { description: 'Run tests' }), result('toolu_moved', { stdout: '', backgroundTaskId: 'bmoved' }),
+    shellUse('toolu_mon', 'tail -f log', { name: 'Monitor' }), result('toolu_mon', { taskId: 'bmon', timeoutMs: 1000 }),
+    shellUse('toolu_wait', 'sleep 5'),
+  ]);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  assert.deepEqual([...ledger.calls.values()].map((c) => [c.kind, c.command, c.taskId]), [['command', 'npm test', 'bmoved'], ['command', 'tail -f log', 'bmon']]);
+  assert.deepEqual([...ledger.shells.keys()], ['toolu_wait'], 'only a call still without a result is held');
+});
+
+test('a command ends by its notification (failed with its exit code) or by TaskStop, which writes none; a refused TaskStop ends nothing', async () => {
+  const { file } = fixture();
+  const launch = (n) => [bashCall(`toolu_${n}`, `run ${n}`), result(`toolu_${n}`, { backgroundTaskId: n })];
+  writeMain(file, [
+    ...launch('exit3'), ...launch('stopped'), ...launch('refused'), ...launch('runs'),
+    noteWith('exit3', 'failed', 'Background command failed with exit code 3'),
+    taskStop('toolu_stop', 'stopped'), taskStop('toolu_stop2', 'refused', { is_error: true }),
+  ]);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  const rows = buildRows({ ledger, side: new Map(), now: T0 + 90000, live: true, working: false });
+  assert.deepEqual(Object.fromEntries(rows.filter((r) => r.kind === 'command').map((r) => [r.taskId, [r.state, r.exit]])),
+    { exit3: ['failed', 3], stopped: ['stopped', undefined], refused: ['running', undefined], runs: ['running', undefined] });
+  assert.equal(runningCount(rows), 2);
+});
+
+test('the commands sub-agents started count too; those of a stopped or failed agent are dead, those of a finished one run on', async () => {
+  const { file, dir } = fixture();
+  const launched = (agent) => [
+    sideAssistant(agent, [{ type: 'tool_use', id: `tu_${agent}`, name: 'Bash', input: { command: `wait ${agent}`, run_in_background: true } }]),
+    { ...sideUser(agent, [{ type: 'tool_result', tool_use_id: `tu_${agent}`, content: 'x' }]), toolUseResult: { backgroundTaskId: `b_${agent}` } },
+  ];
+  writeMain(file, [
+    agentCall('toolu_done', { bg: true }), result('toolu_done', { isAsync: true, agentId: 'agentD' }), note('agentD', 'completed'),
+    agentCall('toolu_kill', { bg: true }), result('toolu_kill', { isAsync: true, agentId: 'agentK' }), note('agentK', 'killed'),
+    agentCall('toolu_live', { bg: true }), result('toolu_live', { isAsync: true, agentId: 'agentL' }),
+  ]);
+  for (const id of ['agentD', 'agentK', 'agentL']) writeSide(dir, id, launched(id), { agentType: 'w', toolUseId: `toolu_${{ agentD: 'done', agentK: 'kill', agentL: 'live' }[id]}` });
+  fs.appendFileSync(path.join(dir, 'agent-agentL.jsonl'), `${JSON.stringify({ ...sideUser('agentL', [{ type: 'tool_result', tool_use_id: 'tu_stop', content: 'x' }]), toolUseResult: { task_id: 'b_other', task_type: 'local_bash' } })}\n`);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  const side = await new SideFiles({ dir }).update();
+  const rows = buildRows({ ledger, side, now: T0 + 3000, live: true, working: false });
+  assert.deepEqual(Object.fromEntries(rows.filter((r) => r.kind === 'command').map((r) => [r.taskId, r.state])), { b_agentD: 'running', b_agentK: 'stopped', b_agentL: 'running' });
+});
+
+test('the main agent needs input while a request of the session waits', async () => {
+  const rows = buildRows({ ledger: { calls: new Map(), noteOf: () => undefined }, side: new Map(), now: T0, live: true, working: true, waiting: true });
+  assert.equal(rows[0].state, 'input');
+});
+
+test('the state colours of the Agents window are the sidebar\'s (docs/status-icons.md)', () => {
+  const tokens = require('../../src/core/panel-tokens');
+  const { PALETTE } = require('../../tools/status-icons/generate');
+  for (const [theme, selector] of [['dark', 'body.vscode-dark:not(.vscode-high-contrast)'], ['light', 'body.vscode-light:not(.vscode-high-contrast-light)']]) {
+    for (const [status, colour] of Object.entries(PALETTE[theme])) assert.equal(tokens.FIXED[selector][`agt-${status}`], colour, `${theme} ${status}`);
+  }
+});

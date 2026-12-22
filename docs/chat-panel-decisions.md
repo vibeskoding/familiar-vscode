@@ -712,3 +712,11 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 ## Status bullets, owner-final (2026-12-22)
 
 **Owner-final: changing it needs the owner.** The owner's sheet supersedes the bullet rule of 2026-12-19 and D3 of 2026-12-21. Colour is the state (idle purple, running orange, needs input yellow, done green, killed red, archived grey), shape is where the folder lies (open folder, below one, elsewhere) and whether the conversation was forked (`forkedFrom` in its transcript, or an unmarked copy of an older one). The pending permission, question and plan cards and the approvals button's pending dot are the same needs-input yellow, and the status sort orders by these six states. "In Claude Code panel" keeps its state key and words but has no colour of its own. Blue is used by one status mark only: the dot on the icon of a Familiar panel tab whose session needs input. The full matrix, the colour values and the rules are in [status-icons.md](status-icons.md).
+
+## D-agents-compact. The Agents window is one line per row, counts what runs, and says state by colour (2026-12-22, owner, `fix/agents-compact`)
+
+**Decision.** Replaces the two-line rows of the list below. One line per row (28 px), the name ellipsised with the whole text in the tooltip. No state word on screen: the mark has the owner-locked status colour of [status-icons.md](status-icons.md) (running orange, needs input yellow, done green, failed or stopped red, idle purple, no result grey); the word stays in the tooltip and the spoken name. A background command has a shell icon before its title. Finished agents and tasks are folded behind "{n} finished".
+
+**What "running" means, for the composer chips and this window** (CLI 2.1.348, checked against the live processes of one session): a background command is one the transcript of the session or of any of its sub-agents launched (asked for, moved to the background later, or a Monitor), in the current process, with no `<task-notification>`, no successful `TaskStop`, and whose agent was not stopped or failed. A non-zero exit is "failed" because the CLI reports it so; the tooltip gives the exit code.
+
+**Known limit.** A command that dies without any of these records stays "running" (the files hold no other sign). The hand-off guard (`core/tasks.js`) still reads only the main transcript.

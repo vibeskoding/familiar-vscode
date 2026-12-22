@@ -1,7 +1,8 @@
 'use strict';
 // Familiar chat panel, webview side: the Agents popup, a centred modal dialog with three views (owner request of 2026-12-22; measurements of
 // contract section 19, LC-320 to LC-336):
-//   list:   the main agent, every sub-agent as a tree (running first) and the background commands, two lines per row with the figures at the right;
+//   list:   one line per row (state by the colour of its mark, a command by its icon): the main agent, the running sub-agents as a tree and the
+//           running background commands; the finished ones of both fold away behind their count;
 //   detail: one agent (status, time, tokens, type, model, mode; its report clamped to five lines, "Show as written", a collapsible Prompt, the
 //           number of tool calls, "Open transcript"), one background command (the output box and Stop) or the main agent (a summary);
 //   trace:  the agent's own transcript, 1000 wide: its prompt clamped to three lines, its tool calls drawn by the transcript's own row renderer,
@@ -42,7 +43,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   const { post } = panel;
 
   const ui = {
-    open: false, view: 'list', ref: undefined, rows: [], rowsAt: 0, limit: ROWS_PAGE, running: 0, tick: undefined, opener: undefined, wantFocus: false, returnRef: undefined,
+    open: false, view: 'list', done: { agents: false, tasks: false }, ref: undefined, rows: [], rowsAt: 0, limit: ROWS_PAGE, running: 0, tick: undefined, opener: undefined, wantFocus: false, returnRef: undefined,
     detail: undefined, output: undefined, raw: false, reportOpen: false, promptOpen: false, outputOpen: true,
     trace: { ref: undefined, rows: [], from: 0, total: 0, state: 'loading', index: TRACE_ITEM_BASE, promptOpen: false, asked: 0 },
   };
@@ -53,20 +54,27 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   const rowOf = (ref) => ui.rows.find((r) => r.ref === ref);
   const stateWord = (row) => t(row.kind === 'main' ? `agt.main.${row.state}` : `agt.state.${row.state}`);
-  const nameOf = (row) => (row.kind === 'main' ? sessionTitle() || t('agt.main') : row.kind === 'command' ? row.task || row.label : row.task || row.label);
+  const nameOf = (row) => (row.kind === 'main' ? sessionTitle() || t('agt.main') : row.kind === 'command' ? row.label || row.task : row.task || row.label);
   const plural = (n, one, many) => t(n === 1 ? one : many, { n });
   const isRunning = (row) => row.state === 'running' || row.state === 'working';
+  /** The state in words, with the exit code of a failed command: for the tooltip and the spoken name only, the row shows a colour. */
+  const stateText = (row) => join([stateWord(row), row.exit === undefined ? '' : t('agt.exit', { n: row.exit })]);
   const elapsed = (row, now) => (row.ms === undefined ? undefined : isRunning(row) ? row.ms + (now - ui.rowsAt) : row.ms);
   const timeOf = (row, now) => (elapsed(row, now) === undefined ? '' : format.duration(elapsed(row, now), t));
   const tokensOf = (row) => (row.tokens === undefined ? '' : t('agt.tokens', { n: format.tokens(row.tokens, t) }));
   const join = (parts) => parts.filter(Boolean).join(' · ');
   const icon = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
 
-  /** The second line of a row: the status word, "shell", or for the main agent "Main agent · {model} · {n} tokens in context" (an absent part is left out with its dot). */
-  function subOf(row) {
-    if (row.kind === 'command') return t('agt.kind.shell');
-    if (row.kind === 'main') return join([t('agt.main'), row.model, row.ctx === undefined ? '' : t('agt.tokens.ctx', { n: format.figure(row.ctx, t) })]);
-    return stateWord(row);
+  /** What the main row says beside its name: "{model} · {n} tokens in context" (an absent part is left out with its dot). */
+  const subOf = (row) => (row.kind !== 'main' ? '' : join([row.model, row.ctx === undefined ? '' : t('agt.tokens.ctx', { n: format.figure(row.ctx, t) })]));
+  /** The kind of a command, spoken and in the tooltip: its icon alone says it on screen. */
+  const kindOf = (row) => (row.kind === 'command' ? t('agt.kind.shell') : '');
+  const commandIcon = () => markup(h('span', { class: 'glyph agt-kind', title: t('agt.kind.shell') }), svg('terminal'));
+
+  /** The tooltip of a row: the whole title (a command: what it runs), then its kind, state and tokens. The time is left out: it moves every second. */
+  function tipOf(row) {
+    const full = row.kind === 'command' && row.task && row.task !== row.label ? `${row.label}\n${row.task}` : nameOf(row);
+    return `${full}\n${join([kindOf(row), stateText(row), subOf(row) || tokensOf(row)])}`;
   }
 
   const mark = (state) => h('span', { class: 'agt-mark', 'data-state': state, 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
@@ -88,9 +96,15 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const heading = h('h3', { class: 'agt-section', hidden: true });
     const listA = h('div', { class: 'agt-list', role: 'list', 'aria-label': t('agt.list.aria') });
     const listC = h('div', { class: 'agt-list agt-list-tasks', role: 'list', 'aria-label': t('agt.bg') });
+    const doneToggle = (group) => h('button', { type: 'button', class: 'agt-toggle agt-done-toggle', 'data-act': 'done', 'data-group': group, 'aria-expanded': 'false', hidden: true },
+      h('span', { class: 'agt-done-text' }), icon('chevron-right'));
+    const doneA = doneToggle('agents');
+    const doneC = doneToggle('tasks');
+    const listAD = h('div', { class: 'agt-list agt-list-done', role: 'list', 'aria-label': t('agt.done.agents.aria'), hidden: true });
+    const listCD = h('div', { class: 'agt-list agt-list-tasks agt-list-done', role: 'list', 'aria-label': t('agt.done.tasks.aria'), hidden: true });
     const more = h('button', { type: 'button', class: 'link-button agt-more', 'data-act': 'more', text: t('agt.earlier'), hidden: true });
     const empty = h('p', { class: 'agt-empty', role: 'status', text: t('agt.empty'), hidden: true });
-    const listView = h('div', { class: 'agt-view agt-view-list' }, empty, listA, heading, listC, more);
+    const listView = h('div', { class: 'agt-view agt-view-list' }, empty, listA, doneA, listAD, heading, listC, doneC, listCD, more);
     const detailView = h('div', { class: 'agt-view agt-view-detail', hidden: true });
     const traceView = h('div', { class: 'agt-view agt-view-trace', hidden: true });
     const scroll = h('div', { class: 'agt-scroll' }, listView, detailView, traceView);
@@ -101,7 +115,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const dialog = h('div', { class: 'agt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'agents-title', tabindex: '-1', 'data-view': 'list' }, headList, headDetail, close, scroll, footer, live);
     const layer = h('div', { class: 'agt-layer', hidden: true }, dialog);
     root.append(layer);
-    dom = { layer, dialog, close, back, headList, headDetail, title, subtitle, dMark, dTitle, meta1, meta2, listA, listC, heading, more, empty, listView, detailView, traceView, scroll, footer, action, live };
+    dom = { layer, dialog, close, back, headList, headDetail, title, subtitle, dMark, dTitle, meta1, meta2, listA, listC, listAD, listCD, doneA, doneC, heading, more, empty, listView, detailView, traceView, scroll, footer, action, live };
     wire();
   }
 
@@ -164,6 +178,9 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (act === 'more') {
       ui.limit += ROWS_PAGE;
       paintList();
+    } else if (act === 'done') {
+      ui.done[target.dataset.group] = !ui.done[target.dataset.group];
+      paintList();
     } else if (act === 'transcript') {
       if (ui.view === 'trace') post('agents.transcript', { ref: ui.ref });
       else showTrace();
@@ -197,8 +214,8 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const time = h('span', { class: 'agt-time' });
     const tokens = h('span', { class: 'agt-tokens' });
     const m = mark(row.state);
-    const button = h('button', { type: 'button', class: 'agt-row', 'data-ref': row.ref, tabindex: '-1' }, m,
-      h('span', { class: 'agt-main' }, h('span', { class: 'agt-line' }, name), sub), h('span', { class: 'agt-fig' }, time, tokens), h('span', { class: 'agt-chev' }, icon('chevron-right')));
+    const button = h('button', { type: 'button', class: 'agt-row', 'data-ref': row.ref, tabindex: '-1' }, m, row.kind === 'command' ? commandIcon() : undefined,
+      h('span', { class: 'agt-main' }, name, row.kind === 'main' ? sub : undefined), h('span', { class: 'agt-fig' }, tokens, time), h('span', { class: 'agt-chev' }, icon('chevron-right')));
     const item = h('div', { class: 'agt-item', role: 'listitem' }, button);
     return { item, button, mark: m, name, sub, time, tokens, cache: {} };
   }
@@ -210,19 +227,20 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     node[prop] = value;
   }
 
-  function patch(entry, row, now) {
+  function patch(entry, row, now, depth) {
     put(entry, 'name', entry.name, 'textContent', nameOf(row));
     put(entry, 'nameCls', entry.name, 'className', `agt-name${row.kind === 'command' ? ' code-text' : ''}`);
     put(entry, 'sub', entry.sub, 'textContent', subOf(row));
     put(entry, 'time', entry.time, 'textContent', row.kind === 'main' ? '' : timeOf(row, now));
     put(entry, 'tokens', entry.tokens, 'textContent', row.kind === 'agent' ? tokensOf(row) : '');
-    put(entry, 'aria', entry.button, 'ariaLabel', t('agt.row.aria', { label: nameOf(row), state: stateWord(row) }));
+    put(entry, 'aria', entry.button, 'ariaLabel', t('agt.row.aria', { label: join([kindOf(row), nameOf(row)]), state: stateText(row) }));
+    put(entry, 'tip', entry.button, 'title', tipOf(row));
     put(entry, 'state', entry.mark, 'ariaBusy', row.state);
     entry.button.dataset.state = row.state;
     entry.button.dataset.kind = row.kind;
     entry.mark.dataset.state = row.state;
     entry.item.dataset.kind = row.kind;
-    entry.item.style.setProperty('--agt-depth', String(Math.max(0, row.depth - 1)));
+    entry.item.style.setProperty('--agt-depth', String(Math.max(0, depth - 1)));
   }
 
   /** Make `container` hold exactly the `wanted` nodes, in order, moving only what is out of place. O(nodes). */
@@ -239,43 +257,101 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     }
   }
 
+  /** The refs of the agents that run or have a running helper below them (the rows are a tree in preorder). O(rows). */
+  function activeAgents() {
+    const active = new Set();
+    const below = [];
+    for (let i = ui.rows.length - 1; i >= 0; i -= 1) {
+      const row = ui.rows[i];
+      if (row.kind !== 'agent') continue;
+      const kept = isRunning(row) || below[row.depth + 1] === true;
+      below.length = row.depth + 1;
+      if (!kept) continue;
+      below[row.depth] = true;
+      active.add(row.ref);
+    }
+    return active;
+  }
+
+  /** The rows of the list in their four groups. O(rows). */
+  function grouped() {
+    const active = activeAgents();
+    const groups = { agents: [], agentsDone: [], tasks: [], tasksDone: [] };
+    for (const row of ui.rows) {
+      if (row.kind === 'main') groups.agents.push(row);
+      else if (row.kind === 'agent') (active.has(row.ref) ? groups.agents : groups.agentsDone).push(row);
+      else (isRunning(row) ? groups.tasks : groups.tasksDone).push(row);
+    }
+    return groups;
+  }
+
+  function paintToggle(toggle, list, count, open) {
+    toggle.hidden = count === 0;
+    list.hidden = count === 0 || !open;
+    if (toggle.getAttribute('aria-expanded') !== String(open)) {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.querySelector('.glyph').innerHTML = svg(open ? 'chevron-down' : 'chevron-right');
+    }
+    const label = t('agt.done', { n: count });
+    const text = toggle.querySelector('.agt-done-text');
+    if (text.textContent !== label) text.textContent = label;
+  }
+
   function paintList() {
     if (!dom) return;
-    const focused = dom.dialog.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.ref : undefined;
+    const active = document.activeElement;
+    const focused = dom.dialog.contains(active) && active.dataset ? active.dataset.ref : undefined;
     const now = Date.now();
-    const drawn = ui.rows.slice(0, ui.limit);
-    const only = drawn.length === 1 && drawn[0].kind === 'main';
-    const agents = [];
-    const commands = [];
+    const groups = grouped();
+    const only = ui.rows.length === 1 && ui.rows[0].kind === 'main';
     const keep = new Set();
-    for (const row of drawn) {
-      if (only) break;
+    const items = (rows, flat) => rows.map((row) => {
       let entry = entries.get(row.ref);
       if (!entry) {
         entry = makeEntry(row);
         entries.set(row.ref, entry);
       }
       keep.add(row.ref);
-      patch(entry, row, now);
-      (row.kind === 'command' ? commands : agents).push(entry.item);
-    }
+      patch(entry, row, now, flat && row.kind === 'agent' ? 1 : row.depth);
+      return entry.item;
+    });
+    // Finished rows are built only while their group is open, a page at a time; running ones are always drawn.
+    let budget = ui.limit;
+    let cut = 0;
+    const page = (rows, open) => {
+      if (!open) return [];
+      const shown = rows.slice(0, budget);
+      budget -= shown.length;
+      cut += rows.length - shown.length;
+      return shown;
+    };
+    place(dom.listA, items(only ? [] : groups.agents));
+    place(dom.listAD, items(page(groups.agentsDone, ui.done.agents), true));
+    place(dom.listC, items(groups.tasks));
+    place(dom.listCD, items(page(groups.tasksDone, ui.done.tasks)));
     for (const ref of [...entries.keys()]) if (!keep.has(ref)) entries.delete(ref);
-    place(dom.listA, agents);
-    place(dom.listC, commands);
-    const agentCount = ui.rows.filter((r) => r.kind === 'agent').length;
-    const commandCount = ui.rows.filter((r) => r.kind === 'command').length;
-    dom.heading.hidden = commands.length === 0;
-    dom.heading.textContent = plural(commandCount, 'agt.bg.count.one', 'agt.bg.count');
-    dom.listC.hidden = commands.length === 0;
-    dom.listA.hidden = agents.length === 0;
+    dom.listA.hidden = only || groups.agents.length === 0;
+    paintToggle(dom.doneA, dom.listAD, groups.agentsDone.length, ui.done.agents);
+    const hasTasks = groups.tasks.length + groups.tasksDone.length > 0;
+    dom.heading.hidden = !hasTasks;
+    const tasks = groups.tasks.length;
+    dom.heading.textContent = !tasks ? t('agt.bg.none') : plural(tasks, 'agt.bg.count.one', 'agt.bg.count');
+    dom.listC.hidden = tasks === 0;
+    paintToggle(dom.doneC, dom.listCD, groups.tasksDone.length, ui.done.tasks);
     dom.empty.hidden = !only && ui.rows.some((r) => r.kind !== 'main');
-    dom.more.hidden = ui.rows.length <= drawn.length;
+    dom.more.hidden = cut === 0;
+    const agentCount = ui.rows.filter((r) => r.kind === 'agent').length;
+    const running = ui.rows.filter((r) => r.kind === 'agent' && isRunning(r)).length;
     dom.subtitle.hidden = only || agentCount === 0;
-    const runningAgents = ui.rows.filter((r) => r.kind === 'agent' && isRunning(r)).length;
-    dom.subtitle.textContent = !agentCount ? '' : runningAgents ? t(agentCount === 1 ? 'agt.count.one.running' : 'agt.count.running', { n: agentCount, m: runningAgents }) : plural(agentCount, 'agt.count.one', 'agt.count');
+    dom.subtitle.textContent = !agentCount ? '' : !running ? t('agt.run.none') : plural(running, 'agt.run.one', 'agt.run');
     const current = entries.get(focused) || entries.get(ui.returnRef) || entries.values().next().value;
     for (const entry of entries.values()) entry.button.tabIndex = entry === current ? 0 : -1;
     if (focused && entries.has(focused) && document.activeElement !== entries.get(focused).button) entries.get(focused).button.focus();
+    // A focused row that finished moved into a closed group: the focus goes to that group's toggle, never to the page behind.
+    else if (focused && !entries.has(focused)) {
+      const row = rowOf(focused);
+      if (row) (row.kind === 'command' ? dom.doneC : dom.doneA).focus();
+    }
   }
 
   // ---------- the header of a detail or trace view ----------
@@ -285,21 +361,18 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (!row || ui.view === 'list') return;
     const now = Date.now();
     dom.dMark.dataset.state = row.state;
-    const title = nameOf(row) && (row.kind === 'agent' ? join([row.task || row.label]) : nameOf(row));
+    dom.dMark.title = stateText(row);
+    // A command's heading is what it runs; the list shows its description.
+    const title = row.kind === 'command' ? row.task || row.label : nameOf(row);
     if (dom.dTitle.textContent !== title) {
       dom.dTitle.textContent = title;
       dom.dTitle.title = title;
     }
-    const word = h('strong', { text: stateWord(row) });
-    let rest;
-    if (row.kind === 'main') rest = [row.model, row.ctx === undefined ? '' : t('agt.tokens.ctx', { n: format.figure(row.ctx, t) })];
-    else if (row.kind === 'command') rest = [t('agt.kind.shell'), timeOf(row, now)];
-    else rest = [timeOf(row, now), tokensOf(row)];
-    const text = join(rest);
-    const signature = `${stateWord(row)}|${text}`;
+    const text = row.kind === 'main' ? subOf(row) : join(row.kind === 'command' ? [timeOf(row, now)] : [timeOf(row, now), tokensOf(row)]);
+    const signature = `${stateText(row)}|${text}`;
     if (dom.meta1.dataset.sig !== signature) {
       dom.meta1.dataset.sig = signature;
-      dom.meta1.replaceChildren(word, text ? ` · ${text}` : '');
+      dom.meta1.replaceChildren(h('span', { class: 'sr-only', text: `${stateText(row)}. ` }), row.kind === 'command' ? commandIcon() : '', text);
     }
     const info = ui.detail && ui.detail.ref === ui.ref ? ui.detail : undefined;
     const second = row.kind === 'agent' && info ? join([info.agentType, info.model, info.mode ? t('agt.mode.background') : '']) : '';
@@ -476,6 +549,8 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     ui.output = undefined;
     setView('list');
     ui.returnRef = back;
+    const row = rowOf(back);
+    if (row && row.kind !== 'main' && !isRunning(row)) ui.done[row.kind === 'command' ? 'tasks' : 'agents'] = true;
     paintList();
     const entry = entries.get(back);
     if (entry) {

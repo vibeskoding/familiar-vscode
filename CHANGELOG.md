@@ -9,7 +9,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 59 commands and 23 settings in total.
 
 ### Changed
+- Chat panel Agents window: one compact line per row. The state is the colour of the mark alone (the sidebar's colours; the word is in the tooltip), a background command has a shell icon instead of the word "shell", and finished agents and tasks are folded behind their counts, so the headings count what runs.
 - Chat panel popovers: History, Decisions, the task list and approvals are equally wide (at most 520, at most the panel minus 16) and sit under their buttons, 8 px inside the panel. The prompt cache lifetime popover is one two-part control with the current choice marked, and says when the choice is being saved, is saved, or why it was not.
+
+### Fixed
+- The background task count of the composer, the Agents window and Claude Code's terminal now agree: tasks started by sub-agents, moved to the background after running a while, or watched with Monitor are counted, and one ended by TaskStop or with its stopped agent is no longer counted as running.
+- The terminal icon is no longer drawn clipped.
 
 ### Added
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.

@@ -3,7 +3,9 @@
 // transcript joined with the agent's own file) and every background command. `buildRows` is pure: the ledger, the sidechain summaries
 // and the live facts go in, plain nodes come out. O(n log n) for n agents. State rules (a row says "running" only on evidence that it runs):
 //  - a call that ended (a tool result, an error result such as a refused spawn, or a final `<task-notification>`, which may name several
-//    tasks at once) is done, failed or stopped;
+//    tasks at once) is done, failed or stopped; a task a `TaskStop` ended (no notification) is stopped;
+//  - a background command belongs to the whole process, so the ones sub-agents started are listed too (the CLI's own count has them);
+//    one whose agent was stopped or failed is stopped with it (seen on CLI 2.1.348: its process is gone and nothing says so);
 //  - a call that has not ended runs only while the session lives AND there is a sign of life: a call that was not sent to the background
 //    belongs to the turn in progress (it started after the last prompt and the session works); a background call started in this process
 //    (after the job's start time, when known) and, for an agent with its own file, whose file grew within BG_QUIET_MS;
@@ -30,6 +32,7 @@ const clean = (text, max) => visibleLine(String(text || '')).slice(0, max);
 function stateOfCall(call, note, facts, ctx = {}) {
   const end = note ? END_STATE[note.status] : undefined;
   if (end) return end;
+  if (ctx.stopped && (ctx.stopped.has(call.taskId) || ctx.stopped.has(call.agentId))) return 'stopped';
   if (call.ended !== undefined && !call.taskId) return call.error ? 'failed' : 'done';
   if (call.error) return 'failed';
   if (!facts.live) return 'unknown';
@@ -66,8 +69,8 @@ function figures(call, note, side, state, now) {
  * The nodes in display order: `{ key, kind: 'main' | 'agent' | 'command', depth, label, task, state, tokens?, tools?, ms?, last?, output? }`.
  * `input`: `{ ledger, side (a Map of SideFiles summaries), now, live, working, main: { last?, since? } }`.
  */
-function buildRows({ ledger, side, now, live, working, since, main = {} }) {
-  const facts = { live, working, since };
+function buildRows({ ledger, side, now, live, working, waiting, since, main = {} }) {
+  const facts = { live, working, waiting, since };
   const byAgentId = new Map();
   const byUse = new Map();
   for (const entry of side.values()) {
@@ -76,37 +79,54 @@ function buildRows({ ledger, side, now, live, working, since, main = {} }) {
   }
   const nodes = [];
   const claimed = new Set();
+  const ledgers = [ledger, ...[...side.values()].map((e) => e.shells).filter(Boolean)];
+  const stopped = new Set(ledgers.flatMap((l) => [...(l.stopped || [])]));
   for (const call of ledger.calls.values()) {
+    if (call.kind !== 'agent') continue;
     const note = ledger.noteOf(call);
-    const entry = call.kind === 'agent' ? byAgentId.get(call.agentId || (note && note.taskId)) || byUse.get(call.id) : undefined;
-    const state = stateOfCall(call, note, facts, { now, entry, lastPromptAt: ledger.lastPromptAt });
+    const entry = byAgentId.get(call.agentId || (note && note.taskId)) || byUse.get(call.id);
+    const state = stateOfCall(call, note, facts, { now, entry, stopped, lastPromptAt: ledger.lastPromptAt });
     if (entry) claimed.add(entry.id);
     const node = {
-      key: call.id, kind: call.kind, parent: 'main', state, startedAt: call.at,
-      label: clean(call.kind === 'agent' ? call.label : call.task || call.command.split('\n')[0], 300),
-      task: clean(call.kind === 'agent' ? call.task : call.command, 600),
+      key: call.id, kind: 'agent', parent: 'main', state, startedAt: call.at, label: clean(call.label, 300), task: clean(call.task, 600),
       ...figures(call, note, entry, state, now),
+      file: entry ? entry.id : undefined, prompt: call.prompt, bg: call.bg, model: entry ? entry.model : undefined,
     };
-    if (call.kind === 'command') {
-      node.output = call.output || (note && note.outputFile) || undefined;
-      node.taskId = call.taskId;
-      delete node.tokens;
-      delete node.tools;
-    } else {
-      node.file = entry ? entry.id : undefined;
-      node.prompt = call.prompt;
-      node.bg = call.bg;
-      node.model = entry ? entry.model : undefined;
-      if (entry && entry.last) node.last = entry.last.text;
-    }
+    if (entry && entry.last) node.last = entry.last.text;
     nodes.push(node);
   }
-  addNested({ nodes, side, claimed, now, facts });
+  addNested({ nodes, side, claimed, now, facts, stopped });
+  addCommands({ nodes, ledger, side, now, facts, stopped });
   return order(nodes, { main, facts, working });
 }
 
+const DEAD_OWNER = new Set(['stopped', 'failed']);
+const EXIT_CODE = /exit code (\d{1,3})\)?\s*$/;
+
+/** The background commands of the main transcript and of every sub-agent. O(commands + agents). */
+function addCommands({ nodes, ledger, side, now, facts, stopped }) {
+  const stateOfAgent = new Map(nodes.filter((n) => n.file).map((n) => [n.file, n.state]));
+  const sources = [{ own: ledger }, ...[...side.values()].filter((e) => e.shells).map((e) => ({ own: e.shells, owner: e.id }))];
+  for (const { own, owner } of sources) {
+    for (const call of own.calls.values()) {
+      if (call.kind !== 'command') continue;
+      const note = own.noteOf(call) || ledger.noteOf(call);
+      let state = stateOfCall(call, note, facts, { now, stopped, lastPromptAt: ledger.lastPromptAt });
+      if (state === 'running' && DEAD_OWNER.has(stateOfAgent.get(owner))) state = 'stopped';
+      const exit = EXIT_CODE.exec((note && note.summary) || '');
+      const { ms } = figures(call, note, undefined, state, now);
+      nodes.push({
+        key: call.id, kind: 'command', parent: 'main', state, startedAt: call.at, ms,
+        label: clean(call.task || call.command.split('\n')[0], 300), task: clean(call.command, 600),
+        ...(exit && state === 'failed' ? { exit: Number(exit[1]) } : {}),
+        output: call.output || (note && note.outputFile) || undefined, taskId: call.taskId,
+      });
+    }
+  }
+}
+
 /** Agents that only their own file shows: parent is the agent whose file started them, else the main agent. */
-function addNested({ nodes, side, claimed, now, facts }) {
+function addNested({ nodes, side, claimed, now, facts, stopped }) {
   const owner = new Map();
   for (const entry of side.values()) for (const id of entry.spawned) owner.set(id, entry.id);
   const stateOf = new Map(nodes.filter((n) => n.file).map((n) => [n.file, n.state]));
@@ -114,7 +134,7 @@ function addNested({ nodes, side, claimed, now, facts }) {
   const add = (entry, parentId) => {
     const parentState = parentId ? stateOf.get(parentId) : 'running';
     const recent = Number.isFinite(entry.lastAt) && now - entry.lastAt <= NESTED_QUIET_MS;
-    const state = !facts.live ? 'unknown' : recent || parentState === 'running' ? 'running' : 'done';
+    const state = !facts.live ? 'unknown' : stopped.has(entry.id) ? 'stopped' : recent || parentState === 'running' ? 'running' : 'done';
     stateOf.set(entry.id, state);
     nodes.push({
       key: `side:${entry.id}`, kind: 'agent', file: entry.id, parent: parentId ? parentKey(nodes, parentId) : 'main', state, startedAt: entry.firstAt,
@@ -153,7 +173,7 @@ function order(nodes, { main, facts, working }) {
   }
   const sorter = (a, b) => (RANK[a.state] - RANK[b.state]) || ((b.startedAt || 0) - (a.startedAt || 0));
   for (const list of children.values()) list.sort(sorter);
-  const out = [{ key: 'main', kind: 'main', depth: 0, label: '', task: '', state: working ? 'working' : 'idle', ...(main.last ? { last: main.last } : {}), ...(Number.isFinite(main.ms) ? { ms: main.ms } : {}), ...(main.model ? { model: main.model } : {}), ...(Number.isFinite(main.ctx) ? { ctx: main.ctx } : {}) }];
+  const out = [{ key: 'main', kind: 'main', depth: 0, label: '', task: '', state: facts.waiting ? 'input' : working ? 'working' : 'idle', ...(main.last ? { last: main.last } : {}), ...(Number.isFinite(main.ms) ? { ms: main.ms } : {}), ...(main.model ? { model: main.model } : {}), ...(Number.isFinite(main.ctx) ? { ctx: main.ctx } : {}) }];
   const seen = new Set();
   const walk = (key, depth) => {
     for (const n of children.get(key) || []) {

@@ -76,6 +76,25 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     assert.doesNotMatch(await page.pageText(), /Not sent|Retry/, 'the message is not marked as failed');
   });
 
+  it('attaches only for the send: the fake attach ends once the message was taken, and the next message attaches again', async () => {
+    await openSession(BILLING);
+    const sendText = async (text) => {
+      await page.setText(text);
+      await waitFor('Send to be enabled', async () => sendEnabled(await composer(page)));
+      await page.key('Enter');
+    };
+    await sendText('First message');
+    await waitFor('the first paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
+    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach'), { timeoutMs: SEND_BOUND_MS });
+    const at = (kind) => Date.parse(session.attachLog().find((e) => e.kind === kind).at);
+    assert.ok(at('attach') < at('bytes') && at('bytes') < at('detach'), 'attach, then the bytes, then the end');
+    assert.ok(at('detach') - at('attach') < SETTLE_AND_CONFIRM_MS + 1500, 'it lived for the settle and the confirmation, not for an idle time');
+    await sendText('Second message');
+    await waitFor('the second paste', () => frames().filter((f) => f.frame === 'paste').length === 2, { timeoutMs: SEND_BOUND_MS });
+    await waitFor('the second attach to end', () => session.attachLog().filter((e) => e.kind === 'detach').length === 2, { timeoutMs: SEND_BOUND_MS });
+    assert.equal(session.attachLog().filter((e) => e.kind === 'attach').length, 2, 'one attach per send when the sends are apart');
+  });
+
   it('keeps a multi-line, Unicode message whole in the one frame (line breaks reach the terminal as CR: VS Code\'s sendText turns LF into CR)', async () => {
     await openSession(BILLING);
     const text = 'Line one\nSecond line \u20ac \u{1F600}';

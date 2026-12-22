@@ -16,7 +16,7 @@ const MIN = 60000;
  * (or null, an Error to reject with, or a function of the entry and the call count); `edits: false` leaves the real reader, which counts the
  * transcript. `fake` are createFake options.
  */
-function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions = {}, rows = {}, stubs = false, input: customInput, configDir: configDirOption, start, allSessions, index, cli, extension, diffOptions } = {}) {
+function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions = {}, rows = {}, stubs = false, input: customInput, configDir: configDirOption, start, allSessions, index, cli, extension, diffOptions, gitOptions } = {}) {
   const fake = createFake({ folders: [DOCS], ...fakeOptions });
   const hook = installFake(fake);
   const { ChatPanels } = require('../../src/vscode/panel');
@@ -49,7 +49,7 @@ function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions 
   // The session files of the panels' transcripts: a fake tree under .cache, never the real ~/.claude.
   const configDir = configDirOption || path.join(tempDir('test-panel-config-'), 'claude');
   if (extension) context.extension = extension;
-  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readEdits, input, starter, cli, allSessions, index, configDir, diffOptions });
+  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readEdits, input, starter, cli, allSessions, index, configDir, diffOptions, gitOptions });
   const subscriptions = panels.register();
   const events = [];
   subscriptions.push(panels.onDidEmit((e) => events.push(e)));

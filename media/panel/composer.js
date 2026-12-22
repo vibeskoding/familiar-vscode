@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'alist', 'alist-head', 'alist-count', 'alist-rows', 'alist-more', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -32,6 +32,9 @@
   const MAX_FILE_BYTES = 3 * 2 ** 26;
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
+  /** The running agents the list shows before "N more"; the rest opens on a click, with no limit. */
+  const AGENTS_SHOWN = 3;
+  const AGENTS_TICK_MS = 1000;
 
   let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
@@ -341,6 +344,7 @@
   }
 
   function renderAll() {
+    renderStatus();
     renderChips();
     renderSize();
     renderButtons();
@@ -350,6 +354,106 @@
     renderShell();
     autosize();
     layoutFooter();
+  }
+
+  // ---------- status row and running agents ----------
+
+  /** The host's last word on the branch and the pull request (`composer.git`), and on the running agents (`composer.agents`). */
+  let git = { branch: null, pr: null };
+  let agentRows = [];
+  /** When `agentRows` was read: a running agent's elapsed time is the figure sent plus the time since. */
+  let agentsReadAt = 0;
+  let alistOpen = true;
+  let alistAll = false;
+  let agentMeta = [];
+  let agentTimer;
+
+  /** Branch, pull request, background tasks and context figures in one line under the box; what does not fit is dropped in this order: context, then the tasks' words. */
+  function renderStatus() {
+    const tasks = Number.isInteger(session.tasks) ? session.tasks : 0;
+    const { branch, pr } = git;
+    el.branch.hidden = !branch;
+    if (branch) {
+      el['branch-text'].textContent = branch.name;
+      const label = t(branch.detached ? 'cmp.git.detached.aria' : 'cmp.git.aria', { name: branch.name });
+      el.branch.setAttribute('aria-label', label);
+      el.branch.title = label;
+    }
+    el.pr.hidden = !pr;
+    if (pr) {
+      el['pr-text'].textContent = t('cmp.pr', { n: pr.number });
+      el.pr.dataset.state = pr.state;
+      const label = t('cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
+      el.pr.setAttribute('aria-label', label);
+      el.pr.title = label;
+    }
+    el.tasks.hidden = tasks <= 0;
+    el['tasks-text'].textContent = tasks === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasks });
+    const tasksLabel = t('cmp.tasks.aria', { n: tasks });
+    el.tasks.setAttribute('aria-label', tasksLabel);
+    el.tasks.title = tasksLabel;
+    el.ctxtext.hidden = !session.ctx;
+    el.ctxtext.textContent = session.ctx || '';
+    el.ctxtext.title = session.ctx ? t('cmp.ctx.text.aria', { text: session.ctx }) : '';
+    el.status.hidden = [el.branch, el.pr, el.tasks, el.ctxtext].every((node) => node.hidden);
+    layoutStatus();
+  }
+
+  /** Measure the row at its natural width; drop the context figures, then shorten the tasks ("11 tasks", then "11"), until it fits. The branch name is cut with an ellipsis by the style. */
+  function layoutStatus() {
+    el.ctxtext.style.display = '';
+    el.status.dataset.fit = 'natural';
+    const over = () => el.status.scrollWidth > el.status.clientWidth;
+    const tasks = Number.isInteger(session.tasks) ? session.tasks : 0;
+    if (over() && !el.ctxtext.hidden) el.ctxtext.style.display = 'none';
+    if (over() && !el.tasks.hidden) el['tasks-text'].textContent = t('cmp.tasks.short', { n: tasks });
+    if (over() && !el.tasks.hidden) el['tasks-text'].textContent = String(tasks);
+    delete el.status.dataset.fit;
+  }
+
+  function stopAgentTimer() {
+    clearInterval(agentTimer);
+    agentTimer = undefined;
+  }
+
+  /** The elapsed time and tally of each listed agent; the time counts on from the host's reading, so the list moves every second with no message. */
+  function tickAgents() {
+    const since = Date.now() - agentsReadAt;
+    agentMeta.forEach(({ node, row }) => {
+      const parts = [];
+      if (Number.isFinite(row.ms)) parts.push(logic.duration(row.ms + since, (key, vars) => t(key, vars)));
+      if (row.tally) parts.push(t('cmp.alist.tally', { tally: row.tally }));
+      node.textContent = parts.join(' · ');
+    });
+  }
+
+  /** The running agents above the text, collapsible; "N more" opens the rest. Hidden when none run. */
+  function renderAgentList() {
+    const rows = agentRows;
+    el.alist.hidden = rows.length === 0;
+    agentMeta = [];
+    if (!rows.length) {
+      stopAgentTimer();
+      el['alist-rows'].replaceChildren();
+      return;
+    }
+    el['alist-count'].textContent = String(rows.length);
+    el['alist-head'].setAttribute('aria-expanded', String(alistOpen));
+    el['alist-head'].setAttribute('aria-label', `${t(alistOpen ? 'cmp.alist.collapse' : 'cmp.alist.expand')} (${rows.length})`);
+    el['alist-rows'].hidden = !alistOpen;
+    const shown = alistAll ? rows : rows.slice(0, AGENTS_SHOWN);
+    el['alist-rows'].replaceChildren(...shown.map((row) => {
+      const meta = h('span', { cls: 'cmp-agent-meta' });
+      agentMeta.push({ node: meta, row });
+      return h('li', { cls: 'cmp-agent-row', attrs: { title: `${row.name}${row.task ? `: ${row.task}` : ''}` } }, [h('span', { cls: 'cmp-agent-name', text: row.name }), h('span', { cls: 'cmp-agent-task', text: row.task }), meta]);
+    }));
+    const extra = rows.length - AGENTS_SHOWN;
+    el['alist-more'].hidden = !alistOpen || extra <= 0;
+    el['alist-more'].textContent = alistAll ? t('cmp.alist.less') : t('cmp.alist.more', { n: extra });
+    el['alist-more'].setAttribute('aria-label', alistAll ? t('cmp.alist.less.aria') : t('cmp.alist.more.aria', { n: extra }));
+    el['alist-more'].setAttribute('aria-expanded', String(alistAll));
+    tickAgents();
+    if (agentTimer === undefined) agentTimer = setInterval(tickAgents, AGENTS_TICK_MS);
   }
 
   // ---------- notices ----------
@@ -945,6 +1049,8 @@
 
   // ---------- host messages ----------
 
+  const validAgentRow = (r) => isObject(r) && typeof r.name === 'string' && typeof r.task === 'string';
+
   function validSession(msg) {
     return typeof msg.live === 'boolean' && typeof msg.working === 'boolean' && typeof msg.modePending === 'boolean' && isObject(msg.clock) && Array.isArray(msg.modes);
   }
@@ -970,6 +1076,18 @@
       if (!validSession(msg)) return;
       session = msg;
       renderAll();
+    },
+    'composer.git': (msg) => {
+      const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;
+      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
+      git = { branch, pr };
+      renderStatus();
+    },
+    'composer.agents': (msg) => {
+      if (!Array.isArray(msg.rows)) return;
+      agentRows = msg.rows.filter(validAgentRow);
+      agentsReadAt = Date.now();
+      renderAgentList();
     },
     'composer.menu': (msg) => {
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
@@ -1129,6 +1247,17 @@
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
+  el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents' }));
+  el.branch.addEventListener('click', () => post('composer.git', { action: 'copy' }));
+  el.pr.addEventListener('click', () => post('composer.git', { action: 'pr' }));
+  el['alist-head'].addEventListener('click', () => {
+    alistOpen = !alistOpen;
+    renderAgentList();
+  });
+  el['alist-more'].addEventListener('click', () => {
+    alistAll = !alistAll;
+    renderAgentList();
+  });
   el.pop.addEventListener('keydown', popKey);
   document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
@@ -1141,6 +1270,7 @@
   window.addEventListener('familiar:takeBack', () => takeBack());
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutStatus()).observe(el.status);
 
   // Copy on select (pain point 6): letting go of the mouse over selected page text copies it; text in a field is left alone.
   // The same selection gets a Quote offer (FC-CMP-13).

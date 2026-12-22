@@ -4,6 +4,7 @@ const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const timers = require('timers');
 const ids = require('./ids');
 const model = require('./model');
 const { openRegular } = require('./util');
@@ -64,6 +65,38 @@ function resolveProgram(configured, name, { platform = process.platform, home = 
   const dir = p.join(home, '.local', 'bin');
   const local = candidatesOf(name, win).map((c) => p.join(dir, c)).find((c) => exists(c));
   return local || resolveOnPath(name, { platform, env, exists }) || name;
+}
+
+/** A folder that does not answer (a dead share) is given this long before it counts as "no such file". */
+const EXISTS_TIMEOUT_MS = 1500;
+
+/** Whether `file` exists, asked off the event loop and abandoned after `timeoutMs`: a path that does not answer is "no", never a wait. */
+async function existsWithin(file, { access = fs.promises.access, timeoutMs = EXISTS_TIMEOUT_MS } = {}) {
+  let handle;
+  const limit = new Promise((resolve) => { handle = timers.setTimeout(() => resolve(false), timeoutMs); });
+  try {
+    return await Promise.race([Promise.resolve().then(() => access(file)).then(() => true, () => false), limit]);
+  } finally {
+    timers.clearTimeout(handle);
+  }
+}
+
+/**
+ * `resolveProgram` without a blocking call: the same order (setting, `<home>/.local/bin`, absolute PATH entries, bare name), each candidate
+ * asked with `existsWithin`, one after the other so the first in order wins. A dead PATH entry costs `timeoutMs` here, in the background,
+ * and never stalls the extension host. O(candidates).
+ */
+async function resolveProgramAsync(configured, name, { platform = process.platform, home = os.homedir(), env = process.env, access, timeoutMs } = {}) {
+  if (typeof configured === 'string' && configured.trim()) return configured.trim();
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path.posix;
+  const dirs = [p.join(home, '.local', 'bin'), ...pathEntries(env, p)];
+  for (const dir of dirs) {
+    for (const candidate of candidatesOf(name, win).map((c) => p.join(dir, c))) {
+      if (await existsWithin(candidate, { access, timeoutMs })) return candidate;
+    }
+  }
+  return name;
 }
 
 /** A Windows system tool from `%SystemRoot%\System32`, so no planted program in the working directory or PATH can stand in. */
@@ -513,6 +546,6 @@ async function readTail(file, bytes) {
 }
 
 module.exports = {
-  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
+  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveProgramAsync, existsWithin, EXISTS_TIMEOUT_MS, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
   parseCimJson, cimQueryFor, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
 };

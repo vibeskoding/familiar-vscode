@@ -24,10 +24,12 @@ const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BookmarkPicker } = require('./bookmark-picker');
 const { BookmarkPanes } = require('./panel-bookmarks');
+const { GitInfo } = require('./git-info');
 const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
+const { PanelStatus } = require('./panel-status');
 const { PanelSideQuestion } = require('./panel-sq');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
@@ -78,9 +80,9 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs); `cli()` is the CLI version probe result.
+   * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {} }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {} }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -149,6 +151,13 @@ class ChatPanels {
       },
     }).attach(this.router);
     this.composer = new PanelComposer({
+      status: new PanelStatus({
+        panels: { post: (entry, message) => this.post(entry, message) },
+        git: new GitInfo(gitOptions),
+        agentRows: (entry, maxAgeMs) => this.agentsPanes.rows(entry, maxAgeMs),
+        folders,
+        onCounts: (entry) => this.composer.refresh(entry),
+      }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
       input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',

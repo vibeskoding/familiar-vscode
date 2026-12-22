@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { InputChannel, SETTLE_MS, CONFIRM_MS, IDLE_MS, STEP_MAX_MS } = require('../../src/core/input-channel');
+const { InputChannel, SETTLE_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, STEP_MAX_MS } = require('../../src/core/input-channel');
 const frames = require('../../src/core/input-frames');
 const cmd = require('../../src/core/input-commands');
 
@@ -141,11 +141,11 @@ test('a message sent while the agent works is written once, stays Queued, and be
   const result = await channel.send(SID, 'later', { clientId: 'q1' });
   assert.equal(result.status, 'queued');
   assert.deepEqual(log.writes, [paste('later')]);
-  assert.deepEqual(log.deliveries, [['q1', 'queued']]);
+  assert.deepEqual(log.deliveries, [['q1', 'sending'], ['q1', 'queued']]);
   assert.equal(channel.tracking, true);
   clock.t += 20000;
   await channel.poll();
-  assert.deepEqual(log.deliveries, [['q1', 'queued']]);
+  assert.deepEqual(log.deliveries, [['q1', 'sending'], ['q1', 'queued']]);
   world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'later' } });
   await channel.poll();
   assert.deepEqual(log.deliveries.at(-1), ['q1', 'sent']);
@@ -356,23 +356,299 @@ test('Familiar cannot be made to write a raw key (Ctrl+C, Ctrl+D, Ctrl+Z, Left) 
   channel.dispose();
 });
 
-test('R1: the terminal is disposed after the session has been idle, but not while the agent works', async () => {
-  const { channel, log, world, timers } = setup();
-  await channel.send(SID, 'hi');
-  assert.equal(timers.handles.size, 1);
-  const [[, idle]] = [...timers.handles.entries()];
-  assert.equal(idle.ms, IDLE_MS);
-  world.row.state = 'working';
-  idle.fn();
-  await new Promise((r) => setImmediate(r));
+// Attach lifetime: the terminal exists only while an operation of the session is in flight (owner rule 2026-12-22: Familiar must never
+// change another client's layout; a shared session lays out at its smallest attached client).
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('attach lifetime: nothing is attached until a send, and the terminal is disposed as soon as the CLI has taken the message', async () => {
+  const { channel, log, timers } = setup();
+  assert.equal(log.opened.length, 0);
   assert.equal(log.disposed, 0);
-  assert.equal(timers.handles.size, 1);
-  world.row.state = 'done';
-  [...timers.handles.values()][0].fn();
-  await new Promise((r) => setImmediate(r));
-  assert.equal(log.disposed, 1);
+  assert.equal((await channel.send(SID, 'hi')).status, 'sent');
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 1, 'disposed when the send resolved, not after an idle time');
+  assert.equal(timers.handles.size, 0, 'no idle timer is left');
+  assert.equal(channel.sessions.size, 0);
   await channel.send(SID, 'again');
+  assert.equal(log.opened.length, 2, 'the next send attaches again');
+  assert.equal(log.disposed, 2);
+  channel.dispose();
+});
+
+test('attach lifetime: a burst shares one attach, in order, and nothing is lost', async () => {
+  const { channel, log } = setup();
+  const results = await Promise.all(['one', 'two', 'three', 'four'].map((t, i) => channel.send(SID, t, { clientId: `m${i}` })));
+  assert.deepEqual(results.map((r) => r.status), ['sent', 'sent', 'sent', 'sent']);
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 1);
+  assert.deepEqual(log.writes, ['one', 'two', 'three', 'four'].map(paste));
+  channel.dispose();
+});
+
+test('attach lifetime: a send that arrives during an attach joins it; one that arrives after it closed opens a new one', async () => {
+  const { channel, log, clock } = setup();
+  const open = channel.deps.openTerminal;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  channel.deps.openTerminal = async (target) => { const terminal = await open(target); await held; return terminal; };
+  const first = channel.send(SID, 'first');
+  while (log.opened.length === 0) await tick();
+  const second = channel.send(SID, 'second');
+  release();
+  await Promise.all([first, second]);
+  assert.equal(log.opened.length, 1, 'joined');
+  assert.equal(log.disposed, 1);
+  assert.deepEqual(log.writes, [paste('first'), paste('second')]);
+  clock.t += 1;
+  await channel.send(SID, 'third');
   assert.equal(log.opened.length, 2);
+  assert.equal(log.disposed, 2);
+  channel.dispose();
+});
+
+test('attach lifetime: the terminal stays while a later message of the burst still waits for its turn, even when the first fails', async () => {
+  const { channel, log, world } = setup();
+  world.accept = (text) => text !== 'lost';
+  const [a, b] = await Promise.all([channel.send(SID, 'lost'), channel.send(SID, 'kept')]);
+  assert.equal(a.status, 'failed');
+  assert.equal(b.status, 'sent');
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 1);
+  assert.ok(log.writes.includes(paste('kept')));
+  channel.dispose();
+});
+
+test('attach lifetime: a waiting session is refused before anything is attached or written', async () => {
+  const { channel, log, world } = setup({ state: 'waiting' });
+  world.row.waitingFor = 'permission prompt';
+  assert.deepEqual(await channel.send(SID, 'hello'), { status: 'refused', reason: 'waiting' });
+  assert.equal(await channel.pressMode(SID), 'waiting');
+  assert.equal(log.opened.length, 0);
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('attach lifetime: a prompt that appears during the settle is caught after the attach, which is then disposed with nothing written', async () => {
+  const { channel, log, world } = setup();
+  const original = channel.deps.agentRow;
+  let reads = 0;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    if (reads === 2) world.row.waitingFor = 'permission prompt';
+    return original(...args);
+  };
+  assert.equal((await channel.send(SID, 'x')).reason, 'waiting');
+  assert.deepEqual(log.writes, []);
+  assert.equal(log.opened.length, log.disposed);
+  channel.dispose();
+});
+
+test('attach lifetime: a queued message keeps the terminal until the CLI shows it, then disposes it; it is written once', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  const at = clock.t;
+  const result = await channel.send(SID, 'later', { clientId: 'q1' });
+  assert.equal(result.status, 'queued');
+  assert.equal(log.writes.length, 1);
+  assert.ok(clock.t - at >= SETTLE_MS + CONFIRM_MS, 'waited for the CLI up to CONFIRM_MS');
+  assert.equal(log.disposed, 1);
+  channel.dispose();
+});
+
+test('attach lifetime: Stop and Shift+Tab attach for their own duration only; Shift+Tab gives the CLI FLUSH_MS before the dispose', async () => {
+  const stopped = setup({ state: 'working' });
+  stopped.world.onEsc = () => { stopped.world.row.state = 'done'; };
+  assert.equal(await stopped.channel.stop(SID), 'stopped');
+  assert.equal(stopped.log.disposed, 1);
+  stopped.channel.dispose();
+  const moded = setup();
+  assert.equal(await moded.channel.pressMode(SID), 'sent');
+  assert.ok(moded.clock.t - moded.log.at[0] >= FLUSH_MS);
+  assert.equal(moded.log.disposed, 1);
+  moded.channel.dispose();
+});
+
+test('attach lifetime: Open in terminal pins the terminal; a later send does not dispose it', async () => {
+  const { channel, log } = setup();
+  assert.equal(await channel.reveal(SID), 'shown');
+  assert.equal(log.disposed, 0);
+  await channel.send(SID, 'hi');
+  assert.equal(log.opened.length, 1);
+  assert.equal(log.disposed, 0);
+  channel.dispose();
+  assert.equal(log.disposed, 1);
+});
+
+test('attach lifetime: a terminal step that ends with the dialog still open leaves the terminal for the user', async () => {
+  const { channel, log, world } = setup();
+  world.dialogOnPaste = true;
+  assert.equal((await channel.send(SID, '/status')).step, 'terminal');
+  assert.equal(log.disposed, 0);
+  channel.dispose();
+});
+
+// ---------- non-blocking: a hung CLI or a hung attach never freezes the send or Stop (owner rule 2026-12-22, audit B1 and B2) ----------
+
+const NEVER = () => new Promise(() => {});
+/** Waits until the channel has a timer of `ms` pending, fires every one of that length, and lets the consequences run. */
+async function fire(timers, ms) {
+  for (let i = 0; i < 200 && ![...timers.handles.values()].some((h) => h.ms === ms); i += 1) await tick();
+  const found = [...timers.handles.values()].filter((h) => h.ms === ms);
+  assert.ok(found.length, `a timer of ${ms} ms is pending`);
+  found.forEach((h) => h.fn());
+  await tick();
+}
+
+test('non-blocking: the bubble is tracked from the call: Sending shows at once and the poll timer has something to watch', async () => {
+  const { channel, log, world } = setup();
+  world.gate = NEVER();
+  const sending = channel.send(SID, 'hello', { clientId: 'm1' });
+  assert.deepEqual(log.deliveries, [['m1', 'sending']], 'synchronously, before any listing or attach');
+  assert.equal(channel.tracking, true);
+  channel.dispose();
+  assert.equal((await sending).status, 'failed');
+});
+
+test('non-blocking: a terminal that never opens ends in Not sent after OPEN_MS, writes nothing, and the next send is not stuck behind it', async () => {
+  const { channel, log, timers } = setup();
+  const real = channel.deps.openTerminal;
+  const late = [];
+  channel.deps.openTerminal = (target) => (late.length ? real(target) : new Promise((resolve) => late.push(resolve)));
+  const first = channel.send(SID, 'one', { clientId: 'm1' });
+  const second = channel.send(SID, 'two', { clientId: 'm2' });
+  await fire(timers, OPEN_MS);
+  assert.equal((await first).status, 'failed');
+  assert.deepEqual(log.deliveries.filter(([id]) => id === 'm1'), [['m1', 'sending'], ['m1', 'failed']], 'Not sent, with Retry');
+  assert.equal((await second).status, 'sent', 'the chain moved on');
+  assert.deepEqual(log.writes, [paste('two')]);
+  late[0]({ write() { throw new Error('written'); }, show() {}, hide() {}, dispose() { log.lateDisposed = (log.lateDisposed || 0) + 1; }, isClosed: () => false });
+  await tick();
+  assert.equal(log.lateDisposed, 1, 'a terminal that arrives after the deadline is disposed at once');
+  channel.dispose();
+});
+
+test('non-blocking: a listing that never answers ends in Not sent after ROW_MS; Retry then sends once', async () => {
+  const { channel, log, world, timers } = setup();
+  world.gate = NEVER();
+  const first = channel.send(SID, 'one', { clientId: 'm1' });
+  await fire(timers, ROW_MS);
+  assert.equal((await first).status, 'failed');
+  assert.deepEqual(log.deliveries, [['m1', 'sending'], ['m1', 'failed']]);
+  assert.deepEqual(log.writes, []);
+  world.gate = undefined;
+  assert.equal((await channel.retry('m1')).status, 'sent');
+  assert.deepEqual(log.writes, [paste('one')]);
+  assert.deepEqual(log.deliveries.at(-1), ['m1', 'sent']);
+  channel.dispose();
+});
+
+test('non-blocking: a send that outlives SEND_MAX_MS is Not sent and can no longer write', async () => {
+  const { channel, log, timers } = setup();
+  let release;
+  const stuck = new Promise((resolve) => { release = resolve; });
+  const original = channel.sleep;
+  channel.sleep = async (ms) => { if (ms === SETTLE_MS) await stuck; else await original(ms); };
+  const sending = channel.send(SID, 'slow', { clientId: 'm1' });
+  await fire(timers, SEND_MAX_MS);
+  assert.equal((await sending).status, 'failed');
+  release();
+  for (let i = 0; i < 20; i += 1) await tick();
+  assert.deepEqual(log.writes, [], 'the late task wrote nothing');
+  assert.equal(log.disposed, log.opened.length, 'and its terminal is gone');
+  channel.dispose();
+});
+
+test('non-blocking: Stop writes Esc to an attached terminal at once, without a listing; a listing that hangs does not hold it back', async () => {
+  const { channel, log, world, timers } = setup({ state: 'working' });
+  assert.equal(await channel.reveal(SID), 'shown');
+  world.gate = NEVER();
+  const sent = channel.send(SID, 'queued behind a hung listing');
+  const stopping = channel.stop(SID);
+  for (let i = 0; i < 20 && !log.writes.includes(ESC); i += 1) await tick();
+  assert.ok(log.writes.includes(ESC), 'Esc is written while the listing is still hung');
+  await fire(timers, ROW_MS);
+  assert.equal(await stopping, 'unconfirmed');
+  channel.dispose();
+  await sent;
+});
+
+test('non-blocking: Stop with no terminal and a hung listing opens one from the last known row', async () => {
+  const { channel, log, world, timers } = setup({ state: 'working' });
+  await channel.send(SID, 'first');
+  assert.equal(log.disposed, 1);
+  world.gate = NEVER();
+  const stopping = channel.stop(SID);
+  await fire(timers, ROW_MS);
+  for (let i = 0; i < 40 && !log.writes.includes(ESC); i += 1) await tick();
+  assert.deepEqual(log.opened.map((o) => o.jobId), ['aa000001', 'aa000001']);
+  assert.ok(log.writes.includes(ESC));
+  await fire(timers, ROW_MS);
+  assert.equal(await stopping, 'unconfirmed');
+  channel.dispose();
+});
+
+test('non-blocking: Stop is not behind a send that waits for its terminal to open, and a terminal that never opens does not block it for good', async () => {
+  const { channel, log, timers } = setup({ state: 'working' });
+  const real = channel.deps.openTerminal;
+  const open = [];
+  channel.deps.openTerminal = (target) => (open.length ? real(target) : new Promise((resolve) => open.push(resolve)));
+  const sending = channel.send(SID, 'one', { clientId: 'm1' });
+  for (let i = 0; i < 20 && !open.length; i += 1) await tick();
+  const stopping = channel.stop(SID);
+  await fire(timers, OPEN_MS);
+  assert.equal((await sending).status, 'failed');
+  await stopping;
+  assert.ok(log.writes.includes(ESC), 'Esc went out through a terminal that did open');
+  channel.dispose();
+});
+
+test('non-blocking: a typed message is accepted while an attach is in flight: it joins it, after the earlier one', async () => {
+  const { channel, log, world } = setup();
+  world.gate = undefined;
+  const open = channel.deps.openTerminal;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  channel.deps.openTerminal = async (target) => { const terminal = await open(target); await held; return terminal; };
+  const first = channel.send(SID, 'first', { clientId: 'm1' });
+  while (log.opened.length === 0) await tick();
+  const second = channel.send(SID, 'second', { clientId: 'm2' });
+  assert.deepEqual(log.deliveries, [['m1', 'sending'], ['m2', 'sending']], 'both bubbles are tracked while nothing was written yet');
+  release();
+  assert.deepEqual((await Promise.all([first, second])).map((r) => r.status), ['sent', 'sent']);
+  assert.deepEqual(log.writes, [paste('first'), paste('second')]);
+  assert.equal(log.opened.length, 1);
+  channel.dispose();
+});
+
+test('non-blocking: a refused or missing session takes its bubble back; a refused Retry goes back to Not sent', async () => {
+  const waiting = setup({ state: 'waiting' });
+  waiting.world.row.waitingFor = 'permission prompt';
+  assert.equal((await waiting.channel.send(SID, 'x', { clientId: 'm1' })).status, 'refused');
+  assert.equal(waiting.channel.tracking, false);
+  waiting.channel.dispose();
+  const gone = setup();
+  gone.world.row = undefined;
+  assert.equal((await gone.channel.send(SID, 'x', { clientId: 'm1' })).status, 'noLive');
+  assert.equal(gone.channel.tracking, false);
+  gone.channel.dispose();
+  const retried = setup();
+  retried.world.accept = () => false;
+  assert.equal((await retried.channel.send(SID, 'x', { clientId: 'm1' })).status, 'failed');
+  retried.world.row.waitingFor = 'permission prompt';
+  assert.equal((await retried.channel.retry('m1')).status, 'refused');
+  assert.equal(retried.log.deliveries.at(-1)[1], 'failed', 'the text stays for another Retry');
+  retried.channel.dispose();
+});
+
+test('non-blocking: one send costs one listing spawn when the first read may be 2 s old (it was 2 before)', async () => {
+  const { channel, world } = setup();
+  const ages = [];
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (id, options) => { ages.push(options && options.maxAgeMs); return original(id, options); };
+  await channel.send(SID, 'hi');
+  assert.deepEqual(ages.filter((a) => a === 0 || a === undefined).length, 1, 'only the read right before the write is fresh');
+  assert.ok(ages.includes(2000));
+  assert.equal(world.polls, 0);
   channel.dispose();
 });
 
@@ -394,7 +670,7 @@ test('a new job id for the same session (a restart) gets a new terminal', async 
   channel.dispose();
 });
 
-test('dispose ends sleeps and idle timers and disposes terminals; nothing is written afterwards', async () => {
+test('dispose ends sleeps and disposes terminals; nothing is written afterwards', async () => {
   const real = new InputChannel({
     openTerminal: async () => ({ write() { throw new Error('written'); }, show() {}, hide() {}, dispose() { real.disposedTerminals = (real.disposedTerminals || 0) + 1; }, isClosed: () => false }),
     probe: async () => [],
@@ -542,7 +818,7 @@ test('a shell command typed while the agent works is written once and stays Queu
   const { channel, log } = setup({ state: 'working' });
   assert.equal((await channel.send(SID, '!ls', { clientId: 's1' })).status, 'queued');
   assert.deepEqual(log.writes, [paste('!ls')]);
-  assert.deepEqual(log.deliveries, [['s1', 'queued']]);
+  assert.deepEqual(log.deliveries, [['s1', 'sending'], ['s1', 'queued']]);
   channel.dispose();
 });
 
@@ -565,24 +841,6 @@ test('a command with an argument (/model sonnet) is not waited on for a dialog; 
 });
 
 // ---------- timing and lifetime ----------
-
-test('the idle release does not drop a terminal that a send took while the listing was read', async () => {
-  const { channel, log, world, timers } = setup();
-  await channel.send(SID, 'one');
-  const [[, idle]] = [...timers.handles.entries()];
-  let release;
-  world.gate = new Promise((resolve) => { release = resolve; });
-  idle.fn();
-  await new Promise((r) => setImmediate(r));
-  world.gate = undefined;
-  await channel.send(SID, 'two');
-  release();
-  await new Promise((r) => setImmediate(r));
-  await new Promise((r) => setImmediate(r));
-  assert.equal(log.disposed, 0, 'the terminal under the write was not disposed');
-  assert.equal(log.opened.length, 1);
-  channel.dispose();
-});
 
 test('dispose while the terminal is still opening disposes that terminal when it arrives and sends nothing', async () => {
   let resolveOpen;
@@ -674,8 +932,8 @@ test('rewind: an idle session gets Esc twice, 150 ms apart, and its terminal is 
   assert.equal(log.at[1] - log.at[0], frames.REWIND_GAP_MS);
   assert.equal(log.shown, 1);
   assert.deepEqual(log.steps, ['shown']);
-  clock.t += IDLE_MS * 3;
-  assert.equal(log.disposed, 0, 'a shown terminal is not released as idle');
+  await channel.send(SID, 'later');
+  assert.equal(log.disposed, 0, 'a shown terminal is kept when a later send ends');
   channel.dispose();
 });
 
@@ -743,7 +1001,7 @@ test('send now writes the chord Ctrl+X Ctrl+S once and nothing else; the entries
   assert.deepEqual(await channel.sendNow(SID), { status: 'sent' });
   assert.deepEqual(log.writes, [frames.KEYS.sendNow]);
   assert.equal(log.writes[0], '\u0018\u0013');
-  assert.deepEqual(log.deliveries, [['q1', 'queued'], ['q2', 'queued']]);
+  assert.deepEqual(log.deliveries, [['q1', 'sending'], ['q1', 'queued'], ['q2', 'sending'], ['q2', 'queued']]);
   channel.dispose();
 });
 

@@ -32,6 +32,8 @@ const MAX_IMAGE_RECORD_BYTES = 2 ** 28;
 /** Bytes per read when the file is scanned for the line a record starts on. */
 const LOCATE_CHUNK_BYTES = 1024 * 1024;
 const NEWLINE = 0x0a;
+/** A raw reply record that can hold a digest: the block's tag, or the words of the numbered list heading (spec 6.1, 6.5). */
+const DIGEST_HINT = /familiar-digest|decided for you/i;
 /** Records read after a page of a group, to find the results of its last calls. */
 const RESULT_LOOKAHEAD = 60;
 
@@ -252,8 +254,8 @@ class TranscriptSession {
     return pos < 0 ? [] : this.docsFrom(i, pos, RESULT_LOOKAHEAD + 1);
   }
 
-  /** Parsed records for record indexes `recs`: a Map from index to object (a record that is not JSON is left out). */
-  async readDocs(recs) {
+  /** Parsed records for record indexes `recs`: a Map from index to object (a record that is not JSON is left out; with `accept(raw)` a record it refuses is not parsed and is left out too). */
+  async readDocs(recs, accept) {
     const ix = this.index;
     const out = new Map();
     if (!recs.length) return out;
@@ -278,7 +280,9 @@ class TranscriptSession {
           const from = ix.off[r] - span.start;
           if (from + ix.len[r] > bytesRead) continue;
           try {
-            out.set(r, JSON.parse(buf.toString('utf8', from, from + ix.len[r])));
+            const raw = buf.toString('utf8', from, from + ix.len[r]);
+            if (accept && !accept(raw)) continue;
+            out.set(r, JSON.parse(raw));
           } catch {
             // A line that is not JSON is drawn as an unsupported item.
           }
@@ -309,6 +313,66 @@ class TranscriptSession {
       } finally {
         await handle.close().catch(() => undefined);
       }
+    }
+  }
+
+  /**
+   * The replies and prompts the decision digest reads, for the entries from `from` on, as `{ entries, next }`: `entries` is `{ i, kind: 'assistant' |
+   * 'user', id, at, text }` in order (`id` the uuid of the entry, `at` epoch milliseconds), `next` the entry to ask from next (the batch ends at
+   * MAX_WINDOW read entries or WINDOW_BYTES, so the host yields between batches). A reply is returned only when its raw record holds the digest
+   * tag or the words "Decided for you" (the others cannot carry an item, and are not parsed); prompts only when `wantUsers` or when a reply of
+   * this batch carries items. A record over the render cap is read whole up to MAX_PARSED_PROMPT_BYTES. O(bytes of the records read).
+   */
+  digestBatch(from, wantUsers) {
+    return this.locked(() => this.digestBatchNow(from, wantUsers));
+  }
+
+  async digestBatchNow(from, wantUsers) {
+    const ix = this.index;
+    const start = Math.max(0, Math.min(from, ix.size));
+    const replies = [];
+    const prompts = [];
+    let bytes = 0;
+    let next = start;
+    while (next < ix.size && replies.length + prompts.length < MAX_WINDOW && (bytes <= WINDOW_BYTES || next === start)) {
+      const kind = ix.entries[next].kind;
+      const rec = ix.recordsOf(next)[0];
+      if (kind === E.ASSISTANT || kind === E.LARGE) replies.push({ i: next, rec });
+      else if (kind === E.USER) prompts.push({ i: next, rec });
+      else if (kind !== E.TOOLS) {
+        next += 1;
+        continue;
+      }
+      if (kind !== E.TOOLS && !ix.big[rec]) bytes += ix.len[rec];
+      next += 1;
+    }
+    const docs = await this.readDocs(replies.filter((e) => !ix.big[e.rec]).map((e) => e.rec), (raw) => DIGEST_HINT.test(raw));
+    for (const e of replies) if (ix.big[e.rec] && ix.len[e.rec] <= MAX_PARSED_PROMPT_BYTES) await this.readBigRecord(e.rec, docs);
+    const hit = replies.filter((e) => docs.has(e.rec));
+    const wantPrompts = wantUsers || hit.length > 0;
+    const promptDocs = wantPrompts ? await this.readDocs(prompts.filter((e) => !ix.big[e.rec]).map((e) => e.rec)) : new Map();
+    if (wantPrompts) for (const e of prompts) await this.readBigPrompt(e.i, promptDocs);
+    const out = [];
+    for (const e of hit) out.push({ i: e.i, kind: 'assistant', id: ix.idOf(e.i), at: ix.time[e.rec], text: items.fullText(E.ASSISTANT, [{ doc: docs.get(e.rec) }]) });
+    if (wantPrompts) {
+      for (const e of prompts) if (promptDocs.has(e.rec)) out.push({ i: e.i, kind: 'user', id: ix.idOf(e.i), at: ix.time[e.rec], text: items.fullText(E.USER, [{ doc: promptDocs.get(e.rec) }]) });
+    }
+    return { entries: out.sort((a, b) => a.i - b.i), next };
+  }
+
+  /** A record over the render cap, parsed whole into `docs` when it holds a digest hint (a failure leaves it out). */
+  async readBigRecord(r, docs) {
+    const ix = this.index;
+    const handle = await openRegular(this.file);
+    try {
+      const buf = Buffer.alloc(ix.len[r]);
+      const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
+      const raw = buf.toString('utf8', 0, bytesRead);
+      if (DIGEST_HINT.test(raw)) docs.set(r, JSON.parse(raw));
+    } catch {
+      // A line that is not JSON holds no digest.
+    } finally {
+      await handle.close().catch(() => undefined);
     }
   }
 

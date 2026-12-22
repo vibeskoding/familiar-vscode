@@ -11,6 +11,7 @@ const composer = require('./composer-protocol');
 const agents = require('./agents-protocol');
 const card = require('./card-protocol');
 const sq = require('./sq-protocol');
+const digest = require('./digest-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -163,6 +164,7 @@ const INBOUND = Object.freeze({
   ...agents.AGENTS_INBOUND,
   ...card.INBOUND,
   ...sq.INBOUND,
+  ...digest.INBOUND,
 });
 
 /** Host to webview. */
@@ -206,6 +208,7 @@ const OUTBOUND = Object.freeze({
   ...agents.AGENTS_OUTBOUND,
   ...card.OUTBOUND,
   ...sq.OUTBOUND,
+  ...digest.OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
@@ -287,6 +290,8 @@ function parseState(raw, { migrations } = {}) {
   state.scroll = cleanScroll(current.scroll);
   const draft = composer.parseDraft(current.composer);
   if (draft) state.composer = draft;
+  const seen = digest.parseState(current.digest);
+  if (seen) state.digest = seen;
   if (current.jobId !== undefined) state.jobId = current.jobId;
   return state;
 }

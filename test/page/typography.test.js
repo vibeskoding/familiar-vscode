@@ -360,6 +360,7 @@ test('LC-038, 036: the bubble to the next reply is 5 to 10; the time under a bub
     const m = await page.evaluate(`(() => {
       const bubble = document.querySelector('.tx-item.user .bubble').getBoundingClientRect();
       const reply = document.querySelector('.tx-item.reply .md > p').getBoundingClientRect();
+      document.querySelector('.tx-item.user .bubble').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
       const time = document.querySelector('.tx-item.user > .msg-time');
       const s = getComputedStyle(time);
       return { gap: reply.top - bubble.bottom, position: s.position, opacity: s.opacity };

@@ -150,6 +150,8 @@ test('bubble: radius 12, text #D6D6D6 in a dark theme, chevron 14 wide and 18 fr
     assert.equal(glyph.w, 14);
     assert.equal(Math.round(bubble.right - glyph.right), 18);
     assert.equal(Math.round((bubble.bottom - (glyph.top + glyph.bottom) / 2) * 2) / 2, 17.5, 'centred on the second line');
+    await reachAll(page);
+    assert.equal(await q(page, "document.querySelector('.tx-item.user > .msg-time') !== null"), true, 'the time is built when the bubble is reached');
     assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).fontSize"), '12px');
     assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).color"), 'rgb(152, 152, 153)');
   } finally {
@@ -172,7 +174,8 @@ test('the icons are hidden and inert at rest, share one column without overlap o
   try {
     const acts = "getComputedStyle(document.querySelector('.msg-acts'))";
     const before = [await box(page, '.bubble'), await box(page, '.bubble-text')];
-    assert.equal(await q(page, "document.querySelectorAll('.msg-acts').length"), 0, 'nothing is built at rest');
+    assert.equal(await q(page, "document.querySelectorAll('.msg-acts, .tx-item.user > .msg-time').length"), 0, 'nothing is built at rest');
+    assert.match(await q(page, "document.querySelector('.bubble').getAttribute('aria-description')"), /^Sent at /, 'a screen reader still gets the time');
     await mouse(page, 'mouseMoved', before[0].left + 40, before[0].top + 10);
     await page.waitFor("document.querySelector('.msg-acts')", { what: 'the icons built on hover' });
     await page.waitFor(`${acts}.opacity === '1'`, { what: 'the icons on hover' });

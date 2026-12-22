@@ -69,6 +69,16 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   /** The Rewind and Edit icons of a user bubble: built when the pointer or the keyboard first reaches the bubble, so a long list does not carry 9 elements per message. */
   const userActs = () => h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit'));
 
+  /** What a user message adds when the pointer or focus first reaches it: the icons in the bubble and the time under it (both left out of the list at rest: DOM budget; a screen reader gets the time from the bubble's description). */
+  function reachUser(bubble, item) {
+    const row = bubble.parentElement;
+    if (!bubble.querySelector('.msg-acts')) bubble.prepend(userActs());
+    const when = item && !row.querySelector(':scope > .msg-time') ? stamp(item.ts) : undefined;
+    if (when) row.append(when);
+  }
+
+  const sentAt = (ms) => (time(ms) ? t('trn.user.time.aria', { time: clock(ms) }) : undefined);
+
   /**
    * One attachment chip (LC-035): a thumbnail box and its label. The box holds a real `<img>` once the page has the picture (`ui.picture` asks the
    * host for it the first time and answers a data URL when it is ready); until then, and for a picture the transcript does not hold, it is an empty box.
@@ -96,11 +106,15 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const shown = text.trim() !== '';
     const long = shown && (text.length > CLAMP_MIN_CHARS || text.includes('\n'));
     const loose = Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false));
-    const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria') },
+    // A short message with no chip is one element, the bubble that holds its text; a long one or one with chips keeps the text in its own box.
+    const flat = shown && !long && !loose.length;
+    const slash = shown && SLASH_COMMAND.test(text) ? ' slash' : '';
+    const label = { role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria'), 'aria-description': sentAt(item.ts) };
+    const bubble = flat ? h('div', { class: `bubble bubble-text${slash}`, ...label }, ...parts) : h('div', { class: `bubble${long ? ' clampable' : ''}`, ...label },
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
-      shown ? h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}` }, ...parts) : undefined,
+      shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
-    return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item), stamp(item.ts));
+    return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item));
   }
 
   function actions(item) {
@@ -437,7 +451,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return el;
   }
 
-  return { render, clock, userActs };
+  return { render, clock, reachUser };
 }
 
 module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, CLAMP_MIN_CHARS };

@@ -10,6 +10,7 @@
 .actions-row,
 .rewind,
 .table-actions,
+.code-copy,
 .row-diff {
   transition: opacity var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
 }

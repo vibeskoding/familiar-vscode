@@ -753,3 +753,20 @@ test('no limit on length: a 5,000-character key and id, a very long label and a 
     await done();
   }
 });
+
+test('a held Enter or Space (repeat) never activates a button; a first press still does', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await openDialog(page, [question('O-4')]);
+    await page.evaluate("document.querySelector('[data-act=opt][data-i=\"0\"]').focus(), true");
+    const press = (name, repeat) => act(page, `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(name)}, repeat: ${repeat}, bubbles: true, cancelable: true }))`);
+    await press('Enter', true);
+    await press(' ', true);
+    assert.equal(await page.evaluate("document.querySelector('[data-act=opt][data-i=\"0\"]') !== null && document.activeElement.dataset.fid"), 'opt0');
+    assert.equal(sent.filter((m) => m.type === 'digest.answer').length, 0, 'repeats send nothing');
+    assert.equal(await page.evaluate("(() => { const e = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); return e.defaultPrevented; })()"), true, 'the repeat is prevented');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});

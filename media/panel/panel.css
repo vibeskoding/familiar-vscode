@@ -1002,9 +1002,18 @@ textarea {
   background: var(--familiar-scrollbar-thumb);
 }
 
+/* VS Code puts `code { padding: 1px 3px; border-radius: 4px; background; color }` in every webview. Only the inline chip of prose (`code.inline`)
+   is a chip here: command lines, diff rows and card titles are flat. */
+code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+
 /* The context window as text in the header (owner, 2026-12-22): "861k/1M 86%", muted, tabular figures, the warning tone from 80 % and the danger tone from 95 %
-   like the ring. It is the first header item to drop: below 480 px the context ring in the composer is the only place it shows. The title truncates before the buttons. */
-.ctx {
+   like the ring. Named as a button: a diff's context rows carry the class `ctx` too. It is the first header item to drop: below 480 px the context ring in the composer is the only place it shows. The title truncates before the buttons. */
+button.ctx {
   flex: none;
   padding: 0;
   border: 0;
@@ -1018,16 +1027,16 @@ textarea {
   white-space: nowrap;
 }
 
-.ctx[data-tone="warning"] {
+button.ctx[data-tone="warning"] {
   color: var(--familiar-cmp-warning);
 }
 
-.ctx[data-tone="danger"] {
+button.ctx[data-tone="danger"] {
   color: var(--familiar-cmp-danger);
 }
 
 @media (max-width: 480px) {
-  .ctx {
+  button.ctx {
     display: none;
   }
 }

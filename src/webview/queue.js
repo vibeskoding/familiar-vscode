@@ -41,6 +41,12 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
   let toastTimer;
   let editing;
   let dialog;
+  /** An edit that was open when the page was dropped (a hidden tab): opened again once its item is here. */
+  let unsaved = (panel.api?.getState() || {}).queueDraft;
+  /** The host has sent its items at least once: before that an empty list says nothing about the edited one. */
+  let received = false;
+
+  const keepEdit = (draft) => panel.remember?.({ queueDraft: draft });
 
   /** The text of an item as one line of words: a picture token reads "Image 1", never `[Image #1]`. */
   const shown = (text) => text.replace(IMAGE_TOKEN, (whole, n) => t('queue.image', { n })).replace(/\s*\n\s*/g, ' ').trim();
@@ -95,15 +101,19 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     if (!ready()) return;
     const active = document.activeElement;
     const focused = active && list.contains(active) ? { id: (active.closest('.qi') || {}).dataset?.id, button: active.dataset ? active.dataset.act : undefined } : undefined;
+    const onToast = toast && toast.contains(active) ? active : undefined;
     list.replaceChildren(...items.map(buildItem));
     if (toast) list.append(toast);
     list.hidden = items.length === 0 && !toast;
+    // The toast is moved to the end, which drops the focus of its button.
+    if (onToast) onToast.focus();
     if (focused && focused.id) {
       const node = [...list.children].find((c) => c.dataset && c.dataset.id === focused.id);
       const button = node && focused.button ? node.querySelector(`[data-act="${focused.button}"]`) : undefined;
       (button || node || document.getElementById('cmp-text')).focus();
     }
     if (editing && !items.some((i) => i.id === editing)) closeEditor();
+    reopen();
     onChange();
   }
 
@@ -112,9 +122,11 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
   function clearToast() {
     if (toastTimer !== undefined) clearTimeout(toastTimer);
     toastTimer = undefined;
+    const focused = toast && toast.contains(document.activeElement);
     if (toast) toast.remove();
     toast = undefined;
     list.hidden = items.length === 0;
+    if (focused) document.getElementById('cmp-text')?.focus();
   }
 
   function showToast(id) {
@@ -146,7 +158,7 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     const box = h('div', { class: 'agt-dialog qi-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qi-title', tabindex: '-1' }, h('div', { class: 'agt-head' }, title, close), body);
     const layer = h('div', { class: 'agt-layer qi-layer', hidden: true }, box);
     root.append(layer);
-    const modal = createModal({ root, layer, dialog: box, fallback: () => document.getElementById('cmp-text'), onHide: () => { editing = undefined; } });
+    const modal = createModal({ root, layer, dialog: box, fallback: () => document.getElementById('cmp-text'), onHide: () => { editing = undefined; keepEdit(undefined); } });
     const submit = () => {
       if (editing === undefined) return;
       post('queue.edit', { id: editing, text: field.value });
@@ -155,7 +167,7 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     save.addEventListener('click', submit);
     cancel.addEventListener('click', () => modal.hide());
     close.addEventListener('click', () => modal.hide());
-    field.addEventListener('input', () => { save.disabled = field.value.trim().length === 0 && files.children.length === 0; });
+    field.addEventListener('input', () => { keepEdit({ id: editing, text: field.value }); save.disabled = field.value.trim().length === 0 && files.children.length === 0; });
     field.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
         event.preventDefault();
@@ -165,16 +177,26 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     return { modal, field, files, save };
   }
 
-  function openEditor(entry) {
+  function openEditor(entry, text = entry.text) {
     if (!dialog) dialog = buildDialog();
     editing = entry.id;
-    dialog.field.value = entry.text;
+    keepEdit({ id: entry.id, text });
+    dialog.field.value = text;
     dialog.files.replaceChildren(...entry.files.map((f) => h('span', { class: 'qi-file', role: 'listitem', text: f.name })));
     dialog.files.hidden = entry.files.length === 0;
-    dialog.save.disabled = entry.text.trim().length === 0 && entry.files.length === 0;
+    dialog.save.disabled = text.trim().length === 0 && entry.files.length === 0;
     dialog.modal.show();
     dialog.field.focus();
     dialog.field.setSelectionRange(dialog.field.value.length, dialog.field.value.length);
+  }
+
+  function reopen() {
+    if (!unsaved || !received) return;
+    const { id, text } = unsaved;
+    unsaved = undefined;
+    const entry = items.find((i) => i.id === id);
+    if (entry && typeof text === 'string') openEditor(entry, text);
+    else keepEdit(undefined);
   }
 
   function closeEditor() {
@@ -205,6 +227,7 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
       const next = cleanItems(msg);
       if (!next) return;
       items = next;
+      received = true;
       render();
     },
     /** The strings arrived after the items did: draw them now. */

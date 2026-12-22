@@ -2,24 +2,24 @@
 // Familiar chat panel, webview side: the transcript of one sub-agent, drawn inside its Agent row of the conversation when the row is
 // open (FC-TRN-06). The host reads the agent's own file (`subagents/agent-*.jsonl`, read-only) and answers `agents.subItems`; the page asks
 // by the tool call's id (an id the transcript already shows) and never sends a path. Every string is set as text. While an agent runs the
-// open row asks again every POLL_MS: the row is re-drawn by each answer, which is what keeps the loop going; a row that is scrolled out
-// of view or closed stops asking, and asks again when it is drawn. Time O(items drawn); the host sends a page of 100 items at a time.
+// open row asks again every POLL_MS: the row is re-drawn only when an answer changed what it shows, and keeps its own scroll position;
+// a row that is scrolled out of view or closed stops asking, and asks again when it is drawn. Time O(items drawn); the host sends a page of 100 items at a time.
 const { h } = require('./dom');
 
 const POLL_MS = 3000;
-/** A row counts as still open when it was drawn within this long (two polls). */
-const SEEN_MS = POLL_MS * 2;
+
+/** The box of the call `id` that is on the page now, if the row is open and drawn. */
+const shownBox = (id) => document.querySelector(`.agent-sub[data-sub="${CSS.escape(id)}"]`);
 
 /**
  * `{ body(row, item, index), onItems(msg), dispose() }`. `t` is the copy lookup, `post` sends a message, `refresh(itemIndex)` draws the item
  * again, `running(item, row)` says whether the agent row is running now.
  */
 function createAgentSub({ t, post, refresh, running }) {
-  /** By tool call id: `{ state, items, from, total, itemIndex, seenAt, asked, running }`. */
+  /** By tool call id: `{ state, items, from, total, itemIndex, asked, running, scroll }`. */
   const subs = new Map();
   const timer = setInterval(() => {
-    const now = Date.now();
-    for (const [id, sub] of subs) if (sub.running && now - sub.seenAt <= SEEN_MS) ask(id, sub);
+    for (const [id, sub] of subs) if (sub.running && shownBox(id)) ask(id, sub);
   }, POLL_MS);
 
   function ask(id, sub, before) {
@@ -49,20 +49,24 @@ function createAgentSub({ t, post, refresh, running }) {
     const id = row.id;
     let sub = subs.get(id);
     if (!sub) {
-      sub = { state: 'loading', items: [], from: 0, total: 0, itemIndex: item.i, seenAt: 0, asked: 0, running: false };
+      sub = { state: 'loading', items: [], from: 0, total: 0, itemIndex: item.i, asked: 0, running: false, scroll: 0 };
       subs.set(id, sub);
     }
     sub.itemIndex = item.i;
-    sub.seenAt = Date.now();
     sub.running = running(item, row);
     if (Date.now() - sub.asked > POLL_MS) ask(id, sub);
-    const box = h('div', { class: 'block agent-sub', role: 'region', tabindex: '0', 'aria-label': t('agt.sub.aria') });
+    const old = shownBox(id);
+    if (old) sub.scroll = old.scrollTop;
+    const box = h('div', { class: 'agent-sub block', 'data-sub': id, role: 'region', tabindex: '0', 'aria-label': t('agt.sub.aria') });
     if (sub.state === 'loading') box.append(h('div', { class: 'muted', role: 'status', text: t('agt.sub.loading') }));
     else if (sub.state === 'none') box.append(h('div', { class: 'muted', text: t('agt.sub.none') }));
     else {
       if (sub.from > 0) box.append(h('button', { type: 'button', class: 'link-button', 'data-act': 'agent-earlier', 'data-id': id, text: t('agt.sub.earlier', { n: sub.from }) }));
       for (const it of sub.items) box.append(entry(it, id));
     }
+    // The box scrolls on its own; it takes a position only once it is on the page, which is after this pass and before the paint.
+    const { scroll } = sub;
+    if (scroll) queueMicrotask(() => { box.scrollTop = scroll; });
     return box;
   }
 
@@ -71,6 +75,8 @@ function createAgentSub({ t, post, refresh, running }) {
     const sub = subs.get(msg.id);
     if (!sub) return;
     sub.asked = Date.now();
+    const shown = () => JSON.stringify([sub.state, sub.from, sub.total, sub.items]);
+    const before = shown();
     if (msg.state === 'none') Object.assign(sub, { state: 'none', items: [], from: 0, total: 0 });
     else if (sub.state === 'ok') {
       // The page covers items [msg.from, end): what was held before it and after it stays, so earlier pages survive a poll.
@@ -79,7 +85,7 @@ function createAgentSub({ t, post, refresh, running }) {
       const after = sub.items.slice(Math.max(0, end - sub.from));
       Object.assign(sub, { items: [...before, ...msg.items, ...after], from: Math.min(sub.from, msg.from), total: msg.total });
     } else Object.assign(sub, { state: 'ok', items: msg.items, from: msg.from, total: msg.total });
-    refresh(sub.itemIndex);
+    if (shown() !== before) refresh(sub.itemIndex);
   }
 
   /** "Show earlier items": ask for the page before the first one held. */

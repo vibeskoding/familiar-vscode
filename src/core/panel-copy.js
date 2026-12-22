@@ -295,6 +295,8 @@ const COPY = Object.freeze({
   'tool.sum.startrun': 'Started {n} command(s)',
   'tool.sum.startagent': 'Started {n} agent(s)',
   'tool.running.n': '{n} running',
+  'tool.waiting.n': '{n} waiting',
+  'tool.sum.waiting': 'Waiting to run {n} call(s)',
   'tool.result.lines': '{n} lines',
   'tool.result.line1': '1 line',
   'tool.moreLines': '{n} more lines',

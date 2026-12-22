@@ -217,13 +217,15 @@ function mountSelectionBar({ root, rows, scroller, t, post, textOf = (selection)
   on(document, 'keydown', (event) => {
     if (!bar || bar.hidden || toolbarHasFocus()) return;
     if (event.key === 'Escape') {
+      // Escape closes the bar and nothing else: the page's own Escape (stop the turn) sees it as handled.
+      event.preventDefault();
       hide();
     } else if (event.key === 'Tab' && !event.shiftKey && (document.activeElement === document.body || document.activeElement === scroller)) {
       // Tab from the selection reaches the toolbar; focusing a button leaves the selection as it is.
       event.preventDefault();
       buttons[0].focus({ preventScroll: true });
     }
-  });
+  }, { capture: true });
   on(scroller, 'scroll', schedule, { passive: true });
   if (typeof ResizeObserver === 'function') {
     // The floating header and dock lie over the scroller's padding: the bar keeps to the strip between them.

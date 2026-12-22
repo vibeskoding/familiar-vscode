@@ -326,7 +326,7 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
       return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right };
     })()`);
     const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
-    assert.ok(Math.abs(rise - 29.8) < 2, `LC-143: last row centre to working line centre 29.8, got ${rise}`);
+    assert.ok(Math.abs(rise - 36) < 2, `LC-143 with the block gap above the line (owner, 2026-12-23): 36, got ${rise}`);
     assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
     assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
     assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
@@ -1206,7 +1206,7 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
     const bubble = await box(page, '.bubble', 0);
     const answer = await box(page, '.tx-item.reply .md', 0);
     const nextBubble = await box(page, '.bubble', 1);
-    assert.equal(Math.round(answer.top - bubble.bottom), 10, 'user bubble to the next block: 5 to 10');
+    assert.equal(Math.round(answer.top - bubble.bottom), 30, 'user bubble to the next block: the row of the message (20) and the reply\'s own 10');
     assert.equal(Math.round(nextBubble.top - answer.bottom), 38, 'a block to the next user bubble');
   } finally {
     await done();
@@ -1323,15 +1323,14 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   }
 });
 
-test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, posts the rewind, and the time sits in the gap above', { skip }, async () => {
+test('user bubble: the rewind icon and the time sit in one row under the bubble, show on hover or focus, and the icon posts the rewind', { skip }, async () => {
   const { page, stand, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
   try {
     const bubble = await box(page, '.bubble', 0);
     await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
     const icon = await box(page, '.rewind', 0);
     assert.equal(await opacity(page, '.rewind', 0), '0');
-    assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
-    assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
+    assert.ok(icon.top >= bubble.bottom && icon.right <= bubble.right + 0.5, 'under its own bubble, on the right');
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
     assert.equal(await page.evaluate("document.querySelector('.rewind').hasAttribute('aria-haspopup')"), false);
     await click(page, '.rewind', 1);
@@ -1339,8 +1338,8 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
     await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
-    const time = await box(page, '.tx-item.user > .msg-time', 0);
-    assert.ok(time.bottom <= bubble.top + 0.5, `the time is in the gap above the bubble (${time.bottom} against ${bubble.top})`);
+    const time = await box(page, '.user-row .msg-time', 0);
+    assert.ok(time.top >= bubble.bottom && Math.abs(time.right - bubble.right) <= 1, `the time is under the bubble, on its edge (${time.top} against ${bubble.bottom})`);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");

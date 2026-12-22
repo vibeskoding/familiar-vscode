@@ -59,8 +59,17 @@ flowchart LR
 | Bookmarks | Per response, stored in Familiar global state; Bookmarks list in History | familiar-mobile DEC-92, SC-86 |
 | Look | Webview with VS Code theme variables; codicons (MIT) for icons; one token module with the contract's measured values | familiar-mobile DEC-101 tokens (values re-measured for desktop) |
 
-Open in Chat Panel of today (hand-off to the official panel, stop and continue prompt) stays as an option
-(`familiar.openIn`: `familiarPanel` default, `claudePanel`).
+**Open goes to the Familiar panel only (owner, 2026-12-22).** Familiar no longer opens sessions in the Claude Code extension's
+panel. Two of today's features stay in the code but are switched off by default, each behind its own setting:
+
+| Setting | Default | When on |
+|---|---|---|
+| `familiar.attachInTerminal.enabled` | `false` | "Attach on Terminal" is offered (menus, commands) |
+| `familiar.claudePanel.enabled` | `false` | "Open with the Claude Code extension" is offered: today's hand-off (stop, open in that panel, pre-filled continue prompt) |
+
+While a setting is off, its commands, menu entries and inline buttons are hidden, and no code path starts it (including
+needs-input notifications and the click on a row). Open, a click on a session row and every notification action open the
+Familiar panel. Both of the owner's machines keep the defaults (no user setting enables them).
 
 ## 4. Spikes first (each time-boxed, pass/fail)
 
@@ -100,7 +109,7 @@ measured yet, so these are estimates to recalibrate after E2 (open item O-3).
 | E5 Cards | Hook package install with consent (reuse mobile's); permission card (full verbatim input, control and bidi characters visible); question card; plan review; races (answered elsewhere); terminal step for interactive commands | 4–6 |
 | E6 Diffs | Edit and Write rows open `vscode.diff` (before and after from the tool input); session diff count; per-file list | 2–3 |
 | E7 Sessions | History (all folders, search, bookmarks list); New chat (folder pick, starts `--bg`); open from the Familiar sidebar into the panel; one panel per session, reuse on reopen; read-only state when another client owns input, if SPK-P2 requires it | 3–4 |
-| E8 Integration | `familiar.openIn` setting; Familiar panel as the default Open; the continue-prompt hand-off kept only for `claudePanel`; docs, walkthrough, CHANGELOG | 2–3 |
+| E8 Integration | Open, row click and notification actions go to the Familiar panel; `familiar.attachInTerminal.enabled` and `familiar.claudePanel.enabled` (both default `false`) gate Attach on Terminal and the Claude-panel hand-off, hiding their commands, menus and buttons when off; migrate tests; docs, walkthrough, CHANGELOG | 2–3 |
 | E9 Verify | Unit and integration tests per task; E2E on 3 OS (fake CLI + real-CLI leg); side-by-side walk against the reference at 4 widths with a findings list; accessibility review; performance gate (SPK-P5 budget) | 4–6 |
 | **Total** | | **36–52** |
 

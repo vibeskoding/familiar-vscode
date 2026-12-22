@@ -92,6 +92,8 @@ const REPLY = [
   '| one | `1` |',
   '| two | 2 |',
   '',
+  'Text after the table.',
+  '',
   '```js',
   'const x = 1;',
   'const y = 2;',
@@ -152,6 +154,7 @@ const MEASURE = `(() => {
     link: { color: cs(link, 'color'), deco: cs(link, 'textDecorationLine') },
     quote: { bar: cs(quote, 'borderLeftWidth'), pad: cs(quote, 'paddingLeft'), barColor: cs(quote, 'borderLeftColor'), color: cs(quote, 'color') },
     code: { radius: cs(fig, 'borderTopLeftRadius'), border: cs(fig, 'borderTopWidth'), bg: cs(fig, 'backgroundColor'), line: cs(q('code', fig), 'lineHeight'), padX: cs(q('.code-body', fig), 'paddingLeft') },
+    afterTable: { gap: box(q('.table + p', md)).top + 10.5 - box(q('.table', md)).bottom, actionsPos: cs(q('.table-actions', md), 'position') },
     list: { style: cs(ul, 'listStyleType'), indent: cs(ul, 'paddingLeft'), gap: box(li[1]).top - box(li[0]).bottom, nested: cs(q('ul ul', md), 'listStyleType'), pos: cs(ul, 'listStylePosition') },
   };
 })()`;
@@ -305,6 +308,59 @@ test('design review: the dark transcript at 900 px and the computed text styles 
     const dump = await page.evaluate(DUMP);
     assert.ok(Object.keys(dump).length >= 12);
     fs.writeFileSync(path.join(SHOTS, 'type-computed.json'), `${JSON.stringify(dump, null, 2)}\n`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bar with a mask, a 5 px scrollbar without arrows', { skip }, async () => {
+  const page = await open();
+  try {
+    const m = await page.evaluate(MEASURE);
+    near(m.afterTable.gap, 22.6, 'table bottom to the next line centre');
+    assert.equal(m.afterTable.actionsPos, 'absolute', 'the action line takes no room');
+    await page.evaluate("document.getElementById('tx-scroller').scrollTop = 99999, true");
+    await page.frames();
+    const end = await page.evaluate(`(() => {
+      const scroller = document.getElementById('tx-scroller');
+      const items = [...document.querySelectorAll('.tx-item')];
+      const last = items[items.length - 1];
+      const bar = document.createElement('div');
+      bar.className = 'pinned-bar';
+      document.getElementById('tx-pinned').append(bar);
+      const s = getComputedStyle(bar);
+      const out = {
+        clear: scroller.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom,
+        barBg: s.backgroundColor, barShadow: s.boxShadow,
+        bar: getComputedStyle(scroller, '::-webkit-scrollbar').width,
+        button: getComputedStyle(scroller, '::-webkit-scrollbar-button').display,
+      };
+      bar.remove();
+      return out;
+    })()`);
+    assert.ok(end.clear >= 45 - TOLERANCE, `clear space under the last item: ${end.clear}`);
+    assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)');
+    assert.match(end.barShadow, /0px 6px 0px 0px/);
+    assert.equal(end.bar, '5px');
+    assert.equal(end.button, 'none');
+  } finally {
+    await page.close();
+  }
+});
+
+test('LC-038, 036: the bubble to the next reply is 5 to 10; the time under a bubble takes no room and shows on hover', { skip }, async () => {
+  const page = await open();
+  try {
+    const m = await page.evaluate(`(() => {
+      const bubble = document.querySelector('.tx-item.user .bubble').getBoundingClientRect();
+      const reply = document.querySelector('.tx-item.reply .md > p').getBoundingClientRect();
+      const time = document.querySelector('.tx-item.user > .msg-time');
+      const s = getComputedStyle(time);
+      return { gap: reply.top - bubble.bottom, position: s.position, opacity: s.opacity };
+    })()`);
+    assert.ok(m.gap >= 5 && m.gap <= 10 + TOLERANCE, `bubble to reply: ${m.gap}`);
+    assert.equal(m.position, 'absolute');
+    assert.equal(m.opacity, '0');
   } finally {
     await page.close();
   }

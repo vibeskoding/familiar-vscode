@@ -53,6 +53,29 @@
   scrollbar-gutter: stable both-edges;
 }
 
+/* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
+.tx-scroller::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.tx-scroller::-webkit-scrollbar-button {
+  display: none;
+}
+
+.tx-scroller::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.tx-scroller::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+.tx-scroller::-webkit-scrollbar-thumb:active {
+  background: var(--familiar-scrollbar-thumb-active);
+}
+
 .tx-scroller:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
@@ -64,6 +87,11 @@
   box-sizing: border-box;
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
+}
+
+/* Clear space under the last item, at the end of the scroll (LC-043, LC-240). */
+.tx-tail {
+  padding-bottom: var(--familiar-tx-end-clear);
 }
 
 /* The rows layer is moved by one transform. Never add will-change here (render spike R5). */
@@ -93,7 +121,9 @@
   line-height: var(--familiar-tx-pinned-height);
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-bubble-radius);
-  background: var(--familiar-widget-bg);
+  /* Opaque panel fill, and a mask below the bar so no transcript text touches its lower edge (LC-243). */
+  background: var(--familiar-bg);
+  box-shadow: 0 var(--familiar-tx-pinned-clear) 0 var(--familiar-bg);
 }
 
 .tx-item {
@@ -162,6 +192,18 @@
   font-size: var(--familiar-tx-tiny-size);
   text-align: end;
   opacity: 0;
+}
+
+/* The time under a bubble shows on hover and takes no room: the bubble to the next block stays 5 to 10 (LC-036, LC-038). */
+.tx-item.user {
+  position: relative;
+}
+
+.tx-item.user > .msg-time {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  margin-top: var(--familiar-tx-time-gap);
 }
 
 .tx-item:hover > .msg-time,
@@ -472,6 +514,23 @@ figure.diagram {
 
 .table .align-right {
   text-align: end;
+}
+
+/* The action line hangs below the table without taking room, so the next paragraph starts 12 clear of it (LC-242); "Show all rows" stays in the flow. */
+.md .table {
+  position: relative;
+}
+
+.md .table + * {
+  margin-block-start: var(--familiar-tx-table-after-gap);
+}
+
+.table-actions:not(:has([data-act="table-more"])) {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  z-index: 1;
+  background: var(--familiar-bg);
 }
 
 .table-actions {

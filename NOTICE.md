@@ -42,15 +42,55 @@ refers to the following identifiers of Anthropic's software only so that it can 
 
 ### Shipped in the extension package
 
-The extension host bundle (`dist/extension.js`) contains only Familiar's own code; the `vscode` API is provided by the editor
-at run time and is not bundled. The chat panel's page (`dist/webview/`) bundles three libraries, each pinned in
+The extension host bundle (`dist/extension.js`) contains Familiar's own code and one library, the terminal emulator that reads the
+reply being written ([`docs/dependencies-streaming.md`](docs/dependencies-streaming.md)), plus marked (same version and licence as in the table below), which
+finds the pictures a reply names; the `vscode` API is provided by the editor
+at run time and is not bundled.
+
+| Library | Version | Licence | Used for |
+|---|---|---|---|
+| [@xterm/headless](https://github.com/xtermjs/xterm.js) | 6.0.0 | MIT, © 2017-2019 The xterm.js authors, © 2014-2016 SourceLair Private Company, © 2012-2013 Christopher Jeffrey | Rebuilding the text of a session's screen |
+
+MIT licence of @xterm/headless:
+
+```text
+Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com)
+Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+The chat panel's page (`dist/webview/`) bundles these libraries, each pinned in
 `package.json` and compared in [`docs/dependencies-transcript.md`](docs/dependencies-transcript.md):
 
 | Library | Version | Licence | Used for |
 |---|---|---|---|
 | [marked](https://github.com/markedjs/marked) | 18.4.2 | MIT, © the marked authors | Markdown of assistant messages |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause, © the highlight.js contributors; the licence text ships in `dist/webview/LICENSES.txt` | Code colouring, language files loaded on demand |
-| [@mermaid-js/tiny](https://github.com/mermaid-js/mermaid) | 12.4.1 | MIT, © Knut Sveidqvist and the Mermaid contributors, with the licences of the packages it bundles (listed in the header of the file) | Diagram preview, loaded on the first diagram only |
+| [mermaid](https://github.com/mermaid-js/mermaid) | 12.4.1 | MIT, © Knut Sveidqvist and the Mermaid contributors; the packages inside its file (d3, cytoscape, KaTeX, DOMPurify and the rest; elkjs under EPL-2.0) are listed with their licence texts in `dist/webview/LICENSES.txt` | Diagram preview, loaded on the first diagram only |
+| [roughjs](https://github.com/rough-stuff/rough) | 4.6.6 | MIT, © Preet Shihn | Excalidraw preview, loaded on the first drawing only ([`docs/dependencies-canvas.md`](docs/dependencies-canvas.md)) |
+| [perfect-freehand](https://github.com/steveruizok/perfect-freehand) | 1.2.3 | MIT, © Stephen Ruiz Ltd | Excalidraw freehand strokes, loaded with it |
+
+The Excalidraw preview also ships, unchanged, the font files Excalidraw draws with (Virgil, Excalifont, Nunito, Lilita One and Cascadia Code under the
+SIL Open Font License 1.1, Comic Shanns under MIT); their notices are in `dist/webview/LICENSES.txt`. The draw.io preview is Familiar's
+own code and ships no draw.io code, shapes or icons.
 
 One third-party asset ships: the path data of 24 icons of the chat panel (the header: `bookmark`, `history`, `add`,
 `new-folder`, `close`; the transcript: `arrow-down`, `chevron-right`, `chevron-down`, `copy`, `error`, `info`, `check`, `file`,

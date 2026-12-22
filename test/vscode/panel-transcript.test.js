@@ -644,3 +644,53 @@ test('transcript.image: the host reads picture N of a prompt from the session fi
     t.cleanup();
   }
 });
+
+test('a message the panel is waiting for travels with the transcript that draws it: init and append name its bubble', async () => {
+  const t = setup();
+  try {
+    const { tr } = sample();
+    const file = writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    t.panels.composer.input.drawn = (_id, items) => items.filter((i) => i.k === 'user' && i.text === 'Question three').map(() => 'c1');
+    const more = new Transcript();
+    more.leaf = tr.leaf;
+    more.n = 100;
+    more.user('Question three');
+    fs.appendFileSync(file, more.text_());
+    await waitFor(() => panel.got('transcript.append').length, 'transcript.append');
+    assert.deepEqual(panel.got('transcript.append')[0].settled, ['c1']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the reply read from the screen reaches the page, and the record replaces it in the message that carries it', async () => {
+  const t = setup();
+  try {
+    const { tr } = sample();
+    const file = writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const readers = [];
+    Object.assign(t.panels.stream, {
+      enabled: () => true, cliVersion: () => '2.1.348', sizeOf: async () => ({ cols: 100, rows: 30 }), launchOf: async () => ({}),
+      Screen: class { constructor(args) { Object.assign(this, args); readers.push(this); } start() {} stop() {} },
+    });
+    const entry = t.panels.entries.get(sid(1));
+    entry.state.jobId = 'abc123';
+    entry.working = true;
+    t.panels.transcripts.syncWorking(entry);
+    await waitFor(() => readers.length, 'the reader');
+    readers[0].onReply('A reply on its way');
+    await waitFor(() => panel.got('transcript.preview').length, 'transcript.preview');
+    const more = new Transcript();
+    more.leaf = tr.leaf;
+    more.text('A reply on its way.');
+    fs.appendFileSync(file, more.text_());
+    await waitFor(() => panel.got('transcript.append').length, 'transcript.append', 8000);
+    assert.equal(panel.got('transcript.append')[0].preview, '');
+  } finally {
+    t.cleanup();
+  }
+});

@@ -1,7 +1,7 @@
 'use strict';
 // Markdown of assistant text, as a string of HTML that is safe to insert (the page's one use of innerHTML for message content).
-// Transcript text is untrusted, so this renderer is a closed list: raw HTML is shown as literal text, images are never loaded (the
-// alt text is shown instead), a link becomes an inert anchor that carries its checked address in `data-url` (the page opens it
+// Transcript text is untrusted, so this renderer is a closed list: raw HTML is shown as literal text, this renderer loads no image (the
+// alt text is shown instead; renderers/images turns a local one into a placeholder the host answers), a link becomes an inert anchor that carries its checked address in `data-url` (the page opens it
 // through the host), code is escaped here and coloured later by the highlighter, and every other tag comes from marked's own
 // renderer for CommonMark and GFM. The test `markdown.test.js` feeds a hostile corpus and checks every tag and attribute of the
 // output against a whitelist. Complexity: O(length of the text).
@@ -10,10 +10,12 @@ const { safeUrl } = require('../core/panel-links');
 const { svg } = require('../core/panel-icons');
 const { footnotes } = require('./footnotes');
 const { scanPaths, pathOf } = require('../core/path-scan');
+const { fenceHtml, markdownExtensions } = require('./renderers/registry');
+const { codeBox } = require('./renderers/code');
+const { langOf } = require('./renderers/detect-input');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
-const LANG = /^[A-Za-z0-9_+#.-]{1,24}$/;
 /** The info string of a decision digest block (src/core/digest-schema.js `FENCE_TAG`). */
 const DIGEST_TAG = 'familiar-digest';
 /** Body rows of a table drawn before "Show all" (FC-TRN-25); the rest stay as text in `data-more` until asked for. */
@@ -37,11 +39,6 @@ function tooDeep(source) {
   return false;
 }
 
-/** The fence's language: the first word of its info string when it is a plain word, else ''. */
-const langOf = (info) => {
-  const word = String(info || '').trim().split(/\s+/)[0] || '';
-  return LANG.test(word) ? word.toLowerCase() : '';
-};
 
 /** True when the fenced block `raw` (as the parser saw it) ends in a closing fence line of the same character as the opening one. O(length of the last lines). */
 function fenceClosed(raw) {
@@ -73,16 +70,13 @@ function createRenderer(t, { parse, files } = {}) {
   const copyIcon = svg('copy');
   const codeBlock = ({ text, lang, raw }) => {
     const language = langOf(lang);
-    if (language === 'mermaid') {
-      // A fence that is still open (the reply is streaming) is marked: the page shows its source and draws only once the fence has closed.
-      return `<figure class="diagram"${fenceClosed(raw) ? '' : ' data-open'}><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
-    }
-    const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : '<span class="code-lang"></span>';
+    // A fence that is still open (the reply is streaming) is marked: its format shows the source and draws only once it has closed.
+    const closed = fenceClosed(raw);
+    const drawn = fenceHtml({ text, lang: language, info: lang, raw, closed, t, escapeHtml });
+    if (drawn !== undefined) return drawn;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
-    const digest = String(lang || '').trim() === DIGEST_TAG && fenceClosed(raw);
-    return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
-      + `<button type="button" class="icon-button code-copy" data-act="code-copy" aria-label="${escapeHtml(t('code.copy'))}" title="${escapeHtml(t('code.copy'))}">${copyIcon}</button></figcaption>`
-      + `<pre class="code-body" tabindex="0"><code>${escapeHtml(text)}</code></pre></figure>\n`;
+    const digest = String(lang || '').trim() === DIGEST_TAG && closed;
+    return codeBox({ text, lang: language, digest, t, escapeHtml });
   };
   const marked = new Marked({
     gfm: true,
@@ -91,7 +85,7 @@ function createRenderer(t, { parse, files } = {}) {
     ...footnotes(t, escapeHtml),
     renderer: {
       html: ({ text }) => escapeHtml(text),
-      // An image is never loaded and never linked: a remote picture would tell its host that the reply was read, and a link the reader did not
+      // No address is loaded or linked from here: a remote picture would tell its host that the reply was read, and a link the reader did not
       // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
       image: ({ text, href }) => `<span class="image-alt">${escapeHtml(text || href || '')}</span>`,
       checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,
@@ -139,6 +133,8 @@ function createRenderer(t, { parse, files } = {}) {
       },
     },
   });
+  // Syntax that formats add to Markdown (math, alerts, reply images): docs/rendering.md.
+  for (const extension of markdownExtensions({ t, escapeHtml })) marked.use(extension);
   // A text that cannot be parsed (nesting that would overflow the stack, or any other failure of the parser) is shown as plain escaped text:
   // one bad reply never stops the rest of the transcript from drawing.
   return (source) => {

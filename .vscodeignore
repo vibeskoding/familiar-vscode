@@ -8,5 +8,6 @@
 !LICENSE
 !NOTICE.md
 !dist/webview/*.js
+!dist/webview/renderers.css
 !dist/webview/lang/*.js
 !dist/webview/LICENSES.txt

@@ -48,11 +48,11 @@ function inputKind(record) {
   if (isMidTurnMessage(record)) return record.isSidechain ? undefined : 'prompt';
   if (!record || record.type !== 'user' || record.isSidechain || record.isMeta) return undefined;
   const text = userText(record);
-  if (!text) return pictureOnly(record) && record.rowSource !== 'harness' ? 'prompt' : undefined;
+  if (!text) return pictureOnly(record) && record.rowSource !== 'harness' && !isMachineInput(record) ? 'prompt' : undefined;
   if (text.startsWith(INTERRUPT_PREFIX)) return 'interrupt';
   if (text.startsWith(SHELL_INPUT)) return 'command';
   if (COMMAND_PREFIXES.some((p) => text.startsWith(p))) return text.startsWith('<command-name>') ? 'command' : undefined;
-  return record.rowSource === 'harness' ? undefined : 'prompt';
+  return record.rowSource === 'harness' || isMachineInput(record) ? undefined : 'prompt';
 }
 
 /** An image mention line the panel adds under a message that has pictures (`@/path/paste-….png`, quoted when the path has a space). */
@@ -64,6 +64,20 @@ const IMAGE_LINE = /^\s*@(?:"[^"]+"|\S+)\.(?:png|jpe?g|gif|webp)"?\s*$/i;
  */
 function matchKey(text) {
   return String(text).replace(/\[Image #\d+\]/g, '').split('\n').filter((l) => !IMAGE_LINE.test(l)).join('\n').replace(/\s+/g, ' ').trim();
+}
+
+/** A user record the CLI wrote itself, such as a task notification (observed 2026-12-23): nobody typed it. A typed record may carry neither field. */
+const isMachineInput = (record) => Boolean(record.origin && record.origin.kind && record.origin.kind !== 'human') || record.promptSource === 'system';
+
+/** What a slash or shell command says, as it is typed (`/name args`, `!cmd`), from the CLI's record of it; '' when the record names none. O(length). */
+function commandSays(record) {
+  const text = record.type === 'system' ? String(record.content || '') : userText(record);
+  const shell = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(text);
+  if (shell) return `!${matchKey(shell[1])}`;
+  const name = /<command-name>\/?([^<]*)<\/command-name>/.exec(text);
+  if (!name) return '';
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
+  return matchKey(`/${name[1]} ${args ? args[1] : ''}`);
 }
 
 /** True for the record a message typed while the agent works leaves: the CLI's own queue entry (undocumented; the user record follows later). */
@@ -181,4 +195,4 @@ function sessionInfo(records) {
   };
 }
 
-module.exports = { matchKey, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };
+module.exports = { matchKey, commandSays, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };

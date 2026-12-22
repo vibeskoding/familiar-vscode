@@ -1,7 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isDark, errorLine, naturalSize, MAX_ERROR_CHARS } = require('../../src/webview/diagram');
+const { isDark } = require('../../src/webview/renderers/mermaid/view');
+const { errorLine, MAX_ERROR_CHARS } = require('../../src/webview/renderers/shell');
+const { naturalSize } = require('../../src/webview/diagram-zoom');
 const { languageFor, LANGUAGES, ALIASES } = require('../../src/webview/languages');
 
 const body = (...classes) => ({ classList: { contains: (c) => classes.includes(c) } });

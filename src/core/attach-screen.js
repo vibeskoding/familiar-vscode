@@ -1,0 +1,94 @@
+'use strict';
+// One reader of the screen of a session (no `vscode` import): runs the launch of stream-launch.js, feeds the bytes to a terminal emulator
+// and reports the reply on the screen at most 8 times a second. It never writes to the process: the emulator's answers to terminal queries
+// are not forwarded. The emulator (`@xterm/headless`) is given by the caller, so core stays without dependencies. O(bytes) to emulate, one screen per report; memory is bounded by the screen and MAX_PENDING_BYTES.
+const cp = require('child_process');
+const { readRows, parseReply } = require('./screen-reply');
+
+const RENDER_MS = 125;
+/** More bytes than this waiting for the emulator means a flood that is not a reply: the reader gives up. */
+const MAX_PENDING_BYTES = 256 * 1024;
+/** After its input closes the launch ends itself within 2 s; after this long the group is killed. */
+const KILL_MS = 3000;
+
+class AttachScreen {
+  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null)`; `onEnd()` once, when the process ends on its own or the reader gives up. */
+  constructor({ launch, Terminal, cwd, onReply, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
+    this.launch = launch;
+    this.Terminal = Terminal;
+    this.cwd = cwd;
+    this.onReply = onReply;
+    this.onEnd = onEnd;
+    this.spawn = spawn;
+    this.renderMs = renderMs;
+    this.pending = 0;
+    this.stopped = false;
+  }
+
+  start() {
+    const { file, args, env, cols, rows } = this.launch;
+    this.term = new this.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true });
+    this.child = this.spawn(file, args, { cwd: this.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    this.child.stdout.on('data', (data) => this.onData(data));
+    this.child.stdin.on('error', () => {});
+    this.child.once('error', () => this.end());
+    this.child.once('exit', () => {
+      clearTimeout(this.killTimer);
+      this.child.exited = true;
+      this.end();
+    });
+  }
+
+  onData(data) {
+    if (this.stopped) return;
+    this.pending += data.length;
+    if (this.pending > MAX_PENDING_BYTES) {
+      this.end();
+      return;
+    }
+    this.term.write(data, () => {
+      this.pending -= data.length;
+      if (!this.timer && !this.stopped) this.timer = setTimeout(() => this.render(), this.renderMs);
+    });
+  }
+
+  render() {
+    this.timer = undefined;
+    if (this.stopped) return;
+    try {
+      const reply = parseReply(readRows(this.term), this.term.cols, this.lines);
+      if (reply) this.lines = reply.lines;
+      this.onReply(reply ? reply.text : null);
+    } catch {
+      this.end();
+    }
+  }
+
+  /** The reader ended by itself. */
+  end() {
+    if (this.stopped) return;
+    this.stop();
+    if (this.onEnd) this.onEnd();
+  }
+
+  /** Close the input (the launch ends itself), kill the group when it does not, free the emulator. */
+  stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    clearTimeout(this.timer);
+    const { child } = this;
+    if (child && child.stdin) child.stdin.end();
+    if (child && !child.exited && child.pid) this.killTimer = setTimeout(() => killGroup(child), KILL_MS);
+    if (this.term) this.term.dispose();
+  }
+}
+
+function killGroup(child) {
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    // The group is already gone.
+  }
+}
+
+module.exports = { AttachScreen, RENDER_MS, MAX_PENDING_BYTES, KILL_MS };

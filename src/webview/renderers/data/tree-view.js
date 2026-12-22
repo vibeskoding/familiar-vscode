@@ -1,0 +1,103 @@
+'use strict';
+// A JSON value as a tree (role tree): containers open and close by click, or by keyboard with one tab stop (arrows, Home, End, Enter,
+// Space). Only the lines on screen are drawn. Keys and values are the text of the source, as text nodes.
+const { h } = require('../../dom');
+const { mountVirtualRows } = require('./virtual');
+
+let serial = 0;
+
+/** The summary of a closed or open container: `{…} 3 keys`, `[…] 1 item`. */
+function summary(node, t) {
+  const n = node.children.length;
+  const object = node.type === 'object';
+  const word = t(`render.data.${object ? 'key' : 'item'}${n === 1 ? '' : 's'}`, { n });
+  return `${object ? '{…}' : '[…]'} ${word}`;
+}
+
+/** `{ node }`: the tree of `model` (json-tree.js `createTree`). `env`: `t`, `resized`; `full` is the taller copy of the full view. */
+function treeView(model, { t, resized }, { full = false } = {}) {
+  serial += 1;
+  const prefix = `data-tree-${serial}`;
+  const tree = h('div', { class: `data-scroll data-tree${full ? ' full' : ''}`, tabindex: '0', role: 'tree', 'aria-label': t('render.data.tree') });
+  let active = 0;
+
+  const lineAt = (i) => {
+    const node = model.lines[i];
+    const branch = Boolean(node.children);
+    const line = h('div', {
+      class: `data-line${i === active ? ' active' : ''}`, id: `${prefix}-${i}`, role: 'treeitem', 'data-row': String(i), 'aria-level': String(node.depth + 1),
+      'aria-selected': String(i === active), 'aria-expanded': branch ? String(node.open) : undefined,
+      'aria-posinset': node.parent ? String(node.position) : '1', 'aria-setsize': String(node.parent ? node.parent.children.length : 1),
+    },
+    h('span', { class: 'data-twist', 'aria-hidden': 'true', text: branch ? (node.open ? '▾' : '▸') : '' }),
+    node.key === undefined ? undefined : h('span', { class: 'data-key', text: `${node.key}: ` }),
+    h('span', { class: branch ? 'muted' : 'data-value', text: branch ? summary(node, t) : node.value }));
+    line.style.paddingInlineStart = `${node.depth * 2}ch`;
+    return line;
+  };
+
+  const list = mountVirtualRows({
+    scroller: tree,
+    resized,
+    count: () => model.lines.length,
+    draw: ({ first, last, top, bottom }) => {
+      const above = h('div', { role: 'presentation' });
+      const below = h('div', { role: 'presentation' });
+      above.style.height = `${top}px`;
+      below.style.height = `${bottom}px`;
+      const lines = [];
+      for (let i = first; i < last; i += 1) lines.push(lineAt(i));
+      tree.replaceChildren(above, ...lines, below);
+      if (active >= first && active < last) tree.setAttribute('aria-activedescendant', `${prefix}-${active}`);
+      else tree.removeAttribute('aria-activedescendant');
+    },
+  });
+
+  const select = (index) => {
+    active = Math.max(0, Math.min(model.lines.length - 1, index));
+    list.reveal(active);
+  };
+  const toggle = (index) => {
+    if (!model.toggle(index)) return;
+    select(index);
+    resized();
+  };
+  const parentLine = (index) => {
+    let at = index;
+    while (at > 0 && model.lines[at] !== model.lines[index].parent) at -= 1;
+    return at;
+  };
+  const KEYS = {
+    ArrowDown: () => select(active + 1),
+    ArrowUp: () => select(active - 1),
+    Home: () => select(0),
+    End: () => select(model.lines.length - 1),
+    ArrowRight: () => {
+      const node = model.lines[active];
+      if (node.children && !node.open) toggle(active);
+      else if (node.children && node.children.length) select(active + 1);
+    },
+    ArrowLeft: () => {
+      const node = model.lines[active];
+      if (node.open) toggle(active);
+      else if (node.parent) select(parentLine(active));
+    },
+    Enter: () => toggle(active),
+    ' ': () => toggle(active),
+  };
+  tree.addEventListener('keydown', (event) => {
+    if (!Object.prototype.hasOwnProperty.call(KEYS, event.key) || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    KEYS[event.key]();
+  });
+  tree.addEventListener('click', (event) => {
+    const line = event.target.closest('[data-row]');
+    if (!line) return;
+    active = Number(line.dataset.row);
+    if (model.lines[active].children) toggle(active);
+    else list.refresh();
+  });
+  return { node: h('div', { class: 'data-view' }, tree) };
+}
+
+module.exports = { treeView, summary };

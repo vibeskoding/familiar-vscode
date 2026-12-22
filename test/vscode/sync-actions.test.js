@@ -110,16 +110,18 @@ test('a tab restored but not yet revived is closed by its title, only when exact
   }
 });
 
-test('the picture and diagram viewers of the session close with it, those of another stay', async () => {
+test('the picture viewer and the preview panel of the session close with it, those of another stay', async () => {
   const t = setup({ rows: { sessions: [listed(1)] } });
   try {
     t.panels.images.open({ n: 1, count: 1, load: async () => undefined, owner: panelSid(1) });
     const image = t.fake.state.panels.at(-1);
-    t.panels.diagrams.show({ url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg/>')}`, source: 'graph TD' }, panelSid(2));
-    const diagram = t.fake.state.panels.at(-1);
+    assert.equal(t.panels.preview.showBlock('b', { lang: 'mermaid', source: 'graph TD; A' }, panelSid(2)), true);
+    const preview = t.fake.state.panels.at(-1);
     t.panels.sessionEvents.gone(panelSid(1), REASONS.deleted, { purge: true });
     assert.equal(image.disposed, true);
-    assert.equal(diagram.disposed, false);
+    assert.equal(preview.disposed, false);
+    t.panels.sessionEvents.gone(panelSid(2), REASONS.dismissed, { purge: false });
+    assert.equal(preview.disposed, true);
   } finally {
     t.cleanup();
   }
@@ -143,6 +145,20 @@ test('a restored tab whose session is gone closes; one whose session is there st
         t.panels.sessionEvents.jobRemoved('abcd0001');
         assert.equal(t.panels.entries.get(panelSid(1)).state.jobId, undefined);
       }
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('a restored preview of a deleted session closes; of a session that is there it is drawn again', async () => {
+  for (const [reason, open] of [[REASONS.deleted, false], [undefined, true]]) {
+    const t = setup();
+    try {
+      t.panels.goneReason = async () => reason;
+      const panel = t.fake.vscode.window.createWebviewPanel('familiar.preview', 'p', {}, {});
+      await t.fake.state.serializers.get('familiar.preview').deserializeWebviewPanel(panel, { lang: 'mermaid', source: 'graph TD; A', title: 'p', session: panelSid(1) });
+      assert.equal(panel.disposed, !open);
     } finally {
       t.cleanup();
     }

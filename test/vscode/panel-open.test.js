@@ -91,6 +91,19 @@ test('new session: a message sent while it starts is held, goes out once after t
   }
 });
 
+test('a tab the user opens focuses the box once; a tab shown again does not', async () => {
+  const t = setup();
+  try {
+    const panel = await t.open(1);
+    await waitFor(() => panel.got('composer.focus').length === 1, 'the focus');
+    panel.send({ v: 1, type: 'ready' });
+    await waitFor(() => panel.got('init').length === 2, 'the page again');
+    assert.equal(panel.got('composer.focus').length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a read that cannot finish shows one error; Retry reads again', async () => {
   const t = setup();
   try {

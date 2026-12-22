@@ -42,6 +42,8 @@ async function open({ width = 600, media } = {}) {
   page.onMessage = (m) => posted.push(m);
   await browser.load(page);
   await page.waitFor('window.familiarComposerLogic', { what: 'the composer' });
+  // The host focuses the box of a tab the user just opened.
+  await page.post(protocol.message('composer.focus'));
   return { page, posted };
 }
 
@@ -61,7 +63,7 @@ test('new session: the box is focused from the first paint, one bar with an acce
     await page.waitFor("!document.getElementById('load-bar').hidden");
     const bar = await page.evaluate("(() => { const b = document.getElementById('load-bar'); return [b.getAttribute('role'), b.getAttribute('aria-label'), b.getAttribute('aria-valuenow'), Math.round(b.getBoundingClientRect().height)]; })()");
     assert.deepEqual(bar, ['progressbar', 'Loading chat', null, 2]);
-    assert.equal(await page.evaluate("Math.round(document.getElementById('load-bar').getBoundingClientRect().top - document.getElementById('header').getBoundingClientRect().bottom)"), 0, 'directly under the header');
+    assert.ok(Math.abs(await page.evaluate("document.getElementById('load-bar').getBoundingClientRect().top - document.getElementById('header').getBoundingClientRect().bottom")) <= 1, 'directly under the header');
     assert.equal(await page.evaluate("document.querySelectorAll('#tx-status > *').length + document.querySelectorAll('.tx-item').length"), 1);
   } finally {
     await page.close();

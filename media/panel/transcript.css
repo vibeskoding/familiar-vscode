@@ -44,6 +44,9 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* Body text follows the host's chat font settings; the editor chrome font is the fallback (LC-030). */
+  font-family: var(--vscode-chat-font-family, var(--familiar-font-family));
+  font-size: var(--vscode-chat-font-size, var(--familiar-font-size));
   line-height: var(--familiar-tx-body-line);
   scrollbar-gutter: stable;
 }
@@ -198,6 +201,10 @@
   margin-block: var(--familiar-tx-para-gap) 0;
 }
 
+.md p.lead-in:not(:first-child) {
+  margin-block-start: var(--familiar-tx-leadin-gap);
+}
+
 .md h1,
 .md h2,
 .md h3,
@@ -207,6 +214,20 @@
   margin-block: var(--familiar-tx-leadin-gap) 0;
   font-size: inherit;
   font-weight: 700;
+  line-height: 1.4;
+}
+
+/* Heading scale in em of the body size: it follows the chat font size and never drops below the body. */
+.md h1 {
+  font-size: 1.4em;
+}
+
+.md h2 {
+  font-size: 1.25em;
+}
+
+.md h3 {
+  font-size: 1.1em;
 }
 
 .md ul,
@@ -214,7 +235,21 @@
   padding-inline-start: var(--familiar-tx-list-indent);
 }
 
-.md li + li {
+.md ul {
+  list-style: disc outside;
+}
+
+.md ul ul {
+  list-style-type: circle;
+}
+
+.md ul ul ul {
+  list-style-type: square;
+}
+
+.md li + li,
+.md li > ul,
+.md li > ol {
   margin-top: var(--familiar-tx-list-gap);
 }
 
@@ -239,6 +274,11 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.md .link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .link:hover,
@@ -269,11 +309,17 @@
   line-height: var(--familiar-tx-code-line);
 }
 
+/* The chip is 17 high inside the 21 line whatever the monospace font (LC-040). */
 .md code.inline {
+  --md-chip-height: 17px;
+  display: inline-block;
+  box-sizing: border-box;
+  height: var(--md-chip-height);
   padding: 0 var(--familiar-tx-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-code-bg);
-  line-height: inherit;
+  line-height: var(--md-chip-height);
+  vertical-align: baseline;
 }
 
 .md pre {

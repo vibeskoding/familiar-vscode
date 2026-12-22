@@ -274,7 +274,7 @@ const COPY = Object.freeze({
   'imv.next': 'Next image',
   'imv.counter': '{n} of {count}',
   'imv.stage': 'Image. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, left and right for the other images, Escape to close.',
-  'imv.missing': 'This image is no longer in the session file, so it cannot be shown.',
+  'imv.missing': 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.',
   'imv.error': 'The image could not be shown.',
   'imv.loading': 'Loading the image…',
   'code.mermaid.aria': 'Diagram',

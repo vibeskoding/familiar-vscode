@@ -1,8 +1,9 @@
 'use strict';
 // Reading the pictures of one user message out of the session's jsonl, on demand (no `vscode` import). The transcript index and the items
-// never hold picture bytes: an item carries a count, and the page asks for picture N of item I when it draws it. Two places hold bytes:
+// never hold picture bytes: an item carries a count, and the page asks for picture N of item I when it draws it. Two places in the file hold bytes:
 // an image block of the user record itself (`source.data`, base64), and an `attachment` record that follows the user record when the
-// CLI read an `@path` image file (`attachment.type` "file", `attachment.filename`, `attachment.content.file.base64`).
+// CLI read an `@path` image file (`attachment.type` "file", `attachment.filename`, `attachment.content.file.base64`). A message the CLI took
+// during a turn has neither: its picture is only the file the `@path` line names, which the caller reads under its own rules.
 // Complexity: a read is O(bytes of the record, or of the records scanned after it); the scan stops at the next prompt or reply and
 // after MAX_SCAN_LINES lines. Space is O(one line).
 const { openRegular } = require('./util');
@@ -97,9 +98,10 @@ async function attachmentPicture(handle, after, size, name, k) {
 
 /**
  * Picture `n` (1-based) of the prompt stored at `off`, `len` in `file`: its image blocks first, then the image `@path` lines of its text.
- * Resolves `{ mime, data }` or undefined (no such picture, or its bytes are not in the transcript). Never reads a path the transcript names.
+ * Resolves `{ mime, data }` or undefined (no such picture, or its bytes are nowhere). This module reads only the transcript; `fromPath(name)`
+ * decides whether the file an `@path` line names may be read when the transcript does not hold its bytes, and resolves the same shape.
  */
-async function pictureOf(file, off, len, n) {
+async function pictureOf(file, off, len, n, fromPath = () => undefined) {
   const handle = await openRegular(file);
   try {
     const buf = Buffer.alloc(len);
@@ -113,7 +115,7 @@ async function pictureOf(file, off, len, n) {
     const name = splitImageMentions(text).names[k];
     if (name === undefined) return undefined;
     const st = await handle.stat();
-    return await attachmentPicture(handle, off + len + 1, st.size, name, k);
+    return await attachmentPicture(handle, off + len + 1, st.size, name, k) || await fromPath(name);
   } finally {
     await handle.close().catch(() => undefined);
   }

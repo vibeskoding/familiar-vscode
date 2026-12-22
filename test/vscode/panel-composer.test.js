@@ -793,7 +793,10 @@ test('the sweep deletes only old files of sessions that are gone: young files, f
     old('drop-0123456789abcdef', ATTACHMENT_KEEP_DAYS + 1);
     old('keep.txt', ATTACHMENT_KEEP_DAYS + 100);
     await t.context.globalState.update('familiar.attachmentOwners', { 'paste-0000000000000002.png': sid(7), 'paste-0000000000000004.png': sid(8) });
-    await t.panels.composer.sweep((id) => id === sid(7));
+    const project = path.join(t.panels.composer.configDir, 'projects', '-w');
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, `${sid(7)}.jsonl`), '{}\n');
+    await t.panels.composer.sweep();
     assert.deepEqual(fs.readdirSync(storage).sort(), ['keep.txt', 'paste-0000000000000002.png', 'paste-0000000000000003.png'], 'only the old file of a gone session and the old file with no owner went (30 days boundary: 29 stays, 31 goes)');
     assert.deepEqual(t.context.globalState.get('familiar.attachmentOwners'), { 'paste-0000000000000002.png': sid(7) }, 'the owners of deleted files are forgotten');
     await sweepAttachments(path.join(storage, 'does-not-exist'));
@@ -815,9 +818,13 @@ test('a sent message records its files for its session, so the sweep keeps them 
     await waitFor(() => Object.keys(t.context.globalState.get('familiar.attachmentOwners') || {}).length === 1, 'the owner record');
     assert.deepEqual(t.context.globalState.get('familiar.attachmentOwners'), { [path.basename(stored)]: sid(1) });
     const long = Date.now() + 90 * 24 * 60 * 60 * 1000;
-    await t.panels.composer.sweep((session) => session === sid(1), long);
+    const transcript = path.join(t.panels.composer.configDir, 'projects', '-w', `${sid(1)}.jsonl`);
+    fs.mkdirSync(path.dirname(transcript), { recursive: true });
+    fs.writeFileSync(transcript, '{}\n');
+    await t.panels.composer.sweep(long);
     assert.ok(fs.existsSync(stored), 'old, but its session exists');
-    await t.panels.composer.sweep(() => false, long);
+    fs.rmSync(transcript);
+    await t.panels.composer.sweep(long);
     assert.ok(!fs.existsSync(stored), 'old and its session is gone');
   } finally {
     t.cleanup();
@@ -1524,6 +1531,36 @@ test('security: a read-only session gets nothing written, sent or queued; the te
     await waitFor(() => panel.got('input.refused').length > 0, 'the refusal');
     assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['ro1', 'readonly']]);
     assert.equal(input.calls.send.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the sweep keeps an old file that any transcript names, records its owner, and deletes nothing when the transcripts cannot be listed', async () => {
+  const t = setup({ input: makeInput() });
+  try {
+    const { ATTACHMENT_KEEP_DAYS } = require('../../src/vscode/panel-composer');
+    await flush();
+    await flush();
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    fs.mkdirSync(storage, { recursive: true });
+    const when = new Date(Date.now() - (ATTACHMENT_KEEP_DAYS + 1) * 24 * 60 * 60 * 1000);
+    const names = ['paste-000000000000000a.png', 'paste-000000000000000b.png'];
+    for (const name of names) {
+      fs.writeFileSync(path.join(storage, name), 'x');
+      fs.utimesSync(path.join(storage, name), when, when);
+    }
+    const projects = path.join(t.panels.composer.configDir, 'projects');
+    fs.rmSync(projects, { recursive: true, force: true });
+    await t.panels.composer.sweep();
+    assert.deepEqual(fs.readdirSync(storage).sort(), names, 'nothing is known, so nothing goes');
+    fs.mkdirSync(path.join(projects, '-w'), { recursive: true });
+    // A fork or a session whose send recorded no owner: only the text says it needs the file.
+    fs.writeFileSync(path.join(projects, '-w', `${sid(9)}.jsonl`), JSON.stringify({ type: 'user', message: { content: `@${path.join(storage, names[0])}` } }));
+    await t.context.globalState.update('familiar.attachmentOwners', { [names[0]]: sid(1) });
+    await t.panels.composer.sweep();
+    assert.deepEqual(fs.readdirSync(storage), [names[0]]);
+    assert.deepEqual(t.context.globalState.get('familiar.attachmentOwners'), { [names[0]]: sid(9) });
   } finally {
     t.cleanup();
   }

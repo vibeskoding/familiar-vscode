@@ -8,6 +8,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
+const refs = require('../core/attachment-refs');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
 const { isWaiting } = require('../core/input-channel');
@@ -1173,14 +1174,23 @@ class PanelComposer {
     await this.memento.update(OWNERS_KEY, { ...(this.memento.get(OWNERS_KEY) || {}), ...Object.fromEntries(own.map((n) => [n, sessionId])) });
   }
 
-  /** Delete old files of sessions that are gone (see `sweepAttachments`); `exists(sessionId)` says whether the session is still known. Forgets the owners of what was deleted. */
-  async sweep(exists, now = Date.now()) {
+  /**
+   * Delete the old files no transcript can show (see `sweepAttachments`): a file stays while the session that sent it has a transcript, or
+   * any transcript names it (a fork, or a message whose owner was never recorded; its owner is recorded then). Nothing is deleted when the
+   * transcripts cannot be listed or read. Forgets the owners of what was deleted.
+   */
+  async sweep(now = Date.now()) {
     const owners = (this.memento && this.memento.get(OWNERS_KEY)) || {};
-    await sweepAttachments(this.storageDir, { now, inUse: (name) => Boolean(owners[name]) && exists(owners[name]) });
+    const sessions = await refs.sessionFiles(this.configDir);
+    if (!sessions) return;
+    const owned = (name) => sessions.has(owners[name]);
+    const unowned = (await refs.expired(this.storageDir, { now, keepDays: ATTACHMENT_KEEP_DAYS })).filter((name) => !owned(name));
+    const named = await refs.referencedBy(sessions, unowned);
+    await sweepAttachments(this.storageDir, { now, inUse: (name) => owned(name) || named.has(name) });
     if (!this.memento) return;
     const left = new Set(await fs.promises.readdir(this.storageDir).catch(() => []));
-    const kept = Object.fromEntries(Object.entries(owners).filter(([name]) => left.has(name)));
-    if (Object.keys(kept).length !== Object.keys(owners).length) await this.memento.update(OWNERS_KEY, kept);
+    const kept = Object.fromEntries(Object.entries({ ...owners, ...Object.fromEntries(named) }).filter(([name]) => left.has(name)));
+    await this.memento.update(OWNERS_KEY, kept);
   }
 
   /** Delete the files the host wrote: a dropped file lives alone in its own `drop-<hex>` folder, which goes with it. */
@@ -1387,20 +1397,13 @@ async function readPicture(file) {
 }
 
 /**
- * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and that no live session refers to: `inUse(name)`
- * says whether a name is still needed (the files of a session that exists). Nothing else in the folder is touched; a file that cannot be read or removed
- * is left. Best effort. O(files).
+ * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and not in use: `inUse(name)` says whether
+ * a transcript can still show a name. Nothing else in the folder is touched; a file that cannot be read or removed is left. Best effort. O(files).
  */
 async function sweepAttachments(dir, { now = Date.now(), keepDays = ATTACHMENT_KEEP_DAYS, inUse = () => false } = {}) {
   if (!dir) return;
-  const names = await fs.promises.readdir(dir).catch(() => []);
-  const ours = names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n) || DROP_DIR.test(n));
-  await Promise.all(ours.map(async (n) => {
-    const full = path.join(dir, n);
-    const st = await fs.promises.stat(full).catch(() => undefined);
-    if (!st || now - st.mtimeMs < keepDays * DAY_MS || inUse(n)) return;
-    await fs.promises.rm(full, { recursive: true, force: true }).catch(NOOP);
-  }));
+  const old = await refs.expired(dir, { now, keepDays });
+  await Promise.all(old.filter((n) => !inUse(n)).map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(NOOP)));
 }
 
 module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments, ATTACHMENT_KEEP_DAYS };

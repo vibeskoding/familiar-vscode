@@ -11,6 +11,7 @@ const vscode = require('vscode');
 const { ids } = require('../core');
 const panelCopy = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
+const sentImage = require('../core/sent-image');
 const { safeUrl } = require('../core/panel-links');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
@@ -31,11 +32,12 @@ class Transcripts {
    * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
     this.images = images;
+    this.attachmentsDir = attachmentsDir;
     this.undoMs = undoMs;
     this.post = post;
     this.update = update;
@@ -427,14 +429,27 @@ class Transcripts {
   }
 
   /**
+   * The file behind an `@path` line of a prompt, for a picture the transcript does not hold: Familiar's own attachment folder and the session's
+   * folders are read for a thumbnail, any other local file only on a click (`asked`), as a clicked path link is. Never a network share.
+   */
+  sentPicture(entry, asked) {
+    return async (written) => {
+      const place = this.placeOf(entry);
+      return sentImage.read(this.targetsOf(written, place, entry), {
+        asked, own: this.attachmentsDir, current: place.cwd, job: entry.state.cwd, home: place.home, trusted: this.trustedOf(entry, place),
+      });
+    };
+  }
+
+  /**
    * A picture of a prompt for the page's thumbnail: read from the session file now, sent as base64 with its type, or `{ n }` alone when the
-   * transcript does not hold it (the page keeps a placeholder). Never throws: a read that fails is the same answer. The page's id is a plain
+   * picture is nowhere (the page keeps a placeholder). Never throws: a read that fails is the same answer. The page's id is a plain
    * number; no path or file name comes from the page.
    */
   async onImage(entry, msg) {
     const tx = this.current(entry, msg);
     if (!tx) return;
-    const found = await tx.session.imageOf(msg.item, msg.n).catch(() => undefined);
+    const found = await tx.session.imageOf(msg.item, msg.n, this.sentPicture(entry, false)).catch(() => undefined);
     if (entry.disposed || msg.epoch !== tx.session.epoch) return;
     this.post(entry, panelProtocol.message('transcript.imageData', { epoch: msg.epoch, item: msg.item, n: msg.n, ...(found ? { mime: found.mime, data: found.data } : {}) }));
   }
@@ -454,7 +469,7 @@ class Transcripts {
     const tx = this.current(entry, msg);
     if (!tx || !this.images) return;
     const count = await tx.session.imageCountOf(msg.item);
-    this.images.open({ n: msg.n, count, load: (n) => tx.session.imageOf(msg.item, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
+    this.images.open({ n: msg.n, count, load: (n) => tx.session.imageOf(msg.item, n, this.sentPicture(entry, true)), back: () => entry.panel && entry.panel.reveal(undefined, false) });
   }
 
   async onCopy(entry, msg) {

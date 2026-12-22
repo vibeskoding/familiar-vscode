@@ -126,8 +126,10 @@ class ChatPanels {
     this.bookmarks = new Bookmarks(context.globalState);
     // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
     this.images = new ImageViewer({ extensionPath: context.extensionPath });
+    const attachmentsDir = context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined;
     this.transcripts = new Transcripts({
       images: this.images,
+      attachmentsDir,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
@@ -218,7 +220,7 @@ class ChatPanels {
       agentsCount: (entry) => this.agentsPanes.count(entry),
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
       input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
-      storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
+      storageDir: attachmentsDir,
       memento: context.globalState, life,
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
@@ -262,8 +264,8 @@ class ChatPanels {
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
-    // Pasted files stay while their session exists (a sent message names them); only old files of sessions that are gone are removed (30 days).
-    this.composer.sweep((id) => (this.rowsOf(new Set([id])).get(id) || []).length > 0).catch(NOOP);
+    // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
+    this.composer.sweep().catch(NOOP);
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),

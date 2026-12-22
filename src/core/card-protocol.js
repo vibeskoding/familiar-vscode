@@ -8,7 +8,7 @@ const hook = require('./hook-protocol');
 
 const CARD_ID_CHARS = 40;
 /** What the card region says when no card is open: nothing, "approvals appear in the terminal", or "no approvals needed". */
-const NOTICES = Object.freeze(['none', 'terminal', 'bypass']);
+const NOTICES = Object.freeze(['none', 'hookoff', 'bypass']);
 const CHOICES = Object.freeze(['once', 'session', 'no', 'tell', 'approve', 'revise', 'skip', 'answer']);
 const MAX_PICKS_CHARS = 40;
 const MAX_OTHERS_CHARS = 4 * (hook.LIMITS.NOTE_CHARS + 8);

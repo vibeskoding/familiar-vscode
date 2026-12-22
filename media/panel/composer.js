@@ -54,6 +54,17 @@
   /** The control that had focus when the popover opened from a button (not the box), so closing it can give the focus back there. */
   let popOrigin;
   let active = -1;
+  /** True once the arrow keys moved the highlight of the open list since the text last changed: the row is then the user's choice. */
+  let arrowed = false;
+  /** The commands the panel closes its tab for instead of typing them (src/core/input-commands.js DETACH). */
+  const DETACH_COMMANDS = ['exit', 'quit'];
+  /** `text` is `/exit` or `/quit` alone: the panel closes its tab for it and never types it. */
+  const isLeaveCommand = (text) => DETACH_COMMANDS.some((name) => text.trim() === `/${name}`);
+  /** `text` is one whole command name (`/exit`) that the session lists or the panel handles itself. */
+  const isCompleteCommand = (text) => {
+    const found = /^\/([^\s/]+)$/.exec(text.trim());
+    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || commands.includes(found[1]));
+  };
   let noticeTimer;
   let mentionSeq = 0;
   let mentionState;
@@ -157,8 +168,9 @@
     const start = Math.min(el.text.selectionStart, value.length);
     const end = Math.min(el.text.selectionEnd, value.length);
     const next = logic.insertToken(value, start, end, n);
-    const piece = next.text.slice(start, next.text.length - (value.length - end));
+    const piece = next.text.slice(start, next.caret);
     el.text.focus();
+    el.text.setSelectionRange(start, next.replaceEnd);
     if (document.execCommand && document.execCommand('insertText', false, piece)) return;
     // Without `execCommand` the box loses its own undo history, but nothing else.
     el.text.value = next.text;
@@ -183,6 +195,18 @@
     else if (chip.ref) cancelled.add(chip.ref);
   }
 
+  /** The picture of an image chip as a button: a click or Enter opens it larger in the image viewer (the host reads the file; a picture the host has not named yet cannot be opened). */
+  function viewButton(chip, picture) {
+    const label = t('cmp.chip.view');
+    const open = h('button', { cls: 'cmp-view', attrs: { type: 'button', 'aria-label': label, title: label } }, [picture]);
+    open.disabled = !chip.id;
+    open.addEventListener('click', () => {
+      const ids = logic.tokenNumbers(el.text.value).map((n) => chips.find((c) => c.token === n)).filter((c) => c && c.id).map((c) => c.id);
+      post('composer.view', { id: chip.id, ids: [...new Set(ids)] });
+    });
+    return open;
+  }
+
   /** The chips above the text: the editor context first (selection, then file), then what was attached. O(chips). */
   function renderChips() {
     const nodes = [];
@@ -193,7 +217,8 @@
     if (context && context.file && !dropped.has('file')) nodes.push(chipItem(icon('file'), context.file.name, t('cmp.file.drop'), () => dropped.add('file')));
     for (const chip of visibleChips()) {
       const thumb = chip.kind === 'image' ? thumbs.get(chipKey(chip)) : undefined;
-      const visual = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
+      const picture = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
+      const visual = chip.kind === 'image' ? viewButton(chip, picture) : picture;
       nodes.push(chipItem(visual, chip.token ? t('cmp.image', { n: chip.token }) : chip.name, t('cmp.chip.remove'), () => removeChip(chip)));
     }
     el.chips.hidden = nodes.length === 0;
@@ -699,6 +724,7 @@
   function popKey(event) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
+      arrowed = true;
       setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
     } else if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement))) {
       const node = options()[active];
@@ -764,6 +790,7 @@
 
   function onInput() {
     const text = el.text.value;
+    arrowed = false;
     renderAll();
     saveDraft();
     const at = logic.mentionAt(text, el.text.selectionStart);
@@ -795,7 +822,11 @@
   function send() {
     const text = el.text.value;
     const shown = visibleChips();
-    if ((!text.trim() && !shown.length) || !session.live || session.readOnly) return;
+    // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
+    // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
+    // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
+    const leaving = isLeaveCommand(text);
+    if ((!text.trim() && !shown.length) || (!leaving && (!session.live || session.readOnly || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
       sendWhenNamed = true;
       return;
@@ -807,7 +838,13 @@
     if (bubble) {
       pending.set(clientId, text);
       if (session.working) queued.add(clientId);
-      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text);
+      // The box's own thumbnails go with the waiting bubble, so its [Image #N] tokens draw as chips with a picture before the transcript holds the files.
+      const pics = {};
+      for (const chip of shown) if (chip.token && thumbs.has(chipKey(chip))) pics[chip.token] = thumbs.get(chipKey(chip));
+      for (const chip of shown) if (chip.token && !(chip.token in pics)) pics[chip.token] = '';
+      const waiting = [clientId, session.working ? 'queued' : 'sending', text];
+      if (Object.keys(pics).length) waiting.push(pics);
+      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
     }
     // The pictures go in the order of their tokens, then the other files; a chip whose token left the text is not sent and the host drops it.
     const order = logic.tokenNumbers(text);
@@ -852,7 +889,7 @@
 
   /** Send what is queued now; the host holds this until a send in flight reached the channel. */
   function flushQueue() {
-    if (queued.size && session.working) post('composer.sendNow');
+    if (queued.size && session.working && session.waiting !== true) post('composer.sendNow');
   }
 
   /**
@@ -875,7 +912,35 @@
 
   const MODIFIER_KEYS = ['Shift', 'Control', 'Alt', 'Meta'];
 
+  /**
+   * A picture token is one unit for the delete keys: Backspace, Delete and, with Ctrl or Alt, the word keys remove the whole `[Image #N]` when the
+   * key reaches into it (the chip goes with it: it is only shown while its token is in the text). `execCommand('delete')` keeps the change one step
+   * of the box's own undo. Returns true when it took the key.
+   */
+  function deleteToken(event) {
+    if ((event.key !== 'Backspace' && event.key !== 'Delete') || event.isComposing || event.shiftKey || event.metaKey) return false;
+    const range = logic.atomicRange(el.text.value, el.text.selectionStart, el.text.selectionEnd, event.key, event.ctrlKey || event.altKey);
+    if (!range) return false;
+    event.preventDefault();
+    el.text.setSelectionRange(range.start, range.end);
+    if (document.execCommand && document.execCommand('delete')) return true;
+    const value = el.text.value;
+    el.text.value = value.slice(0, range.start) + value.slice(range.end);
+    el.text.setSelectionRange(range.start, range.start);
+    onInput();
+    return true;
+  }
+
+  /** A selection that covers part of a token takes in the whole token (after a mouse selection or Shift with the arrow keys). */
+  function snapSelection() {
+    const { selectionStart: start, selectionEnd: end } = el.text;
+    if (start === end) return;
+    const grown = logic.growOverTokens(el.text.value, start, end);
+    if (grown.start !== start || grown.end !== end) el.text.setSelectionRange(grown.start, grown.end, el.text.selectionDirection);
+  }
+
   function onKeydown(event) {
+    if (deleteToken(event)) return;
     const leave = leaveNext;
     if (!MODIFIER_KEYS.includes(event.key)) leaveNext = false;
     if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
@@ -885,7 +950,11 @@
     if (popKind === 'mention' || (popKind === 'menu' && logic.isSlashStart(el.text.value))) {
       if (event.key === 'Enter' || event.key === 'Tab') {
         const node = options()[active];
-        if (node && node.run) {
+        // A command typed in full is sent by Enter, not completed or replaced by whichever menu row is highlighted: what the key does must not
+        // depend on which rows the filter happens to match or on whether the session's command list has arrived (`/exit` closes the tab). Moving
+        // the highlight with the arrow keys is the user choosing a row, and that choice stands.
+        const typedInFull = event.key === 'Enter' && !arrowed && isCompleteCommand(el.text.value);
+        if (node && node.run && !typedInFull) {
           event.preventDefault();
           node.run();
           return;
@@ -1219,7 +1288,11 @@
     leaveNext = false;
     renderBorder();
   });
-  el.text.addEventListener('keyup', () => saveDraft());
+  el.text.addEventListener('keyup', () => {
+    snapSelection();
+    saveDraft();
+  });
+  el.text.addEventListener('mouseup', snapSelection);
   el.send.addEventListener('click', () => !isOff(el.send) && send());
   el.queue.addEventListener('click', () => !isOff(el.queue) && send());
   el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));

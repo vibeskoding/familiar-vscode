@@ -25,7 +25,7 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | One window at a time | The suite runs in one window; the reload check starts a second window after the first has ended |
 | Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
 | Result | Exit code 0 when every test passes. On a failure the run folder `.cache/e2e/run-*` is kept with `results.txt`, the VS Code logs, the calls the fake CLI received and a screenshot per failed test; on success it is removed |
-| Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check |
+| Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check; `FAMILIAR_E2E_ONLY=dialog` runs only the dialog suite |
 | Flake check | `FAMILIAR_E2E_REPEAT=10 FAMILIAR_E2E_ONLY=familiar node test/e2e/run.js` repeats the main journeys 10 times in one window; with `FAMILIAR_E2E_ONLY` set, `moving`, `inline-actions` and `remove-restore` repeat too (`FAMILIAR_E2E_ONLY=moving FAMILIAR_E2E_REPEAT=20`; `remove` takes about 35 s a round, so give it `FAMILIAR_E2E_SUITE_WATCHDOG_MS=1000000`). `npm run test:e2e` builds first; a direct `node test/e2e/run.js` does not |
 
 If the download is slow (the built-in downloader took more than 15 minutes for 347 MB on one machine, while `curl` of the
@@ -66,6 +66,7 @@ flowchart TD
 | Session | `test/e2e/lib/session.js` | Activates the extension and resets every test to the same start: fixture state, the synthetic Claude folder restored with its modification times, default settings, no search, no notice, no terminal, no leftover process, and the default sidebar drawn |
 | Tests | `test/e2e/suite/*.e2e.js` | Seven files, listed below. `suite/index.js` runs them with `node:test` inside the extension host |
 | Reload check | `test/e2e/reload-check.js` | Reload Window ends the extension host that runs the suite and the window quits with it, so it is checked in a second window without a test runner, driven from the launcher over DevTools: Show Familiar, open a node in each section, Developer: Reload Window from the command palette, read the three sections |
+| Dialog suite | `test/e2e/dialog-suite/`, `test/e2e/fixtures/dialog-runner/`, `runDialogSuite` in `run.js` | VS Code refuses every modal dialog in a window started with `--extensionTestsPath` (`skipDialogs()`: extension development and a tests location; log line "DialogService: refused to show dialog in tests", checked on 1.151.1 on 2026-12-22 by the effect: the host's question never appeared). The tests that need a real modal (the mode picker, FC-CMP-16) run in a third window without that flag: a manifest-only extension runs the same `suite/index.js` runner on startup and writes `dialog-done.json`; the dialog is read and answered over DevTools (`.monaco-dialog-box`, custom dialog style). A native OS dialog (macOS default style) cannot be read by any test |
 
 Why DevTools: the extension API cannot read what another extension's tree view shows, and Familiar exposes no test hook for
 rows, so rows are read from the rendered workbench. The selectors (`.part.sidebar .pane-header`, `.monaco-list-row`,
@@ -278,6 +279,17 @@ What a run does, with a timeout on every step and no secret:
    Familiar's `run`, `AgentsSource.list()` must return `[]` from `claude agents --json --all`, the process table must read this process
    with the operating system's own tool (`/proc`, `ps`, PowerShell), and a wrong path must reject with `ENOENT`.
 3. Runs the script again with no CLI installed and requires a non-zero exit, so the check is known to be able to fail.
+4. `node test/canary/hook-env.js <prefix>` (terminal approval cards, no account): renders Familiar's approval plugin, then asks the real
+   CLI `claude plugin list --json` with `CLAUDE_CODE_PLUGIN_DIRS` set to the value `src/core/plugin-env.js` builds (the platform's own
+   delimiter; a folder with a space). The plugin must pass `claude plugin validate` and be listed once, as scope `session`, for that
+   value and for each shape the editor's concatenation can give (a user folder after, before and on both sides of ours); it must not be
+   listed with no variable or with a relative folder. The same script runs again with no CLI and must fail. A hook fires only after a model
+   call, so this does not prove an answer; that is `test/canary/hook-live.js` (below).
+
+`test/canary/hook-live.js <launcher>` is a by-hand check with an account (not in CI): four transient `claude -p --model haiku` runs in a
+private `HOME`, each asking for one file write, with the real plugin and hook program and a `HookSpool` standing in for the window. Result
+of 2026-12-22 on Linux, CLI 2.1.348: window answers allow, the file is written; window answers no, it is not; a window with no tab (never acknowledges), the hook falls open after 2 s and the `-p`
+run denies; no window, the hook asks nobody and the `-p` run denies. It starts no background job and reads nothing of the real `~/.claude`.
 
 Run it locally (the download is about 250 to 320 MB; use a folder under `.cache/`):
 

@@ -5,7 +5,7 @@
 /* The layer covers the chat area: beside the Bookmarks pane when it is open, over the whole area when the pane covers it (FC-CGP-05). */
 .sq {
   position: absolute;
-  inset: 0;
+  inset: var(--familiar-hdr-h, var(--familiar-header-height)) 0 var(--familiar-cmp-h, 0px);
   z-index: var(--familiar-sq-layer);
   display: grid;
   place-items: center;

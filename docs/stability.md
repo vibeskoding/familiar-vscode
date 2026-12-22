@@ -25,13 +25,13 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 | Groups and aliases | `familiar.moveToGroup`, `familiar.ungroup`, `familiar.newGroup`, `familiar.renameGroup`, `familiar.deleteGroup`, `familiar.renameAlias`, `familiar.resetAlias`, `familiar.groupByFolder.background`, `familiar.groupByCustom.background` |
 | All sessions of a folder or group | `familiar.group.stop`, `familiar.group.kill`, `familiar.group.archive`, `familiar.group.unarchive`, `familiar.group.remove`, `familiar.group.removeArchived`, `familiar.group.delete`, `familiar.group.moveHere`, `familiar.group.moveToFolder` |
 | Search, sort and tree | `familiar.search`, `familiar.clearSearch`, `familiar.sort`, `familiar.expandAll.projects`, `familiar.collapseAll.projects`, `familiar.expandAll.background`, `familiar.collapseAll.background`, `familiar.expandAll.search`, `familiar.collapseAll.search` |
-| Settings and support | `familiar.openSettings`, `familiar.copyDiagnostics` |
+| Settings and support | `familiar.openSettings`, `familiar.copyDiagnostics`, `familiar.stopTerminalCards` |
 
 The id of the trash command still says "permanently" although its label is **Delete…**; ids do not follow labels.
 
 ### Settings
 
-A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface. The scope of a setting (where a user can set it) is: `familiar.claudePath` is `machine`, `familiar.digest.answerMode` is `machine`, `familiar.digest.enabled` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
+A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface. The scope of a setting (where a user can set it) is: `familiar.claudePath` is `machine`, `familiar.digest.answerMode` is `machine`, `familiar.digest.enabled` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.cards.terminalSessions` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
 
 | Key | Type | Values |
 |---|---|---|
@@ -50,6 +50,8 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.pollSeconds` | number | any number from 2 |
 | `familiar.hiddenPollSeconds` | number | any number from 10 |
 | `familiar.claudePath` | string | any path or program name |
+| `familiar.cards.keyAnswers` | boolean | true or false |
+| `familiar.cards.terminalSessions` | boolean | true or false |
 | `familiar.otherFolderOpen` | string | `ask`, `currentWindow`, `folderWindow`, `move` |
 | `familiar.move.addPreviousFolder` | boolean | true or false |
 | `familiar.background.groupBy` | string | `folder`, `custom` |

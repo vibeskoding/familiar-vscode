@@ -40,7 +40,7 @@ const SESSION = (extra = {}) => ({
   version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
 });
 const ID = (n) => `17660000000000000${String(n).padStart(3, '0')}-${n}`;
-const CARD = { id: ID(1), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm', terminalOnly: false, title: 'Run this command?', input: 'rm -rf build', risks: ['Deletes files'], options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }], fields: [] };
+const CARD = { id: ID(1), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm', title: 'Run this command?', input: 'rm -rf build', risks: ['Deletes files'], options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }], fields: [] };
 const AGENT_ROWS = [
   { ref: 'a1', kind: 'main', depth: 0, label: '', task: '', state: 'working', last: 'Edit src/a.js', ms: 61000 },
   { ref: 'a2', kind: 'agent', depth: 1, label: 'reviewer', task: 'Check the parser', state: 'running', tokens: 221700, tools: 14, ms: 65000, last: 'Read /p/a.js' },
@@ -196,10 +196,10 @@ test('tool rows and groups say which tool and which state: name, expanded and pr
   }
 });
 
-test('the tab order follows the layout contract: header, transcript, cards, composer, and every stop is a control', { skip }, async () => {
+test('the tab order follows the layout contract: header, transcript, pane, task list, cards, composer, and every stop is a control', { skip }, async () => {
   const page = await open();
   try {
-    const regionOf = `(() => { const e = document.activeElement; if (e.closest('header')) return 0; if (e.closest('main')) return 1; if (e.closest('aside:not([hidden])')) return 2; if (e.closest('#crd')) return 3; if (e.closest('#composer-region')) return 4; return -1; })()`;
+    const regionOf = `(() => { const e = document.activeElement; if (e.closest('header')) return 0; if (e.closest('main')) return 1; if (e.closest('aside:not([hidden])') || e.closest('#tx-todo')) return 2; if (e.closest('#crd')) return 3; if (e.closest('#composer-region')) return 4; return -1; })()`;
     const seen = [];
     let last = -1;
     for (let i = 0; i < 60; i += 1) {

@@ -1,9 +1,11 @@
 'use strict';
 // The approval hook protocol between the CLI's PermissionRequest hook program (media/hook) and the extension (no `vscode` import).
 // Layout of one spool folder (mode 0700, owned by the user):
-//   lease            expiry in epoch seconds; rewritten by the extension while it listens. No fresh lease: the hook never waits.
+//   lease/<window>   expiry in epoch seconds, one file per listening window, rewritten while it listens. No window listening now or
+//                    lately: the hook never waits; none now but one lately: it waits for one to return.
 //   req/<id>.json    the raw stdin of one blocking request, present only while the hook waits
-//   dec/<id>         the decision JSON the hook prints, written once (first writer wins, see hook-spool.js)
+//   dec/<id>         `<signature>\n<decision JSON>`, written once (first writer wins, see hook-spool.js); the hook prints the JSON only when
+//                    the signature verifies under its public key (spool-auth.js)
 //   cancel/<id>      the extension asks the hook to stop waiting (answered elsewhere, no panel, too large)
 //   events.jsonl     one metadata line per event (never the tool input), appended by every hook process
 // Everything read from these files is untrusted input: size caps and schema checks here, before anything is shown or acted on.
@@ -11,8 +13,11 @@ const ids = require('./ids');
 
 const PROTOCOL = 1;
 const LIMITS = Object.freeze({
-  /** A request file larger than this is not shown as a card: the terminal dialog stays (the extension cancels the wait). */
-  REQUEST_BYTES: 256 * 1024,
+  /**
+   * The most one request file may hold. A tool input is text the model wrote, so it is bounded by the context window; this bound only keeps a
+   * runaway file from filling the host's memory (the file is read whole to parse it). A request below it is always answerable in a card.
+   */
+  REQUEST_BYTES: 64 * 1024 * 1024,
   /** A decision file the hook would print. */
   DECISION_BYTES: 64 * 1024,
   /** One line of events.jsonl, and the most that one scan reads from the file. */
@@ -20,15 +25,13 @@ const LIMITS = Object.freeze({
   EVENTS_SCAN_BYTES: 1024 * 1024,
   /** Characters of a free text typed in a card (the note of a refusal, an "other" answer). */
   NOTE_CHARS: 2000,
-  /** Most requests one scan looks at (a flood of files cannot make a scan unbounded). */
-  MAX_REQUESTS: 200,
 });
 const CARD_ID = /^\d{10,20}-\d{1,10}$/;
 const TOOL_NAME_CHARS = 200;
 const MODE_CHARS = 40;
 const EVENT_NAMES = Object.freeze(['PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const EVENT_WHATS = Object.freeze(['request', 'end', 'state']);
-const END_REASONS = Object.freeze(['decided', 'cancelled', 'timeout', 'term', 'lease']);
+const END_REASONS = Object.freeze(['decided', 'cancelled', 'timeout', 'term', 'lease', 'noack']);
 const EDIT_TOOLS = Object.freeze(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -45,14 +48,16 @@ function spoolPaths(dir, path = require('path')) {
   };
   return {
     dir,
-    lease: path.join(dir, 'lease'),
+    leaseDir: path.join(dir, 'lease'),
     events: path.join(dir, 'events.jsonl'),
     reqDir: path.join(dir, 'req'),
     decDir: path.join(dir, 'dec'),
     cancelDir: path.join(dir, 'cancel'),
+    ackDir: path.join(dir, 'ack'),
     req: (id) => `${named('req')(id)}.json`,
     dec: named('dec'),
     cancel: named('cancel'),
+    ack: named('ack'),
   };
 }
 

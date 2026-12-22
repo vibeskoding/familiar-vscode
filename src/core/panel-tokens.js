@@ -6,11 +6,14 @@
 
 /** Lengths and other plain values. */
 const SIZES = Object.freeze({
-  'font-family': 'var(--vscode-font-family)',
-  'font-size': 'var(--vscode-font-size)',
-  // Body text of the transcript (LC-030): the host's chat font settings win; an older host that lacks them gets the editor chrome font.
-  'chat-font-family': 'var(--vscode-chat-font-family, var(--vscode-font-family))',
-  'chat-font-size': 'var(--vscode-chat-font-size, var(--vscode-font-size))',
+  // The two font stacks (LC-TYPE-01 to LC-TYPE-03, spec-font 2026-12-22, provisional): the chat text and every control draw in an Arial-metric sans, code in a plain
+  // monospace, and neither follows the host's UI or editor font. System and generic families only (no font file ships); Arial on Windows and macOS,
+  // Liberation Sans and Arimo (metric-compatible) on Linux, the generic family last. The host font variables are not part of a stack.
+  'font-sans': 'Arial, "Liberation Sans", Arimo, Helvetica, sans-serif',
+  'font-mono': '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace',
+  // Body size (LC-TYPE-04, spec-font 2026-12-22): 14 on a 21 pitch (LC-030), no longer the host's 13.
+  'font-size': '14px',
+  'chat-font-size': '14px',
   'divider-width': '1px',
   'focus-width': '1px',
   // The smallest target of a control (WCAG 2.5.8, 24 x 24): a text button shorter than this gets it by padding that its negative margin takes back.
@@ -86,11 +89,20 @@ const SIZES = Object.freeze({
   'tx-bubble-radius': '12px',
   'tx-reply-gap': '10px',
   'tx-turn-gap': '38px',
+  // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
+  // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
+  'tx-user-gap': '10px',
+  'tx-note-line': '14px',
+  'tx-note-gap': '4px',
+  // Space before a chip's thumbnail, so the picture sits inside the chip's fill and not on its edge.
+  'tx-chip-inset': '3px',
   'tx-time-gap': '9px',
-  // Code text (OD-7): the starting size before the page measures the fonts (LC-233, UNVERIFIED), and the fixed pitch (LC-231).
-  'tx-code-size': '11px',
+  // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
+  // The mono family is fixed (font-mono), so the size no longer follows the x-height of the user's editor font (OD-7 calibration retired).
+  'tx-code-size': '12.25px',
+  // Inline code in running text (LC-TYPE-04 final rows, 2026-12-22): 13 px, 0.93 of the body (two captures give an inline advance of 14 device px).
+  'tx-inline-code-size': '13px',
   'tx-code-line': '16px',
-  'code-font': 'var(--vscode-editor-font-family, monospace)',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
@@ -124,6 +136,11 @@ const SIZES = Object.freeze({
   // Clear space under the last item (LC-043, LC-240: 45 at least), first line centre 22.6 under a table (LC-242: 12 clear), the opaque mask under
   // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
   'tx-end-clear': '45px',
+  // Floating bars (owner decision A, 2026-12-22; ours, no reference measure): the transcript is as tall as the panel, the header and the dock (task list, cards,
+  // composer) float over it. The fade is the strip under the header and above the dock where the text dissolves, so it never meets a button or the box.
+  'bar-fade': '16px',
+  'hdr-layer': '4',
+  'dock-layer': '3',
   'tx-table-after-gap': '12px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
@@ -267,7 +284,9 @@ const COLOURS = Object.freeze({
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours
   // (R7 of the render spike: the page has no token colours of the editor, the nearest theme variables are the symbol icon colours).
-  activity: 'var(--vscode-progressBar-background)',
+  // The activity role (running mark, working dots, running disc and halo): Familiar's amber in dark and light (FIXED); a high-contrast theme's own
+  // contrast colour, else the progress bar colour, for every other kind.
+  activity: 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
@@ -381,6 +400,28 @@ const FIXED = Object.freeze({
     'dg-action': '#989899',
     'dg-underline': '#79797A',
     'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
+    // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
+    // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
+    activity: '#FF9A1F',
+    // Agents popup (contract LC-336, sampled from the owner's captures 2026-12-22); each keeps its theme variable in agents-tokens COLOURS.
+    'agt-surface': '#1D1E1F',
+    'agt-border': '#373839',
+    'agt-backdrop': '#000000', // with agt-backdrop-alpha: a 50 % black overlay over the whole panel
+    'agt-title-ink': '#D6D6D6',
+    'agt-text-ink': '#BFBFBF',
+    'agt-muted-ink': '#A6A6A6',
+    'agt-hover-ink': '#BFBFBF',
+    'agt-hover': '#292A2B',
+    'agt-tree': '#414243',
+    'agt-divider': '#2E2F30',
+    'agt-done': '#5FB983',
+    'agt-box-fill': '#171819',
+    'agt-box-border': '#323334',
+    'agt-prompt-fill': '#2E2E2F',
+    'agt-button-border': '#3B3C3D',
+    'agt-button-ink': '#CCCCCC',
+    'agt-underline': '#838383',
+    'agt-scroll-thumb': '#767676',
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
@@ -393,6 +434,9 @@ const FIXED = Object.freeze({
     'hl-property': '#001080',
     'hl-meta': '#23758D',
     'hl-comment': '#008000',
+    // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
+    // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
+    activity: '#BA6C00',
   }),
 });
 

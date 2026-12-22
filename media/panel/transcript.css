@@ -1,6 +1,6 @@
 /* Familiar chat panel: the transcript (layout contract LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235).
    Only the custom properties of src/core/panel-tokens.js are used: no literal colour, and no literal measure for a contract value.
-   Code text takes its size from --familiar-tx-code-size, which the page sets from the x-height of the two fonts (OD-7, code-size.js). */
+   Code text takes its size from --familiar-tx-code-size (0.875 of the body). */
 
 .column {
   display: flex;
@@ -30,7 +30,7 @@
 
 .tx-status {
   position: absolute;
-  inset: var(--familiar-tx-status-pad) var(--familiar-column-margin);
+  inset: calc(var(--familiar-hdr-h, var(--familiar-header-height)) + var(--familiar-tx-status-pad)) var(--familiar-column-margin) calc(var(--familiar-cmp-h, 0px) + var(--familiar-tx-status-pad));
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -58,12 +58,20 @@
   overflow-anchor: none;
   /* Body text follows the host's chat font settings (LC-030). Assumption: these variables may be missing in older hosts (engine 1.94
      minimum, not verified); the editor font is then the fallback. */
-  font-family: var(--familiar-chat-font-family);
+  font-family: var(--familiar-font-sans);
   font-size: var(--familiar-chat-font-size);
   color: var(--familiar-text);
   line-height: var(--familiar-tx-body-line);
   /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
   scrollbar-gutter: stable both-edges;
+  /* The header and the dock float over the list: the paddings keep the first and the last line clear of them, and scroll-padding keeps a focused or revealed element clear too. */
+  padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+  scroll-padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+}
+
+/* The thumb travels only between the bars, so it is never under one. */
+.tx-scroller::-webkit-scrollbar-track {
+  margin-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
 }
 
 /* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
@@ -141,6 +149,7 @@
    behind it (the top gap and the side margins, so no text shows around the rounded corners); the text under the bubble is hidden for a few px, then fades in. The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
+  /* The sticky edge is the scroller's content edge, which the header-height padding already puts under the header. */
   top: 0;
   z-index: 2;
   height: 0;
@@ -231,6 +240,12 @@
   padding-top: var(--familiar-tx-turn-gap);
 }
 
+/* The 38 is the gap from a reply to a bubble; a bubble after a bubble is closer, and so is the first waiting message after a sent one (the tail is a sibling of the rows). */
+.tx-item.user + .tx-item.user,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  padding-top: var(--familiar-tx-user-gap);
+}
+
 .tx-item.reply {
   position: relative;
 }
@@ -285,7 +300,7 @@
 }
 
 .bubble-text.slash {
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
 }
 
@@ -297,12 +312,25 @@
   margin-bottom: var(--familiar-tx-chips-gap);
 }
 
+/* The attachment chip is a button (it opens the picture larger): reset the button look, only on a button, so the inline-code chip of a table cell keeps its own padding. */
+/* (:where keeps the specificity of a bare class, so the rules of `.chip` below win.) */
+:where(button).chip {
+  padding-block: 0;
+  padding-inline-start: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
   gap: var(--familiar-tx-chip-pad-x);
   height: var(--familiar-tx-chip-row-height);
-  padding-inline-end: var(--familiar-tx-chip-pad-x);
+  padding-inline: var(--familiar-tx-chip-inset) var(--familiar-tx-chip-pad-x);
+  /* The text box breaks anywhere to fit; a chip must not shrink under its thumbnail and label (they overlapped). */
+  overflow-wrap: normal;
+  white-space: nowrap;
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-bg);
   color: var(--familiar-muted);
@@ -326,6 +354,14 @@
 }
 
 /* A chip inside the text sits on the text line like a word. */
+.chip:is(button):hover {
+  background: var(--familiar-hover);
+}
+
+.chip:is(button):focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .chip.inline {
   vertical-align: middle;
   margin-inline: 1px;
@@ -361,10 +397,15 @@
 }
 
 .delivery {
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-note-gap);
+  line-height: var(--familiar-tx-note-line);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
   text-align: end;
+}
+
+.delivery:empty {
+  display: none;
 }
 
 .delivery[data-state="failed"] {
@@ -381,9 +422,10 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--familiar-tx-chip-pad-x);
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-note-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
+  line-height: var(--familiar-tx-note-line);
 }
 
 /* ----- reply text (LC-030 to LC-032, LC-047) ----- */
@@ -571,6 +613,7 @@
   display: inline-flex;
   align-items: center;
   min-block-size: var(--familiar-target-min);
+  min-inline-size: var(--familiar-target-min);
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
@@ -603,7 +646,7 @@
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-/* ----- code surfaces (OD-7: size from --familiar-tx-code-size, pitch fixed at 16) ----- */
+/* ----- code surfaces (size from --familiar-tx-code-size, pitch fixed at 16) ----- */
 
 .code-text,
 .md code,
@@ -611,7 +654,7 @@
 .diff-row code,
 .kvbox .out,
 .cmd .out {
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -629,6 +672,7 @@
   background: var(--familiar-inline-code-bg);
   color: var(--familiar-inline-code-text);
   overflow-wrap: anywhere;
+  font-size: var(--familiar-tx-inline-code-size);
   vertical-align: baseline;
 }
 
@@ -1145,7 +1189,7 @@ figure.code:focus-within .code-copy,
 
 .row-line .file-link {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: var(--familiar-target-min);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1313,7 +1357,7 @@ figure.code:focus-within .code-copy,
 .prompt {
   flex: none;
   color: var(--familiar-muted);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -1432,7 +1476,7 @@ figure.code:focus-within .code-copy,
   width: calc(var(--familiar-tx-gutter-pad) + var(--familiar-tx-gutter-number));
   padding-inline-start: var(--familiar-tx-gutter-pad);
   color: var(--familiar-line-number);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -1441,7 +1485,7 @@ figure.code:focus-within .code-copy,
   flex: none;
   width: calc(var(--familiar-tx-gutter-marker) - 1ch);
   text-align: center;
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -1817,7 +1861,7 @@ button.shell-label:focus-visible {
 .tx-latest {
   position: absolute;
   left: var(--familiar-tx-column-centre, 50%);
-  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-tx-todo-height, 0px));
+  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-cmp-h, 0px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1982,8 +2026,7 @@ figure.diagram .diagram-source {
   margin-inline: auto;
   padding-inline: var(--familiar-column-margin);
   border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  background: var(--familiar-bg);
-  font-family: var(--familiar-chat-font-family);
+  font-family: var(--familiar-font-sans);
   font-size: var(--familiar-chat-font-size);
 }
 

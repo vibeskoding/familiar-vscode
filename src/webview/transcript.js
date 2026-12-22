@@ -20,7 +20,6 @@ const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
 const { jump: footnoteJump } = require('./footnotes');
-const { codeSizeFor } = require('./code-size');
 const { safeUrl } = require('../core/panel-links');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
@@ -44,12 +43,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const root = byId('transcript');
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
-  // The pinned task list sits under the scrolling list and above the composer; the jump button rises with it.
-  const todoDock = createTodoDock({
-    root: byId('tx-todo'),
-    t: (key, vars) => t(key, vars),
-    onResize: () => root.style.setProperty('--familiar-tx-todo-height', `${byId('tx-todo').hidden ? 0 : byId('tx-todo').offsetHeight}px`),
-  });
+  // The pinned task list is the top row of the dock that floats over the bottom of the list; the dock's measured height keeps the list and the jump button clear of it.
+  const todoDock = createTodoDock({ root: byId('tx-todo'), t: (key, vars) => t(key, vars) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let copy = FALLBACK_COPY;
@@ -236,6 +231,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   };
   new ResizeObserver(placeLatest).observe(el.scroller);
   placeLatest();
+  // The header or the dock changed height (panel.js sets the paddings in the same frame): a view at the end stays at the end, so the last line never slips under the composer.
+  window.addEventListener('familiar:layout', () => {
+    if (list && list.stick) list.scrollToEnd();
+  });
 
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
@@ -304,20 +303,29 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
   }
 
+  /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
+  const pendingPics = new Map();
+
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
-  function setDelivery(clientId, state, text) {
+  function setDelivery(clientId, state, text, pics) {
     let bubble = ui.delivery.get(clientId);
     if (state === 'sent' || state === 'gone') {
       removeDelivery(clientId);
       return;
     }
-    if (!bubble) {
+    const created = !bubble;
+    if (created) {
       bubble = h('div', { class: 'tx-item user pending', 'data-client': clientId }, h('div', { class: 'bubble' }, h('div', { class: 'bubble-text' })), h('div', { class: 'delivery' }));
       ui.delivery.set(clientId, bubble);
       placePending(bubble);
     }
     bubble.dataset.state = state;
-    if (typeof text === 'string') bubble.querySelector('.bubble-text').textContent = text;
+    if (isObject(pics)) pendingPics.set(clientId, pics);
+    if (typeof text === 'string') {
+      const box = bubble.querySelector('.bubble-text');
+      if (itemRenderer) box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId)));
+      else box.textContent = text;
+    }
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
     line.dataset.state = state;
@@ -327,7 +335,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
     }
     renderQueueBar();
-    if (list.stick) list.scrollToEnd();
+    // Sending is a request to follow the conversation: a new bubble (or a Send now) snaps the view to the end in this task, instantly and even
+    // when the reader had scrolled up, and again once the next frame's layout has settled (a late row height must not leave it under the composer).
+    if (created || state === 'sending') snapToEnd();
+    else if (list.stick) list.scrollToEnd();
+  }
+
+  function snapToEnd() {
+    list.scrollToEnd();
+    requestAnimationFrame(() => {
+      if (list.stick) list.scrollToEnd();
+    });
   }
 
   /** Remove the pending bubble of `clientId` (Sent, a send that was refused and whose text went back into the box, or an entry taken back). */
@@ -335,6 +353,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    pendingPics.delete(clientId);
     renderQueueBar();
   }
 
@@ -571,6 +590,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
     plan: (target) => post('transcript.plan', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
+    'view-image': (target) => post('transcript.view', { epoch, item: itemOf(target), n: Number(target.dataset.n) }),
     'full-msg': (target) => post('transcript.full', { epoch, item: itemOf(target), row: 0 }),
     'more-rows': (target) => {
       const index = itemOf(target);
@@ -681,35 +701,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     gap: token('sel-gap'), margin: token('sel-margin'),
   });
 
-  // ---------- code size (OD-7), theme, lifecycle ----------
-
-  /** Set the size of code text from the x-height of the two fonts (LC-230): the token keeps its starting value when a font cannot be measured. */
-  function calibrate() {
-    const style = getComputedStyle(el.scroller);
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-font-family').trim() || 'monospace';
-    const canvas = document.createElement('canvas');
-    const size = codeSizeFor({ bodyFamily: style.fontFamily, bodySize: Number.parseFloat(style.fontSize), codeFamily: mono, canvas });
-    const root = document.documentElement.style;
-    // Written only when it changes: the root style attribute is watched below, and an equal write must not wake the watcher again.
-    if (size && root.getPropertyValue('--familiar-tx-code-size') !== `${size}px`) root.setProperty('--familiar-tx-code-size', `${size}px`);
-  }
+  // ---------- theme, lifecycle ----------
 
   build();
-  calibrate();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(calibrate);
-  const themeWatcher = new MutationObserver(() => {
-    calibrate();
-    diagrams.themeChanged();
-  });
+  const themeWatcher = new MutationObserver(() => diagrams.themeChanged());
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  // A change of the editor or chat font settings arrives as new variables on the root element: measure the code size again.
-  const fontWatcher = new MutationObserver(calibrate);
-  fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
     themeWatcher.disconnect();
-    fontWatcher.disconnect();
     list.dispose();
     agentSub.dispose();
     colourer.clear();
@@ -721,7 +721,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
   sideQuestion = mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
-  mountAgents({ panel, t });
+  mountAgents({
+    panel, t, renderMarkdown, openRows: ui.openRows, sessionTitle: () => (document.getElementById('title') || {}).textContent || '',
+    // The agent's own tool calls are drawn by the transcript's group renderer, as one synthetic item with an index no list item has.
+    renderTools: (rows, index) => {
+      ui.openGroups.add(index);
+      return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
+    },
+  });
   // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
   const digest = mountDigest({ panel, t });
   if (digest) {

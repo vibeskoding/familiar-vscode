@@ -40,7 +40,10 @@ class VirtualList {
     this.syncing = false;
     this.disposed = false;
     this.revision = 0;
-    scroller.addEventListener('scroll', () => this.onScrolled());
+    this.hold = undefined;
+    this.watched = new Set();
+    this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => this.onResized(entries)) : undefined;
+    scroller.addEventListener('scroll', () => this.onScrolled(), { passive: true });
   }
 
   /** Replace everything (`transcript.init`): estimates for every item, the first window, and the scroll position to restore. */
@@ -225,12 +228,88 @@ class VirtualList {
     }
     for (const el of fresh) this.settle(el);
     this.measure(order, first, firstVisible);
+    this.watch(order);
     this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
     this.spacer.style.height = `${this.fen.total}px`;
+    this.holdItem();
     if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
     this.syncing = false;
     this.request(missing, firstVisible);
     this.pin(firstVisible);
+  }
+
+  /**
+   * The item the reader just changed (a row opened, a group closed): its top stays where it was on screen, whatever happened to its height.
+   * Taken in `refresh` (not for an item wholly above the view), applied once the item is drawn again and measured, in the same pass, before the frame is painted. Stuck to the end, opening an item
+   * lets the stick go so the header stays; closing one that ends at the end of the list leaves the view there, the last line fully in view.
+   */
+  holdItem() {
+    const hold = this.hold;
+    if (!hold) return;
+    const entry = this.cache.get(hold.index);
+    const el = this.drawn.get(hold.index);
+    if (!entry || !el || el.__rev !== entry.rev) return;
+    this.hold = undefined;
+    // The rows start `lead` px into the scrolled content (padding of the scroller under a header or above a dock): 0 when there is none.
+    const lead = this.spacer.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top + this.scroller.scrollTop;
+    const target = lead + this.fen.prefix(hold.index) - hold.top;
+    const end = this.scroller.scrollHeight - this.scroller.clientHeight;
+    if (this.stick && target >= end - STICK_PX) return;
+    // The reader acted on this item: the view stays on it, even at the end (the stick is let go; it comes back when the view reaches the end again).
+    if (this.stick) {
+      this.stick = false;
+      this.onStick(false);
+    }
+    this.scroller.scrollTop = target;
+    // The browser clamps a position past the end without a scroll event: the view is at the end again, stuck to it.
+    if (this.distanceFromEnd() <= STICK_PX) {
+      this.stick = true;
+      this.onStick(true);
+    }
+  }
+
+  /** Observe the drawn elements, and only those: a height that changes by itself (a picture, a diagram, a table settling) is caught at once. */
+  watch(order) {
+    if (!this.observer) return;
+    const now = new Set(order);
+    for (const el of this.watched) {
+      if (now.has(el)) continue;
+      this.observer.unobserve(el);
+      this.watched.delete(el);
+    }
+    for (const el of order) {
+      if (this.watched.has(el)) continue;
+      this.observer.observe(el);
+      this.watched.add(el);
+    }
+  }
+
+  /**
+   * A drawn item changed height without a pass of ours (resize observers run after layout and before paint). Correct the tree and the scroll
+   * position by what changed above the view, now, so the first visible row does not move; the rest follows on the next pass.
+   */
+  onResized(entries) {
+    if (this.syncing || this.disposed || !this.n) return;
+    const firstVisible = this.fen.indexAt(this.scroller.scrollTop);
+    let shiftAbove = 0;
+    let changed = false;
+    for (const { target, borderBoxSize } of entries) {
+      const i = Number(target.dataset.i);
+      if (!target.dataset.filled || this.drawn.get(i) !== target) continue;
+      const height = borderBoxSize && borderBoxSize.length ? borderBoxSize[0].blockSize : target.getBoundingClientRect().height;
+      if (this.measured[i] && Math.abs(height - this.fen.heights[i]) <= MEASURE_EPSILON) continue;
+      if (i < firstVisible) shiftAbove += height - this.fen.heights[i];
+      this.fen.set(i, height);
+      this.measured[i] = 1;
+      changed = true;
+    }
+    if (!changed) return;
+    this.syncing = true;
+    this.spacer.style.height = `${this.fen.total}px`;
+    if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
+    else if (shiftAbove) this.scroller.scrollTop += shiftAbove;
+    this.syncing = false;
+    this.schedule();
   }
 
   /** Whether item `i` has to be drawn (again): it is loaded and its element is missing or older than its data. */
@@ -349,6 +428,14 @@ class VirtualList {
     const entry = this.cache.get(index);
     if (!entry) return;
     entry.fx = fx;
+    const el = this.drawn.get(index);
+    // The first change of a pass fixes where the item's top is; a second one before the pass keeps it.
+    // An item wholly above the view is not held: what the reader is looking at stays instead (the correction in `measure`).
+    if (el && el.dataset.filled && !this.hold) {
+      const view = this.scroller.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      if (box.bottom > view.top) this.hold = { index, top: box.top - view.top };
+    }
     this.revision += 1;
     entry.rev = this.revision;
     this.schedule();
@@ -356,6 +443,7 @@ class VirtualList {
 
   dispose() {
     this.disposed = true;
+    if (this.observer) this.observer.disconnect();
     if (this.saving !== undefined) this.clearDelay(this.saving);
     this.rows.replaceChildren();
     this.drawn.clear();

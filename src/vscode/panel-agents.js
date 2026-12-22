@@ -12,23 +12,24 @@ const panelProtocol = require('../core/panel-protocol');
 const protocol = require('../core/agents-protocol');
 const composerProtocol = require('../core/composer-protocol');
 const { MainLedger } = require('../core/agents-ledger');
-const { SideFiles, sideDirOf, readDetail, readTranscript, readText, callLine } = require('../core/agents-side');
+const { SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine } = require('../core/agents-side');
+const { modelLabel } = require('../core/composer-session');
 const { buildRows, runningCount } = require('../core/agents-model');
 const { readOutput, FIRST_BYTES, GROWTH } = require('../core/agents-output');
 const { readLines } = require('../core/util');
 const { visibleLine } = require('../core/visible-text');
 const { NOOP } = require('./lifecycle');
 
-const SCHEME = 'familiar-agent';
 /** The popup re-reads this often while it is open and visible (live, every second). */
 const POLL_MS = 1000;
 /** The chip's count may be this old (the composer asks about as often). */
 const COUNT_MAX_AGE_MS = 1000;
 /** Items of the inline transcript asked for in one page. */
 const SUB_PAGE = 100;
+/** Tool calls of the agent's own transcript view asked for in one page. */
+const TRACE_PAGE = 100;
 /** Bytes of the end of the main transcript read for the main agent's last action. */
 const TAIL_BYTES = 128 * 1024;
-const KEEP_TEXTS = 3;
 
 /** Opaque, stable names for rows: `a1`, `a2`, ... by node key. */
 class Refs {
@@ -46,57 +47,26 @@ class Refs {
   }
 }
 
-class AgentTexts {
-  constructor() {
-    this.items = new Map();
-    this.counter = 0;
-  }
-
-  add(text) {
-    this.counter += 1;
-    const key = `agent-${this.counter}.txt`;
-    this.items.set(key, text);
-    while (this.items.size > KEEP_TEXTS) this.items.delete(this.items.keys().next().value);
-    return vscode.Uri.from({ scheme: SCHEME, path: `/${key}` });
-  }
-
-  provideTextDocumentContent(uri) {
-    return this.items.get(uri.path.slice(1)) || '';
-  }
-
-  dispose() {
-    this.items.clear();
-  }
-}
-
 const wireRow = (node, ref) => ({
   ref, kind: node.kind, depth: node.depth, label: node.label, task: node.task, state: node.state,
   ...(Number.isInteger(node.tokens) ? { tokens: node.tokens } : {}), ...(Number.isInteger(node.tools) ? { tools: node.tools } : {}),
   ...(Number.isFinite(node.ms) ? { ms: Math.floor(node.ms) } : {}), ...(node.last ? { last: node.last } : {}),
+  ...(node.kind === 'main' && node.model ? { model: node.model } : {}), ...(node.kind === 'main' && Number.isInteger(node.ctx) ? { ctx: node.ctx } : {}),
 });
 
 class PanelAgents {
   /**
    * `panels`: `{ post(entry, message), entries (Map), onEmit(listener) }`; `fileOf(entry)` the session's jsonl or undefined; `factsOf(entry)`
-   * `{ live, working }`; `openText(text)` (test seam), `clock`, `pollMs`.
+   * `{ live, working, model?, ctx? }`; `openFile(file)` (test seam: the agent's own file in the editor), `clock`, `pollMs`.
    */
-  constructor({ panels, fileOf, factsOf, openText, clock = Date.now, pollMs = POLL_MS }) {
+  constructor({ panels, fileOf, factsOf, openFile, clock = Date.now, pollMs = POLL_MS }) {
     this.panels = panels;
     this.fileOf = fileOf;
     this.factsOf = factsOf;
     this.clock = clock;
     this.pollMs = pollMs;
-    this.texts = new AgentTexts();
-    this.openText = openText || (async (text) => {
-      const doc = await vscode.workspace.openTextDocument(this.texts.add(text));
-      await vscode.window.showTextDocument(doc, { preview: true });
-    });
+    this.openFile = openFile || openInEditor;
     this.subscription = undefined;
-  }
-
-  /** Register the read-only provider; the disposables go to the container's. */
-  register() {
-    return [vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.texts), this.texts];
   }
 
   /** Add the handlers of the page's `agents.*` messages to `router`, and listen for the Agents menu row and chip. */
@@ -113,7 +83,8 @@ class PanelAgents {
       .on('agents.detail', guarded((e, m) => this.onDetail(e, m.ref)))
       .on('agents.transcript', guarded((e, m) => this.onTranscript(e, m.ref)))
       .on('agents.output', guarded((e, m) => this.onOutput(e, m.ref, m.bytes)))
-      .on('agents.sub', guarded((e, m) => this.onSub(e, m.id, m.before)));
+      .on('agents.sub', guarded((e, m) => this.onSub(e, m.id, m.before)))
+      .on('agents.trace', guarded((e, m) => this.onTrace(e, m.ref, m.before)));
     if (this.panels.onEmit) {
       this.subscription = this.panels.onEmit((event) => {
         if (!event || event.type !== composerProtocol.EVENTS.menuAction || event.row !== 'agents') return;
@@ -152,6 +123,8 @@ class PanelAgents {
       st.side = new SideFiles({ dir: sideDirOf(file, sessionId) });
       st.main = {};
     }
+    st.main.model = facts.model;
+    st.main.ctx = facts.ctx;
     if (st.ledger) {
       const changed = await st.ledger.update();
       await st.side.update();
@@ -240,23 +213,45 @@ class PanelAgents {
     const st = this.state(entry);
     const side = node.file && st.side ? st.side.agents.get(node.file) : undefined;
     let prompt = node.kind === 'agent' ? node.prompt || null : null;
-    let calls = [];
+    let report = null;
+    let reportAt;
     let total = 0;
     if (side) {
-      const detail = await readDetail(side.file, { max: protocol.MAX_CALLS });
+      const detail = await readDetail(side.file);
       if (detail.prompt) prompt = detail.prompt;
-      calls = detail.calls;
+      if (detail.report && node.state !== 'running') ({ report, reportAt } = detail);
       total = detail.total;
     }
     if (entry.disposed) return;
-    this.panels.post(entry, panelProtocol.message('agents.detail', { ref, prompt: prompt === null ? null : prompt.slice(0, protocol.MAX_TEXT), calls, total, canOpen: Boolean(side), canStop: false }));
+    const model = node.model ? modelLabel(node.model) : undefined;
+    this.panels.post(entry, panelProtocol.message('agents.detail', {
+      ref, prompt: prompt === null ? null : prompt.slice(0, protocol.MAX_TEXT), report: report === null ? null : report.slice(0, protocol.MAX_TEXT),
+      ...(reportAt === undefined ? {} : { reportAt }), agentType: node.label, ...(model ? { model } : {}), ...(node.bg ? { mode: 'background' } : {}),
+      total, canOpen: Boolean(side), canStop: false,
+    }));
   }
 
+  /** The agent's own file in the editor, read-only for the session (the file is the CLI's; Familiar never writes it). */
   async onTranscript(entry, ref) {
     const node = this.node(entry, ref);
     const st = this.state(entry);
     const side = node && node.file && st.side ? st.side.agents.get(node.file) : undefined;
-    if (side) await this.openText(await readText(side.file));
+    if (side) await this.openFile(side.file);
+  }
+
+  /** A page of the agent's tool calls as rows the page draws like the main transcript's: the last TRACE_PAGE, or the page before `before`. */
+  async onTrace(entry, ref, before) {
+    const node = this.node(entry, ref);
+    const st = this.state(entry);
+    const side = node && node.file && st.side ? st.side.agents.get(node.file) : undefined;
+    if (!side) {
+      this.panels.post(entry, panelProtocol.message('agents.traceRows', { ref, state: 'none', total: 0, from: 0, rows: [] }));
+      return;
+    }
+    const from = before === undefined ? undefined : Math.max(0, before - TRACE_PAGE);
+    const page = await readTrace(side.file, { cwd: entry.state.cwd, from, count: before === undefined ? TRACE_PAGE : before - from });
+    if (entry.disposed) return;
+    this.panels.post(entry, panelProtocol.message('agents.traceRows', { ref, state: 'ok', total: page.total, from: page.from, rows: page.rows }));
   }
 
   async onOutput(entry, ref, bytes) {
@@ -287,7 +282,16 @@ class PanelAgents {
 
   dispose() {
     if (this.subscription) this.subscription.dispose();
-    this.texts.dispose();
+  }
+}
+
+/** The agent's file in the editor itself (`vscode.open` streams a large file; nothing is copied into memory here), read-only for this session. */
+async function openInEditor(file) {
+  await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true });
+  try {
+    await vscode.commands.executeCommand('workbench.action.files.setActiveEditorReadonlyInSession');
+  } catch {
+    // An editor that lacks the command (before 1.79) shows the file writable: the user's own choice, nothing of ours writes it.
   }
 }
 
@@ -316,4 +320,4 @@ async function mainLast(file) {
   return last || '';
 }
 
-module.exports = { PanelAgents, Refs, SCHEME, POLL_MS };
+module.exports = { PanelAgents, Refs, POLL_MS };

@@ -111,6 +111,26 @@
   object-fit: cover;
 }
 
+.cmp-chip-item .cmp-view {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-cmp-thumb-radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cmp-chip-item .cmp-view:disabled {
+  cursor: default;
+}
+
+.cmp-chip-item .cmp-view:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .cmp-chip-item .cmp-btn {
   flex: none;
   width: var(--familiar-cmp-chip-cross);
@@ -157,7 +177,7 @@
 
 /* Shell state: the text is a shell command, drawn in the editor's monospace font smaller than body text (LC-230, LC-231). */
 .cmp-box[data-shell="true"] .cmp-text {
-  font-family: var(--vscode-editor-font-family);
+  font-family: var(--familiar-font-mono);
   font-size: 0.85em;
   line-height: var(--familiar-cmp-code-line);
 }
@@ -329,7 +349,7 @@
   width: var(--familiar-cmp-agent-dot);
   height: var(--familiar-cmp-agent-dot);
   border-radius: 50%;
-  background: var(--familiar-cmp-activity);
+  background: var(--familiar-activity);
 }
 
 /* Model and effort (LC-079): the friendly name in the text colour, the effort muted, 5 apart. */

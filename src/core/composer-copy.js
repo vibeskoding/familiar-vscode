@@ -44,6 +44,7 @@ const COPY = Object.freeze({
   'cmp.queue': 'Queue',
   'cmp.more': 'More options',
   'cmp.chip.remove': 'Remove attachment',
+  'cmp.chip.view': 'View image',
   'cmp.sel.chip': '{n} lines selected',
   'cmp.sel.chip.one': '1 line selected',
   'cmp.sel.drop': 'Leave out the selection',
@@ -98,7 +99,6 @@ const COPY = Object.freeze({
   'cmp.mention.aria': 'Project files',
   'cmp.image': 'Image {n}',
   'addDir.queued': 'The folder will be added when the current turn ends',
-  'addDir.wait': 'Waiting for you to trust this folder in the terminal',
   'addDir.done': 'Folder added: {path}',
 
   'mode.default': 'Ask first',

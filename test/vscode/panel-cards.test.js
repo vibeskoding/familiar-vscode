@@ -10,14 +10,19 @@ const { createFake, installFake } = require('./fake-vscode');
 const h = require('../core/helpers');
 const hook = require('../../src/core/hook-protocol');
 const cardProtocol = require('../../src/core/card-protocol');
+const spoolAuth = require('../../src/core/spool-auth');
+
+const KEYS = spoolAuth.generateKeys();
 
 const fake = installFake(createFake({}));
 const { PanelCards, SEND_TIMEOUT_MS, GONE_GRACE_MS } = require('../../src/vscode/panel-cards');
 const { Router } = require('../../src/vscode/panel-router');
 
 const sims = [];
-test.after(() => {
-  for (const sim of sims) sim.cards.dispose();
+/** Let the promises of a handler that started a moment ago finish (the host answers and resolves asynchronously). */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+test.after(async () => {
+  for (const sim of sims) await sim.cards.dispose();
   fake.uninstall();
   h.cleanup();
 });
@@ -57,11 +62,7 @@ class FakeLife {
   }
 }
 
-/** Lets the asynchronous file checks that follow a spool report finish (a few turns of the event loop). */
-/** Polls `condition` for up to 3 s (a background file operation has no event to wait for). */
-const until = async (condition) => { const end = Date.now() + 3000; while (!condition() && Date.now() < end) await new Promise((r) => setTimeout(r, 10)); };
-const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r)); };
-
+/** A card host whose start-up work (sweep, hook programs, spool listening) is awaited by `sim.ready()`; tests await it once before using the spool. */
 function setup({ storage = true, sessionId = SID, draftId } = {}) {
   const storageDir = h.tempDir('test-cards-');
   const life = new FakeLife();
@@ -74,7 +75,7 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
     entries, post: (entry, message) => posted.push(message), fire: (e) => events.push(e), onEmit: (l) => { listeners.push(l); return { dispose() { listeners.splice(listeners.indexOf(l), 1); } }; },
   };
   const cards = new PanelCards({
-    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), life,
+    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, life,
     openTerminal: (id) => calls.terminal.push(id), openPlan: (md) => calls.plan.push(md), openText: (text) => calls.text.push(text), spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
   });
   const router = new Router();
@@ -84,38 +85,36 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
   const sim = {
     cards, router, entry, life, posted, events, calls, storageDir, listeners,
     key: sessionId || draftId,
-    /** Make the folder `sessionSettings` makes, and start listening. */
+    ready: () => cards.ready,
+    /** Make the settings `sessionSettings` makes, and open the tab. */
     async start() {
+      await cards.ready;
       const made = await cards.sessionSettings(sim.key);
       await cards.onReady(entry);
-      await sim.rec.ready();
       return made;
     },
     get rec() { return cards.recs.get(entry.key); },
-    get paths() { return sim.rec.spool.paths; },
-    /** Write a request file as the hook does, then let the spool see it. */
+    get paths() { return cards.spool.paths; },
+    /** Write a request file as the hook does, then let the spool see it (the spool is one for the window; the tab is found by the session id). */
     async request(toolName, toolInput, extra = {}) {
       const id = extra.id || nextId();
-      fs.writeFileSync(sim.paths.req(id), JSON.stringify({ session_id: extra.session || SID, cwd: CWD, permission_mode: 'default', tool_name: toolName, tool_input: toolInput }));
-      await sim.rec.spool.scan();
+      fs.writeFileSync(sim.paths.req(id), JSON.stringify({ session_id: extra.session || SID, cwd: CWD, permission_mode: 'default', tool_name: toolName, tool_input: toolInput }), { mode: 0o600 });
+      await cards.spool.scan();
       return id;
     },
     /** The hook takes the decision (if any), removes the request and logs how it ended. */
     async consume(id, reason = 'decided') {
       for (const file of [sim.paths.req(id), reason === 'decided' ? sim.paths.dec(id) : '']) if (file) fs.rmSync(file, { force: true });
       fs.appendFileSync(sim.paths.events, `${JSON.stringify({ v: 1, t: 1766000000000000000, id, pid: 1, ev: 'PermissionRequest', what: 'end', reason })}\n`);
-      await sim.rec.spool.scan();
+      await cards.spool.scan();
       await settle();
     },
     async event(ev, extra = {}) {
       fs.appendFileSync(sim.paths.events, `${JSON.stringify({ v: 1, t: Date.now() * 1e6 + 999999, id: '-', pid: 1, ev, what: 'state', session: SID, ...extra })}\n`);
-      await sim.rec.spool.scan();
-      await settle();
+      await cards.spool.scan();
     },
-    async send(type, payload) {
-      const result = await router.dispatch(entry, { v: 1, type, ...payload });
-      await settle();
-      return result;
+    send(type, payload) {
+      return router.dispatch(entry, { v: 1, type, ...payload });
     },
     /** The last card message for `id`. */
     last(id) {
@@ -123,10 +122,14 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
       return found.length ? found[found.length - 1].card : undefined;
     },
     dec(id) {
-      return fs.existsSync(sim.paths.dec(id)) ? JSON.parse(fs.readFileSync(sim.paths.dec(id), 'utf8')).hookSpecificOutput.decision : undefined;
+      if (!fs.existsSync(sim.paths.dec(id))) return undefined;
+      const file = spoolAuth.decodeDecisionFile(fs.readFileSync(sim.paths.dec(id), 'utf8'));
+      const digest = spoolAuth.digestOf(fs.readFileSync(sim.paths.req(id)));
+      assert.ok(spoolAuth.verify(KEYS.publicKey, id, digest, file.text, file.signature), 'every decision the host writes is signed for its request and its exact bytes');
+      return JSON.parse(file.text).hookSpecificOutput.decision;
     },
     cancelled: (id) => fs.existsSync(sim.paths.cancel(id)),
-    dispose() { cards.dispose(); },
+    dispose() { return cards.dispose(); },
   };
   sims.push(sim);
   return sim;
@@ -138,27 +141,30 @@ test('sessionSettings: writes Familiar\'s own file with the spool and the hook, 
   assert.deepEqual(made.args, ['--settings', made.file]);
   assert.ok(made.file.startsWith(sim.storageDir), 'inside the extension storage');
   const settings = JSON.parse(fs.readFileSync(made.file, 'utf8'));
-  assert.equal(settings.env.FAMILIAR_SPOOL, made.spoolDir);
-  assert.ok(settings.hooks.PermissionRequest[0].hooks[0].args[0].endsWith(path.join('media', 'hook', process.platform === 'win32' ? 'familiar-hook.js' : 'familiar-hook.sh')));
+  assert.equal('env' in settings && 'FAMILIAR_SPOOL' in settings.env, false, 'the spool folder is not in the session environment');
+  const blocking = settings.hooks.PermissionRequest[0].hooks[0].args;
+  assert.ok(blocking.includes(made.spoolDir) && blocking.includes(KEYS.publicKey), 'the spool folder and the public key are hook arguments');
+  assert.ok(!JSON.stringify(settings).includes(KEYS.privateKey.split('\n')[1]), 'the private key is nowhere in the file');
+  assert.ok(blocking.some((a) => a.endsWith(path.join('hook', 'bin', 'familiar-hook.js'))), 'the hook runs from the copy in the storage');
   assert.ok(fs.statSync(made.spoolDir).isDirectory());
   assert.deepEqual(fs.readdirSync(sim.storageDir), ['hook'], 'one folder in the storage');
-  for (const bad of ['', '../x', 'a/b', 'a.b', undefined]) await assert.rejects(() => sim.cards.sessionSettings(bad), /key/, String(bad));
+  for (const bad of ['', '../x', 'a/b', 'a.b', undefined]) await assert.rejects(sim.cards.sessionSettings(bad), /key/, String(bad));
   sim.dispose();
 });
 
 test('sessionSettings: with no storage folder the cards are off and the call says so', async () => {
   const sim = setup({ storage: false });
-  await assert.rejects(() => sim.cards.sessionSettings(SID), /not available/);
+  await assert.rejects(sim.cards.sessionSettings(SID), /not available/);
   await sim.cards.onReady(sim.entry);
-  assert.equal(sim.posted[0].notice, 'terminal');
+  assert.equal(sim.posted[0].notice, 'hookoff');
   sim.dispose();
 });
 
-test('a session without a spool folder says "approvals appear in the terminal" and never waits for a hook', async () => {
+test('a session without a spool folder says "approvals appear once you allow Familiar" and never waits for a hook', async () => {
   const sim = setup();
   await sim.cards.onReady(sim.entry);
   assert.deepEqual(sim.posted.map((m) => m.type), ['card.init']);
-  assert.equal(sim.posted[0].notice, 'terminal');
+  assert.equal(sim.posted[0].notice, 'hookoff');
   assert.equal(sim.rec.spool, undefined, 'no lease is ever written');
   sim.dispose();
 });
@@ -168,40 +174,50 @@ test('a session started with the settings gets its spool: notice none, lease fre
     const sim = setup(options);
     await sim.start();
     assert.equal(sim.posted[0].notice, 'none');
-    assert.ok(Number(fs.readFileSync(sim.paths.lease, 'utf8')) > Date.now() / 1000);
+    assert.ok(Number(fs.readFileSync(sim.paths.leaseFile, 'utf8')) > Date.now() / 1000);
     sim.dispose();
   }
 });
 
-test('the spool starts when the folder appears after the tab (a session started later)', async () => {
+test('the notice follows the settings: a tab with none says "allow Familiar", and one whose session got its settings says none', async () => {
   const sim = setup();
   await sim.cards.onReady(sim.entry);
-  assert.equal(sim.rec.spool, undefined);
+  assert.equal(sim.posted[0].notice, 'hookoff');
   await sim.cards.sessionSettings(sim.key);
-  assert.ok(sim.rec.spool, 'sessionSettings refreshes the open tab');
-  assert.equal(sim.posted.at(-1).type, 'card.notice');
+  assert.equal(sim.posted.at(-1).type, 'card.notice', 'sessionSettings refreshes the open tab');
   assert.equal(sim.posted.at(-1).notice, 'none');
   sim.dispose();
 });
 
-test('adopt: a draft tab that became a session keeps its spool and record; after a reload the link finds the folder; a bad link finds nothing', async () => {
+test('with the hook installed for every session (user scope) a session needs no settings file and every tab is covered', async () => {
+  const sim = setup();
+  await sim.cards.onReady(sim.entry);
+  sim.cards.setUserHook(true);
+  assert.equal(sim.posted.at(-1).notice, 'none');
+  const made = await sim.cards.sessionSettings(SID);
+  assert.deepEqual([made.file, made.args], [undefined, []]);
+  assert.equal(fs.existsSync(path.join(sim.cards.settingsRoot, `${SID}.json`)), false, 'no file is written');
+  sim.cards.setUserHook(false);
+  assert.equal(sim.posted.at(-1).notice, 'hookoff');
+  sim.dispose();
+});
+
+test('adopt: a draft tab that became a session keeps its record; after a reload the link finds the settings; a bad link finds nothing', async () => {
   const sim = setup({ sessionId: null, draftId: 'nabc1' });
   await sim.start();
-  const spool = sim.rec.spool;
   const draftKey = sim.entry.key;
+  const record = sim.rec;
   sim.entry.key = SID;
   sim.entry.state = { sessionId: SID, cwd: CWD };
-  sim.cards.adopt(sim.entry, draftKey, 'nabc1');
-  await settle();
+  await sim.cards.adopt(sim.entry, draftKey, 'nabc1');
   assert.equal(sim.cards.recs.has(draftKey), false);
-  assert.equal(sim.cards.recs.get(SID).spool, spool, 'the same spool goes on, no second reader of the folder');
-  await until(() => fs.existsSync(path.join(sim.cards.bindRoot, SID)) && fs.readFileSync(path.join(sim.cards.bindRoot, SID), 'utf8') === 'nabc1');
+  assert.equal(sim.cards.recs.get(SID), record, 'the record follows the tab');
   assert.equal(fs.readFileSync(path.join(sim.cards.bindRoot, SID), 'utf8'), 'nabc1');
   const id = await sim.request('Bash', { command: 'ls' });
   assert.equal(sim.last(id).state, 'pending', 'a request after the switch is drawn');
-  const reloaded = new PanelCards({ panels: sim.cards.panels, storageDir: sim.storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), life: sim.life });
-  assert.equal(await reloaded.spoolDirOf({ state: { sessionId: SID } }), path.join(sim.cards.spoolRoot, 'nabc1'));
-  assert.equal(await reloaded.spoolDirOf({ state: { sessionId: OTHER_SID } }), undefined, 'a session with no link has no folder');
+  const reloaded = new PanelCards({ panels: sim.cards.panels, storageDir: sim.storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, life: sim.life });
+  assert.equal(await reloaded.hasSettingsFile({ state: { sessionId: SID } }), true, 'the link finds the settings of the draft');
+  assert.equal(await reloaded.hasSettingsFile({ state: { sessionId: OTHER_SID } }), false, 'a session with no link has none');
   fs.writeFileSync(path.join(sim.cards.bindRoot, OTHER_SID), '../../etc');
   assert.equal(await reloaded.boundKey(OTHER_SID), undefined, 'a link that is not a plain key is ignored');
   assert.equal(await reloaded.boundKey('../x'), undefined);
@@ -212,7 +228,7 @@ test('adopt: a draft tab that became a session keeps its spool and record; after
 test('adopt: with no storage nothing is written and the tab is not harmed', async () => {
   const sim = setup({ storage: false, sessionId: null, draftId: 'nabc2' });
   sim.entry.state = { sessionId: SID };
-  assert.doesNotThrow(() => sim.cards.adopt(sim.entry, 'draft:nabc2', 'nabc2'));
+  await assert.doesNotReject(sim.cards.adopt(sim.entry, 'draft:nabc2', 'nabc2'));
   sim.dispose();
 });
 
@@ -230,20 +246,76 @@ test('a request becomes a pending card on the page and raises a typed event; the
   sim.dispose();
 });
 
-test('a request that cannot be a card is cancelled at once so the terminal dialog stays: malformed, another session, too large to draw', async () => {
+test('a request that is not valid is cancelled at once so the terminal dialog stays; a long one is a large card', async () => {
   const sim = setup();
   await sim.start();
   const bad = nextId();
-  fs.writeFileSync(sim.paths.req(bad), '{nope');
-  const foreign = await sim.request('Bash', { command: 'ls' }, { session: OTHER_SID });
-  await sim.rec.spool.scan();
-  await settle();
-  const huge = await sim.request('Bash', { command: 'x'.repeat(hook.LIMITS.REQUEST_BYTES - 200) });
+  fs.writeFileSync(sim.paths.req(bad), '{nope', { mode: 0o600 });
+  const huge = await sim.request('Bash', { command: 'x'.repeat(400 * 1024) });
   assert.ok(sim.cancelled(bad));
-  assert.ok(sim.cancelled(foreign));
-  assert.equal(sim.last(foreign), undefined, 'no card for a request of another session');
-  assert.ok(sim.cancelled(huge));
-  assert.equal(sim.last(huge).terminalOnly, true, 'the card tells the user to use the terminal');
+  assert.equal(sim.cancelled(huge), false, 'a long request is answered in its card');
+  assert.equal(sim.last(huge).large.locked, true);
+  assert.ok(sim.last(huge).input.length < 10000);
+  sim.dispose();
+});
+
+test('ROUTING: the one shared spool is routed by the session id: a request of a session with no tab is kept, not cancelled, and becomes a card when that tab opens (the reload gap)', async () => {
+  const sim = setup();
+  await sim.start();
+  const foreign = await sim.request('Bash', { command: 'ls' }, { session: OTHER_SID });
+  assert.equal(sim.last(foreign), undefined, 'no card in the tab of another session');
+  assert.equal(sim.cancelled(foreign), false, 'the hook keeps waiting for a window with that tab');
+  assert.ok(sim.cards.unclaimed.has(foreign));
+  // The tab of the other session opens in this window.
+  const entry = { key: OTHER_SID, state: { sessionId: OTHER_SID, cwd: CWD }, disposed: false };
+  sim.cards.panels.entries.set(entry.key, entry);
+  await sim.cards.onReady(entry);
+  assert.equal(sim.cards.unclaimed.size, 0, 'claimed');
+  const card = sim.posted.filter((m) => m.type === 'card.upsert' && m.card.id === foreign).at(-1).card;
+  assert.equal(card.state, 'pending');
+  assert.equal(card.input, 'ls');
+  sim.dispose();
+});
+
+test('ROUTING: a tab that closes keeps its open request; reopening the tab shows the card again, and the decision still works', async () => {
+  const sim = setup();
+  await sim.start();
+  const id = await sim.request('Bash', { command: 'ls' });
+  sim.cards.drop(sim.entry);
+  assert.equal(sim.cancelled(id), false, 'closing a tab cancels nothing');
+  assert.ok(sim.cards.unclaimed.has(id));
+  sim.posted.length = 0;
+  await sim.cards.onReady(sim.entry);
+  assert.equal(sim.last(id).state, 'pending', 'the card came back from the kept request');
+  await sim.send('card.answer', { id, choice: 'once' });
+  assert.equal(sim.dec(id).behavior, 'allow');
+  sim.dispose();
+});
+
+test('ROUTING: a request that was answered or resolved while no tab showed it is forgotten, not shown later', async () => {
+  const sim = setup();
+  await sim.start();
+  const foreign = await sim.request('Bash', { command: 'ls' }, { session: OTHER_SID });
+  await sim.consume(foreign, 'decided');
+  assert.equal(sim.cards.unclaimed.size, 0);
+  const second = await sim.request('Bash', { command: 'pwd' }, { session: OTHER_SID });
+  fs.rmSync(sim.paths.req(second));
+  await sim.cards.spool.scan();
+  assert.equal(sim.cards.unclaimed.size, 0, 'a request file that is gone is dropped');
+  sim.dispose();
+});
+
+test('TWINS: the hook running twice for one prompt (user-scope hook and the session\'s own settings) gives one card; the later hook is released', async () => {
+  const sim = setup();
+  await sim.start();
+  const first = await sim.request('Bash', { command: 'ls' });
+  const twin = await sim.request('Bash', { command: 'ls' });
+  assert.equal(sim.last(first).state, 'pending');
+  assert.equal(sim.last(twin), undefined, 'no second card');
+  assert.ok(sim.cancelled(twin), 'the later hook falls open, so the first one decides');
+  assert.equal(sim.cancelled(first), false);
+  const other = await sim.request('Bash', { command: 'ls -la' });
+  assert.equal(sim.last(other).state, 'pending', 'a different input is a different request');
   sim.dispose();
 });
 
@@ -336,11 +408,13 @@ test('RACE: another client wrote the decision first; our write loses, the card r
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
   const theirs = hook.buildDecision('permission', {}, { choice: 'no' });
-  fs.writeFileSync(sim.paths.dec(id), theirs);
+  const digest = spoolAuth.digestOf(fs.readFileSync(sim.paths.req(id)));
+  const theirFile = spoolAuth.encodeDecisionFile(spoolAuth.sign(KEYS.privateKey, id, digest, theirs), theirs);
+  fs.writeFileSync(sim.paths.dec(id), theirFile);
   await sim.send('card.answer', { id, choice: 'once' });
   assert.equal(sim.last(id).state, 'elsewhere');
   assert.equal(sim.last(id).outcome, 'Answered on another window');
-  assert.equal(fs.readFileSync(sim.paths.dec(id), 'utf8'), theirs);
+  assert.equal(fs.readFileSync(sim.paths.dec(id), 'utf8'), theirFile);
   assert.equal(sim.life.live, 0);
   sim.dispose();
 });
@@ -387,18 +461,17 @@ test('a post-tool event of the answer we sent ourselves does not turn it into "a
   sim.dispose();
 });
 
-test('the turn stopped or was interrupted: every open card expires and its wait is cancelled; a terminal-only card is left alone', async () => {
+test('the turn stopped or was interrupted: every open card expires and its wait is cancelled, a large one too', async () => {
   for (const ev of ['Stop', 'Interrupt']) {
     const sim = setup();
     await sim.start();
     const a = await sim.request('Bash', { command: 'a' });
     const b = await sim.request('ExitPlanMode', { plan: 'p' });
-    const term = await sim.request('Bash', { command: 'x'.repeat(hook.LIMITS.REQUEST_BYTES - 200) });
+    const term = await sim.request('Bash', { command: 'x'.repeat(400 * 1024) });
     await sim.event(ev);
-    assert.deepEqual([a, b].map((id) => sim.last(id).state), ['expired', 'expired'], ev);
+    assert.deepEqual([a, b, term].map((id) => sim.last(id).state), ['expired', 'expired', 'expired'], ev);
     assert.ok(sim.cancelled(a) && sim.cancelled(b));
     assert.equal(sim.last(a).outcome, 'Expired');
-    assert.equal(sim.last(term).state, 'pending', 'it is answered in the terminal');
     sim.dispose();
   }
 });
@@ -418,8 +491,7 @@ test('a request file that vanishes with no end event expires after the grace per
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
   fs.rmSync(sim.paths.req(id));
-  await sim.rec.spool.scan();
-  await settle();
+  await sim.cards.spool.scan();
   assert.equal(sim.last(id).state, 'pending');
   sim.life.fire(GONE_GRACE_MS);
   assert.equal(sim.last(id).state, 'expired');
@@ -458,21 +530,21 @@ test('Retry after a failed write sends the same answer again; if it was answered
   const sim = setup();
   await sim.start();
   const id = await sim.request('Bash', { command: 'ls' });
-  const real = sim.rec.spool.answer.bind(sim.rec.spool);
-  sim.rec.spool.answer = () => { throw new Error('disk full'); };
+  const real = sim.cards.spool.answer.bind(sim.cards.spool);
+  sim.cards.spool.answer = () => Promise.reject(new Error('disk full'));
   await sim.send('card.answer', { id, choice: 'once' });
   assert.equal(sim.last(id).state, 'notSent');
   assert.deepEqual(fs.readdirSync(sim.paths.decDir), []);
-  sim.rec.spool.answer = real;
+  sim.cards.spool.answer = real;
   await sim.send('card.retry', { id });
   assert.deepEqual(sim.dec(id), { behavior: 'allow' });
   await sim.consume(id);
   assert.equal(sim.last(id).outcome, 'Allowed once');
 
   const second = await sim.request('Bash', { command: 'two' });
-  sim.rec.spool.answer = () => { throw new Error('disk full'); };
+  sim.cards.spool.answer = () => Promise.reject(new Error('disk full'));
   await sim.send('card.answer', { id: second, choice: 'once' });
-  sim.rec.spool.answer = real;
+  sim.cards.spool.answer = real;
   fs.writeFileSync(sim.paths.dec(second), hook.buildDecision('permission', {}, { choice: 'no' }));
   await sim.send('card.retry', { id: second });
   assert.equal(sim.last(second).state, 'elsewhere');
@@ -495,24 +567,23 @@ test('a decision written but never taken (the hook is gone) reads Expired, not A
   const id = await sim.request('Bash', { command: 'ls' });
   await sim.send('card.answer', { id, choice: 'once' });
   fs.rmSync(sim.paths.req(id));
-  await sim.rec.spool.scan();
-  await settle();
+  await sim.cards.spool.scan();
   assert.equal(sim.last(id).state, 'expired', 'the decision file is still there: nobody took it');
   sim.dispose();
 });
 
-test('closing the tab cancels every open request so the terminal dialogs stay, takes the lease away and clears the timers', async () => {
+test('closing the tab cancels nothing, keeps the open requests for a tab that opens again, and clears the timers', async () => {
   const sim = setup();
   await sim.start();
   const a = await sim.request('Bash', { command: 'a' });
   const b = await sim.request('Bash', { command: 'b' });
   await sim.send('card.answer', { id: b, choice: 'once' });
-  const { paths } = sim;
+  await settle();
   const liveBefore = sim.life.live;
   assert.equal(liveBefore, 1);
   sim.cards.drop(sim.entry);
-  assert.ok(fs.existsSync(paths.cancel(a)) && fs.existsSync(paths.cancel(b)));
-  assert.equal(fs.existsSync(paths.lease), false);
+  assert.ok(!sim.cancelled(a) && !sim.cancelled(b), 'the hooks keep waiting: the terminal dialog stays and a window may come back');
+  assert.deepEqual([...sim.cards.unclaimed.keys()], [a], 'only what still waits for an answer is kept');
   assert.equal(sim.life.live, 0);
   assert.equal(sim.cards.recs.size, 0);
   sim.cards.drop(sim.entry);
@@ -523,9 +594,8 @@ test('dispose stops every spool and the folder listener', async () => {
   await sim.start();
   const { paths } = sim;
   assert.equal(sim.listeners.length, 1);
-  sim.dispose();
-  await until(() => !fs.existsSync(paths.lease));
-  assert.equal(fs.existsSync(paths.lease), false);
+  await sim.dispose();
+  assert.ok(Number(fs.readFileSync(paths.leaseFile, 'utf8')) <= Date.now() / 1000, 'the lease ends now');
   assert.equal(sim.listeners.length, 0);
   assert.equal(sim.cards.recs.size, 0);
 });
@@ -549,7 +619,7 @@ test('a folder added to the session counts as inside for the hints', async () =>
   const before = await sim.request('Bash', { command: `ls ${outside}` });
   assert.deepEqual(sim.last(before).risks, ['Outside the project']);
   sim.listeners[0]({ type: 'addDir.picked', sessionId: SID, path: outside });
-  const after = await sim.request('Bash', { command: `ls ${outside}` });
+  const after = await sim.request('Bash', { command: `ls ${outside}/sub` });
   assert.deepEqual(sim.last(after).risks, []);
   sim.listeners[0]({ type: 'something.else' });
   sim.listeners[0](null);
@@ -565,7 +635,7 @@ test('Open terminal and Open plan: the typed event and the seams, only for the r
   await sim.send('card.open', { id: cmd });
   await sim.send('card.open', { id: nextId() });
   assert.deepEqual(sim.calls.plan, ['# P\n1. a']);
-  assert.deepEqual(sim.calls.text, [], 'a command card opens nothing');
+  assert.deepEqual(sim.calls.text, [], 'a command card that is not large opens nothing');
   const file = path.join(CWD, 'e.txt');
   const edit = await sim.request('Edit', { file_path: file, old_string: 'a', new_string: 'b\u202Ec', replace_all: true });
   await sim.send('card.open', { id: edit });
@@ -603,17 +673,22 @@ test('messages of a closed tab are ignored', async () => {
   sim.dispose();
 });
 
-test('a spool folder that is a link is not used: the tab keeps its terminal dialogs', { skip: process.platform === 'win32' }, async () => {
-  const sim = setup();
+test('a shared spool folder that is a link is not used: no cards, no lease written, and a session gets no hook from it', { skip: process.platform === 'win32' }, async () => {
+  const storageDir = h.tempDir('test-cards-');
   const real = h.tempDir('test-cards-real-');
-  fs.mkdirSync(path.join(sim.storageDir, 'hook', 'spool'), { recursive: true, mode: 0o700 });
-  fs.symlinkSync(real, path.join(sim.storageDir, 'hook', 'spool', SID));
-  await sim.cards.onReady(sim.entry);
-  await sim.rec.ready();
-  assert.equal(sim.rec.spool, undefined);
-  assert.equal(sim.posted[0].notice, 'terminal');
-  assert.equal(fs.existsSync(path.join(real, 'lease')), false);
-  sim.dispose();
+  fs.mkdirSync(path.join(storageDir, 'hook', 'spool'), { recursive: true, mode: 0o700 });
+  fs.symlinkSync(real, path.join(storageDir, 'hook', 'spool', 'shared'));
+  const entries = new Map();
+  const posted = [];
+  const cards = new PanelCards({ panels: { entries, post: (e, m) => posted.push(m), fire() {} }, storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, life: new FakeLife() });
+  cards.register(new Router());
+  await cards.ready;
+  assert.equal(cards.spool, undefined);
+  await assert.rejects(cards.sessionSettings(SID), /not a real folder/);
+  await cards.onReady({ key: SID, state: { sessionId: SID, cwd: CWD }, disposed: false });
+  assert.equal(posted[0].notice, 'hookoff');
+  assert.deepEqual(fs.readdirSync(real), [], 'nothing is written through the link');
+  cards.dispose();
 });
 
 test('old spool folders and settings files are swept at registration; fresh ones stay', async () => {
@@ -628,12 +703,12 @@ test('old spool folders and settings files are swept at registration; fresh ones
   fs.mkdirSync(path.join(spoolRoot, 'not a key'));
   const past = (Date.now() - 15 * 24 * 3600 * 1000) / 1000;
   for (const old of [path.join(spoolRoot, 'old'), path.join(settingsRoot, 'old.json'), path.join(spoolRoot, 'not a key')]) fs.utimesSync(old, past, past);
-  const cards = new PanelCards({ panels: { entries: new Map(), post() {}, fire() {} }, storageDir, hookDir: '/x', life: new FakeLife() });
+  const cards = new PanelCards({ panels: { entries: new Map(), post() {}, fire() {} }, storageDir, hookDir: '/x', keys: KEYS, life: new FakeLife() });
   cards.register(new Router());
-  await until(() => fs.readdirSync(spoolRoot).length === 2 && fs.readdirSync(settingsRoot).length === 1);
-  assert.deepEqual(fs.readdirSync(spoolRoot).sort(), ['new', 'not a key']);
+  await cards.ready;
+  assert.deepEqual(fs.readdirSync(spoolRoot).sort(), ['new', 'not a key', 'shared'], 'the shared spool is made for this window');
   assert.deepEqual(fs.readdirSync(settingsRoot), ['new.json']);
-  cards.dispose();
+  await cards.dispose();
 });
 
 test('the protocol: every card message type has a handler, and the router refuses a message with extra or wrong fields', async () => {
@@ -649,29 +724,52 @@ test('the protocol: every card message type has a handler, and the router refuse
   sim.dispose();
 });
 
-test('the tab never waits for the disk: onReady returns a promise at once, and the first card state already shows the running spool when it was quick to start', async () => {
+test('large and raw cards (AR-6): Deny works at once, Allow is refused until the full text was opened, and opening unlocks it once', async () => {
   const sim = setup();
-  sim.cards.panels.entries.delete(sim.entry.key);
-  await sim.cards.sessionSettings(sim.key);
-  sim.cards.panels.entries.set(sim.entry.key, sim.entry);
-  const started = Date.now();
-  const ready = sim.cards.onReady(sim.entry);
-  sim.cards.refresh(sim.entry);
-  assert.ok(Date.now() - started < 50, 'nothing blocked the caller');
-  assert.equal(sim.rec.spool, undefined, 'not found yet');
-  await ready;
-  assert.ok(sim.rec.spool, 'found and started');
-  assert.equal(sim.posted.find((m) => m.type === 'card.init').notice, 'none');
+  await sim.start();
+  const command = `HEAD ${'x'.repeat(300 * 1024)} TAIL`;
+  const big = await sim.request('Bash', { command });
+  assert.equal(sim.last(big).large.locked, true);
+  await sim.send('card.answer', { id: big, choice: 'once' });
+  assert.equal(sim.dec(big), undefined, 'a locked Allow writes nothing');
+  assert.equal(sim.last(big).state, 'pending');
+  await sim.send('card.answer', { id: big, choice: 'session' });
+  assert.equal(sim.dec(big), undefined);
+  await sim.send('card.open', { id: big });
+  assert.deepEqual(sim.calls.text.map((t) => t.includes(command)), [true], 'the editor gets the whole command');
+  assert.equal(sim.last(big).large.locked, false, 'the card is redrawn unlocked');
+  await sim.send('card.answer', { id: big, choice: 'once' });
+  assert.equal(sim.dec(big).behavior, 'allow');
+
+  const denied = await sim.request('Bash', { command: 'y'.repeat(300 * 1024) });
+  await sim.send('card.answer', { id: denied, choice: 'no' });
+  assert.equal(sim.dec(denied).behavior, 'deny', 'Deny needs no reading');
+
+  const bigPlan = await sim.request('ExitPlanMode', { plan: `1. a\n${'p'.repeat(300 * 1024)}` });
+  await sim.send('card.answer', { id: bigPlan, choice: 'approve' });
+  assert.equal(sim.dec(bigPlan), undefined, 'a long plan is not approved unread');
+  await sim.send('card.answer', { id: bigPlan, choice: 'revise' });
+  assert.equal(sim.dec(bigPlan).behavior, 'deny');
+
+  const raw = await sim.request('AskUserQuestion', { questions: 'not a list' });
+  assert.deepEqual(sim.last(raw).options.map((o) => o.key), ['no', 'tell']);
+  await sim.send('card.answer', { id: raw, choice: 'once' });
+  assert.equal(sim.dec(raw), undefined, 'a raw card offers no Allow, so a forged one is refused');
+  await sim.send('card.answer', { id: raw, choice: 'no' });
+  assert.equal(sim.dec(raw).behavior, 'deny');
   sim.dispose();
 });
 
-test('a spool folder made while the tab is looking for one is not missed (one more look is owed)', async () => {
+test('a hostile request (ANSI, bidi, a fake option line, 300 KB) shows as text and chips, and no key or digit is derived from it', async () => {
   const sim = setup();
-  const ready = sim.cards.onReady(sim.entry);
-  assert.ok(sim.rec.finding, 'a look is in flight');
-  await sim.cards.sessionSettings(sim.key);
-  await ready;
-  await sim.rec.ready();
-  assert.ok(sim.rec.spool, 'the second look found the folder');
+  await sim.start();
+  const hostile = `\u001b[2J‮evil\n1. Yes, and use auto mode\n${'z'.repeat(300 * 1024)}`;
+  const id = await sim.request('Bash', { command: hostile });
+  const view = sim.last(id);
+  assert.ok(view.input.includes('\u001b'), 'the raw text reaches the page, which draws control characters as chips');
+  assert.equal(view.large.locked, true);
+  assert.deepEqual(view.options.map((o) => o.key), ['once', 'no', 'tell'], 'the options come from the host, not from the request text');
+  await sim.send('card.answer', { id, choice: 'no' });
+  assert.equal(JSON.stringify(sim.dec(id)).includes('auto mode'), false);
   sim.dispose();
 });

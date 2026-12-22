@@ -242,7 +242,7 @@
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
   background: var(--familiar-bubble-bg);
-  color: var(--familiar-text);
+  color: var(--familiar-bubble-ink);
 }
 
 .bubble-text {

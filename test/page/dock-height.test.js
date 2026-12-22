@@ -31,7 +31,7 @@ const DARK = {
   '--vscode-icon-foreground': '#c5c5c5', '--vscode-panel-border': '#2b2b2b', '--vscode-editorWidget-background': '#202020',
   '--vscode-editorWidget-border': '#454545', '--vscode-errorForeground': '#f85149', '--vscode-focusBorder': '#0078d4',
   '--vscode-input-background': '#313131', '--vscode-input-border': '#3c3c3c', '--vscode-input-foreground': '#cccccc',
-  '--vscode-textLink-foreground': '#4daafc', '--vscode-toolbar-hoverBackground': '#5a5d5e50',
+  '--vscode-textLink-foreground': '#4daafc', '--vscode-toolbar-hoverBackground': '#5a5d5e50', '--vscode-scrollbarSlider-background': '#79797966', '--vscode-scrollbarSlider-hoverBackground': '#646464b3',
 };
 let chrome;
 let server;
@@ -191,6 +191,21 @@ test('without cards the dock is the box alone, as before: no empty card region',
   try {
     const m = await page.evaluate(`(() => ({ crd: document.getElementById('crd').getBoundingClientRect().height, hidden: document.getElementById('crd').hidden }))()`);
     assert.ok(m.hidden || m.crd < px('crd-min-height'), `the card region takes no room without a card (${m.crd})`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('N-71: the card list draws no scroll thumb at rest (it would sit on a card edge); the stylesheet shows it while the pointer is over the list or focus is in it', { skip }, async () => {
+  const page = await open(600, 500);
+  try {
+    assert.equal(await page.evaluate("document.getElementById('crd-list').scrollHeight > document.getElementById('crd-list').clientHeight"), true, 'the list scrolls');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await page.frames();
+    assert.equal(await page.evaluate("getComputedStyle(document.getElementById('crd-list'), '::-webkit-scrollbar-thumb').backgroundColor"), 'rgba(0, 0, 0, 0)', 'transparent at rest');
+    // The reveal is a rule on the same thumb, so a pointer over the list or focus inside it draws it again (a scrollbar pseudo-element cannot be probed reliably while hovered, so the rule is read).
+    const css = fs.readFileSync(path.join(browser.REPO, 'media', 'panel', 'cards.css'), 'utf8');
+    assert.match(css, /\.crd-list:not\(:hover\):not\(:focus-within\)::-webkit-scrollbar-thumb\s*\{\s*background: transparent;/);
   } finally {
     await page.close();
   }

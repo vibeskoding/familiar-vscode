@@ -1,7 +1,7 @@
 {
   "name": "familiar",
   "displayName": "Familiar",
-  "description": "Open any Claude Code session in Familiar's own chat panel. Close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
+  "description": "Works with Claude Code: open any session in Familiar's own chat panel, close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
   "version": "2.0.0",
   "publisher": "vibeskoding",
   "license": "MIT",
@@ -37,7 +37,9 @@
     "Other"
   ],
   "keywords": [
+    "claude",
     "claude code",
+    "claude-code",
     "ai agents",
     "agent",
     "background",
@@ -51,7 +53,6 @@
     "search",
     "transcript search",
     "terminal",
-    "llm",
     "ai",
     "coding assistant",
     "productivity",
@@ -64,8 +65,7 @@
     "archive",
     "groups",
     "restore",
-    "trash",
-    "multi-window"
+    "trash"
   ],
   "extensionKind": [
     "workspace"

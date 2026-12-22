@@ -11,7 +11,7 @@ For maintainers. Launch copy for Familiar 2.0.0. Not shipped in the extension pa
 The `package.json` `description` is the source:
 
 ```
-Open any Claude Code session in Familiar's own chat panel. Close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.
+Works with Claude Code: open any session in Familiar's own chat panel, close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.
 ```
 
 ### Long description
@@ -34,7 +34,7 @@ Familiar is an independent, unofficial extension. It is not affiliated with, end
 
 ### Tags
 
-Use exactly the `keywords` of `package.json`. The bare keyword `claude` is left out on purpose: it would also match Claude.ai and the API, which Familiar does not work with (compliance review J1).
+Use exactly the `keywords` of `package.json`. The keywords include `claude`, `claude code` and `claude-code` so that a search for Claude can find Familiar (owner, 2026-12-23; this replaces compliance review decision J1, which had dropped the bare `claude`). The Marketplace allows at most 30 keywords.
 
 ## 2. Demo GIF storyboard (about 25 s, 1280x720)
 

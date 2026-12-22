@@ -2,7 +2,7 @@
 
 # Familiar for Visual Studio Code
 
-**Every Claude Code session, one sidebar. Open it, chat with it, close the tab, and the work goes on.**
+**A chat panel and session sidebar for Claude Code. Open any session, chat with it, close the tab, and the work goes on.**
 
 Familiar is a companion to the Claude Code extension for Visual Studio Code, with its own chat panel. It works next to the official extension and does not replace it. Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile); this extension is its Visual Studio Code side.
 
@@ -13,6 +13,15 @@ Familiar is a companion to the Claude Code extension for Visual Studio Code, wit
 [![Sponsor](https://img.shields.io/github/sponsors/ifundeasy?label=Sponsor)](https://github.com/sponsors/ifundeasy)
 
 ![Familiar: a black cat with green eyes in front of a moon, and the line "Summon AI agents that never leave. Close the tab, they keep working."](docs/assets/social-preview.png)
+
+## Why Familiar has its own chat panel
+
+Long-running work should not depend on which tab or window you are looking at. Sessions pile up across projects, and a comfortable chat should reach all of them without living in a terminal. So the panel only shows the session and sends what you type, while the session itself runs in the background.
+
+- **Close without stopping.** A Familiar tab is a view: closing it interrupts nothing, so nothing has to be restarted or prompted to continue.
+- **One window for every project.** Open any folder's session where you are.
+- **Panel and terminal, same session.** Pick a session up in either place.
+- **The CLI's own slash commands.** The command menu lists what your installed Claude Code offers.
 
 ## Why Familiar
 
@@ -35,6 +44,8 @@ One click opens a session in its own tab, whatever its folder.
 - **Chat without waiting.** Send, queue the next message, or stop. Attach files and pictures; the open file and your selection are offered as chips.
 - **Stay in control.** Pick the model and effort, watch the task list and the lines the session changed.
 - **Decide faster.** Sessions started from the panel show approval requests as cards, and replies with a decision digest get answer buttons.
+- **Review plans.** A plan from a session started in the panel arrives as a card: **Approve plan** or **Keep planning**.
+- **Watch it live.** The transcript follows the session as it is written, and a tab shows a badge when the session needs you, in step with the sidebar.
 - **Keep the good parts.** Bookmark replies, quote a selection, ask a side question, expand Mermaid diagrams.
 - **Steer the queue.** Send now, edit or remove each queued message on its own.
 - **Run the session from its header.** The **⋯** menu renames, moves, adds folders, copies and deletes; the Agents window shows sub-agents and background commands.

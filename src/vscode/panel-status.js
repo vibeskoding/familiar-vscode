@@ -176,11 +176,11 @@ class PanelStatus {
     st.branch = branch;
     st.pr = pr;
     st.prKey = named ? `${cwd}\0${named}` : undefined;
-    const linked = Boolean(state && state.linked);
-    const sig = JSON.stringify([branch, linked, pr && [pr.number, pr.state, pr.draft]]);
+    const tree = state && state.tree;
+    const sig = JSON.stringify([branch, tree, pr && [pr.number, pr.status]]);
     if (sig === st.gitSig) return;
     st.gitSig = sig;
-    this.panels.post(entry, panelProtocol.message('header.git', { branch: branch || null, linked, pr: pr ? { number: pr.number, state: pr.state, draft: pr.draft === true } : null }));
+    this.panels.post(entry, panelProtocol.message('header.git', { branch: branch || null, tree: tree || null, pr: pr ? { number: pr.number, state: pr.status } : null }));
   }
 
   async askPr(entry, cwd, branch) {

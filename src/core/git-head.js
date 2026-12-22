@@ -85,7 +85,7 @@ async function findRepo(cwd, { fsApi = fs, p = path, stat = fsApi.promises.stat,
 }
 
 /**
- * The branch of the repository that holds `cwd` and whether it is a linked worktree: `{ branch: { name, detached }, linked }`, or undefined when it is not
+ * The branch of the repository that holds `cwd` and whether it is a linked worktree: `{ branch: { name, detached }, tree }` (`tree`: the folder name of a linked worktree, else absent),, or undefined when it is not
  * a repository or HEAD cannot be read. O(depth).
  */
 async function readState(cwd, options = {}) {
@@ -96,7 +96,7 @@ async function readState(cwd, options = {}) {
   if (!await reachable(head, trustedFor(cwd, p), { fsApi, p })) return undefined;
   const text = await readHead(head, { read: options.read || fsApi.promises.open }).catch(() => undefined);
   const branch = text === undefined ? undefined : parseHead(text);
-  return branch ? { branch, linked: repo.linked } : undefined;
+  return branch ? { branch, ...(repo.linked ? { tree: path.basename(repo.root) } : {}) } : undefined;
 }
 
 /** The branch of the repository that holds `cwd` (see `parseHead`), or undefined when it is not a repository or HEAD cannot be read. O(depth). */

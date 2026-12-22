@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const host = require('../../src/core/host');
-const { PrLookup, parsePr, TTL_MS, TIMEOUT_MS } = require('../../src/core/pr-lookup');
+const { PrLookup, statusOf, parsePr, TTL_MS, TIMEOUT_MS } = require('../../src/core/pr-lookup');
 const { tempDir, cleanup } = require('./helpers');
 
 test.after(cleanup);
@@ -14,11 +14,11 @@ test.after(cleanup);
 const GOOD = JSON.stringify({ number: 15, url: 'https://github.com/vibeskoding/familiar-vscode/pull/15', state: 'OPEN', isDraft: false });
 
 test('parsePr: the three states and the shape checks', () => {
-  assert.deepEqual(parsePr(GOOD), { number: 15, url: 'https://github.com/vibeskoding/familiar-vscode/pull/15', state: 'OPEN', draft: false });
-  assert.equal(parsePr(GOOD.replace('false', 'true')).draft, true, 'a draft');
-  assert.equal(parsePr(GOOD.replace(',"isDraft":false', '')).draft, false, 'no isDraft field: not a draft');
-  assert.equal(parsePr(GOOD.replace('OPEN', 'MERGED')).state, 'MERGED');
-  assert.equal(parsePr(GOOD.replace('OPEN', 'CLOSED')).state, 'CLOSED');
+  assert.deepEqual(parsePr(GOOD), { number: 15, url: 'https://github.com/vibeskoding/familiar-vscode/pull/15', status: 'open' });
+  assert.equal(parsePr(GOOD.replace('false', 'true')).status, 'draft', 'a draft');
+  assert.equal(parsePr(GOOD.replace(',"isDraft":false', '')).status, 'open', 'no isDraft field: not a draft');
+  assert.equal(parsePr(GOOD.replace('OPEN', 'MERGED')).status, 'merged');
+  assert.equal(parsePr(GOOD.replace('OPEN', 'CLOSED')).status, 'closed');
   const bad = ['', 'not json', 'null', '[]', '{}', GOOD.replace('OPEN', 'DRAFT'), GOOD.replace('15', '0'), GOOD.replace('15', '1.5'), GOOD.replace('"number":15', '"number":"15"'),
     GOOD.replace('https:', 'http:'), GOOD.replace('https://github.com/vibeskoding/familiar-vscode/pull/15', 'javascript:alert(1)'), GOOD.replace('https://github.com/vibeskoding/familiar-vscode/pull/15', 'nourl')];
   for (const text of bad) assert.equal(parsePr(text), undefined, text);
@@ -30,12 +30,12 @@ function clocked(run, options = {}) {
   return { lookup, clock };
 }
 
-test('lookup: asks `gh pr view --json number,url,state,isDraft` in the folder and keeps the answer for the time to live', async () => {
+test('lookup: asks `gh pr view --json number,url,state,isDraft,reviewDecision` in the folder and keeps the answer for the time to live', async () => {
   const calls = [];
   const { lookup, clock } = clocked(async (file, args, options) => { calls.push([file, args, options.cwd]); return GOOD; }, { ttlMs: 1000 });
   assert.equal(lookup.cached('/w', 'main'), undefined);
   assert.equal((await lookup.lookup('/w', 'main')).number, 15);
-  assert.deepEqual(calls[0].slice(0, 3), ['gh', ['pr', 'view', '--json', 'number,url,state,isDraft'], '/w']);
+  assert.deepEqual(calls[0].slice(0, 3), ['gh', ['pr', 'view', '--json', 'number,url,state,isDraft,reviewDecision'], '/w']);
   await lookup.lookup('/w', 'main');
   assert.equal(calls.length, 1, 'kept');
   assert.equal(lookup.cached('/w', 'main').number, 15);
@@ -99,4 +99,12 @@ test('real host.run: a fake gh that answers, one that fails, one that hangs (kil
 test('the owner\'s limits: an answer is kept 60 s, a call is cut at 5 s', () => {
   assert.equal(TTL_MS, 60 * 1000);
   assert.equal(TIMEOUT_MS, 5000);
+});
+
+test('statusOf: ended first, then draft, then the reviewers, else open; an unknown or empty decision is open', () => {
+  const of = (state, isDraft, reviewDecision) => statusOf({ state, isDraft, reviewDecision });
+  assert.deepEqual([of('MERGED', true, 'CHANGES_REQUESTED'), of('CLOSED', true, 'APPROVED')], ['merged', 'closed']);
+  assert.equal(of('OPEN', true, 'APPROVED'), 'draft');
+  assert.deepEqual([of('OPEN', false, 'CHANGES_REQUESTED'), of('OPEN', false, 'APPROVED'), of('OPEN', false, 'REVIEW_REQUIRED')], ['changes', 'approved', 'review']);
+  for (const none of ['', undefined, null, 'SOMETHING_NEW', 'constructor']) assert.equal(of('OPEN', false, none), 'open', String(none));
 });

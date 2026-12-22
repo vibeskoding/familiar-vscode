@@ -32,6 +32,8 @@ const INBOUND = Object.freeze({
   // Undo puts `undo #n` in the composer (owner decision Q-D2: two steps, the second is the user's Send).
   'digest.undo': { key: KEY, rev: REV },
   'digest.other': { key: KEY, rev: REV },
+  // Explain sends the request to have the item explained (the host builds it); it marks nothing.
+  'digest.explain': { key: KEY, rev: REV },
   'digest.seen': { key: KEY, rev: REV },
   'digest.retry': { key: KEY, rev: REV },
 });

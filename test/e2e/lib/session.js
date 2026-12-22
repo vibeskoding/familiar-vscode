@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
 const { trace } = require('./trace');
+const { spawnTerminalProcess } = require('./terminal-process');
 const workbench = require('./workbench');
 const { removeTreeAsync, emptyTreeAsync } = require('../../support/remove-tree');
 const { BACKGROUND } = require('../fixtures/data');
@@ -100,6 +101,19 @@ function startProcess() {
   return child.pid;
 }
 
+/**
+ * The process of a background job, on a terminal of its own as the CLI's session process is (Familiar reads that terminal's size before
+ * it attaches). Returns its pid; reset() ends it. Windows: a plain `startProcess`, since no size is read there.
+ */
+function startTerminalProcess() {
+  if (process.platform === 'win32') return startProcess();
+  const { pid, kill, child } = spawnTerminalProcess(fixture.root);
+  const owner = { kill };
+  children.add(owner);
+  child.once('exit', () => children.delete(owner));
+  return pid;
+}
+
 /** The URIs the chat panel stand-in received so far, one per entry (each is a request to open a session in the panel). */
 function panelRequests() {
   try {
@@ -137,7 +151,7 @@ function addBackground(row, { extra = [], now = Date.now() } = {}) {
   writeTranscript(fixture.configDir, { ...row, cwd, extra }, now);
   writeJob(fixture.configDir, row, now);
   // A live row gets a process of its own that the fake `claude stop` ends (`endsOnStop` is read by the fake CLI only).
-  const live = row.alive ? { pid: startProcess(), endsOnStop: true } : {};
+  const live = row.alive ? { pid: startTerminalProcess(), endsOnStop: true } : {};
   const listed = { ...agentRow(row, cwd, now, process.pid), ...live, ...(row.status ? { status: row.status } : {}) };
   changeSessions((all) => [...all, listed]);
   return listed;

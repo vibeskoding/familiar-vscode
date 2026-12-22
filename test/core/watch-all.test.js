@@ -27,7 +27,7 @@ function world(settings) {
   const hooks = POSIX ? watch.buildHooks({ spoolDir, hookDir, publicKey: KEYS.publicKey }) : undefined;
   const file = path.join(configDir, 'settings.json');
   if (settings !== undefined) fs.writeFileSync(file, settings, { mode: 0o640 });
-  return { root, configDir, storageDir, hookDir, spoolDir, hooks, file, options: { configDir, hookDir, hooks, storageDir } };
+  return { root, configDir, storageDir, hookDir, spoolDir, hooks, file, options: { configDir, hookDir, hooks, storageDir, risk: async () => undefined } };
 }
 
 const read = (file) => fs.readFileSync(file, 'utf8');
@@ -230,7 +230,10 @@ test('an unsafe editor program is refused at install, and an installed one is re
   await watch.install(w.options);
   const seen = [];
   assert.equal(await watch.inspect({ ...w.options, risk: async (program) => { seen.push(program); return 'writable'; } }), 'unsafe');
-  assert.deepEqual(seen, [process.execPath]);
+  assert.deepEqual(seen, [process.execPath], 'the first risk ends the look');
+  const all = [];
+  await watch.inspect({ ...w.options, risk: async (file) => { all.push(file); return undefined; } });
+  assert.deepEqual(all.map((file) => path.basename(file)).sort(), [path.basename(process.execPath), 'familiar-hook.js', 'familiar-hook.sh'].sort(), 'the scripts are checked too');
   assert.equal((await watch.uninstall(w.options)).changed, true);
   assert.equal(read(w.file), '{}\n');
 });
@@ -248,4 +251,36 @@ test('the guard never runs a program that everyone can write', { skip: !POSIX },
   fs.chmodSync(prog.program, 0o755);
   await run(hook, payload());
   assert.equal(fs.existsSync(mark), true, 'the same program runs once it is private');
+});
+
+test('the guard never runs a hook script that everyone can write', { skip: !POSIX }, async () => {
+  const w = world();
+  const commands = Object.fromEntries(commandsOf(w.hooks));
+  const events = path.join(w.spoolDir, 'events.jsonl');
+  const sh = path.join(w.hookDir, 'familiar-hook.sh');
+  fs.chmodSync(sh, 0o606);
+  await run(commands.Stop, payload());
+  assert.equal(fs.existsSync(events), false);
+  fs.chmodSync(sh, 0o600);
+  await run(commands.Stop, payload());
+  assert.equal(fs.existsSync(events), true);
+  fs.chmodSync(path.join(w.hookDir, 'familiar-hook.js'), 0o606);
+  assert.deepEqual(await run(commands.PermissionRequest, payload()), { code: 0, stdout: '' });
+  assert.equal(fs.readFileSync(events, 'utf8').includes('"ev":"PermissionRequest"'), false);
+});
+
+test('only the last few copies of the settings are kept, and the original of a byte-for-byte removal survives', { skip: !POSIX }, async () => {
+  const w = world(USER);
+  const dir = watch.backupDirOf(w.storageDir);
+  let time = Date.parse('2026-12-23T00:00:00Z');
+  const now = () => { time += 1000; return time; };
+  await watch.install({ ...w.options, now });
+  for (let i = 0; i < watch.KEPT_BACKUPS + 3; i += 1) {
+    const hooks = watch.buildHooks({ spoolDir: makeSpool(), hookDir: w.hookDir, publicKey: KEYS.publicKey });
+    await watch.install({ ...w.options, hooks, now });
+    assert.ok(fs.readdirSync(dir).length <= watch.KEPT_BACKUPS + 1);
+  }
+  await watch.uninstall({ ...w.options, now });
+  assert.equal(read(w.file), USER);
+  assert.equal(fs.readdirSync(dir).length, watch.KEPT_BACKUPS);
 });

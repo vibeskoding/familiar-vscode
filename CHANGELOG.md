@@ -29,6 +29,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Chat panel: what you chose or typed in a card, an unsent side question and an edit of a queued message survive switching away from the tab and back.
+- Chat panel: Escape that closes the selection toolbar no longer stops the running turn.
+- Chat panel: an open Agent row keeps its scroll position while the agent runs; the context popover, the Agents detail and the queue's Undo keep keyboard focus across updates.
+- Chat panel: opening a table, a long prompt or a long output at the end of the chat no longer jumps to the bottom, and an opened table or prompt stays open.
+- Chat panel: diffs and command lines are flat rows again, without a grey box behind each line or a shifted context line.
+- Chat panel: a call that waits for permission reads as waiting, not as done.
+- Chat panel: a tall approval card scrolls its request above the buttons, and a long folder is cut in the middle, with your home folder as `~`.
+- Chat panel: the working and compacting lines keep the normal gap under the block above them.
+- Chat panel: the time and Rewind of your message sit in one row under its bubble, the same place every time; the room is reserved, so nothing moves on hover and the time never reads as part of the message before it.
 - Deleting or dismissing a session, from the sidebar, a group action, the chat panel or outside Visual Studio Code, closes its chat tab and the viewers opened from it; a dismiss you restore brings the tab back. The question says how many queued messages are discarded with the session.
 - Changes made in a terminal or another window show within about a second.
 - Background in your own groups mode lists the sessions directly while you have no group; Ungrouped appears only next to a group of yours.
@@ -40,20 +49,31 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: CSV and TSV tables of up to 200 rows wrap to the box instead of scrolling sideways; all are centred, with centred headers and columns aligned by their content.
 - Chat panel: a table wraps its long code, paths and addresses instead of scrolling sideways, and only scrolls when its columns cannot fit at all. It is centred in the message with centred headers; numbers and amounts are right aligned, short values such as status, ids and dates are centred, and text stays left, unless the Markdown sets an alignment. The copy button has its own strip above the table and no longer covers a header.
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
+- Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned), with the text after them outside; copying still gives the `>`.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned: accent bar, soft tint, three lines then "Show more"), with the text after them outside; copying still gives the `>`.
 - After Reload Window, on New Session and on a slow or remote window the chat panel no longer flashes as a bare page (a large heading, plain buttons and a text box without style). Until its files are in, it shows one loading bar and one line and then appears once; if a file cannot be loaded it says so and offers Reload panel. A new session keeps saying "Starting the session…" until it is ready, and a tab whose new session was interrupted by a window reload offers Retry and keeps the messages typed for it.
 - Chat panel: a permission request of a background sub-agent now gets a card, with the agent's name and the whole command; before, a session waiting on one showed nothing. When the request cannot be proven to be the only open one, the card has no answer button, says why and offers Open terminal.
 - Chat panel: a sub-agent's waiting card is no longer removed when the main turn ends or another agent's tool finishes, and two agents asking for the same command each get a card.
+- Chat panel: sending, stopping or answering from the panel no longer changes the size of your own terminals. Familiar attaches at the size the session has at that moment and lets go when that size changes; its own attaches to one session end together. Linux and macOS; on Windows the attach cannot be sized.
 - Chat panel: a message no longer shows twice, briefly or for good: its waiting bubble is replaced by the message in the transcript in one step, and no longer depends on the delivery check seeing it.
 - Chat panel: a background task's notification no longer makes a waiting or unsent message count as delivered and disappear. A slash or `!` command is matched by its own record.
 - Chat panel: a turn that started during a second delivery attempt leaves the message Queued, not Sent.
 - Chat panel: the view keeps following the reply when the working line appears, and output you unfolded no longer folds again while the agent works.
+- After Reload Window, on New Session and on a slow or remote window the chat panel no longer flashes as a bare page (a large heading, plain buttons and a text box without style). Until its files are in, it shows one loading bar and one line and then appears once; if a file cannot be loaded it says so and offers Reload panel. A new session keeps saying "Starting the session…" until it is ready, and a tab whose new session was interrupted by a window reload offers Retry and keeps the messages typed for it.
+- Chat panel: a permission request of a background sub-agent now gets a card, with the agent's name and the whole command; before, a session waiting on one showed nothing. When the request cannot be proven to be the only open one, the card has no answer button, says why and offers Open terminal.
+- Chat panel: a sub-agent's waiting card is no longer removed when the main turn ends or another agent's tool finishes, and two agents asking for the same command each get a card.
 - Chat panel: inline code and file chips are no longer bold inside bold text, headings and table heads.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 
 ### Changed
+- Chat panel inline code flows with the sentence: a long path wraps where it must and the text goes on after it, instead of standing as a block of its own. Its box is now a faint tint with no border.
+- Chat panel code highlighting has no size limit (it stopped at 2,000 characters): a long block shows as plain text first and is coloured in pieces while on screen, without blocking the page.
+- Chat panel links: a link now opens with Ctrl+click (Cmd+click on macOS, Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`, as in the terminal) or Enter; a plain click does nothing. Only a path that exists is a link, a folder included.
+- Chat panel colours: inline code, local paths (dotted underline) and web addresses (solid underline and arrow) each have their own colour in dark, light and high contrast themes; code blocks are highlighted with the same palette and use the inline code size.
 - Chat panel Agents window: a modal in the middle of the panel, at most 560 wide and 70 % of its height, the list scrolling under a fixed header.
 - Chat panel Agents window: one compact line per row. The state is the colour of the mark alone (the sidebar's colours; the word is in the tooltip), a background command has a shell icon instead of the word "shell", and finished agents and tasks are folded behind their counts, so the headings count what runs.
+- Decisions popover: Undo and Seen are small icon buttons, a seen decision stays a normal row with a green check, "Show more" follows the ellipsis on the third line, and a search field finds by number, text or reason (case and accents ignored), highlights the words, opens a match hidden in the cut part and clears with Esc.
+- Decisions: an Explain button on every decision and waiting question sends one message asking for a plain explanation before you decide; the row says "Asked" until the reply.
 - Chat panel popovers: every text action (Undo, Seen, Show more and the others in Decisions, the task list, the side question and the Agents window) is a small button in the dialogs' style, and Show more sits under the text instead of over it.
 - Chat panel popovers: History, Decisions, the task list and approvals are equally wide (at most 520, at most the panel minus 16) and sit under their buttons, 8 px inside the panel. The prompt cache lifetime popover is one two-part control with the current choice marked, and says when the choice is being saved, is saved, or why it was not.
 
@@ -64,6 +84,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: the Open terminal button of a card did nothing; it now opens the session's terminal.
 
 ### Added
+- Chat panel code blocks have a header with the language or file name and Copy, Wrap lines and Open in editor (an untitled document; nothing is run or written). A block over 20 lines shows "Show more", and its header stays in view while it scrolls. Paths and web addresses inside a block are links.
 - Report Issue (the chat panel's session menu, the sidebar title menu, the command **Familiar: Report Issue** and a **Report** button next to errors): opens a prefilled GitHub issue with a fixed layout that you read and submit with your own account; nothing is sent by Familiar. Familiar keeps a short local list of the problems it saw (cause and effect only), redacts credentials and personal data from every text, and can save screenshots you black out yourself for you to drag into the issue. New setting `familiar.reportIssue.enabled` (on by default; off records nothing, deletes the list and hides everything about reporting).
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
 - Manage Directory: the primary and added directories of a session, updating live; the sidebar's session menu has Add Directory and Manage Directory for a session with a running process.

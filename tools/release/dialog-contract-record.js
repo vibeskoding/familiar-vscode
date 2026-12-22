@@ -13,7 +13,8 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const RECORD_FILE = 'tools/release/dialog-contract.json';
 const KINDS = Object.freeze(['bash', 'read', 'fetch', 'write', 'plan', 'question', 'subagent', 'multiline']);
 /** A change to any of these files makes an earlier run worthless: the screen reader, the matcher, the test and all they load. */
-const COVERED = Object.freeze(localClosure(['src/core/dialog-reader.js', 'src/core/attach-plan.js', 'tools/release/dialog-contract.js']));
+// With the installed emulator's own manifest, so another version of it needs a new run.
+const COVERED = Object.freeze([...localClosure(['src/core/dialog-reader.js', 'src/core/attach-plan.js', 'tools/release/dialog-contract.js']), 'node_modules/@xterm/headless/package.json']);
 
 const readFile = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined);
 

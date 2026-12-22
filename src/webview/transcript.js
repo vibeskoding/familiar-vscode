@@ -366,6 +366,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       post('transcript.copy', { epoch, item: itemOf(target) });
       flash(target, 'trn.copied');
     },
+    rewind: (target) => post('transcript.rewind', { epoch, item: itemOf(target) }),
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),

@@ -366,6 +366,33 @@ class InputChannel {
     return 'shown';
   }
 
+  /**
+   * Rewind (DV-3 terminal step): only for an idle session, never while it works or waits (a second Esc then stops the turn or answers a prompt).
+   * Writes the rewind frames (Esc twice) and shows the terminal, where the user picks the point; the terminal stays until the user closes it.
+   * Resolves `shown`, `busy`, `waiting`, `noLive` or `failed`.
+   */
+  async rewind(sessionId) {
+    const got = await this.ensure(sessionId);
+    if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+    try {
+      const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+      if (!row) return 'noLive';
+      if (isWaiting(row)) return 'waiting';
+      if (row.state === 'working') return 'busy';
+      for (let n = 0; n < frames.REWIND.length; n += 1) {
+        if (n) await this.sleep(frames.REWIND_GAP_MS);
+        this.write(got.entry, frames.REWIND[n]);
+      }
+      got.entry.pinned = true;
+      this.cancelIdle(sessionId);
+      got.entry.terminal.show();
+      this.deps.onStep(sessionId, 'shown');
+      return 'shown';
+    } finally {
+      this.touch(sessionId);
+    }
+  }
+
   // ---------- dialogs and folders ----------
 
   /** After a command that may open a dialog: nothing within DIALOG_WAIT_MS is `none`; Enter is `answered`; anything else is the terminal step (`terminal`). */

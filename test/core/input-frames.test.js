@@ -48,3 +48,9 @@ test('isKnownFrame accepts the keys and well-formed paste frames only', () => {
   assert.equal(frames.isKnownFrame('\u001b[200~x\u0003\u001b[201~\r'), false);
   assert.equal(frames.isKnownFrame(''), false);
 });
+
+test('rewind is Esc twice as two writes, each a known frame, with a gap inside the double-press window', () => {
+  assert.deepEqual([...frames.REWIND], ['\u001b', '\u001b']);
+  for (const piece of frames.REWIND) assert.equal(frames.isKnownFrame(piece), true);
+  assert.ok(frames.REWIND_GAP_MS > 0 && frames.REWIND_GAP_MS < 500);
+});

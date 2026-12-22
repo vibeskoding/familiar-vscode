@@ -932,9 +932,11 @@ test('Show the full text: a message to another agent, a hook text and a tool des
 /** The box of the first element matching `selector`, in CSS pixels. */
 const box = (page, selector, index = 0) => page.evaluate(`(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; })()`);
 const opacity = (page, selector, index = 0) => page.evaluate(`getComputedStyle(document.querySelectorAll(${JSON.stringify(selector)})[${index}]).opacity`);
-const SHOTS = path.join(__dirname, '..', '..', '.cache', '20261222_polish');
+/** Screenshots are written only when FAMILIAR_SHOT_DIR names a folder. */
+const SHOTS = process.env.FAMILIAR_SHOT_DIR;
 
 async function shot(page, name) {
+  if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(SHOTS, `action-${name}.png`), Buffer.from(data, 'base64'));
@@ -1004,8 +1006,8 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   }
 });
 
-test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, and the time sits 9 below', { skip }, async () => {
-  const { page, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
+test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, posts the rewind, and the time sits 9 below', { skip }, async () => {
+  const { page, stand, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
   try {
     const bubble = await box(page, '.bubble', 0);
     const icon = await box(page, '.rewind', 0);
@@ -1013,6 +1015,10 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
     assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
+    assert.equal(await page.evaluate("document.querySelector('.rewind').hasAttribute('aria-haspopup')"), false);
+    await click(page, '.rewind', 1);
+    await stand.idle();
+    assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
     await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
     const time = await box(page, '.tx-item.user > .msg-time', 0);

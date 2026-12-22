@@ -57,7 +57,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const text = messageText(item, 'text');
     const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
     const chips = Array.from({ length: item.images || 0 }, (_, n) => h('span', { class: 'chip', text: t('trn.attach.n', { n: n + 1 }) }));
-    const rewind = h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'message-menu', 'aria-haspopup': 'menu', 'aria-label': t('trn.rewind'), title: t('trn.rewind') }, icon('discard'));
+    const rewind = h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': t('trn.rewind'), title: t('trn.rewind') }, icon('discard'));
     const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
       rewind,
       chips.length ? h('div', { class: 'chips' }, chips) : undefined,

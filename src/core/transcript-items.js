@@ -454,7 +454,7 @@ function capped(key, text) {
 function userText(doc) {
   const { text, images } = contentText(contentOf(doc));
   const split = splitImageMentions(text);
-  return { ...capped('text', split.text), images: images + split.names.length };
+  return { ...capped('text', split.text), images: images + split.names.length, ...(split.files.length ? { files: split.files } : {}) };
 }
 
 /** The marker the CLI writes as a user record when a turn is stopped (Esc), with or without "for tool use": the whole text, nothing else. */

@@ -281,3 +281,24 @@ test('a recalled message with a picture: chip and token, no path; send waits for
     await page.close();
   }
 });
+
+test('a sent message shows an attached file as a chip, not a path: a click opens it, a file that is gone says so', { skip }, async () => {
+  const doc = '/h/attachments/drop-0123456789abcdef/notes.pdf';
+  const t = new Transcript({ start: Date.now() - 3600000 });
+  t.user(`read this\n@${doc}`);
+  t.text('ok');
+  const page = await open(t);
+  const chip = "document.querySelector('.tx-item.user .fchip')";
+  try {
+    await page.waitFor(chip, { what: 'the file chip' });
+    assert.deepEqual(await page.evaluate(`[${chip}.textContent, document.querySelector('.tx-item.user').textContent.includes('@/h/')]`), ['notes.pdf', false]);
+    await page.evaluate(`${chip}.click(), true`);
+    for (let k = 0; k < 50 && !page.stand.received.some((m) => m.type === 'file.open'); k += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(page.stand.received.find((m) => m.type === 'file.open').path, doc);
+    await page.post({ type: 'file.stat', path: doc, state: 'missing' });
+    await page.waitFor(`${chip}.textContent === 'notes.pdf: file no longer available'`, { what: 'the gone label' });
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await page.close();
+  }
+});

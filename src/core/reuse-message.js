@@ -4,7 +4,7 @@
 const path = require('path');
 const ids = require('./ids');
 const fs = require('fs');
-const { TOKEN, splitImageMentions, splitOwnFiles, isOwnFile } = require('./message-images');
+const { TOKEN, splitImageMentions, isOwnFile } = require('./message-images');
 const { resolveWritten } = require('./file-target');
 const { realpathNoShare } = require('./safe-path');
 const { mentionToken } = require('./composer-logic');
@@ -24,17 +24,17 @@ function renumbered(text, pictures) {
  */
 function parse(raw, { blocks = 0, ownOnly = false } = {}) {
   const split = splitImageMentions(raw);
-  const own = splitOwnFiles(split.text);
-  const kept = ownOnly ? split.names.filter((n) => !isOwnFile(n)) : [];
+  const foreign = (n) => ownOnly && !isOwnFile(n);
+  const kept = [...split.names, ...split.files].filter(foreign);
   const pictures = [
     ...Array.from({ length: blocks }, (_, k) => ({ kind: 'image', block: k + 1 })),
-    ...split.names.filter((n) => !kept.includes(n)).map((name) => ({ kind: 'image', path: name })),
+    ...split.names.filter((n) => !foreign(n)).map((name) => ({ kind: 'image', path: name })),
   ];
-  const text = renumbered(own.text, pictures.length);
+  const text = renumbered(split.text, pictures.length);
   const present = new Set([...text.matchAll(TOKEN)].map((m) => Number(m[1])));
   const files = [
     ...pictures.map((f, k) => (present.has(k + 1) ? { ...f, token: k + 1 } : f)),
-    ...own.names.map((name) => ({ kind: 'file', path: name })),
+    ...split.files.filter((n) => !foreign(n)).map((name) => ({ kind: 'file', path: name })),
   ].map((f, k) => ({ ...f, name: f.path ? nameOf(f.path) : `image ${k + 1}` }));
   return { text: [text, ...kept.map(mentionToken)].filter(Boolean).join('\n'), files };
 }

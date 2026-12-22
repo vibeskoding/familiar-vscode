@@ -366,6 +366,7 @@ const COPY = Object.freeze({
   'link.refused': 'That link was not opened',
   'link.file.open': 'Open {path}',
   'link.file.missing': 'Not found: {path}',
+  'link.file.gone': '{name}: file no longer available',
   'link.file.pending': 'Not created yet: {path}',
   'link.file.refused': 'This path was not opened: {path}',
   'link.file.dismiss': 'Dismiss',

@@ -493,6 +493,21 @@
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
+/* An attached file that is no picture: its name; one that is gone takes the error colour beside the words that say so. */
+.chip.fchip {
+  max-width: 100%;
+  padding-inline-start: var(--familiar-tx-chip-pad-x);
+}
+
+.chip.fchip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip.fchip[data-state='missing'] {
+  color: var(--familiar-error);
+}
+
 .chip.inline {
   vertical-align: middle;
   margin-inline: 1px;

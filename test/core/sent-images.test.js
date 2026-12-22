@@ -23,7 +23,7 @@ test('a joined record: each message keeps its own pictures, its tokens are count
   const split = splitImageMentions(joined);
   assert.deepEqual(split.names, [own('a'), own('b'), own('c'), own('d')]);
   assert.equal(split.text, 'one [Image #1]\ntwo [Image #2]\nthree [Image #3] [Image #4]');
-  assert.deepEqual(splitImageMentions(split.text), { text: split.text, names: [] }, 'splitting the result again changes nothing');
+  assert.deepEqual(splitImageMentions(split.text), { text: split.text, names: [], files: [] }, 'splitting the result again changes nothing');
 });
 
 test('a joined record: a dropped file and a long paste wrapper; a mention of another file in the middle stays', () => {

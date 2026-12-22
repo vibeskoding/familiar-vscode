@@ -411,3 +411,26 @@ test('a send marked now is written during the turn even with items held, which s
     t.cleanup();
   }
 });
+
+test('messages sent in a row are held in the order sent, however long each look at the session takes', async () => {
+  const input = makeInput();
+  const plainRow = input.agentRow;
+  let slow = false;
+  let calls = 0;
+  input.agentRow = async (...args) => {
+    if (slow) {
+      calls += 1;
+      await new Promise((r) => setTimeout(r, calls === 1 ? 120 : 5));
+    }
+    return plainRow(...args);
+  };
+  const { t, panel } = await open({ input });
+  try {
+    slow = true;
+    for (const id of ['a', 'b', 'c', 'd']) sendMsg(panel, `message ${id}`, id);
+    await waitFor(() => ids(panel).length === 4, 'four items');
+    assert.deepEqual(ids(panel), ['a', 'b', 'c', 'd']);
+  } finally {
+    t.cleanup();
+  }
+});

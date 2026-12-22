@@ -18,6 +18,7 @@ const { openRegular } = require('./util');
 const { notificationsOf, launchOf } = require('./task-notes');
 const { shellRecord } = require('./shell-record');
 const notice = require('./notice');
+const { isMidTurnMessage } = require('./queued-command');
 
 /** A line longer than this is not parsed or drawn (FC-TRN-24: 1 MiB). */
 const RENDER_CAP = 1048576;
@@ -30,7 +31,7 @@ const LF = 0x0a;
 const FINGERPRINT_BYTES = 256;
 
 /** Record kinds (numbers: the index holds one per record). SKIP records are linked but never drawn. */
-const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11, NOTICE: 12 });
+const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11, NOTICE: 12, MIDTURN: 13 });
 /**
  * Records indexed at most. None by default: every record of a transcript stays reachable (the index costs about a hundred bytes a record,
  * so a 180 MB session is about 10 MB). A test passes a smaller number to see the stop; `truncated` then says the index is not whole.
@@ -71,6 +72,15 @@ const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
 const TODO_RESULT = Buffer.from('"task":{"id"');
 const LAUNCH_TAGS = [Buffer.from('"backgroundTaskId"'), Buffer.from('"async_launched"'), Buffer.from('"isAsync":true')];
 
+/** Whether the line `view` is a person's mid-turn message; a line that does not parse is not. */
+function isMidTurnLine(view) {
+  try {
+    return isMidTurnMessage(JSON.parse(view.toString('utf8')));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What one line is: `{ kind, uuid?, parent?, time?, type, big }`, or undefined for a line that is not a JSON object or is a
  * sidechain (a subagent's own records). `head` is the first bytes as a Buffer, `view` the whole line when it is within RENDER_CAP
@@ -99,7 +109,11 @@ function classify(head, view, big) {
   const time = TIME_RE.exec(text);
   const out = { kind: K.SKIP, type: name, big, uuid: uuid ? uuid[1] : undefined, parent: parent ? parent[1] : undefined, time: time ? Date.parse(time[1]) : undefined };
   const flags = view || head;
-  if (name === 'user') {
+  if (name === 'queued_command') {
+    // A message delivered mid-turn (queued-command.js). It draws like a prompt and is never a rewind branch. A line over the cap holds pictures.
+    out.kind = !view || isMidTurnLine(view) ? K.MIDTURN : K.SKIP;
+    if (out.kind === K.MIDTURN && (out.uuid === undefined || out.time === undefined)) fillIdentity(out, doc, view);
+  } else if (name === 'user') {
     if (flags.includes(FLAG_META)) out.kind = K.SKIP;
     else if (flags.includes(FLAG_SUMMARY)) out.kind = K.SUMMARY;
     else if (text.includes(SHELL_CONTENT)) Object.assign(out, shellKind(text, doc, view));
@@ -435,7 +449,7 @@ class TranscriptIndex {
       const k = kind[chain[i]];
       let b = i;
       let type;
-      if (k === K.USER) {
+      if (k === K.USER || k === K.MIDTURN) {
         type = E.USER;
       } else if (k === K.ASSISTANT) {
         type = this.big[chain[i]] ? E.LARGE : E.ASSISTANT;
@@ -491,7 +505,7 @@ class TranscriptIndex {
   /** What a record without a uuid is drawn as: its own kind when its type is recognised (a prompt, a reply, a call), else an unsupported item. */
   extraKind(rec) {
     const k = this.kind[rec];
-    if (k === K.USER) return E.USER;
+    if (k === K.USER || k === K.MIDTURN) return E.USER;
     if (k === K.ASSISTANT) return this.big[rec] ? E.LARGE : E.ASSISTANT;
     if (k === K.ERROR) return E.ERROR;
     if (isToolKind(k)) return E.TOOLS;

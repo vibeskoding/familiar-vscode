@@ -502,10 +502,7 @@ class PanelComposer {
     const composer = this.state(entry);
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
     // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
-    if (msg.now !== true && await this.queue.shouldHold(entry, text)) {
-      this.queue.hold(entry, msg, named);
-      return;
-    }
+    if (msg.now !== true && await this.holdInOrder(entry, msg, text, named)) return;
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending' };
     composer.pending.set(msg.clientId, record);
@@ -530,6 +527,21 @@ class PanelComposer {
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);
+  }
+
+  /**
+   * Hold `msg` if the queue must have it; resolves true when it did. One decision at a time per panel, in the order the messages came: each may
+   * look at the session first, and a quicker look must not put a later message ahead. The wait is bounded (shouldHold), and it covers the decision only.
+   */
+  holdInOrder(entry, msg, text, named) {
+    const composer = this.state(entry);
+    const turn = (composer.deciding || Promise.resolve()).then(async () => {
+      if (!(await this.queue.shouldHold(entry, text))) return false;
+      this.queue.hold(entry, msg, named);
+      return true;
+    });
+    composer.deciding = turn.catch(NOOP);
+    return turn;
   }
 
   async retry(entry, msg) {

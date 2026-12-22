@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { hasUnsafe, isNetworkPath, MAX_WORD } = require('./path-scan');
+const ids = require('./ids');
 
 /** How long a stat answer is reused: long enough for a hover and a click, short enough that a file just created shows up. */
 const STAT_TTL_MS = 4000;
@@ -16,19 +17,36 @@ const STAT_ENTRIES = 2000;
 const STAT_PARALLEL = 4;
 
 /**
- * The absolute path `written` names, or `{ refused: true }`. `cwd` is the session folder, `home` the user's home, `fallback` a folder to use when the
- * session has none. A path with a control, bidirectional or NUL character, or a network or device form, is refused. Pure; O(length).
+ * True when the file system may be asked about `abs`: it is not on the network, or it lies inside one of the `trusted` folders (the user's
+ * own: the job's folder, the home, the workspace) that is itself on the network. On Windows the mere question `stat \\\\host\\share` sends
+ * the user's credentials to `host`, so this is asked of every resolved path before any file system call. Pure; O(folders x length).
  */
-function resolveWritten(written, { cwd, home, fallback } = {}) {
-  if (typeof written !== 'string' || !written || written.length > MAX_WORD || hasUnsafe(written) || isNetworkPath(written)) return { refused: true };
+function mayReach(abs, trusted, p = path) {
+  if (!isNetworkPath(abs)) return true;
+  return trusted.some((root) => typeof root === 'string' && isNetworkPath(root) && ids.isInside(abs, root, p));
+}
+
+/** `written` as an absolute path of `p`, or undefined when there is no folder to read it against. */
+function absoluteFor(written, { cwd, home, fallback }, p) {
   if (written === '~' || written.startsWith('~/') || written.startsWith('~\\')) {
-    if (!home) return { refused: true };
-    return { abs: path.resolve(home, written.slice(2)) };
+    // A second separator after `~/` leaves a rooted rest, which replaces the home: `~///host/share` would resolve to a network share.
+    if (/^[\\/]/.test(written.slice(2))) return undefined;
+    return home ? p.resolve(home, written.slice(2)) : undefined;
   }
-  if (path.isAbsolute(written)) return { abs: path.resolve(written) };
-  const base = cwd && path.isAbsolute(cwd) ? cwd : fallback;
-  if (!base || !path.isAbsolute(base)) return { refused: true };
-  return { abs: path.resolve(base, written) };
+  if (p.isAbsolute(written)) return p.resolve(written);
+  const base = cwd && p.isAbsolute(cwd) ? cwd : fallback;
+  return base && p.isAbsolute(base) ? p.resolve(base, written) : undefined;
+}
+
+/**
+ * The absolute path `written` names, or `{ refused: true }`. `cwd` is the session folder, `home` the user's home, `fallback` a folder to use when the
+ * session has none; all three are trusted folders. A path with a control, bidirectional or NUL character, or a network or device form, is
+ * refused, as written and again once resolved (see `mayReach`). Pure; O(length). `p` is a test seam.
+ */
+function resolveWritten(written, { cwd, home, fallback } = {}, p = path) {
+  if (typeof written !== 'string' || !written || written.length > MAX_WORD || hasUnsafe(written) || isNetworkPath(written)) return { refused: true };
+  const abs = absoluteFor(written, { cwd, home, fallback }, p);
+  return abs && mayReach(abs, [cwd, home, fallback], p) ? { abs } : { refused: true };
 }
 
 /** `{ state: 'exists' | 'dir' | 'missing', real? }` of `abs`: symlinks followed (`real` is the target when it differs), any error is `missing`. */
@@ -85,4 +103,4 @@ class StatCache {
 /** True when `a` and `b` name the same path (case-insensitive on Windows and macOS-style volumes is not assumed: only Windows folds case). */
 const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-module.exports = { resolveWritten, inspect, StatCache, samePath, STAT_TTL_MS, STAT_ENTRIES, STAT_PARALLEL };
+module.exports = { mayReach, resolveWritten, inspect, StatCache, samePath, STAT_TTL_MS, STAT_ENTRIES, STAT_PARALLEL };

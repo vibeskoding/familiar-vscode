@@ -9,7 +9,7 @@ kind=$1
 sp=$FAMILIAR_SPOOL
 w=${FAMILIAR_WAIT:-45}
 here=${0%/*}
-max_request=262144
+max_request=67108864
 max_decision=65536
 
 drain() { cat > /dev/null; exit 0; }

@@ -40,7 +40,7 @@ class Rec {
     this.added = new Set();
     this.timers = new Map();
     this.cancelled = new Set();
-    this.notice = 'terminal';
+    this.notice = 'hookoff';
   }
 }
 
@@ -216,7 +216,7 @@ class PanelCards {
 
   noticeOf(rec) {
     if (rec.mode === BYPASS) return 'bypass';
-    return rec.spool ? 'none' : 'terminal';
+    return rec.spool ? 'none' : 'hookoff';
   }
 
   /** The page is ready (again): its list starts empty, so send the notice and every card. */
@@ -246,7 +246,7 @@ class PanelCards {
     const rec = this.recs.get(entry.key);
     if (!rec) return;
     this.recs.delete(entry.key);
-    for (const item of rec.store.pending()) if (!item.terminalOnly) this.cancel(rec, item.id);
+    for (const item of rec.store.pending()) this.cancel(rec, item.id);
     for (const timer of rec.timers.values()) this.life.clearTimeout(timer);
     rec.timers.clear();
     if (rec.spool) rec.spool.stop();
@@ -296,7 +296,6 @@ class PanelCards {
     if (request.mode) rec.mode = request.mode;
     const item = card.build({ id: found.id, request, folders: this.foldersOf(rec, request) });
     rec.store.add(item);
-    if (item.terminalOnly) this.cancel(rec, found.id);
     this.push(rec, item);
     this.syncNotice(rec);
     this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.cardPending, { sessionId: request.sessionId, id: found.id }));
@@ -305,7 +304,7 @@ class PanelCards {
   /** A request file is gone: the card of a decision we wrote reads Answered when the hook took it, else the hook's own end event decides. */
   onResolved(rec, id) {
     const item = rec.store.get(id);
-    if (!item || item.terminalOnly) return;
+    if (!item) return;
     if (item.state === 'sending' && rec.spool.wrote(id)) {
       this.finish(rec, id, fs.existsSync(rec.spool.paths.dec(id)) ? () => rec.store.expired(id) : () => rec.store.answered(id, item.pendingOutcome));
       return;
@@ -339,7 +338,7 @@ class PanelCards {
   /** The hook ended: why decides the card's line. */
   onEnd(rec, event) {
     const item = rec.store.get(event.id);
-    if (!item || item.terminalOnly) return;
+    if (!item) return;
     const ours = item.state === 'sending' && rec.spool.wrote(item.id);
     if (event.reason === 'decided') this.finish(rec, item.id, () => (ours ? rec.store.answered(item.id, item.pendingOutcome) : rec.store.elsewhere(item.id, copyTable.copy(CLIENT.window))));
     else if (event.reason === 'cancelled' && rec.cancelled.has(item.id)) return;
@@ -356,7 +355,7 @@ class PanelCards {
       }
     } else if (event.ev === 'Stop' || event.ev === 'Interrupt' || event.ev === 'PermissionDenied') {
       for (const open of rec.store.pending()) {
-        if (open.terminalOnly || open.state !== 'pending') continue;
+        if (open.state !== 'pending') continue;
         this.cancel(rec, open.id);
         this.finish(rec, open.id, () => rec.store.expired(open.id));
       }
@@ -387,7 +386,7 @@ class PanelCards {
   answer(entry, msg) {
     const rec = this.recOf(entry);
     const item = rec && rec.spool && rec.store.get(msg.id);
-    if (!item || item.terminalOnly || item.state !== 'pending') return;
+    if (!item || item.state !== 'pending' || card.grantLocked(item, msg.choice)) return;
     const answer = this.answerOf(item, msg);
     const decision = answer && hook.buildDecision(item.kind, item.request, answer);
     if (!decision) return;
@@ -444,14 +443,25 @@ class PanelCards {
     return this.openTerminal(rec.sessionId);
   }
 
-  /** "Open plan" and "Open in editor": the whole text of a plan, or the whole change of an edit request, in an editor tab. Both are built from the stored request. */
+  /**
+   * "Open plan", "Open in editor" and "Open full text": the whole text of a plan, of an edit request or of any request, in an editor tab. Built
+   * from the stored request. Opening the text of a large card unlocks its grants (the user can now read all of it) and the card is redrawn.
+   */
   open(entry, msg) {
     const rec = this.recOf(entry);
     const item = rec && rec.store.get(msg.id);
     if (!item) return undefined;
-    if (item.kind === 'plan' && typeof item.request.toolInput.plan === 'string') return this.openPlan(item.request.toolInput.plan);
-    if (item.kind === 'permission' && hook.EDIT_TOOLS.includes(item.toolName)) return this.openText(card.editDocument(item.toolName, item.request.toolInput));
-    return undefined;
+    const { toolName, toolInput } = item.request;
+    let shown;
+    if (item.kind === 'plan' && typeof toolInput.plan === 'string') shown = this.openPlan(toolInput.plan);
+    else if (item.kind === 'permission' && hook.EDIT_TOOLS.includes(toolName)) shown = this.openText(card.editDocument(toolName, toolInput));
+    else if (item.kind === 'permission' && item.view.canOpen) shown = this.openText(card.requestDocument(toolName, toolInput));
+    else return undefined;
+    if (item.large && !item.opened) {
+      item.opened = true;
+      if (item.state === 'pending') this.push(rec, item);
+    }
+    return shown;
   }
 }
 

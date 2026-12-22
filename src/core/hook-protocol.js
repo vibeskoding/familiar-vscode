@@ -11,8 +11,11 @@ const ids = require('./ids');
 
 const PROTOCOL = 1;
 const LIMITS = Object.freeze({
-  /** A request file larger than this is not shown as a card: the terminal dialog stays (the extension cancels the wait). */
-  REQUEST_BYTES: 256 * 1024,
+  /**
+   * The most one request file may hold. A tool input is text the model wrote, so it is bounded by the context window; this bound only keeps a
+   * runaway file from filling the host's memory (the file is read whole to parse it). A request below it is always answerable in a card.
+   */
+  REQUEST_BYTES: 64 * 1024 * 1024,
   /** A decision file the hook would print. */
   DECISION_BYTES: 64 * 1024,
   /** One line of events.jsonl, and the most that one scan reads from the file. */

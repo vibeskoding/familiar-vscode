@@ -59,6 +59,16 @@ for (const program of fx.PROGRAMS) {
     assert.deepEqual(fx.requests(real), []);
   });
 
+  t('a request of 300 KB is written whole: a long request is answered in its card, not in the terminal', async () => {
+    const spool = fx.makeSpool();
+    const command = 'x'.repeat(300 * 1024);
+    const run = fx.runHook(program, 'PermissionRequest', { spool, stdin: fx.payload({ tool_input: { command } }), onStart: () => {} });
+    const [name] = [await fx.until(() => fx.requests(spool)[0], 'the request file')];
+    assert.equal(JSON.parse(fs.readFileSync(path.join(spool, 'req', name), 'utf8')).tool_input.command.length, command.length);
+    fs.writeFileSync(path.join(spool, 'cancel', name.replace('.json', '')), '');
+    assert.equal((await run).code, 0);
+  });
+
   t('fail-open: a request over the size cap is not written', async () => {
     const spool = fx.makeSpool();
     const big = fx.payload({ tool_input: { command: 'x'.repeat(hook.LIMITS.REQUEST_BYTES + 10) } });

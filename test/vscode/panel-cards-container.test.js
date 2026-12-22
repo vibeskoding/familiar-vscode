@@ -40,7 +40,7 @@ test('a session started with the settings gets cards in its own tab only; an ans
     const [init] = panel.got('card.init');
     assert.equal(init.notice, 'none');
     const other = await t.open(2);
-    assert.equal(other.got('card.init')[0].notice, 'terminal', 'a session started elsewhere says so');
+    assert.equal(other.got('card.init')[0].notice, 'hookoff', 'a session started elsewhere says so');
 
     const paths = hook.spoolPaths(spoolDir);
     const id = cardId();

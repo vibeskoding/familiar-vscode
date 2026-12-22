@@ -91,13 +91,13 @@ const SIZES = Object.freeze({
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
-  'tx-table-radius': '9px',
-  'tx-cell-pad-y': '4.5px',
-  'tx-cell-pad-x': '11px',
+  'tx-table-radius': '8px',
+  'tx-cell-pad-y': '3.4px',
+  'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
   'tx-chip-radius': '4px',
-  // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
+  // Inline code chip height (LC-040), the th row of a table (LC-268: 27.2 high), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-th-pad-y': '3px',
   'tx-bubble-max': '85%',
@@ -214,6 +214,10 @@ const COLOURS = Object.freeze({
   'code-text': 'var(--vscode-foreground)',
   'table-fill': 'var(--vscode-sideBar-background)',
   'table-border': 'var(--vscode-editorWidget-border)',
+  'table-divider': 'var(--vscode-editorWidget-border)',
+  'table-head-divider': 'var(--vscode-editorWidget-border)',
+  'table-text': 'var(--vscode-foreground)',
+  'table-head-text': 'var(--vscode-foreground)',
   'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
@@ -305,6 +309,10 @@ const FIXED = Object.freeze({
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
     'inline-code-text': '#F2F2F2',
     'table-border': '#323334',
+    'table-divider': '#333334', // LC-286: row dividers
+    'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
+    'table-text': '#C9C9C9',
+    'table-head-text': '#D6D6D6',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.
     'cmp-bypass-border': '#F75C66',

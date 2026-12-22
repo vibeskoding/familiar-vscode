@@ -220,17 +220,17 @@ test('LC-033, 045: the user bubble hugs its text on the right edge of the column
   }
 });
 
-test('LC-039: a table has a rounded 1 px border, a bold header row and 4 to 5 px vertical cell padding', { skip }, async () => {
+test('LC-268: a table has a rounded 1 px border, a bold 27.2 px header row, 3.4 px vertical and 10.6 px horizontal cell padding', { skip }, async () => {
   const page = await open();
   try {
     const { table } = await page.evaluate(MEASURE);
-    near(px(table.radius), 9, 'radius', 1);
+    near(px(table.radius), 8, 'radius', 1);
     assert.equal(table.border, '1px');
     assert.ok(Number(table.thWeight) >= 600);
-    near(table.headBox.height + 1, 28, 'header row with its divider');
-    for (const pad of table.tdPad.slice(0, 2)) assert.ok(px(pad) >= 4 && px(pad) <= 5, `vertical padding ${pad}`);
-    near(px(table.tdPad[2]), 11, 'horizontal padding', 1);
-    near(table.rowH, 30, 'one-line row height', 2);
+    near(table.headBox.height, 27.2, 'header row');
+    for (const pad of table.tdPad.slice(0, 2)) near(px(pad), 3.4, 'vertical padding', 0.2);
+    near(px(table.tdPad[2]), 10.6, 'horizontal padding', 0.2);
+    near(table.rowH, 29, 'one-line row height with its divider', 1);
     near(table.wide, table.col, 'full column width');
   } finally {
     await page.close();
@@ -398,7 +398,7 @@ test('colour pass: under a dark theme the measured colours apply (body D6D6D6, b
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');
     assert.equal(c.tableBorder, 'rgb(50, 51, 52)');
-    assert.equal(c.divider, 'rgb(50, 51, 52)');
+    assert.equal(c.divider, 'rgb(58, 59, 60)', 'the line under the header row');
     assert.equal(c.thumb, 'rgb(115, 115, 115)');
   } finally {
     await page.close();

@@ -768,13 +768,13 @@ figure.code:focus-within .code-copy,
   border: var(--familiar-divider-width) solid var(--familiar-table-border);
   border-radius: var(--familiar-tx-table-radius);
   background: var(--familiar-table-fill);
-  color: var(--familiar-text);
+  color: var(--familiar-table-text);
 }
 
 .table th,
 .table td {
   padding: var(--familiar-tx-cell-pad-y) var(--familiar-tx-cell-pad-x);
-  border-top: var(--familiar-divider-width) solid var(--familiar-table-border);
+  border-top: var(--familiar-divider-width) solid var(--familiar-table-divider);
   text-align: start;
   vertical-align: top;
   overflow-wrap: normal;
@@ -788,8 +788,13 @@ figure.code:focus-within .code-copy,
 .table thead th {
   padding-block: var(--familiar-tx-th-pad-y);
   border-top: 0;
+  color: var(--familiar-table-head-text);
   font-weight: 600;
   vertical-align: bottom;
+}
+
+.table tbody tr:first-child td {
+  border-top-color: var(--familiar-table-head-divider);
 }
 
 .table .align-center {

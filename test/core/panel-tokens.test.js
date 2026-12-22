@@ -45,6 +45,12 @@ test('toCss: one --familiar- property per token, in a :root rule, and nothing el
   assert.equal(Object.keys(tokens.SIZES).filter((k) => k in tokens.COLOURS).length, 0, 'a name is a size or a colour, not both');
 });
 
+test('fixedCss: the ONE emitter; the stylesheets still hold no literal colour', () => {
+  const out = tokens.fixedCss();
+  assert.match(out, /^body\.vscode-dark:not\(\.vscode-high-contrast\) \{\n[\s\S]*\n\}\n$/);
+  assert.deepEqual(tokens.literalColours(css), []);
+});
+
 test('literalColours: finds hex colours, colour functions and the reference terracotta; leaves variables and keywords', () => {
   for (const bad of ['#fff', '#D97757', '#d97757', 'color: #00112233;', 'rgb(1,2,3)', 'rgba(0 0 0 / 5%)', 'hsl(10 20% 30%)', 'oklch(0.5 0.1 20)', 'color(srgb 1 0 0)']) {
     assert.ok(tokens.literalColours(bad).length > 0, bad);
@@ -100,15 +106,17 @@ test('E3 tokens: syntax and diff colours are theme variables, and no token names
   assert.doesNotMatch(JSON.stringify(tokens.ALL), /sparkle|starburst|d97757|terracotta|cream/i);
 });
 
-test('colour pass: the measured dark colours are fixed hex values for tokens that exist, apply under body.vscode-dark only, and stay out of ALL', () => {
-  const css = tokens.toDarkCss();
-  assert.match(css, /^body\.vscode-dark \{\n[\s\S]*\n\}\n$/);
-  assert.deepEqual([...css.matchAll(/^ {2}(--familiar-[a-z-]+): (#[0-9A-F]{6});$/gm)].map((m) => m[1]), Object.keys(tokens.DARK).map(tokens.prop));
-  for (const name of Object.keys(tokens.DARK)) {
+test('FIXED: the one table of fixed hex values; each role exists with a theme-variable fallback, is emitted in order, and stays out of ALL', () => {
+  const out = tokens.fixedCss();
+  const [selector, values] = Object.entries(tokens.FIXED)[0];
+  assert.equal(Object.keys(tokens.FIXED).length, 1, 'dark is the only kind');
+  assert.equal(selector, 'body.vscode-dark:not(.vscode-high-contrast)');
+  assert.deepEqual([...out.matchAll(/^ {2}(--familiar-[a-z-]+): (#[0-9A-F]{6});$/gm)].map((m) => m[1]), Object.keys(values).map(tokens.prop));
+  for (const name of Object.keys(values)) {
     assert.ok(name in tokens.COLOURS, `${name} has a theme-variable fallback for other themes`);
     assert.match(tokens.COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
     assert.deepEqual(tokens.literalColours(tokens.ALL[name]), [], name);
   }
   assert.equal(tokens.toCss().includes('#'), false, 'the :root block holds no literal colour');
-  assert.deepEqual(tokens.DARK, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', 'table-fill': '#1C1D1E', 'table-border': '#323334', 'scrollbar-thumb': '#737373' });
+  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'table-fill': '#1C1D1E', 'table-border': '#323334', 'scrollbar-thumb': '#737373' });
 });

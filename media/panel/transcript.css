@@ -850,7 +850,7 @@ figure.diagram {
 
 .meta {
   display: inline-flex;
-  color: var(--familiar-muted);
+  color: var(--familiar-meta);
   flex: none;
   align-self: center;
   align-items: baseline;
@@ -859,8 +859,9 @@ figure.diagram {
   font-size: var(--familiar-tx-small-size);
 }
 
+.meta .muted,
 .tally {
-  color: var(--familiar-muted);
+  color: var(--familiar-meta);
   white-space: nowrap;
 }
 

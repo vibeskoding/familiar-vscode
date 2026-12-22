@@ -59,13 +59,12 @@ test('no inline event handler, no style attribute, no javascript: address, no if
   assert.doesNotMatch(page, /javascript:|<iframe|<object|<embed|<form/i);
 });
 
-test('the page carries the protocol version and the tokens, and no literal colour anywhere', () => {
+test('the page carries the protocol version and the tokens, and no literal colour anywhere but the sampled fixed values', () => {
   const page = html();
   assert.match(page, new RegExp(`<body data-protocol="${protocol.PROTOCOL_VERSION}">`));
-  assert.ok(page.includes(tokens.toCss()));
-  assert.ok(page.includes(tokens.toDarkCss()), 'the measured dark colours are in the page');
-  // The one place a literal colour may stand: the measured dark values of the tokens (colour pass, DARK). Nothing else in the page may hold one.
-  assert.deepEqual(tokens.literalColours(page.replace(tokens.toDarkCss(), '')), []);
+  assert.ok(page.includes(tokens.toCss() + tokens.fixedCss()), 'the fixed colours are in the page');
+  // The one place a literal colour may stand: FIXED. Nothing else in the page may hold one.
+  assert.deepEqual(tokens.literalColours(page.replace(tokens.fixedCss(), '')), []);
 });
 
 test('the header has the buttons in the contract order: title, pill, bookmark, history, add folder, new chat', () => {

@@ -182,7 +182,7 @@ const SIZES = Object.freeze({
 /** Colour roles (layout contract section 11): theme variables only. */
 const COLOURS = Object.freeze({
   fg: 'var(--vscode-foreground)',
-  // Transcript text and table colours. In a dark theme the measured values of DARK below replace these; in every other theme (light, high contrast)
+  // Transcript text and table colours. In a dark theme the measured values of FIXED below replace these; in every other theme (light, high contrast)
   // these theme variables stand in as the nearest roles (colour pass, 2026-12-22).
   text: 'var(--vscode-foreground)',
   'text-strong': 'var(--vscode-foreground)',
@@ -193,6 +193,8 @@ const COLOURS = Object.freeze({
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
   muted: 'var(--vscode-descriptionForeground)',
+  // Meta text of a tool row (19-meta): the variable where no fixed value applies; see FIXED.
+  meta: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',
   bg: 'var(--vscode-editor-background)',
   divider: 'var(--vscode-panel-border)',
@@ -247,23 +249,26 @@ const COLOURS = Object.freeze({
   'input-border': 'var(--vscode-input-border)',
 });
 
-/**
- * Measured colours for dark themes (the built-in 2026 Dark capture against the reference, spec-sampler colour-samples.md rows SR-03, 04, 06, 08, 09, 21;
- * the theme variable was more than 3 CIEDE2000 away). They apply under `body.vscode-dark` only; every other theme keeps the variable of COLOURS.
- * Deliberately kept out of COLOURS and ALL, which the no-literal-colour checks cover.
- */
-const DARK = Object.freeze({
-  text: '#D6D6D6',
-  'text-strong': '#E9E9E9',
-  'code-text': '#DEDEDE',
-  muted: '#989899',
-  'table-fill': '#1C1D1E',
-  'table-border': '#323334',
-  'scrollbar-thumb': '#737373',
-});
-
 /** Panel width in CSS px below which the Bookmarks pane covers the chat area instead of sitting beside it (FC-BMK-11, ours). */
 const PANE_OVERLAY_BELOW_PX = 640;
+
+/**
+ * The ONE table of fixed colours: measured values (colour-samples.md, 2026 Dark capture against the reference) for a role whose sampled colour is more
+ * than dE 3 from every theme variable. Key = the body selector they apply under, value = role to hex. Every role keeps its theme variable in COLOURS as
+ * the fallback for the other theme kinds. Kept out of COLOURS and ALL, which the no-literal-colour checks cover; fixedCss() is the only emitter.
+ */
+const FIXED = Object.freeze({
+  'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
+    text: '#D6D6D6',
+    'text-strong': '#E9E9E9',
+    'code-text': '#DEDEDE',
+    muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
+    meta: '#989899', // F5: ref meta text of a tool row
+    'table-fill': '#1C1D1E',
+    'table-border': '#323334',
+    'scrollbar-thumb': '#737373',
+  }),
+});
 
 const PREFIX = '--familiar-';
 const cardTokens = require('./card-tokens');
@@ -282,10 +287,9 @@ function toCss() {
   return `:root {\n${lines.join('\n')}\n}\n`;
 }
 
-/** `body.vscode-dark { --familiar-...: #hex; }`: the measured dark values over the theme variables of `toCss()`. O(DARK). */
-function toDarkCss() {
-  const lines = Object.entries(DARK).map(([name, value]) => `  ${prop(name)}: ${value};`);
-  return `body.vscode-dark {\n${lines.join('\n')}\n}\n`;
+/** `<selector> { --familiar-...: <hex>; }` for each key of FIXED: the fixed values over the theme variables of `toCss()`. O(FIXED). */
+function fixedCss() {
+  return Object.entries(FIXED).map(([selector, values]) => `${selector} {\n${Object.entries(values).map(([name, value]) => `  ${prop(name)}: ${value};`).join('\n')}\n}\n`).join('');
 }
 
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */
@@ -293,4 +297,4 @@ function literalColours(source) {
   return String(source).match(new RegExp(COLOUR_LITERAL, 'g')) || [];
 }
 
-module.exports = { SIZES, COLOURS, DARK, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, toDarkCss, literalColours };
+module.exports = { SIZES, COLOURS, FIXED, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, fixedCss, literalColours };

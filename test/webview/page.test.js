@@ -165,6 +165,12 @@ test('keyboard: the group header is a button with aria-expanded and Enter toggle
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await page.frames();
     assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true');
+    assert.equal(await page.evaluate("document.activeElement.classList.contains('group-head')"), true, 'keyboard focus stays on the header after the group is drawn again');
+    await page.evaluate("(() => { const chev = document.querySelectorAll('.row .chev')[1]; window.__row = chev.dataset.row; chev.focus(); return true; })()");
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await page.frames();
+    assert.equal(await page.evaluate("document.activeElement.matches('button.chev[data-row=\"' + window.__row + '\"]') && document.activeElement.getAttribute('aria-expanded') === 'true'"), true, 'and on the chevron of the row that was opened');
     const unnamed = await page.evaluate("[...document.querySelectorAll('#transcript button')].filter((b) => !(b.getAttribute('aria-label') || b.textContent.trim() || b.title)).length");
     assert.equal(unnamed, 0, 'every button has a name');
     assert.equal(await page.evaluate("[...document.querySelectorAll('#transcript svg')].every((s) => s.getAttribute('aria-hidden') === 'true')"), true);
@@ -469,6 +475,29 @@ test('FC-TRN-21: the composer can draw a message that is not in the transcript y
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
     assert.equal(await count(page, '.pending'), 0);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
+test('FC-CMP-13: a selection in the transcript offers Quote and hands the text to the composer; a selection elsewhere or none offers nothing', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t);
+  try {
+    await page.evaluate("window.__quotes = []; window.familiarComposer = { insertQuote: (text) => window.__quotes.push(text) }, true");
+    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true);
+    await page.evaluate("(() => { const p = document.querySelector('.md p'); getSelection().selectAllChildren(p); return true; })()");
+    await page.waitFor("!document.querySelector('.tx-quote').hidden", { what: 'the quote button' });
+    assert.deepEqual(await text(page, '.tx-quote'), ['Quote']);
+    await click(page, '.tx-quote');
+    const quotes = await page.evaluate('window.__quotes');
+    assert.equal(quotes.length, 1);
+    assert.match(quotes[0], /^Here is bold, code, a link and a table:$/);
+    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden && getSelection().isCollapsed"), true);
+    await page.evaluate("(() => { getSelection().selectAllChildren(document.querySelector('.header .title')); return true; })()");
+    await page.frames();
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true, 'a selection outside the transcript offers nothing');
   } finally {
     await done();
   }

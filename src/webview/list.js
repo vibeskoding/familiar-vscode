@@ -167,12 +167,14 @@ class VirtualList {
     const last = this.fen.indexAt(top + viewport + OVERSCAN_PX);
     const order = [];
     const missing = [];
+    let refocus;
     const keep = new Set();
     for (let i = first; i <= last; i += 1) {
       const entry = this.cache.get(i);
       let el = this.drawn.get(i);
       if (entry) {
         if (!el || el.__rev !== entry.rev) {
+          if (el && el.contains(document.activeElement)) refocus = { index: i, selector: selectorOf(document.activeElement) };
           el = this.render(entry.item);
           el.__rev = entry.rev;
           el.dataset.filled = '1';
@@ -193,6 +195,10 @@ class VirtualList {
     for (const i of this.drawn.keys()) if (!keep.has(i)) this.drawn.delete(i);
     const current = Array.from(this.rows.children);
     if (current.length !== order.length || current.some((el, k) => el !== order[k])) this.rows.replaceChildren(...order);
+    if (refocus && refocus.selector) {
+      const target = this.drawn.get(refocus.index) && this.drawn.get(refocus.index).querySelector(refocus.selector);
+      if (target) target.focus({ preventScroll: true });
+    }
     this.measure(order, first, firstVisible);
     this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
     this.spacer.style.height = `${this.fen.total}px`;
@@ -272,6 +278,17 @@ class VirtualList {
     this.drawn.clear();
     this.cache.clear();
   }
+}
+
+/**
+ * A selector that finds `el` again in a freshly drawn copy of its item (a group header, a row's chevron, a button with its action): an
+ * item is drawn again when the user opens or closes part of it, and keyboard focus must stay where the user left it.
+ */
+function selectorOf(el) {
+  const action = el.getAttribute('data-act');
+  if (!action) return el.classList.length ? `${el.tagName.toLowerCase()}.${el.classList[0]}` : undefined;
+  const row = el.getAttribute('data-row') || (el.closest('[data-row]') && el.closest('[data-row]').getAttribute('data-row'));
+  return `${el.tagName.toLowerCase()}[data-act="${action}"]${el.classList.length ? `.${el.classList[0]}` : ''}${row !== null && row !== undefined && el.hasAttribute('data-row') ? `[data-row="${row}"]` : ''}`;
 }
 
 /** The element of an item that has not arrived: its estimated height, held by a minimum height. */

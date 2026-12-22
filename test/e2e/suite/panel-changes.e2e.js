@@ -10,7 +10,7 @@ const { execFileSync } = require('child_process');
 const vscode = require('vscode');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
-const { PanelPage } = require('../lib/panel');
+const { PanelPage, closePanels } = require('../lib/panel');
 const records = require('../lib/records');
 const { LOGIN, basicConversation } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
@@ -62,6 +62,9 @@ describe('Chat panel: the diff pill and the changes view (E2)', needs('e2'), () 
       page = undefined;
     }
     if (!t.passed) await session.screenshot(t.name);
+    // One panel per session: the next test opens the same session in another folder, so this tab must be gone first.
+    await closePanels();
+    await waitFor('the tabs to close', () => vscode.window.tabGroups.all.every((g) => g.tabs.length === 0));
   });
   after(() => {
     for (const dir of repos) removeTree(dir);
@@ -73,6 +76,8 @@ describe('Chat panel: the diff pill and the changes view (E2)', needs('e2'), () 
     // The panel takes the folder from the job's listing row, not from the open command: move the job and its transcript into the repository.
     records.writeSession(session.fixture, LOGIN, dir, basicConversation);
     session.setAgent(LOGIN.id, { cwd: dir });
+    await vscode.commands.executeCommand('familiar.refresh');
+    await session.settle(); // the panel reads the folder from the listing Familiar holds: two fresh listings make it the new one
     page = await PanelPage.open(LOGIN, { cwd: dir });
     return dir;
   };
@@ -95,11 +100,12 @@ describe('Chat panel: the diff pill and the changes view (E2)', needs('e2'), () 
     await page.wait('the header', (d) => d.getElementById('title').textContent.trim() !== '');
     // The pill is read once when the panel opens; the transcript and the pill poll are both done when the first read has been applied.
     await waitFor('the panel to settle', async () => (await page.items()).length === 2);
-    assert.equal((await pillOf(page)).hidden, true);
+    const pill = await pillOf(page);
+    assert.equal(pill.hidden, true);
   });
 
   it('opens the changes view on a click: one tab titled with the session and the file count, in the editor area (FC-HDR-08, CHG-01, CHG-05)', async () => {
-    await openIn(makeRepo('gitwork2', true));
+    const dir = await openIn(makeRepo('gitwork2', true));
     await waitFor('the pill', async () => !(await pillOf(page)).hidden);
     assert.equal(await page.click('#pill'), true);
     const title = `Changes in ${LOGIN.name} \u00b7 ${EXPECT.files} files`;
@@ -110,6 +116,11 @@ describe('Chat panel: the diff pill and the changes view (E2)', needs('e2'), () 
       throw new Error(`tabs: ${JSON.stringify(vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => t.label))}, wanted "${title}"`);
     });
     assert.equal(changesTabs().length, 1, 'one tab');
+    // The changes tab took the editor group's focus, so the panel's webview is hidden and its page does not answer: show the panel again (a
+    // new page) and click the pill a second time.
+    page.close();
+    page = await PanelPage.open(LOGIN, { cwd: dir });
+    await waitFor('the pill again', async () => !(await pillOf(page)).hidden);
     assert.equal(await page.click('#pill'), true, 'a second click reuses the tab');
     await waitFor('the tab to be opened again', async () => changesTabs().length === 1);
   });

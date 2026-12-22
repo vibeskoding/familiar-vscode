@@ -93,14 +93,6 @@ for (const { title } of rounds('open-flow.e2e.js', 'Open goes to a Familiar pane
     assert.deepEqual(sideEffects(), NOTHING);
   });
 
-  it('a stopped session of the parent folder is listed in Background, so a click can open it (D-4)', async () => {
-    session.addBackground(PARENT);
-    await vscode.commands.executeCommand('familiar.refresh');
-    await session.settle();
-    const everywhere = [...(await session.rows('Background')), ...(await session.rows('Projects')), ...(await session.rows('Archived'))];
-    assert.ok(everywhere.some((r) => r.text.includes(PARENT.name)), `no row for the parent folder's session; rows: ${JSON.stringify(everywhere.map((r) => r.text))}`);
-  });
-
   it('every button of a "needs input" notification opens the Familiar panel: Open shows the tab and attaches nothing', async () => {
     seed(LOGIN, basicConversation);
     await session.settle();

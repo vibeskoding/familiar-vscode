@@ -180,6 +180,7 @@ const SPACE_GAP = [2, 3.5];
 const SPACE_GAP_AFTER = [2, 4.5]; // a plain word space: the chip pulls in only at its start, so a full stop keeps its own gap
 const PUNCT_GAP = [-1, 1];
 const MIN_PAD_X = 6;
+const MIN_CELL_PAD_X = 4; // a table cell keeps the narrower chip padding of the table metrics (fix/tables, tx-cell-chip-pad-x)
 const MIN_PAD_Y = 1;
 
 for (const width of [320, 400, 600]) {
@@ -200,7 +201,8 @@ for (const width of [320, 400, 600]) {
       assert.equal(chips.length, 7);
       for (const c of chips) {
         const label = `${c.in} chip "${c.text}"`;
-        assert.ok(c.padL >= MIN_PAD_X && c.padR >= MIN_PAD_X && c.padT >= MIN_PAD_Y, `${label}: padding ${c.padL}/${c.padR}/${c.padT}`);
+        const minX = c.in === 'cell' ? MIN_CELL_PAD_X : MIN_PAD_X;
+        assert.ok(c.padL >= minX && c.padR >= minX && c.padT >= MIN_PAD_Y, `${label}: padding ${c.padL}/${c.padR}/${c.padT}`);
         assert.equal(c.lines, 1, `${label} stays on one line`);
         if (c.gapBefore !== null && c.beforeChar === ' ') assert.ok(c.gapBefore >= SPACE_GAP[0] * (c.space / 4) && c.gapBefore <= SPACE_GAP[1] * (c.space / 4), `${label}: gap before ${c.gapBefore}`);
         if (c.gapBefore !== null && c.beforeChar === '(') assert.ok(c.gapBefore >= PUNCT_GAP[0] && c.gapBefore <= PUNCT_GAP[1], `${label}: gap after a bracket ${c.gapBefore}`);

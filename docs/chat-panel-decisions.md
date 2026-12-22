@@ -692,3 +692,11 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 ## D-compact-trigger. Compacting is reachable at any usage (owner report on build 807e550, 2026-12-22)
 
 **Report.** "trigger compaction tidak ada". **Cause.** The only visible trigger was the context ring, hidden below `familiar.contextRing.threshold` (50 %), whose popover holds Compact now; the header figure was not clickable; the three-dot menu had no compact item. The command menu ("/", Session section) did have "Compact conversation", two clicks deep. **Now.** Three-dot menu: Compact Conversation (off, with its reason, for a session that is not a running background job). The header context figure is a button that opens the popover (it is hidden at 480 px and narrower, where the menu item remains). A "Prompt is too long" row has Compact now, so an error Familiar does not answer (setting off, another window already answered it, an older error) has its action beside it. A blocked Compact now shows a note instead of doing nothing.
+
+## D-inline-code-size. Inline code is fitted smaller than the body text (2026-12-22, owner, `fix/inline-code-size`)
+
+**Decision.** Inline code gets an x-height of 0.92 of the body text's, at most 0.92em, measured at run time against the editor's font (`src/webview/code-size.js`). The size is in em, so headings, popovers and notes follow. The chip has a line of 1, no vertical padding, 2 px at the sides and a 1 px border: it stays within the text box of its line. The rule applies to `code.inline` in every surface and to the file name of a card title. Block, diff and shell code are unchanged. This replaces the "inline code in running text 13 px" part of the Code size row.
+
+**Why.** An equal x-height still read as larger: a monospace face is wider and has taller ascenders, and the chip box was taller than the text box. The decisions popover and cards did not match the old `.md` selector and drew code at 100 % of their text.
+
+**Undo.** Revert `fix/inline-code-size`.

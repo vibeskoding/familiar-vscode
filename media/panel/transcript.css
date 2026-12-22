@@ -665,8 +665,9 @@
 }
 
 /* No fixed height, and capped at the column: a long path or URL wraps inside its own box instead of running past the column. An inline box
-   would strand its padding at a line end and overhang by up to its padding. Fill, border and text are the owner-requested stronger chip. */
-.md code.inline {
+   would strand its padding at a line end and overhang by up to its padding. Fill, border and text are the owner-requested stronger chip.
+   Not scoped to `.md`: the renderer's chip also sits in surfaces with their own wrapper (decisions popover and cards). */
+code.inline {
   display: inline-block;
   box-sizing: border-box;
   max-width: 100%;
@@ -678,6 +679,7 @@
   background: var(--familiar-inline-code-bg);
   color: var(--familiar-inline-code-text);
   overflow-wrap: anywhere;
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-inline-code-size);
   line-height: var(--familiar-tx-chip-line);
   vertical-align: baseline;

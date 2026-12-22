@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { codeSizesFor, xHeightEm, BLOCK_RATIO } = require('../../src/webview/code-size');
+const { codeSizesFor, xHeightEm, BLOCK_RATIO, INLINE_X_SHARE } = require('../../src/webview/code-size');
 
 /** A canvas whose fonts have the x-heights (in em) given by `table`, keyed by the family text; an unknown family keeps the previous font, as a real canvas does. */
 function canvasOf(table) {
@@ -26,17 +26,17 @@ test('xHeightEm: the ink height of x per em of the font; a list the canvas canno
   assert.equal(xHeightEm('mono', { getContext: () => null }), undefined);
 });
 
-test('codeSizesFor: inline code has the body x-height, in steps of 0.25; block code keeps the contract ratio to it', () => {
+test('codeSizesFor: inline code has 0.92 of the body x-height, in em; block code keeps the contract ratio to the size of equal x-height', () => {
   const sizes = codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily: 'mono', canvas: CANVAS });
-  assert.equal(sizes.inline, 13.25); // 14 x 0.52 / 0.55 = 13.236
-  assert.equal(sizes.block, 12.5); // 13.25 x 12.25 / 13 = 12.49
+  assert.equal(sizes.inline, 0.87); // 0.92 x 0.52 / 0.55 = 0.8698
+  assert.equal(sizes.block, 12.5); // 14 x 0.52 / 0.55 = 13.236, step 13.25; x 12.25 / 13 = 12.49
   assert.ok(Math.abs(BLOCK_RATIO - 12.25 / 13) < 1e-12);
 });
 
-test('codeSizesFor: a code font with a small x-height is held to the body size, a large one to 70 % of it; the same fonts give the same sizes', () => {
-  assert.equal(codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily: 'tiny mono', canvas: CANVAS }).inline, 14);
-  assert.equal(codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily: 'huge mono', canvas: CANVAS }).inline, 9.75);
-  assert.deepEqual(codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily: 'mono', canvas: CANVAS }), codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily: 'mono', canvas: CANVAS }));
+test('codeSizesFor: inline code never passes 0.92em (small x-height) or drops under 0.7em (large one)', () => {
+  const at = (codeFamily) => codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily, canvas: CANVAS }).inline;
+  assert.equal(at('tiny mono'), INLINE_X_SHARE);
+  assert.equal(at('huge mono'), 0.7);
 });
 
 test('codeSizesFor: a font that cannot be measured, or no body size, gives undefined so the token values stay', () => {

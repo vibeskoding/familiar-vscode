@@ -119,8 +119,9 @@ const SIZES = Object.freeze({
   // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
   // The size is a fixed number (the OD-7 x-height calibration is retired), tuned for DejaVu Sans Mono, which is also the editor font on the owner's machines.
   'tx-code-size': '12.25px',
-  // Inline code in running text (LC-TYPE-04 final rows, 2026-12-22): 13 px, 0.93 of the body (two captures give an inline advance of 14 device px).
-  'tx-inline-code-size': '13px',
+  // Inline code, in em of the text around it. The page refits it to the editor's font (code-size.js: 0.92 of the body x-height, at most 0.92em); this is
+  // the value until then.
+  'tx-inline-code-size': '0.89em',
   'tx-code-line': '16px',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
@@ -137,11 +138,11 @@ const SIZES = Object.freeze({
   'tx-inline-chip-pad-x': '2px',
   'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
-  'tx-chip-pad-y': '1px',
-  // The chip line is 0.9 of its font size: with 1 px padding and the 1 px border the box is 0.9 x size + 4 (15.9 at 13.25 px), never taller than the body's 1.25 x size line content,
-  // and the line pitch of the paragraph does not change. The glyphs overflow the line box, inside the padding.
-  'tx-chip-line': '0.9',
-  // The chip's vertical margins are negative, so its margin box (8.6 px at 14 px) is always inside the body line: the font's own ascent and descent (they differ from face to
+  'tx-chip-pad-y': '0px',
+  // The chip line is its font size and there is no vertical padding: with the 1 px border the box is size + 2, within the text box of its line, and the
+  // line pitch of the paragraph does not change.
+  'tx-chip-line': '1',
+  // The chip's vertical margins are negative, so its margin box (6.4 px at a 14 px body) is always inside the body line: the font's own ascent and descent (they differ from face to
   // face) never add to the line pitch. The chip draws over the line's leading, which is 4 px above and below its box.
   'tx-chip-margin-block': '-4px',
   // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.

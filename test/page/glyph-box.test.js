@@ -15,8 +15,8 @@ const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const browser = require('./browser');
 const { StandIn } = require('./stand-in');
-/** The accepted range of code x-height over body x-height: inline code has the body's x-height (the page fits it, code-size.js); block, diff and shell code is 12.25 / 13 of that. */
-const RANGE = Object.freeze({ inline: [0.93, 1.07], block: [0.85, 1.0] });
+/** The accepted range of code x-height over body x-height: inline code is fitted to 0.92 of the body's x-height (code-size.js; whole-pixel rows move it by up to 0.08); block, diff and shell code is 12.25 / 13 of an equal x-height. */
+const RANGE = Object.freeze({ inline: [0.84, 1.0], block: [0.85, 1.0] });
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -106,7 +106,7 @@ const PROBE = `
 `;
 
 for (const dpr of [1, 2]) {
-  test(`LC-234 at device pixel ratio ${dpr}: the ink height of x on every code surface is 0.93 to 1.07 (inline code) or 0.85 to 1.0 (block code) of body text, on the fitted sizes`, { skip }, async () => {
+  test(`LC-234 at device pixel ratio ${dpr}: the ink height of x on every code surface is 0.84 to 1.0 (inline code) or 0.85 to 1.0 (block code) of body text, on the fitted sizes`, { skip }, async () => {
     const page = await openAt(dpr);
     try {
       await page.evaluate(PROBE);

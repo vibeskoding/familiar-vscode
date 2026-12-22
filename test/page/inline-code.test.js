@@ -175,13 +175,13 @@ for (const width of [320, 400, 600, 900]) {
 }
 
 // Gaps are measured from the nearest drawn character to the chip border, at the 13 px body size: a word space is 4 px, so the chip pulls in by 1 px (3 px left)
-// (owner request: too far from the text) but not touch it; before a full stop or comma the chip adds no gap of its own; the inner padding is 2 and 1 (N-84: chips must not have wide padding).
+// (owner request: too far from the text) but not touch it; before a full stop or comma the chip adds no gap of its own; the inner padding is 2 at the sides and none above or below (N-84: chips must not have wide padding; the box stays within the text box).
 const SPACE_GAP = [2, 3.5];
 const SPACE_GAP_AFTER = [2, 4.5]; // a plain word space: the chip pulls in only at its start, so a full stop keeps its own gap
 const PUNCT_GAP = [-1, 1];
 const MIN_PAD_X = 2; // N-84: 3.9 from the fill edge to the ink = 1 border + 2 padding + the glyph's side bearing
 const MIN_CELL_PAD_X = 2; // a table cell: the same
-const MIN_PAD_Y = 1;
+const PAD_Y = 0;
 
 for (const width of [320, 400, 600]) {
   test(`the gap between inline code and its neighbours is tight and the inner padding is kept, at ${width} px`, { skip }, async () => {
@@ -202,7 +202,7 @@ for (const width of [320, 400, 600]) {
       for (const c of chips) {
         const label = `${c.in} chip "${c.text}"`;
         const minX = c.in === 'cell' ? MIN_CELL_PAD_X : MIN_PAD_X;
-        assert.ok(c.padL >= minX && c.padR >= minX && c.padT >= MIN_PAD_Y, `${label}: padding ${c.padL}/${c.padR}/${c.padT}`);
+        assert.ok(c.padL >= minX && c.padR >= minX && c.padT === PAD_Y, `${label}: padding ${c.padL}/${c.padR}/${c.padT}`);
         assert.ok(c.padL <= minX + 0.5 && c.padR <= minX + 0.5, `${label}: the padding is narrow, ${c.padL}/${c.padR}`);
         assert.equal(c.lines, 1, `${label} stays on one line`);
         if (c.gapBefore !== null && c.beforeChar === ' ') assert.ok(c.gapBefore >= SPACE_GAP[0] * (c.space / 4) && c.gapBefore <= SPACE_GAP[1] * (c.space / 4), `${label}: gap before ${c.gapBefore}`);
@@ -217,15 +217,15 @@ for (const width of [320, 400, 600]) {
 }
 
 for (const width of [320, 400, 900]) {
-  test(`N-63, chip size: a chip line is 0.9 of its font size, so a one-line chip is 0.9 x size + 4 high (padding and border), under 1.25 x the body size, in a 21 px line, at ${width} px`, { skip }, async () => {
+  test(`N-63, chip size: a chip line is its font size, so a one-line chip is size + 2 high (the border), within the text box, in a 21 px line, at ${width} px`, { skip }, async () => {
     const page = await open(width, 'dark');
     try {
       const rects = await page.evaluate("[...document.querySelectorAll('.md p code.inline, .md li code.inline')].map((c) => ({ text: c.textContent, h: c.getBoundingClientRect().height, size: parseFloat(getComputedStyle(c).fontSize), body: parseFloat(getComputedStyle(c.parentElement).fontSize), line: parseFloat(getComputedStyle(c.parentElement).lineHeight) }))");
       assert.ok(rects.length >= 3, `chips found: ${rects.length}`);
       for (const r of rects) {
-        const lines = Math.round((r.h - 4) / (0.9 * r.size));
-        assert.ok(lines >= 1 && Math.abs(r.h - (lines * 0.9 * r.size + 4)) <= 0.5, `a chip of ${r.text.length} characters is ${r.h} px high: not 0.9 x ${r.size} a line plus 4`);
-        if (lines === 1) assert.ok(r.h <= 1.25 * r.body, `a one-line chip is ${r.h} px high, over 1.25 x ${r.body}`);
+        const lines = Math.round((r.h - 2) / r.size);
+        assert.ok(lines >= 1 && Math.abs(r.h - (lines * r.size + 2)) <= 0.5, `a chip of ${r.text.length} characters is ${r.h} px high: not ${r.size} a line plus 2`);
+        if (lines === 1) assert.ok(r.h <= 1.12 * r.body, `a one-line chip is ${r.h} px high, over the text box of ${r.body} px text`);
         assert.equal(r.line, 21);
       }
     } finally {

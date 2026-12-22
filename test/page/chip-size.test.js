@@ -1,9 +1,9 @@
 'use strict';
-// The owner's rule (2026-12-22): "by eye it must be the same, whatever the font": inline code is the same size as the text around it, for any editor font, and its
-// chip is not a lump. In the real page, at device pixel ratios 1 and 2, with the body sans and four editor fonts: (1) the ink height of the lowercase letters inside a
-// chip equals the ink height of the same letters outside it, within 0.5 CSS px (a font whose x-height needs more than the body size is held to the body size and is never
-// taller); (2) the chip box is at most 1.25 x the body font size high; (3) the paragraph's line pitch is the same with and without chips. The heights are read from the
-// pixels of a screenshot. Skipped, with the reason, when no browser is found.
+// The owner's rule (2026-12-22): inline code must never look bigger than the text around it, whatever the editor font. In the real page, at the device pixel
+// ratios of the owner's screens (1, 1.5, 1.8 = 1.5 with window zoom 1) and 2: (1) the ink height of the lowercase letters inside a chip is at most that of
+// the same letters outside it (the fit aims at 0.92; whole-pixel rows allow 0.8 to 1, a very small x-height stops at 0.92em); (2) the chip box is no taller than the line's text box and its
+// horizontal padding is at most 2 px; (3) the paragraph's line pitch is the same with and without chips. The same size in em and the same box hold in a
+// heading, a table cell and the decisions popover. Heights of letters are read from the pixels of a screenshot. Skipped when no browser is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -14,6 +14,7 @@ const browser = require('./browser');
 const { StandIn } = require('./stand-in');
 const { decodePng, inkHeight } = require('./png');
 const { DARK } = require('./dark-theme');
+const protocol = require('../../src/core/panel-protocol');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -21,16 +22,17 @@ browser.requireBrowser(test, executable);
 let chrome;
 let server;
 
-/** The editor fonts: the machine's stock monospace, then three faces with different x-heights; `fits` is false where the body size caps the chip. */
+/** The editor fonts: Visual Studio Code's Linux default (what the owner has), then three faces with other x-heights. */
 const EDITOR_FONTS = [
-  { name: 'DejaVu Sans Mono', css: '"DejaVu Sans Mono", monospace', fits: true },
-  { name: 'Liberation Mono', css: '"Liberation Mono", monospace', fits: true },
-  { name: 'Latin Modern Mono', css: '"Latin Modern Mono", monospace', fits: false },
-  { name: 'Nimbus Mono PS', css: '"Nimbus Mono PS", monospace', fits: false },
+  { name: 'VS Code Linux default', css: "'Droid Sans Mono', 'monospace', monospace" },
+  { name: 'Liberation Mono', css: '"Liberation Mono", monospace' },
+  { name: 'Latin Modern Mono', css: '"Latin Modern Mono", monospace' },
+  { name: 'Nimbus Mono PS', css: '"Nimbus Mono PS", monospace' },
 ];
 const LOWERCASE = 'acemnorsuvwxz'; // letters with no ascender, descender or dot: their ink is the x-height
 const OWNER_SENTENCE = (code) => `punya argumen ${code('workingClock')} dan ${code('digestBlock')} rusak, dan satu case lagi yang cukup panjang untuk pindah ke baris kedua di panel.`;
-const TOLERANCE = 0.5;
+const MIN_INK_SHARE = 0.8;
+const MAX_PAD_X = 2;
 
 test.before(async () => {
   if (skip) return;
@@ -45,10 +47,10 @@ test.after(async () => {
   cleanup();
 });
 
-async function open(dpr) {
+async function open(dpr, reply) {
   const t = new Transcript();
   t.user('ok');
-  t.text([`${LOWERCASE} \`${LOWERCASE}\` ${LOWERCASE}`, '', OWNER_SENTENCE((s) => `\`${s}\``), '', OWNER_SENTENCE((s) => s)].join('\n'));
+  t.text(reply ?? [`${LOWERCASE} \`${LOWERCASE}\` ${LOWERCASE}`, '', OWNER_SENTENCE((s) => `\`${s}\``), '', OWNER_SENTENCE((s) => s)].join('\n'));
   t.user('y');
   const file = path.join(tempDir('test-chip-size-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
@@ -83,7 +85,7 @@ const GEOMETRY = `(() => {
   const wordBox = box(range.getBoundingClientRect());
   const chipBox = box(chip.getBoundingClientRect());
   return {
-    word: wordBox, chip: chipBox, border,
+    word: wordBox, chip: chipBox, border, padX: parseFloat(getComputedStyle(chip).paddingLeft),
     bodySize: parseFloat(getComputedStyle(first).fontSize), chipSize: parseFloat(getComputedStyle(chip).fontSize),
     pitchWith: withChips.getBoundingClientRect().height, pitchPlain: plain.getBoundingClientRect().height,
     lineHeight: parseFloat(getComputedStyle(first).lineHeight),
@@ -104,20 +106,22 @@ async function measure(page, dpr) {
   return { g, body: inkHeight(img, wordRect) / dpr, chip: inkHeight(img, chipRect) / dpr };
 }
 
-for (const dpr of [1, 2]) {
+for (const dpr of [1, 1.5, 1.8, 2]) {
   for (const font of EDITOR_FONTS) {
-    test(`chip size, ${font.name}, device pixel ratio ${dpr}: the lowercase ink inside the chip equals the ink outside; the box is at most 1.25 x the body size; the line pitch does not change`, { skip }, async (t) => {
+    test(`chip size, ${font.name}, device pixel ratio ${dpr}: letters no taller than the body text, box within the text box, line pitch unchanged`, { skip }, async (t) => {
       const page = await open(dpr);
       try {
         await useEditorFont(page, font.css);
         const m = await measure(page, dpr);
-        const label = `${font.name} at ${dpr}: body ink ${m.body.toFixed(2)}, chip ink ${m.chip.toFixed(2)}, chip size ${m.g.chipSize} against body ${m.g.bodySize}`;
+        const label = `${font.name} at ${dpr}: body ink ${m.body.toFixed(2)}, chip ink ${m.chip.toFixed(2)}, chip size ${m.g.chipSize} against body ${m.g.bodySize}, box ${m.g.chip.h} against text box ${m.g.word.h}`;
         t.diagnostic(label);
         assert.ok(m.body > 4, `the body letters have ink: ${label}`);
-        if (font.fits) assert.ok(Math.abs(m.chip - m.body) <= TOLERANCE, `same ink height within ${TOLERANCE}: ${label}`);
-        else assert.ok(m.chip <= m.body + TOLERANCE, `never taller than the body text: ${label}`);
-        assert.ok(m.g.chipSize <= m.g.bodySize + 1e-9, `the chip font is not larger than the body font: ${label}`);
-        assert.ok(m.g.chip.h <= m.g.bodySize * 1.25 + 1e-9, `the chip box is ${m.g.chip.h} high, over 1.25 x ${m.g.bodySize}`);
+        assert.ok(m.chip <= m.body + 1e-9, `never taller than the body text: ${label}`);
+        // A face with a very small x-height stops at the size cap instead.
+        assert.ok(m.chip >= MIN_INK_SHARE * m.body || m.g.chipSize >= 0.92 * m.g.bodySize - 0.25, `still readable beside it: ${label}`);
+        assert.ok(m.g.chipSize <= 0.92 * m.g.bodySize + 1e-9, `the chip font is at most 0.92 of the body font: ${label}`);
+        assert.ok(m.g.chip.h <= m.g.word.h + 1e-9, `the chip box is taller than the text box: ${label}`);
+        assert.ok(m.g.padX <= MAX_PAD_X, `horizontal padding ${m.g.padX}`);
         assert.equal(m.g.pitchWith, m.g.pitchPlain, `a paragraph with chips and the same one without have the same height: ${m.g.pitchWith} against ${m.g.pitchPlain}`);
         assert.equal(m.g.lineHeight, 21);
       } finally {
@@ -126,3 +130,40 @@ for (const dpr of [1, 2]) {
     });
   }
 }
+
+/** For each chip under `selector`: its font size in em of the text it sits in, its box height, the text box of that text, and its family. */
+const chipsOf = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].map((c) => {
+  const around = getComputedStyle(c.parentElement);
+  const probe = c.parentElement.appendChild(document.createElement('span'));
+  probe.textContent = 'x';
+  const textBox = probe.getBoundingClientRect().height;
+  probe.remove();
+  const s = getComputedStyle(c);
+  return { em: parseFloat(s.fontSize) / parseFloat(around.fontSize), box: c.getBoundingClientRect().height, textBox, family: s.fontFamily };
+})`;
+
+function assertFitted(chips, where) {
+  assert.ok(chips.length > 0, `${where}: a chip is drawn`);
+  for (const c of chips) {
+    assert.ok(c.em <= 0.92 + 1e-3, `${where}: ${c.em} em`);
+    assert.ok(c.box <= c.textBox + 1e-9, `${where}: box ${c.box} against text box ${c.textBox}`);
+    assert.match(c.family, /Droid Sans Mono/, `${where}: the editor font`);
+  }
+}
+
+test('chip size: the same fit in a heading, a table cell and the decisions popover', { skip }, async () => {
+  const page = await open(1.8, '# Heading `code` here\n\n| a | b |\n|---|---|\n| `cell` | x |');
+  try {
+    await useEditorFont(page, EDITOR_FONTS[0].css);
+    assertFitted(await page.evaluate(chipsOf('.md h1 code.inline')), 'heading');
+    assertFitted(await page.evaluate(chipsOf('.md td code.inline')), 'table cell');
+    await page.evaluate("document.getElementById('decisions').hidden = false, document.getElementById('decisions').click(), true");
+    await page.waitFor("document.querySelector('.dgs-pop') && !document.querySelector('.dgs-pop').hidden", { what: 'the popover' });
+    const row = { key: 'd:1', kind: 'decision', n: 1, text: 'Use `fix-overlap` now', choice: 'the `em` size', evidence: 'CLAUDE.md:42', undoable: true, section: 'decided', state: 'open', at: Date.now(), rev: 'a0.1', msg: 'a0', canSend: true };
+    await page.post(protocol.message('digest.items', { rows: [row], scanning: false }));
+    await page.waitFor("document.querySelector('.dgs-pop code.inline')", { what: 'the row' });
+    assertFitted(await page.evaluate(chipsOf('.dgs-pop code.inline')), 'decisions popover');
+  } finally {
+    await page.close();
+  }
+});

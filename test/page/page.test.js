@@ -1221,7 +1221,7 @@ test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variab
     const c = await dark.page.evaluate(read);
     assert.equal(c.meta, 'rgb(152, 152, 153)', 'F5: fixed #989899 in a dark theme');
     assert.equal(c.queued, 'rgb(152, 152, 153)');
-    assert.equal(c.label, 'rgb(140, 140, 140)', 'the kind label keeps the variable');
+    assert.equal(c.label, 'rgb(152, 152, 153)', 'the kind label is the muted role, fixed #989899 in a dark theme (SR-04)');
     assert.equal(c.ring, 'rgb(14, 112, 192)', 'F9: the stand-in activity colour, not the brand orange');
     assert.equal(c.running, 'rgb(14, 112, 192)');
     assert.match(c.halo, /^(rgba\(14, 112, 192, 0\.3\)|color\(srgb 0\.0549\d* 0\.439\d* 0\.752\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');

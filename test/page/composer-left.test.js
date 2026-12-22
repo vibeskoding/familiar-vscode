@@ -150,11 +150,11 @@ test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and t
     };
     const [neutral, warning, danger] = [await colour(50), await colour(85), await colour(97)];
     assert.equal(new Set([neutral, warning, danger]).size, 3);
-    assert.equal(neutral, 'rgb(157, 157, 157)');
+    assert.equal(neutral, 'rgb(152, 152, 153)', 'muted is the fixed #989899 of a dark theme (SR-04)');
     assert.equal(warning, 'rgb(209, 134, 22)');
     assert.equal(danger, 'rgb(248, 81, 73)');
     const fonts = await page.evaluate(`['#cmp-model-name', '#cmp-model-effort', '#cmp-agents-label'].map((s) => { const c = getComputedStyle(document.querySelector(s)); return [c.fontSize, c.color]; })`);
-    assert.deepEqual(fonts, [['12px', 'rgb(204, 204, 204)'], ['12px', 'rgb(152, 152, 152)'], ['12px', 'rgb(204, 204, 204)']]);
+    assert.deepEqual(fonts, [['12px', 'rgb(204, 204, 204)'], ['12px', 'rgb(152, 152, 153)'], ['12px', 'rgb(204, 204, 204)']]); // the agents label is the muted role: the fixed #989899 in a dark theme (SR-04)
     const glyphs = await page.evaluate("['#cmp-add', '#cmp-cmds'].map((s) => getComputedStyle(document.querySelector(s)).color)");
     assert.deepEqual(glyphs, ['rgb(204, 204, 204)', 'rgb(204, 204, 204)'], 'add and commands glyphs use the text colour (colour sample 14)');
   } finally {

@@ -181,7 +181,7 @@ test('answered elsewhere, expired and answered cards are one muted line of 28 px
     assert.equal(lines.length, 3);
     for (const line of lines) {
       assert.equal(line.h, 28);
-      assert.equal(line.c, 'rgb(157, 157, 157)', 'muted colour');
+      assert.equal(line.c, 'rgb(152, 152, 153)', 'muted colour: the fixed #989899 of a dark theme (SR-04)');
     }
     assert.deepEqual(lines.map((l) => l.g), ['#ci-check', '#ci-info', '#ci-history']);
     assert.equal(await page.evaluate("document.querySelectorAll('.crd-card').length"), 0, 'collapsed: no open card');

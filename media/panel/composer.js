@@ -306,9 +306,14 @@
     el.size.textContent = hidden.length ? t('cmp.hidden', { list: hidden.join(', ') }) : '';
   }
 
+  /** A live session that is not read-only, or one that Send first continues here. */
+  function canSend() {
+    return session.sendContinues === true || (session.live && !session.readOnly);
+  }
+
   function renderButtons() {
     const hasText = el.text.value.trim().length > 0 || visibleChips().length > 0;
-    const state = logic.buttons({ hasText, working: session.working, sendable: session.live && !session.readOnly, held: session.waiting === true });
+    const state = logic.buttons({ hasText, working: session.working, sendable: canSend(), held: session.waiting === true });
     el.send.hidden = state.send === 'off';
     el.stop.hidden = state.stop === 'off';
     el.queue.hidden = state.queue === 'off';
@@ -1073,7 +1078,7 @@
     // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
-    if ((!text.trim() && !shown.length) || (!leaving && (!session.live || session.readOnly || session.waiting === true))) return;
+    if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
       sendWhenNamed = true;
       return;

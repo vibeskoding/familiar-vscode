@@ -44,10 +44,11 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
   const slot = h('div', { class: 'ses-slot', id: 'ses-slot', role: 'status', hidden: true });
   box.before(slot);
   const view = { status: 'ready', count: 0 };
-  const held = { readOnly: false, holder: null, takeover: false, live: false };
+  const held = { readOnly: false, holder: null, takeover: false, live: false, claudePanel: null };
   let lineTimer;
   let liveTimer;
   let since = 0;
+  let lastPainted;
   let welcomed = false;
 
   const button = (key, onClick, cls) => {
@@ -94,13 +95,14 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
   }
 
   function paintSlot() {
-    const state = slotState({ deleted: view.status === 'missing' && view.count > 0, readOnly: held.readOnly, liveSwitch: held.live });
+    const state = slotState({ deleted: view.status === 'missing' && view.count > 0, readOnly: held.readOnly, liveSwitch: held.live, claudePanel: held.claudePanel });
     region.dataset.slot = state;
     slot.dataset.state = state;
     slot.hidden = state === 'composer';
     slot.replaceChildren();
     if (state === 'deleted') slot.append(goneGlyph(16), h('span', { class: 'ses-slot-text', text: t('st.deleted') }), button('st.deleted.go', goSessions));
     else if (state === 'live') slot.append(h('span', { class: 'ses-slot-text', text: t('st.live') }));
+    else if (state === 'held') paintHeld();
     else if (state === 'readonly') {
       const unknown = !held.holder;
       const client = held.holder || t('st.readonly.unknown');
@@ -109,6 +111,15 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
         post('session.takeover');
       }));
     }
+  }
+
+  /** The Claude Code panel holds the session: Continue here and Show tab only for a tab of this window, else what to do. */
+  function paintHeld() {
+    const { where, tab } = held.claudePanel;
+    const here = where === 'here';
+    const note = here && !tab ? h('span', { class: 'ses-slot-note', text: t('st.held.noTab') }) : undefined;
+    slot.append(eyeGlyph(16), h('span', { class: 'ses-slot-text' }, h('span', { text: t(here ? 'st.held' : 'st.held.other', { client: held.holder }) }), note));
+    if (here && tab) slot.append(button('st.readonly.take', () => post('session.takeover')), button('st.held.show', () => post('session.showTab')));
   }
 
   function endLive() {
@@ -132,7 +143,8 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
     /** A `composer.session`: the line shows while the host says read-only; when the holder lets go the live line shows for 4 seconds (FC-SES-07). */
     session(msg) {
       const readOnly = msg.readOnly === true;
-      const letGo = held.readOnly && !readOnly && !held.takeover;
+      const letGo = held.readOnly && !readOnly && !held.takeover && !held.claudePanel;
+      held.claudePanel = msg.claudePanel || null;
       held.readOnly = readOnly;
       held.holder = typeof msg.holder === 'string' ? msg.holder : null;
       if (!held.holder) held.takeover = false;
@@ -141,7 +153,10 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
         if (liveTimer !== undefined) clearTimeout(liveTimer);
         liveTimer = setTimeout(endLive, LIVE_LINE_MS);
       }
-      paintSlot();
+      // Repainted only on a change: a repaint per poll would drop the keyboard focus from the banner's buttons.
+      const painted = JSON.stringify([held.readOnly, held.holder, held.claudePanel, held.live]);
+      if (painted !== lastPainted) paintSlot();
+      lastPainted = painted;
     },
   };
 }

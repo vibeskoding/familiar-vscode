@@ -20,7 +20,7 @@ const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
 const probes = require('../core/input-probe');
-const { HOLDER_POLL_MS } = require('../core/session-state');
+const { HOLDER_POLL_MS, HOLDERS } = require('../core/session-state');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
@@ -64,6 +64,12 @@ const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'c
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
 
+/** How long a closed chat tab's process is waited for before the held tabs are read again (the listing still decides). */
+const TAB_EXIT_WAIT_MS = 6000;
+const LEAVE_COMMANDS = new Set(['exit', 'quit']);
+/** The note for a Continue here that started nothing, or could not reach the job. */
+const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed' });
+
 /** What the host keeps for one panel's composer. */
 class ComposerState {
   constructor() {
@@ -75,6 +81,11 @@ class ComposerState {
     this.facts = undefined;
     /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
     this.takeover = false;
+    /** The Claude Code panel holds (or held, until a job runs) the session of this tab: `{ where, tab, pid }` while it holds it. */
+    this.held = null;
+    this.fromPanel = false;
+    /** The running Continue here, shared by the button and every Send that arrives meanwhile. */
+    this.continuing = null;
     /** The footer is read at the holder poll rate while the session is read-only (FC-SES-07). */
     this.fast = false;
     this.timer = undefined;
@@ -124,6 +135,8 @@ class PanelComposer {
     this.indexes = new Map();
     this.tracker = undefined;
     this.disposed = false;
+    /** `ClaudeHold`, set by the extension once the hand-off exists; without it a held session is only read. */
+    this.claudeHold = undefined;
     this.editor = new EditorContext(() => this.pushContext());
   }
 
@@ -155,6 +168,7 @@ class PanelComposer {
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('session.takeover', (e) => this.takeover(e))
+      .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId))
       .on('transcript.rewind', (e) => this.rewind(e));
     return this;
   }
@@ -216,8 +230,51 @@ class PanelComposer {
   /** Continue here on the read-only line: the box comes back for as long as the holder stays (the user's own choice). */
   async takeover(entry) {
     const composer = this.state(entry);
+    if (composer.held) {
+      const outcome = await this.continueHere(entry);
+      if (!outcome.ok) this.noteHeld(entry, outcome.reason);
+      return;
+    }
     composer.takeover = true;
     await this.refresh(entry);
+  }
+
+  /** Continue here for a session of the Claude Code panel: one run at a time, whoever asked. */
+  continueHere(entry) {
+    const composer = this.state(entry);
+    if (!composer.continuing) {
+      const { sessionId, cwd } = entry.state;
+      const rows = this.panels.rowsOf(new Set([sessionId])).get(sessionId) || [];
+      const session = { sessionId, cwd, name: rows.map((r) => r.name).find(Boolean) };
+      composer.continuing = this.claudeHold.continueHere(session)
+        .catch(() => ({ ok: false, reason: 'failed' }))
+        .finally(() => {
+          composer.continuing = null;
+          this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
+        });
+    }
+    return composer.continuing;
+  }
+
+  noteHeld(entry, reason) {
+    if (reason !== 'cancelled') this.note(entry, HELD_NOTE[reason] || HELD_NOTE.failed, 'error', { client: HOLDERS.editor });
+  }
+
+  /** A chat tab closed: once its process ended, the tabs it held are read again, so the banner goes without waiting for a poll. */
+  async onTabs(event) {
+    if (!event.closed.length) return;
+    const held = [...this.panels.entries.values()].filter((entry) => entry.composer && entry.composer.held);
+    await Promise.all(held.map(async (entry) => {
+      await host.waitForExit(entry.composer.held.pid, TAB_EXIT_WAIT_MS);
+      await this.refresh(entry, { maxAgeMs: 0 });
+    }));
+  }
+
+  /** Whether the Claude Code panel holds the session (`holder` names an editor), remembered for Send and the tab events. */
+  async readHeld(composer, sessionId, holder, maxAgeMs) {
+    const found = this.claudeHold && holder === HOLDERS.editor ? await this.claudeHold.inspect(sessionId, { maxAgeMs }) : null;
+    composer.held = found ? { where: found.where, tab: Boolean(found.tab), pid: found.row.pid } : null;
+    if (found) composer.fromPanel = true;
   }
 
   stopTimer(entry) {
@@ -232,6 +289,7 @@ class PanelComposer {
     if (visible) {
       this.state(entry).waitNotified = false;
       this.startTimer(entry);
+      if (this.state(entry).held) this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
     } else this.stopTimer(entry);
   }
 
@@ -272,6 +330,8 @@ class PanelComposer {
     const payload = session.sessionPayload({ row: undefined, records: [], nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents: 0, tasks: 0, modePressAt: undefined, ringAt: this.ringAt(), holder: null, takeover: false });
     payload.live = Boolean(sessionId) && this.active;
     payload.working = false;
+    payload.claudePanel = null;
+    payload.sendContinues = false;
     this.panels.post(entry, panelProtocol.message('composer.session', payload));
   }
 
@@ -312,6 +372,13 @@ class PanelComposer {
     payload.ttlSetting = composer.flags.promptCacheTtl || null;
     payload.ttlLocked = session.cacheTtlLocked(process.env);
     if (!holder) composer.takeover = false;
+    await this.readHeld(composer, sessionId, holder, holderAgeMs === undefined ? maxAgeMs : holderAgeMs);
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    if (composer.held) payload.readOnly = true;
+    else if (row) composer.fromPanel = false;
+    payload.claudePanel = composer.held ? { where: composer.held.where, tab: composer.held.tab } : null;
+    // Send continues the session first: its tab can be closed from here, or it was let go and has no job yet.
+    payload.sendContinues = this.active && (composer.held ? composer.held.tab : composer.fromPanel && !holder);
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
     payload.working = payload.working && payload.live;
@@ -484,6 +551,12 @@ class PanelComposer {
       .then((choice) => (choice === copy('cmp.note.waiting.open') && !entry.disposed ? this.terminal(entry) : undefined)).catch(NOOP);
   }
 
+  /** `/exit` and `/quit`: the panel's tab closes and nothing is written. */
+  leave(entry, clientId) {
+    this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: 'detach' }));
+    entry.panel.dispose();
+  }
+
   async send(entry, msg) {
     const sessionId = entry.state.sessionId;
     if (!sessionId || !this.active) {
@@ -498,10 +571,22 @@ class PanelComposer {
       return;
     }
     const composer = this.state(entry);
+    const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
+    if (continues && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending' };
     composer.pending.set(msg.clientId, record);
+    if (continues) {
+      // Nothing is written until the job is there; on any other outcome the page gets its text back.
+      const outcome = await this.continueHere(entry);
+      if (!outcome.ok) {
+        composer.pending.delete(msg.clientId);
+        this.noteHeld(entry, outcome.reason);
+        this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: outcome.reason.slice(0, 20) }));
+        return;
+      }
+    }
     const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
     this.track();
@@ -509,8 +594,7 @@ class PanelComposer {
     if (result.status === 'detach') {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);
-      this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: 'detach' }));
-      entry.panel.dispose();
+      this.leave(entry, msg.clientId);
       return;
     }
     if (result.status === 'refused' || result.status === 'noLive') {

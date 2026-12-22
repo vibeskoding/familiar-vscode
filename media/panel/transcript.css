@@ -2277,7 +2277,7 @@ figure.diagram .diagram-source {
   background: transparent;
 }
 
-.composer-region[data-slot]:not([data-slot="composer"]) .cmp-box {
+.composer-region[data-slot]:not([data-slot="composer"]):not([data-slot="held"]) .cmp-box {
   display: none;
 }
 
@@ -2316,6 +2316,10 @@ figure.diagram .diagram-source {
 
 .ses-slot .ses-button {
   margin-inline-start: auto;
+}
+
+.ses-slot .ses-button + .ses-button {
+  margin-inline-start: 0;
 }
 
 @media (forced-colors: active) {

@@ -1103,6 +1103,13 @@
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
         },
+        "familiar.contextRing.threshold": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Share of the context window, in percent, from which the context ring shows in the session box. 0 always shows it."
+        },
         "familiar.searchIndexMaxMB": {
           "type": "number",
           "default": 64,

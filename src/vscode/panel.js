@@ -137,7 +137,7 @@ class ChatPanels {
     this.bookmarkPanes.attach(this.router);
     this.composer = new PanelComposer({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
-      input, cli, folders, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
+      input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
     }).register(this.router);

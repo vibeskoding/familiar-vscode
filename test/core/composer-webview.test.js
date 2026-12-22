@@ -264,7 +264,7 @@ test('the footer shows model and effort, the mode name, the agents chip (singula
   t.host(SESSION({ clock: { visible: true, state: 'warm', minutes: 42 } }));
   assert.deepEqual([t.el('clock').hidden, t.el('clock-text').textContent, t.el('clock').title], [false, '42m', 'Prompt cache: 42 minutes left']);
   t.host(SESSION({ clock: { visible: true, state: 'cold', minutes: 0 } }));
-  assert.deepEqual([t.el('clock-text').textContent, t.el('clock').title], ['', 'Prompt cache: expired']);
+  assert.deepEqual([t.el('clock-text').textContent, t.el('clock').title], ['cold', 'Prompt cache expired']);
   t.host(SESSION({ clock: { visible: false, state: 'hidden', minutes: null } }));
   assert.equal(t.el('clock').hidden, true);
   for (const [used, tone, hidden] of [[99999, 'x', true], [100000, 'neutral', false], [160000, 'warning', false], [190000, 'danger', false]]) {

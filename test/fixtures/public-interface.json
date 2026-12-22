@@ -98,6 +98,11 @@
       "type": "string",
       "scope": "machine"
     },
+    "familiar.contextRing.threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
     "familiar.continueOnClose": {
       "type": "boolean"
     },

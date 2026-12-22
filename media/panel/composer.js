@@ -28,7 +28,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   let commands = [];
   let menuSections = [];
@@ -131,7 +131,7 @@
 
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    el.ring.hidden = !logic.ringVisible(percent);
+    el.ring.hidden = !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const tone = logic.ringTone(percent);
     el.ring.dataset.tone = tone;
@@ -151,8 +151,9 @@
     const clock = session.clock;
     el.clock.hidden = !clock.visible;
     el.clock.dataset.state = clock.state;
-    el['clock-text'].textContent = clock.state === 'cold' ? '' : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
-    el.clock.setAttribute('aria-label', clock.state === 'cold' ? t('cmp.clock.cold') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
+    const cold = clock.state === 'cold';
+    el['clock-text'].textContent = cold ? t('cmp.clock.cold') : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
+    el.clock.setAttribute('aria-label', cold ? t('cmp.clock.cold.aria') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
     el.clock.title = el.clock.getAttribute('aria-label');
     // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');

@@ -23,6 +23,8 @@ const TRANSCRIPT_EXT = '.jsonl';
 const MAX_PROJECT_DIRS = 2000;
 /** The most of one record that "Open" reads into memory (a record over this opens cut, with a notice). */
 const MAX_RAW_BYTES = 32 * 1024 * 1024;
+/** Records read after a page of a group, to find the results of its last calls. */
+const RESULT_LOOKAHEAD = 60;
 
 /** Estimated height (CSS px) of an entry before it is measured; the page corrects it (spike: mean error 0.5, total +12 %). */
 function estimateHeight(kind, bytes, records) {
@@ -177,13 +179,49 @@ class TranscriptSession {
     const ix = this.index;
     const entry = ix.entries[i];
     const recs = this.readable(i);
-    const list = recs.map((r) => {
+    const list = this.docList(recs, docs);
+    const typeName = recs.length === 1 ? ix.typeName.get(recs[0]) : undefined;
+    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, typeName, stubs: this.stubsOf(i), recsTotal: ix.recordsOf(i).length, parsed: recs.length });
+  }
+
+  /** `{ doc, size, big, time, nextTime }` for each record of `recs`, from the parsed `docs` (a Map). */
+  docList(recs, docs) {
+    const ix = this.index;
+    return recs.map((r) => {
       const at = ix.chainPos[r];
       const next = at >= 0 && at + 1 < ix.chain.length ? ix.time[ix.chain[at + 1]] : 0;
       return { doc: ix.big[r] ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1, time: ix.time[r], nextTime: next };
     });
-    const typeName = recs.length === 1 ? ix.typeName.get(recs[0]) : undefined;
-    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, typeName, stubs: this.stubsOf(i) });
+  }
+
+  /** `count` records of entry `i` from position `from`, read and listed (to find the results of the calls among them). */
+  async docsFrom(i, from, count) {
+    const recs = this.index.recordsOf(i).slice(from, from + count);
+    return this.docList(recs, await this.readDocs(recs.filter((r) => !this.index.big[r])));
+  }
+
+  /**
+   * Rows of the group at entry `i` for its records [from, to): the next page of a long group. Resolves `{ rows, next }`; `next` is the
+   * record position to ask from next, undefined when the group ends there. The records after `to` are read only to find results.
+   */
+  rowsPage(i, from, to) {
+    return this.locked(async () => {
+      const ix = this.index;
+      const entry = ix.entries[i];
+      if (!entry || entry.kind !== E.TOOLS) return { rows: [], next: undefined };
+      const recs = ix.recordsOf(i);
+      const start = Math.max(0, Math.min(from, recs.length));
+      const end = Math.min(recs.length, Math.max(start, to));
+      const base = recs.slice(0, start).filter((r) => ix.kind[r] === K.THINK || ix.kind[r] === K.TOOLUSE).length;
+      const list = await this.docsFrom(i, start, end - start + RESULT_LOOKAHEAD);
+      return { rows: items.toolRows(list, { cwd: this.cwd }, { limit: end - start, base }), next: end < recs.length ? end : undefined };
+    });
+  }
+
+  /** The records from the one holding block `ri` of group `i` on (enough to find its result), as a list. */
+  async blockDocs(i, ri) {
+    const pos = this.index.blockPos(i, ri);
+    return pos < 0 ? [] : this.docsFrom(i, pos, RESULT_LOOKAHEAD + 1);
   }
 
   /** Parsed records for record indexes `recs`: a Map from index to object (a record that is not JSON is left out). */
@@ -242,12 +280,15 @@ class TranscriptSession {
   }
 
   /** The full result text of row `row` of the tools entry `i` (up to the cap), or undefined. */
-  resultOf(i, row) {
+  resultOf(i, row, part) {
     return this.locked(async () => {
       const entry = this.index.entries[i];
-      if (!entry || (entry.kind !== E.TOOLS && entry.kind !== E.SHELL)) return undefined;
+      if (!entry) return undefined;
       if (entry.kind === E.SHELL) return items.fullShell(await this.docsOf(i), row);
-      return items.fullResult(await this.docsOf(i), row, { cwd: this.cwd });
+      if (entry.kind === E.USER || entry.kind === E.ASSISTANT) return items.fullText(entry.kind, await this.docsOf(i));
+      if (entry.kind !== E.TOOLS) return undefined;
+      const docs = await this.blockDocs(i, row);
+      return part === 'cmd' ? items.fullCommand(docs) : items.fullResult(docs, 0, { cwd: this.cwd });
     });
   }
 
@@ -256,8 +297,7 @@ class TranscriptSession {
     return this.locked(async () => {
       const entry = this.index.entries[i];
       if (!entry || entry.kind !== E.TOOLS) return undefined;
-      const { items: got } = await this.windowNow(i, i + 1);
-      const target = got[0] && got[0].rows ? got[0].rows[row] : undefined;
+      const target = items.toolRows(await this.blockDocs(i, row), { cwd: this.cwd }, { limit: 1 })[0];
       return target && target.file ? { path: target.file.raw, line: target.range ? target.range.from : undefined } : undefined;
     });
   }
@@ -273,7 +313,8 @@ class TranscriptSession {
         const buf = Buffer.alloc(Math.min(ix.len[r], MAX_RAW_BYTES));
         const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
         const cut = ix.len[r] > MAX_RAW_BYTES;
-        return buf.toString('utf8', 0, bytesRead) + (cut ? `\n\n[Cut: the record is ${ix.len[r]} bytes; the first ${MAX_RAW_BYTES} are shown]\n` : '');
+        // The rest is not lost: the notice says where the record lies in the session file, which can be opened and searched in an editor.
+        return buf.toString('utf8', 0, bytesRead) + (cut ? `\n\n[This record is ${ix.len[r]} bytes and only the first ${MAX_RAW_BYTES} are shown here. The whole record starts at byte ${ix.off[r]} of ${this.file}]\n` : '');
       } finally {
         await handle.close().catch(() => undefined);
       }

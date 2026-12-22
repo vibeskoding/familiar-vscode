@@ -208,10 +208,13 @@ test('transcript inbound messages: indexes are bounded, text limits hold at the 
   assert.deepEqual(parse('transcript.want', { epoch: 3, from: 0, to: 60, extra: 1 }).msg, { v: 1, type: 'transcript.want', epoch: 3, from: 0, to: 60 });
   assert.equal(parse('transcript.want', { epoch: -1, from: 0, to: 1 }).ok, false);
   assert.equal(parse('transcript.want', { epoch: 1, from: 0, to: protocol.MAX_INDEX + 1 }).ok, false);
-  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 100000 }).ok, true);
-  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 100001 }).ok, false);
-  assert.equal(parse('transcript.clip', { text: 'x'.repeat(300000) }).ok, true);
-  assert.equal(parse('transcript.clip', { text: 'x'.repeat(300001) }).ok, false);
+  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: protocol.MAX_INDEX }).ok, true, 'a row of a very long group is reachable');
+  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: protocol.MAX_INDEX + 1 }).ok, false);
+  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part: 'cmd' }).msg.part, 'cmd');
+  assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part: 'other' }).ok, false);
+  assert.equal(parse('transcript.clip', { text: 'x'.repeat(300001) }).ok, true, 'a long table or code block can be copied whole');
+  assert.deepEqual(parse('transcript.rows', { epoch: 1, item: 3, from: 200, to: 400, extra: 1 }).msg, { v: 1, type: 'transcript.rows', epoch: 1, item: 3, from: 200, to: 400 });
+  assert.equal(parse('transcript.rows', { epoch: 1, item: 3, from: -1, to: 4 }).ok, false);
   assert.equal(parse('transcript.link', { url: 'x'.repeat(2048) }).ok, true);
   assert.equal(parse('transcript.link', { url: 'x'.repeat(2049) }).ok, false);
   assert.equal(parse('transcript.bookmark', { epoch: 1, id: 'x'.repeat(64) }).ok, true);

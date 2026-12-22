@@ -750,8 +750,8 @@ test('TL F-10 and TL F-2: a table of 10,000 rows and a group of 300 calls keep t
     await click(page, '.group-head');
     await page.frames();
     assert.ok((await page.evaluate('document.getElementsByTagName("*").length')) < 2000, 'a few hundred elements for a long table and a long group, not tens of thousands');
-    assert.equal(await count(page, '.group-rows .row'), 100, 'at most 100 rows of the group are drawn');
-    assert.deepEqual(await text(page, '.more-calls'), ['200 more calls']);
+    assert.equal(await count(page, '.group-rows .row'), 100, 'at most 100 rows of the group are drawn at first');
+    assert.deepEqual(await text(page, '.more-calls'), ['Show 100 more']);
     assert.deepEqual(await text(page, '.group-head .sentence'), ['Ran 300 commands'], 'the header counts every call');
     await page.evaluate("(() => { document.getElementById('tx-scroller').scrollTop = 0; return true; })()");
     await page.waitFor("document.querySelector('[data-act=\"table-more\"]')", { what: 'the table' });
@@ -845,6 +845,59 @@ test('an edit row has a Show in editor button that posts the row id; the row its
     await stand.idle();
     const sent = stand.received.find((m) => m.type === 'transcript.openDiff');
     assert.match(sent.id, /^toolu_/);
+  } finally {
+    await done();
+  }
+});
+
+test('nothing of a long group is out of reach: Show more brings the rest a page at a time, and a row from a late page opens with its command and output', { skip }, async () => {
+  const t = new Transcript();
+  t.user('big');
+  for (let i = 0; i < 300; i += 1) {
+    const c = t.tool('Bash', { command: `echo ${i}` });
+    t.result(c.id, `out ${i}`);
+  }
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.group-head')", { what: 'the group' });
+    await click(page, '.group-head');
+    await page.frames();
+    assert.equal(await count(page, '.group-rows .row'), 100);
+    await click(page, '[data-act="more-rows"]');
+    await page.waitFor("document.querySelectorAll('.group-rows .row').length === 200", { what: 'the second hundred' });
+    assert.deepEqual(await text(page, '.more-calls'), ['Show 100 more']);
+    await click(page, '[data-act="more-rows"]');
+    await page.waitFor("document.querySelectorAll('.group-rows .row').length === 300", { what: 'the third hundred' });
+    assert.equal(await count(page, '[data-act="more-rows"]'), 0, 'nothing is left to show');
+    assert.deepEqual(await text(page, '.group-head .sentence'), ['Ran 300 commands']);
+    await page.evaluate("document.querySelectorAll('.group-rows .row')[250].querySelector('.chev').click(), true");
+    await page.frames();
+    assert.match((await text(page, '.group-rows .row:nth-child(251) .block.cmd'))[0], /echo 250/);
+    assert.match((await text(page, '.group-rows .row:nth-child(251) .out'))[0], /out 250/);
+  } finally {
+    await done();
+  }
+});
+
+test('a message over the window cap offers the whole message; a command over its cap offers the whole command', { skip }, async () => {
+  const t = new Transcript();
+  t.user('q');
+  t.text(`Start of a long reply ${'word '.repeat(50000)}END-OF-REPLY`);
+  const c = t.tool('Bash', { command: `echo ${'c'.repeat(5000)}END-OF-COMMAND` });
+  t.result(c.id, 'ok');
+  const { page, done } = await open(t);
+  try {
+    assert.equal(await page.evaluate("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')"), false, 'the window carries a part of it');
+    assert.deepEqual(await text(page, '[data-act="full-msg"]'), ['Show the full message']);
+    await click(page, '[data-act="full-msg"]');
+    await page.waitFor("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')", { what: 'the whole message', ms: 15000 });
+    assert.equal(await count(page, '[data-act="full-msg"]'), 0);
+    await page.evaluate("document.querySelector('.group-head').click(), true");
+    await page.frames();
+    await page.evaluate("document.querySelector('.row .chev').click(), true");
+    await page.waitFor("document.querySelector('[data-part=\"cmd\"]')", { what: 'the full command button' });
+    await click(page, '[data-part="cmd"]');
+    await page.waitFor("document.querySelector('.block.cmd').textContent.includes('END-OF-COMMAND')", { what: 'the whole command' });
   } finally {
     await done();
   }

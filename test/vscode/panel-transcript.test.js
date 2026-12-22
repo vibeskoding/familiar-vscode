@@ -458,3 +458,57 @@ test('TL F-11: Undo works for 8 seconds only (here 60 ms): an answer given after
     t.cleanup();
   }
 });
+
+test('transcript.rows: the next page of a long group arrives with its rows and the place to ask from next; a stale epoch and an empty range are ignored', async () => {
+  const t = setup();
+  try {
+    const tr = new Transcript();
+    tr.user('go');
+    for (let i = 0; i < 300; i += 1) {
+      const c = tr.tool('Bash', { command: `echo ${i}` });
+      tr.result(c.id, `out ${i}`);
+    }
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    panel.send({ v: 1, type: 'transcript.rows', epoch, item: 1, from: 200, to: 400 });
+    panel.send({ v: 1, type: 'transcript.rows', epoch: epoch + 1, item: 1, from: 0, to: 10 });
+    panel.send({ v: 1, type: 'transcript.rows', epoch, item: 1, from: 5, to: 5 });
+    await waitFor(() => panel.got('transcript.rowsPage').length, 'the page of rows');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(panel.got('transcript.rowsPage').length, 1);
+    const page = panel.got('transcript.rowsPage')[0];
+    assert.deepEqual([page.item, page.from, page.next, page.rows.length, page.rows[0].ri, page.rows[0].body.cmd], [1, 200, 400, 100, 100, 'echo 100']);
+    panel.send({ v: 1, type: 'transcript.rows', epoch, item: 1, from: 400, to: 600 });
+    await waitFor(() => panel.got('transcript.rowsPage').length === 2, 'the last page');
+    assert.equal(panel.got('transcript.rowsPage')[1].next, undefined, 'the group ends there');
+    assert.equal(panel.got('transcript.rowsPage')[1].rows.length, 100);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('transcript.full for a message and for a command part answers with the whole text', async () => {
+  const t = setup();
+  try {
+    const tr = new Transcript();
+    tr.user('go');
+    tr.text('z'.repeat(250000));
+    const c = tr.tool('Bash', { command: 'c'.repeat(6000) });
+    tr.result(c.id, 'r');
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    panel.send({ v: 1, type: 'transcript.full', epoch, item: 1, row: 0 });
+    panel.send({ v: 1, type: 'transcript.full', epoch, item: 2, row: 0, part: 'cmd' });
+    await waitFor(() => panel.got('transcript.full').length === 2, 'both texts');
+    const full = panel.got('transcript.full');
+    assert.equal(full.find((m) => m.item === 1).text.length, 250000);
+    const cmd = full.find((m) => m.item === 2);
+    assert.deepEqual([cmd.part, cmd.text.length], ['cmd', 6000]);
+  } finally {
+    t.cleanup();
+  }
+});

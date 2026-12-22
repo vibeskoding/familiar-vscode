@@ -16,8 +16,6 @@ const { visibleText, visibleLine } = require('./visible-text');
 const MAX_TEXT = 200000;
 /** Characters of a command, an input value or a command's output sent with a row; the full text is a request. */
 const MAX_FIELD = 4000;
-/** Characters of a full tool result sent on request (spike: 200,000). */
-const MAX_FULL = 200000;
 const MAX_DESC = 300;
 const MAX_THINK_MS = 3600000;
 /** Records of one tools entry that are parsed and drawn as full rows; the calls after them are stubs (kind and file only), at most MAX_STUBS. */
@@ -215,7 +213,7 @@ function messageBody(row, input, res) {
 }
 
 /** Rows of a tools entry from its parsed records. O(blocks). */
-function toolRows(docs, ctx) {
+function toolRows(docs, ctx, { limit = docs.length, base = 0 } = {}) {
   const results = new Map();
   for (const { doc } of docs) {
     for (const block of blocksOf(doc)) {
@@ -223,10 +221,14 @@ function toolRows(docs, ctx) {
     }
   }
   const rows = [];
-  docs.forEach(({ doc, time, nextTime }) => {
+  // Rows come from the first `limit` records only (the ones after them are read to find results); `ri` is the row's place among all the
+  // blocks of the group, which is how the page names it when it asks for its full text or its file.
+  docs.slice(0, limit).forEach(({ doc, time, nextTime }) => {
     for (const block of blocksOf(doc)) {
-      if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') rows.push(toolRow(block, results.get(block.id), ctx));
-      else if (block.type === 'thinking' || block.type === 'redacted_thinking') rows.push(thinkRow(time, nextTime));
+      let row;
+      if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') row = toolRow(block, results.get(block.id), ctx);
+      else if (block.type === 'thinking' || block.type === 'redacted_thinking') row = thinkRow(time, nextTime);
+      if (row) rows.push({ ...row, ri: base + rows.length });
     }
   });
   // A result too large to parse (over the render cap) belongs to the first call still without one.
@@ -270,7 +272,7 @@ function groupRows(docs, ctx) {
     if (s.path) row.file = { name: visibleLine(path.basename(s.path)), path: visibleLine(s.path), shown: visibleLine(s.path) };
     rows.push(row);
   }
-  return { rows, more: Math.max(0, stubs.length - MAX_STUBS) };
+  return { rows, more: Math.max(0, stubs.length - MAX_STUBS), recs: ctx.recsTotal, parsed: ctx.parsed };
 }
 
 /** The command and output of a `!` shell command, from its records `[input, output]` (either may be missing). Null when neither is a shell record. */
@@ -317,11 +319,11 @@ function compaction(docs) {
   return out;
 }
 
-/** The full stdout (row 0) or stderr (row 1) of a shell entry, up to MAX_FULL characters, made visible; undefined when there is none. */
+/** The full stdout (row 0) or stderr (row 1) of a shell entry, made visible; undefined when there is none. */
 function fullShell(docs, rowIndex) {
   for (const { doc } of docs) {
     const record = shellRecord(isObject(doc) && isObject(doc.message) ? doc.message.content : undefined);
-    if (record && record.kind === 'output') return visibleText(rowIndex === 0 ? record.stdout : rowIndex === 1 ? record.stderr : '').slice(0, MAX_FULL);
+    if (record && record.kind === 'output') return visibleText(rowIndex === 0 ? record.stdout : rowIndex === 1 ? record.stderr : '');
   }
   return undefined;
 }
@@ -333,15 +335,21 @@ function fullText(entryKind, docs) {
   return entryKind === E.USER ? contentText(isObject(first.message) ? first.message.content : undefined).text : assistantText(first);
 }
 
-/** The result text of row `row` of a tools entry, up to MAX_FULL characters, or undefined. */
+/** The complete result text of row `rowIndex` of the group whose records are `docs`, or undefined. */
 function fullResult(docs, rowIndex, ctx = {}) {
   const rows = toolRows(docs, ctx);
   const row = rows[rowIndex];
   if (!row || !row.id) return undefined;
   for (const { doc } of docs) {
-    for (const block of blocksOf(doc)) if (block.type === 'tool_result' && block.tool_use_id === row.id) return visibleText(resultText(block).slice(0, MAX_FULL));
+    for (const block of blocksOf(doc)) if (block.type === 'tool_result' && block.tool_use_id === row.id) return visibleText(resultText(block));
   }
   return undefined;
 }
 
-module.exports = { buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD, MAX_FULL };
+/** The complete command of the first tool call in `docs`, made visible; undefined when there is none. */
+function fullCommand(docs) {
+  for (const { doc } of docs) for (const block of blocksOf(doc)) if (block.type === 'tool_use' && isObject(block.input)) return visibleText(str(block.input.command));
+  return undefined;
+}
+
+module.exports = { toolRows, fullCommand, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };

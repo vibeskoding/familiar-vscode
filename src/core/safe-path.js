@@ -22,8 +22,8 @@ function mayReach(abs, trusted, p = path) {
   return trusted.some((root) => typeof root === 'string' && isNetworkPath(root) && ids.isInside(abs, root, p));
 }
 
-/** A link target as an ordinary path: Windows may report it in the `\\?\` form. */
-const plainTarget = (target) => target.replace(/^\\(?:\\\?|\?\?)\\UNC\\/i, '\\\\').replace(/^\\(?:\\\?|\?\?)\\(?=[A-Za-z]:)/, '');
+/** A link target as an ordinary path: Windows may report it in the `\\?\` or `\??\` form. */
+const plainTarget = (target) => target.replace(/^\\\?\?\\(?=Volume\{)/i, '\\\\?\\').replace(/^\\(?:\\\?|\?\?)\\UNC\\/i, '\\\\').replace(/^\\(?:\\\?|\?\?)\\(?=[A-Za-z]:)/, '');
 
 const namesOf = (text, p) => text.split(p.sep === '\\' ? /[\\/]+/ : /\/+/).filter(Boolean);
 

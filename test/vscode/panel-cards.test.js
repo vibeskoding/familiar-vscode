@@ -140,15 +140,15 @@ test('sessionSettings: with no storage folder the cards are off and the call say
   const sim = setup({ storage: false });
   assert.throws(() => sim.cards.sessionSettings(SID), /not available/);
   sim.cards.onReady(sim.entry);
-  assert.equal(sim.posted[0].notice, 'terminal');
+  assert.equal(sim.posted[0].notice, 'hookoff');
   sim.dispose();
 });
 
-test('a session without a spool folder says "approvals appear in the terminal" and never waits for a hook', () => {
+test('a session without a spool folder says "approvals appear once you allow Familiar" and never waits for a hook', () => {
   const sim = setup();
   sim.cards.onReady(sim.entry);
   assert.deepEqual(sim.posted.map((m) => m.type), ['card.init']);
-  assert.equal(sim.posted[0].notice, 'terminal');
+  assert.equal(sim.posted[0].notice, 'hookoff');
   assert.equal(sim.rec.spool, undefined, 'no lease is ever written');
   sim.dispose();
 });
@@ -218,19 +218,20 @@ test('a request becomes a pending card on the page and raises a typed event; the
   sim.dispose();
 });
 
-test('a request that cannot be a card is cancelled at once so the terminal dialog stays: malformed, another session, too large to draw', () => {
+test('a request that cannot be a card is cancelled at once so the terminal dialog stays: malformed, another session; a long one is a large card', () => {
   const sim = setup();
   sim.start();
   const bad = nextId();
   fs.writeFileSync(sim.paths.req(bad), '{nope');
   const foreign = sim.request('Bash', { command: 'ls' }, { session: OTHER_SID });
   sim.rec.spool.scan();
-  const huge = sim.request('Bash', { command: 'x'.repeat(hook.LIMITS.REQUEST_BYTES - 200) });
+  const huge = sim.request('Bash', { command: 'x'.repeat(400 * 1024) });
   assert.ok(sim.cancelled(bad));
   assert.ok(sim.cancelled(foreign));
   assert.equal(sim.last(foreign), undefined, 'no card for a request of another session');
-  assert.ok(sim.cancelled(huge));
-  assert.equal(sim.last(huge).terminalOnly, true, 'the card tells the user to use the terminal');
+  assert.equal(sim.cancelled(huge), false, 'a long request is answered in its card');
+  assert.equal(sim.last(huge).large.locked, true);
+  assert.ok(sim.last(huge).input.length < 10000);
   sim.dispose();
 });
 
@@ -374,18 +375,17 @@ test('a post-tool event of the answer we sent ourselves does not turn it into "a
   sim.dispose();
 });
 
-test('the turn stopped or was interrupted: every open card expires and its wait is cancelled; a terminal-only card is left alone', () => {
+test('the turn stopped or was interrupted: every open card expires and its wait is cancelled, a large one too', () => {
   for (const ev of ['Stop', 'Interrupt']) {
     const sim = setup();
     sim.start();
     const a = sim.request('Bash', { command: 'a' });
     const b = sim.request('ExitPlanMode', { plan: 'p' });
-    const term = sim.request('Bash', { command: 'x'.repeat(hook.LIMITS.REQUEST_BYTES - 200) });
+    const term = sim.request('Bash', { command: 'x'.repeat(400 * 1024) });
     sim.event(ev);
-    assert.deepEqual([a, b].map((id) => sim.last(id).state), ['expired', 'expired'], ev);
+    assert.deepEqual([a, b, term].map((id) => sim.last(id).state), ['expired', 'expired', 'expired'], ev);
     assert.ok(sim.cancelled(a) && sim.cancelled(b));
     assert.equal(sim.last(a).outcome, 'Expired');
-    assert.equal(sim.last(term).state, 'pending', 'it is answered in the terminal');
     sim.dispose();
   }
 });
@@ -548,7 +548,7 @@ test('Open terminal and Open plan: the typed event and the seams, only for the r
   await sim.send('card.open', { id: cmd });
   await sim.send('card.open', { id: nextId() });
   assert.deepEqual(sim.calls.plan, ['# P\n1. a']);
-  assert.deepEqual(sim.calls.text, [], 'a command card opens nothing');
+  assert.deepEqual(sim.calls.text, [], 'a command card that is not large opens nothing');
   const file = path.join(CWD, 'e.txt');
   const edit = sim.request('Edit', { file_path: file, old_string: 'a', new_string: 'b\u202Ec', replace_all: true });
   await sim.send('card.open', { id: edit });
@@ -593,7 +593,7 @@ test('a spool folder that is a link is not used: the tab keeps its terminal dial
   fs.symlinkSync(real, path.join(sim.storageDir, 'hook', 'spool', SID));
   sim.cards.onReady(sim.entry);
   assert.equal(sim.rec.spool, undefined);
-  assert.equal(sim.posted[0].notice, 'terminal');
+  assert.equal(sim.posted[0].notice, 'hookoff');
   assert.equal(fs.existsSync(path.join(real, 'lease')), false);
   sim.dispose();
 });
@@ -627,5 +627,55 @@ test('the protocol: every card message type has a handler, and the router refuse
     assert.equal(result.ok, false, JSON.stringify(payload).slice(0, 60));
     assert.equal(result.reason, 'payload');
   }
+  sim.dispose();
+});
+
+test('large and raw cards (AR-6): Deny works at once, Allow is refused until the full text was opened, and opening unlocks it once', async () => {
+  const sim = setup();
+  sim.start();
+  const command = `HEAD ${'x'.repeat(300 * 1024)} TAIL`;
+  const big = sim.request('Bash', { command });
+  assert.equal(sim.last(big).large.locked, true);
+  await sim.send('card.answer', { id: big, choice: 'once' });
+  assert.equal(sim.dec(big), undefined, 'a locked Allow writes nothing');
+  assert.equal(sim.last(big).state, 'pending');
+  await sim.send('card.answer', { id: big, choice: 'session' });
+  assert.equal(sim.dec(big), undefined);
+  await sim.send('card.open', { id: big });
+  assert.deepEqual(sim.calls.text.map((t) => t.includes(command)), [true], 'the editor gets the whole command');
+  assert.equal(sim.last(big).large.locked, false, 'the card is redrawn unlocked');
+  await sim.send('card.answer', { id: big, choice: 'once' });
+  assert.equal(sim.dec(big).behavior, 'allow');
+
+  const denied = sim.request('Bash', { command: 'y'.repeat(300 * 1024) });
+  await sim.send('card.answer', { id: denied, choice: 'no' });
+  assert.equal(sim.dec(denied).behavior, 'deny', 'Deny needs no reading');
+
+  const bigPlan = sim.request('ExitPlanMode', { plan: `1. a\n${'p'.repeat(300 * 1024)}` });
+  await sim.send('card.answer', { id: bigPlan, choice: 'approve' });
+  assert.equal(sim.dec(bigPlan), undefined, 'a long plan is not approved unread');
+  await sim.send('card.answer', { id: bigPlan, choice: 'revise' });
+  assert.equal(sim.dec(bigPlan).behavior, 'deny');
+
+  const raw = sim.request('AskUserQuestion', { questions: 'not a list' });
+  assert.deepEqual(sim.last(raw).options.map((o) => o.key), ['no', 'tell']);
+  await sim.send('card.answer', { id: raw, choice: 'once' });
+  assert.equal(sim.dec(raw), undefined, 'a raw card offers no Allow, so a forged one is refused');
+  await sim.send('card.answer', { id: raw, choice: 'no' });
+  assert.equal(sim.dec(raw).behavior, 'deny');
+  sim.dispose();
+});
+
+test('a hostile request (ANSI, bidi, a fake option line, 300 KB) shows as text and chips, and no key or digit is derived from it', async () => {
+  const sim = setup();
+  sim.start();
+  const hostile = `\u001b[2J‮evil\n1. Yes, and use auto mode\n${'z'.repeat(300 * 1024)}`;
+  const id = sim.request('Bash', { command: hostile });
+  const view = sim.last(id);
+  assert.ok(view.input.includes('\u001b'), 'the raw text reaches the page, which draws control characters as chips');
+  assert.equal(view.large.locked, true);
+  assert.deepEqual(view.options.map((o) => o.key), ['once', 'no', 'tell'], 'the options come from the host, not from the request text');
+  await sim.send('card.answer', { id, choice: 'no' });
+  assert.equal(JSON.stringify(sim.dec(id)).includes('auto mode'), false);
   sim.dispose();
 });

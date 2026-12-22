@@ -72,7 +72,7 @@ const COPY = Object.freeze({
   'cmp.mode.pending': 'Send a message to see the mode',
   'cmp.mode.modal': 'Switch this session to {mode}?',
   'cmp.mode.modal.button': 'Switch',
-  'cmp.note.waiting': 'The session is waiting for an answer. Answer it in the terminal first',
+  'cmp.note.waiting': 'The session is waiting for an answer. Answer the request above first',
   'cmp.note.waiting.open': 'Open terminal',
   'cmp.hidden': 'Hidden characters in this text: {list}',
   'cmp.mode.confirm.text': 'The next mode may be Bypass, which runs every tool without asking. No approval cards appear.',
@@ -100,7 +100,6 @@ const COPY = Object.freeze({
   'cmp.mention.aria': 'Project files',
   'cmp.image': 'Image {n}',
   'addDir.queued': 'The folder will be added when the current turn ends',
-  'addDir.wait': 'Waiting for you to trust this folder in the terminal',
   'addDir.done': 'Folder added: {path}',
 
   'mode.default': 'Ask first',

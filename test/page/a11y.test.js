@@ -40,7 +40,7 @@ const SESSION = (extra = {}) => ({
   version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
 });
 const ID = (n) => `17660000000000000${String(n).padStart(3, '0')}-${n}`;
-const CARD = { id: ID(1), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm', terminalOnly: false, title: 'Run this command?', input: 'rm -rf build', risks: ['Deletes files'], options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }], fields: [] };
+const CARD = { id: ID(1), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm', title: 'Run this command?', input: 'rm -rf build', risks: ['Deletes files'], options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }], fields: [] };
 const AGENT_ROWS = [
   { ref: 'a1', kind: 'main', depth: 0, label: '', task: '', state: 'working', last: 'Edit src/a.js', ms: 61000 },
   { ref: 'a2', kind: 'agent', depth: 1, label: 'reviewer', task: 'Check the parser', state: 'running', tokens: 221700, tools: 14, ms: 65000, last: 'Read /p/a.js' },

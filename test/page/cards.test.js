@@ -72,10 +72,10 @@ test.after(async () => {
 const ID = (n) => `17660000000000000${String(n).padStart(3, '0')}-${n}`;
 const OPTIONS = [{ key: 'once', label: 'Allow once' }, { key: 'session', label: 'Allow and edit freely for this session' }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }];
 const CARDS = {
-  edit: { id: ID(1), kind: 'permission', toolName: 'Edit', state: 'pending', t: 1766000000000, subject: 'parser.js', terminalOnly: false, title: 'Make this change to parser.js?', input: '/work/app/src/parser.js', canOpen: true, risks: ['Outside the project'], meta: { file: 'parser.js', folder: '/work/app/src', added: '+2' }, preview: { rows: [{ k: '-', text: 'const depth = 1;' }, { k: '+', text: 'const depth = 2;' }, { k: '+', text: 'const limit = depth * 8;' }], more: 0 }, options: OPTIONS, fields: [] },
-  command: { id: ID(2), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm -rf build', terminalOnly: false, title: 'Run this command?', input: 'rm -rf build && npm run build\necho done', risks: ['Deletes files'], options: OPTIONS.filter((o) => o.key !== 'session'), fields: [] },
-  question: { id: ID(3), kind: 'question', toolName: 'AskUserQuestion', state: 'pending', t: 1766000000000, subject: 'Which parser?', terminalOnly: false, title: 'A question from the agent', questions: [{ question: 'Which parser should I use?', header: 'Parser', multi: false, options: [{ label: 'Hand written', description: 'Fastest to start' }, { label: 'Generated', description: 'Needs a grammar file' }] }] },
-  plan: { id: ID(4), kind: 'plan', toolName: 'ExitPlanMode', state: 'pending', t: 1766000000000, subject: 'Plan', terminalOnly: false, title: 'Plan ready for review', plan: { rows: [{ k: ' ', text: '1. Split the parser from the lexer' }, { k: ' ', text: '2. Add a depth limit' }], more: 0 } },
+  edit: { id: ID(1), kind: 'permission', toolName: 'Edit', state: 'pending', t: 1766000000000, subject: 'parser.js', title: 'Make this change to parser.js?', input: '/work/app/src/parser.js', canOpen: true, risks: ['Outside the project'], meta: { file: 'parser.js', folder: '/work/app/src', added: '+2' }, preview: { rows: [{ k: '-', text: 'const depth = 1;' }, { k: '+', text: 'const depth = 2;' }, { k: '+', text: 'const limit = depth * 8;' }], more: 0 }, options: OPTIONS, fields: [] },
+  command: { id: ID(2), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm -rf build', title: 'Run this command?', input: 'rm -rf build && npm run build\necho done', risks: ['Deletes files'], options: OPTIONS.filter((o) => o.key !== 'session'), fields: [] },
+  question: { id: ID(3), kind: 'question', toolName: 'AskUserQuestion', state: 'pending', t: 1766000000000, subject: 'Which parser?', title: 'A question from the agent', questions: [{ question: 'Which parser should I use?', header: 'Parser', multi: false, options: [{ label: 'Hand written', description: 'Fastest to start' }, { label: 'Generated', description: 'Needs a grammar file' }] }] },
+  plan: { id: ID(4), kind: 'plan', toolName: 'ExitPlanMode', state: 'pending', t: 1766000000000, subject: 'Plan', title: 'Plan ready for review', plan: { rows: [{ k: ' ', text: '1. Split the parser from the lexer' }, { k: ' ', text: '2. Add a depth limit' }], more: 0 } },
 };
 
 /** A page 600 wide with the dark theme variables and `cards` upserted. */
@@ -227,5 +227,28 @@ test('every glyph a card can pick exists in the page sprite, and a long title ke
     assert.deepEqual(missing, []);
     assert.equal(await page.evaluate("document.querySelectorAll('#crd use').length >= 14"), true);
     assert.equal(await page.evaluate("document.querySelector('.crd-title').title === document.querySelector('.crd-title').textContent"), true);
+  } finally { await page.close(); }
+});
+
+test('a large request card in a real browser: the count not shown, Allow disabled and inert until the host unlocks it, Deny always works, no terminal-only text', { skip }, async () => {
+  const large = (locked) => ({ ...CARDS.command, large: { hidden: 123456, text: '123456 characters not shown here', locked }, canOpen: true, input: `HEAD\n…\nTAIL` });
+  const page = await open([large(true)]);
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  try {
+    assert.match(await page.evaluate("document.querySelector('.crd-large').textContent"), /^123456 characters not shown here\. This request is long/);
+    assert.equal(await page.evaluate("document.querySelector('.crd-option[data-key=\"once\"]').disabled"), true);
+    assert.equal(await page.evaluate("document.querySelector('.crd-option[data-key=\"no\"]').disabled"), false);
+    await page.evaluate("document.querySelector('.crd-card').dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true })), true");
+    await page.frames();
+    assert.deepEqual(posted.filter((m) => m.type === 'card.answer'), [], 'the 1 key does not press a locked Allow');
+    assert.ok(!/in the terminal/i.test(await page.evaluate('document.body.innerText')));
+    await page.post({ type: 'card.upsert', card: large(false) });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelector('.crd-option[data-key=\"once\"]').disabled"), false);
+    await page.evaluate("document.querySelector('.crd-option[data-key=\"no\"]').click(), true");
+    await page.frames();
+    assert.deepEqual(posted.filter((m) => m.type === 'card.answer').map((m) => m.choice), ['no'], 'Deny is sent, so the capture above is live');
+    await shot(page, 'large');
   } finally { await page.close(); }
 });

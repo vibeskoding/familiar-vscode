@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const MAX_REQUEST = 262144;
+const MAX_REQUEST = 64 * 1024 * 1024;
 const MAX_DECISION = 65536;
 const POLL_MS = 50;
 const LEASE_CHECK_EVERY = 20;

@@ -68,13 +68,28 @@ test('verbatim: the input is exactly as written, control and bidi characters inc
   assert.equal(model.present(make(5, 'Bash', { command })).input, command);
 });
 
-test('a request whose input is over the display limit becomes a terminal-only card, not a cut one', () => {
-  const at = make(6, 'Bash', { command: 'x'.repeat(model.MAX_INPUT_CHARS) });
-  assert.equal(at.terminalOnly, false);
-  const over = make(7, 'Bash', { command: 'x'.repeat(model.MAX_INPUT_CHARS + 1) });
-  assert.equal(over.terminalOnly, true);
-  assert.equal(model.present(over).title, 'This request is too large to show here. Answer it in the terminal');
-  assert.ok(!('input' in model.present(over)));
+test('a request over the display limit becomes a large card: head and tail, the count not shown, Allow locked until the text was opened', () => {
+  const at = make(6, 'Bash', { command: 'x'.repeat(model.MAX_INPUT_CHARS - 20) });
+  assert.equal(at.large, undefined);
+  assert.equal(model.present(at).large, undefined);
+  const command = `HEAD${'x'.repeat(model.MAX_INPUT_CHARS)}TAIL`;
+  const over = make(7, 'Bash', { command });
+  const view = model.present(over);
+  assert.equal(view.title, 'Run this command?');
+  assert.ok(view.input.startsWith('HEAD') && view.input.endsWith('TAIL'));
+  assert.ok(view.input.length < 10000, 'only the head and the tail are drawn');
+  assert.equal(view.large.locked, true);
+  assert.ok(view.large.hidden > model.MAX_INPUT_CHARS - 10000);
+  assert.match(view.large.text, /^\d+ characters not shown here$/);
+  assert.equal(view.canOpen, true);
+  assert.equal(model.grantLocked(over, 'once'), true);
+  assert.equal(model.grantLocked(over, 'session'), true);
+  assert.equal(model.grantLocked(over, 'no'), false, 'Deny is never locked');
+  assert.equal(model.grantLocked(over, 'tell'), false);
+  over.opened = true;
+  assert.equal(model.grantLocked(over, 'once'), false);
+  assert.equal(model.present(over).large.locked, false);
+  assert.ok(model.requestDocument('Bash', { command }).includes(command), 'the document holds the whole command');
 });
 
 test('hidden fields: every tool_input key that the input line and the preview do not show is listed verbatim', () => {
@@ -100,10 +115,10 @@ test('hidden fields: a value of the wrong type is not "shown" by the preview, so
   assert.deepEqual(model.hiddenFields('Edit', {}), []);
 });
 
-test('hidden fields count toward the size limit, so a card never hides them behind a cut', () => {
+test('hidden fields count toward the size limit: a large field makes a large card, never a silent cut', () => {
   const file = path.join(CWD, 'a');
-  assert.equal(make(25, 'Bash', { command: 'ls', description: 'x'.repeat(model.MAX_INPUT_CHARS) }).terminalOnly, true);
-  assert.equal(make(26, 'Read', { file_path: file, note: 'x'.repeat(100) }).terminalOnly, false);
+  assert.ok(make(25, 'Bash', { command: 'ls', description: 'x'.repeat(model.MAX_INPUT_CHARS) }).large);
+  assert.equal(make(26, 'Read', { file_path: file, note: 'x'.repeat(100) }).large, undefined);
 });
 
 test('a long new_string: the preview is cut and says so, the editor document holds all of it', () => {
@@ -114,7 +129,6 @@ test('a long new_string: the preview is cut and says so, the editor document hol
     const view = model.present(make(n, 'Edit', input));
     assert.equal(view.partial, true, 'the card says that its preview is cut');
     assert.equal(view.canOpen, true);
-    assert.equal(view.terminalOnly, false);
     const doc = model.editDocument('Edit', input);
     assert.ok(doc.includes(input.new_string), 'the document holds the whole new text');
   }
@@ -145,7 +159,7 @@ test('visibleText: controls, bidi, zero width and tag characters become U+ codes
   assert.equal(model.visibleText(''), '');
 });
 
-test('question card: the questions are normalised; broken or duplicate ones become terminal-only', () => {
+test('question card: the questions are normalised; broken or duplicate ones become a raw card with only Deny', () => {
   const card = make(8, 'AskUserQuestion', { questions: QUESTIONS });
   assert.equal(card.kind, 'question');
   assert.equal(card.questions.length, 2);
@@ -153,7 +167,12 @@ test('question card: the questions are normalised; broken or duplicate ones beco
   assert.equal(card.questions[1].multi, true);
   assert.equal(model.present(card).title, 'Pick');
   for (const bad of [undefined, [], 'x', Array(5).fill(QUESTIONS[0]), [{ question: '', options: [{ label: 'a' }] }], [{ question: 'q', options: [] }], [{ question: 'q', options: [{ label: '' }] }], [{ question: 'q', options: Array(13).fill({ label: 'a' }) }], [QUESTIONS[0], QUESTIONS[0]], [null]]) {
-    assert.equal(make(9, 'AskUserQuestion', { questions: bad }).terminalOnly, true, JSON.stringify(bad));
+    const raw = make(9, 'AskUserQuestion', { questions: bad });
+    assert.equal(raw.kind, 'permission', JSON.stringify(bad));
+    const view = model.present(raw);
+    assert.equal(view.title, 'This request could not be drawn as a form. This is what it sent');
+    assert.deepEqual(view.options.map((o) => o.key), ['no', 'tell'], 'only Deny and Deny with a note');
+    assert.ok(view.input.includes('questions') || bad === undefined);
   }
 });
 
@@ -190,7 +209,12 @@ test('plan card: title with a step count only when the plan has a numbered list;
   assert.equal(model.countSteps('1. a'), 1);
   assert.equal(model.countSteps('12345. a'), undefined);
   assert.equal(model.countSteps(''), undefined);
-  for (const plan of [undefined, '', 5, 'x'.repeat(model.MAX_INPUT_CHARS + 1)]) assert.equal(make(15, 'ExitPlanMode', { plan }).terminalOnly, true, String(plan));
+  for (const plan of [undefined, '', 5]) assert.deepEqual(model.present(make(15, 'ExitPlanMode', { plan })).options.map((o) => o.key), ['no', 'tell'], String(plan));
+  const huge = make(16, 'ExitPlanMode', { plan: `1. a\n${'x'.repeat(model.MAX_INPUT_CHARS + 1)}` });
+  assert.equal(huge.kind, 'plan');
+  assert.equal(model.present(huge).large.locked, true);
+  assert.equal(model.grantLocked(huge, 'approve'), true);
+  assert.equal(model.grantLocked(huge, 'revise'), false);
 });
 
 test('present: the collapsed line words follow the state, never claiming an outcome for another client', () => {

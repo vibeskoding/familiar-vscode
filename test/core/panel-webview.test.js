@@ -61,9 +61,17 @@ function load({ stored, version = V } = {}) {
     history: new Element(page, 'history'),
     'add-dir': new Element(page, 'add-dir', { label: labels.addDir.label, labelOff: labels.addDir.labelOff, labelSoon: labels.addDir.labelSoon }, { 'aria-disabled': 'true' }),
     'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
+    header: new Element(page, 'header'),
+    dock: new Element(page, 'dock'),
     pane: new Element(page, 'pane'),
     'pane-close': new Element(page, 'pane-close'),
   };
+  // The floating bars: their heights are measured and handed to the stylesheet (see trackBars in panel.js).
+  const custom = {};
+  const heights = { header: 35, dock: 70 };
+  elements.panel.style = { setProperty: (name, value) => { custom[name] = value; } };
+  for (const key of ['header', 'dock']) elements[key].getBoundingClientRect = () => ({ height: heights[key] });
+  const observers = [];
   elements.pane.hidden = true;
   elements['pill-removed'].hidden = true;
   elements.pill.hidden = true;
@@ -72,10 +80,11 @@ function load({ stored, version = V } = {}) {
   const context = vm.createContext({
     document: { body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id] },
     // The pane script (src/webview/bookmarks.js) listens for `familiar:pane`; the stand-in records what the header script announces.
+    ResizeObserver: class { constructor(fn) { observers.push(fn); } observe() {} },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     window: {
       addEventListener: (type, fn) => windowListeners.push([type, fn]),
-      dispatchEvent: (event) => page.events.push([event.type, JSON.parse(JSON.stringify(event.detail))]),
+      dispatchEvent: (event) => page.events.push([event.type, event.detail === undefined ? null : JSON.parse(JSON.stringify(event.detail))]),
     },
     acquireVsCodeApi: () => ({
       // Objects made inside the context have another Object prototype: a JSON round trip makes them comparable.
@@ -86,7 +95,7 @@ function load({ stored, version = V } = {}) {
   });
   vm.runInContext(SOURCE, context);
   const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
-  return { page, el: elements, host, get bridge() { return context.window.familiarPanel; }, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
+  return { page, el: elements, custom, heights, resize: (key, px) => { heights[key] = px; observers[0]([{ target: elements[key], borderBoxSize: [{ blockSize: px }] }]); }, host, get bridge() { return context.window.familiarPanel; }, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
 }
 
 const INIT = (extra = {}) => ({
@@ -270,4 +279,18 @@ test('the pane announces every open and close to the Bookmarks pane script with 
   t.el['pane-close'].emit('click');
   assert.deepEqual(t.page.events.map(([, d]) => d.open), [true, false, true, false, false]);
   assert.ok(t.page.events.every(([type]) => type === 'familiar:pane'));
+});
+
+test('the floating bars: the measured heights of the header and the dock are the panel\'s custom properties, set at start and on every resize, with one layout event per change', () => {
+  const t = load();
+  assert.deepEqual(t.custom, { '--familiar-hdr-h': '35px', '--familiar-cmp-h': '70px' });
+  assert.deepEqual(t.page.events.filter(([type]) => type === 'familiar:layout'), [], 'the start measure announces nothing');
+  t.resize('dock', 118.5);
+  assert.equal(t.custom['--familiar-cmp-h'], '118.5px');
+  assert.equal(t.page.events.filter(([type]) => type === 'familiar:layout').length, 1);
+  t.resize('dock', 118.5);
+  assert.equal(t.page.events.filter(([type]) => type === 'familiar:layout').length, 1, 'an unchanged height announces nothing');
+  t.resize('header', 40);
+  assert.equal(t.custom['--familiar-hdr-h'], '40px');
+  assert.equal(t.page.events.filter(([type]) => type === 'familiar:layout').length, 2);
 });

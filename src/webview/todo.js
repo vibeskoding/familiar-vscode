@@ -20,10 +20,10 @@ function todoItems(items, t) {
 }
 
 /**
- * The dock. `root` is the (hidden when empty) container; `onResize` is called after each paint so the page can keep the jump button
- * above it. Open by default while a task is not done, closed once all are done, until the user chooses (a click wins from then on).
+ * The dock. `root` is the (hidden when empty) container; It floats in the page's dock above the composer, whose
+ * measured height the transcript keeps clear (panel.js). Open by default while a task is not done, closed once all are done, until the user chooses (a click wins from then on).
  */
-function createTodoDock({ root, t, onResize }) {
+function createTodoDock({ root, t }) {
   let todos = [];
   let chosen;
   let announced = '';
@@ -34,10 +34,7 @@ function createTodoDock({ root, t, onResize }) {
   function paint() {
     root.replaceChildren();
     root.hidden = todos.length === 0;
-    if (!todos.length) {
-      onResize();
-      return;
-    }
+    if (!todos.length) return;
     const sum = summary(todos);
     const open = chosen === undefined ? sum.done < sum.total : chosen;
     const current = sum.current ? (sum.current.state === 'active' && sum.current.active ? sum.current.active : sum.current.text) : '';
@@ -48,7 +45,6 @@ function createTodoDock({ root, t, onResize }) {
       h('span', { class: 'todo-count muted', text: t('todo.progress', { done: sum.done, total: sum.total }) }),
       open ? undefined : h('span', { class: 'todo-current', text: current }));
     root.append(head, open ? h('div', { class: 'todo-body' }, todoItems(todos, t)) : undefined);
-    onResize();
   }
 
   root.addEventListener('click', (event) => {

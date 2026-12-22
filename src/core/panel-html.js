@@ -138,7 +138,7 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
 <body data-protocol="${PROTOCOL_VERSION}">
 <!--sprite-->
 <div class="panel" id="panel" data-pane="closed">
-  <header class="header">
+  <header class="header" id="header">
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
       ${addDir}
@@ -164,8 +164,11 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
       <div class="pane-body bm-body" id="pane-body"></div>
     </aside>
   </div>
-  ${cardHtml((key) => cardCopy.webviewCopy()[key])}
-  ${composerHtml(t)}
+  <div class="dock" id="dock">
+    <div class="tx-todo" id="tx-todo" hidden></div>
+    ${cardHtml((key) => cardCopy.webviewCopy()[key])}
+    ${composerHtml(t)}
+  </div>
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
 ${copyBlock(nonce, cardCopy.webviewCopy())}
@@ -188,7 +191,6 @@ function transcriptMarkup(transcript, copy) {
           <div class="tx-pinned" id="tx-pinned" hidden></div>
           <div class="tx-spacer" id="tx-spacer"><div class="tx-rows" id="tx-rows"></div></div>
         </div>
-        <div class="tx-todo" id="tx-todo" hidden></div>
         <button type="button" class="tx-latest" id="tx-latest" hidden aria-label="${escapeHtml(copy['trn.scrollEnd'] || '')}" title="${escapeHtml(copy['trn.scrollEnd'] || '')}">${svg('arrow-down')}<span class="tx-dot" id="tx-dot" hidden></span></button>
       </div>
 `;

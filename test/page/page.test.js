@@ -561,7 +561,8 @@ function twoPrompts() {
 const SECOND_TOP = `(() => {
   const s = document.getElementById('tx-scroller');
   const u = [...document.querySelectorAll('.tx-item.user')].find((e) => /Second question/.test(e.textContent));
-  return u ? Math.round(u.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop) : null;
+  // The scroll position that puts the message at the top of the list's content, just under the floating header (its padding).
+  return u ? Math.round(u.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - parseFloat(getComputedStyle(s).paddingTop)) : null;
 })()`;
 const BAR = "document.querySelector('#tx-pinned .pinned-bar')";
 const PUSH = `new DOMMatrix(getComputedStyle(${BAR}.parentElement).transform).m42`;
@@ -593,7 +594,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
         chevron: !!bar.querySelector('.pinned-chev'),
         fade: getComputedStyle(bar.parentElement.querySelector('.pinned-mask'), '::after').backgroundImage,
-        cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top) }; })(),
+        cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top - parseFloat(getComputedStyle(document.getElementById('tx-scroller')).paddingTop)) }; })(),
       };
     })()`);
     assert.equal(m.bars, 1, 'one sticky bubble');
@@ -606,7 +607,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
     assert.match(m.fade, /linear-gradient/, 'the text under it fades');
     assert.ok(m.cover.above > 0 && m.cover.side > 0, `the mask reaches past the bar above and at the sides: ${JSON.stringify(m.cover)}`);
-    assert.equal(m.cover.top, 0, 'the mask starts at the view top, so nothing shows between the header and the bar');
+    assert.equal(m.cover.top, 0, 'the mask starts under the header, so nothing shows between the header and the bar');
   } finally {
     await done();
   }
@@ -646,7 +647,7 @@ test('a click on the sticky prompt scrolls to its message and no older prompt is
     await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
     await page.evaluate(`${BAR}.click(), true`);
     await page.waitFor(`Math.abs(document.getElementById('tx-scroller').scrollTop - ${secondTop}) <= 1`, { what: 'the view at the message' });
-    await page.waitFor(`!${BAR} || ${BAR}.getBoundingClientRect().bottom <= document.getElementById('tx-scroller').getBoundingClientRect().top`, { what: 'no bar over the message' });
+    await page.waitFor(`!${BAR} || ${BAR}.getBoundingClientRect().bottom <= document.querySelector('.header').getBoundingClientRect().bottom`, { what: 'no bar over the message' });
     assert.equal(await page.evaluate('document.activeElement.id'), 'tx-scroller', 'focus does not fall to the page');
   } finally {
     await done();
@@ -1261,7 +1262,7 @@ test('LC-240: scrolled to the end, the last reply\'s glyph centre is 61 above th
     await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); sc.scrollTop = sc.scrollHeight; return true; })()");
     await page.frames();
     await page.waitFor("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1; })()", { what: 'the end' });
-    const got = await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); const rows = document.querySelectorAll('.actions-row'); const g = rows[rows.length - 1].querySelector('svg').getBoundingClientRect(); const end = sc.getBoundingClientRect().bottom; return { centre: end - (g.top + g.bottom) / 2, clear: end - g.bottom }; })()");
+    const got = await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); const rows = document.querySelectorAll('.actions-row'); const g = rows[rows.length - 1].querySelector('svg').getBoundingClientRect(); const end = document.getElementById('dock').getBoundingClientRect().top; return { centre: end - (g.top + g.bottom) / 2, clear: end - g.bottom }; })()");
     assert.ok(Math.abs(got.centre - 61) < 0.6, `glyph centre ${got.centre} above the end`);
     assert.ok(Math.abs(got.clear - 53) < 0.6, `clear ${got.clear}`);
   } finally {

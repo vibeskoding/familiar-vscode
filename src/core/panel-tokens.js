@@ -124,6 +124,11 @@ const SIZES = Object.freeze({
   // Clear space under the last item (LC-043, LC-240: 45 at least), first line centre 22.6 under a table (LC-242: 12 clear), the opaque mask under
   // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
   'tx-end-clear': '45px',
+  // Floating bars (owner decision A, 2026-12-22; ours, no reference measure): the transcript is as tall as the panel, the header and the dock (task list, cards,
+  // composer) float over it. The fade is the strip under the header and above the dock where the text dissolves, so it never meets a button or the box.
+  'bar-fade': '16px',
+  'hdr-layer': '4',
+  'dock-layer': '3',
   'tx-table-after-gap': '12px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',

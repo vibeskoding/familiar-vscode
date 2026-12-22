@@ -283,12 +283,6 @@
   background: var(--familiar-code-bg);
 }
 
-/* A message that waits (Sending or Queued) is grey until it is Sent (FC-TRN-21). */
-.tx-item.pending[data-state="sending"] .bubble-text,
-.tx-item.pending[data-state="queued"] .bubble-text {
-  color: var(--familiar-muted);
-}
-
 .msg-time {
   display: block;
   margin-top: var(--familiar-tx-time-gap);
@@ -838,29 +832,38 @@ figure.code:focus-within .code-copy,
 
 /* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11, FC-TRN-20) ----- */
 
-.msg-act {
+.msg-acts {
   position: absolute;
   inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
   top: var(--familiar-tx-rewind-top);
+  display: flex;
+  flex-direction: column;
   opacity: 0;
+  pointer-events: none;
 }
 
-/* Edit and resend (ours, FC-TRN-20) sits under the rewind icon, in its column. */
-.msg-act.edit {
-  top: var(--familiar-tx-edit-top);
-}
-
-.tx-item:hover .msg-act,
-.msg-act:focus-visible {
+/* The two icons share one column, so they can never overlap; they show on hover of the message or while one of them has keyboard focus (:has(:focus-visible), not :focus-within: a mouse click leaves focus on the button and must not pin the icons), and
+   at rest they take no clicks. Edit and resend (ours, FC-TRN-20) sits under Rewind to here. */
+.tx-item:hover .msg-acts,
+.msg-acts:has(:focus-visible) {
   opacity: 1;
+  pointer-events: auto;
+}
+
+/* The ring is the contract's focus style, drawn inside the button, and only for the keyboard (:focus-visible); a mouse click leaves none. */
+.msg-act:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.msg-act:focus-visible {
+  outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
 .msg-act:hover {
   color: var(--familiar-fg);
 }
 
-.tx-item:hover .msg-act[aria-disabled="true"],
-.msg-act[aria-disabled="true"]:focus-visible {
+.msg-act[aria-disabled="true"] {
   cursor: default;
   opacity: var(--familiar-disabled-opacity);
 }

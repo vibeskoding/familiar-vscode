@@ -266,7 +266,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
     line.dataset.state = state;
-    bubble.dataset.state = state;
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {

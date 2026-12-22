@@ -6,6 +6,7 @@
 // and following a session across `/clear` and `/cd` are `PanelSessions` (panel-sessions.js).
 // The container only opens, reveals, restores and disposes tabs; what a message does is the Router's table, and when the diff is read
 // is the DiffPoller's business.
+const os = require('os');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -34,6 +35,7 @@ const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
+const { mayReach } = require('../core/file-target');
 const { PanelChat } = require('./panel-chat');
 const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
@@ -320,7 +322,8 @@ class ChatPanels {
         if (entry.disposed || !newest || entry.state.sessionId !== sessionId || (entry.movedAt && newest.at < entry.movedAt)) continue;
         const before = folderOf(entry);
         // A folder that is gone (a removed worktree) is not where the session works: the job's folder stands.
-        entry.current = await host.isDirectory(newest.cwd) ? newest.cwd : undefined;
+        // The folder comes from the transcript (a `cd` the model ran): a network one is not even looked at unless the user's own folder holds it.
+        entry.current = mayReach(newest.cwd, [entry.state.cwd, os.homedir()]) && await host.isDirectory(newest.cwd) ? newest.cwd : undefined;
         if (entry.disposed || entry.state.sessionId !== sessionId) continue;
         if (folderOf(entry) !== before) this.folderChanged(entry);
       } while (entry.folderAgain);

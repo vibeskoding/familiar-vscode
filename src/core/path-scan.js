@@ -136,7 +136,8 @@ function plausible(base) {
     return body.indexOf('/') >= 0 || known || (plausibleExt(ext) && !isNumberLike(last));
   }
   if (flat.startsWith('./') || flat.startsWith('../')) return flat.length > (flat[1] === '/' ? 2 : 3);
-  if (flat.startsWith('~/')) return flat.length > 2;
+  // A second separator after `~/` is no home path: joined to the home it can name a network share.
+  if (flat.startsWith('~/')) return flat.length > 2 && flat[2] !== '/';
   if (slash < 0) {
     if (KNOWN_FILES.has(flat)) return true;
     if (flat[0] === '.') return KNOWN_FILES.has(flat);

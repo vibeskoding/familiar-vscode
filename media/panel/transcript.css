@@ -1919,17 +1919,24 @@ button.shell-label:focus-visible {
   padding: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: 50%;
-  background: var(--familiar-bg);
+  /* One opaque circle (the popovers' surface): the toolbar hover and pressed colours are translucent, so they are laid over it as an image and the text under the
+     button never shows through (owner bug: the hover fill alone let the transcript through). */
+  background-color: var(--familiar-cmp-pop-bg);
   color: var(--familiar-icon);
   cursor: pointer;
 }
 
 .tx-latest:hover {
-  background: var(--familiar-hover);
+  background-image: linear-gradient(var(--familiar-hover), var(--familiar-hover));
+}
+
+.tx-latest:active {
+  background-image: linear-gradient(var(--familiar-pressed), var(--familiar-pressed));
 }
 
 .tx-latest:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
 }
 
 .tx-dot {

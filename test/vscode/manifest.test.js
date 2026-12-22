@@ -31,7 +31,7 @@ const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filte
 test('the manifest has 61 commands and 25 settings', () => {
   assert.equal(commandIds.length, 61);
   assert.equal(new Set(commandIds).size, 61, 'command ids are unique');
-  assert.equal(settingKeys.length, 24);
+  assert.equal(settingKeys.length, 25);
 });
 
 test('no default keybindings (the contract has none; users bind the commands themselves), and the panel commands show in the palette only while a Familiar tab is active', () => {

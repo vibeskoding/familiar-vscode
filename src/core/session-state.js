@@ -3,8 +3,8 @@
 // shows at a given time, who holds a session that is read-only here, and which state the lower slot is in. The page draws what these say.
 // Contract: FC "Empty (new session)", "Loading (resumed session)", FC-SES-06, FC-SES-07, FC-SES-08, FC-MNU-10 (feature-contracts.md 0.4).
 
-/** A resumed session's area stays blank this long before the status line appears (P2-109: about a second). */
-const BLANK_MS = 1000;
+/** A load that ends within this long shows no bar and no line at all, so a fast open never flashes. */
+const FLASH_MS = 150;
 /** After this long the line says it is slower than usual (copy st.loading.slow: after 10 seconds). */
 const SLOW_MS = 10000;
 /** The live-switch line (FC-SES-07) stays this long, then the composer returns. */
@@ -17,20 +17,20 @@ const HOLDERS = Object.freeze({ editor: 'Claude Code', terminal: 'a terminal' })
 
 /**
  * The status line for a loading or starting session `elapsedMs` after it began: `{ key }` (a copy key) or `{ key: null }` while the area
- * stays blank. A starting session (a New session tab waiting for its job) has no blank period: the tab would look dead. O(1).
+ * stays blank (the progress bar shows exactly when there is a key). O(1).
  */
 function statusLine(kind, elapsedMs) {
   if (kind !== 'loading' && kind !== 'starting') return { key: null };
+  if (elapsedMs < FLASH_MS) return { key: null };
   if (elapsedMs >= SLOW_MS) return { key: 'st.loading.slow' };
-  if (kind === 'starting') return { key: 'st.loading.starting' };
-  return { key: elapsedMs >= BLANK_MS ? 'st.loading' : null };
+  return { key: kind === 'starting' ? 'st.loading.starting' : 'st.loading' };
 }
 
 /** Milliseconds until `statusLine(kind, elapsedMs)` next changes, or undefined when it never does. O(1). */
 function nextChangeMs(kind, elapsedMs) {
   if (kind !== 'loading' && kind !== 'starting') return undefined;
   if (elapsedMs >= SLOW_MS) return undefined;
-  if (kind === 'loading' && elapsedMs < BLANK_MS) return BLANK_MS - elapsedMs;
+  if (elapsedMs < FLASH_MS) return FLASH_MS - elapsedMs;
   return SLOW_MS - elapsedMs;
 }
 
@@ -51,12 +51,13 @@ function holderOf(rows, sessionId) {
 
 /**
  * What the slot above the composer holds: `deleted` (the session no longer exists, FC-SES-08), `live` (the holder let go, FC-SES-07),
- * `readonly` (held elsewhere, FC-SES-06) or `composer`. `deleted` wins, then `live`, then `readonly`. O(1).
+ * `held` (the Claude Code panel holds it: a banner above a composer that stays usable), `readonly` (held elsewhere, FC-SES-06) or `composer`. `deleted` wins, then `live`, then `readonly`. O(1).
  */
-function slotState({ deleted, readOnly, liveSwitch }) {
+function slotState({ deleted, readOnly, liveSwitch, claudePanel }) {
   if (deleted) return 'deleted';
+  if (claudePanel) return 'held';
   if (liveSwitch) return 'live';
   return readOnly ? 'readonly' : 'composer';
 }
 
-module.exports = { BLANK_MS, SLOW_MS, LIVE_LINE_MS, HOLDER_POLL_MS, HOLDERS, statusLine, nextChangeMs, holderOf, slotState };
+module.exports = { FLASH_MS, SLOW_MS, LIVE_LINE_MS, HOLDER_POLL_MS, HOLDERS, statusLine, nextChangeMs, holderOf, slotState };

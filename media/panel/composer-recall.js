@@ -63,6 +63,7 @@
     let loaded = false;
     let cursor = -1;
     let at;
+    let atText;
     let draft;
     let owed = 0;
 
@@ -94,6 +95,7 @@
       const list = distinct();
       cursor = pos;
       at = list[pos].i;
+      atText = list[pos].text;
       set({ text: list[pos].text, chips: [], caret });
       prefetch(pos);
     }
@@ -117,14 +119,20 @@
       }
     }
 
-    /** After the held list changed: the cursor follows the message it was on. */
+    /**
+     * After the held list changed: the cursor follows the message it was on. The entry numbers change when the host swaps the tail of a large transcript for
+     * the whole of it, so the number counts only together with the text; else the newest message with that text is taken.
+     */
     function follow() {
       if (cursor < 0) return;
       const list = distinct();
-      const pos = list.findIndex((item) => item.i === at);
-      if (pos >= 0) cursor = pos;
-      else cursor = Math.min(cursor, list.length - 1);
-      if (cursor >= 0 && list[cursor]) at = list[cursor].i;
+      let pos = list.findIndex((item) => item.i === at && item.text === atText);
+      if (pos < 0) pos = list.findIndex((item) => item.text === atText);
+      cursor = pos >= 0 ? pos : Math.min(cursor, list.length - 1);
+      if (cursor >= 0 && list[cursor]) {
+        at = list[cursor].i;
+        atText = list[cursor].text;
+      }
     }
 
     function page(msg) {

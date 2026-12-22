@@ -8,7 +8,7 @@
   const byId = (id) => document.getElementById(id);
   const el = {
     panel: byId('panel'), title: byId('title'), pill: byId('pill'), added: byId('pill-added'), removed: byId('pill-removed'),
-    bookmark: byId('bookmark'), addDir: byId('add-dir'), newChat: byId('new-chat'),
+    bookmark: byId('bookmark'), newChat: byId('new-chat'),
     pane: byId('pane'), paneClose: byId('pane-close'),
   };
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
@@ -106,7 +106,7 @@
 
   function showTitle(text) {
     el.title.textContent = text;
-    el.title.title = text;
+    el.panel.setAttribute('aria-label', text);
     remember({ title: text });
   }
 
@@ -118,7 +118,6 @@
 
   function showControls(controls) {
     if (!isObject(controls)) return;
-    showButton(el.addDir, controls.addDir === 'enabled', controls.addDir === 'noLive' ? el.addDir.dataset.labelOff : el.addDir.dataset.labelSoon);
     showButton(el.newChat, controls.newChat === 'enabled', el.newChat.dataset.labelSoon);
   }
 
@@ -158,9 +157,6 @@
   el.bookmark.addEventListener('click', (event) => {
     togglePane(el.pane.hidden);
     if (!el.pane.hidden && event.detail === 0) el.pane.focus();
-  });
-  el.addDir.addEventListener('click', () => {
-    if (enabled(el.addDir)) post('addDir.pick');
   });
   el.newChat.addEventListener('click', () => {
     if (enabled(el.newChat)) post('chat.new');

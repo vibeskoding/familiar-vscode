@@ -1,5 +1,5 @@
 'use strict';
-// The context window as text in the header, before the add-folder button, and the background-tasks chip before the agents chip in the footer (owner,
+// The context window as text in the header, before the pill, and the background-tasks chip before the agents chip in the footer (owner,
 // 2026-12-22), in a real browser at 320, 360, 400 and 600 px. The header text: figures and tones, accessible name in words, hidden when unknown, dropped
 // below 480 px with nothing overflowing and the buttons on their places. The tasks chip: hidden at zero, singular and plural, before the agents chip,
 // clickable with the word `tasks`, counts only and then the menu when the footer is narrow. Skipped, with the reason, when no Chrome or Chromium is found.
@@ -30,7 +30,7 @@ test.after(async () => {
 const USAGE = { tokens: { used: 861000, limit: 1000000 }, ctx: '861k/1M 86%', ctxWords: 'Context: 861 thousand of 1 million tokens used, 86 percent' };
 const DIFF = { added: '+589', removed: '−77', aria: 'a', tip: 't' };
 
-async function open(width, session = {}, { diff = DIFF, title = 'Fix parser crash' } = {}) {
+async function open(width, session = {}, { diff = DIFF, title = 'Fix parser crash', dir = { parent: '~/Developer/vibeskoding/', name: 'familiar-vscode', full: '/home/u/Developer/vibeskoding/familiar-vscode' } } = {}) {
   const sent = [];
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
   page.onMessage = (m) => sent.push(m);
@@ -38,6 +38,7 @@ async function open(width, session = {}, { diff = DIFF, title = 'Fix parser cras
   await page.waitFor('window.familiarPanel && window.familiarComposer && document.getElementById("cmp-footer")', { what: 'the composer' });
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post({ type: 'init', state: { title }, diff, controls: { addDir: 'enabled', newChat: 'enabled' } });
+  await page.post({ type: 'header.dir', dir });
   await page.post({ type: 'composer.session', ...composerSession({ effort: 'high', ...session }) });
   await page.frames();
   return { page, sent };
@@ -46,14 +47,14 @@ async function open(width, session = {}, { diff = DIFF, title = 'Fix parser cras
 const rect = (page, selector) => page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) return null; const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, cx: r.left + r.width / 2, hidden: n.hidden || getComputedStyle(n).display === 'none' }; })()`);
 const near = (actual, expected, tolerance, what) => assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual} is not within ${tolerance} of ${expected}`);
 
-test('header context at 600 px: the text, 12 px with tabular figures and the warning tone at 86 %, between the title and the pill, named in words', { skip }, async () => {
+test('header context at 600 px: the text, 12 px with tabular figures and the warning tone at 86 %, after the folder, before the pill, named in words', { skip }, async () => {
   const { page } = await open(600, USAGE);
   try {
     const ctx = await rect(page, '#hdr-ctx');
-    const title = await rect(page, '#title');
+    const title = await rect(page, '#dir');
     const pill = await rect(page, '#pill');
     assert.equal(ctx.hidden, false);
-    assert.ok(title.right <= ctx.left + 0.5 && ctx.right <= pill.left + 0.5, 'order: title, context, pill');
+    assert.ok(title.right <= ctx.left + 0.5 && ctx.right <= pill.left + 0.5, 'order: folder, context, pill');
     near(pill.left - ctx.right, 8, 0.6, 'context to the pill (its 6 and the pill\'s 2)');
     const s = await page.evaluate(`(() => { const n = document.getElementById('hdr-ctx'); const c = getComputedStyle(n); return { text: n.textContent, size: c.fontSize, colour: c.color, digits: c.fontVariantNumeric, tone: n.dataset.tone, label: n.getAttribute('aria-label'), tip: n.title, role: n.getAttribute('role') }; })()`);
     assert.deepEqual([s.text, s.size, s.digits, s.role, s.tone], ['861k/1M 86%', '12px', 'tabular-nums', 'img', 'warning']);
@@ -102,27 +103,27 @@ test('header context: the warning tone from 80 %, the danger tone from 95 %, and
 });
 
 for (const width of [320, 360, 400, 600]) {
-  test(`header at ${width} px with the context text: nothing overflows, the title truncates first, the buttons keep their places; below 481 the text drops`, { skip }, async () => {
-    const { page } = await open(width, USAGE, { title: 'A very long session title that has to be cut with an ellipsis before any button moves' });
+  test(`header at ${width} px with the context text: nothing overflows, the folder is cut first, the buttons keep their places; below 481 the text drops`, { skip }, async () => {
+    const { page } = await open(width, USAGE, { dir: { parent: '~/Developer/a-very-long-parent-folder-name/and-another-one/', name: 'a-very-long-folder-name-that-has-to-be-cut-with-an-ellipsis', full: '/x' } });
     try {
       const ctx = await rect(page, '#hdr-ctx');
       assert.equal(ctx.hidden, width <= 480, 'the text drops at 480 px and below');
       const inner = await rect(page, '.header-inner');
-      const [bookmark, history, newChat, pill, add, title] = [await rect(page, '#bookmark'), await rect(page, '#history'), await rect(page, '#new-chat'), await rect(page, '#pill'), await rect(page, '#add-dir'), await rect(page, '#title')];
+      const [bookmark, history, newChat, menu, pill, title] = [await rect(page, '#bookmark'), await rect(page, '#history'), await rect(page, '#new-chat'), await rect(page, '#session-menu-button'), await rect(page, '#pill'), await rect(page, '#dir')];
       near(history.cx - bookmark.cx, 30, 0.1, 'bookmark to history');
       near(newChat.cx - history.cx, 30, 0.1, 'history to new session');
-      near(inner.right - newChat.cx, 6, 0.6, 'last glyph centre inside the column edge');
-      // The pill is first of the buttons and drops at 400 px and below; then our add-folder button and the approvals shield keep the 30 pitch to the bookmark.
+      near(menu.cx - newChat.cx, 30, 0.1, 'new session to session menu');
+      near(inner.right - menu.cx, 6, 0.6, 'last glyph centre inside the column edge');
+      // The pill is first of the buttons and drops at 400 px and below; then the approvals shield keeps the 30 pitch to the bookmark.
       const approvals = await rect(page, '#approvals');
       const shield = approvals && !approvals.hidden;
-      near(bookmark.cx - (shield ? approvals.cx : add.cx), 30, 0.1, shield ? 'approvals to bookmark' : 'add-folder to bookmark');
-      if (shield) near(approvals.cx - add.cx, 30, 0.1, 'add-folder to approvals');
+      if (shield) near(bookmark.cx - approvals.cx, 30, 0.1, 'approvals to bookmark');
       assert.equal(pill.hidden, width <= 400, 'the pill drops at 400 px and below');
-      if (!pill.hidden) near(add.cx - pill.right, 18, 0.6, 'pill to add-folder');
-      const next = ctx.hidden ? (pill.hidden ? add : pill) : ctx;
-      assert.ok(title.right <= next.left + 0.5, 'the title ends before what follows it');
-      assert.ok(title.width > 0, 'the title keeps some width');
-      const overflow = await page.evaluate("(() => { const t = document.getElementById('title'); const w = document.documentElement.clientWidth; return { cut: t.scrollWidth > t.clientWidth, page: document.documentElement.scrollWidth > w, inside: [...document.querySelectorAll('.header button, .header .ctx')].filter((n) => getComputedStyle(n).display !== 'none' && !n.hidden).every((n) => n.getBoundingClientRect().right <= w) }; })()");
+      if (!pill.hidden) near((shield ? approvals : bookmark).cx - pill.right, 18, 0.6, 'pill to the next button');
+      const next = ctx.hidden ? (pill.hidden ? (shield ? approvals : bookmark) : pill) : ctx;
+      assert.ok(title.right <= next.left + 0.5, 'the folder and its tags end before what follows them');
+      assert.ok(title.width > 0, 'the folder keeps some width');
+      const overflow = await page.evaluate("(() => { const t = document.getElementById('dir-name'); const w = document.documentElement.clientWidth; return { cut: t.scrollWidth > t.clientWidth, page: document.documentElement.scrollWidth > w, inside: [...document.querySelectorAll('.header button, .header .ctx')].filter((n) => getComputedStyle(n).display !== 'none' && !n.hidden).every((n) => n.getBoundingClientRect().right <= w) }; })()");
       assert.deepEqual(overflow, { cut: true, page: false, inside: true });
     } finally {
       await page.close();

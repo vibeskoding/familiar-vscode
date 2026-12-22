@@ -16,7 +16,6 @@ const ATTACH_SETTING = 'familiar.attachInTerminal.enabled';
 const PANEL_SETTING = 'familiar.officialPanel.enabled';
 const GATED = { 'familiar.attach': ATTACH, 'familiar.sendToBackground': PANEL, 'familiar.openInChatPanel': PANEL };
 const MENUS = ['view/item/context', 'editor/title', 'editor/title/context', 'commandPalette'];
-const HELD = 'Open in the Claude Code panel, or close it there first';
 const OFF = { isWorkspaceTrusted: true };
 const ON = { isWorkspaceTrusted: true, [ATTACH]: true, [PANEL]: true };
 
@@ -28,11 +27,11 @@ const ROWS = ['projects.saved', 'projects.saved.elsewhere.retry', 'projects.bg.r
 
 // ---------- the settings ----------
 
-test('both settings are booleans that default to false, with the window scope of the other settings', () => {
+test('Open in Terminal is on by default and the Claude Code panel hand-off is off, both with the window scope of the other settings', () => {
   const props = MANIFEST.contributes.configuration.properties;
   for (const key of [ATTACH_SETTING, PANEL_SETTING]) {
     assert.equal(props[key].type, 'boolean', key);
-    assert.equal(props[key].default, false, key);
+    assert.equal(props[key].default, key === ATTACH_SETTING, key);
     assert.equal(props[key].scope, undefined, `${key} keeps the default (window) scope`);
     assert.ok(props[key].markdownDescription.length > 40, key);
   }
@@ -81,11 +80,10 @@ test('each switch alone opens only its own commands, and with both on the old me
   for (const command of Object.keys(GATED)) assert.equal(shows(command, ON), true, command);
 });
 
-test('Open, Open in Familiar Panel and Rename stay on every row while both switches are off; the command ids all remain', () => {
+test('Open and Rename stay on every row while both switches are off; the command ids all remain', () => {
   const offers = (command, value) => MANIFEST.contributes.menus['view/item/context'].some((e) => e.command === command && holds(e.when, value, OFF, 'familiar.background'));
   for (const value of ['projects.saved', 'background.bg.running.groupable', 'background.panelHere', 'search.saved']) {
     assert.equal(offers('familiar.open', value), true, `Open on ${value}`);
-    assert.equal(offers('familiar.openPanel', value), true, `Open in Familiar Panel on ${value}`);
   }
   const ids = new Set(MANIFEST.contributes.commands.map((c) => c.command));
   for (const command of Object.keys(GATED)) assert.equal(ids.has(command), true, `${command} is still contributed`);
@@ -93,10 +91,10 @@ test('Open, Open in Familiar Panel and Rename stay on every row while both switc
 
 // ---------- no code path reaches a gated feature while it is off ----------
 
-/** A window with the real defaults (both switches off): rows, a transcript each, and the list of everything that started. */
+/** A window with both switches off (the panel hand-off by default, Open in Terminal set to false by the user): rows, a transcript each, and the list of everything that started. */
 function offWindow(options = {}) {
   // The first-run question about terminal cards is asked when the first Familiar tab opens (test/vscode/terminal-cards.test.js); these tests are about the open flows.
-  const t = window({ manifestDefaults: true, ...options, globalState: { 'familiar.terminalCards.informed': true, ...options.globalState } });
+  const t = window({ manifestDefaults: true, settings: { 'familiar.attachInTerminal.enabled': false }, ...options, globalState: { 'familiar.terminalCards.informed': true, ...options.globalState } });
   // The listing and the start-up version probe are not starts.
   const started = () => t.stub.calls.filter((a) => a.join(' ') !== 'agents --json --all' && a[0] !== '--version');
   return Object.assign(t, { started });
@@ -120,7 +118,7 @@ for (const command of ['familiar.attach', 'familiar.sendToBackground', 'familiar
       assert.equal(t.run.fake.state.panels.length, 0);
       const notes = t.messages('info');
       assert.equal(notes.length, 2, 'one note per request');
-      assert.match(notes[0].message, command === 'familiar.attach' ? /Attach to Terminal is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.officialPanel\.enabled/);
+      assert.match(notes[0].message, command === 'familiar.attach' ? /Open in Terminal is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.officialPanel\.enabled/);
     } finally {
       t.cleanup();
     }
@@ -313,40 +311,24 @@ test('familiar.open on a running background job does not stop, restart or attach
 // ---------- a session the Claude Code panel holds ----------
 
 for (const [where, mark] of [['this window', { inPanel: true }], ['another window', { inOtherWindow: true }]]) {
-  test(`Open on a session the Claude Code panel holds in ${where} says so in one line and opens nothing while familiar.officialPanel.enabled is off`, async () => {
-    const t = offWindow();
-    try {
-      const outside = t.dir('held-outside');
-      t.write(outside, sid(6));
-      t.rows.push({ kind: 'interactive', sessionId: sid(6), cwd: outside, name: 'Held', pid: DEAD_PID, ...mark });
-      await listed(t, sid(6));
-      await t.command('familiar.open', { session: { sessionId: sid(6), cwd: outside, name: 'Held' } });
-      assert.equal(t.run.fake.state.panels.length, 0, 'no second process on the conversation');
-      assert.deepEqual(t.messages('info').map((m) => m.message), [HELD]);
-      assert.deepEqual([t.run.fake.state.terminals, t.started(), t.run.fake.state.opened], [[], [], []]);
-    } finally {
-      t.cleanup();
-    }
-  });
-}
-
-test('with familiar.officialPanel.enabled on, Open on a session the Claude Code panel holds focuses that chat instead of refusing', async () => {
-  const t = offWindow({ settings: { [PANEL_SETTING]: true } });
-  try {
-    const { FakeTabInputWebview } = require('./fake-vscode');
-    const tab = { label: 'Held', input: new FakeTabInputWebview('claudeVSCodePanel') };
-    t.run.fake.state.tabGroups.push({ viewColumn: 1, tabs: [tab] });
-    t.write(FOLDER, sid(7));
-    t.rows.push({ kind: 'interactive', sessionId: sid(7), cwd: FOLDER, name: 'Held', pid: DEAD_PID, inPanel: true });
-    await listed(t, sid(7));
-    await t.command('familiar.open', { session: { sessionId: sid(7), cwd: FOLDER, name: 'Held' } });
-    assert.equal(t.run.fake.state.panels.length, 0, 'no Familiar tab');
-    assert.deepEqual(t.messages('info').map((m) => m.message), [], 'no refusal');
-    assert.ok(t.run.fake.state.executed.some(([id]) => /workbench\.action\.(focus\w+EditorGroup|openEditorAtIndex)/.test(id)), 'the chat tab was focused');
-  } finally {
-    t.cleanup();
+  for (const official of [false, true]) {
+    test(`Open on a session the Claude Code panel holds in ${where} opens the Familiar tab, with familiar.officialPanel.enabled ${official ? 'on' : 'off'}`, async () => {
+      const t = offWindow({ settings: { [PANEL_SETTING]: official } });
+      try {
+        const outside = t.dir('held-outside');
+        t.write(outside, sid(6));
+        t.rows.push({ kind: 'interactive', sessionId: sid(6), cwd: outside, name: 'Held', pid: DEAD_PID, ...mark });
+        await listed(t, sid(6));
+        await t.command('familiar.open', { session: { sessionId: sid(6), cwd: outside, name: 'Held' } });
+        assert.equal(t.run.fake.state.panels.length, 1);
+        assert.deepEqual(t.messages('info').map((m) => m.message), []);
+        assert.deepEqual([t.run.fake.state.terminals, t.started(), t.run.fake.state.opened], [[], [], []]);
+      } finally {
+        t.cleanup();
+      }
+    });
   }
-});
+}
 
 // ---------- the label of a session open in a Familiar tab ----------
 

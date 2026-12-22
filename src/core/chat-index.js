@@ -97,13 +97,13 @@ class ChatIndex {
     return out;
   }
 
-  /** The source changed from entry `from` on (`from` 0 and `reset` for a new list): schedule a read. Resolves when the index has caught up. */
-  update({ from = 0, reset = false } = {}) {
+  /** The source changed from entry `from` on (no `from`: nothing held changed; `reset` or a new epoch: a new list): schedule a read. Resolves when the index has caught up. */
+  update({ from, reset = false } = {}) {
     if (this.disposed) return Promise.resolve();
     if (reset || this.epoch !== this.source.epoch) {
       this.reset();
       this.notify({ kind: 'cut', from: 0 });
-    } else if (this.hi !== undefined && from < this.hi) {
+    } else if (from !== undefined && this.hi !== undefined && from < this.hi) {
       this.cutFrom(from);
     }
     return this.sync();
@@ -144,7 +144,8 @@ class ChatIndex {
     while (this.dirty && !this.disposed) {
       this.dirty = false;
       const epoch = this.epoch;
-      if (this.lo === undefined) {
+      // With nothing held yet, the read starts at the tail again: a transcript that was still being read must not be indexed oldest first.
+      if (this.lo === undefined || (!this.count && this.hi < this.source.size)) {
         this.lo = this.source.size;
         this.hi = this.source.size;
         this.split = this.source.size;

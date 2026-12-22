@@ -103,12 +103,12 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 
 | File | Test | Needs | Negative or edge check |
 |---|---|---|---|
-| `open-flow.e2e.js` | One notification with three buttons in order: Open Its Project (the only primary one), Move to This Project, Attach to Terminal | open-flow | Exactly one notification; clicking the row starts nothing |
+| `open-flow.e2e.js` | One notification with three buttons in order: Open Its Project (the only primary one), Move to This Project, Open in Terminal | open-flow | Exactly one notification; clicking the row starts nothing |
 | | Closing the notification does nothing | open-flow | No terminal, no `claude` call but the listing, no request for another window (`pending.json`), no chat panel URI |
 | | Leaving it until the toast hides by itself does nothing | open-flow | Same checks |
-| | Attach to Terminal opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
+| | Open in Terminal opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
 | `moving.e2e.js` | Move to This Project (palette, session picked in the quick pick) runs `/cd <folder of this window>` | open-flow | No terminal, no panel URI, no `attach`; the row is at the top of Background and in Projects with polling switched off |
-| | Move to Folder... (session, then folder picked) runs `/cd` | open-flow | Same |
+| | Change Directory... (session, then folder picked) runs `/cd` | open-flow | Same |
 | `remove-restore.e2e.js` | Dismiss asks nothing, the row leaves at once, the notice has one Restore button; Restore returns the row | background-ux | The fake CLI never receives `rm`, also after the restore window |
 | | Without Restore the fake CLI receives `rm <job id>` once | background-ux | Exactly one `rm`, none while the window is open |
 | `states.e2e.js` | Projects: the original of a rewound chat says `rewound` (not `failed`), an interrupted turn says `interrupted` | core-states | A conversation with the same ending and no fork still says `failed`; the fork says none of the three |

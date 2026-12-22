@@ -132,17 +132,44 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     assert.deepEqual(frames().map((f) => f.frame), ['escape'], 'one Esc: the first was confirmed');
   });
 
-  it('queues a message typed while the agent works: one paste, shown as Queued (FC-SND-03)', async () => {
-    await openSession(LOGIN, { working: true });
-    await page.setText('and then the logout page');
+  const heldItems = () => page.inner((d) => [...d.querySelectorAll('#cmp-queue-items .qi .qi-text')].map((e) => e.textContent));
+  const hold = async (text) => {
+    await page.setText(text);
     await waitFor('Queue to be enabled', async () => {
       const c = await composer(page);
       return !c.queue.hidden && c.queue.disabled === 'false';
     });
     assert.equal(await page.click('#cmp-queue'), true);
-    await waitFor('the paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
+    await waitFor(`the held item ${text}`, async () => (await heldItems()).includes(text));
+  };
+
+  it('holds a message typed while the agent works, writing nothing, and sends it as exactly one paste when the turn ends (FC-SND-03)', async () => {
+    await openSession(LOGIN, { working: true });
+    await hold('and then the logout page');
+    assert.match(await page.pageText(), /Queued/);
+    await waitPast(SETTLE_AND_CONFIRM_MS, 'a frame that would be written takes up to 1 s to open its terminal and 1.5 s to confirm');
+    assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'not one byte while the turn runs');
+    makeIdle(LOGIN);
+    await waitFor('the held message to be sent', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.equal(attachedBytes(), PASTE('and then the logout page'));
-    await page.wait('the queued state', (d) => /Queued/.test(d.body.innerText));
+    await waitFor('the item to leave the queue', async () => (await heldItems()).length === 0);
+    await waitPast(SETTLE_AND_CONFIRM_MS, 'the channel confirms for 1.5 s; outwait it to show the message is not written twice');
+    assert.equal(attachedBytes(), PASTE('and then the logout page'), 'still one frame');
+    await waitFor('the message in the transcript', async () => (await page.items()).filter((i) => i.k === 'user' && i.text.includes('and then the logout page')).length === 1);
+  });
+
+  it('a held item can be removed, so it is never written, and another sent now while the turn runs (FC-SND-03)', async () => {
+    await openSession(LOGIN, { working: true });
+    await hold('drop this one');
+    await hold('send this one now');
+    assert.equal(await page.click('#cmp-queue-items .qi:first-child .qi-remove'), true);
+    await waitFor('the removed item to go', async () => (await heldItems()).join() === 'send this one now');
+    assert.equal(await page.click('#cmp-queue-items .qi:first-child .qi-sendNow'), true);
+    await waitFor('the paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
+    makeIdle(LOGIN);
+    await waitPast(SETTLE_AND_CONFIRM_MS, 'the turn has ended: nothing else may go out');
+    assert.equal(attachedBytes(), PASTE('send this one now'), 'the removed item was never written');
+    assert.deepEqual(await heldItems(), []);
   });
 
   describe('a session that waits for an answer (FC-SND-09, FC-SHL-05)', () => {

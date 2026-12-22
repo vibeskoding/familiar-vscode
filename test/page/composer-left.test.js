@@ -182,3 +182,48 @@ test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and t
     await page.close();
   }
 });
+
+test('the context popover at 320 and 600 px: the figures and Compact now share one row, the bar is under them, nothing leaves the panel; a running turn leaves the button enabled and says it queues', { skip }, async () => {
+  for (const width of [320, 600]) {
+    for (const working of [false, true]) {
+      const page = await open(width, { tokens: { used: 977000, limit: 1000000 }, working });
+      try {
+        await page.evaluate("document.getElementById('cmp-ring').click(), true");
+        await page.frames();
+        const g = await page.evaluate(`(() => {
+          const r = (s) => document.querySelector(s).getBoundingClientRect();
+          const pop = r('#cmp-pop'); const fig = r('.cmp-ctx-figures'); const btn = r('.cmp-pop-button'); const bar = r('.cmp-bar'); const b = document.querySelector('.cmp-pop-button');
+          return { popL: pop.left, popR: pop.right, vw: innerWidth, figT: fig.top, figR: fig.right, btnL: btn.left, btnT: btn.top, btnB: btn.bottom, btnH: btn.height, btnW: btn.width, barT: bar.top, disabled: b.getAttribute('aria-disabled'), title: b.title, text: document.getElementById('cmp-pop').innerText };
+        })()`);
+        const at = `${width}px, working ${working}`;
+        assert.ok(g.popL >= 0 && g.popR <= g.vw, `the popover stays inside the panel (${at}): ${g.popL}..${g.popR} of ${g.vw}`);
+        assert.ok(g.btnL >= g.figR - 1, `the button is beside the figures, not under them (${at})`);
+        assert.ok(Math.abs((g.btnT + g.btnB) / 2 - g.figT) < 40, `one row (${at})`);
+        assert.ok(g.barT >= Math.max(g.btnB, g.figT) - 1, `the bar is under the row (${at})`);
+        assert.ok(g.btnH <= 30 && g.btnW <= 140, `the button is compact (${at}): ${g.btnW} by ${g.btnH}`);
+        assert.equal(g.disabled, 'false', `never disabled by a turn (${at})`);
+        assert.equal(g.title, working ? 'Queued: runs when the turn ends' : '');
+        assert.doesNotMatch(g.text, /Wait for the turn to end/);
+        assert.match(g.text, /97% of context used/);
+        assert.match(g.text, /977k of 1M tokens/);
+      } finally {
+        await page.close();
+      }
+    }
+  }
+});
+
+test('the context ring while compacting: shown below its threshold, turning, still under reduced motion', { skip }, async () => {
+  for (const reduced of [false, true]) {
+    const page = await open(900, { tokens: { used: 20000, limit: 200000 }, compacting: true });
+    try {
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+      await page.frames();
+      const ring = await page.evaluate("(() => { const r = document.getElementById('cmp-ring'); const s = getComputedStyle(r.querySelector('.cmp-ring-svg')); return { hidden: r.hidden, state: r.dataset.compacting, name: r.getAttribute('aria-label'), anim: s.animationName }; })()");
+      assert.deepEqual([ring.hidden, ring.state, ring.name], [false, 'true', 'Compacting conversation']);
+      assert.equal(ring.anim, reduced ? 'none' : 'mo-ring-turn');
+    } finally {
+      await page.close();
+    }
+  }
+});

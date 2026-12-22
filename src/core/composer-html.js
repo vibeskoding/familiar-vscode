@@ -15,6 +15,7 @@ function button({ id, icon, label, cls = 'cmp-btn', extra = '', text = '' }) {
 /** The composer region as HTML. `t(key)` is the copy lookup. O(1): a fixed amount of markup. */
 function composerHtml(t) {
   return `<footer class="composer-region" id="composer-region">
+  <div class="qi-list" id="cmp-queue-items" role="list" aria-label="${esc(t('queue.aria'))}" hidden></div>
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
   <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
@@ -31,17 +32,13 @@ function composerHtml(t) {
       ${button({ id: 'cmp-model', icon: '', label: t('cmp.model'), cls: 'cmp-chip cmp-model', extra: ' aria-haspopup="true"', text: '<span class="cmp-model-name" id="cmp-model-name"></span><span class="cmp-model-effort" id="cmp-model-effort"></span>' })}
       <span class="cmp-spacer"></span>
       <button type="button" class="cmp-clock" id="cmp-clock" hidden aria-haspopup="true" aria-label="${esc(t('cmp.ttl.title'))}">${use('clock')}<span class="cmp-clock-text" id="cmp-clock-text"></span></button>
-      ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' aria-haspopup="true"', text: use('shield-off', 'icon icon-off') + '<span class="cmp-mode-name" id="cmp-mode-name"></span><span class="cmp-mode-short" id="cmp-mode-short"></span>' })}
+      ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' hidden aria-haspopup="true"', text: use('shield-off', 'icon icon-off') + '<span class="cmp-mode-name" id="cmp-mode-name"></span><span class="cmp-mode-short" id="cmp-mode-short"></span>' })}
       ${button({ id: 'cmp-more', icon: 'ellipsis', label: t('cmp.more'), extra: ' hidden aria-haspopup="true"' })}
       ${button({ id: 'cmp-queue', icon: 'add', label: t('cmp.queue'), cls: 'cmp-btn cmp-action cmp-queue', extra: ' hidden', text: `<span class="cmp-queue-text">${esc(t('cmp.queue'))}</span>` })}
       ${button({ id: 'cmp-stop', icon: 'stop-fill', label: t('cmp.stop'), cls: 'cmp-btn cmp-action cmp-stop', extra: ' hidden aria-keyshortcuts="Escape"' })}
       ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
-  </div>
-  <div class="cmp-status" id="cmp-status" role="group" aria-label="${esc(t('cmp.status.aria'))}" hidden>
-    ${button({ id: 'cmp-branch', icon: 'git-branch', label: t('cmp.git.aria'), cls: 'cmp-stat cmp-branch', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-branch-text"></span>' })}
-    ${button({ id: 'cmp-pr', icon: 'git-pull-request', label: t('cmp.pr.aria'), cls: 'cmp-stat cmp-pr', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-pr-text"></span>' })}
   </div>
 </footer>`;
 }

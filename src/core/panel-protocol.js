@@ -90,7 +90,15 @@ function pick(schema, raw) {
 /** States of the Add folder and New chat buttons: `soon` while the backend of the button is a stub (a later epic), `noLive` without a live chat. */
 const ADD_DIR_STATES = Object.freeze(['enabled', 'noLive', 'soon']);
 const NEW_CHAT_STATES = Object.freeze(['enabled', 'soon']);
-const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES } });
+const CONTROLS = Object.freeze({
+  addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES },
+  // The session menu (optional: a host that says nothing leaves an item usable).
+  session: { optional: { enum: ['enabled', 'none'] } }, dismiss: { optional: { enum: ['enabled', 'notBackground'] } },
+  terminal: { optional: { enum: ['enabled', 'off', 'none'] } }, move: { optional: { enum: ['enabled', 'none'] } },
+});
+/** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
+const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete']);
+const DIR_ROW = Object.freeze({ path: { string: 32767 }, source: { enum: ['session', 'settings'] } });
 
 /**
  * The popover of History lists the messages of this chat. States: `loading` (the first answer is on its way), `searching` (a partial list while the host
@@ -135,7 +143,7 @@ const PARTS = Object.freeze(['out', 'err', 'cmd', 'msg', 'hook', 'desc', 'plan']
 const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 /** The states of the transcript area: a list, nothing yet, loading, a new session starting, the session gone, or unreadable. */
-const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'missing', 'error']);
+const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'startFailed', 'missing', 'error']);
 /** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
 const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
 const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
@@ -152,6 +160,11 @@ const INBOUND = Object.freeze({
   'recall.want': { below: { nullable: { int: [0, RECALL_MAX] } }, count: { int: [0, RECALL_PAGE_MAX] } },
   'history.close': {},
   'addDir.pick': {},
+  // The session menu: the page names an item, never an id or a path.
+  'menu.open': {},
+  'menu.run': { item: { enum: MENU_ITEMS } },
+  'dirs.open': {},
+  'dirs.close': {},
   'chat.new': {},
   // ---- E3 ----
   'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
@@ -181,7 +194,10 @@ const INBOUND = Object.freeze({
   // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----
   'session.tour': {},
   'session.goSessions': {},
+  // Retry of the one error a load or a start shows.
+  'transcript.retry': {},
   'session.takeover': {},
+  'session.showTab': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...agents.AGENTS_INBOUND,
@@ -203,12 +219,17 @@ const OUTBOUND = Object.freeze({
   // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
   state: { state: 'object' },
   controls: CONTROLS,
+  'menu.copied': {},
+  // Manage Directory: the sidebar asks the page to open it; `dirs` is its content.
+  'dirs.show': {},
+  dirs: { primary: { nullable: { string: 32767 } }, rows: { array: { shape: DIR_ROW }, max: 10000 } },
   // ---- E3 ----
   'transcript.init': {
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
     from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: 'object', bookmarks: { array: { string: 64 }, max: MAX_INDEX },
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
+    history: { optional: { int: [0, MAX_INDEX] } },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
@@ -219,7 +240,7 @@ const OUTBOUND = Object.freeze({
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_INDEX] }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
-  'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
+  'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, note: { optional: { string: 500 } } },
   'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },
   'transcript.todos': { todos: { array: { shape: TODO }, max: MAX_INDEX } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
@@ -341,6 +362,6 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
-  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, RECALL_PAGE_MAX, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  PROTOCOL_VERSION, MENU_ITEMS, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, RECALL_PAGE_MAX, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
   TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

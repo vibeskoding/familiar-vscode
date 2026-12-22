@@ -77,27 +77,21 @@ test('welcome: heading, line and tour link in the column, the composer focused, 
   }
 });
 
-test('starting: the line shows at once with the turning glyph; a ready session with rows hides it', { skip }, async () => {
-  const { page } = await open('starting');
-  try {
-    assert.equal(await text(page, '#tx-status .ses-line'), 'Starting the session…');
-    assert.equal(await page.evaluate('document.querySelectorAll("#tx-status .ses-line svg.ses-spinner").length'), 1);
-    await init(page, 'ready', 1);
-    assert.equal(await shown(page, '#tx-status'), false);
-  } finally {
-    await page.close();
-  }
-});
-
-test('loading a resumed session: blank for about a second, then the status line', { skip }, async () => {
-  const { page } = await open('loading');
-  try {
-    assert.equal(await text(page, '#tx-status'), '', 'blank at first');
-    await wait(1300);
-    assert.equal(await text(page, '#tx-status .ses-line'), 'Loading this session…');
-    await shoot(page, 'loading-900.png');
-  } finally {
-    await page.close();
+test('starting and loading: one bar and one line after 150 ms, and a ready session with rows hides both', { skip }, async () => {
+  for (const [status, line] of [['starting', 'Starting the session…'], ['loading', 'Loading this session…']]) {
+    const { page } = await open(status);
+    try {
+      await page.waitFor("document.querySelector('#tx-status .ses-line')", { what: 'the line' });
+      assert.equal(await text(page, '#tx-status .ses-line'), line);
+      assert.equal(await shown(page, '#load-bar'), true);
+      assert.equal(await page.evaluate('document.querySelectorAll("#tx-status > *").length'), 1, 'nothing else in the column');
+      await shoot(page, `${status}-900.png`);
+      await init(page, 'ready', 1);
+      assert.equal(await shown(page, '#tx-status'), false);
+      assert.equal(await shown(page, '#load-bar'), false);
+    } finally {
+      await page.close();
+    }
   }
 });
 
@@ -190,6 +184,33 @@ test('narrow panel: at 320 px the read-only line wraps and nothing scrolls sidew
     await page.waitFor('!document.getElementById("ses-slot").hidden', { what: 'the line' });
     assert.equal(await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
     await shoot(page, 'readonly-320.png');
+  } finally {
+    await page.close();
+  }
+});
+
+test('held by the Claude Code panel: a banner above a usable composer; Continue here and Show tab only for a tab of this window', { skip }, async () => {
+  const { page, posted } = await open('ready', 1, 320);
+  try {
+    await page.post(SESSION({ live: false, readOnly: true, holder: 'Claude Code', claudePanel: { where: 'here', tab: true }, sendContinues: true }));
+    await page.waitFor('!document.getElementById("ses-slot").hidden', { what: 'the banner' });
+    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'This chat is open in the Claude Code panel.');
+    assert.equal(await shown(page, '#cmp-box'), true);
+    await page.evaluate('(() => { const b = document.getElementById("cmp-text"); b.value = "go on"; b.dispatchEvent(new Event("input", { bubbles: true })); })()');
+    assert.equal(await page.evaluate('document.getElementById("cmp-send").getAttribute("aria-disabled")'), 'false');
+    assert.equal(await page.evaluate('[...document.querySelectorAll("#ses-slot .ses-button")].map((b) => b.textContent).join("|")'), 'Continue here|Show tab');
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true);
+    await page.evaluate('document.querySelectorAll("#ses-slot .ses-button").forEach((b) => b.click()), true');
+    await wait(50);
+    assert.ok(posted.includes('session.takeover') && posted.includes('session.showTab'));
+    await shoot(page, 'held-320.png');
+    await page.post(SESSION({ live: false, readOnly: true, holder: 'Claude Code', claudePanel: { where: 'other', tab: false }, sendContinues: false }));
+    assert.match(await text(page, '#ses-slot .ses-slot-text'), /of another window\. Close it there/);
+    assert.equal(await page.evaluate('document.querySelectorAll("#ses-slot .ses-button").length'), 0);
+    assert.equal(await page.evaluate('document.getElementById("cmp-text").value'), 'go on', 'the draft is kept');
+    await page.post(SESSION({ claudePanel: null, sendContinues: true }));
+    assert.equal(await shown(page, '#ses-slot'), false);
+    assert.equal(await page.evaluate('document.getElementById("cmp-text").value'), 'go on');
   } finally {
     await page.close();
   }

@@ -262,3 +262,42 @@ test('cancellation: a disposed index stops reading, and listeners can be removed
   index.notify({ kind: 'add' });
   assert.equal(heard, quiet);
 });
+
+/** A source over a list of texts that counts what it is asked to read. */
+function fakeSource(texts = []) {
+  const source = {
+    epoch: 1, texts, read: 0,
+    get size() { return this.texts.length; },
+    async textBatch(from, to) {
+      const next = Math.min(to, this.size, from + BACKFILL_ENTRIES);
+      this.read += next - from;
+      return { items: this.texts.slice(from, next).map((text, k) => ({ i: from + k, id: '', role: 'you', at: 0, text, norm: text, pics: 0 })), next };
+    },
+  };
+  return source;
+}
+
+test('an index made before the transcript was read builds from the tail: its first batch is the newest, never the oldest', async () => {
+  const source = fakeSource();
+  const index = new ChatIndex(source);
+  await index.update({});
+  source.texts = Array.from({ length: BACKFILL_ENTRIES * 2 + 50 }, (_, n) => `p${n}`);
+  const newest = [];
+  index.subscribe((event) => event.kind === 'add' && newest.push(index.itemAt(0).text));
+  await index.update({});
+  assert.equal(newest[0], `p${source.size - 1}`);
+  assert.equal(index.count, source.size);
+});
+
+test('an update that names no change reads nothing again and cuts nothing', async () => {
+  const source = fakeSource(['a', 'b', 'c']);
+  const index = new ChatIndex(source);
+  await index.update({});
+  const cuts = [];
+  index.subscribe((event) => event.kind === 'cut' && cuts.push(event.from));
+  const read = source.read;
+  await index.update({});
+  await index.update();
+  assert.equal(source.read, read);
+  assert.deepEqual(cuts, []);
+});

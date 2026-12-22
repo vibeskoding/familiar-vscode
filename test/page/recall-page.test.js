@@ -82,7 +82,7 @@ test('Up steps one older each press back to the first message of a chat longer t
     await key(page, 'ArrowUp');
     assert.equal((await box(page)).text, 'prompt 248');
     for (let k = 0; k < 120; k += 1) await key(page, 'ArrowUp');
-    assert.equal((await box(page)).text, 'prompt 128', 'past the first page of 100: older pages arrived in time');
+    await page.waitFor("document.getElementById('cmp-text').value === 'prompt 128'", { what: 'past the first page of 100: the older page arrived and the owed presses landed' });
     await key(page, 'ArrowDown');
     assert.deepEqual(await box(page), { text: 'prompt 129', start: 10, end: 10 }, 'Down puts the caret at the end');
     for (let k = 0; k < 119; k += 1) await key(page, 'ArrowDown');
@@ -101,7 +101,8 @@ test('no cap: all the way to the first message of the session, then it stays the
   const page = await open(prompts(230));
   try {
     for (let k = 0; k < 235; k += 1) await key(page, 'ArrowUp');
-    assert.equal((await box(page)).text, 'prompt 0');
+    // A press that ran ahead of an older page is owed and applied when the page arrives.
+    await page.waitFor("document.getElementById('cmp-text').value === 'prompt 0'", { what: 'the first message' });
     await key(page, 'ArrowUp');
     assert.equal((await box(page)).text, 'prompt 0');
   } finally {

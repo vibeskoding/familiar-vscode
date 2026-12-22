@@ -249,7 +249,7 @@ test('a folder that waits for trust approval is left for the user: attach and ap
   const t = setup({ cd: 'blocked' });
   try {
     await t.command('familiar.moveHere', { session: t.session() });
-    assert.match(t.messages('error')[0].message, /"Fix the login bug" is waiting for you to approve the folder: attach to it \(Attach to Terminal\) and approve\./);
+    assert.match(t.messages('error')[0].message, /"Fix the login bug" is waiting for you to approve the folder: attach to it \(Open in Terminal\) and approve\./);
     assert.deepEqual(t.stub.jobCalls(), [], 'the job is not removed');
     assert.deepEqual(t.run.fake.state.opened, []);
   } finally {
@@ -262,7 +262,7 @@ test('a /cd job that is blocked for no stated reason, or another one, fails the 
     const t = setup({ cd });
     try {
       await t.command('familiar.moveHere', { session: t.session() });
-      assert.match(t.messages('error')[0].message, /Could not move "Fix the login bug": its new job is blocked and Familiar left it as it is: attach to it \(Attach to Terminal\) to see what it needs\./, cd);
+      assert.match(t.messages('error')[0].message, /Could not move "Fix the login bug": its new job is blocked and Familiar left it as it is: attach to it \(Open in Terminal\) to see what it needs\./, cd);
       assert.deepEqual(t.stub.jobCalls(), [], `${cd}: the job is neither stopped nor removed`);
       assert.deepEqual(t.run.fake.state.opened, []);
     } finally {
@@ -336,8 +336,8 @@ test('a click with otherFolderOpen = move confirms once, naming both folders, an
 });
 
 const BELONGS = (t) => `"${TITLE}" belongs to ${t.elsewhere}, which is not open in this window`;
-const MOVE_BUTTONS = ['Move to This Project', 'Move to Folder…'];
-const QUESTION_BUTTONS = ['Open Its Project', 'Move to This Project', 'Attach to Terminal'];
+const MOVE_BUTTONS = ['Move to This Project', 'Change Directory…'];
+const QUESTION_BUTTONS = ['Open Its Project', 'Move to This Project', 'Open in Terminal'];
 const QUESTION_END = ': open its project, move it here, or attach it to a terminal?';
 
 /** The info notification of a question or an offer; it is not awaited by the code, so wait for it. */
@@ -354,7 +354,7 @@ const nothingStarted = (t) => {
   unchanged(t);
 };
 
-test('with the default otherFolderOpen (ask) a click starts nothing and asks once: Open Its Project (primary, first) / Move to This Project / Attach to Terminal', async () => {
+test('with the default otherFolderOpen (ask) a click starts nothing and asks once: Open Its Project (primary, first) / Move to This Project / Open in Terminal', async () => {
   const t = setup();
   try {
     await t.command('familiar.openInChatPanel', { session: t.session() });
@@ -398,12 +398,12 @@ test('ask: Move to This Project in the question runs the move flow and then open
   }
 });
 
-test('ask in a window without a folder offers Open Its Project and Attach to Terminal only', async () => {
+test('ask in a window without a folder offers Open Its Project and Open in Terminal only', async () => {
   const t = setup({ folders: [] });
   try {
     await t.command('familiar.openInChatPanel', { session: t.session() });
     const info = await offer(t);
-    assert.deepEqual(info.items, ['Open Its Project', 'Attach to Terminal']);
+    assert.deepEqual(info.items, ['Open Its Project', 'Open in Terminal']);
     assert.equal(t.run.fake.state.terminals.length, 0);
     assert.deepEqual(t.stub.calls.filter(listingOnly), []);
   } finally {

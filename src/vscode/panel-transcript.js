@@ -21,6 +21,8 @@ const notify = require('./notify');
 const { openPlanDocument } = require('./panel-cards');
 
 const SAVED_MS = 3000;
+/** A first read that takes longer than this is shown as an error with Retry (it goes on, and replaces the error if it ends). */
+const LOAD_TIMEOUT_MS = 30000;
 
 class Transcripts {
   /**
@@ -28,7 +30,8 @@ class Transcripts {
    * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache() }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+    this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
     this.images = images;
@@ -99,7 +102,7 @@ class Transcripts {
       },
       onMissing: () => {
         tx.missing = true;
-        if (tx.inited && !entry.live) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
+        if (tx.inited && !entry.live && !entry.unnamed) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
       },
       onError: () => this.fail(entry),
     });
@@ -107,12 +110,17 @@ class Transcripts {
     return tx;
   }
 
-  /** The page is ready: read the file, then give it the transcript (a window around its saved position, or the last screen). */
+  /**
+   * The page is ready: give it the latest page of the transcript first, then the rest. A file of a few megabytes and more is read from
+   * its end (`openTail`), so the first screen costs the size of the last turns and not of the file; the whole index follows in the
+   * background and the page keeps its place. A read that fails or takes too long shows one error with Retry.
+   */
   async onReady(entry) {
     this.sendPaths(entry);
     if (!entry.state.sessionId) {
       // A draft (a New session tab) waits for its job to be listed: it says so until the session attaches (FC-HDR-11, st.loading.starting).
       this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, entry.state.draftId ? 'starting' : 'empty')));
+      if (entry.startError) this.post(entry, panelProtocol.message('transcript.status', { epoch: 0, status: 'startFailed', note: entry.startError }));
       return;
     }
     const tx = this.runtime(entry);
@@ -120,9 +128,55 @@ class Transcripts {
     tx.errored = false;
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
     if (tx.session.size === 0) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
+    const late = setTimeout(() => this.failLoad(entry, tx), this.loadTimeoutMs);
+    try {
+      await this.load(entry, tx);
+    } catch {
+      this.failLoad(entry, tx);
+    } finally {
+      clearTimeout(late);
+    }
+  }
+
+  /** The error that takes the bar's place while nothing is shown yet; later problems keep the list and use `fail`. */
+  failLoad(entry, tx) {
+    if (entry.tx !== tx || entry.disposed || tx.inited) return;
+    this.post(entry, panelProtocol.message('transcript.status', { epoch: tx.session.epoch, status: 'error' }));
+  }
+
+  /** Retry: forget what was read and read again. */
+  async retry(entry) {
+    this.drop(entry);
+    await this.onReady(entry);
+  }
+
+  async load(entry, tx) {
+    const preview = await this.showLatest(entry, tx);
     await tx.tail.start();
-    if (entry.disposed || !entry.ready) return;
-    await this.sendInit(entry, tx);
+    if (entry.disposed || !entry.ready || entry.tx !== tx) return;
+    if (!preview) {
+      await this.sendInit(entry, tx);
+      return;
+    }
+    const shift = await tx.session.backfill();
+    if (entry.disposed || !entry.ready || entry.tx !== tx) return;
+    await this.sendInit(entry, tx, { history: shift });
+  }
+
+  /**
+   * Send the latest page of a large transcript before the rest is indexed. False when there is nothing to gain (a small file, one already
+   * indexed, a saved position that is not the end) or no file yet.
+   */
+  async showLatest(entry, tx) {
+    const scroll = entry.state.scroll;
+    if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
+    const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
+    if (!file || entry.tx !== tx) return false;
+    await tx.session.setFile(file);
+    if (!await tx.session.openTail()) return false;
+    if (entry.disposed || !entry.ready || entry.tx !== tx) return false;
+    await this.sendInit(entry, tx, { partial: true });
+    return true;
   }
 
   /**
@@ -144,11 +198,15 @@ class Transcripts {
     return { epoch: 0, status, n: 0, est: [], from: 0, items: [], copy: panelCopy.transcriptCopy(), bookmarks: [], scroll: null, working: null };
   }
 
-  /** `transcript.init`: the whole height table and the first window. O(n) for the table, O(window) for the items. */
-  async sendInit(entry, tx) {
+  /**
+   * `transcript.init`: the whole height table and the first window. O(n) for the table, O(window) for the items. `partial` is the latest
+   * page only (no tasks, nothing that needs the whole list); `history` is how many older entries the whole list put before that page.
+   */
+  async sendInit(entry, tx, { partial = false, history } = {}) {
     const { session } = tx;
     tx.missing = tx.missing && session.size === 0;
-    const scroll = entry.state.scroll || null;
+    // The page keeps its own place when the older history arrives.
+    const scroll = history === undefined ? entry.state.scroll || null : null;
     const body = await session.initPayload(scroll);
     if (entry.disposed || !entry.ready) return;
     tx.inited = true;
@@ -156,13 +214,14 @@ class Transcripts {
     tx.epoch = body.epoch;
     tx.working = this.workingOf(entry, tx);
     tx.live = Boolean(entry.live);
-    tx.todos = await session.todoList();
+    tx.todos = partial ? [] : await session.todoList();
     // A session that is running has no file for a moment after it starts: that is empty, not gone (FC-SES-08 is for a session that is neither).
-    const status = body.n > 0 ? 'ready' : tx.missing && !entry.live ? 'missing' : 'empty';
+    const status = body.n > 0 ? 'ready' : tx.missing && !entry.live && !entry.unnamed ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
+      ...(history === undefined ? {} : { history }),
     }));
-    this.onInit(entry);
+    if (!partial) this.onInit(entry);
   }
 
   /** The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. */

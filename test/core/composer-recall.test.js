@@ -199,3 +199,14 @@ test('Unicode messages come back exactly: accents, emoji, CJK, right-to-left, li
   assert.deepEqual(seen, texts);
   assert.ok(PREFETCH_STEPS > 0);
 });
+
+test('entry numbers that change under the walk (the whole transcript replaces its tail) keep the cursor on the same message', () => {
+  const r = rig();
+  r.recall.onMessage({ type: 'recall.page', below: null, items: [{ i: 6, text: 'c' }, { i: 4, text: 'b' }, { i: 2, text: 'a' }], end: true });
+  r.press('ArrowUp');
+  r.press('ArrowUp');
+  r.recall.onMessage({ type: 'transcript.init' });
+  r.recall.onMessage({ type: 'recall.page', below: null, items: [{ i: 16, text: 'c' }, { i: 14, text: 'b' }, { i: 12, text: 'a' }, { i: 6, text: 'z' }], end: true });
+  r.press('ArrowUp');
+  assert.equal(r.box.text, 'a', 'one step older than b, although entry 4 is gone and entry 6 is another message now');
+});

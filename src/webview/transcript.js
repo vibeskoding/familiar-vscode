@@ -6,12 +6,15 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
+const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
+const { mountSessionMenu } = require('./session-menu');
+const { mountQueue } = require('./queue');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
@@ -73,7 +76,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -114,6 +117,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let colourer;
   let diagrams;
   let digestCards;
+  let queueView;
   let itemRenderer;
   let agentSub;
   let tick;
@@ -209,13 +213,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // The welcome, the starting and loading lines and the deleted state; the read-only line above the composer (src/webview/session-states.js).
   const sessionStates = createSessionStates({
-    status: el.status, region: byId('composer-region'), box: byId('cmp-box'), t, post,
+    status: el.status, bar: byId('load-bar'), region: byId('composer-region'), box: byId('cmp-box'), t, post,
     focusComposer: () => {
       const box = byId('cmp-text');
       if (box && (document.activeElement === document.body || !document.activeElement)) box.focus();
     },
   });
-  const showStatus = (status, count) => sessionStates.show(status, count);
+  const showStatus = (status, count, note) => sessionStates.show(status, count, note);
+  // The page is loading until the host says otherwise: a load slower than the flash threshold shows the bar.
+  showStatus('loading', 0);
   // A composer.session that arrives before the copy (transcript.init) waits for it: a raw key must never reach the page.
   let earlySession;
 
@@ -272,7 +278,38 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     renderWorking();
   }
 
+  /** A compaction is running (the host knows: it sent `/compact`): a row with the wavy line replaces the working line until the boundary arrives. */
+  function setCompacting(on) {
+    const next = Boolean(on);
+    if (next === ui.compacting) return;
+    ui.compacting = next;
+    renderWorking();
+  }
+
+  /** The boundaries of the compactions Familiar started; the dividers on screen are drawn again when the list changes. */
+  function setOwnCompactions(uuids) {
+    if (uuids.length === ui.ownCompactions.size && uuids.every((u) => ui.ownCompactions.has(u))) return;
+    ui.ownCompactions = new Set(uuids);
+    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => list.refresh(Number(node.dataset.i)));
+  }
+
+  function renderCompacting() {
+    tail.querySelector('.working')?.remove();
+    stopTimers();
+    workingPhase = undefined;
+    let row = tail.querySelector('.compacting-row');
+    if (!row) row = h('div', { class: 'compacting-row', role: 'status' }, waveSpan('rule'), h('span', { class: 'label', text: t('trn.compacting') }), waveSpan('rule'));
+    if (tail.lastChild !== row) tail.append(row);
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
+  }
+
   function renderWorking() {
+    if (ui.compacting) {
+      renderCompacting();
+      return;
+    }
+    tail.querySelector('.compacting-row')?.remove();
     const kept = tail.querySelector('.working');
     const now = workingNow();
     // An append that finds the line already drawn for the same phase leaves it alone: drawing it again re-rolled the verb and restarted the dots on every append.
@@ -321,20 +358,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else tail.prepend(bubble);
   }
 
-  /**
-   * The queued entries list (interactive-mode docs, "Queue messages while Claude works"): the Queued bubbles stay grey until Claude starts on them, and
-   * one bar after the last of them carries the two actions that work on the whole queue, Send now and Edit (take back). The CLI offers no
-   * single-entry remove, so the bar is one for the list, not a pair on each entry.
-   */
-  function renderQueueBar() {
-    tail.querySelector('.queue-bar')?.remove();
-    const queued = [...ui.delivery.values()].filter((bubble) => bubble.dataset.state === 'queued');
-    if (!queued.length || !copyReady()) return;
-    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending'));
-    const action = (act, key) => h('button', { type: 'button', class: 'link-button', 'data-act': act, title: t(`${key}.tip`), 'aria-label': t(`${key}.tip`), text: t(key) });
-    last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
-  }
-
   /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
   const pendingPics = new Map();
 
@@ -373,7 +396,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       paintText(bubble, clientId);
       paintLine(bubble, clientId, bubble.dataset.state);
     }
-    renderQueueBar();
   }
 
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
@@ -394,7 +416,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (typeof text === 'string') pendingText.set(clientId, text);
     paintText(bubble, clientId);
     paintLine(bubble, clientId, state);
-    renderQueueBar();
     // Sending is a request to follow the conversation: a new bubble (or a Send now) snaps the view to the end in this task, instantly and even
     // when the reader had scrolled up, and again once the next frame's layout has settled (a late row height must not leave it under the composer).
     if (created || state === 'sending') snapToEnd();
@@ -415,7 +436,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     ui.delivery.delete(clientId);
     pendingPics.delete(clientId);
     pendingText.delete(clientId);
-    renderQueueBar();
   }
 
   /** The words of a search hit are marked inside the message with the CSS Custom Highlight API (no markup is added to the message), then released. */
@@ -488,6 +508,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     requestAnimationFrame(flash);
   }
 
+  /** `shift` older items now stand before the ones on screen: the drawn pictures and the groups the reader opened keep their item. O(entries held). */
+  function shiftItemState(shift) {
+    ui.pics = new Map([...ui.pics].map(([key, value]) => [key.replace(/^\d+/, (i) => String(Number(i) + shift)), value]));
+    for (const name of ['openGroups', 'closedGroups']) ui[name] = new Set([...ui[name]].map((i) => i + shift));
+  }
+
   // ---------- messages from the host ----------
 
   const handlers = {
@@ -498,10 +524,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       repaintDeliveries();
+      if (queueView) queueView.refresh();
+      // The older history arrived behind a list that shows the latest page: what the reader sees stays where it is, only the numbers move.
+      const history = Number.isInteger(msg.history) ? msg.history : undefined;
+      const kept = history === undefined ? undefined : list.position();
       epoch = msg.epoch;
       seq = 0;
       ui.full.clear();
-      ui.pics.clear();
+      if (history === undefined) ui.pics.clear();
+      else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
       ui.limit.clear();
@@ -512,7 +543,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       showStatus(msg.status, msg.n);
       if (earlySession) sessionStates.session(earlySession);
       earlySession = undefined;
-      list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
+      let scroll = isObject(msg.scroll) ? msg.scroll : null;
+      if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
+      list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -582,7 +615,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else sessionStates.session(msg);
     },
     'transcript.status'(msg) {
-      if (msg.epoch === epoch) showStatus(msg.status, list.n);
+      if (msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
     },
     'transcript.working'(msg) {
       ui.working = isObject(msg.working) ? msg.working : null;
@@ -819,8 +852,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       flash(target, 'trn.copied');
     },
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
-    sendNow: () => window.dispatchEvent(new CustomEvent('familiar:sendNow')),
-    takeBack: () => window.dispatchEvent(new CustomEvent('familiar:takeBack')),
   };
 
   // A line that opens and closes (tool row, notice, compaction line) takes the click anywhere on it, but not the end of a drag, a selection, the later clicks
@@ -935,7 +966,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     colourer.clear();
   });
 
-  window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
+  window.familiarTranscript = Object.freeze({ setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
@@ -949,6 +980,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
     },
   });
+  // The session menu of the header and the Manage Directory dialog.
+  mountSessionMenu({ root: document.getElementById('panel'), post, protocol: panel.protocol });
+  // The held queue above the box: the host's `queue.items`, one dashed item per message that waits for the end of the turn.
+  queueView = mountQueue({ panel, t, ready: copyReady });
+  if (queueView) {
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (msg && typeof msg === 'object' && msg.v === panel.protocol && msg.type === 'queue.items') queueView.onItems(msg);
+    });
+  }
   // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
   const digest = mountDigest({ panel, t, renderMarkdown });
   if (digest) {

@@ -1,6 +1,7 @@
 'use strict';
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
+  'added-dirs': require('./added-dirs'),
   'agents-copy': require('./agents-copy'),
   'agents-ledger': require('./agents-ledger'),
   'agents-model': require('./agents-model'),
@@ -14,6 +15,8 @@ module.exports = {
   approvals: require('./approvals'),
   'attach-plan': require('./attach-plan'),
   'attach-ready': require('./attach-ready'),
+  'auto-compact': require('./auto-compact'),
+  'auto-compact-claims': require('./auto-compact-claims'),
   'bookmark-reader': require('./bookmark-reader'),
   'bookmark-rows': require('./bookmark-rows'),
   bookmarks: require('./bookmarks'),
@@ -57,6 +60,7 @@ module.exports = {
   'digest-wire': require('./digest-wire'),
   'file-target': require('./file-target'),
   'git-head': require('./git-head'),
+  'header-dir': require('./header-dir'),
   grouping: require('./grouping'),
   'hook-protocol': require('./hook-protocol'),
   'hook-settings': require('./hook-settings'),
@@ -67,6 +71,8 @@ module.exports = {
   'input-channel': require('./input-channel'),
   'input-commands': require('./input-commands'),
   'input-delivery': require('./input-delivery'),
+  'send-queue': require('./send-queue'),
+  'queued-command': require('./queued-command'),
   'input-frames': require('./input-frames'),
   'input-probe': require('./input-probe'),
   lock: require('./lock'),

@@ -10,25 +10,15 @@ const VIEW_TYPE = 'familiar.panel';
 
 const SID = '00000000-0000-4000-8000-000000000001';
 const contributes = MANIFEST.contributes;
-const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.openPanel');
 
-/** True when the `when` clause of the menu entry shows for `viewItem` value `value` (the clause is regular expressions joined by ||). */
-const shown = (value) => entry.when.split(' || ').some((part) => new RegExp(part.match(/viewItem =~ \/(.*)\/$/)[1]).test(value));
-
-test('the command is contributed with its title, and its panel type is an activation event so a reload can restore the tab', () => {
+test('the command stays contributed (it is part of the public interface) but no menu or palette offers it: Open goes to the Familiar panel', () => {
   const command = contributes.commands.find((c) => c.command === 'familiar.openPanel');
-  assert.deepEqual([command.title, command.category], ['Open in Familiar Panel', 'Familiar']);
+  assert.equal(command.category, 'Familiar');
   assert.ok(MANIFEST.activationEvents.includes(`onWebviewPanel:${VIEW_TYPE}`));
   assert.match(VIEW_TYPE, /^familiar\./);
   assert.doesNotMatch(VIEW_TYPE.toLowerCase(), /claude|anthropic/);
-});
-
-test('the context menu offers it on every session row and on no folder row; Open keeps its own entry', () => {
-  for (const yes of ['active.panelHere', 'projects.panelOther', 'projects.saved', 'projects.saved.elsewhere.retry', 'projects.bg.running', 'background.bg.stopped.groupable', 'search.hit', 'search.saved', 'archived', 'archived.running']) assert.equal(shown(yes), true, yes);
-  for (const no of ['projects.folder', 'projects.folder.aliased.running', 'projects.openGroup', 'folderGroup.background', 'folderGroup.archived.elsewhere', 'background.group', 'background.ungrouped']) assert.equal(shown(no), false, no);
-  assert.equal(entry.group, '1_open@7');
-  const open = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.open');
-  assert.equal(open.when, 'viewItem =~ /^(active|projects|background|search)\\./', 'the existing Open entry is unchanged (E8 changes it)');
+  assert.equal(contributes.menus['view/item/context'].some((e) => e.command === 'familiar.openPanel'), false);
+  assert.deepEqual(contributes.menus.commandPalette.filter((e) => e.command === 'familiar.openPanel').map((e) => e.when), ['false']);
 });
 
 test('the command opens the session in a panel tab and a second call reveals it; the extension registers the serializer', async () => {

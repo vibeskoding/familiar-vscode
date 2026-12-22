@@ -9,7 +9,7 @@ const { webviewCopy } = require('./panel-copy');
 const cardCopy = require('./card-copy');
 const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
-const { sprite, spareIcons, usedIcons } = require('./composer-icons');
+const { sprite, spareIcons, usedIcons, use } = require('./composer-icons');
 
 const NONCE_PATTERN = /^[A-Za-z0-9]{16,64}$/;
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -84,6 +84,41 @@ function iconButton({ id, icon, label, extra = '' }) {
   return `<button type="button" class="icon-button" id="${id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${extra}>${svg(icon)}</button>`;
 }
 
+const menuButton = (t) => iconButton({ id: 'session-menu-button', icon: 'ellipsis', label: t('smn.button'), extra: ' aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu"' });
+
+/** The items of the session menu in order; `null` is a separator. `gate` names the `controls` field that can switch the item off. */
+const MENU = Object.freeze([
+  ['terminal', 'terminal'], ['rename', 'session'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], null,
+  ['copyTitle'], ['copyId'], ['copyDir'], null,
+  ['delete', 'session'],
+]);
+
+/** The session menu (the page fills nothing in: it switches items off with the reasons below and posts the item's name). */
+function sessionMenu(t) {
+  const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
+  const items = MENU.map((row) => (row
+    ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
+    : '<div role="separator" class="smn-sep"></div>')).join('');
+  return `<div class="session-menu" id="session-menu" role="menu" aria-label="${escapeHtml(t('smn.button'))}" hidden${reasons}>${items}</div>
+    <p class="smn-toast" id="smn-toast" role="status" aria-live="polite" data-copied="${escapeHtml(t('smn.copied'))}"></p>`;
+}
+
+/** Manage Directory: a modal with the primary folder, the added ones and how to remove one. The page fills the list. */
+function dirsDialog(t) {
+  const data = ['primary', 'session', 'settings', 'none', 'loading'].map((name) => ` data-${name}="${escapeHtml(t(`dirs.${name}`))}"`).join('');
+  return `<div class="dirs-layer" id="dirs-layer" hidden>
+    <div class="dirs-dialog" id="dirs-dialog" role="dialog" aria-modal="true" aria-labelledby="dirs-title" tabindex="-1"${data}>
+      <div class="dirs-head"><h2 class="dirs-title" id="dirs-title">${escapeHtml(t('dirs.title'))}</h2>${iconButton({ id: 'dirs-close', icon: 'close', label: t('dirs.close') })}</div>
+      <ul class="dirs-list" id="dirs-list" aria-live="polite"></ul>
+      <p class="dirs-hint" id="dirs-hint">${escapeHtml(t('dirs.hint'))}</p>
+      <div class="dirs-actions">
+        <button type="button" class="dirs-btn dirs-primary" id="dirs-add">${escapeHtml(t('smn.addDir'))}</button>
+        <button type="button" class="dirs-btn" id="dirs-terminal">${escapeHtml(t('smn.terminal'))}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 /** The History popover: a search field, the list of this chat's messages and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
 function historyPopover(t) {
   const templates = {
@@ -104,7 +139,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -114,14 +149,9 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
     extra: ` aria-pressed="false" aria-controls="pane" data-label="${escapeHtml(t('hdr.bookmark'))}" data-label-on="${escapeHtml(t('hdr.bookmark.on'))}"`,
   });
-  // Both start disabled: the host says in `init` which of them works (the folder button needs a live chat, and both need their backend).
-  const addDir = iconButton({
-    id: 'add-dir', icon: 'new-folder', label: t('hdr.addDir.soon'),
-    extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
-  });
   // Ours: the state of the session's approvals. Both glyphs are in the markup and the state shows one (and the dot); the button stays unseen until the host says which state it is (`card.approvals`), so it never claims one on a guess.
   const cardText = cardCopy.webviewCopy();
-  const approvals = `<button type="button" class="icon-button" id="approvals" data-state="unknown" aria-label="${escapeHtml(cardText['card.appr.watching'])}" title="${escapeHtml(cardText['card.appr.watching'])}" aria-haspopup="dialog" aria-expanded="false">${svg('shield-check', 'appr-ok')}${svg('shield-slash', 'appr-off')}<span class="appr-dot" aria-hidden="true"></span></button>`;
+  const approvals = `<button type="button" class="icon-button" id="approvals" data-state="unknown"${reserveApprovals ? ' data-reserve="true"' : ''} aria-label="${escapeHtml(cardText['card.appr.watching'])}" title="${escapeHtml(cardText['card.appr.watching'])}" aria-haspopup="dialog" aria-expanded="false">${svg('shield-check', 'appr-ok')}${svg('shield-slash', 'appr-off')}<span class="appr-dot" aria-hidden="true"></span></button>`;
   // The task list button: hidden until the session has a list (the page script shows it, names it with the summary and opens its popover).
   const todo = iconButton({
     id: 'todo', icon: 'checklist', label: t('hdr.todo'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
@@ -150,24 +180,32 @@ ${toCss()}</style>
 ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <!--sprite-->
-<div class="panel" id="panel" data-pane="closed">
+<div class="panel" id="panel" role="region" data-pane="closed">
   <header class="header" id="header">
-    <!-- Header order, left to right (owner, 2026-12-22): title, context window text, task list, diff pill, add folder (ours), approvals (ours), decisions (ours), bookmark, history, new chat. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
+    <!-- Header order, left to right (owner, 2026-12-22): the session folder and its git tags (the title is not drawn: the tab shows the session name), context window text, task list, diff pill, approvals (ours), decisions (ours), bookmark, history, new chat, session menu. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
     <div class="header-inner">
-      <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
+      <button type="button" class="dir" id="dir" aria-label="${escapeHtml(t('hdr.dir'))}" title="${escapeHtml(t('hdr.dir'))}" hidden><span class="dir-parent" id="dir-parent"></span><span class="dir-name" id="dir-name"></span></button>
+      <div class="gtags" id="gtags" hidden>
+        <button type="button" class="gtag" id="gt-branch" aria-label="${escapeHtml(t('hdr.git.branch'))}" title="${escapeHtml(t('hdr.git.branch'))}" hidden>${use('git-branch')}<span class="gtag-text" id="gt-branch-text"></span></button>
+        <span class="gtag gtag-wt" id="gt-wt" title="${escapeHtml(t('hdr.git.worktree.aria'))}" hidden>${use('repo-forked')}<span class="gtag-text">${escapeHtml(t('hdr.git.worktree'))}</span></span>
+        <button type="button" class="gtag" id="gt-pr" aria-label="${escapeHtml(t('hdr.git.pr'))}" title="${escapeHtml(t('hdr.git.pr'))}" hidden>${use('git-pull-request')}<span class="gtag-text" id="gt-pr-text"></span></button>
+      </div>
+      <h1 class="title" id="title">${escapeHtml(title)}</h1>
       <span class="ctx" id="hdr-ctx" role="img" hidden></span>
       ${todo}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
-      ${addDir}
       ${approvals}
       ${decisions}
       <div class="actions">
         ${bookmark}
         ${history}
         ${newChat}
+        ${menuButton(t)}
       </div>
     </div>
     ${historyPopover(t)}
+    ${sessionMenu(t)}
+    <div class="load-bar" id="load-bar" role="progressbar" aria-label="${escapeHtml(copy['st.loading.aria'] || '')}" hidden></div>
   </header>
   <div class="body">
     <main class="column" id="column">
@@ -186,6 +224,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
     ${cardHtml((key) => cardText[key])}
     ${composerHtml(t)}
   </div>
+  ${dirsDialog(t)}
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
 ${copyBlock(nonce, cardText)}

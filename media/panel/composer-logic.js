@@ -155,12 +155,11 @@
   const ringVisible = (percent, threshold = RING_DEFAULT_THRESHOLD) => percent !== undefined && percent >= threshold;
 
   /**
-   * FC-CMP-14: why Compact now is disabled: `'busy'` while the agent works, `'off'` for an ended or read-only session, else undefined.
+   * FC-CMP-14: why Compact now is disabled: `'off'` for an ended or read-only session, else undefined. While the agent works it is NOT blocked: the command waits in the queue and runs when the turn ends (owner rule, 2026-12-22).
    * The same reasons disable the Compact conversation row of the menu (FC-MNU-08).
    */
-  function compactBlocked({ working, live, readOnly }) {
-    if (!live || readOnly) return 'off';
-    return working ? 'busy' : undefined;
+  function compactBlocked({ live, readOnly }) {
+    return !live || readOnly ? 'off' : undefined;
   }
 
   /**

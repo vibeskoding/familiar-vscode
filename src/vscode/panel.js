@@ -44,6 +44,7 @@ const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
 const { DiagramViewer } = require('./panel-diagram');
 const { ImageViewer } = require('./panel-image');
+const { PanelMenu } = require('./panel-menu');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -79,6 +80,10 @@ class Entry {
     this.changesTitle = undefined;
     this.opening = false;
     this.tx = undefined;
+    /** Why the session of this draft tab did not start (one sentence, shown with Retry), else empty. */
+    this.startError = '';
+    /** The user just opened this tab: its first page focuses the message box (a restored or reshown tab keeps the focus where it is). */
+    this.focusBox = false;
     this.picking = false;
     this.unnamed = false;
     this.poller = undefined;
@@ -91,9 +96,9 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
+   * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -126,6 +131,7 @@ class ChatPanels {
       onText: (entry, result) => this.chat.onText(entry, result),
       onGrow: (entry) => {
         entry.poller.trigger().catch(NOOP);
+        this.menu.refreshDirs(entry).catch(NOOP);
         this.digest.onGrow(entry);
         this.composer.onGrow(entry);
       },
@@ -155,7 +161,9 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('addDir.pick', (entry) => this.pickFolder(entry))
+      .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
+    this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
     // ---- E3 ----
     this.transcripts.attach(this.router);
     // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
@@ -194,8 +202,8 @@ class ChatPanels {
         onCounts: (entry) => this.composer.refresh(entry),
       }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
-      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
-      input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
+      input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
     }).register(this.router);
@@ -245,6 +253,7 @@ class ChatPanels {
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
+      vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       this.events,
       // ---- E3 ----
     ];
@@ -258,7 +267,11 @@ class ChatPanels {
   update(entry, patch) {
     const moved = 'cwd' in patch && patch.cwd !== entry.state.cwd;
     entry.state = { ...entry.state, ...patch };
-    if (moved) this.transcripts.sendPaths(entry);
+    if (moved) {
+      this.transcripts.sendPaths(entry);
+      this.menu.refreshDirs(entry).catch(NOOP);
+      if (this.composer && this.composer.status) this.composer.status.onFolder(entry).catch(NOOP);
+    }
   }
 
   // ---------- opening ----------
@@ -314,7 +327,25 @@ class ChatPanels {
     this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
+    this.composer.queue.attached(entry);
+    // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
+    if (entry.ready) {
+      this.transcripts.onReady(entry).catch(NOOP);
+      this.composer.refresh(entry).catch(NOOP);
+    }
     this.events.fire(panelProtocol.event(panelProtocol.EVENTS.newChatStarted, { draftId, sessionId, jobId }));
+  }
+
+  /** The draft's session did not start: the tab stays, with the sentence and Retry in place of the bar, and the typed text in the box. */
+  failDraft(entry, sentence) {
+    entry.startError = sentence;
+    this.post(entry, panelProtocol.message('transcript.status', { epoch: 0, status: 'startFailed', note: sentence }));
+  }
+
+  /** A retried draft is starting again. */
+  restartDraft(entry) {
+    entry.startError = '';
+    this.post(entry, panelProtocol.message('transcript.status', { epoch: 0, status: 'starting' }));
   }
 
   /** File `entry` under `key` (its new session id). False, and nothing changes, when another tab holds that key. */
@@ -353,7 +384,9 @@ class ChatPanels {
     let panel;
     try {
       panel = vscode.window.createWebviewPanel(VIEW_TYPE, state.title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
-      return this.attach(panel, state);
+      const entry = this.attach(panel, state);
+      entry.focusBox = true;
+      return entry;
     } catch (e) {
       if (panel) panel.dispose();
       console.error('Familiar panel: a tab could not load:', e && e.message);
@@ -378,7 +411,7 @@ class ChatPanels {
 
   /** Give `panel` its page and register it. The page is built first: when that throws, nothing is registered and the caller closes the tab. */
   attach(panel, state) {
-    const html = this.html(panel, state.title);
+    const html = this.html(panel, state);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
     panel.webview.options = this.webviewOptions();
     panel.iconPath = this.badge.iconOf(entry);
@@ -402,7 +435,9 @@ class ChatPanels {
     return entry;
   }
 
-  html(panel, title) {
+  /** The page of `state`; the room of the approvals button, which the host names a moment later, is kept from the start. */
+  html(panel, state) {
+    const { title } = state;
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...dir, file))).toString();
     return panelHtml.buildHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), motionUri: uri(MEDIA_DIR, 'motion.css'), agentsStyleUri: uri(MEDIA_DIR, 'agents.css'), title,
@@ -411,6 +446,7 @@ class ChatPanels {
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
+      reserveApprovals: true,
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
@@ -454,6 +490,12 @@ class ChatPanels {
     this.composer.onReady(entry).catch(NOOP);
     this.digest.onReady(entry);
     this.cards.onReady(entry).catch(NOOP);
+    if (entry.showDirs) {
+      entry.showDirs = false;
+      this.post(entry, panelProtocol.message('dirs.show', {}));
+    }
+    if (entry.focusBox) this.post(entry, panelProtocol.message('composer.focus'));
+    entry.focusBox = false;
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
@@ -462,6 +504,7 @@ class ChatPanels {
     this.agentsPanes.onVisible(entry, visible);
     if (!visible) {
       entry.ready = false;
+      entry.dirs = undefined;
       this.chat.closeHistory(entry);
       entry.poller.pause();
       this.transcripts.onVisible(entry, false);
@@ -526,7 +569,7 @@ class ChatPanels {
 
   // ---------- add folder ----------
 
-  /** Add folder: the folder picker, then a typed event and the input channel. Only while the button is enabled (the host checks, not the page). */
+  /** Add Directory: the folder picker, then a typed event and the input channel. Only while the button is enabled (the host checks, not the page). */
   async pickFolder(entry) {
     const { sessionId, cwd } = entry.state;
     if (entry.picking || !sessionId || this.controlsOf(entry).addDir !== 'enabled') return;
@@ -544,6 +587,22 @@ class ChatPanels {
     } finally {
       entry.picking = false;
     }
+  }
+
+  // ---------- directory commands of the sidebar ----------
+
+  /** Open the tab of `session` and ask for a folder to add to it (the sidebar's Add Directory…). */
+  async addDirectory(session) {
+    const entry = await this.open(session);
+    if (entry) await this.pickFolder(entry);
+  }
+
+  /** Open the tab of `session` and show its directory list (the sidebar's Manage Directory…): the page asks for it once it is ready. */
+  async manageDirectory(session) {
+    const entry = await this.open(session);
+    if (!entry) return;
+    if (entry.ready) this.post(entry, panelProtocol.message('dirs.show', {}));
+    else entry.showDirs = true;
   }
 
   // ---------- keeping the panels current ----------
@@ -565,11 +624,12 @@ class ChatPanels {
     return this.rowsOf(new Set([sessionId])).get(sessionId) || [];
   }
 
-  /** The states of the two buttons whose backend is a later epic: `soon` while it is a stub, `noLive` for Add folder without a live chat. */
+  /** The states of the header buttons and menu items: `soon` while a backend is a stub, `noLive` for Add Directory without a live chat, and the menu's own (PanelMenu.controls). */
   controlsOf(entry) {
     return {
       addDir: !this.input.available ? 'soon' : entry.live ? 'enabled' : 'noLive',
       newChat: this.starter.available ? 'enabled' : 'soon',
+      ...this.menu.controls(entry),
     };
   }
 

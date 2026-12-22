@@ -179,12 +179,12 @@ for (const width of WIDTHS) {
         previous = m.dock.height;
       }
       await shot(page, `dock-${width}`);
-      // The queue bar of a queued message is the last thing in the list: it must clear the dock too.
+      // The waiting caption of a message the CLI holds is the last thing in the list: it must clear the dock too.
       await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', 'Queued message'), window.familiarTranscript.scrollToEnd(), true");
-      await page.waitFor("document.querySelector('.queue-bar')", { what: 'the queue bar' });
+      await page.waitFor("document.querySelector('.pending .delivery')", { what: 'the waiting caption' });
       await page.frames();
-      const queue = await page.evaluate("(() => { const q = document.querySelector('.queue-bar').getBoundingClientRect(); return { bottom: q.bottom, dock: document.getElementById('dock').getBoundingClientRect().top }; })()");
-      assert.ok(queue.bottom <= queue.dock + 0.5, `the queue bar (bottom ${queue.bottom}) is above the dock (top ${queue.dock})`);
+      const queue = await page.evaluate("(() => { const q = document.querySelector('.pending .delivery').getBoundingClientRect(); return { bottom: q.bottom, dock: document.getElementById('dock').getBoundingClientRect().top }; })()");
+      assert.ok(queue.bottom <= queue.dock + 0.5, `the caption (bottom ${queue.bottom}) is above the dock (top ${queue.dock})`);
       // R2 and R3: the top.
       await page.evaluate('document.getElementById("tx-scroller").scrollTop = 0, true');
       await page.waitFor(`(${MARK_RECT})(${JSON.stringify(FIRST)})`, { what: 'the first line' });

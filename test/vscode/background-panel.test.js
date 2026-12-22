@@ -61,9 +61,9 @@ test('sessions open in a chat panel of this or another window are listed in Back
 });
 
 test('the context menu of a panel row has the panel menu only: never Attach, Stop, Kill, Remove, Move, Delete, Archive or a group', () => {
-  const allowedHere = ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open', 'familiar.openPanel', 'familiar.rename', 'familiar.sendToBackground'];
+  const allowedHere = ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open', 'familiar.rename', 'familiar.sendToBackground'];
   assert.deepEqual(commandsFor('background.panelHere'), allowedHere);
-  assert.deepEqual(commandsFor('background.panelOther'), ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open', 'familiar.openPanel'], 'another window\'s chat cannot be renamed or sent from here');
+  assert.deepEqual(commandsFor('background.panelOther'), ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open'], 'another window\'s chat cannot be renamed or sent from here');
   const dangerous = ['attach', 'logs', 'stop', 'kill', 'respawn', 'remove', 'deletePermanently', 'archive', 'unarchive', 'moveToFolder', 'moveHere', 'moveToGroup', 'ungroup', 'openInChatPanel'];
   for (const value of ['background.panelHere', 'background.panelOther']) {
     for (const flags of [{ isWorkspaceTrusted: true, ...SWITCHES }, { isWorkspaceTrusted: true, ...SWITCHES, 'familiar.grouping.custom': true }]) {
@@ -169,7 +169,7 @@ test('when the tab closes and the session continues as a background job, the sam
   }
 });
 
-test('a click on a panel row focuses its tab and starts nothing', async () => {
+test('a click on a panel row opens the Familiar panel and starts nothing', async () => {
   const tab = { label: 'Panel 1', input: new FakeTabInputWebview('claudeVSCodePanel') };
   const t = window();
   try {
@@ -177,7 +177,7 @@ test('a click on a panel row focuses its tab and starts nothing', async () => {
     t.rows.push(panel(1));
     const { item } = (await shownRows(t))[0];
     await t.command(item.command.command, ...item.command.arguments);
-    assert.ok(t.run.fake.state.executed.some((e) => e[0] === 'workbench.action.openEditorAtIndex'), 'the tab is focused');
+    assert.equal(t.run.fake.state.panels.length, 1, 'the Familiar panel opens');
     assert.deepEqual(t.stub.jobCalls(), []);
     assert.deepEqual(t.stub.cdCalls(), []);
     assert.deepEqual(t.run.fake.state.terminals, []);

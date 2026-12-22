@@ -1,16 +1,16 @@
 'use strict';
-// The pull request tied to a branch, from the GitHub CLI (no `vscode` import). `gh pr view --json number,url,state` run in the session's folder
+// The pull request tied to a branch, from the GitHub CLI (no `vscode` import). `gh pr view --json number,url,state,isDraft` run in the session's folder
 // answers for the branch checked out there. It is asked only by a caller that checked workspace trust (a repository's configuration can name
 // the commands `gh` runs), never waits for anything but its own timeout, and never throws: a missing `gh`, a failed or hung call, a branch with no
 // pull request and an answer of the wrong shape all read as "none". Answers (and "none") are kept per folder and branch for `ttlMs`, and a call that
 // is running is shared. Complexity: O(1) per lookup; the cache holds at most `maxEntries` keys (oldest dropped).
 const STATES = Object.freeze(['OPEN', 'MERGED', 'CLOSED']);
-const TTL_MS = 5 * 60 * 1000;
-const TIMEOUT_MS = 10000;
+const TTL_MS = 60 * 1000;
+const TIMEOUT_MS = 5000;
 const MAX_ENTRIES = 64;
 const KEY_SEPARATOR = '\0';
 
-/** `{ number, url, state }` from the JSON `gh` printed, or undefined when it is not a pull request of the expected shape (the URL must be https). O(length). */
+/** `{ number, url, state, draft }` from the JSON `gh` printed, or undefined when it is not a pull request of the expected shape (the URL must be https). O(length). */
 function parsePr(stdout) {
   let doc;
   try {
@@ -25,7 +25,7 @@ function parsePr(stdout) {
   } catch {
     return undefined;
   }
-  return url.protocol === 'https:' ? { number: doc.number, url: url.href, state: doc.state } : undefined;
+  return url.protocol === 'https:' ? { number: doc.number, url: url.href, state: doc.state, draft: doc.isDraft === true } : undefined;
 }
 
 class PrLookup {
@@ -65,7 +65,7 @@ class PrLookup {
   async ask(cwd) {
     try {
       const env = { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: 'cat' };
-      const out = await this.run(this.program(), ['pr', 'view', '--json', 'number,url,state'], { cwd, timeoutMs: this.timeoutMs, env });
+      const out = await this.run(this.program(), ['pr', 'view', '--json', 'number,url,state,isDraft'], { cwd, timeoutMs: this.timeoutMs, env });
       return parsePr(out) || null;
     } catch {
       return null;

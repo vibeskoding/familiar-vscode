@@ -11,9 +11,9 @@ const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 
 const TITLE = 'Release 0.1.0';
 const MOVE_HERE = 'Move to This Project';
-const MOVE_TO_FOLDER = 'Move to Folder…';
+const MOVE_TO_FOLDER = 'Change Directory…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
-const ATTACH_TO_TERMINAL = 'Attach to Terminal';
+const ATTACH_TO_TERMINAL = 'Open in Terminal';
 
 /** A window with one saved session whose folder (under the scratch folder) does not exist any more. */
 function setup(options = {}) {
@@ -120,7 +120,7 @@ test('a recreated folder that something wrote into during the move stays, and th
   }
 });
 
-test('Move to Folder… from the missing-folder notification moves the session to the picked folder', async () => {
+test('Change Directory… from the missing-folder notification moves the session to the picked folder', async () => {
   const t = setup({ answers: [MOVE_TO_FOLDER] });
   try {
     const target = t.dir('familiar-vscode');

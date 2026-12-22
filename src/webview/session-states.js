@@ -33,21 +33,23 @@ const goneGlyph = (size) => drawing(size, [['circle', { cx: '12', cy: '12', r: '
 /** The glyph of a read-only line: an eye. */
 const eyeGlyph = (size) => drawing(size, [['path', { d: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z' }], ['circle', { cx: '12', cy: '12', r: '3' }]], 'ses-glyph');
 
-/** The turning arc of a loading line (icon-map: loading; the turn goes on under reduced motion). */
-const spinner = () => drawing(12, [['path', { d: 'M12 3a9 9 0 1 0 9 9' }]], 'ses-spinner');
+const isWaiting = (state) => state === 'loading' || state === 'starting';
 
 /**
- * `{ status, root, box, region, t, post, focusComposer }`: the status element, the composer region and its box, the copy lookup, the post to the
- * host. Returns `{ show(status, count), session(msg) }`; `show` is the transcript's status and its row count, `session` a `composer.session`.
+ * `{ status, bar, region, box, t, post, focusComposer }`: the status element, the progress bar under the header, the composer region and its box,
+ * the copy lookup, the post to the host. Returns `{ show(status, count, note), session(msg) }`; `show` is the transcript's status, its row count
+ * and, for a failed start, the sentence that says why; `session` a `composer.session`. While a session loads or starts there is one bar and one
+ * line, and nothing else.
  */
-function createSessionStates({ status, region, box, t, post, focusComposer }) {
+function createSessionStates({ status, bar, region, box, t, post, focusComposer }) {
   const slot = h('div', { class: 'ses-slot', id: 'ses-slot', role: 'status', hidden: true });
   box.before(slot);
-  const view = { status: 'ready', count: 0 };
-  const held = { readOnly: false, holder: null, takeover: false, live: false };
+  const view = { status: 'ready', count: 0, note: '' };
+  const held = { readOnly: false, holder: null, takeover: false, live: false, claudePanel: null };
   let lineTimer;
   let liveTimer;
   let since = 0;
+  let lastPainted;
   let welcomed = false;
 
   const button = (key, onClick, cls) => {
@@ -62,15 +64,22 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
     lineTimer = undefined;
   }
 
-  /** The loading or starting line, then again when the text changes (blank, line, slow). */
+  /** The bar and the line of a load or a start, then again when the text changes (blank, line, slow). Before the strings arrive the bar is alone. */
   function paintLine() {
     clearLine();
-    if (view.status !== 'loading' && view.status !== 'starting') return;
+    if (!isWaiting(view.status)) return;
     const elapsed = Date.now() - since;
     const { key } = statusLine(view.status, elapsed);
-    status.replaceChildren(...(key ? [h('div', { class: 'ses-line' }, spinner(), h('span', { text: t(key) }))] : []));
+    bar.hidden = !key;
+    const text = key ? t(key) : key;
+    status.replaceChildren(...(key && text !== key ? [h('div', { class: 'ses-line' }, h('span', { text }))] : []));
     const next = nextChangeMs(view.status, elapsed);
     if (next !== undefined) lineTimer = setTimeout(paintLine, next);
+  }
+
+  /** The one error that takes the bar's place: what went wrong and Retry. The text in the box stays. */
+  function paintFailure(sentence) {
+    status.append(h('div', { class: 'status-body', text: sentence }), button('st.retry', () => post('transcript.retry'), 'ses-retry'));
   }
 
   function paintStatus() {
@@ -79,11 +88,13 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
     status.replaceChildren();
     status.hidden = false;
     clearLine();
+    if (!isWaiting(state)) bar.hidden = true;
     if (state === 'ready' && count > 0) status.hidden = true;
     else if (state === 'missing' && count > 0) status.hidden = true;
-    else if (state === 'loading' || state === 'starting') paintLine();
+    else if (isWaiting(state)) paintLine();
     else if (state === 'missing') status.append(goneGlyph(24), h('div', { class: 'ses-sentence', text: t('st.deleted') }), button('st.deleted.go', goSessions));
-    else if (state === 'error') status.append(h('div', { class: 'status-body', text: t('st.error') }));
+    else if (state === 'error') paintFailure(t('st.error'));
+    else if (state === 'startFailed') paintFailure(view.note);
     else if (count === 0) {
       status.append(art(48), h('div', { class: 'status-title', text: t('st.empty.title') }), h('div', { class: 'status-body', text: t('st.empty.body') }), button('st.empty.tour', () => post('session.tour'), 'ses-link'));
       if (!welcomed) {
@@ -94,13 +105,14 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
   }
 
   function paintSlot() {
-    const state = slotState({ deleted: view.status === 'missing' && view.count > 0, readOnly: held.readOnly, liveSwitch: held.live });
+    const state = slotState({ deleted: view.status === 'missing' && view.count > 0, readOnly: held.readOnly, liveSwitch: held.live, claudePanel: held.claudePanel });
     region.dataset.slot = state;
     slot.dataset.state = state;
     slot.hidden = state === 'composer';
     slot.replaceChildren();
     if (state === 'deleted') slot.append(goneGlyph(16), h('span', { class: 'ses-slot-text', text: t('st.deleted') }), button('st.deleted.go', goSessions));
     else if (state === 'live') slot.append(h('span', { class: 'ses-slot-text', text: t('st.live') }));
+    else if (state === 'held') paintHeld();
     else if (state === 'readonly') {
       const unknown = !held.holder;
       const client = held.holder || t('st.readonly.unknown');
@@ -109,6 +121,15 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
         post('session.takeover');
       }));
     }
+  }
+
+  /** The Claude Code panel holds the session: Continue here and Show tab only for a tab of this window, else what to do. */
+  function paintHeld() {
+    const { where, tab } = held.claudePanel;
+    const here = where === 'here';
+    const note = here && !tab ? h('span', { class: 'ses-slot-note', text: t('st.held.noTab') }) : undefined;
+    slot.append(eyeGlyph(16), h('span', { class: 'ses-slot-text' }, h('span', { text: t(here ? 'st.held' : 'st.held.other', { client: held.holder }) }), note));
+    if (here && tab) slot.append(button('st.readonly.take', () => post('session.takeover')), button('st.held.show', () => post('session.showTab')));
   }
 
   function endLive() {
@@ -120,19 +141,21 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
   }
 
   return {
-    /** The transcript's status (`ready`, `empty`, `loading`, `starting`, `missing`, `error`) with its row count. */
-    show(state, count) {
-      const waiting = state === 'loading' || state === 'starting';
-      if (waiting && view.status !== state) since = Date.now();
+    /** The transcript's status (`ready`, `empty`, `loading`, `starting`, `startFailed`, `missing`, `error`) with its row count. */
+    show(state, count, note = '') {
+      // The clock of a load starts once: a start that goes on to read the transcript is one wait, not two.
+      if (isWaiting(state) && !isWaiting(view.status)) since = Date.now();
       view.status = state;
       view.count = count;
+      view.note = note;
       paintStatus();
       paintSlot();
     },
     /** A `composer.session`: the line shows while the host says read-only; when the holder lets go the live line shows for 4 seconds (FC-SES-07). */
     session(msg) {
       const readOnly = msg.readOnly === true;
-      const letGo = held.readOnly && !readOnly && !held.takeover;
+      const letGo = held.readOnly && !readOnly && !held.takeover && !held.claudePanel;
+      held.claudePanel = msg.claudePanel || null;
       held.readOnly = readOnly;
       held.holder = typeof msg.holder === 'string' ? msg.holder : null;
       if (!held.holder) held.takeover = false;
@@ -141,7 +164,10 @@ function createSessionStates({ status, region, box, t, post, focusComposer }) {
         if (liveTimer !== undefined) clearTimeout(liveTimer);
         liveTimer = setTimeout(endLive, LIVE_LINE_MS);
       }
-      paintSlot();
+      // Repainted only on a change: a repaint per poll would drop the keyboard focus from the banner's buttons.
+      const painted = JSON.stringify([held.readOnly, held.holder, held.claudePanel, held.live]);
+      if (painted !== lastPainted) paintSlot();
+      lastPainted = painted;
     },
   };
 }

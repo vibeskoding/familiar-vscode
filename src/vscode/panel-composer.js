@@ -8,6 +8,8 @@ const path = require('path');
 const vscode = require('vscode');
 const attachments = require('../core/composer-attachments');
 const claudeSettings = require('../core/claude-settings');
+const autoCompact = require('../core/auto-compact');
+const { createClaims } = require('../core/auto-compact-claims');
 const host = require('../core/host');
 const capabilities = require('../core/cli-capabilities');
 const models = require('../core/models');
@@ -20,12 +22,13 @@ const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
 const probes = require('../core/input-probe');
-const { HOLDER_POLL_MS } = require('../core/session-state');
+const { HOLDER_POLL_MS, HOLDERS } = require('../core/session-state');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
+const { PanelQueue } = require('./panel-queue');
 const { isTrusted } = require('./cli');
 
 /** A footer state that has not been posted when the CLI reads take this long is posted without them. */
@@ -64,6 +67,12 @@ const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'c
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
 
+/** How long a closed chat tab's process is waited for before the held tabs are read again (the listing still decides). */
+const TAB_EXIT_WAIT_MS = 6000;
+const LEAVE_COMMANDS = new Set(['exit', 'quit']);
+/** The note for a Continue here that started nothing, or could not reach the job. */
+const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed' });
+
 /** What the host keeps for one panel's composer. */
 class ComposerState {
   constructor() {
@@ -73,8 +82,17 @@ class ComposerState {
     this.lastMenu = '';
     this.lastCommands = '';
     this.facts = undefined;
+    /** The transcript tail as the last read had it, and the auto-compact machine of this session (src/core/auto-compact.js). */
+    this.records = [];
+    this.auto = autoCompact.initial();
+    this.autoTimer = undefined;
     /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
     this.takeover = false;
+    /** The Claude Code panel holds (or held, until a job runs) the session of this tab: `{ where, tab, pid }` while it holds it. */
+    this.held = null;
+    this.fromPanel = false;
+    /** The running Continue here, shared by the button and every Send that arrives meanwhile. */
+    this.continuing = null;
     /** The footer is read at the holder poll rate while the session is read-only (FC-SES-07). */
     this.fast = false;
     this.timer = undefined;
@@ -99,13 +117,14 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life, configDir = host.configDir(), caps }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, autoCompactOn = () => true, claimsDir, clock = Date.now, memento, life, configDir = host.configDir(), caps }) {
     /** The CLI capability snapshot service (src/core/cli-capabilities.js); without it the seed catalogue answers. */
     this.caps = caps;
     this.stopCaps = caps ? caps.onChange(() => this.pushCapabilities()) : () => undefined;
     this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
+    this.queue = new PanelQueue({ composer: this, memento, clock });
     this.images = images;
     this.life = life;
     this.input = input;
@@ -117,6 +136,11 @@ class PanelComposer {
     this.storageDir = storageDir;
     this.folders = folders;
     this.ringAt = ringAt;
+    this.autoCompactOn = autoCompactOn;
+    /** The errors already answered, shared by every window (src/core/auto-compact-claims.js). */
+    this.claims = createClaims(claimsDir);
+    /** How long the CLI gets to compact by itself before Familiar does (a property so a test can shorten it). */
+    this.autoCompactDelayMs = autoCompact.DEFAULT_DELAY_MS;
     this.clock = clock;
     this.handled = new Set();
     /** Listeners of other panel parts (the digest): `delivery(sessionId, clientId, state)` for every delivery state, `session(entry)` after the footer facts were read. */
@@ -124,6 +148,8 @@ class PanelComposer {
     this.indexes = new Map();
     this.tracker = undefined;
     this.disposed = false;
+    /** `ClaudeHold`, set by the extension once the hand-off exists; without it a held session is only read. */
+    this.claudeHold = undefined;
     this.editor = new EditorContext(() => this.pushContext());
   }
 
@@ -137,8 +163,6 @@ class PanelComposer {
       .on('composer.send', (e, m) => this.send(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
-      .on('composer.sendNow', (e) => this.sendNow(e))
-      .on('composer.takeBack', (e) => this.takeBack(e))
       .on('composer.mode', (e, m) => this.setMode(e, m))
       .on('composer.model', (e, m) => this.setModel(e, m.model))
       .on('composer.ultracode', (e, m) => this.setUltracode(e, m.on))
@@ -155,7 +179,9 @@ class PanelComposer {
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('session.takeover', (e) => this.takeover(e))
+      .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId))
       .on('transcript.rewind', (e) => this.rewind(e));
+    this.queue.register(router);
     return this;
   }
 
@@ -169,8 +195,8 @@ class PanelComposer {
     return entry.composer;
   }
 
-  note(entry, key, tone = 'error', vars) {
-    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone }));
+  note(entry, key, tone = 'error', vars, action) {
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(action ? { action } : {}) }));
   }
 
   // ---------- keeping the footer current ----------
@@ -182,6 +208,7 @@ class PanelComposer {
     composer.lastMenu = '';
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.queue.onReady(entry);
     this.postCapabilities(entry);
     if (this.caps) this.caps.refresh().catch(NOOP);
     this.postContext(entry);
@@ -216,14 +243,59 @@ class PanelComposer {
   /** Continue here on the read-only line: the box comes back for as long as the holder stays (the user's own choice). */
   async takeover(entry) {
     const composer = this.state(entry);
+    if (composer.held) {
+      const outcome = await this.continueHere(entry);
+      if (!outcome.ok) this.noteHeld(entry, outcome.reason);
+      return;
+    }
     composer.takeover = true;
     await this.refresh(entry);
+  }
+
+  /** Continue here for a session of the Claude Code panel: one run at a time, whoever asked. */
+  continueHere(entry) {
+    const composer = this.state(entry);
+    if (!composer.continuing) {
+      const { sessionId, cwd } = entry.state;
+      const rows = this.panels.rowsOf(new Set([sessionId])).get(sessionId) || [];
+      const session = { sessionId, cwd, name: rows.map((r) => r.name).find(Boolean) };
+      composer.continuing = this.claudeHold.continueHere(session)
+        .catch(() => ({ ok: false, reason: 'failed' }))
+        .finally(() => {
+          composer.continuing = null;
+          this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
+        });
+    }
+    return composer.continuing;
+  }
+
+  noteHeld(entry, reason) {
+    if (reason !== 'cancelled') this.note(entry, HELD_NOTE[reason] || HELD_NOTE.failed, 'error', { client: HOLDERS.editor });
+  }
+
+  /** A chat tab closed: once its process ended, the tabs it held are read again, so the banner goes without waiting for a poll. */
+  async onTabs(event) {
+    if (!event.closed.length) return;
+    const held = [...this.panels.entries.values()].filter((entry) => entry.composer && entry.composer.held);
+    await Promise.all(held.map(async (entry) => {
+      await host.waitForExit(entry.composer.held.pid, TAB_EXIT_WAIT_MS);
+      await this.refresh(entry, { maxAgeMs: 0 });
+    }));
+  }
+
+  /** Whether the Claude Code panel holds the session (`holder` names an editor), remembered for Send and the tab events. */
+  async readHeld(composer, sessionId, holder, maxAgeMs) {
+    const found = this.claudeHold && holder === HOLDERS.editor ? await this.claudeHold.inspect(sessionId, { maxAgeMs }) : null;
+    composer.held = found ? { where: found.where, tab: Boolean(found.tab), pid: found.row.pid } : null;
+    if (found) composer.fromPanel = true;
   }
 
   stopTimer(entry) {
     const composer = this.state(entry);
     if (composer.timer !== undefined) clearInterval(composer.timer);
     composer.timer = undefined;
+    clearTimeout(composer.autoTimer);
+    composer.autoTimer = undefined;
     if (this.status) this.status.stop(entry);
   }
 
@@ -231,7 +303,9 @@ class PanelComposer {
   onVisible(entry, visible) {
     if (visible) {
       this.state(entry).waitNotified = false;
+      if (this.status) this.status.onShown(entry);
       this.startTimer(entry);
+      if (this.state(entry).held) this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
     } else this.stopTimer(entry);
   }
 
@@ -264,6 +338,11 @@ class PanelComposer {
     return run;
   }
 
+  /** A new session that is still starting (or failed to start): the box takes messages, which are held until it is ready. */
+  draft(entry) {
+    return Boolean(entry.state.draftId && !entry.state.sessionId) && this.active;
+  }
+
   /** The footer state before the CLI has answered: nothing is known, so the box is live (typing and Send work) while the window is active. */
   postOptimistic(entry) {
     const composer = this.state(entry);
@@ -271,7 +350,10 @@ class PanelComposer {
     if (composer.facts || this.disposed || entry.disposed || !entry.ready) return;
     const payload = session.sessionPayload({ row: undefined, records: [], nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents: 0, tasks: 0, modePressAt: undefined, ringAt: this.ringAt(), holder: null, takeover: false });
     payload.live = Boolean(sessionId) && this.active;
+    payload.draft = this.draft(entry);
     payload.working = false;
+    payload.claudePanel = null;
+    payload.sendContinues = false;
     this.panels.post(entry, panelProtocol.message('composer.session', payload));
   }
 
@@ -284,9 +366,12 @@ class PanelComposer {
     let holder = null;
     if (sessionId && typeof this.input.agentRow === 'function') {
       row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => undefined);
-      records = await this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []);
     }
-    if (sessionId && typeof this.input.holder === 'function') holder = await this.input.holder(sessionId, { maxAgeMs: holderAgeMs === undefined ? maxAgeMs : holderAgeMs }).catch(() => null);
+    // The transcript tail and who holds the session do not depend on each other: both are asked at once.
+    [records, holder] = await Promise.all([
+      sessionId && typeof this.input.agentRow === 'function' ? this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []) : records,
+      sessionId && typeof this.input.holder === 'function' ? this.input.holder(sessionId, { maxAgeMs: holderAgeMs === undefined ? maxAgeMs : holderAgeMs }).catch(() => null) : holder,
+    ]);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
     let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
@@ -312,9 +397,20 @@ class PanelComposer {
     payload.ttlSetting = composer.flags.promptCacheTtl || null;
     payload.ttlLocked = session.cacheTtlLocked(process.env);
     if (!holder) composer.takeover = false;
+    await this.readHeld(composer, sessionId, holder, holderAgeMs === undefined ? maxAgeMs : holderAgeMs);
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    if (composer.held) payload.readOnly = true;
+    else if (row) composer.fromPanel = false;
+    payload.claudePanel = composer.held ? { where: composer.held.where, tab: composer.held.tab } : null;
+    // Send continues the session first: its tab can be closed from here, or it was let go and has no job yet.
+    payload.sendContinues = this.active && (composer.held ? composer.held.tab : composer.fromPanel && !holder);
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
+    payload.draft = this.draft(entry);
     payload.working = payload.working && payload.live;
+    composer.records = records;
+    payload.compacting = await this.autoCompactStep(entry, records, payload);
+    if (this.disposed || entry.disposed || !entry.ready) return;
     composer.facts = payload;
     const signature = JSON.stringify(payload);
     if (signature !== composer.last) {
@@ -324,6 +420,94 @@ class PanelComposer {
     this.postMenu(entry);
     for (const observer of this.observers.session) observer(entry);
     if (payload.live) this.loadCommands(entry).catch(NOOP);
+  }
+
+  /**
+   * One step of the auto-compact machine (src/core/auto-compact.js) on the records just read: sends `/compact` once for a "Prompt is too long" error the CLI
+   * did not handle itself, queues the failed message again, reports a failed compaction with a Compact now retry, and looks again after a wait. Returns
+   * whether a compaction is in flight (the footer ring and the transcript show it). O(records).
+   */
+  async autoCompactStep(entry, records, payload) {
+    const composer = this.state(entry);
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !payload.live) return false;
+    const result = autoCompact.step(composer.auto, { records, working: payload.working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
+    composer.auto = result.state;
+    for (const effect of result.effects) {
+      if (effect.type === 'wait') {
+        clearTimeout(composer.autoTimer);
+        composer.autoTimer = setTimeout(() => this.refresh(entry).catch(NOOP), Math.max(50, effect.ms));
+        if (typeof composer.autoTimer.unref === 'function') composer.autoTimer.unref();
+      } else if (effect.type === 'compact') {
+        // Another window or an earlier life of this tab may have answered this error: then nothing is sent.
+        if (await this.claims.claim(sessionId, effect.key)) {
+          composer.autoKey = effect.key;
+          this.sendAutoCompact(entry, sessionId, effect.prompt).catch(NOOP);
+        } else composer.auto = { ...composer.auto, phase: 'idle' };
+      } else if (effect.type === 'done') {
+        this.queue.compacted(entry);
+      } else if (effect.type === 'failed') {
+        this.note(entry, `cmp.autocompact.failed.${effect.reason}`, 'error', undefined, 'compact');
+        if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
+        composer.autoKey = undefined;
+      }
+    }
+    payload.ownCompactions = await this.ownCompactions(sessionId, records);
+    return composer.auto.phase === 'compacting';
+  }
+
+  /**
+   * The automatic compaction: `/compact` through the input channel once, and the failed message as a held item (send now, edit, remove) that goes out
+   * when the compaction ends. It is held before `/compact` is typed, so a compaction that ends during that send releases it too.
+   */
+  async sendAutoCompact(entry, sessionId, prompt) {
+    const held = typeof prompt === 'string' ? this.queue.holdForCompaction(entry, prompt) : undefined;
+    const result = await this.input.send(sessionId, '/compact');
+    if (result.status === 'refused' || result.status === 'failed' || result.status === 'noLive') {
+      const composer = this.state(entry);
+      composer.auto = { ...composer.auto, phase: 'idle' };
+      if (held !== undefined) this.queue.drop(entry, held);
+      this.note(entry, 'cmp.autocompact.failed.none', 'error', undefined, 'compact');
+      if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
+      composer.autoKey = undefined;
+      return;
+    }
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /**
+   * The boundaries of the compactions Familiar started (the CLI records our typed `/compact` as manual): a claim without a boundary takes the first one
+   * after its error. O(claims * records), and records are read only while a claim is open.
+   */
+  async ownCompactions(sessionId, records) {
+    const boundaries = [];
+    for (const claim of await this.claims.list(sessionId)) {
+      let { boundary } = claim;
+      if (!boundary && !claim.failed) {
+        boundary = autoCompact.boundaryAfterError(records, claim.key);
+        if (boundary) await this.claims.settle(sessionId, claim.key, { boundary });
+      }
+      if (boundary) boundaries.push(boundary);
+    }
+    return boundaries.slice(-protocol.MAX_OWN_COMPACTIONS);
+  }
+
+  /**
+   * Type a command (`/compact`) while a turn runs, with a bubble the user can see (Queued): the CLI runs it when the turn ends. The text goes exactly as
+   * given. A person's message is never written this way: it waits in the held queue (panel-queue.js).
+   */
+  async queueVisible(entry, text) {
+    const sessionId = entry.state.sessionId;
+    const clientId = `h${this.clock().toString(36)}${(this.hostIds = (this.hostIds || 0) + 1).toString(36)}`;
+    const composer = this.state(entry);
+    composer.pending.set(clientId, { text, state: 'queued' });
+    this.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId, state: 'queued', text: text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+    const sending = this.input.send(sessionId, text, { clientId });
+    this.track();
+    const result = await sending;
+    if (result.status === 'refused' || result.status === 'noLive') composer.pending.delete(clientId);
+    this.report(entry, clientId, result);
+    this.track();
   }
 
   /** The live state of the session as the CLI listing last said it: the transcript's working line follows it (it was only the views' 5 s poll before). */
@@ -484,24 +668,46 @@ class PanelComposer {
       .then((choice) => (choice === copy('cmp.note.waiting.open') && !entry.disposed ? this.terminal(entry) : undefined)).catch(NOOP);
   }
 
+  /** `/exit` and `/quit`: the panel's tab closes and nothing is written. */
+  leave(entry, clientId) {
+    this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: 'detach' }));
+    entry.panel.dispose();
+  }
+
   async send(entry, msg) {
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !this.active) {
+    if (!this.active || (!sessionId && !entry.state.draftId)) {
       this.report(entry, msg.clientId, { status: 'noLive' });
       return;
     }
     const text = logic.sanitize(msg.text);
     const side = logic.slashParts(text.trim());
-    if (side && side.name === 'btw') {
+    if (sessionId && side && side.name === 'btw') {
       this.panels.fire(panelProtocol.event(panelProtocol.EVENTS.sideQuestion, { sessionId, text: side.rest.trim() }));
       if (!this.handled.has('sideQuestion')) this.note(entry, 'cmp.note.btw', 'info');
       return;
     }
     const composer = this.state(entry);
+    const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
+    // Leaving closes the tab and writes nothing: a starting session does not hold it (a held `/exit` would never go out).
+    if ((continues || !sessionId) && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
+    // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
+    // "Send now" skips the queue, except while a new session is still starting: there is nothing to write to yet.
+    if ((msg.now !== true || !sessionId) && await this.holdInOrder(entry, msg, text, named)) return;
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending' };
     composer.pending.set(msg.clientId, record);
+    if (continues) {
+      // Nothing is written until the job is there; on any other outcome the page gets its text back.
+      const outcome = await this.continueHere(entry);
+      if (!outcome.ok) {
+        composer.pending.delete(msg.clientId);
+        this.noteHeld(entry, outcome.reason);
+        this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: outcome.reason.slice(0, 20) }));
+        return;
+      }
+    }
     const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
     this.track();
@@ -509,8 +715,7 @@ class PanelComposer {
     if (result.status === 'detach') {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);
-      this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: 'detach' }));
-      entry.panel.dispose();
+      this.leave(entry, msg.clientId);
       return;
     }
     if (result.status === 'refused' || result.status === 'noLive') {
@@ -525,39 +730,19 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
-  /** The queue's two keys share one route: ask the channel at once (it never waits behind a send; a send now that outruns its message goes out behind it) and say only what went wrong. Resolves the channel's result, or undefined. */
-  async queueKey(entry, method, failedNote) {
-    const sessionId = entry.state.sessionId;
-    if (!sessionId || !this.active) return undefined;
-    const result = await this.input[method](sessionId);
-    if (result.status === 'refused') {
-      this.note(entry, REFUSED_NOTE[result.reason] || failedNote);
-      if (result.reason === 'waiting') this.offerTerminal(entry);
-    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
-    else if (result.status === 'failed') this.note(entry, failedNote);
-    this.track();
-    return result;
-  }
-
-  /** Send what is queued now (Ctrl+X Ctrl+S in the session). The entries turn Sent when the transcript shows them. */
-  async sendNow(entry) {
-    await this.queueKey(entry, 'sendNow', 'cmp.note.sendNow');
-  }
-
-  /** Take the queued messages back: their bubbles go, their text and attachments go back into the page's box. */
-  async takeBack(entry) {
-    const result = await this.queueKey(entry, 'takeBack', 'cmp.note.takeBack');
-    if (!result || result.status !== 'taken') return;
+  /**
+   * Hold `msg` if the queue must have it; resolves true when it did. One decision at a time per panel, in the order the messages came: each may
+   * look at the session first, and a quicker look must not put a later message ahead. The wait is bounded (shouldHold), and it covers the decision only.
+   */
+  holdInOrder(entry, msg, text, named) {
     const composer = this.state(entry);
-    const items = [];
-    for (const { clientId, text } of result.items) {
-      const record = composer.pending.get(clientId);
-      composer.pending.delete(clientId);
-      for (const file of (record && record.files) || []) composer.attachments.add(file.path, { kind: file.kind, name: file.name, own: file.own });
-      items.push({ clientId, text: (record ? record.text : text).slice(0, protocol.MAX_SEND_CHARS) });
-    }
-    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
-    this.panels.post(entry, panelProtocol.message('composer.takenBack', { items }));
+    const turn = (composer.deciding || Promise.resolve()).then(async () => {
+      if (!(await this.queue.shouldHold(entry, text))) return false;
+      this.queue.hold(entry, msg, named);
+      return true;
+    });
+    composer.deciding = turn.catch(NOOP);
+    return turn;
   }
 
   async retry(entry, msg) {
@@ -806,8 +991,15 @@ class PanelComposer {
 
   /** Compact: the CLI's command, only when the footer's own rule allows it (not while working, not for an ended session). */
   async compact(entry) {
-    const facts = this.state(entry).facts;
+    const composer = this.state(entry);
+    const facts = composer.facts;
     if (!facts || logic.compactBlocked(facts)) return;
+    // While a turn runs the command waits in the queue as a visible item and runs when the turn ends (owner rule: never blocked, never silent).
+    if (facts.working) {
+      await this.queueVisible(entry, '/compact');
+      return;
+    }
+    composer.auto = autoCompact.compactionSent(composer.auto, composer.records, this.clock());
     await this.runCommand(entry, 'compact');
   }
 
@@ -1072,6 +1264,7 @@ class PanelComposer {
     this.stopCaps();
     this.editor.dispose();
     this.stopTracking();
+    this.queue.dispose();
     for (const entry of this.panels.entries.values()) this.stopTimer(entry);
   }
 }

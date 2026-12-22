@@ -15,7 +15,7 @@ const { window, dataTransfer, job, sid, FOLDER } = require('./folders-fixture');
 
 const OPEN_ITS_PROJECT = 'Open Its Project';
 const MOVE_HERE = 'Move to This Project';
-const ATTACH = 'Attach to Terminal';
+const ATTACH = 'Open in Terminal';
 const EXPIRED = /That question expired, so nothing was done/;
 const MIME = 'application/vnd.code.tree.familiar.session';
 const TITLE = 'Fix the login bug';
@@ -271,7 +271,7 @@ test('the other otherFolderOpen modes are unchanged: folderWindow asks the folde
       t.fake.state.userSettings['familiar.otherFolderOpen'] = mode;
       await t.handoff.openInChatPanel(t.session);
       check(t.calls);
-      const offers = t.fake.state.messages.filter((m) => m.items.includes('Move to Folder…'));
+      const offers = t.fake.state.messages.filter((m) => m.items.includes('Change Directory…'));
       assert.equal(offers.length, mode === 'currentWindow' ? 1 : 0, `${mode}: the move offer only for currentWindow`);
       assert.equal(t.fake.state.messages.some((m) => m.items.includes(OPEN_ITS_PROJECT)), false, `${mode}: the three-button question is ask only`);
     } finally {
@@ -396,7 +396,7 @@ const asGroup = (t) => ({ folder: { section: 'projects', path: t.sub, label: 'su
 
 const ENTRY_POINTS = [
   ['the command Move to This Project', { answers: [] }, (t) => t.command('familiar.moveHere', { session: t.session })],
-  ['the command Move to Folder…', { quickPick: (items) => items.find((i) => i.folder === FOLDER) }, (t) => t.command('familiar.moveToFolder', { session: t.session })],
+  ['the command Change Directory…', { quickPick: (items) => items.find((i) => i.folder === FOLDER) }, (t) => t.command('familiar.moveToFolder', { session: t.session })],
   ['the group batch Move All to This Project', { answers: ['Move'] }, (t) => t.command('familiar.group.moveHere', asGroup(t))],
   ['the group batch Move All to Folder…', { answers: ['Move'], quickPick: (items) => items.find((i) => i.folder === FOLDER) }, (t) => t.command('familiar.group.moveToFolder', asGroup(t))],
   ['a drop on a folder of this window', { answers: ['Move'] }, async (t) => {

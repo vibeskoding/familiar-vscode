@@ -38,14 +38,23 @@ const SIZES = Object.freeze({
   'header-pill-radius': '4px',
   'header-pill-size': '12px',
   'header-figure-gap': '8px',
-  // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); the add-folder button sits left of the pill (Q-21): its 2 right margin
+  // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); our buttons sit right of the pill (Q-21): its 2 right margin
   // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
   'header-pill-gap': '4px',
   'header-pill-gap-before': '2px',
-  // The context window text before the add-folder button (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
+  // The context window text before the header buttons (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
   'header-ctx-size': '12px',
   'header-ctx-gap': '8px',
   'header-ctx-gap-after': '6px',
+  // The session folder and its git tags in the header (owner, 2026-12-22): the folder 14 px like the title it replaces; the tags 12 px, as high as the pill, 6 apart, the
+  // branch tag at most 40 % of the header, the folder cut before the tags give way.
+  'header-gtag-size': '12px',
+  'header-gtag-gap': '6px',
+  'header-gtag-pad': '6px',
+  'header-gtag-radius': '5px',
+  'header-gtag-lead': '8px',
+  'header-gtag-max': '40cqw',
+  'header-dir-min': '48px',
   'header-button-size': '28px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
@@ -224,6 +233,10 @@ const SIZES = Object.freeze({
   'tx-chev-bottom': '5px',
   'tx-chev-clear': '22px',
   'tx-divider-gap': '10px',
+  // The wavy rule of a compaction (the drawing in webview/render.js is 12 wide and 6 high; the row height follows the token).
+  'tx-wave-height': '6px',
+  'tx-wave-period': '12px',
+  'tx-wave-opacity': '0.5',
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
   'tx-working-elapsed-gap': '7px',
@@ -304,6 +317,8 @@ const COLOURS = Object.freeze({
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
   muted: 'var(--vscode-descriptionForeground)',
+  // The wavy rule and the label of a compaction divider (spec: the description colour at reduced opacity).
+  wave: 'var(--vscode-descriptionForeground)',
   // Meta text of a tool row (19-meta): the variable where no fixed value applies; see FIXED.
   meta: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',
@@ -312,6 +327,8 @@ const COLOURS = Object.freeze({
   'pill-border': 'var(--vscode-editorWidget-border)',
   // LC-276, LC-277: the header's own divider, the pill's edge and its added figure; measured values in FIXED (dark), these variables for the other kinds.
   'header-divider': 'var(--vscode-panel-border)',
+  // The session folder in the title's place (OD-12, spec-diff3): #D6D6D6 in 2026 Dark.
+  'header-dir': 'var(--vscode-foreground)',
   'header-pill-border': 'var(--vscode-editorWidget-border)',
   'pill-added': 'var(--vscode-gitDecoration-addedResourceForeground)',
   added: 'var(--vscode-gitDecoration-addedResourceForeground)',
@@ -416,6 +433,7 @@ const FIXED = Object.freeze({
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
     meta: '#989899', // F5: ref meta text of a tool row
     'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
+    'header-dir': '#D6D6D6', // OD-12: the header's folder name, as the title it replaces was drawn
     'header-divider': '#252526', // LC-276: the reference header divider; panel-border #2A2B2C is dE > 3 away
     'header-pill-border': '#252526', // LC-276
     'pill-added': '#86C69D', // LC-276: the added figure of the pill; gitDecoration #73C991 measured darker
@@ -448,6 +466,8 @@ const FIXED = Object.freeze({
     'cmp-bypass-arrow': '#B64951',
     'cmp-clock-ink': '#989899',
     'cmp-placeholder': '#989899',
+    'qi-dash-colour': '#585959', // LC-391: the dashes of a queued item (their ends antialias to #3B3C3C)
+    'qi-hover': '#2A2B2C', // LC-393: the button under the pointer
     'cmp-stop-fill': '#F75C66', // LC-261: the stop button's solid fill, the bypass border hue
     'cmp-stop-ink': '#121314', // LC-261: its square glyph, the panel colour
     // LC-352 to LC-361 (spec-diff3 2026-12-22): the menu switch and the effort slider.

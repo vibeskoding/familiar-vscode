@@ -292,17 +292,17 @@ test('LV-10 decision digest: the header button appears, its badge counts up and 
   }
 });
 
-test('LV-12 branch and PR status: a branch name, then a pull request, then a changed branch show within the frame budget (the status row of the composer)', { skip }, async () => {
+test('LV-12 branch and PR status: a branch name, then a pull request, then a changed branch show within the frame budget (the git tags of the header)', { skip }, async () => {
   const t = new Transcript();
   t.user('go');
   t.text('ok');
   const { page, done } = await open(t);
   try {
-    assert.equal(await read(page, "document.getElementById('cmp-branch').hidden"), true);
-    assertLive(await liveAfter(page, { type: 'composer.git', branch: { name: 'feat/one', detached: false }, pr: null }, "!document.getElementById('cmp-branch').hidden && document.getElementById('cmp-branch-text').textContent === 'feat/one'"), 'branch');
-    assert.equal(await read(page, "document.getElementById('cmp-pr').hidden"), true);
-    assertLive(await liveAfter(page, { type: 'composer.git', branch: { name: 'feat/one', detached: false }, pr: { number: 42, state: 'OPEN' } }, "!document.getElementById('cmp-pr').hidden && document.getElementById('cmp-pr-text').textContent.includes('42')"), 'pull request');
-    assertLive(await liveAfter(page, { type: 'composer.git', branch: { name: 'feat/two', detached: false }, pr: null }, "document.getElementById('cmp-branch-text').textContent === 'feat/two' && document.getElementById('cmp-pr').hidden"), 'branch change');
+    assert.equal(await read(page, "document.getElementById('gt-branch').hidden"), true);
+    assertLive(await liveAfter(page, { type: 'header.git', linked: false, branch: { name: 'feat/one', detached: false }, pr: null }, "!document.getElementById('gt-branch').hidden && document.getElementById('gt-branch-text').textContent === 'feat/one'"), 'branch');
+    assert.equal(await read(page, "document.getElementById('gt-pr').hidden"), true);
+    assertLive(await liveAfter(page, { type: 'header.git', linked: false, branch: { name: 'feat/one', detached: false }, pr: { number: 42, state: 'OPEN', draft: false } }, "!document.getElementById('gt-pr').hidden && document.getElementById('gt-pr-text').textContent.includes('42')"), 'pull request');
+    assertLive(await liveAfter(page, { type: 'header.git', linked: false, branch: { name: 'feat/two', detached: false }, pr: null }, "document.getElementById('gt-branch-text').textContent === 'feat/two' && document.getElementById('gt-pr').hidden"), 'branch change');
   } finally {
     await done();
   }

@@ -12,7 +12,6 @@ const panelNewchat = require('../core/panel-newchat');
 const panelProtocol = require('../core/panel-protocol');
 const { cliMessage, requireTrust } = require('./cli');
 const { NOOP } = require('./lifecycle');
-const notify = require('./notify');
 
 const LABEL_ESCAPE = /\$\(/g;
 /** The quick pick item that opens the folder picker. */
@@ -70,14 +69,25 @@ class PanelSessions {
     }
     if (!folder || this.life.disposed) return;
     const draft = this.panels.openDraft(folder);
-    if (!draft) return;
-    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, await this.hookArgs(draft.state.draftId));
+    if (draft) await this.startDraft(draft);
+  }
+
+  /** Start the background session of `draft` and attach the tab to it; a failure stays in the tab, with Retry. */
+  async startDraft(draft) {
+    const result = await this.starter.start(draft.state.cwd, () => draft.disposed || this.life.disposed, await this.hookArgs(draft.state.draftId));
     if (draft.disposed || this.life.disposed) return;
     if (!result.ok) {
       this.fail(draft, result);
       return;
     }
     this.panels.attachDraft(draft, result);
+  }
+
+  /** Retry of a failed start. */
+  async retryStart(draft) {
+    if (!draft.startError || !draft.state.draftId || !this.starter.available) return;
+    this.panels.restartDraft(draft);
+    await this.startDraft(draft);
   }
 
   /**
@@ -115,13 +125,12 @@ class PanelSessions {
     return ids.isAbsolutePath(folder) ? folder : undefined;
   }
 
-  /** The draft could not become a session: close its tab and say why, in one sentence. */
+  /** The draft could not become a session: the tab says why, in one sentence, with Retry. */
   fail(draft, result) {
-    draft.panel.dispose();
     const { FAILURES } = panelNewchat;
-    if (result.reason === FAILURES.folder) notify.warn(panelCopy.copy('new.err.folder'));
-    else if (result.reason === FAILURES.unlisted) notify.warn(panelCopy.copy('new.err.unlisted'));
-    else if (result.reason === FAILURES.cli) notify.error(panelCopy.copy('new.err.cli', { reason: cliMessage(result.error) }));
+    if (result.reason === FAILURES.folder) this.panels.failDraft(draft, panelCopy.copy('new.err.folder'));
+    else if (result.reason === FAILURES.unlisted) this.panels.failDraft(draft, panelCopy.copy('new.err.unlisted'));
+    else if (result.reason === FAILURES.cli) this.panels.failDraft(draft, panelCopy.copy('new.err.cli', { reason: cliMessage(result.error) }));
   }
 
   // ---------- following a session ----------

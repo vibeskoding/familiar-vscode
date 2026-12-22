@@ -13,6 +13,7 @@ const { shellRecord } = require('./shell-record');
 const { taskIdOf, END_STATE } = require('./task-notes');
 const notice = require('./notice');
 const { splitImageMentions } = require('./message-images');
+const { contentOf } = require('./queued-command');
 const { visibleText, visibleLine } = require('./visible-text');
 const { fromTodoWrite, STATE_OF } = require('./todo-list');
 
@@ -448,7 +449,7 @@ function capped(key, text) {
 
 /** A prompt: the text without the `@path` lines that name its pictures, and the picture count (image blocks, then those lines). Never the bytes. */
 function userText(doc) {
-  const { text, images } = contentText(isObject(doc.message) ? doc.message.content : undefined);
+  const { text, images } = contentText(contentOf(doc));
   const split = splitImageMentions(text);
   return { ...capped('text', split.text), images: images + split.names.length };
 }
@@ -471,7 +472,8 @@ function compaction(docs) {
   const meta = isObject(docs[0].doc.compactMetadata) ? docs[0].doc.compactMetadata : {};
   const summary = docs[1] && docs[1].doc ? contentText(isObject(docs[1].doc.message) ? docs[1].doc.message.content : undefined).text : '';
   const num = (v) => (Number.isInteger(v) && v >= 0 ? v : undefined);
-  const out = { auto: meta.trigger === 'auto', ...capped('summary', summary) };
+  const uuid = str(docs[0].doc.uuid);
+  const out = { auto: meta.trigger === 'auto', ...(uuid ? { boundary: uuid } : {}), ...(docs[0].time ? { ts: docs[0].time } : {}), ...capped('summary', summary) };
   if (num(meta.preTokens) !== undefined) out.before = meta.preTokens;
   if (num(meta.postTokens) !== undefined) out.after = meta.postTokens;
   return out;

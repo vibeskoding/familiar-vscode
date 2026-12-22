@@ -64,10 +64,18 @@ class VirtualList {
     this.spacer.style.height = `${this.fen.total}px`;
     this.stick = !scroll || scroll.stick;
     this.settledAt = performance.now() + REVEAL_SETTLE_MS;
+    // The view goes to its place before the first draw, so the first frame holds the right rows and never the top of the list or a placeholder.
+    this.place(scroll);
     this.syncNow();
+    this.place(scroll);
+    this.schedule();
+  }
+
+  /** Put the view at the end, or at the saved `scroll` position. */
+  place(scroll) {
+    if (!this.n) return;
     if (this.stick) this.scrollToEnd();
     else this.scroller.scrollTop = this.fen.prefix(Math.min(scroll.anchor, this.n - 1)) + scroll.offset;
-    this.schedule();
   }
 
   /** Put the items of `transcript.items` or `transcript.append` in the cache (a changed item is drawn again). */

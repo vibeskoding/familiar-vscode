@@ -20,9 +20,9 @@ test('every motion token is merged into the panel tokens and written under --fam
 
 test('a duration is a positive time and every duration is listed for reduced motion', () => {
   const timed = Object.entries(motion.SIZES).filter(([, v]) => /^\d+(\.\d+)?m?s$/.test(v)).map(([k]) => k);
-  // The loading spinner keeps turning under reduced motion (icon map), so its period is the one timed token that is not zeroed.
-  assert.deepEqual([...motion.DURATIONS].sort(), timed.filter((k) => k !== 'mo-spin-turn').sort());
-  assert.ok(!motion.DURATIONS.includes('mo-spin-turn'));
+  // The loading bar is switched off in motion.css under reduced motion, so its period is the one timed token that is not zeroed.
+  assert.deepEqual([...motion.DURATIONS].sort(), timed.filter((k) => k !== 'mo-load-turn').sort());
+  assert.ok(!motion.DURATIONS.includes('mo-load-turn'));
   for (const name of timed) assert.ok(parseFloat(motion.SIZES[name]) > 0, name);
 });
 

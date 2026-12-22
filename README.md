@@ -65,7 +65,7 @@ Open **Familiar: Settings**, or search for `familiar` in Settings. The most usef
 
 | Setting | Default | What it does |
 |---|---|---|
-| `familiar.attachInTerminal.enabled` | `false` | Offer **Attach to Terminal** |
+| `familiar.attachInTerminal.enabled` | `true` | Offer **Open in Terminal** |
 | `familiar.officialPanel.enabled` | `false` | Offer the hand-off to the Claude Code panel: Retry in Chat Panel, Send to Background, and the automatic moves when a Claude Code chat tab closes or opens |
 | `familiar.keepOnClose` | `true` | With the hand-off on: closing a Claude Code chat tab continues the session in Background |
 | `familiar.continueOnClose` | `true` | With the hand-off on: continue a step that the closing tab interrupted |

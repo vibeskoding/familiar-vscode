@@ -1,5 +1,5 @@
 'use strict';
-// Move to This Project and Move to Folder… (needs the open-flow change: a move only moves, it never opens the session).
+// Move to This Project and Change Directory… (needs the open-flow change: a move only moves, it never opens the session).
 // The fake CLI answers /cd as Claude Code does (it moves the transcript and lists a new job in the new folder). The command
 // is run from the command line without a tree item, so Familiar asks which session in a quick pick, as a user who runs
 // the command from the palette sees it. Polling is switched off while a move runs, so a row that shows up after it was
@@ -53,7 +53,7 @@ for (const { title } of rounds('moving.e2e.js', 'Moving a session')) describe(ti
     assertNotOpened();
   });
 
-  it('Move to Folder… moves the session to the picked folder and does not open it; both lists show it without a refresh', async () => {
+  it('Change Directory… moves the session to the picked folder and does not open it; both lists show it without a refresh', async () => {
     await session.withoutPolling(async () => {
       const running = vscode.commands.executeCommand('familiar.moveToFolder');
       await session.choose(NOTES.name);

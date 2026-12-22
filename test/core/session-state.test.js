@@ -4,20 +4,16 @@ const assert = require('node:assert/strict');
 const s = require('../../src/core/session-state');
 const session = require('../../src/core/composer-session');
 
-test('statusLine: a resumed session is blank until 1 s, then loading, then slow from 10 s (limit minus and plus 1 ms)', () => {
-  assert.deepEqual([0, 999, 1000, 9999, 10000, 600000].map((ms) => s.statusLine('loading', ms).key), [null, null, 'st.loading', 'st.loading', 'st.loading.slow', 'st.loading.slow']);
-});
-
-test('statusLine: a starting session has no blank period; other kinds never show a line', () => {
-  assert.deepEqual([0, 9999, 10000].map((ms) => s.statusLine('starting', ms).key), ['st.loading.starting', 'st.loading.starting', 'st.loading.slow']);
+test('statusLine: nothing for the first 150 ms (no flash), then the line, then slow from 10 s (limit minus and plus 1 ms)', () => {
+  assert.deepEqual([0, 149, 150, 9999, 10000, 600000].map((ms) => s.statusLine('loading', ms).key), [null, null, 'st.loading', 'st.loading', 'st.loading.slow', 'st.loading.slow']);
+  assert.deepEqual([0, 149, 150, 10000].map((ms) => s.statusLine('starting', ms).key), [null, null, 'st.loading.starting', 'st.loading.slow']);
   for (const kind of ['ready', 'empty', 'missing', undefined, '']) assert.equal(s.statusLine(kind, 5000).key, null);
 });
 
 test('nextChangeMs: the time to the next line change, nothing once slow or for other kinds', () => {
-  assert.equal(s.nextChangeMs('loading', 0), 1000);
-  assert.equal(s.nextChangeMs('loading', 400), 600);
-  assert.equal(s.nextChangeMs('loading', 1000), 9000);
-  assert.equal(s.nextChangeMs('starting', 0), 10000);
+  assert.equal(s.nextChangeMs('loading', 0), 150);
+  assert.equal(s.nextChangeMs('starting', 100), 50);
+  assert.equal(s.nextChangeMs('loading', 150), 9850);
   assert.equal(s.nextChangeMs('loading', 10000), undefined);
   assert.equal(s.nextChangeMs('empty', 0), undefined);
 });

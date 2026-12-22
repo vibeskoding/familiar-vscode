@@ -246,7 +246,7 @@ class Deletion {
     }
     const checked = await this.replan(s, title, before, rows);
     if (checked.problem) {
-      notify.warn(`"${title}" is stopped but was not deleted: ${checked.problem}. Run Delete… again to see what it holds now.`);
+      notify.warn(`"${title}" is stopped but was not deleted: ${checked.problem}. Run Delete Session… again to see what it holds now.`);
       return undefined;
     }
     return { ...checked, stoppedAt };

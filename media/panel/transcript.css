@@ -711,10 +711,15 @@ figure.diagram {
   text-overflow: ellipsis;
 }
 
-.figs,
-.suffix {
+.figs {
   flex: none;
   white-space: nowrap;
+}
+
+/* The counts carry their own " · " lead; a preserved space keeps it at the start of the box (a collapsed one reads "agent· 1 running"). */
+.suffix {
+  flex: none;
+  white-space: pre;
 }
 
 .figs {
@@ -801,6 +806,24 @@ figure.diagram {
 
 .row-line[data-act] {
   cursor: pointer;
+}
+
+/* One line at every width: the text parts give way with an ellipsis, the trailing items (link, count, figures, chevron) keep their size and never wrap. */
+.row-line .link-button,
+.row-line .icon-button,
+.row-line .meta,
+.row-line .figs,
+.row-line .tally {
+  flex: none;
+  white-space: nowrap;
+}
+
+.row-line .file-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .row .dot {
@@ -1487,11 +1510,4 @@ figure.diagram[data-view="preview"] .diagram-source {
 figure.diagram .diagram-source {
   padding: 0 var(--familiar-tx-bubble-pad-x) var(--familiar-tx-bubble-pad-x);
   overflow-x: auto;
-}
-
-/* Narrow panels: the column keeps its margins; long rows give way to their meta, never the other way round (LC-142). */
-@container (max-width: 400px) {
-  .row-line {
-    flex-wrap: wrap;
-  }
 }

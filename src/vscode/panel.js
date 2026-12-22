@@ -19,6 +19,7 @@ const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
+const { PanelDiffs } = require('./panel-diffs');
 const { Router } = require('./panel-router');
 
 const VIEW_TYPE = 'familiar.panel';
@@ -64,9 +65,9 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`.
+   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`, `diffOptions` (see PanelDiffs).
    */
-  constructor({ context, life, data, folders, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter }) {
+  constructor({ context, life, data, folders, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter, diffOptions = {} }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -81,7 +82,8 @@ class ChatPanels {
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.content = new BaseContent({ life, trustOf: (cwd) => this.trustOf(cwd), folders, readBase });
-    this.router = new Router()
+    this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), ...diffOptions });
+    this.router = this.diffs.handlers(new Router())
       .on('ready', (entry) => this.onReady(entry))
       .on('diff.open', (entry) => this.onDiffClick(entry))
       .on('bookmarks.toggle', (entry, msg) => this.update(entry, { bookmarksOpen: msg.open }))
@@ -95,6 +97,7 @@ class ChatPanels {
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.content),
+      ...this.diffs.register(),
       vscode.workspace.onDidSaveTextDocument((doc) => this.onSave(doc)),
       this.events,
     ];

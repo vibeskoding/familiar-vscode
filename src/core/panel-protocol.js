@@ -66,6 +66,9 @@ const INBOUND = Object.freeze({
   'history.open': {},
   'addDir.pick': {},
   'chat.new': {},
+  // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
+  'transcript.openDiff': { id: { string: 80 } },
+  'changes.files': {},
 });
 
 /** Host to webview. */

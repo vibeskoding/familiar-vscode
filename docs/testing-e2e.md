@@ -278,6 +278,17 @@ What a run does, with a timeout on every step and no secret:
    Familiar's `run`, `AgentsSource.list()` must return `[]` from `claude agents --json --all`, the process table must read this process
    with the operating system's own tool (`/proc`, `ps`, PowerShell), and a wrong path must reject with `ENOENT`.
 3. Runs the script again with no CLI installed and requires a non-zero exit, so the check is known to be able to fail.
+4. `node test/canary/hook-env.js <prefix>` (terminal approval cards, no account): renders Familiar's approval plugin, then asks the real
+   CLI `claude plugin list --json` with `CLAUDE_CODE_PLUGIN_DIRS` set to the value `src/core/plugin-env.js` builds (the platform's own
+   delimiter; a folder with a space). The plugin must pass `claude plugin validate` and be listed once, as scope `session`, for that
+   value and for each shape the editor's concatenation can give (a user folder after, before and on both sides of ours); it must not be
+   listed with no variable or with a relative folder. The same script runs again with no CLI and must fail. A hook fires only after a model
+   call, so this does not prove an answer; that is `test/canary/hook-live.js` (below).
+
+`test/canary/hook-live.js <launcher>` is a by-hand check with an account (not in CI): three transient `claude -p --model haiku` runs in a
+private `HOME`, each asking for one file write, with the real plugin and hook program and a `HookSpool` standing in for the window. Result
+of 2026-12-22 on Linux, CLI 2.1.348: window answers allow, the file is written; window answers no, it is not; no window, the hook asks
+nobody and the `-p` run denies. It starts no background job and reads nothing of the real `~/.claude`.
 
 Run it locally (the download is about 250 to 320 MB; use a folder under `.cache/`):
 

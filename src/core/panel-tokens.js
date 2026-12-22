@@ -87,6 +87,8 @@ const SIZES = Object.freeze({
   'tx-bubble-pad-x': '12px',
   'tx-bubble-pad-y': '7px',
   'tx-bubble-radius': '12px',
+  // A slash command in a sent bubble (LC-033, N-73): the editor's monospace face at weight 600.
+  'tx-slash-weight': '600',
   'tx-reply-gap': '10px',
   'tx-turn-gap': '38px',
   // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the

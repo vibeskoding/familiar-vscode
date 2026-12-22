@@ -305,6 +305,7 @@
 .bubble-text.slash {
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
+  font-weight: var(--familiar-tx-slash-weight);
 }
 
 /* Attachment chips (LC-035): a thumbnail box and a 12 px muted label, the row 8 clear of the text. */

@@ -3,10 +3,17 @@
 // credentials. The Windows rules run on every platform with `path.win32` and a fake file system that records every path it is asked about.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const path = require('path');
+const claudeSettings = require('../../src/core/claude-settings');
+const { tempDir, cleanup } = require('./helpers');
 const { mayReach, realpathNoShare } = require('../../src/core/safe-path');
+const { isNetworkPath } = require('../../src/core/path-scan');
+const { resolveWritten } = require('../../src/core/file-target');
 const { findRepo, readState } = require('../../src/core/git-head');
 const { settingsDirs } = require('../../src/core/added-dirs');
+
+test.after(cleanup);
 
 const win = path.win32;
 const EVIL = /^[\\/]{2}evil/i;
@@ -94,8 +101,72 @@ test('realpathNoShare: a folder of the user that is a link to a share stays reac
 
 test('additionalDirectories: a share that a project\'s settings name is left out, a local folder stays', async () => {
   const listed = JSON.stringify({ permissions: { additionalDirectories: ['\\\\evil\\s', '//evil/s/x', 'C:\\data', '..\\lib'] } });
-  const f = fake({ 'C:\\r\\.claude\\settings.json': { file: listed } });
+  const f = fake({ 'C:\\r': { dir: true }, 'C:\\r\\.claude': { dir: true }, 'C:\\r\\.claude\\settings.json': { file: listed } });
   f.fsApi.promises.stat = async () => ({ isFile: () => true, size: listed.length });
   const dirs = await settingsDirs('C:\\r', { configDir: 'C:\\c', fsApi: f.fsApi, p: win, home: 'C:\\Users\\u' });
   assert.deepEqual(dirs, ['C:\\data', 'C:\\lib']);
+});
+
+test('project settings: a .claude folder or a settings file that is a link to a share is not read', async () => {
+  const cases = [
+    { 'C:\\r': { dir: true }, 'C:\\r\\.claude': { link: '\\\\evil\\s' } },
+    { 'C:\\r': { dir: true }, 'C:\\r\\.claude': { dir: true }, 'C:\\r\\.claude\\settings.json': { link: '//evil/s/a.json' }, 'C:\\r\\.claude\\settings.local.json': { link: '\\??\\UNC\\evil\\s\\b.json' } },
+  ];
+  for (const tree of cases) {
+    const f = fake(tree);
+    assert.deepEqual(await settingsDirs('C:\\r', { configDir: 'C:\\c', fsApi: f.fsApi, p: win, home: 'C:\\Users\\u' }), []);
+    assert.deepEqual(f.evil(), []);
+  }
+});
+
+test('project settings: the switches are read from a .claude folder inside the project and not through one that leads to a share', async (t) => {
+  const root = tempDir('test-safe-settings-');
+  const project = path.join(root, 'p');
+  fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(root, 'shared', 'settings.json'), '{"ultracode":true}');
+  fs.symlinkSync(path.join(root, 'shared'), path.join(project, '.claude'), 'junction');
+  const read = () => claudeSettings.read({ configDir: path.join(root, 'config'), cwd: project, trusted: true });
+  assert.deepEqual(await read(), { ultracode: true }, 'a local link stays a layout the user may have');
+  t.mock.method(fs.promises, 'readlink', async () => '//evil.invalid/share');
+  const opened = t.mock.method(fs.promises, 'open');
+  assert.deepEqual(await read(), {});
+  assert.deepEqual(opened.mock.calls.filter((call) => String(call.arguments[0]).startsWith(project)), []);
+});
+
+// The NT form `\??\UNC\` names a share behind a single separator; the other device forms start with two.
+const DEVICE_FORMS = ['\\??\\UNC\\evil\\s', '/??/UNC/evil/s', '\\??/UNC/evil/s', '\\\\?\\UNC\\evil\\s', '//?/UNC/evil/s', '\\\\.\\UNC\\evil\\s', '//./UNC/evil/s', '\\\\.\\pipe\\x', '\\??\\C:\\x'];
+
+test('every device form is treated as a network path: not resolved, not reached', async () => {
+  for (const form of DEVICE_FORMS) {
+    const written = `${form}\\a.txt`;
+    assert.equal(isNetworkPath(written), true, written);
+    assert.deepEqual(resolveWritten(written, { cwd: 'C:\\r', home: 'C:\\Users\\u' }, win), { refused: true }, written);
+    assert.equal(mayReach(written, ['C:\\r'], win), false, written);
+    const f = fake({ 'C:\\r': { dir: true } });
+    assert.equal(await realpathNoShare(written, ['C:\\r'], f), undefined, written);
+    assert.deepEqual(f.asked.filter((name) => name !== 'C:\\r'), [], 'only the trusted folder is looked at: ' + written);
+  }
+  assert.equal(isNetworkPath('\\??x\\y'), false);
+  assert.equal(isNetworkPath('C:\\??\\y'), false);
+});
+
+test('a .git file, a link or a HEAD that names a share in the NT form is never gone to', async () => {
+  const cases = [
+    repo({ file: 'gitdir: \\??\\UNC\\evil\\s\n' }),
+    repo({ file: 'gitdir: /??/UNC/evil/s\n' }),
+    repo({ file: 'gitdir: C:\\g\n' }, { 'C:\\g': { link: '\\??\\UNC\\evil\\s' } }),
+  ];
+  for (const tree of cases) {
+    const f = fake(tree);
+    assert.equal(await readState('C:\\r', f), undefined);
+    assert.deepEqual(f.asked.filter((name) => /evil/i.test(name)), []);
+  }
+});
+
+test('a gitdir or a HEAD whose walk stops with an error is not read', async () => {
+  const loop = fake(repo({ file: 'gitdir: C:\\g\n' }, { 'C:\\g': { link: 'C:\\g' } }));
+  assert.equal(await readState('C:\\r', loop), undefined);
+  assert.equal(await findRepo('C:\\r', loop), undefined);
+  assert.ok(!loop.asked.includes('C:\\g\\HEAD'));
 });

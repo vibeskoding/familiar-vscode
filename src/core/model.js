@@ -351,7 +351,10 @@ function accessibleLabel(s, { folders = [], subpath = '', familiar = false, arch
   const where = relation === 'outside' ? ['folder not open in this window'] : relation === 'overlap' ? ['parent folder of this window\'s folder'] : [];
   const last = lastActive(s, now);
   const ago = agoWords(last, now);
-  return [labelOf(s), STATUSES[statusOf(s, { archived })].label.toLowerCase(), hasPid(s) ? 'process running' : 'no process', ...(isForked(s) ? ['forked'] : []), ...(inAPanel(s) ? ['in Claude Code panel'] : []), ...(familiar ? ['open in Familiar panel'] : []), ...where,
+  const status = STATUSES[statusOf(s, { archived })].label.toLowerCase();
+  // The state word the row shows (rewound, interrupted, failed) is said too when the status name does not already say it (WCAG 1.3.1).
+  const word = stateWord(s);
+  return [labelOf(s), status, ...(word && word !== status ? [word] : []), hasPid(s) ? 'process running' : 'no process', ...(isForked(s) ? ['forked'] : []), ...(inAPanel(s) ? ['in Claude Code panel'] : []), ...(familiar ? ['open in Familiar panel'] : []), ...where,
     ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
 }
 

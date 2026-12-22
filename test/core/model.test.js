@@ -629,8 +629,8 @@ test('B3: interrupted and rewound across STATES, bullet, state word, labels, cou
   assert.equal(m.stateWord(rewound), 'rewound');
   assert.equal(m.stateWord(failed), 'failed');
   assert.equal(m.stateWord(saved), '');
-  assert.match(m.accessibleLabel(interrupted, { folders, now: NOW }), /^b-int, idle, no process/);
-  assert.match(m.accessibleLabel(rewound, { folders, now: NOW }), /^c-rew, archived, no process/);
+  assert.match(m.accessibleLabel(interrupted, { folders, now: NOW }), /^b-int, idle, interrupted, no process/);
+  assert.match(m.accessibleLabel(rewound, { folders, now: NOW }), /^c-rew, archived, rewound, no process/);
   assert.deepEqual(m.tooltipRows(rewound, NOW).rows[0], ['State', `Archived: rewound or forked into a newer chat (${SID.slice(0, 8)})`]);
   assert.deepEqual(m.tooltipRows(interrupted, NOW).rows[0], ['State', 'Idle: interrupted by you']);
   assert.deepEqual(m.tooltipRows(failed, NOW).rows[0], ['State', 'Killed: failed']);

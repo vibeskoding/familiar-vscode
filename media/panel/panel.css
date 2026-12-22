@@ -165,7 +165,7 @@ textarea {
   text-overflow: ellipsis;
   font-size: var(--familiar-header-title-size);
   font-weight: var(--familiar-header-title-weight);
-  color: var(--familiar-fg);
+  color: var(--familiar-text-strong);
 }
 
 /* Diff pill (LC-015 to LC-019). */

@@ -4,7 +4,7 @@
 // and then checks Reload Window in a second window (reload-check.js), one window at a time.
 // Usage: node test/e2e/run.js            (the npm script builds dist/extension.js first)
 // Env: FAMILIAR_E2E_VSCODE  VS Code version to download (default: the pinned one in ./version.js; `stable` is accepted)
-//      FAMILIAR_E2E_ONLY    run only the test files whose name contains this text (for example `states`) and not the reload
+//      FAMILIAR_E2E_ONLY    run only the test files whose name contains this text, or one of several separated by commas (for example `states` or `panel-diffs,panel-flags`) and not the reload
 //                           check; `reload` runs only the reload check
 //      FAMILIAR_E2E_FEATURES  chat panel suites: `all` runs every epic-tagged suite (the final run), `none` skips them, `e3,e4` runs those;
 //                           unset, a suite runs when its epic is in the build and is skipped with the reason when not (lib/features.js)

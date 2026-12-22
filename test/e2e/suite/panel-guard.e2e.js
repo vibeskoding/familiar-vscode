@@ -31,7 +31,7 @@ function listHeld(pid) {
 function didNothing() {
   return {
     tabs: tabLabels(),
-    cliOtherThanListing: session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args),
+    cliOtherThanListing: session.actionCallsSinceReset().map((c) => c.args),
     windowRequests: session.windowRequests(),
     panelRequests: session.panelRequests(),
   };

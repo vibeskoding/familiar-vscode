@@ -61,7 +61,7 @@ async function rowMenu() {
 
 /** What a refused command must not have done. */
 const nothingHappened = () => ({
-  cliOtherThanListing: session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args),
+  cliOtherThanListing: session.actionCallsSinceReset().map((c) => c.args),
   terminals: vscode.window.terminals.map((t) => t.name),
   tabs: tabLabels(),
   windowRequests: session.windowRequests(),

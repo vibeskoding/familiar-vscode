@@ -132,7 +132,7 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
       await waitFor('the new job to be listed', () => newRows().length === 1);
       const [row] = newRows();
       assert.equal(row.cwd, path.join(session.fixture.work, 'alpha'), 'started in the folder picked');
-      const calls = session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args);
+      const calls = session.actionCallsSinceReset().map((c) => c.args);
       assert.deepEqual(calls, [['--bg']], 'one `claude --bg`, no prompt, no name, nothing attached, stopped or resumed');
       await waitFor('the tab of the new session next to the first', () => panelTabs().length === 2 || undefined);
       await waitPast(SETTLE_MS, 'a second start would be issued within the host\'s next tick');
@@ -146,7 +146,7 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
       await waitFor('the folder question', async () => (await session.quickPlaceholder()) === PICK_FOLDER);
       await session.press('Escape');
       await waitPast(SETTLE_MS, 'a start would show within the host\'s next tick');
-      assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] !== 'agents'), [], 'no CLI call');
+      assert.deepEqual(session.actionCallsSinceReset(), [], 'no CLI call');
       assert.equal(panelTabs().length, 1);
     });
   });

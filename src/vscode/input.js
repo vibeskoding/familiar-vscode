@@ -2,14 +2,15 @@
 // The input channel of the Familiar chat panel on Visual Studio Code (epic E4): the thin adapter that gives the core `InputChannel` its
 // terminal, its transcript reads and its view of `claude agents --json`. All rules live in src/core/input-channel.js. The terminal is
 // created with `hideFromUser: true` and runs `claude attach <job id>` through the same spawn plan as every other terminal of Familiar
-// (a Windows shim resolved or refused) and, on POSIX, behind a `sh` that widens its pty so the panel never shrinks another client's layout
-// (core/attach-plan.js). It lives only for the duration of a send; it is shown only for a terminal step (DV-3).
+// (a Windows shim resolved or refused). On POSIX it attaches at the size the session has now, so no other client's layout changes
+// (core/attach-plan.js), and it is closed as soon as the session takes another size. It is shown only for a terminal step (DV-3).
 const vscode = require('vscode');
 const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
 const { attachLaunch } = require('../core/attach-plan');
+const { sessionSize } = require('../core/session-size');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
@@ -28,6 +29,10 @@ const FOLDER_CHECK_MS = 500;
 const FOOTER_MAX_AGE_MS = 1500;
 /** A confirm poll reads the transcript every 100 ms; the folder behind it changes only after `/cd`, so a listing this old is enough. */
 const PROBE_MAX_AGE_MS = 5000;
+/** How often an open attach checks that the session still has its size. */
+const SIZE_WATCH_MS = 1000;
+/** A job without a process has no client to disturb: its attach wakes it at this size. */
+const SLEEPING_SIZE = Object.freeze({ cols: 120, rows: 40 });
 
 /** A VS Code terminal as the channel's `{ write, show, hide, dispose, isClosed }`; `signal` (core/attach-ready.js) gives it `ready`, the CLI's own sign that it started. */
 function wrap(terminal, closed, signal) {
@@ -44,18 +49,43 @@ function wrap(terminal, closed, signal) {
   };
 }
 
+/**
+ * Closes `channelTerminal` once `sizeNow()` no longer answers `size`: another client resized the session or attached at its own size, and
+ * an attach left at the old size would be the one the CLI falls back to when a further client detaches. One timer at a time.
+ */
+function closedOnResize(channelTerminal, size, sizeNow, everyMs) {
+  let timer;
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    clearTimeout(timer);
+    channelTerminal.dispose();
+  };
+  const check = async () => {
+    const now = await sizeNow().catch(() => undefined);
+    if (ended) return;
+    if (now && now.cols === size.cols && now.rows === size.rows && !channelTerminal.isClosed()) (timer = setTimeout(check, everyMs)).unref();
+    else end();
+  };
+  (timer = setTimeout(check, everyMs)).unref();
+  return { ...channelTerminal, dispose: end, isClosed: () => ended || channelTerminal.isClosed() };
+}
+
 class PanelInput {
   /**
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
-   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal` and `platform` are test seams.
+   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
     this.configDir = configDir;
     this.folders = folders;
     this.platform = platform;
+    this.sizeOf = sizeOf;
+    this.sizeWatchMs = sizeWatchMs;
     this.available = true;
     this.registry = new CommandRegistry(claudePath, { runner });
     this.closed = new WeakSet();
@@ -63,7 +93,7 @@ class PanelInput {
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
     this.channel = new InputChannel({
       openTerminal: openTerminal || ((target) => this.open(target)),
-      // Wide on POSIX (attach-plan): the terminal cannot shrink another client, so it may stay while a turn runs and Stop is then immediate.
+      // On POSIX the attach has the session's size and closes when that changes, so it may stay while a turn runs and Stop is then immediate.
       keepWhileWorking: platform !== 'win32',
       probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
       // `fresh` marks the read that guards a write; it must reach the listing.
@@ -94,17 +124,35 @@ class PanelInput {
     return read && read.job && typeof read.job.needs === 'string' ? read.job.needs : undefined;
   }
 
+  /**
+   * The size the job's session has now: `SLEEPING_SIZE` when the job has no process, undefined when its terminal cannot be read. A listing
+   * that shows no process is read again fresh before that is believed.
+   */
+  async attachSize(jobId) {
+    const read = async (options) => {
+      const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight(options) : this.agents.list(options));
+      return rows.find((r) => r.id === jobId && r.pid);
+    };
+    const live = await read({ maxAgeMs: PROBE_MAX_AGE_MS }) || await read({ maxAgeMs: 0, fresh: true });
+    return live ? this.sizeOf(live.pid, { platform: this.platform }) : SLEEPING_SIZE;
+  }
+
   /** The attached, hidden terminal of a job. Refused in Restricted Mode (a terminal runs the CLI in a folder). */
   async open({ jobId, cwd }) {
     if (!ids.isJobId(jobId) || !requireTrust('Typing into a session')) throw new Error('the session cannot be attached');
-    const launch = attachLaunch(await host.spawnPlan(this.claudePath(), ['attach', jobId]), { platform: this.platform });
+    const plan = await host.spawnPlan(this.claudePath(), ['attach', jobId]);
+    const sized = this.platform !== 'win32';
+    const size = sized ? await this.attachSize(jobId) : undefined;
+    const launch = attachLaunch(plan, size, { platform: this.platform });
+    if (!launch) throw new Error('the size of the session cannot be read, so it is not attached');
     const folder = cwd && await host.isDirectoryWithin(cwd, FOLDER_CHECK_MS) ? cwd : undefined;
     // The watch starts right before the terminal, so the attach's own file is the first new one; it never fails the open.
     const signal = await watchAttachReady(this.configDir).catch(() => undefined);
     const terminal = vscode.window.createTerminal({
-      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, cwd: folder, hideFromUser: true, isTransient: true,
+      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, env: launch.env, cwd: folder, hideFromUser: true, isTransient: true,
     });
-    return wrap(terminal, this.closed, signal);
+    const attached = wrap(terminal, this.closed, signal);
+    return sized ? closedOnResize(attached, size, () => this.attachSize(jobId), this.sizeWatchMs) : attached;
   }
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */

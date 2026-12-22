@@ -9,7 +9,6 @@ const { createFake, installFake } = require('./fake-vscode');
 const { waitFor } = require('./harness');
 const { cleanup, tempDir, writeJsonl } = require('../core/helpers');
 const model = require('../../src/core/model');
-const { ATTACH_COLS, ATTACH_ROWS } = require('../../src/core/attach-plan');
 
 test.after(cleanup);
 
@@ -17,7 +16,7 @@ const SID = '00000000-0000-4000-8000-000000000001';
 const JOB = 'aa000001';
 const PROGRAM = process.execPath;
 
-function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')], platform = 'linux' } = {}) {
+function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')], platform = 'linux', sizeOf = async () => ({ cols: 160, rows: 45 }), sizeWatchMs = 5 } = {}) {
   const fake = createFake({ trusted });
   const hook = installFake(fake);
   const created = [];
@@ -34,7 +33,7 @@ function setup({ trusted = true, rows = [], runner, folders = [path.resolve('wor
   const configDir = tempDir('test-input-');
   const calls = { list: 0 };
   const agents = { list: async () => { calls.list += 1; return rows; } };
-  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner, platform });
+  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner, platform, sizeOf, sizeWatchMs });
   return { fake, input, created, closeListeners, configDir, calls, rows, cleanup() { input.dispose(); life.dispose(); hook.uninstall(); } };
 }
 
@@ -182,18 +181,19 @@ test('the command probe runs in a trusted window for an open folder, with the wh
   }
 });
 
-test('open: a hidden transient terminal that runs claude attach <job id> in the session folder, behind a widening sh on POSIX', async () => {
+test('open: a hidden transient terminal that runs claude attach <job id> in the session folder, at the size the session has', { skip: !fs.existsSync('/usr/bin/script') }, async () => {
   const cwd = tempDir('test-input-cwd-');
-  const t = setup({ rows: [row({ cwd })] });
+  const asked = [];
+  const t = setup({ rows: [row({ cwd })], sizeOf: async (pid) => { asked.push(pid); return { cols: 160, rows: 45 }; } });
   try {
     const terminal = await t.input.open({ jobId: JOB, cwd });
     const { options } = t.created[0];
+    assert.equal(asked[0], 4242, 'the size is read from the process of this job');
     assert.equal(options.hideFromUser, true);
     assert.equal(options.isTransient, true);
     assert.equal(options.shellPath, '/bin/sh');
-    assert.deepEqual(options.shellArgs.slice(0, 2), ['-c', `PATH=/usr/bin:/bin stty cols ${ATTACH_COLS} rows ${ATTACH_ROWS} 2>/dev/null; exec "$@"`]);
-    assert.deepEqual(options.shellArgs.slice(2, 4), ['sh', PROGRAM]);
-    assert.deepEqual(options.shellArgs.slice(-2), ['attach', JOB]);
+    assert.match(options.env.FAMILIAR_ATTACH_INNER, /stty cols 160 rows 45 && exec /);
+    assert.deepEqual([options.env.FAMILIAR_ATTACH_ARG0, options.env.FAMILIAR_ATTACH_ARG1, options.env.FAMILIAR_ATTACH_ARG2], [PROGRAM, 'attach', JOB]);
     assert.equal(options.cwd, cwd);
     terminal.write('abc');
     assert.deepEqual(t.created[0].sent, [['abc', false]], 'written as it is, with no newline added by the editor');
@@ -206,6 +206,49 @@ test('open: a hidden transient terminal that runs claude attach <job id> in the 
     t.cleanup();
   }
 });
+
+test('open: no terminal at all when the size of a running session cannot be read', async () => {
+  const t = setup({ rows: [row()], sizeOf: async () => undefined });
+  try {
+    await assert.rejects(t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') }), /size/);
+    assert.equal(t.created.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('open: a job without a process (nobody can be attached) is woken at a fixed size, and no size is read', { skip: !fs.existsSync('/usr/bin/script') }, async () => {
+  const asked = [];
+  const t = setup({ rows: [row({ pid: undefined })], sizeOf: async (pid) => { asked.push(pid); return undefined; } });
+  try {
+    const terminal = await t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+    assert.match(t.created[0].options.env.FAMILIAR_ATTACH_INNER, /stty cols 120 rows 40 && /);
+    terminal.dispose();
+    assert.deepEqual(asked, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+for (const [name, after] of [['another client gives the session another size', { cols: 100, rows: 30 }], ['the size cannot be read any more', undefined]]) {
+  test(`an open attach is closed once ${name}`, { skip: !fs.existsSync('/usr/bin/script') }, async () => {
+    let size = { cols: 160, rows: 45 };
+    let reads = 0;
+    const t = setup({ rows: [row()], sizeOf: async () => { reads += 1; return size; } });
+    try {
+      const terminal = await t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+      await waitFor(() => reads >= 3, 'three size reads');
+      assert.equal(terminal.isClosed(), false, 'the same size keeps it');
+      size = after;
+      await waitFor(() => terminal.isClosed(), 'the attach to close');
+      assert.equal(t.created[0].disposed, 1);
+      terminal.dispose();
+      assert.equal(t.created[0].disposed, 1, 'closed once');
+    } finally {
+      t.cleanup();
+    }
+  });
+}
 
 test('open on Windows: the plain attach, with no sh and no stty (the pty stays at the editor default; documented limit)', async () => {
   const t = setup({ platform: 'win32' });
@@ -272,7 +315,7 @@ test('dispose: terminals are disposed and the close listener is removed; the job
   }
 });
 
-test('keepWhileWorking follows the platform: on for POSIX (the attach is wide), off for Windows (an 80-column attach must not outlive its send)', () => {
+test('keepWhileWorking follows the platform: on for POSIX (the attach has the session's size), off for Windows (an 80-column attach must not outlive its send)', () => {
   const posix = setup({ platform: 'linux' });
   const win = setup({ platform: 'win32' });
   try {

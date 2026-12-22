@@ -81,6 +81,22 @@ test('locate: symlinks are resolved before inside or outside is decided; travers
   assert.ok(await readPicture(path.join(other, 'out.png'), PNG.length));
 });
 
+test('locate: no form of a network address in a reply reaches the file system', async (t) => {
+  const session = tempDir('render-media-unc-');
+  const asked = [];
+  const real = fs.promises.realpath;
+  t.mock.method(fs.promises, 'realpath', (file) => {
+    asked.push(file);
+    return real(file);
+  });
+  const forms = [
+    '//host/share/a.png', '\\\\host\\share\\a.png', '%2F%2Fhost%2Fshare%2Fa.png', '%5C%5Chost%5Cshare%5Ca.png', '~///host/share/a.png', '~%2F%2F%2Fhost%2Fshare%2Fa.png',
+    'file://host/share/a.png', 'file:////host/share/a.png',
+  ];
+  for (const href of forms) assert.equal(await locate(href, [{ cwd: session, home: session }], [session]), undefined, href);
+  assert.deepEqual(asked.filter((file) => file !== session && /host/.test(file) && /^[\\/]{2}/.test(file)), []);
+});
+
 test('withNamespace: added once, only on the root', () => {
   assert.equal(withNamespace('<svg viewBox="0 0 1 1"/>'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>');
   const has = '<svg xmlns="http://www.w3.org/2000/svg"><svg/></svg>';

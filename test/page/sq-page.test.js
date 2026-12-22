@@ -148,7 +148,7 @@ test('an answer is shown as text: raw HTML is literal, no image loads, a link go
   assert.equal(await t.page.evaluate('window.__pwned === undefined'), true);
   assert.equal(await count(t.page, '.sq-answer b'), 0);
   assert.match((await text(t.page, '.sq-answer'))[0], /<b>bold<\/b>/);
-  await click(t.page, '.sq-answer a');
+  await t.page.evaluate("[...document.querySelectorAll('.sq-answer a')].find((a) => a.textContent === 'docs').click(), true");
   assert.deepEqual(t.posted('transcript.link').map((m) => m.url), ['https://example.test/docs']);
   await clean(t.page);
   await t.done();

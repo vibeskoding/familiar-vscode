@@ -134,7 +134,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   function currentNode(item) {
     const wrap = h('section', { class: 'sq-current' }, h('p', { class: 'sq-question', text: item.q }));
     if (item.pending) {
-      wrap.append(h('div', { class: 'sq-asking', role: 'status' }, h('span', { class: 'sq-dots' }, h('i'), h('i'), h('i')), h('span', { text: t('sq.asking') })));
+      wrap.append(h('div', { class: 'sq-asking', role: 'status' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', { text: t('sq.asking') })));
     } else if (item.err !== null) {
       wrap.append(errorRow(item));
     } else {

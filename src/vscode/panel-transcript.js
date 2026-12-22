@@ -21,6 +21,7 @@ const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { openPlanDocument } = require('./panel-cards');
+const { PanelMedia } = require('./panel-media');
 
 const SAVED_MS = 3000;
 /** A first read that takes longer than this is shown as an error with Retry (it goes on, and replaces the error if it ends). */
@@ -84,6 +85,7 @@ class Transcripts {
       .on('transcript.scroll', (entry, msg) => this.update(entry, { scroll: msg.scroll }))
       .on('transcript.link', guarded((_entry, msg) => this.onLink(msg)))
       .on('transcript.clip', guarded((_entry, msg) => this.open.copy(msg.text)));
+    new PanelMedia(this).register(router);
   }
 
   /** A handler failed (a file read, the editor): the page is told once that the transcript has a problem; nothing else changes. */

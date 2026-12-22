@@ -196,6 +196,10 @@ const INBOUND = Object.freeze({
   'preview.update': { key: { string: 200 }, source: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
+  // WP3 and WP4 (docs/rendering.md): pictures of tool results and of replies. Numbers and a key only, never a path.
+  'render.toolImage': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] } },
+  'render.toolImageView': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] } },
+  'render.replyImage': { ...ITEM, key: { string: 16 }, open: { optional: 'boolean' } },
   // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----
   'session.tour': {},
   'session.goSessions': {},
@@ -249,6 +253,9 @@ const OUTBOUND = Object.freeze({
   'transcript.preview': { text: { string: MAX_TEXT_CHARS } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
+  // WP3 and WP4 (docs/rendering.md).
+  'render.toolImageData': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
+  'render.replyImageData': { ...ITEM, key: { string: 16 }, state: { enum: ['shown', 'ask', 'none'] }, name: { optional: { string: MAX_PATH_CHARS } }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_INDEX] }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, note: { optional: { string: 500 } } },

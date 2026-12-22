@@ -140,6 +140,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     colourer = createColourer({ assets, nonce });
     formats = createRendererPage({
       t, post, assets, nonce,
+      epoch: () => epoch,
       resized: () => list.schedule(),
       colour: (code, word) => colourer.colour(code, word),
       copySource: (target) => {

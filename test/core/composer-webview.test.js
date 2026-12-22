@@ -506,6 +506,8 @@ test('a waiting session (FC-SND-09): Send and Queue are disabled, the reason sta
   assert.equal(t.el('queue').getAttribute('aria-disabled'), 'true');
   assert.equal(t.el('stop').getAttribute('aria-disabled'), 'false');
   assert.equal(t.el('text').value, 'Hello there');
+  t.key('Enter');
+  assert.deepEqual([t.posted('composer.send').length, t.el('text').value], [0, 'Hello there'], 'Enter posts nothing and the draft stays');
   live(t, { working: true, waiting: false });
   assert.equal(t.el('queue').getAttribute('aria-disabled'), 'false', 'held-back actions return when the wait ends');
   assert.equal(t.el('notice').hidden, true);
@@ -598,6 +600,61 @@ test('the draft: text, caret and chips come back from the saved state after the 
   assert.equal(t.state().composer.text, 'half typed');
   const bad = load({ stored: { composer: { text: 5, attachments: 'x' } } });
   assert.equal(bad.el('text').value, '');
+});
+
+test('a draft typed while the session waits (FC-SND-09): typing stays allowed, Send and Queue stay disabled on every route, the draft is saved at once, and nothing replaces or clears it', () => {
+  const t = load();
+  live(t, { working: true, waiting: true });
+  assert.notEqual(t.el('text').getAttribute('readonly'), 'true');
+  assert.notEqual(t.el('text').getAttribute('aria-disabled'), 'true', 'the box itself is not disabled');
+  t.type('Hello there');
+  assert.equal(t.state().composer.text, 'Hello there', 'saved as it is typed, while waiting');
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'true');
+  t.type('Hello there, more');
+  assert.equal(t.state().composer.text, 'Hello there, more');
+  // Every route that would write: Enter, Ctrl+Enter, a click on Send or Queue, Send now.
+  t.key('Enter');
+  t.key('Enter', { ctrlKey: true });
+  t.el('queue').emit('click');
+  t.el('send').emit('click');
+  assert.deepEqual([t.posted('composer.send').length, t.posted('composer.sendNow').length], [0, 0], 'nothing is posted for a waiting session');
+  assert.equal(t.el('text').value, 'Hello there, more');
+  // The waiting note, a card appearing and a note from the host leave the text alone.
+  t.host({ v: V, type: 'composer.notice', text: 'Mode change sent. It shows here after your next message', tone: 'info' });
+  t.host({ v: V, type: 'card.init', notice: 'terminal' });
+  assert.equal(t.el('text').value, 'Hello there, more');
+  assert.equal(t.state().composer.text, 'Hello there, more');
+  // The wait ends: the held-back draft is still there and can be sent.
+  live(t, { working: true, waiting: false });
+  assert.equal(t.el('text').value, 'Hello there, more');
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'false');
+});
+
+test('a draft typed while the session waits survives a rebuilt page (a hidden tab restored, a reload): it comes back with the page still holding Send back', () => {
+  const first = load();
+  live(first, { waiting: true });
+  first.type('Half a thought');
+  const saved = first.state();
+  const second = load({ stored: saved });
+  assert.equal(second.el('text').value, 'Half a thought');
+  live(second, { waiting: true });
+  assert.equal(second.el('text').value, 'Half a thought');
+  assert.equal(second.el('send').getAttribute('aria-disabled'), 'true');
+  second.host({ v: V, type: 'init', state: { v: 2, title: 'x', bookmarksOpen: false }, diff: null, controls: {} });
+  assert.equal(second.el('text').value, 'Half a thought', 'the host init of a rebuilt page does not touch the box');
+  assert.equal(second.state().composer.text, 'Half a thought');
+});
+
+test('a send that went out just before the page learned the session waits comes back in front of what was typed since, and is saved', () => {
+  const t = load();
+  live(t);
+  t.type('first');
+  t.key('Enter');
+  const { clientId } = t.posted('composer.send')[0];
+  t.type('second');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.equal(t.el('text').value, 'first\nsecond');
+  assert.equal(t.state().composer.text, 'first\nsecond');
 });
 
 test('delivery: the transcript is told each state for a bubble this box made; Sent forgets it; a stranger\'s id is ignored; Retry posts the id', () => {

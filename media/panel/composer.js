@@ -809,7 +809,8 @@
   function send() {
     const text = el.text.value;
     const shown = visibleChips();
-    if ((!text.trim() && !shown.length) || !session.live || session.readOnly) return;
+    // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
+    if ((!text.trim() && !shown.length) || !session.live || session.readOnly || session.waiting === true) return;
     if (shown.some((c) => !c.id)) {
       sendWhenNamed = true;
       return;
@@ -866,7 +867,7 @@
 
   /** Send what is queued now; the host holds this until a send in flight reached the channel. */
   function flushQueue() {
-    if (queued.size && session.working) post('composer.sendNow');
+    if (queued.size && session.working && session.waiting !== true) post('composer.sendNow');
   }
 
   /**

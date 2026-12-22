@@ -9,7 +9,7 @@ const path = require('path');
 const browser = require('./browser');
 const panelCopy = require('../../src/core/panel-copy');
 const protocol = require('../../src/core/panel-protocol');
-const composerSession = require('../../src/core/composer-session');
+const { composerSession } = require('../support/composer-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -30,11 +30,7 @@ test.after(async () => {
 });
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/** A full valid composer.session: the host's own builder fills every field, so a field added to the schema cannot leave this stale. `extra` overrides. */
-const SESSION = (extra = {}) => protocol.message('composer.session', {
-  ...composerSession.sessionPayload({ row: { id: 'job' }, nowMs: Date.now(), cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' }),
-  ...extra,
-});
+const SESSION = (extra = {}) => protocol.message('composer.session', composerSession(extra));
 
 /** A page with the composer, `posted` collecting what it sends to the host, and a transcript of `status` with `n` rows. */
 async function open(status, n = 0, width = 900) {

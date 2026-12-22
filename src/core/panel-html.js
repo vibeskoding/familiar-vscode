@@ -143,9 +143,10 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
 <!--sprite-->
 <div class="panel" id="panel" data-pane="closed">
   <header class="header" id="header">
-    <!-- Order: title, [context text], task list, add folder, pill, then the actions (bookmark, history, new chat). -->
+    <!-- Header order, left to right (owner, 2026-12-22): title, context window text, task list, add folder (ours), diff pill, bookmark, history, new chat. -->
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
+      <span class="ctx" id="hdr-ctx" role="img" hidden></span>
       ${todo}
       ${addDir}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>

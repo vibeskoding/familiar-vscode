@@ -325,7 +325,9 @@
   padding-inline-start: var(--familiar-ses-drift-indent);
 }
 
-/* Agents chip (LC-078): three pulsing dots in the activity colour, the label in the normal text colour; never a spinner. Its pulse is in motion.css. */
+/* Agents chip (LC-078): three pulsing dots in the activity colour, the label in the normal text colour; never a spinner. Its pulse is in motion.css.
+   The background-tasks chip before it is the same chip with the tasks' count (owner, 2026-12-22). */
+.cmp-tasks,
 .cmp-agents,
 .cmp-model {
   padding: 0 var(--familiar-cmp-chip-pad);
@@ -340,13 +342,20 @@
 }
 
 /* Dots to label: tighter than the chips' own gap, so the model text keeps its place (LC-078). */
+.cmp-tasks,
 .cmp-agents {
   gap: var(--familiar-cmp-agent-label-gap);
 }
 
-/* The three dots are wider than the old pair: the chip pulls back by the extra, so the mark centre stays 75 from the box left (LC-078). */
+/* The three dots are wider than the old pair: the chip pulls back by the extra, so the mark centre stays 75 from the box left (LC-078). The first of the two
+   chips that shows takes the pull, so with no tasks the agents chip keeps its place. */
+.cmp-tasks,
 .cmp-agents {
   margin-left: calc(-1 * var(--familiar-cmp-chip-pad) - var(--familiar-cmp-agents-pull));
+}
+
+.cmp-tasks:not([hidden]) + .cmp-agents {
+  margin-left: calc(-1 * var(--familiar-cmp-chip-pad));
 }
 
 .cmp-ring {
@@ -957,10 +966,6 @@
 
 .cmp-pr[data-state="MERGED"] .icon {
   color: var(--familiar-cmp-activity);
-}
-
-.cmp-ctxtext {
-  flex: none;
 }
 
 .cmp-status[data-fit="natural"] .cmp-branch {

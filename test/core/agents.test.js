@@ -207,9 +207,9 @@ test('buildRows: main first, agents as a tree with helpers indented, then comman
   assert.equal(runningCount(rows), 3, 'two agents and a command; the main agent is not counted');
 });
 
-test('buildRows: in a session that is gone, unfinished background work reads stopped; an idle session keeps background work running', async () => {
+test('buildRows: in a session that is gone, unfinished background work has no result; an idle session keeps background work running', async () => {
   const gone = await sample({ live: false, working: false });
-  assert.deepEqual(gone.filter((r) => r.kind !== 'main').map((r) => r.state).sort(), ['done', 'stopped', 'stopped', 'stopped']);
+  assert.deepEqual(gone.filter((r) => r.kind !== 'main').map((r) => r.state).sort(), ['done', 'unknown', 'unknown', 'unknown']);
   assert.equal(runningCount(gone), 0);
   const idle = await sample({ live: true, working: false });
   assert.equal(runningCount(idle), 3, 'a background call outlives its turn');
@@ -229,7 +229,7 @@ test('buildRows: a final notification decides the state and the figures; a foreg
   const working = run(true);
   assert.deepEqual(working.filter((r) => r.kind === 'agent').map((r) => [r.task || r.label, r.state]).sort(), [['Check it', 'stopped'], ['bad', 'failed'], ['fg', 'running']]);
   assert.equal(working.find((r) => r.state === 'stopped').tokens, 777);
-  assert.equal(run(false).find((r) => r.task === 'fg').state, 'stopped');
+  assert.equal(run(false).find((r) => r.task === 'fg').state, 'unknown', 'a foreground call with no result outside a working turn has no result');
 });
 
 test('buildRows: a nested agent is done once its file is quiet and its parent has ended; a cycle of parents never loops', async () => {
@@ -320,4 +320,84 @@ test('readableModel: a family and version become a name; anything else is shown 
   assert.equal(readableModel('claude-mystery'), 'mystery');
   assert.equal(readableModel(''), undefined);
   assert.equal(readableModel(undefined), undefined);
+});
+
+// ---- the state of a row: failure shapes seen in a real session of 143 spawns (an owner screenshot showed 100+ finished agents "Running") ----
+
+const bigNote = (taskId, status, { use, report = 'x'.repeat(9000) } = {}) => ({
+  type: 'user', timestamp: iso(60), origin: { kind: 'task-notification' },
+  message: { role: 'user', content: `<task-notification>\n<task-id>${taskId}</task-id>\n${use ? `<tool-use-id>${use}</tool-use-id>\n` : ''}<output-file>/x/tasks/${taskId}.output</output-file>\n<status>${status}</status>\n<summary>Agent finished</summary>\n<result>${report}</result>\n${usage(1200, 3, 8000)}</task-notification>` },
+});
+const batchNote = (ids, status) => ({
+  type: 'user', timestamp: iso(60),
+  message: { role: 'user', content: `<task-notification>\n${ids.map((i) => `<task-id>${i}</task-id>\n`).join('')}<status>${status}</status>\n<summary>${ids.length} background agents didn't finish before the previous session ended</summary>\n</task-notification>` },
+});
+const errorResult = (id, text) => ({ type: 'user', timestamp: iso(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: text }] } });
+const prompt = (at) => ({ type: 'user', timestamp: iso(at), message: { role: 'user', content: 'go on' } });
+
+async function states(lines, { side = [], live = true, working = true, since, now = T0 + 120000 } = {}) {
+  const { file, dir } = fixture();
+  writeMain(file, lines);
+  for (const [id, atS, meta] of side) writeSide(dir, id, [sideAssistant(id, [{ type: 'text', text: 'work' }], { at: atS })], meta);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  const sideMap = await new SideFiles({ dir }).update();
+  const rows = buildRows({ ledger, side: sideMap, now, live, working, since, main: {} });
+  return Object.fromEntries(rows.filter((r) => r.kind !== 'main').map((r) => [r.task || r.label, r.state]));
+}
+const launch = (n, agentId, at = 1) => [agentCall(`toolu_${n}`, { bg: true, description: `agent ${n}`, at }), result(`toolu_${n}`, { isAsync: true, status: 'async_launched', agentId })];
+
+test('a finished agent whose notification carries a long report is finished, not running (a size-bounded pattern missed it)', async () => {
+  const lines = [...launch('a', 'agentA1'), bigNote('agentA1', 'completed', { use: 'toolu_a' })];
+  assert.equal(notificationsOf(lines[2].message.content).length, 1);
+  assert.deepEqual(await states(lines), { 'agent a': 'done' });
+  const note = notificationsOf(lines[2].message.content)[0];
+  assert.deepEqual([note.tokens, note.tools, note.ms], [1200, 3, 8000], 'the figures at the end of the block are read');
+});
+
+test('a failed agent (a final failed notification) reads failed with its figures', async () => {
+  assert.deepEqual(await states([...launch('a', 'agentA1'), bigNote('agentA1', 'failed', { use: 'toolu_a' })]), { 'agent a': 'failed' });
+});
+
+test('a spawn the CLI refused (an error result with no launch record) reads failed and never runs', async () => {
+  const lines = [agentCall('toolu_r', { bg: true, description: 'refused', at: 1 }), errorResult('toolu_r', 'Concurrent subagent limit reached')];
+  assert.deepEqual(await states(lines), { refused: 'failed' });
+  assert.deepEqual(await states(lines, { live: false, working: false }), { refused: 'failed' }, 'whatever the session does');
+});
+
+test('an agent that was resumed: the latest notification decides; one notification can end several tasks', async () => {
+  const lines = [...launch('a', 'agentA1'), bigNote('agentA1', 'completed', { use: 'toolu_a' }), bigNote('agentA1', 'failed', { use: 'toolu_a' }), ...launch('b', 'agentB1'), ...launch('c', 'agentC1'), batchNote(['agentB1', 'agentC1'], 'failed')];
+  assert.deepEqual(await states(lines), { 'agent a': 'failed', 'agent b': 'failed', 'agent c': 'failed' });
+  assert.deepEqual(notificationsOf(batchNote(['x1', 'x2'], 'failed').message.content).map((n) => n.taskId), ['x1', 'x2']);
+});
+
+test('an agent that never answered has no result, not "running": its file is quiet, its process is gone, or its turn ended', async () => {
+  const quiet = await states(launch('a', 'agentA1'), { side: [['agentA1', 5, { agentType: 'x', toolUseId: 'toolu_a' }]], now: T0 + 20 * 60000 });
+  assert.deepEqual(quiet, { 'agent a': 'unknown' }, 'its own file has not grown for over 10 minutes');
+  assert.deepEqual(await states(launch('a', 'agentA1', 1), { since: T0 + 60000, now: T0 + 90000 }), { 'agent a': 'unknown' }, 'started before this process did');
+  assert.deepEqual(await states(launch('a', 'agentA1'), { live: false, working: false }), { 'agent a': 'unknown' }, 'the session is gone');
+  const fg = [agentCall('toolu_f', { description: 'foreground', at: 1 }), prompt(50)];
+  assert.deepEqual(await states(fg, { working: true }), { foreground: 'unknown' }, 'a foreground call from an earlier turn that never got its result');
+});
+
+test('a running agent shows running only with evidence: a call of this process whose own file grew a moment ago', async () => {
+  const lines = [...launch('a', 'agentA1', 60), agentCall('toolu_f', { description: 'foreground', at: 100 }), prompt(70), bashCall('toolu_c', 'npm run watch', 'watch')];
+  const got = await states(lines, { side: [['agentA1', 110, { agentType: 'x', toolUseId: 'toolu_a' }]], since: T0, now: T0 + 120000 });
+  assert.deepEqual(got, { 'agent a': 'running', foreground: 'running', 'npm run watch': 'running' });
+  assert.equal(runningCount(buildRows({ ledger: Object.assign(new MainLedger({ file: '/x' }), { calls: new Map(), notes: new Map(), noteByUse: new Map() }), side: new Map(), now: 0, live: true, working: true })), 0);
+});
+
+test('a ledger read of a session with many spawns is O(bytes): 3,000 agents with long reports read in well under a second and none stays running', async () => {
+  const lines = [];
+  for (let i = 0; i < 3000; i += 1) lines.push(...launch(String(i), `agent${i}`, 1), bigNote(`agent${i}`, 'completed', { use: `toolu_${i}`, report: 'y'.repeat(7000) }));
+  const { file } = fixture();
+  writeMain(file, lines);
+  const ledger = new MainLedger({ file });
+  const t0 = Date.now();
+  await ledger.update();
+  const ms = Date.now() - t0;
+  const rows = buildRows({ ledger, side: new Map(), now: T0 + 120000, live: true, working: true, main: {} });
+  assert.equal(rows.filter((r) => r.state === 'running').length, 0);
+  assert.equal(rows.filter((r) => r.state === 'done').length, 3000);
+  assert.ok(ms < 3000, `read took ${ms} ms`);
 });

@@ -86,8 +86,10 @@
   }
 }
 
+/* A block that arrives live: the longer it is, the longer the reveal, up to the cap (the list sets --familiar-reveal-chars on it). Opacity and translate
+   only: the block has its final height and place from the first frame. */
 .mo-enter {
-  animation: mo-rise-in var(--familiar-mo-dur-enter) var(--familiar-mo-ease-out);
+  animation: mo-rise-in min(var(--familiar-mo-reveal-max), calc(var(--familiar-mo-dur-enter) + var(--familiar-mo-reveal-per-100-chars) * var(--familiar-reveal-chars, 0) / 100)) var(--familiar-mo-ease-out);
 }
 
 .mo-expand {

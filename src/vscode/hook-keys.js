@@ -12,6 +12,8 @@ const LOCK_TRIES = 100;
 const LOCK_WAIT_MS = 50;
 /** A lock older than this was left by a window that died inside the critical section (it holds the lock for one secret-storage write). */
 const LOCK_STALE_MS = 30000;
+/** How long the secret storage may take before the panel says approvals are unavailable (a working keychain answers in milliseconds). */
+const KEYS_WAIT_MS = 5000;
 const PROBE_DIGEST = '0'.repeat(64);
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -67,4 +69,28 @@ async function loadKeys(secrets, { lockFile } = {}) {
   }
 }
 
-module.exports = { loadKeys, SECRET_NAME };
+/**
+ * `loadKeys` bounded: calls `onKeys(keys)` when the pair arrives, whenever that is, and `onUnavailable(reason)` when the storage failed or has not answered
+ * within `waitMs` (a Linux machine with no working keyring never answers). Nothing here blocks: the caller starts without keys and learns later.
+ * There is no fallback key in a file: a key the agent's own shell can read would let it forge the decisions this signature protects.
+ * Resolves when the first of the two outcomes is delivered; a late answer after a timeout still reaches `onKeys`. Timers are cleared.
+ */
+function loadKeysBounded(secrets, { lockFile, waitMs = KEYS_WAIT_MS, onKeys, onUnavailable, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let timer;
+  const wait = new Promise((resolve) => {
+    timer = setTimer(() => {
+      onUnavailable('the secret storage did not answer');
+      resolve();
+    }, waitMs);
+  });
+  const load = loadKeys(secrets, { lockFile }).then((keys) => {
+    clearTimer(timer);
+    onKeys(keys);
+  }, (error) => {
+    clearTimer(timer);
+    onUnavailable(error && error.message ? error.message : 'the secret storage failed');
+  });
+  return Promise.race([wait, load]);
+}
+
+module.exports = { loadKeys, loadKeysBounded, SECRET_NAME, KEYS_WAIT_MS };

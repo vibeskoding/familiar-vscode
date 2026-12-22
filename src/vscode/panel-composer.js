@@ -274,6 +274,8 @@ class PanelComposer {
     }
     const { agents, tasks } = await this.agentFacts(entry);
     if (this.disposed || entry.disposed || !entry.ready) return;
+    // When the job's process started: the Agents popup tells a background call of this process from one of an earlier process.
+    composer.startedAt = row && row.row && Number.isFinite(row.row.startedAt) ? row.row.startedAt : undefined;
     const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover });
     if (!holder) composer.takeover = false;
     this.pace(entry, payload.readOnly);

@@ -1,15 +1,15 @@
 'use strict';
 // The editor side of the terminal approval cards: the setting, the stop command, the first-run question, the notes after a change. The work
-// itself is in terminal-env.js (no `vscode` import there).
+// itself is in terminal-env.js (no `vscode` import there). The setting is on by default (owner order 2026-12-22), so the first-run question became a
+// one-time information notice; the stop command turns it off.
 const vscode = require('vscode');
 const notify = require('./notify');
-const { TerminalEnv, STATES, CONSENT_TEXT, RESTART_TEXT } = require('./terminal-env');
+const { TerminalEnv, STATES, INFO_TEXT, RESTART_TEXT } = require('./terminal-env');
 const pluginEnv = require('../core/plugin-env');
 
 const SETTING = 'cards.terminalSessions';
+/** Kept under the old name: a profile that was asked before is not told again. */
 const ASKED_KEY = 'familiar.terminalCards.asked';
-const TURN_ON = 'Turn On';
-const NOT_NOW = 'Not Now';
 const OLD_CLI_NOTE = `Approval cards for terminal sessions need Claude Code CLI ${pluginEnv.MIN_CLI_VERSION} or later. Familiar does not add anything to your terminals.`;
 const WINDOWS_NOTE = 'Approval cards for terminal sessions are not available on Windows yet. Familiar does not add anything to your terminals.';
 const STOPPED = `Approval cards in terminals are off and Familiar removed its environment variable. ${RESTART_TEXT}`;
@@ -44,17 +44,16 @@ function register({ context, cfg, panels, cliVersion, life }) {
   };
   panels.cards.onKeys = () => { apply().catch(() => undefined); };
 
-  let asking = false;
-  /** Once per profile, when the first Familiar panel tab opens with the setting off: explain, and offer to turn it on. Closing the question is "Not Now". */
+  let telling = false;
+  /** Once per profile, when the first Familiar panel tab opens with the setting on: say so in one information notice (no question, nothing to answer). */
   panels.cards.onTab = async () => {
-    if (asking || cfg().get(SETTING) === true || context.globalState.get(ASKED_KEY) === true) return;
-    asking = true;
+    if (telling || cfg().get(SETTING) !== true || context.globalState.get(ASKED_KEY) === true) return;
+    telling = true;
     try {
       await context.globalState.update(ASKED_KEY, true);
-      const choice = await notify.choose(CONSENT_TEXT, [TURN_ON, NOT_NOW], { severity: 'info', life });
-      if (choice === TURN_ON) await cfg().update(SETTING, true, vscode.ConfigurationTarget.Global);
+      notify.info(INFO_TEXT);
     } finally {
-      asking = false;
+      telling = false;
     }
   };
 

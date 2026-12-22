@@ -31,7 +31,6 @@
   width: min(var(--familiar-agt-width), calc(100% - var(--familiar-agt-margin)));
   max-height: 100%;
   overflow: hidden;
-  border: var(--familiar-divider-width) solid var(--familiar-agt-border);
   border-radius: var(--familiar-agt-radius);
   background: var(--familiar-agt-surface);
   color: var(--familiar-agt-text-ink);
@@ -49,6 +48,15 @@
   .agt-dialog[data-view="trace"] {
     width: calc(100% - var(--familiar-agt-margin-narrow));
   }
+}
+
+.agt-dialog::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: var(--familiar-divider-width) solid var(--familiar-agt-border);
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .agt-dialog:focus {
@@ -185,9 +193,20 @@
 /* ----- body ----- */
 
 .agt-scroll {
+  /* The gutter is reserved so the right column never moves when a scrollbar appears; the ends below take its width back. */
+  --agt-end: calc(var(--familiar-agt-band-end) - var(--familiar-agt-scroll-width));
+  --agt-pad-end: calc(var(--familiar-agt-pad-end) - var(--familiar-agt-scroll-width));
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.agt-scroll::-webkit-scrollbar-button,
+.agt-scroll::-webkit-scrollbar-track,
+.agt-scroll::-webkit-scrollbar-corner {
+  display: none;
+  background: transparent;
 }
 
 .agt-scroll::-webkit-scrollbar {
@@ -206,7 +225,7 @@
 
 .agt-view-detail,
 .agt-view-trace {
-  padding: var(--familiar-agt-divider-gap) var(--familiar-agt-pad-end) var(--familiar-agt-pad) var(--familiar-agt-pad);
+  padding: var(--familiar-agt-divider-gap) var(--agt-pad-end) var(--familiar-agt-pad) var(--familiar-agt-pad);
 }
 
 .agt-empty {
@@ -240,9 +259,9 @@
   display: flex;
   gap: var(--familiar-agt-text-gap);
   box-sizing: border-box;
-  width: calc(100% - var(--familiar-agt-band-start) - var(--familiar-agt-band-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
+  width: calc(100% - var(--familiar-agt-band-start) - var(--agt-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
   min-height: var(--familiar-agt-row-height);
-  margin-inline: calc(var(--familiar-agt-band-start) + var(--agt-depth) * var(--familiar-agt-tree-step)) var(--familiar-agt-band-end);
+  margin-inline: calc(var(--familiar-agt-band-start) + var(--agt-depth) * var(--familiar-agt-tree-step)) var(--agt-end);
   padding-block: calc((var(--familiar-agt-row-height) - 2 * var(--familiar-agt-line)) / 2);
   padding-inline: var(--familiar-agt-mark-pad) var(--familiar-agt-chevron-pad);
   border: 0;
@@ -289,7 +308,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  margin-inline-end: var(--familiar-agt-fig-gap);
+  margin-inline-end: calc(var(--familiar-agt-fig-gap) - var(--familiar-agt-text-gap));
   line-height: var(--familiar-agt-line);
   white-space: nowrap;
 }
@@ -319,8 +338,8 @@
 }
 
 .agt-item[data-kind="main"] .agt-row {
-  margin-inline-start: 0;
-  width: calc(100% - var(--familiar-agt-band-end));
+  margin-inline-start: var(--familiar-agt-band-start);
+  width: calc(100% - var(--familiar-agt-band-start) - var(--agt-end));
 }
 
 /* The tree: a 1 px line at 21.8 from the left drops from the main row, with a short curved tick to each child's dot. */
@@ -341,7 +360,7 @@
   position: absolute;
   inset-block-start: calc(var(--familiar-agt-title-centre) - var(--familiar-agt-gap));
   inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-depth) * var(--familiar-agt-tree-step));
-  width: calc(var(--familiar-agt-band-start) + var(--familiar-agt-mark-pad) - var(--familiar-agt-tree-left));
+  width: var(--familiar-agt-tick-width);
   height: var(--familiar-agt-gap);
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-agt-tree);
   border-block-end: var(--familiar-divider-width) solid var(--familiar-agt-tree);
@@ -350,8 +369,9 @@
 
 .agt-section {
   margin: 0;
-  padding: var(--familiar-agt-section-gap) var(--familiar-agt-pad-end) var(--familiar-agt-gap-small) var(--familiar-agt-pad);
+  padding: var(--familiar-agt-section-gap) 0 var(--familiar-agt-gap-small);
   margin-block-start: var(--familiar-agt-gap);
+  margin-inline: var(--familiar-agt-section-inset-start) var(--agt-pad-end);
   border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
   font-size: var(--familiar-agt-text-size);
   font-weight: normal;
@@ -360,7 +380,8 @@
 
 .agt-list-tasks .agt-row {
   margin-inline-start: var(--familiar-agt-task-band-start);
-  width: calc(100% - var(--familiar-agt-task-band-start) - var(--familiar-agt-band-end));
+  width: calc(100% - var(--familiar-agt-task-band-start) - var(--agt-end));
+  padding-inline-start: var(--familiar-agt-task-mark-pad);
 }
 
 .agt-more {
@@ -412,13 +433,22 @@
 }
 
 .agt-mark[data-state="stopped"],
+.agt-mark[data-state="unknown"],
 .agt-mark[data-state="idle"] {
   background: transparent;
   border: var(--familiar-divider-width) solid var(--familiar-agt-muted-ink);
 }
 
-.agt-item[data-kind="agent"] .agt-row[data-state="stopped"] .agt-name {
+.agt-item[data-kind="agent"] .agt-row[data-state="stopped"] .agt-name,
+.agt-item[data-kind="agent"] .agt-row[data-state="done"] .agt-name,
+.agt-item[data-kind="agent"] .agt-row[data-state="unknown"] .agt-name,
+.agt-item[data-kind="command"] .agt-row[data-state="done"] .agt-name,
+.agt-item[data-kind="command"] .agt-row[data-state="unknown"] .agt-name {
   color: var(--familiar-agt-muted-ink);
+}
+
+.agt-item[data-kind="main"] .agt-mark {
+  width: var(--familiar-agt-dots-width);
 }
 
 /* ----- detail ----- */

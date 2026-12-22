@@ -14,7 +14,7 @@ const MAX_SUB_ITEMS = 2000;
 const MAX_TEXT = 200000;
 /** The most bytes of one command output the host reads and sends (a sanity bound against a runaway file; the file stays whole on disk). */
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
-const STATE = { enum: ['running', 'done', 'failed', 'stopped', 'working', 'idle'] };
+const STATE = { enum: ['running', 'done', 'failed', 'stopped', 'unknown', 'working', 'idle'] };
 const KIND = { enum: ['main', 'agent', 'command'] };
 
 /** Webview to host. */

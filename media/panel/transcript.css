@@ -65,21 +65,25 @@
 }
 
 /* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
-.tx-scroller::-webkit-scrollbar {
+.tx-scroller::-webkit-scrollbar,
+.table-scroll::-webkit-scrollbar {
   width: var(--familiar-scrollbar-width);
   height: var(--familiar-scrollbar-width);
 }
 
-.tx-scroller::-webkit-scrollbar-button {
+.tx-scroller::-webkit-scrollbar-button,
+.table-scroll::-webkit-scrollbar-button {
   display: none;
 }
 
-.tx-scroller::-webkit-scrollbar-thumb {
+.tx-scroller::-webkit-scrollbar-thumb,
+.table-scroll::-webkit-scrollbar-thumb {
   border-radius: var(--familiar-scrollbar-width);
   background: var(--familiar-scrollbar-thumb);
 }
 
-.tx-scroller::-webkit-scrollbar-thumb:hover {
+.tx-scroller::-webkit-scrollbar-thumb:hover,
+.table-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--familiar-scrollbar-thumb-hover);
 }
 
@@ -601,9 +605,7 @@
 
 /* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
 .md li,
-.md blockquote,
-.md td,
-.md th {
+.md blockquote {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -747,13 +749,26 @@ figure.code:focus-within .code-copy,
 
 /* ----- tables (LC-039, FC-TRN-25) ----- */
 
+/* The scroll box is the only wrapper. The table lays out by content (auto layout): a column never gets less than its longest unbreakable word
+   (`overflow-wrap: normal`, so nothing breaks inside a word and a code chip counts whole), a short column keeps its natural width and the free
+   width goes to the long-text columns in proportion to their max-content width. A table whose minimum is wider than the column scrolls
+   inside this box; the transcript never scrolls sideways. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
 .table table {
   width: 100%;
+  min-width: min-content;
+  table-layout: auto;
   border-collapse: separate;
   border-spacing: 0;
   border: var(--familiar-divider-width) solid var(--familiar-table-border);
   border-radius: var(--familiar-tx-table-radius);
   background: var(--familiar-table-fill);
+  color: var(--familiar-text);
 }
 
 .table th,
@@ -762,6 +777,12 @@ figure.code:focus-within .code-copy,
   border-top: var(--familiar-divider-width) solid var(--familiar-table-border);
   text-align: start;
   vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.table code.inline {
+  max-width: none;
+  overflow-wrap: normal;
 }
 
 .table thead th {
@@ -777,6 +798,7 @@ figure.code:focus-within .code-copy,
 
 .table .align-right {
   text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The action line hangs below the table without taking room, so the next paragraph starts 12 clear of it (LC-242); "Show all rows" stays in the flow. */

@@ -80,7 +80,7 @@ function createRenderer(t, { parse } = {}) {
         const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
         const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
         const more = rest ? `<button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button>` : '';
-        return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><table>${head}<tbody>${body}</tbody></table>`
+        return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><div class="table-scroll"><table>${head}<tbody>${body}</tbody></table></div>`
           + `<div class="table-actions">${more}<button type="button" class="link-button table-copy" data-act="table-copy">${copyIcon}<span>${escapeHtml(t('tbl.copy'))}</span></button></div></div>\n`;
       },
     },

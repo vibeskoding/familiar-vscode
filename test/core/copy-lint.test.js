@@ -27,7 +27,7 @@ test('no copy key names the terminal as the only place to answer', () => {
 test('the removed keys stay removed, and the optional terminal action is still there', () => {
   for (const key of ['card.notice.terminal', 'card.term.only', 'card.too.large']) assert.equal(Object.prototype.hasOwnProperty.call(cardCopy.COPY, key), false, key);
   assert.equal(cardCopy.COPY['act.openTerminal'], 'Open terminal');
-  assert.equal(composerCopy.COPY['cmp.note.waiting'], 'The session is waiting for an answer. Answer the request above first');
+  assert.equal(composerCopy.COPY['cmp.note.waiting'], 'Answer the request first');
 });
 
 test('the lint catches the old strings (true positives) and lets the new ones through (true negatives)', () => {

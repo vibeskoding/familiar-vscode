@@ -33,7 +33,7 @@ body {
   flex: none;
   box-sizing: border-box;
   height: var(--familiar-header-height);
-  border-bottom: var(--familiar-divider-width) solid var(--familiar-divider);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-header-divider);
 }
 
 .header-inner {
@@ -72,10 +72,10 @@ body {
   gap: var(--familiar-header-figure-gap);
   box-sizing: border-box;
   height: var(--familiar-header-pill-height);
-  margin-inline-start: var(--familiar-header-pill-gap);
+  margin-inline-start: var(--familiar-header-pill-gap-before);
   margin-inline-end: var(--familiar-header-pill-gap);
   padding: 0 var(--familiar-header-pill-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border: var(--familiar-divider-width) solid var(--familiar-header-pill-border);
   border-radius: var(--familiar-header-pill-radius);
   background: transparent;
   color: inherit;
@@ -87,11 +87,18 @@ body {
 }
 
 .pill .added {
-  color: var(--familiar-added);
+  color: var(--familiar-pill-added);
 }
 
 .pill .removed {
   color: var(--familiar-removed);
+}
+
+/* The add-folder button is our addition (Q-21): it sits left of the pill, so every reference control keeps its place. Its right margin is the actions' gap,
+   so it stays on the 30 pitch when the pill is hidden. */
+[id="add-dir"] {
+  flex: none;
+  margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
 }
 
 .pill:hover {
@@ -347,6 +354,27 @@ body {
 
 .history-status:empty {
   display: none;
+}
+
+.history-more {
+  flex: none;
+  margin: var(--familiar-history-pad) var(--familiar-history-gap) var(--familiar-history-gap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-link);
+  font: inherit;
+  font-size: var(--familiar-header-pill-size);
+  text-align: start;
+  cursor: pointer;
+}
+
+.history-more[hidden] {
+  display: none;
+}
+
+.history-more:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
 @media (forced-colors: active) {

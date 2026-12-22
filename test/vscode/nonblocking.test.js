@@ -99,10 +99,14 @@ test('NB-11 while the CLI listing hangs, a page that reloads still gets the mess
 // (src/vscode/panel-composer.js:203-234). The page starts with live:false and Send disabled (media/panel/composer.js:174), so with a hung
 // CLI listing (30 s spawn timeout) the box takes typing but Send stays off until the listing times out. Kept as `todo`: it runs and
 // reports, and does not fail the suite, until the host posts a first footer state without waiting for the CLI.
-test('NB-12 N1: with the CLI listing hung, the page still gets its footer state (and so an enabled Send) within 250 ms of opening', { todo: 'N1: composer.session waits for the CLI listing' }, async () => {
+test('NB-12 N1: with the CLI listing hung, the page still gets its footer state (and so an enabled Send) within 250 ms of opening', async () => {
   const { t, input, panel } = await openHung();
   try {
-    await within('a first composer.session while the listing hangs', () => panel.got('composer.session').length > 0);
+    const ms = await within('a first composer.session while the listing hangs', () => panel.got('composer.session').length > 0);
+    assert.ok(ms <= RESPONSIVE_MS, `first footer state after ${ms} ms`);
+    const first = panel.got('composer.session')[0];
+    assert.equal(first.live, true, 'typing and Send are allowed before the CLI has answered');
+    assert.equal(first.readOnly, false);
   } finally {
     input.release();
     t.cleanup();
@@ -125,6 +129,8 @@ function realChannel({ hangRow = false, hangOpen = false } = {}) {
     probe: async () => (log.writes.length ? [{ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: state.lastText || 'hello' } }] : []),
     agentRow: async () => { if (state.hangRow) await hang(); return { jobId: 'aa000001', cwd: DOCS, state: 'working', waitingFor: undefined }; },
     onDelivery: (sessionId, clientId, deliveryState) => log.deliveries.push([clientId, deliveryState, Date.now() - started]),
+    // As PanelInput sets it on POSIX, where the attach is wide and cannot shrink another client: the terminal stays while a turn runs.
+    keepWhileWorking: true,
   });
   return { channel, log, state, release: () => gates.splice(0).forEach((resolve) => resolve(undefined)) };
 }
@@ -177,7 +183,7 @@ test('NB-22 B2: Stop with the CLI listing hung still writes Esc, within the list
 
 // R2 is new in wave 3 QA: after a send the terminal is released with the burst, so Stop reattaches from the last known row and waits for the
 // 3 s listing bound (ROW_MS) and the 1 s settle: about 4 s to Esc with a hung CLI (measured 2026-12-22, 4.0 s). The owner rule says Stop never waits.
-test('NB-24 R2: Stop writes Esc within 250 ms although the CLI listing hangs, also after a send ended (keep the terminal until idle, or skip the settle for Stop)', { todo: 'R2: about 4 s today' }, async () => {
+test('NB-24 R2: Stop writes Esc within 250 ms although the CLI listing hangs, also after a send ended (the wide terminal stays while the turn runs)', async () => {
   const ms = await escDelayWithHungListing();
   assert.ok(ms <= RESPONSIVE_MS, `Esc after ${ms} ms`);
 });
@@ -230,10 +236,9 @@ const syncFsCounts = () => {
  * fix lands, never raise it without the owner's reason.
  */
 const SYNC_FS_ALLOWED = {
-  'src/core/host.js': { max: 6, open: 'B3 and B5', why: 'resolveProgram default `exists` and isDirectorySync (PATH scan before every CLI call)' },
-  'src/vscode/cli.js': { max: 2, open: 'B3 and B5', why: 'claudePath existsSync and jobCwd' },
-  'src/vscode/input.js': { max: 1, open: 'B5', why: 'isDirectorySync(cwd) while creating the attach terminal' },
-  'src/vscode/extension.js': { max: 1, open: 'B5', why: 'passes host.isDirectorySync to the channel' },
+  
+  'src/core/host.js': { max: 6, kept: true, why: 'the synchronous resolveProgram/resolveOnPath/isDirectorySync helpers stay for callers that pass their own `exists`; no hot path uses them any more (B3 to B5)' },
+  'src/vscode/cli.js': { max: 1, kept: true, why: 'programFromSetting default `exists`; the editor passes a memory lookup, so no call reaches it' },
   'src/vscode/moving.js': { max: 2, open: 'B5', why: 'folder checks of Move, user-triggered, not the send path' },
   'src/vscode/terminals.js': { max: 1, open: 'B5', why: 'cwd check before a terminal opens, user-triggered' },
   'src/core/grouping.js': { max: 2, open: 'B12', why: 'repo-root walk of the sessions tree, 60 s TTL, not the chat path' },
@@ -281,7 +286,7 @@ test('NB-33 B3: claudePath() called 50 times touches the disk and the PATH zero 
   assert.deepEqual(calls, []);
 });
 
-test('NB-34 B5: the attach terminal and the channel take no sync stat of the session folder', { skip: 'B5 (nonblocking-audit.md): input.js and extension.js use host.isDirectorySync; not fixed on any branch seen' }, () => {
+test('NB-34 B5: the attach terminal and the channel take no sync stat of the session folder', () => {
   const left = ['src/vscode/input.js', 'src/vscode/extension.js', 'src/vscode/cli.js'].flatMap((file) => codeLines(file).filter((l) => /isDirectorySync/.test(l.text)).map((l) => `${file}:${l.n}`));
   assert.deepEqual(left, []);
 });

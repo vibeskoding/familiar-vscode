@@ -134,6 +134,24 @@ for (const theme of Object.keys(THEMES)) {
   });
 }
 
+const GAP_REPLY = 'Branch `fix/waiting-strip`. Then `a`, `b` and (`c`) in a sentence.\n\n# Heading with `code` here\n\n| h `x` |\n|---|\n| Branch `y`. |';
+const MEASURE_GAPS = `(() => {
+  const md = [...document.querySelectorAll('.md')].find((e) => e.querySelector('p code.inline'));
+  const rect = (node, from, to) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); const b = r.getBoundingClientRect(); return b; };
+  return [...md.querySelectorAll('code.inline')].map((c) => {
+    const box = c.getBoundingClientRect();
+    const prev = c.previousSibling;
+    const next = c.nextSibling;
+    // The visible gap: from the nearest drawn character (spaces skipped) to the chip border.
+    const drawn = (node, dir) => { if (!node || node.nodeType !== 3) return null; const i = dir < 0 ? node.data.search(/\\S\\s*$/) : node.data.search(/\\S/); return i < 0 ? null : rect(node, i, i + 1); };
+    const level = (r) => r && r.bottom > box.top + 2 && r.top < box.bottom - 2 ? r : null; // a neighbour on another line has no gap to measure
+    const before = level(drawn(prev, -1));
+    const after = level(drawn(next, 1));
+    const text = c.textContent;
+    return { text, in: c.closest('table') ? 'cell' : c.closest('h1,h2,h3') ? 'heading' : 'p', beforeChar: prev && prev.nodeType === 3 ? prev.data.slice(-1) : null, afterChar: next && next.nodeType === 3 ? next.data[0] : null, gapBefore: before ? box.left - before.right : null, gapAfter: after ? after.left - box.right : null, padL: parseFloat(getComputedStyle(c).paddingLeft), padR: parseFloat(getComputedStyle(c).paddingRight), padT: parseFloat(getComputedStyle(c).paddingTop), lines: c.getClientRects().length, space: (() => { const s = document.createElement('span'); s.textContent = '\\u00a0'; c.parentElement.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return w; })() };
+  });
+})()`;
+
 const MEASURE_OVERFLOW = `(() => {
   const scroller = document.querySelector('.tx-scroller');
   const md = [...document.querySelectorAll('.md')].find((e) => e.querySelector('li'));
@@ -150,6 +168,47 @@ for (const width of [320, 400, 600, 900]) {
       assert.ok(m.scroll <= m.client, `scroller scrollWidth ${m.scroll} > clientWidth ${m.client}`);
       assert.ok(m.doc <= m.view, `document scrollWidth ${m.doc} > viewport ${m.view}`);
       assert.deepEqual(m.outside, [], 'elements past the right edge of the column');
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+// Gaps are measured from the nearest drawn character to the chip border, at the 13 px body size: a word space is 4 px, so the chip pulls in by 1 px (3 px left)
+// (owner request: too far from the text) but not touch it; before a full stop or comma the chip adds no gap of its own; the inner padding stays at 6 and 1.
+const SPACE_GAP = [2, 3.5];
+const SPACE_GAP_AFTER = [2, 4.5]; // a plain word space: the chip pulls in only at its start, so a full stop keeps its own gap
+const PUNCT_GAP = [-1, 1];
+const MIN_PAD_X = 6;
+const MIN_CELL_PAD_X = 4; // a table cell keeps the narrower chip padding of the table metrics (fix/tables, tx-cell-chip-pad-x)
+const MIN_PAD_Y = 1;
+
+for (const width of [320, 400, 600]) {
+  test(`the gap between inline code and its neighbours is tight and the inner padding is kept, at ${width} px`, { skip }, async () => {
+    const t = new Transcript();
+    t.user('ok');
+    t.text(GAP_REPLY);
+    t.user('y');
+    const file = path.join(tempDir('test-inline-gap-'), 's.jsonl');
+    fs.writeFileSync(file, t.text_());
+    const stand = new StandIn({ file, scroll: null, working: null, bookmarks: [] });
+    const page = await browser.openPage(chrome, server, { width, height: 1400 });
+    page.onMessage = stand.attach(page);
+    try {
+      await browser.load(page);
+      await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 2", { what: 'the items' });
+      const chips = await page.evaluate(MEASURE_GAPS);
+      assert.equal(chips.length, 7);
+      for (const c of chips) {
+        const label = `${c.in} chip "${c.text}"`;
+        const minX = c.in === 'cell' ? MIN_CELL_PAD_X : MIN_PAD_X;
+        assert.ok(c.padL >= minX && c.padR >= minX && c.padT >= MIN_PAD_Y, `${label}: padding ${c.padL}/${c.padR}/${c.padT}`);
+        assert.equal(c.lines, 1, `${label} stays on one line`);
+        if (c.gapBefore !== null && c.beforeChar === ' ') assert.ok(c.gapBefore >= SPACE_GAP[0] * (c.space / 4) && c.gapBefore <= SPACE_GAP[1] * (c.space / 4), `${label}: gap before ${c.gapBefore}`);
+        if (c.gapBefore !== null && c.beforeChar === '(') assert.ok(c.gapBefore >= PUNCT_GAP[0] && c.gapBefore <= PUNCT_GAP[1], `${label}: gap after a bracket ${c.gapBefore}`);
+        if (c.gapAfter !== null && /[.,)]/.test(c.afterChar)) assert.ok(c.gapAfter >= PUNCT_GAP[0] && c.gapAfter <= PUNCT_GAP[1], `${label}: gap before "${c.afterChar}" ${c.gapAfter}`);
+        if (c.gapAfter !== null && c.afterChar === ' ') assert.ok(c.gapAfter >= SPACE_GAP_AFTER[0] && c.gapAfter <= SPACE_GAP_AFTER[1] * (c.space / 4), `${label}: gap after ${c.gapAfter}`);
+      }
     } finally {
       await page.close();
     }

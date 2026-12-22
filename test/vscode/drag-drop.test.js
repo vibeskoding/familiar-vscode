@@ -60,11 +60,12 @@ test('dragging puts only the ids of session rows in the transfer', () => {
   }
 });
 
-test('parseSessionIds keeps only distinct valid session ids of a JSON array, at most 500', () => {
-  assert.deepEqual(parseSessionIds(JSON.stringify([sid(1), sid(1), 'x', 5, null, '../etc', sid(2)]), 500), [sid(1), sid(2)]);
-  for (const bad of ['', 'not json', '{"a":1}', '"x"', 'null', '5']) assert.deepEqual(parseSessionIds(bad, 500), [], bad);
+test('parseSessionIds keeps only distinct valid session ids of a JSON array, however many', () => {
+  assert.deepEqual(parseSessionIds(JSON.stringify([sid(1), sid(1), 'x', 5, null, '../etc', sid(2)])), [sid(1), sid(2)]);
+  for (const bad of ['', 'not json', '{"a":1}', '"x"', 'null', '5']) assert.deepEqual(parseSessionIds(bad), [], bad);
   const many = Array.from({ length: 600 }, (_, i) => `0d7c1f2e-3a4b-4c5d-8e6f-${String(i).padStart(12, '0')}`);
-  assert.equal(parseSessionIds(JSON.stringify(many), 500).length, 500);
+  assert.equal(parseSessionIds(JSON.stringify(many)).length, 600, 'a drop of 600 sessions keeps all 600');
+  assert.equal(parseSessionIds(JSON.stringify(many), 500).length, 500, 'a caller may still ask for fewer');
 });
 
 test('a drop on a row of this window\'s folder (it has no folder node) moves every dragged session there after one question that names the count, the sources and the target', async () => {

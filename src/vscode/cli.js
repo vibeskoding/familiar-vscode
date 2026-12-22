@@ -35,8 +35,11 @@ const failureText = (err, what) => (isMissing(err) || isTimeout(err) ? cliMessag
 /** Working directory for a CLI call that must not depend on a workspace folder (global listings). */
 const globalCwd = () => os.homedir();
 
-/** Working directory of a job command (`stop`, `rm`, ...), which names its job by id: `cwd`, or the home folder when it is gone. */
-const jobCwd = (cwd) => (cwd !== undefined && host.isDirectorySync(cwd) ? cwd : globalCwd());
+/**
+ * Working directory of a job command (`stop`, `rm`, ...), which names its job by id: `cwd`, or the home folder when it is gone or does not answer
+ * (an asynchronous stat that is given up after the host's limit, so a dead share never stalls the extension host).
+ */
+const jobCwd = async (cwd) => (cwd !== undefined && await host.isDirectoryWithin(cwd) ? cwd : globalCwd());
 
 /**
  * A program path from a setting: empty means "use the default lookup" (undefined); anything else must be an absolute

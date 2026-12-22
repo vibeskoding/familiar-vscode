@@ -26,8 +26,10 @@ const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$
 const EDGE_BLANKS = /^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
 const viewText = (text) => text.replace(PASTE_TAG_LINE, '').replace(EDGE_BLANKS, '');
 
-/** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
-const CLAMP_MIN_CHARS = 90;
+/** A message of more rendered lines than this starts collapsed to two (Q-24); one of 4 lines or fewer is never collapsed. */
+const COLLAPSE_ABOVE_LINES = 8;
+/** A one-line message of at most this many characters is a single flat element: it cannot render to more than a few lines, so it never collapses. */
+const FLAT_MAX_CHARS = 90;
 
 /** A template's `{name}` placeholders filled from `vars`. */
 const fillText = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
@@ -123,16 +125,16 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const used = new Set();
     const parts = textParts(text, item, used);
     const shown = text.trim() !== '';
-    const long = shown && (text.length > CLAMP_MIN_CHARS || text.includes('\n'));
     const loose = Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false));
-    // A short message with no chip is one element, the bubble that holds its text; a long one or one with chips keeps the text in its own box.
-    const flat = shown && !long && !loose.length;
+    // A short message with no chip is one element, the bubble that holds its text (it can never reach the collapse line count, even at 320 px);
+    // any other keeps the text in its own box, with a chevron that the page shows only when the message renders to more than COLLAPSE_ABOVE_LINES lines.
+    const flat = shown && text.length <= FLAT_MAX_CHARS && !text.includes('\n') && !loose.length;
     const slash = shown && SLASH_COMMAND.test(text) ? ' slash' : '';
     const label = { role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria'), 'aria-description': sentAt(item.ts) };
-    const bubble = flat ? h('div', { class: `bubble bubble-text${slash}`, ...label }, ...parts) : h('div', { class: `bubble${long ? ' clampable' : ''}`, ...label },
+    const bubble = flat ? h('div', { class: `bubble bubble-text${slash}`, ...label }, ...parts) : h('div', { class: 'bubble', ...label },
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
-      long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
+      shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
     return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item));
   }
 
@@ -314,7 +316,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
       else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));
-      else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
+      else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }), ...largeBody(item, r.bigRec, r.big));
       else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
     }
@@ -388,7 +390,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return wrap;
   }
 
-  /** One part (stdout or stderr) of a shell command's output: folded like a tool output, dropped when empty. */
+  /** One part (stdout or stderr) of a shell command's output: closed by default under a chevron (FC-SHL-11), dropped when empty. */
   function shellPart(item, rowIndex, text, labelKey) {
     const key = `${item.i}:${rowIndex}`;
     const full = ui.full.has(key);
@@ -397,11 +399,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const lineTotal = body.replace(/\n$/, '').split('\n').length;
     const long = lineTotal > OUTPUT_LINES;
     const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
-    return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` },
-      h('div', { class: 'shell-label muted', text: t(labelKey) }),
+    const open = ui.openGroups.has(`s${key}`);
+    const label = t(labelKey);
+    const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
+    return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` }, head, ...(open ? [
       h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
       long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
-      cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined);
+      cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined,
+    ] : []));
   }
 
   /** A command the user ran with `!` (not a model tool call): the command after a `$` in a code box, then its output and errors. */
@@ -448,8 +453,28 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return wrap;
   }
 
-  function note(cls, glyph, text, action) {
-    return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action);
+  function note(cls, glyph, text, action, ...more) {
+    return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action, ...more);
+  }
+
+  /**
+   * The text of a large record (over 1 MiB) drawn in pages, never refused: the first page is asked for when the record is first drawn, and a
+   * button brings the next one for as long as there is one (`ui.large` holds the pages; `ui.askLarge` asks the host). The block is one text
+   * node with an inner scroll, so the DOM stays small whatever the size. O(pages drawn).
+   */
+  function largeBody(item, rec, total) {
+    if (!Number.isInteger(rec)) return [];
+    let state = ui.large.get(rec);
+    if (!state) {
+      state = { parts: [], next: 0, total, waiting: true };
+      ui.large.set(rec, state);
+      ui.askLarge(item.i, rec, 0);
+    }
+    const left = state.next === undefined ? 0 : state.total - state.next;
+    return [
+      state.parts.length ? h('pre', { class: 'block notice-detail code-text large-text', tabindex: '0', text: state.parts.join('') }) : undefined,
+      left > 0 ? h('button', { type: 'button', class: 'link-button', 'data-act': 'large-more', 'data-rec': String(rec), 'aria-disabled': String(state.waiting), text: t('trn.large.more', { size: format.size(left, t) }) }) : undefined,
+    ].filter(Boolean);
   }
 
   function render(item) {
@@ -463,7 +488,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     else if (item.k === 'error') el = note('error', 'error', item.text);
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'));
     else if (item.k === 'large') {
-      el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));
+      el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }), ...largeBody(item, item.rec, item.size));
     } else el = note('unsupported', 'info', t('trn.unsupported', { kind: String(item.type || '?').slice(0, 40) + (String(item.type || '').length > 40 ? '\u2026' : '') }));
     el.dataset.i = String(item.i);
     el.dataset.k = item.k;
@@ -473,4 +498,4 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   return { render, clock, reachUser };
 }
 
-module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, CLAMP_MIN_CHARS };
+module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, COLLAPSE_ABOVE_LINES };

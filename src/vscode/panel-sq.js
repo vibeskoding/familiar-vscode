@@ -42,6 +42,7 @@ class PanelSideQuestion {
   /** Add the handlers of the `sq.*` messages to `router`, take over the `/btw` and menu events, and follow the panel's events. */
   register(router) {
     router
+      .on('sq.open', (entry) => this.open(entry))
       .on('sq.ask', (entry, msg) => this.ask(entry, msg.text))
       .on('sq.retry', (entry, msg) => this.retry(entry, msg.id))
       .on('sq.copy', (entry, msg) => this.copy(entry, msg.id))

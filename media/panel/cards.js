@@ -400,11 +400,26 @@
   /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
   const visible = (node) => !el.list.clientHeight || node.offsetTop < el.list.scrollTop + el.list.clientHeight && node.offsetTop + node.offsetHeight > el.list.scrollTop;
 
+  let noticeWords = '';
+
+  /** The waiting strip: an info glyph and the text (LC-245), built only while it shows, so the page holds none of it at rest. */
+  function showNotice(words) {
+    el.region.setAttribute('data-notice', String(words !== ''));
+    if (noticeWords === words) return;
+    noticeWords = words;
+    el.notice.textContent = '';
+    if (!words) return;
+    const span = document.createElement('span');
+    span.className = 'crd-notice-text';
+    span.textContent = words;
+    el.notice.append(glyph('info', 'crd-notice-glyph'), span);
+  }
+
   function refresh() {
     const all = [...entries.values()];
     el.region.hidden = !all.length && notice === 'none';
     el.notice.hidden = notice === 'none' || all.some((e) => OPEN_STATES.includes(e.card.state));
-    el.notice.textContent = NOTICES[notice] ? t(NOTICES[notice]) : '';
+    showNotice(NOTICES[notice] && !el.notice.hidden ? t(NOTICES[notice]) : '');
     const bar = logic.needsBar(all.map((e) => ({ pending: OPEN_STATES.includes(e.card.state), inView: !e.node || visible(e.node) })));
     el.bar.hidden = !bar.show;
     el.barText.textContent = bar.waiting >= 2 ? t('need.bar.n', { n: bar.waiting }) : t('need.bar');

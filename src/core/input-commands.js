@@ -7,7 +7,6 @@ const host = require('./host');
 const { SingleFlight } = require('./util');
 
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,99}$/;
-const MAX_COMMANDS = 2000;
 const LIST_TIMEOUT_MS = 30000;
 const LIST_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHED_FOLDERS = 20;
@@ -47,7 +46,7 @@ function classify(name) {
 /**
  * The commands of an `init` event: `{ names: [...], terminal: [...] }` from the output of `claude -p ... --output-format stream-json`,
  * one JSON object per line; undefined when no init event carries `slash_commands`. A leading slash is dropped, a name that is not a
- * plain command word is skipped, and at most MAX_COMMANDS are kept. `terminal_slash_commands` is optional (observed, not documented). O(output).
+ * plain command word is skipped; none is dropped for their number. `terminal_slash_commands` is optional (observed, not documented). O(output).
  */
 function parseInit(output) {
   for (const line of String(output).split('\n')) {
@@ -59,7 +58,7 @@ function parseInit(output) {
       continue;
     }
     if (!event || event.type !== 'system' || event.subtype !== 'init' || !Array.isArray(event.slash_commands)) continue;
-    const clean = (list) => [...new Set((Array.isArray(list) ? list : []).filter((n) => typeof n === 'string').map((n) => n.replace(/^\//, '')).filter((n) => NAME.test(n)))].slice(0, MAX_COMMANDS);
+    const clean = (list) => [...new Set((Array.isArray(list) ? list : []).filter((n) => typeof n === 'string').map((n) => n.replace(/^\//, '')).filter((n) => NAME.test(n)))];
     return { names: clean(event.slash_commands), terminal: clean(event.terminal_slash_commands) };
   }
   return undefined;
@@ -122,4 +121,4 @@ class CommandRegistry {
   }
 }
 
-module.exports = { CLASS, DETACH, DIALOG, TEXT, MAX_COMMANDS, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };
+module.exports = { CLASS, DETACH, DIALOG, TEXT, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };

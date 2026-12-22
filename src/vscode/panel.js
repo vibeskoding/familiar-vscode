@@ -38,6 +38,7 @@ const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
+const { DiagramViewer } = require('./panel-diagram');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -133,13 +134,15 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('history.open', (entry) => this.sessions.openHistory(entry))
-      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query))
+      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query, msg.rows))
       .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
       .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // ---- E3 ----
     this.transcripts.attach(this.router);
+    // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
+    this.diagrams = new DiagramViewer({ extensionPath: context.extensionPath }).register(this.router);
     new PanelSessionStates().attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
@@ -197,7 +200,6 @@ class ChatPanels {
       ...this.diffs.register(),
       this.events,
       // ---- E3 ----
-      ...this.transcripts.register(),
       ...this.agentsPanes.register(),
     ];
   }
@@ -398,7 +400,7 @@ class ChatPanels {
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);
     this.composer.onReady(entry).catch(NOOP);
-    this.cards.onReady(entry);
+    this.cards.onReady(entry).catch(NOOP);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
@@ -626,6 +628,7 @@ class ChatPanels {
   dispose() {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
+    this.diagrams.dispose();
     this.composer.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);

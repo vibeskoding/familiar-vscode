@@ -7,10 +7,13 @@
   const bridge = window.familiarPanel;
   if (!bridge) return;
   const byId = (id) => document.getElementById(id);
-  const el = { button: byId('history'), pop: byId('history-pop'), search: byId('history-search'), list: byId('history-list'), status: byId('history-status') };
+  const el = { button: byId('history'), pop: byId('history-pop'), search: byId('history-search'), list: byId('history-list'), status: byId('history-status'), more: byId('history-more') };
   const DEBOUNCE_MS = 120;
   const OPTION_PREFIX = 'history-option-';
 
+  /** Rows one press of Show more adds (the host's first page is the same size); a new query starts again at the first page. */
+  const PAGE_ROWS = 100;
+  let keepActive = false;
   let isOpen = false;
   let rows = [];
   let active = -1;
@@ -68,7 +71,9 @@
     el.list.replaceChildren(...rows.map(option));
     el.list.hidden = rows.length === 0;
     el.status.textContent = statusOf(msg);
-    setActive(0);
+    el.more.hidden = !(msg.total > rows.length);
+    setActive(keepActive ? Math.min(Math.max(active, 0), rows.length - 1) : 0);
+    keepActive = false;
   }
 
   function open() {
@@ -77,6 +82,7 @@
     el.search.value = '';
     el.list.replaceChildren();
     el.status.textContent = '';
+    el.more.hidden = true;
     el.pop.hidden = false;
     el.button.setAttribute('aria-expanded', 'true');
     el.search.focus();
@@ -114,6 +120,12 @@
   el.search.addEventListener('input', () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => bridge.post('history.query', { query: el.search.value }), DEBOUNCE_MS);
+  });
+  el.more.addEventListener('mousedown', (event) => event.preventDefault());
+  el.more.addEventListener('click', () => {
+    keepActive = true;
+    bridge.post('history.query', { query: el.search.value, rows: rows.length + PAGE_ROWS });
+    el.search.focus();
   });
   el.search.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown') setActive(active + 1);

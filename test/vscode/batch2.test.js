@@ -1004,11 +1004,15 @@ test('the guard recognises "modal: true" in its spellings and not unrelated text
   for (const no of ['{ modal: false }', 'modal: trueish', 'modality: true', 'const modal = true', '// no modal at all', 'modal: !x']) assert.doesNotMatch(no, MODAL_TRUE);
 });
 
-test('no file of src/vscode asks for a modal dialog', () => {
+// Decision #25 (FC-CMP-16): the chat panel's mode steps are confirmed in a modal dialog of the host. `notify.js` builds it and `panel-composer.js` asks for it; nothing else may.
+const MODAL_ALLOWED = ['src/vscode/notify.js', 'src/vscode/panel-composer.js'];
+
+test('only the mode step of the chat panel asks for a modal dialog (decision #25)', () => {
   const files = sourceFiles(path.join(REPO, 'src', 'vscode'));
   assert.ok(files.length >= 15, `${files.length} source files found`);
-  const offenders = files.filter((f) => MODAL_TRUE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(REPO, f));
-  assert.deepEqual(offenders, []);
+  const offenders = files.filter((f) => MODAL_TRUE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(REPO, f).split(path.sep).join('/'));
+  assert.deepEqual(offenders.filter((f) => !MODAL_ALLOWED.includes(f)), []);
+  assert.equal(fs.readFileSync(path.join(REPO, 'src/vscode/panel-composer.js'), 'utf8').match(/modal\s*:\s*true/g).length, 1, 'one call asks for a modal');
 });
 
 

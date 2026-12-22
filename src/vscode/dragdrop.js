@@ -9,7 +9,6 @@ const { ids, model, text } = require('../core');
 const { folders } = require('./editor');
 
 const MIME = 'application/vnd.code.tree.familiar.session';
-const MAX_DROPPED = 500;
 // The context values of a custom group of Background: the group named by the user, and Ungrouped; `.running` marks a group with a running session.
 const NAMED_GROUP = /^background\.group(\.running)?$/;
 const UNGROUPED = /^background\.ungrouped(\.running)?$/;
@@ -56,7 +55,7 @@ class SessionDrops {
   async handleDrop(target, dataTransfer) {
     const item = dataTransfer.get(MIME);
     if (!item) return;
-    const sessions = this.sessionsOf(ids.parseSessionIds(await item.asString(), MAX_DROPPED));
+    const sessions = this.sessionsOf(ids.parseSessionIds(await item.asString()));
     if (!sessions.length) return;
     if (this.deps.view === 'background' && this.deps.groupBy() === 'custom') {
       await this.assign(target, sessions);

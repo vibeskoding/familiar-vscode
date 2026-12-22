@@ -21,7 +21,6 @@ const COPY = Object.freeze({
   'sq.error': 'Could not get an answer: {reason}',
   'sq.readonly': 'This session is open elsewhere. Earlier answers stay readable.',
   'sq.older': '{n} older questions',
-  'sq.tooLong': 'A question can have up to 2,000 characters',
   'sq.announce.ok': 'Answer ready',
   'sq.announce.fail': 'Could not get an answer',
   'sq.undo': 'Undo', // ours

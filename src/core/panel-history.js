@@ -7,13 +7,12 @@ const model = require('./model');
 const search = require('./search');
 const text = require('./text');
 const { copy } = require('./panel-copy');
-const { HISTORY_MAX_ROWS, MAX_TITLE_CHARS } = require('./panel-protocol');
+const { HISTORY_PAGE_ROWS, MAX_TITLE_CHARS } = require('./panel-protocol');
 
 const MS_PER_MINUTE = 60000;
 const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
 /** The list shows at most this many sessions: a quick pick of tens of thousands of rows helps nobody. */
-const MAX_ENTRIES = 2000;
 
 /** `now`, `5m`, `13h` or `3d`: how long ago `ms` was; empty when unknown; a time in the future reads as now. O(1). */
 function relativeTime(ms, now = Date.now()) {
@@ -65,11 +64,11 @@ function tabTitle(rows, folders) {
 
 /**
  * `[{ sessionId, label, cwd, at, time }]` for the sessions in `rows` (listing rows and project rows, mixed), one per session id,
- * newest activity first (ties by label), at most `max`. A row of another shape, a session a newer one continued, and a chat with no
+ * newest activity first (ties by label); every session is kept. A row of another shape, a session a newer one continued, and a chat with no
  * conversation yet are left out. The label is `labelOf` the rows of the session.
  * O(n log n) time, O(n) space.
  */
-function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
+function historyEntries(rows, now = Date.now()) {
   const bySession = new Map();
   for (const row of rows) {
     if (!row || !ids.isSessionId(row.sessionId) || row.continued || (row.empty && !row.pid)) continue;
@@ -80,7 +79,7 @@ function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
   }
   const entries = [...bySession.values()].map(({ name, title, ...e }) => ({ ...e, label: labelFrom({ name, title, cwd: e.cwd }), time: relativeTime(e.at, now) }));
   entries.sort((a, b) => b.at - a.at || a.label.localeCompare(b.label));
-  return entries.slice(0, max);
+  return entries;
 }
 
 /** The name of the folder `cwd` as one clean line; empty when `cwd` is not a string. O(length). */
@@ -106,10 +105,10 @@ async function filterEntries(entries, query, { messagesOf = async () => [], isCa
   return entries.filter((e) => keep.has(e.sessionId));
 }
 
-/** `{ shown, rows }` for the popover: the first `max` entries and, for each, `{ n, label, time, folder }` (`n` is its place in `shown`). O(max). */
-function pageOf(entries, max = HISTORY_MAX_ROWS) {
+/** `{ shown, rows }` for the popover: the first `max` entries (one page; the popover's button asks for more) and, for each, `{ n, label, time, folder }` (`n` is its place in `shown`). O(max). */
+function pageOf(entries, max = HISTORY_PAGE_ROWS) {
   const shown = entries.slice(0, max);
   return { shown, rows: shown.map((e, n) => ({ n, label: e.label.slice(0, MAX_TITLE_CHARS), time: e.time, folder: folderOf(e.cwd).slice(0, MAX_TITLE_CHARS) })) };
 }
 
-module.exports = { historyEntries, labelOf, tabTitle, isNamed, relativeTime, filterEntries, pageOf, folderOf, MAX_ENTRIES };
+module.exports = { historyEntries, labelOf, tabTitle, isNamed, relativeTime, filterEntries, pageOf, folderOf };

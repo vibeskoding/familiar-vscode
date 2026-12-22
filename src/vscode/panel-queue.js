@@ -44,7 +44,7 @@ class PanelQueue {
   of(entry) {
     let held = this.entries.get(entry);
     if (!held) {
-      held = { queue: new SendQueue(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0 };
+      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0 };
       this.entries.set(entry, held);
       this.live.add(entry);
     }
@@ -67,16 +67,16 @@ class PanelQueue {
     const held = this.of(entry);
     const sessionId = entry.state.sessionId;
     if (!held.loaded && sessionId && this.memento) {
-      const saved = (this.memento.get(QUEUE_KEY) || {})[sessionId];
-      if (Array.isArray(saved)) held.queue = new SendQueue(saved);
       held.loaded = true;
+      const saved = (this.memento.get(QUEUE_KEY) || {})[sessionId];
+      if (Array.isArray(saved)) this.load(entry, new SendQueue(saved).list()).catch(NOOP);
     }
     this.post(entry);
     this.watch(entry);
   }
 
   post(entry) {
-    const items = this.of(entry).queue.list().map((i) => ({ id: i.id, text: i.text.slice(0, protocol.MAX_SEND_CHARS), files: i.files.map((f) => ({ kind: f.kind, name: f.name })) }));
+    const items = this.of(entry).queue.list().map((i) => ({ id: i.id, text: i.text.slice(0, protocol.MAX_SEND_CHARS), files: i.files.map((f) => ({ kind: f.kind, name: f.name })), unconfirmed: i.unconfirmed === true }));
     this.composer.panels.post(entry, panelProtocol.message('queue.items', { items }));
   }
 
@@ -84,8 +84,9 @@ class PanelQueue {
     const sessionId = entry.state.sessionId;
     if (!this.memento || !sessionId) return;
     const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
-    const held = this.of(entry).queue;
-    if (held.length) map[sessionId] = held.toJSON();
+    const { queue, outbox } = this.of(entry);
+    const items = [...queue.toJSON(), ...outbox.values()];
+    if (items.length) map[sessionId] = items;
     else delete map[sessionId];
     await this.memento.update(QUEUE_KEY, map);
   }
@@ -102,14 +103,74 @@ class PanelQueue {
     this.changed(entry);
   }
 
+  // ---------- written, not yet seen ----------
+
+  /**
+   * What was saved: held items come back as they were; a written item not seen yet is looked up in the transcript (delivered: forgotten), else it
+   * is tracked again (or, without a channel to track it, kept as not confirmed). Nothing saved is ever dropped unseen.
+   */
+  async load(entry, saved) {
+    const held = this.of(entry);
+    const written = saved.filter((i) => i.sentAt !== undefined);
+    for (const item of saved.filter((i) => i.sentAt === undefined)) held.queue.add(item);
+    for (const item of written) held.outbox.set(item.id, item);
+    this.changed(entry);
+    if (!written.length) return;
+    const { composer } = this;
+    const sessionId = entry.state.sessionId;
+    const found = typeof composer.input.delivered === 'function' ? await composer.input.delivered(sessionId, written).catch(() => new Set()) : new Set();
+    for (const item of written) {
+      if (found.has(item.id)) held.outbox.delete(item.id);
+      else if (typeof composer.input.adopt === 'function') {
+        composer.state(entry).pending.set(item.id, { text: item.text, state: 'queued', files: item.files });
+        composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'queued', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+        composer.input.adopt(sessionId, item.id, item.text, item.sentAt);
+      } else this.unconfirmed(entry, item.id);
+    }
+    this.changed(entry);
+    composer.track();
+  }
+
+  /** Keep `item` (`{ id, text, files, named }`) saved from before it is written until the transcript shows it. */
+  sending(entry, item) {
+    this.of(entry).outbox.set(item.id, { ...item, unconfirmed: false, sentAt: this.clock() });
+    this.save(entry).catch(NOOP);
+  }
+
+  /** Nothing was written for `id`. */
+  forget(entry, id) {
+    if (this.of(entry).outbox.delete(id)) this.save(entry).catch(NOOP);
+  }
+
+  /** The transcript shows `id`: it leaves the saved state, and the queue too when it was kept there as not confirmed. */
+  seen(entry, id) {
+    const held = this.of(entry);
+    this.forget(entry, id);
+    const kept = held.queue.list().find((i) => i.id === id);
+    if (kept && kept.unconfirmed && held.queue.remove(id)) this.changed(entry);
+  }
+
+  /** `id` was written or tried and is not in the transcript: it goes back above the box, marked, with its actions. True when it did. */
+  unconfirmed(entry, id) {
+    const held = this.of(entry);
+    const item = held.outbox.get(id);
+    if (!item) return false;
+    held.outbox.delete(id);
+    const { sentAt, ...rest } = item;
+    held.queue.add({ ...rest, unconfirmed: true }, 0);
+    this.composer.state(entry).pending.delete(id);
+    this.changed(entry);
+    return true;
+  }
+
   // ---------- the poll that sends the next item ----------
 
   /** Run the timer while something is held; it ends by itself when the queue is empty or the panel is gone. */
   watch(entry) {
     const held = this.of(entry);
-    if (held.timer !== undefined || !held.queue.length || entry.disposed) return;
+    if (held.timer !== undefined || !held.queue.first() || entry.disposed) return;
     held.timer = this.timers.set(() => {
-      if (entry.disposed || !held.queue.length) this.stop(entry);
+      if (entry.disposed || !held.queue.first()) this.stop(entry);
       else this.pump(entry).catch(NOOP);
     }, POLL_MS);
     // The poll never keeps the process alive by itself.
@@ -161,6 +222,7 @@ class PanelQueue {
     const gone = held.queue.remove(id);
     if (!gone) return;
     const { item } = gone;
+    this.sending(entry, item);
     this.changed(entry);
     const composerState = composer.state(entry);
     const full = attachments.withMentions(logic.sanitize(item.text), [...item.files.map((f) => f.path), ...item.named]);
@@ -172,12 +234,14 @@ class PanelQueue {
     if (result.status === 'refused' || result.status === 'noLive' || result.status === 'detach') {
       // Nothing was written: the item goes back in its place, and the page draws it as queued again.
       composerState.pending.delete(item.id);
+      this.forget(entry, item.id);
       held.queue.add(item, gone.index);
       this.changed(entry);
       if (result.status !== 'detach') composer.report(entry, undefined, result);
       return;
     }
     composer.recordOwners(sessionId, item.files).catch(NOOP);
+    if (result.status === 'failed') this.unconfirmed(entry, item.id);
     composer.report(entry, item.id, result);
     composer.track();
   }
@@ -227,7 +291,7 @@ class PanelQueue {
     const held = this.of(entry);
     if (this.notReady(entry)) return true;
     if (isCommand(text)) return false;
-    if (held.queue.length) return true;
+    if (held.queue.first()) return true;
     if ((this.composer.state(entry).facts || {}).working !== true) return false;
     const sessionId = entry.state.sessionId;
     let timer;

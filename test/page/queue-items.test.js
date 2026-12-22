@@ -217,3 +217,46 @@ test('queue items: an item that leaves while its edit popup is open closes the p
   }
 });
 
+
+/** A real pointer: move onto the element, then press and release where it is drawn, so whatever covers it takes the click instead. */
+async function pointerClick(page, selector) {
+  const centre = () => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const mouse = (type, { x, y }) => page.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+  await mouse('mouseMoved', await centre());
+  await page.frames();
+  const at = await centre();
+  const top = await page.evaluate(`(() => { const hit = document.elementFromPoint(${at.x}, ${at.y}); return Boolean(hit) && Boolean(hit.closest(${JSON.stringify(selector)})); })()`);
+  await mouse('mousePressed', at);
+  await mouse('mouseReleased', at);
+  await page.frames();
+  return top;
+}
+
+test('queue items: a real pointer reaches each of the three buttons of a hovered item, and each does its action', { skip }, async () => {
+  const { page, done, posted } = await queuePage();
+  try {
+    await page.post(queueItems([heldItem('a', 'a long enough message to be a real item'), heldItem('b', 'woi')]));
+    await page.frames();
+    for (const item of ['.qi:nth-child(1)', '.qi:nth-child(2)']) {
+      assert.equal(await pointerClick(page, `${item} .qi-sendNow`), true, `${item}: nothing covers Send now`);
+      assert.equal(posted.at(-1).type, 'queue.sendNow');
+      assert.equal(await pointerClick(page, `${item} .qi-edit`), true, `${item}: nothing covers Edit`);
+      assert.equal(await page.evaluate("document.querySelector('.qi-layer').hidden"), false, 'the dialog opened');
+      assert.equal(await pointerClick(page, '.qi-cancel'), true, 'nothing covers Cancel');
+      assert.equal(await page.evaluate("document.querySelector('.qi-layer').hidden"), true);
+    }
+    assert.equal(await pointerClick(page, '.qi:nth-child(2) .qi-edit'), true);
+    assert.equal(await pointerClick(page, '#qi-field'), true);
+    await page.send('Input.insertText', { text: ' edited' });
+    assert.equal(await pointerClick(page, '.qi-save'), true, 'nothing covers Save');
+    assert.equal(posted.at(-1).type, 'queue.edit');
+    assert.match(posted.at(-1).text, / edited/);
+    assert.equal(await pointerClick(page, '.qi:nth-child(1) .qi-remove'), true, 'nothing covers Remove');
+    assert.deepEqual([posted.at(-1).type, posted.at(-1).id], ['queue.remove', 'a']);
+    assert.equal(await pointerClick(page, '.qi-undo'), true, 'nothing covers Undo');
+    assert.equal(posted.at(-1).type, 'queue.undo');
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});

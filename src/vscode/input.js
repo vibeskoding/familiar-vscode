@@ -14,6 +14,8 @@ const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
 const { RecordTail } = require('../core/record-tail');
+const { locateTranscript } = require('../core/panel-follow');
+const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
@@ -133,7 +135,8 @@ class PanelInput {
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
   async records(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
     const row = await this.agentRow(sessionId, { maxAgeMs });
-    const file = sources.transcriptOf(sessionId, (row && row.cwd) || cwd, this.configDir);
+    // A session can work in another folder than the one it was started in (`/cd`, a worktree): the file is then found by its id.
+    const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: (row && row.cwd) || cwd });
     if (!file) return [];
     try {
       return await this.tailOf(file).read();
@@ -165,6 +168,36 @@ class PanelInput {
     // These commands change the list of commands: read it again next time.
     if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
     return result;
+  }
+
+  adopt(sessionId, clientId, text, sentAt) {
+    this.channel.adopt(sessionId, clientId, text, sentAt);
+  }
+
+  /**
+   * The ids of `items` (`{ id, text, sentAt }`) whose prompt the whole transcript shows, one record per item: used once, after a reload, when the
+   * record may be far above the tail. A stream, O(file) time and one line of memory.
+   */
+  async delivered(sessionId, items) {
+    const found = new Set();
+    const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS }).catch(() => undefined);
+    const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: row && row.cwd });
+    if (!file) return found;
+    const waiting = items.map((i) => ({ ...i, key: probes.matchKey(i.text) }));
+    try {
+      for await (const line of readLines(file)) {
+        if (!waiting.length) break;
+        if (!line.includes('"user"') && !line.includes('"queued_command"')) continue;
+        for (const record of probes.parseTail(line)) {
+          if (probes.inputKind(record) !== 'prompt') continue;
+          const at = waiting.findIndex((w) => Date.parse(record.timestamp) >= w.sentAt && probes.matchKey(probes.userText(record)) === w.key);
+          if (at >= 0) found.add(waiting.splice(at, 1)[0].id);
+        }
+      }
+    } catch {
+      return found;
+    }
+    return found;
   }
 
   stop(sessionId) {

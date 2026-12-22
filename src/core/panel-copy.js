@@ -193,6 +193,7 @@ const COPY = Object.freeze({
   'trn.retry': 'Retry',
   'trn.expandMsg': 'Show the full message',
   'trn.collapseMsg': 'Show less',
+  'trn.quote.more': 'Show more',
   'trn.attach.n': 'Image {n}',
   'trn.attach.open': 'Open image {n}',
   'trn.pinned.aria': 'Your last message, pinned',

@@ -8,7 +8,11 @@
 // "Coming soon" until that epic says it handles the event).
 const { copy } = require('./panel-copy');
 
-/** The rows that draw a switch at the right (FC-MNU-04, FC-CMP-04); `facts.switches[id]` says whether it is on. */
+/**
+ * The rows that draw a switch at the right (FC-MNU-04, FC-CMP-04). `facts.switches[id]` is true or false only when the state was read; any
+ * other value means unknown, and the row says so (`on: null`) instead of showing Off. No source of these states is verified yet, so today
+ * every switch is unknown; a row that has an `unknownCommand` runs it, and the CLI shows the real state.
+ */
 const SWITCHES = new Set(['workflows', 'fast', 'fallback', 'focus']);
 
 const SECTION_IDS = Object.freeze(['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
@@ -51,7 +55,7 @@ const ROWS = Object.freeze({
   ],
   settings: [
     { id: 'extSettings', icon: 'gear', label: 'menu.extSettings', action: { host: 'settings' } },
-    { id: 'focus', icon: 'list-unordered', label: 'menu.focus', hint: 'menu.focus.hint', action: { event: 'focus' } },
+    { id: 'focus', icon: 'list-unordered', label: 'menu.focus', hint: 'menu.focus.hint', action: { event: 'focus' }, unknownCommand: 'focus' },
     { id: 'oldLook', icon: 'discard', label: 'menu.oldLook', hint: 'menu.oldLook.hint', action: { event: 'oldLook' } },
   ],
   account: [
@@ -93,7 +97,9 @@ function build({ handled = new Set(), facts = {} }) {
 
 function rowOf(def, { handled, facts }) {
   const row = { id: def.id, icon: def.icon, label: copy(def.label), hint: def.hint ? copy(def.hint) : '', value: '', state: 'enabled', local: '' };
-  if (SWITCHES.has(def.id)) Object.assign(row, { switch: true, on: Boolean(facts.switches && facts.switches[def.id]) });
+  const known = SWITCHES.has(def.id) && facts.switches && typeof facts.switches[def.id] === 'boolean';
+  if (SWITCHES.has(def.id)) Object.assign(row, { switch: true, on: known ? facts.switches[def.id] : null });
+  if (def.unknownCommand && !known) return row;
   if (def.action.note) return { ...row, state: 'note' };
   if (def.action.local) row.local = def.action.local;
   if (def.id === 'model') row.value = facts.model || '';

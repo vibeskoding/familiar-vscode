@@ -518,6 +518,24 @@
   background: var(--familiar-cmp-button-bg);
 }
 
+.cmp-switch[data-on="unknown"] {
+  justify-content: center;
+  border-style: dashed;
+}
+
+.cmp-switch[data-on="unknown"]::before {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.cmp-sr {
+  position: absolute;
+  width: var(--familiar-divider-width);
+  height: var(--familiar-divider-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .cmp-switch[data-on="true"]::before {
   background: var(--familiar-cmp-button-fg);
 }

@@ -185,8 +185,9 @@ test('the model picker (FC-CMP-04): models, effort with the current one checked,
     const checked = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].filter((r) => (r.querySelector('use') || document.body).getAttribute('href') === '#ci-check').map((r) => r.children[1].textContent)");
     assert.deepEqual(checked, ['Opus', 'High']);
     const switches = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row[aria-checked]')].map((r) => [r.children[1].textContent, r.getAttribute('aria-checked')])");
-    assert.deepEqual(switches, [['Workflows', 'true'], ['Fast mode', 'false'], ['Fall back when a message is flagged', 'false']]);
+    assert.deepEqual(switches, [['Workflows', 'true'], ['Fast mode', 'mixed'], ['Fall back when a message is flagged', 'mixed']]);
     assert.equal(await page.evaluate("document.querySelectorAll('#cmp-pop .cmp-switch').length"), 3);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-switch')].map((n) => [n.dataset.on, getComputedStyle(n).borderTopStyle])"), [['true', 'solid'], ['unknown', 'dashed'], ['unknown', 'dashed']], 'a state the host did not read is drawn neutral, not Off');
     await shot(page, 'model-picker');
   } finally {
     await page.close();

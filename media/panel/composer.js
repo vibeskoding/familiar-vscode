@@ -247,15 +247,23 @@
     el.text.setAttribute('aria-activedescendant', all[active].id);
   }
 
+  /** A switch row's state: true or false only when the host read it, otherwise null (unknown, drawn neutral and exposed as mixed). */
+  const switchState = (r) => (typeof r.on === 'boolean' ? r.on : null);
+
   /** A row of a popover: icon, label, hint and value; `run` is its action. */
   function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current }) {
     const slot = h('span', { cls: 'cmp-row-value', text: value || '' });
-    if (typeof on === 'boolean') slot.append(h('span', { cls: 'cmp-switch', attrs: { 'data-on': String(on), 'aria-hidden': 'true' } }));
+    const isSwitch = on === true || on === false || on === null;
+    if (isSwitch) slot.append(h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }));
     const node = h('li', { cls: 'cmp-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-disabled': String(Boolean(off)), tabindex: '-1' } }, [
       iconName ? icon(iconName) : h('span'), h('span', { cls: 'cmp-row-label', text: label }), h('span', { cls: 'cmp-row-hint', text: hint || '' }), slot,
     ]);
-    if (typeof on === 'boolean') node.setAttribute('aria-checked', String(on));
-    if (reason) node.title = reason;
+    if (isSwitch) node.setAttribute('aria-checked', on === null ? 'mixed' : String(on));
+    if (reason) {
+      node.title = reason;
+      node.setAttribute('aria-describedby', `cmp-opt-${id}-why`);
+      node.append(h('span', { cls: 'cmp-sr', text: reason, attrs: { id: `cmp-opt-${id}-why` } }));
+    }
     if (tone) node.dataset.tone = tone;
     if (current) node.dataset.current = 'true';
     node.addEventListener('click', () => {
@@ -293,7 +301,7 @@
       out.push(h('li', { cls: 'cmp-section', text: section.label, attrs: { role: 'presentation' } }));
       for (const r of rows) {
         out.push(r.state === 'note' ? h('li', { cls: 'cmp-note-row', text: r.label, attrs: { role: 'presentation' } })
-          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.switch ? r.on === true : undefined, run: () => runRow(r) }));
+          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.switch ? switchState(r) : undefined, run: () => runRow(r) }));
       }
     }
     if (q) {
@@ -399,7 +407,7 @@
     for (const level of EFFORT_LEVELS) list.append(row({ id: `effort-${level}`, iconName: level === session.effort ? 'check' : '', label: t(`cmp.effort.${level}`), run: pick('composer.effort', 'effort', level) }));
     const switches = (menuSections.find((s) => s.id === 'model') || { rows: [] }).rows.filter((r) => r.switch);
     if (switches.length) list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
-    for (const r of switches) list.append(row({ id: r.id, iconName: r.icon, label: r.label, reason: r.hint, off: r.state === 'disabled', on: r.on === true, run: () => runRow(r) }));
+    for (const r of switches) list.append(row({ id: r.id, iconName: r.icon, label: r.label, reason: r.hint, off: r.state === 'disabled', on: switchState(r), run: () => runRow(r) }));
     el.pop.replaceChildren(list);
     setActive(0);
   }
@@ -466,10 +474,11 @@
     post('composer.mention', { seq: mentionSeq, query });
   }
 
-  /** `a/b/c.js` to `{ name: 'c.js', parent: 'a/b' }`; a path without a slash has no parent. */
-  function splitPath(path) {
+  /** `a/b/c.js` to `{ name: 'c.js', parent: 'a/b' }`; a path without a slash has no parent; a folder's trailing slash is not part of its name. */
+  function splitPath(raw) {
+    const path = raw.replace(/\/+$/, '') || raw;
     const at = path.lastIndexOf('/');
-    return at < 0 ? { name: path, parent: '' } : { name: path.slice(at + 1), parent: path.slice(0, at) };
+    return at < 0 ? { name: path, parent: '' } : { name: path.slice(at + 1) || path, parent: path.slice(0, at) };
   }
 
   /** The file's glyph: the extension host exposes no file icon theme to a page, so the codicon of its kind (folder, picture, file). */

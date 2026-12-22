@@ -843,7 +843,7 @@ const SWITCH_MENU = () => {
   menu.sections.splice(2, 0, { id: 'model', label: 'Model', rows: [
     { id: 'model', icon: 'robot', label: 'Model', hint: '', value: 'haiku', state: 'enabled', local: 'model' },
     { id: 'workflows', icon: 'play', label: 'Workflows', hint: 'Plan multi-agent runs', value: '', state: 'enabled', local: '', switch: true, on: true },
-    { id: 'fast', icon: 'rocket', label: 'Fast mode', hint: '', value: '', state: 'enabled', local: '', switch: true, on: false },
+    { id: 'fast', icon: 'rocket', label: 'Fast mode', hint: '', value: '', state: 'enabled', local: '', switch: true, on: null },
     { id: 'fallback', icon: 'shield', label: 'Fall back when a message is flagged', hint: '', value: '', state: 'disabled', local: '', switch: true, on: false },
   ] });
   return menu;
@@ -858,8 +858,8 @@ test('the model picker (FC-CMP-04) checks the current model and effort and ends 
   const checked = rows.filter((r) => r.children[0].walk().some((n) => n.tag === 'use' && n.attrs.href === '#ci-check')).map((r) => r.children[1].textContent);
   assert.deepEqual(checked, ['Opus', 'High']);
   const switches = rows.filter((r) => r.attrs['aria-checked'] !== undefined);
-  assert.deepEqual(switches.map((r) => [r.children[1].textContent, r.attrs['aria-checked'], r.attrs['aria-disabled']]), [['Workflows', 'true', 'false'], ['Fast mode', 'false', 'false'], ['Fall back when a message is flagged', 'false', 'true']]);
-  assert.equal(t.el('pop').querySelectorAll('.cmp-switch').length, 3);
+  assert.deepEqual(switches.map((r) => [r.children[1].textContent, r.attrs['aria-checked'], r.attrs['aria-disabled']]), [['Workflows', 'true', 'false'], ['Fast mode', 'mixed', 'false'], ['Fall back when a message is flagged', 'false', 'true']]);
+  assert.deepEqual(t.el('pop').querySelectorAll('.cmp-switch').map((n) => n.attrs['data-on']), ['true', 'unknown', 'false'], 'an unknown state is drawn neutral, never Off');
   assert.equal(t.el('pop').querySelectorAll('.cmp-sep').length, 2, 'a separator before Effort and before the switches');
   switches[1].emit('click');
   assert.deepEqual(t.posted('composer.command'), [{ id: 'fast', type: 'composer.command' }]);
@@ -874,4 +874,26 @@ test('the command menu draws a switch for a switch row and one separator between
   assert.equal(items[0].className, 'cmp-section', 'the list starts with a header, not a separator');
   assert.equal(t.el('pop').querySelectorAll('.cmp-sep').length, 3);
   assert.equal(t.el('pop').querySelectorAll('.cmp-switch').length, 3);
+});
+
+test('a mode row that cannot be picked names its reason to assistive technology, not only in a tooltip; the current mode needs none', () => {
+  const t = load();
+  live(t, { mode: 'acceptEdits', modeNext: 'plan' });
+  t.el('mode').emit('click');
+  const rows = t.el('pop').querySelectorAll('[role="option"]');
+  const why = (r) => r.attrs['aria-describedby'] && r.walk().find((n) => n.attrs.id === r.attrs['aria-describedby']);
+  assert.equal(why(rows[0]).textContent, 'One step at a time');
+  assert.equal(why(rows[0]).className, 'cmp-sr');
+  assert.equal(rows[1].attrs['aria-describedby'], undefined, 'the current mode');
+  assert.equal(rows[2].attrs['aria-describedby'], undefined, 'the next step');
+});
+
+test('@ mentions: a folder with a trailing slash is named by its last segment, a lone slash and a bare name keep their text', () => {
+  const t = load();
+  live(t);
+  t.type('@s');
+  const seq = t.posted('composer.mention')[0].seq;
+  t.host({ v: V, type: 'composer.mentions', seq, items: [{ path: 'src/core/', dir: true }, { path: 'a', dir: false }, { path: '/', dir: true }] });
+  const rows = t.el('pop').querySelectorAll('[role="option"]');
+  assert.deepEqual(rows.map((r) => [r.children[1].textContent, r.children[2].textContent]), [['core', 'src'], ['a', ''], ['/', '']]);
 });

@@ -332,3 +332,14 @@ test('copy: every key the menu and the composer use exists, nothing has a tradem
   assert.throws(() => panelCopy.copy('cmp.size.over'), /unknown copy key/, 'the size-limit strings are gone');
   assert.equal(panelCopy.copy('menu.version', { version: '2.0.0', agentVersion: '2.1.353' }), 'Familiar 2.0.0 · agent 2.1.353');
 });
+
+test('menu switches are tri-state: a state that was read is true or false, anything else is unknown (null) and never Off; an unknown switch with its own command stays enabled', () => {
+  const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
+  const unknown = menu.build({ facts: { live: true } });
+  for (const id of ['workflows', 'fast', 'fallback', 'focus']) assert.deepEqual([find(unknown, id).switch, find(unknown, id).on], [true, null], id);
+  const read = menu.build({ facts: { live: true, switches: { fast: true, workflows: false, fallback: 'yes', focus: undefined } } });
+  assert.deepEqual([find(read, 'fast').on, find(read, 'workflows').on, find(read, 'fallback').on, find(read, 'focus').on], [true, false, null, null], 'only a boolean counts as read');
+  assert.equal(find(unknown, 'focus').state, 'enabled', 'Focus view with no known state runs /focus, so no "Coming soon"');
+  assert.equal(find(unknown, 'workflows').state, 'disabled', 'a switch with no command and no handler stays "Coming soon"');
+  assert.equal(find(menu.build({ facts: {} }), 'attach').switch, undefined, 'a plain row has no switch');
+});

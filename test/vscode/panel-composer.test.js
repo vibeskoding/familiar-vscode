@@ -782,3 +782,21 @@ test('mention: files and folders whose path holds a space or an @ are offered li
     t.cleanup();
   }
 });
+
+test('a switch row whose state is unknown runs its own slash command (the CLI shows the real state); one without a command says soon', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.command', id: 'focus' });
+    await waitFor(() => input.calls.send.length === 1, 'the command');
+    assert.equal(input.calls.send[0][1], '/focus');
+    panel.send({ v: 1, type: 'composer.command', id: 'workflows' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.equal(notices(panel)[0], 'This is coming soon');
+    assert.equal(input.calls.send.length, 1);
+    const sections = panel.got('composer.menu').at(-1).sections;
+    const row = (id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
+    assert.deepEqual([row('fast').on, row('focus').on], [null, null], 'the page is told the state is unknown');
+  } finally {
+    t.cleanup();
+  }
+});

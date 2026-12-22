@@ -195,7 +195,7 @@ class PanelComposer {
     const facts = composer.facts || {};
     const sections = menu.build({
       handled: this.handled,
-      facts: { agents: facts.agents, runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
+      facts: { switches: facts.switches, agents: facts.agents, runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
     const version = copy('menu.version', { version: this.extensionVersion || '-', agentVersion: facts.agentVersion || '-' });
     const signature = JSON.stringify([sections, version]);
@@ -444,7 +444,14 @@ class PanelComposer {
       if (row.id === 'compact') await this.compact(entry);
       else await this.runCommand(entry, action.command);
     } else if (action.host) await this.hostAction(entry, action.host);
+    else if (action.event && row.unknownCommand && !this.switchKnown(entry, row.id)) await this.runCommand(entry, row.unknownCommand);
     else if (action.event) this.eventAction(entry, row, action.event, msg.text);
+  }
+
+  /** Whether the state of switch `id` was read (true or false); an unknown state runs the row's own slash command, which shows the real one. */
+  switchKnown(entry, id) {
+    const switches = (this.state(entry).facts || {}).switches;
+    return Boolean(switches) && typeof switches[id] === 'boolean';
   }
 
   eventAction(entry, row, name, text) {

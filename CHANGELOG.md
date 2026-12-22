@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
-- Chat panel: sending, stopping or answering from the panel no longer changes the size of your own terminals. Familiar attaches at the size the session has at that moment and lets go when that size changes. Linux and macOS; on Windows the attach cannot be sized.
+- Chat panel: sending, stopping or answering from the panel no longer changes the size of your own terminals. Familiar attaches at the size the session has at that moment and lets go when that size changes; its own attaches to one session end together. Linux and macOS; on Windows the attach cannot be sized.
 - Chat panel: a message no longer shows twice, briefly or for good: its waiting bubble is replaced by the message in the transcript in one step, and no longer depends on the delivery check seeing it.
 - Chat panel: a background task's notification no longer makes a waiting or unsent message count as delivered and disappear. A slash or `!` command is matched by its own record.
 - Chat panel: a turn that started during a second delivery attempt leaves the message Queued, not Sent.

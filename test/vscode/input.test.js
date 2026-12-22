@@ -230,6 +230,25 @@ test('open: a job without a process (nobody can be attached) is woken at a fixed
   }
 });
 
+test('the input attach and another Familiar attach of the job end together', { skip: !fs.existsSync('/usr/bin/script') }, async () => {
+  const attachGroup = require('../../src/core/attach-group');
+  const t = setup({ rows: [row()] });
+  try {
+    let closed = 0;
+    const open = () => t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+    const first = await open();
+    const leave = attachGroup.join(JOB, () => { closed += 1; });
+    leave();
+    assert.equal(first.isClosed(), true);
+    const second = await open();
+    attachGroup.join(JOB, () => { closed += 1; });
+    second.dispose();
+    assert.equal(closed, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
 for (const [name, after] of [['another client gives the session another size', { cols: 100, rows: 30 }], ['the size cannot be read any more', undefined]]) {
   test(`an open attach is closed once ${name}`, { skip: !fs.existsSync('/usr/bin/script') }, async () => {
     let size = { cols: 160, rows: 45 };

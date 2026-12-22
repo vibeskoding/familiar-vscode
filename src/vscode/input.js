@@ -9,6 +9,7 @@ const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
+const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
 const { sessionSize } = require('../core/session-size');
 const { watchAttachReady } = require('../core/attach-ready');
@@ -51,17 +52,21 @@ function wrap(terminal, closed, signal) {
 
 /**
  * Closes `channelTerminal` once `sizeNow()` no longer answers `size`: another client resized the session or attached at its own size, and
- * an attach left at the old size would be the one the CLI falls back to when a further client detaches. One timer at a time.
+ * an attach left at the old size would be the one the CLI falls back to when a further client detaches. Its end also ends the job's other
+ * Familiar attaches, and theirs ends it (core/attach-group.js). One timer at a time.
  */
-function closedOnResize(channelTerminal, size, sizeNow, everyMs) {
+function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
   let timer;
   let ended = false;
+  let leave;
   const end = () => {
     if (ended) return;
     ended = true;
     clearTimeout(timer);
     channelTerminal.dispose();
+    leave();
   };
+  leave = attachGroup.join(jobId, end);
   const check = async () => {
     const now = await sizeNow().catch(() => undefined);
     if (ended) return;
@@ -152,7 +157,7 @@ class PanelInput {
       name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, env: launch.env, cwd: folder, hideFromUser: true, isTransient: true,
     });
     const attached = wrap(terminal, this.closed, signal);
-    return sized ? closedOnResize(attached, size, () => this.attachSize(jobId), this.sizeWatchMs) : attached;
+    return sized ? closedOnResize(attached, jobId, size, () => this.attachSize(jobId), this.sizeWatchMs) : attached;
   }
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */

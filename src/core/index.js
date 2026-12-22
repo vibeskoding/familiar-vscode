@@ -13,6 +13,7 @@ module.exports = {
   'answer-keys': require('./answer-keys'),
   'approval-plugin': require('./approval-plugin'),
   approvals: require('./approvals'),
+  'attach-group': require('./attach-group'),
   'attach-plan': require('./attach-plan'),
   'attach-ready': require('./attach-ready'),
   'attach-screen': require('./attach-screen'),

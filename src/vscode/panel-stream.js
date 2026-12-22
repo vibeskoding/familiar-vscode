@@ -9,6 +9,7 @@ const os = require('os');
 const { Terminal } = require('@xterm/headless');
 const host = require('../core/host');
 const ids = require('../core/ids');
+const attachGroup = require('../core/attach-group');
 const { isTested } = require('../core/cliversion');
 const panelProtocol = require('../core/panel-protocol');
 const { AttachScreen } = require('../core/attach-screen');
@@ -24,6 +25,8 @@ const HOLD_MS = 1500;
 const LIFE_MS = 600000;
 /** How often the session's terminal size is read again: a reader drawn for another size is replaced. */
 const SIZE_MS = 1000;
+/** After another Familiar attach of the job ended with this one, the size is read again only once those detaches have reached the session. */
+const DETACH_MS = 1000;
 /** A reader that ended on its own starts again after RETRY_MS, at most MAX_FAILURES times while the session keeps working. */
 const RETRY_MS = 5000;
 const MAX_FAILURES = 3;
@@ -33,7 +36,7 @@ class PanelStream {
    * `post(entry, message)`, `entries` (the open panels), `claudePath()`, `cliVersion()`, `enabled()`, `pidOf(entry)` (the process of the
    * entry's job). Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
    */
-  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS }) {
+  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, detachMs = DETACH_MS }) {
     this.post = post;
     this.entries = entries;
     this.claudePath = claudePath;
@@ -47,6 +50,7 @@ class PanelStream {
     this.lifeMs = lifeMs;
     this.retryMs = retryMs;
     this.sizeMs = sizeMs;
+    this.detachMs = detachMs;
     this.reliability = new Reliability();
     this.readers = 0;
     this.disposed = false;
@@ -67,7 +71,7 @@ class PanelStream {
       return;
     }
     if (entry.stream && entry.stream.jobId !== entry.state.jobId) this.stop(entry);
-    if (entry.stream || this.readers >= MAX_READERS || (entry.streamFailures || 0) >= MAX_FAILURES) return;
+    if (entry.streamResume || entry.stream || this.readers >= MAX_READERS || (entry.streamFailures || 0) >= MAX_FAILURES) return;
     if (entry.streamEndedAt !== undefined && Date.now() - entry.streamEndedAt < this.retryMs) return;
     this.start(entry);
   }
@@ -96,6 +100,7 @@ class PanelStream {
       // The home folder: an attach needs no project, so no project's settings are read for it.
       stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text) => this.onReply(entry, stream, text), onEnd: () => this.onEnd(entry, stream) });
       stream.screen.start();
+      stream.leave = attachGroup.join(stream.jobId, () => this.yield(entry, stream));
       stream.life = setTimeout(() => this.replace(entry, stream), this.lifeMs);
       stream.sizeTimer = setInterval(() => this.checkSize(entry, stream, size), this.sizeMs);
     } catch {
@@ -113,6 +118,22 @@ class PanelStream {
     if (entry.stream !== stream) return;
     this.stop(entry);
     this.sync(entry);
+  }
+
+  /** Another Familiar attach of the job ended: this reader goes too, and comes back at the size the session then has. */
+  yield(entry, stream) {
+    if (entry.stream !== stream) return;
+    this.pause(entry);
+    this.stop(entry);
+  }
+
+  /** No reader for `entry` until the detaches just made have reached the session. */
+  pause(entry) {
+    clearTimeout(entry.streamResume);
+    entry.streamResume = setTimeout(() => {
+      entry.streamResume = undefined;
+      this.sync(entry);
+    }, this.detachMs);
   }
 
   onEnd(entry, stream) {
@@ -171,6 +192,7 @@ class PanelStream {
     clearTimeout(stream.life);
     clearInterval(stream.sizeTimer);
     if (stream.screen) stream.screen.stop();
+    if (stream.leave && stream.leave()) this.pause(entry);
     entry.stream = undefined;
     this.readers -= 1;
     if (stream.text && !entry.disposed && entry.ready) this.clearLater(entry);
@@ -188,6 +210,8 @@ class PanelStream {
   drop(entry) {
     this.stop(entry);
     clearTimeout(entry.lingering);
+    clearTimeout(entry.streamResume);
+    entry.streamResume = undefined;
   }
 
   dispose() {

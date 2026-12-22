@@ -13,6 +13,46 @@
 //    1M window; an unknown word is answered "Model '<x>' not found".
 // The default model is account and CLI dependent (this CLI's own `default` is Opus 5.5); DEFAULT_ID is the documented one, shown in the Default row.
 
+/**
+ * A model id or alias read tolerantly: `claude-sonnet-5-6` and `claude-opus-4-1-20250805` give the family and the version (`5.6`, `4.1`), `claude-3-5-sonnet`
+ * the old order, `sonnet[1m]` an alias with its window, `default`, `opusplan` and any other single word an alias with no version. Anything else is null
+ * (the caller shows it as its own row, never hides it). O(length).
+ */
+function parseModelId(raw) {
+  if (typeof raw !== 'string') return null;
+  let text = raw.trim().toLowerCase().slice(0, 120);
+  if (!text) return null;
+  let window = null;
+  const mark = /\[(\d+m)\]$/.exec(text);
+  if (mark) {
+    window = mark[1];
+    text = text.slice(0, mark.index);
+  }
+  text = text.replace(/^claude-/, '').replace(/-\d{8}$/, '');
+  let found = /^([a-z][a-z0-9]*)-(\d{1,2})(?:-(\d{1,2}))?$/.exec(text);
+  if (found) return { family: found[1], version: found[3] === undefined ? found[2] : `${found[2]}.${found[3]}`, window, alias: false };
+  found = /^(\d{1,2})(?:-(\d{1,2}))?-([a-z][a-z0-9]*)$/.exec(text);
+  if (found) return { family: found[3], version: found[2] === undefined ? found[1] : `${found[1]}.${found[2]}`, window, alias: false };
+  found = /^[a-z][a-z0-9]*$/.exec(text);
+  return found ? { family: text, version: null, window, alias: true } : null;
+}
+
+/** Numeric order of two version strings (`5.10` after `5.9`); a missing version sorts lowest. */
+function compareVersions(a, b) {
+  const pa = String(a || '').split('.').map(Number);
+  const pb = String(b || '').split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+const idOf = (family, version) => `claude-${family}-${version.replace('.', '-')}`;
+
+/** `sonnet` to `Sonnet`. */
+const titleCase = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
 const FAMILY_ORDER = Object.freeze(['opus', 'fable', 'sonnet', 'haiku']);
 const FAMILY_NAME = Object.freeze({ opus: 'Opus', fable: 'Fable', sonnet: 'Sonnet', haiku: 'Haiku' });
 const FAMILY_DESCRIPTION = Object.freeze({
@@ -104,11 +144,17 @@ function make(rows) {
     return entry ? entry.arg : undefined;
   }
 
-  /** What the footer chip says for a raw model id: `Sonnet 5.6`, or the raw id without its `claude-` prefix when the catalogue does not know it; null for none. */
+  /**
+   * What the footer chip says for a raw model id: `Sonnet 5.6` from the catalogue, else from the id itself when it parses (`claude-opus-6-0` gives
+   * `Opus 6.0`, so a new model needs no code), else the raw id without its `claude-` prefix; null for none.
+   */
   function chipName(raw) {
     if (typeof raw !== 'string' || !raw.trim()) return null;
     const entry = resolve(raw);
-    return entry ? entry.name : raw.trim().replace(/^claude-/, '').slice(0, MAX_ID_CHARS);
+    if (entry) return entry.name;
+    const parsed = parseModelId(raw);
+    if (parsed && parsed.version && !parsed.alias) return `${titleCase(parsed.family)} ${parsed.version}`;
+    return raw.trim().replace(/^claude-/, '').slice(0, MAX_ID_CHARS);
   }
 
   /** The model the CLI's `default` means in the picker's Default row. */
@@ -146,4 +192,4 @@ function make(rows) {
   return { ENTRIES, versionsOf, latestOf, priceText, resolve, argFor, chipName, picker, catalogue, effortsOf, defaultEntry };
 }
 
-module.exports = { ...make(ROWS), make, ROWS, EFFORTS, FAMILY_ORDER, FAMILY_NAME, DEFAULT_ARG, DEFAULT_ID };
+module.exports = { ...make(ROWS), make, ROWS, parseModelId, compareVersions, titleCase, EFFORTS, FAMILY_ORDER, FAMILY_NAME, DEFAULT_ARG, DEFAULT_ID };

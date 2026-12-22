@@ -11,6 +11,7 @@ module.exports = {
   'answer-gateway': require('./answer-gateway'),
   'answer-keys': require('./answer-keys'),
   'approval-plugin': require('./approval-plugin'),
+  approvals: require('./approvals'),
   'attach-plan': require('./attach-plan'),
   'attach-ready': require('./attach-ready'),
   'bookmark-reader': require('./bookmark-reader'),

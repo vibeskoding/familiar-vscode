@@ -30,14 +30,15 @@ class TerminalEnv {
   /**
    * `collection` is the extension's `environmentVariableCollection`. `storageDir` is the extension's global storage folder. `enabled()` is the
    * setting. `inputs()` resolves `{ spoolDir, hookDir, publicKey }` once the cards know their signing key (else undefined). `cliVersion()` is the
-   * installed CLI version when known. `platform` and `execPath` are for tests.
+   * installed CLI version when known. `beforeApply()` is awaited right before the variable is first put in place (the one-time notice is shown there, so no terminal carries the variable before the user was told). `platform` and `execPath` are for tests.
    */
-  constructor({ collection, storageDir, enabled, inputs, cliVersion = () => undefined, platform = process.platform, execPath = process.execPath }) {
+  constructor({ collection, storageDir, enabled, inputs, cliVersion = () => undefined, beforeApply = async () => {}, platform = process.platform, execPath = process.execPath }) {
     this.collection = collection;
     this.storageDir = storageDir;
     this.enabled = enabled;
     this.inputs = inputs;
     this.cliVersion = cliVersion;
+    this.beforeApply = beforeApply;
     this.platform = platform;
     this.execPath = execPath;
     this.state = STATES.off;
@@ -79,6 +80,7 @@ class TerminalEnv {
     try {
       const files = approvalPlugin.renderFiles({ ...given, platform: this.platform, execPath: this.execPath });
       this.digest = await approvalPlugin.write(this.storageDir, this.pluginDir, files);
+      await Promise.resolve(this.beforeApply()).catch(() => undefined);
       this.collection.clear();
       this.collection.persistent = false;
       this.collection.description = COLLECTION_DESCRIPTION;

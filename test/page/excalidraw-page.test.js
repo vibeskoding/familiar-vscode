@@ -82,3 +82,26 @@ test('broken and hostile scenes: an error with the source, and no request or scr
     await done();
   }
 });
+
+test('a picture defined once is painted wherever it is used, under the policy', { skip }, async () => {
+  const red = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="#f00"/></svg>').toString('base64')}`;
+  const scene = JSON.stringify({
+    type: 'excalidraw', elements: [s.base('a', 'image', 0, 0, 100, 100, { fileId: 'f' }), s.base('b', 'image', 200, 0, 100, 100, { fileId: 'f' })], files: { f: { dataURL: red } },
+  });
+  const { page, done } = await openReply(chrome, server, [['excalidraw', scene]], { theme: 'vscode-light' });
+  try {
+    await drawn(page, 'excalidraw');
+    // Pixels at the middle of each picture and between them, in the drawing's own size.
+    const pixels = await page.evaluate(`(() => {
+      const img = document.querySelector('figure[data-format=excalidraw] .rnd-box img');
+      const canvas = Object.assign(document.createElement('canvas'), { width: 332, height: 132 });
+      const g = canvas.getContext('2d');
+      g.drawImage(img, 0, 0, 332, 132);
+      return [66, 166, 266].map((x) => [...g.getImageData(x, 66, 1, 1).data].slice(0, 3));
+    })()`);
+    assert.deepEqual(pixels, [[255, 0, 0], [255, 255, 255], [255, 0, 0]]);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});

@@ -13,7 +13,7 @@ test('every element type draws finite SVG; deleted elements are left out', () =>
   finiteSvg(svg);
   assert.ok(width < 800, `the deleted 5000 px box does not count: ${width}`);
   for (const text of ['Browser', 'Ünïcode 図', 'Привет', 'second line', 'Login flow']) assert.ok(svg.includes(text), text);
-  assert.match(svg, /<image href="data:image\/png/);
+  assert.match(svg, /<image id="i0" href="data:image\/png/);
   assert.match(svg, /<mask /);
   assert.match(svg, /stroke-dasharray="8 10"/);
   assert.match(svg, /rotate\(22\.92 60 30\)/);
@@ -124,4 +124,29 @@ test('the output budget leaves a big normal drawing and long pictures alone', ()
   assert.match(drawScene(scene(shapes)).svg, /<svg/);
   const big = `data:image/png;base64,${'A'.repeat(BUDGET.chars + 1)}`;
   assert.match(drawScene(scene([s.base('i', 'image', 0, 0, 10, 10, { fileId: 'f' })], { files: { f: { dataURL: big } } })).svg, /<image/);
+});
+
+test('a picture used many times is written once', () => {
+  const href = `data:image/png;base64,${'A'.repeat(1e6)}`;
+  const elements = Array.from({ length: 2000 }, (_, i) => s.base(`i${i}`, 'image', i, 0, 10, 10, { fileId: 'f', crop: i % 2 ? { x: 0, y: 0, width: 5, height: 5, naturalWidth: 10, naturalHeight: 10 } : null }));
+  const source = scene(elements, { files: { f: { dataURL: href } } });
+  const { svg } = drawScene(source);
+  assert.equal(svg.split(href).length, 2);
+  assert.equal(svg.match(/<use /g).length, 2000);
+  assert.ok(svg.length < source.length + 1e6, `${svg.length} of ${source.length}`);
+});
+
+test('guard: text that multiplies into markup trips the budget before it is all built', () => {
+  for (const text of ['\n'.repeat(3e6), `${'&'.repeat(1000)}\n`.repeat(8000)]) {
+    const started = Date.now();
+    assert.throws(() => drawScene(scene([s.words('t', text, 0, 0, 10)])), { code: 'TOO_LARGE' });
+    assert.ok(Date.now() - started < 4000, `${Date.now() - started} ms`);
+  }
+  const many = Array.from({ length: 3000 }, (_, i) => s.words(`t${i}`, '\n'.repeat(100), 0, 0, 10));
+  assert.throws(() => drawScene(scene(many)), { code: 'TOO_LARGE' });
+});
+
+test('long ordinary text is drawn: its own length is not charged', () => {
+  const line = 'word '.repeat(2e6);
+  assert.ok(drawScene(scene([s.words('t', line, 0, 0, 10)])).svg.length > line.length);
 });

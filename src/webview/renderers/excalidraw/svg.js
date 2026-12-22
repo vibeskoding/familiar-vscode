@@ -14,11 +14,13 @@ const FRAME_COLOUR = '#bbbbbb';
 const FRAME_NAME_COLOUR = '#999999';
 const FRAME_LABEL = 14;
 /**
- * A rough outline grows with its size, so a small file can ask for hundreds of megabytes of path. What the shapes may write (pictures and
- * text are as long as the file made them, and are not counted) and how long drawing may take; past either the source is shown.
+ * A rough outline grows with its size, and so does the markup around many short lines of text, so a small file can ask for hundreds of
+ * megabytes. `chars` is what drawing may add to what the file itself holds (its pictures are written once, its text is its own), and
+ * the whole drawing is never longer than the file plus `chars`; `ms` is how long it may take. Past any of these the source is shown.
  */
 const BUDGET = Object.freeze({ chars: 24e6, ms: 5000 });
-const OWN_CONTENT = new Set(['image', 'text']);
+/** A picture is defined once at this size and scaled where it is used. */
+const IMAGE_UNIT = 1000;
 const RTL = /^[֐-ࣿ]/;
 
 const hasPoints = (el) => (el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw') && el.points.length > 0;
@@ -46,9 +48,9 @@ function corners(el) {
     .map(([x, y]) => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos]);
 }
 
-function text(el, families) {
+function text(el, ctx) {
   const family = familyOf(el.fontFamily);
-  families.add(family);
+  ctx.families.add(family);
   const size = finite(el.fontSize, 20);
   const height = size * finite(el.lineHeight, family.lineHeight);
   const unit = size / family.em;
@@ -56,32 +58,52 @@ function text(el, families) {
   const align = el.textAlign === 'center' || el.textAlign === 'right' ? el.textAlign : 'left';
   const x = { left: 0, center: el.width / 2, right: el.width }[align];
   const anchor = { left: 'start', center: 'middle', right: 'end' }[align];
-  return String(el.text || '').replace(/\r\n?/g, '\n').split('\n').map((line, i) => tag('text', {
-    x: round(x), y: round(i * height + baseline), 'font-family': `${family.name}, ${family.fallback}`, 'font-size': size,
-    fill: colour(el.strokeColor, INK), 'text-anchor': anchor, style: 'white-space: pre', direction: RTL.test(line) ? 'rtl' : undefined,
-  }, escapeXml(line))).join('');
+  const lines = String(el.text || '').replace(/\r\n?/g, '\n').split('\n');
+  const pieces = [];
+  let added = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const piece = tag('text', {
+      x: round(x), y: round(i * height + baseline), 'font-family': `${family.name}, ${family.fallback}`, 'font-size': size,
+      fill: colour(el.strokeColor, INK), 'text-anchor': anchor, style: 'white-space: pre', direction: RTL.test(lines[i]) ? 'rtl' : undefined,
+    }, escapeXml(lines[i]));
+    // Stopped here, line by line: a million empty lines would otherwise be built before anything looked.
+    added += piece.length - lines[i].length;
+    if (added > ctx.spare) throw tooLarge();
+    pieces.push(piece);
+  }
+  return pieces.join('');
+}
+
+/** The picture of `fileId` at `width` x `height`; its data URL is written into the drawing once, however often it is shown. */
+function picture(ctx, fileId, width, height) {
+  let id = ctx.images.get(fileId);
+  if (!id) {
+    id = `i${ctx.images.size}`;
+    ctx.images.set(fileId, id);
+    ctx.defs.push(tag('image', { id, href: ctx.files.get(fileId), width: IMAGE_UNIT, height: IMAGE_UNIT, preserveAspectRatio: 'none' }));
+  }
+  return tag('use', { href: `#${id}`, transform: `scale(${width / IMAGE_UNIT} ${height / IMAGE_UNIT})` });
 }
 
 function image(el, ctx) {
-  const href = ctx.files.get(el.fileId);
   const box = { width: Math.abs(el.width), height: Math.abs(el.height) };
-  if (!href) return tag('rect', { ...box, fill: 'none', stroke: FRAME_COLOUR, 'stroke-dasharray': '4 4' });
+  if (!ctx.files.has(el.fileId)) return tag('rect', { ...box, fill: 'none', stroke: FRAME_COLOUR, 'stroke-dasharray': '4 4' });
   const [sx, sy] = Array.isArray(el.scale) ? el.scale : [1, 1];
   const flip = sx < 0 || sy < 0 ? `translate(${sx < 0 ? box.width : 0} ${sy < 0 ? box.height : 0}) scale(${sx < 0 ? -1 : 1} ${sy < 0 ? -1 : 1})` : undefined;
   const crop = el.crop && finite(el.crop.width) > 0 && finite(el.crop.height) > 0 ? el.crop : undefined;
-  let picture = tag('image', { href, ...box, preserveAspectRatio: 'none' });
+  let shown;
   if (crop) {
-    const whole = tag('image', { href, width: finite(crop.naturalWidth, crop.width), height: finite(crop.naturalHeight, crop.height), preserveAspectRatio: 'none' });
-    picture = tag('svg', { ...box, viewBox: `${finite(crop.x)} ${finite(crop.y)} ${crop.width} ${crop.height}`, preserveAspectRatio: 'none' }, whole);
-  }
+    const whole = picture(ctx, el.fileId, finite(crop.naturalWidth, crop.width), finite(crop.naturalHeight, crop.height));
+    shown = tag('svg', { ...box, viewBox: `${finite(crop.x)} ${finite(crop.y)} ${finite(crop.width)} ${finite(crop.height)}`, preserveAspectRatio: 'none' }, whole);
+  } else shown = picture(ctx, el.fileId, box.width, box.height);
   const r = rough.radius(el, Math.min(box.width, box.height));
   if (r) {
     const id = `c${ctx.defs.length}`;
     ctx.defs.push(tag('clipPath', { id }, tag('rect', { ...box, rx: r })));
-    picture = tag('g', { 'clip-path': `url(#${id})` }, picture);
+    shown = tag('g', { 'clip-path': `url(#${id})` }, shown);
   }
   // A photograph keeps its own colours on a dark page: it is inverted back.
-  return tag('g', { transform: flip, filter: ctx.dark ? 'url(#dark)' : undefined }, picture);
+  return tag('g', { transform: flip, filter: ctx.dark ? 'url(#dark)' : undefined }, shown);
 }
 
 const frameLike = (el) => el.type === 'frame' || el.type === 'magicframe';
@@ -95,7 +117,7 @@ function frame(el) {
 /** How each element type is drawn, at its own origin. An embed shows a web page: it is never loaded, only its box is drawn. */
 const DRAW = Object.freeze({
   rectangle: rough.rectangle, diamond: rough.diamond, ellipse: rough.ellipse, line: rough.linear, arrow: rough.arrow, freedraw: rough.freedraw,
-  text: (el, ctx) => text(el, ctx.families), image, frame, magicframe: frame, embeddable: rough.rectangle, iframe: rough.rectangle,
+  text, image, frame, magicframe: frame, embeddable: rough.rectangle, iframe: rough.rectangle,
 });
 
 /** The arrow's shaft is hidden behind its label, as in the editor. */
@@ -122,15 +144,18 @@ function placed(el, ctx) {
 const fontFaces = (families, fonts) => [...families].flatMap((family) => fonts.filter((f) => f.family === family.file)
   .map((f) => `@font-face{font-family:"${family.name}";src:url(${f.url}) format("woff2")${f.range ? `;unicode-range:${f.range}` : ''}}`)).join('');
 
-/** The elements in paint order, within BUDGET. */
-function body(elements, ctx) {
+/** The elements in paint order, within BUDGET. `limit` is the longest the drawn elements may be together. O(output). */
+function body(elements, ctx, limit) {
   const deadline = Date.now() + BUDGET.ms;
   const parts = [];
-  let chars = 0;
+  let added = 0;
+  let total = 0;
   for (const el of elements) {
+    ctx.spare = BUDGET.chars - added;
     const part = placed(el, ctx);
-    if (!OWN_CONTENT.has(el.type)) chars += part.length;
-    if (chars > BUDGET.chars || Date.now() > deadline) throw tooLarge();
+    total += part.length;
+    added += part.length - (el.type === 'text' ? String(el.text || '').length : 0);
+    if (added > BUDGET.chars || total > limit || Date.now() > deadline) throw tooLarge();
     parts.push(part);
   }
   return parts.join('');
@@ -166,7 +191,7 @@ function prepare(elements, ctx) {
  */
 function drawScene(source, { dark = false, fonts = [] } = {}) {
   const { elements, background, files } = readScene(source);
-  const ctx = { files, dark, defs: [], families: new Set(), frames: new Map(), labels: new Map() };
+  const ctx = { files, dark, defs: [], families: new Set(), frames: new Map(), labels: new Map(), images: new Map(), spare: BUDGET.chars };
   prepare(elements, ctx);
   rough.planHatching(elements);
   const [minX, minY, maxX, maxY] = extent(elements);
@@ -174,12 +199,14 @@ function drawScene(source, { dark = false, fonts = [] } = {}) {
   const y = Math.floor(minY - PADDING);
   const width = Math.ceil(maxX + PADDING) - x;
   const height = Math.ceil(maxY + PADDING) - y;
-  const content = tag('rect', { x, y, width, height, fill: colour(background, PAPER) }) + body(elements, ctx);
+  const content = tag('rect', { x, y, width, height, fill: colour(background, PAPER) }) + body(elements, ctx, source.length + BUDGET.chars);
   if (dark) ctx.defs.push(DARK_FILTER);
   const faces = fontFaces(ctx.families, fonts);
   const style = faces ? `<style>${faces}</style>` : '';
   const shown = dark ? tag('g', { filter: 'url(#dark)' }, content) : content;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}" width="${width}" height="${height}">${style}<defs>${ctx.defs.join('')}</defs>${shown}</svg>`;
+  // Everything counted, the definitions too; the embedded fonts are the page's own.
+  if (svg.length > source.length + BUDGET.chars + style.length) throw tooLarge();
   return { svg, width, height };
 }
 

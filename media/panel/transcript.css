@@ -2026,10 +2026,10 @@ figure.diagram .diagram-source {
   min-height: calc(var(--familiar-tx-todo-head) + var(--familiar-divider-width));
   overflow-y: auto;
   box-sizing: border-box;
-  width: 100%;
-  max-width: var(--familiar-column-max);
+  /* The composer region's width and inset: the dock's content edge is the composer's content edge (box left + 12). */
+  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
-  padding-inline: var(--familiar-column-margin);
+  padding-inline: var(--familiar-cmp-pad-x);
   border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
   font-family: var(--familiar-font-sans);
   font-size: var(--familiar-chat-font-size);

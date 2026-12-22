@@ -16,40 +16,40 @@ const notify = require('./notify');
 
 const SCHEME = 'familiar-diff';
 const DIFF_COMMAND = 'vscode.diff';
-/** The store keeps at most this many documents and this many characters; the oldest go first. */
-const MAX_DOCS = 128;
-const MAX_STORE_CHARS = 32000000;
 const LABEL_ESCAPE = /\$\(/g;
 
-/** Serves the text of virtual documents held in memory, by a random key in the address. Read-only: it has no write path. */
+/**
+ * Serves the text of virtual documents held in memory, by a random key in the address. Read-only: it has no write path. A document stays
+ * until its editor closes (`release`), so an open diff never loses its text; the text is the user's own file content, held once per side.
+ */
 class DiffStore {
-  constructor({ maxDocs = MAX_DOCS, maxChars = MAX_STORE_CHARS } = {}) {
-    this.maxDocs = maxDocs;
-    this.maxChars = maxChars;
+  constructor() {
     this.docs = new Map();
-    this.chars = 0;
     this.counter = 0;
   }
 
-  /** Keep `text`; resolves its key. Evicts the oldest documents over the limits. O(1) amortised. */
+  /** Keep `text`; resolves its key. O(1). */
   put(text) {
     this.counter += 1;
     const key = `${Date.now().toString(36)}-${this.counter.toString(36)}`;
     this.docs.set(key, text);
-    this.chars += text.length;
-    for (const [old, value] of this.docs) {
-      if (this.docs.size <= this.maxDocs && this.chars <= this.maxChars) break;
-      if (old === key) break;
-      this.docs.delete(old);
-      this.chars -= value.length;
-    }
     return key;
   }
 
-  /** The text for an address made by `uriOf`; an address with an unknown key (after an eviction) is empty. */
+  keyOf(uri) {
+    return new URLSearchParams(uri.query).get('k');
+  }
+
+  /** The text for an address made by `uriOf`; an address with an unknown key is empty. */
   provideTextDocumentContent(uri) {
-    const key = new URLSearchParams(uri.query).get('k');
+    const key = this.keyOf(uri);
     return key !== null && this.docs.has(key) ? this.docs.get(key) : '';
+  }
+
+  /** Forget the document of `uri` (its editor closed). */
+  release(uri) {
+    const key = this.keyOf(uri);
+    if (key !== null) this.docs.delete(key);
   }
 
   uriOf(key, file) {
@@ -58,7 +58,6 @@ class DiffStore {
 
   clear() {
     this.docs.clear();
-    this.chars = 0;
   }
 }
 
@@ -84,7 +83,11 @@ class PanelDiffs {
 
   /** The disposables to subscribe: the provider of the `familiar-diff:` scheme. */
   register() {
-    return [vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.store), { dispose: () => this.store.clear() }];
+    return [
+      vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.store),
+      vscode.workspace.onDidCloseTextDocument((doc) => { if (doc.uri.scheme === SCHEME) this.store.release(doc.uri); }),
+      { dispose: () => this.store.clear() },
+    ];
   }
 
   /** Add the page's two messages to `router`. */
@@ -163,18 +166,27 @@ class PanelDiffs {
     if (!picked) return;
     const group = planned.files.get(picked.file.path);
     if (!group) return;
-    const diff = await diffrebuild.diffOfFile(group, { readDisk: this.diskFor(entry) });
+    const diff = await diffrebuild.diffOfFile(planned, group, { readDisk: this.diskFor(entry) });
+    if (!diff) {
+      notify.info(panelCopy.copy('diff.none'));
+      return;
+    }
     await this.show(diff, diff.mode === 'full' ? 'diff.tab.file' : 'diff.tab.snippet');
   }
 
-  /** Put both sides in the store and open the editor. A cut snippet ends with a line that says so. */
+  /** Put both sides in the store and open the editor; a failure to open frees both. */
   async show(diff, titleKey) {
-    const note = diff.cut ? `\n${panelCopy.copy('diff.cut')}\n` : '';
-    const left = this.store.uriOf(this.store.put(diff.before + (diff.mode === 'snippet' ? note : '')), diff.file);
-    const right = this.store.uriOf(this.store.put(diff.after + (diff.mode === 'snippet' ? note : '')), diff.file);
+    const keys = [this.store.put(diff.before), this.store.put(diff.after)];
+    const [left, right] = keys.map((k) => this.store.uriOf(k, diff.file));
     const title = panelCopy.copy(titleKey, { file: path.basename(diff.file) });
-    await vscode.commands.executeCommand(DIFF_COMMAND, left, right, title, { preview: true });
+    try {
+      await vscode.commands.executeCommand(DIFF_COMMAND, left, right, title, { preview: true });
+    } catch (error) {
+      this.store.release(left);
+      this.store.release(right);
+      throw error;
+    }
   }
 }
 
-module.exports = { SCHEME, DIFF_COMMAND, DiffStore, PanelDiffs, MAX_DOCS, MAX_STORE_CHARS };
+module.exports = { SCHEME, DIFF_COMMAND, DiffStore, PanelDiffs };

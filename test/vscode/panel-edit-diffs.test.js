@@ -230,26 +230,40 @@ test('the provider: serves only what the host stored, by key; an unknown key, a 
   }
 });
 
-test('the store: evicts the oldest over the document and the character limits (limit and limit + 1), keeps a lone oversized document, clears', () => {
-  const t = setup();
+test('the store: keeps a document until its editor closes, however many are open; a closed one is released; keys never repeat', async () => {
+  const s = await session([...WRITE, EDIT]);
   try {
     const { DiffStore } = require('../../src/vscode/panel-diffs');
-    const store = new DiffStore({ maxDocs: 3, maxChars: 10 });
-    const uri = (key) => ({ query: `k=${key}` });
-    const keys = ['a', 'b', 'c'].map((x) => store.put(x));
-    assert.deepEqual(keys.map((k) => store.provideTextDocumentContent(uri(k))), ['a', 'b', 'c'], 'at the limit nothing goes');
-    const d = store.put('d');
-    assert.equal(store.provideTextDocumentContent(uri(keys[0])), '', 'one over the count: the oldest goes');
-    assert.equal(store.provideTextDocumentContent(uri(d)), 'd');
-    const big = store.put('x'.repeat(11));
-    assert.equal(store.provideTextDocumentContent(uri(big)), 'x'.repeat(11), 'the newest stays, even over the budget');
-    assert.equal(store.docs.size, 1);
-    assert.equal(store.chars, 11);
-    store.clear();
-    assert.equal(store.provideTextDocumentContent(uri(big)), '');
-    assert.notEqual(store.put('p'), store.put('p'), 'keys never repeat');
+    const store = new DiffStore();
+    const keys = Array.from({ length: 1000 }, (_, i) => store.put(`doc ${i}`));
+    assert.equal(new Set(keys).size, 1000);
+    assert.equal(store.provideTextDocumentContent({ query: `k=${keys[0]}` }), 'doc 0', 'the oldest is still there: no eviction');
+    store.release({ query: `k=${keys[0]}` });
+    assert.equal(store.provideTextDocumentContent({ query: `k=${keys[0]}` }), '');
+    store.release({ query: '' });
+    store.release({ query: 'k=unknown' });
+    assert.equal(store.docs.size, 999);
+    s.open('e1');
+    const [, left, right] = await waitFor(() => s.diffs()[0], 'the diff command');
+    const closed = s.t.fake.state.closedDocs;
+    closed.fire({ uri: left });
+    assert.equal(textOf(s, left), '', 'closing the left editor frees its text');
+    assert.equal(textOf(s, right), 'one\nTWO\n', 'the right side stays until its own close');
+    closed.fire({ uri: { scheme: 'file', query: '' } });
   } finally {
-    t.cleanup();
+    s.t.cleanup();
+  }
+});
+
+test('a diff that fails to open frees both documents and shows the fixed notice', async () => {
+  const s = await session([...WRITE, EDIT]);
+  try {
+    s.t.fake.state.registered.set('vscode.diff', () => { throw new Error('no editor'); });
+    s.open('e1');
+    await waitFor(() => s.t.fake.state.messages.find((m) => m.level === 'error'), 'the error notice');
+    assert.equal(s.provider().docs.size, 0);
+  } finally {
+    s.t.cleanup();
   }
 });
 

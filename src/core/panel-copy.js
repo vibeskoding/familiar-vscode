@@ -43,7 +43,6 @@ const COPY = Object.freeze({
   'diff.tab.edit': '{file} \u00b7 this edit',
   'diff.tab.file': '{file} \u00b7 all edits in this session',
   'diff.tab.snippet': '{file} \u00b7 edit text only',
-  'diff.cut': '[Cut: this text is longer than the editor view keeps]',
   'diff.none': 'This edit is no longer in the session\'s transcript',
   'diff.error': 'The diff could not be opened',
   'diff.files.title': 'Files edited in this session \u00b7 {n}',

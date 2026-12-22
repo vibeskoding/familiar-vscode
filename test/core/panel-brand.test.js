@@ -117,3 +117,13 @@ test('the running marks read the one token: no stylesheet names the activity amb
   assert.match(read('transcript.css'), /\.mark\[data-state="running"\] \{[^}]*solid var\(--familiar-activity\)/, 'the group ring');
   assert.match(read('agents.css'), /\.agt-mark i \{[^}]*background: var\(--familiar-activity\)/, 'the three dots of a running agent (LC-326)');
 });
+
+test('the card accent (pending permission, question and plan cards) is the activity colour in step, and reaches 3:1 on the card surface', () => {
+  for (const key of [DARK_KEY, LIGHT_KEY]) assert.equal(FIXED[key]['crd-accent'], FIXED[key].activity, key);
+  assert.equal(COLOURS['crd-accent'], COLOURS.activity, 'high contrast and other kinds: the theme contrast colour, else the progress bar');
+  for (const surface of ['#202122', '#202020', '#1F1F1F', '#121314']) assert.ok(ratio(FIXED[DARK_KEY]['crd-accent'], surface) >= 3, `dark on ${surface}`);
+  for (const surface of ['#F3F3F3', '#FFFFFF']) assert.ok(ratio(FIXED[LIGHT_KEY]['crd-accent'], surface) >= 3, `light on ${surface}`);
+  // High contrast: the theme's own contrastActiveBorder of the built-in themes (#F38518 on black, #B5200D on white) against their card surfaces.
+  assert.ok(ratio('#F38518', '#000000') >= 3);
+  assert.ok(ratio('#B5200D', '#FFFFFF') >= 3);
+});

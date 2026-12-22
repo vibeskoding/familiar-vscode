@@ -294,6 +294,8 @@ const COLOURS = Object.freeze({
   // The activity role (running mark, working dots, running disc and halo): Familiar's amber in dark and light (FIXED); a high-contrast theme's own
   // contrast colour, else the progress bar colour, for every other kind.
   activity: 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
+  // The accent border of a pending permission, question or plan card (N-54): the activity role's value, kept in step by panel-brand.test.js.
+  'crd-accent': 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
@@ -412,6 +414,7 @@ const FIXED = Object.freeze({
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
     activity: '#FF9A1F',
+    'crd-accent': '#FF9A1F',
     // Agents popup (contract LC-336, sampled from the owner's captures 2026-12-22); each keeps its theme variable in agents-tokens COLOURS.
     'agt-surface': '#1D1E1F',
     'agt-border': '#373839',
@@ -446,6 +449,7 @@ const FIXED = Object.freeze({
     // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
     // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
     activity: '#BA6C00',
+    'crd-accent': '#BA6C00',
   }),
 });
 

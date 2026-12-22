@@ -5,7 +5,7 @@
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
-const { summarize, runningHeader } = require('../core/tool-summary');
+const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
@@ -42,7 +42,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   const time = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms) : undefined);
   const clock = (ms) => {
     const d = time(ms);
-    return d ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '';
+    return d ? d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) : '';
   };
   const stamp = (ms) => {
     const d = time(ms);
@@ -57,7 +57,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const text = messageText(item, 'text');
     const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
     const chips = Array.from({ length: item.images || 0 }, (_, n) => h('span', { class: 'chip', text: t('trn.attach.n', { n: n + 1 }) }));
+    const rewind = h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': t('trn.rewind'), title: t('trn.rewind') }, icon('discard'));
     const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
+      rewind,
       chips.length ? h('div', { class: 'chips' }, chips) : undefined,
       h('div', { class: 'bubble-text', text }),
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
@@ -69,7 +71,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const label = on ? t('trn.bookmark.off') : t('trn.bookmark');
     return h('div', { class: `actions-row${item.last === 2 ? ' always' : ''}` },
       h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, icon('copy')),
-      item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, icon('bookmark')) : undefined,
+      item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, icon('bookmark', 'outline'), icon('bookmark-solid', 'solid')) : undefined,
       stamp(item.ts));
   }
 
@@ -92,7 +94,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     if (row.kind === 'edit' || row.kind === 'write') {
       return h('span', { class: 'figs' }, row.add ? h('span', { class: 'add', text: `+${format.figure(row.add, t)}` }) : undefined, row.del ? h('span', { class: 'del', text: `\u2212${format.figure(row.del, t)}` }) : undefined);
     }
-    if (row.kind === 'agent' && row.tally) return h('span', { class: 'tally', text: tallyText(row.tally, t) });
+    if (row.kind === 'agent' && row.tally && tallyText(row.tally, t)) return h('span', { class: 'tally', text: tallyText(row.tally, t) });
     if (row.kind === 'message' && row.queued) return h('span', { class: 'muted', text: t('tool.row.queued') });
     if (row.lines) return h('span', { class: 'muted', text: row.lines === 1 ? t('tool.result.line1') : t('tool.result.lines', { n: row.lines }) });
     return undefined;
@@ -147,6 +149,22 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       body.textCut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'msg', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
   }
 
+  /**
+   * Whether a call is running now. A call that went to the background (`bg`) outlives its turn: it runs while the session has a live process
+   * (`ui.live`: a pid or a running job), working or idle, and is done once the process is gone. Any other call runs only while its group is
+   * the last one and the session works.
+   */
+  const running = (item, r) => r.state === 'pending' && (r.bg ? ui.live : ui.workingLast(item.i));
+  /** A hidden-tag block that came with a tool result (text a file or a page put in front of the model): a collapsed muted line, the text one click away. */
+  function systemNote(item, index, k, note) {
+    const key = `s${item.i}:${index}:${k}`;
+    const open = ui.openGroups.has(key);
+    const label = t(open ? 'tool.note.hide' : 'tool.note.show');
+    const line = h('div', { class: 'notice-line' }, icon('info'), h('span', { class: 'note-text', text: t('tool.note') }),
+      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'sysnote', 'data-key': key, 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
+    return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
+  }
+
   /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
   const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true);
 
@@ -158,8 +176,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     index = r.ri !== undefined ? r.ri : index;
     const open = rowOpen(r, item, index);
     const expandable = Boolean(r.body) || r.big;
-    const pending = r.state === 'pending' && ui.workingLast(item.i);
-    const state = r.state === 'pending' ? (pending ? 'running' : 'stopped') : r.state;
+    const state = r.state === 'pending' ? (running(item, r) ? 'running' : r.bg ? 'done' : 'stopped') : r.state;
     const descFull = ui.full.has(`${item.i}:${index}:desc`);
     const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc, text: descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc });
     const descMore = r.descCut && !descFull && !r.file ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'desc', 'data-row': String(index), text: t('tool.fullText') }) : undefined;
@@ -171,31 +188,35 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       r.file ? fileParts(r, item, index) : undefined,
       h('span', { class: 'meta' }, meta(r)),
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
-      expandable ? h('button', { type: 'button', class: 'icon-button chev', 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
-    const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state }, line);
+      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
+    const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
     }
+    if (r.notes) r.notes.forEach((note, k) => wrap.append(systemNote(item, index, k, note)));
     return wrap;
   }
 
   function group(item) {
     const view = ui.groupRows(item);
     const rows = [...view.drawable, ...view.stubs];
-    const running = rows.some((r) => r.state === 'pending') && ui.workingLast(item.i);
+    const live = rows.filter((r) => running(item, r)).length;
+    const isRunning = live > 0;
     const sum = summarize(rows, t);
-    const open = ui.openGroups.has(item.i) || running;
-    const sentence = running ? runningHeader(rows, t) : sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
+    const open = ui.openGroups.has(item.i) || isRunning;
+    const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
+    const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const head = h('button', { type: 'button', class: 'group-head', 'data-act': 'group', 'aria-expanded': String(open) },
-      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': running ? 'running' : 'done', 'aria-hidden': 'true' }),
+      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': isRunning ? 'running' : 'done', 'aria-hidden': 'true' }),
       h('span', { class: 'sentence', text: sentence }),
-      running ? undefined : h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined),
-      running ? undefined : h('span', { class: 'suffix' }, sum.blocked ? h('span', { class: 'blocked-count', text: ` \u00b7 ${t('tool.blocked', { n: sum.blocked })}` }) : undefined, sum.stopped ? h('span', { class: 'muted', text: ` \u00b7 ${t('tool.stopped', { n: sum.stopped })}` }) : undefined),
+      sum.added || sum.removed ? h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined) : undefined,
+      h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
+        isRunning ? dotted('running-count', t('tool.running.n', { n: live })) : undefined),
       icon(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
-    const wrap = h('div', { class: 'tx-item group', 'data-state': running ? 'running' : 'done' }, head);
+    const wrap = h('div', { class: 'tx-item group', 'data-state': isRunning ? 'running' : 'done' }, head);
     if (open) {
       // At most `limit` full rows are in the DOM; the rest of the group is one button away (rows already fetched show at once, the others are
       // read from the file a page at a time), so no call of a group is ever out of reach.
@@ -204,7 +225,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       const waiting = view.remainingCalls;
       const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
-      if (!running) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
+      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
       wrap.append(list);
     }
     return wrap;
@@ -249,6 +270,27 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return wrap;
   }
 
+  /** The status word of a task notice: our own word for the ones the CLI writes, else the word itself (as text). */
+  const NOTICE_STATUS = Object.freeze({ completed: 'completed', failed: 'failed', stopped: 'stopped', killed: 'stopped' });
+  const noticeStatus = (status) => (Object.prototype.hasOwnProperty.call(NOTICE_STATUS, status) ? t(`trn.notice.status.${NOTICE_STATUS[status]}`) : status);
+
+  /** A system-injected user record (a background task that ended, a slash command, a local command's output): one compact line, detail folded (LC-195). */
+  function notice(item) {
+    const key = `n${item.i}`;
+    const open = ui.openGroups.has(key);
+    const text = item.variant === 'command' ? t('trn.notice.command', { name: item.name || '?' })
+      : item.variant === 'task' ? item.summary || t('trn.notice.task')
+        : item.summary || t('trn.notice.output.empty');
+    const state = item.status === 'failed' ? 'failed' : item.status === 'stopped' || item.status === 'killed' ? 'stopped' : 'done';
+    const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
+    const line = h('div', { class: 'notice-line' }, icon('info'), h('span', { class: 'note-text', text }),
+      item.status ? h('span', { class: 'notice-status', 'data-state': state, text: `\u00b7 ${noticeStatus(item.status)}` }) : undefined,
+      item.detail ? h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
+    const wrap = h('div', { class: 'tx-item notice', 'data-variant': item.variant }, line);
+    if (open && item.detail) wrap.append(h('pre', { class: 'block notice-detail code-text', text: item.detail }));
+    return wrap;
+  }
+
   function note(cls, glyph, text, action) {
     return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action);
   }
@@ -260,6 +302,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     else if (item.k === 'tools') el = group(item);
     else if (item.k === 'compact') el = compact(item);
     else if (item.k === 'shell') el = shell(item);
+    else if (item.k === 'notice') el = notice(item);
     else if (item.k === 'error') el = note('error', 'error', item.text);
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));

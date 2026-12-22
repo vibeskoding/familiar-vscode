@@ -8,6 +8,9 @@
 const SIZES = Object.freeze({
   'font-family': 'var(--vscode-font-family)',
   'font-size': 'var(--vscode-font-size)',
+  // Body text of the transcript (LC-030): the host's chat font settings win; an older host that lacks them gets the editor chrome font.
+  'chat-font-family': 'var(--vscode-chat-font-family, var(--vscode-font-family))',
+  'chat-font-size': 'var(--vscode-chat-font-size, var(--vscode-font-size))',
   'divider-width': '1px',
   'focus-width': '1px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
@@ -38,7 +41,31 @@ const SIZES = Object.freeze({
   'pane-header-height': '30px',
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
+  // Scrollbars of the pane lists, the pane detail and the History list (LC-006, LC-125, LC-099): 5 wide, no buttons, no track.
+  'scrollbar-width': '5px',
+  'scrollbar-radius': '3px',
   'pane-body-pad': '12px',
+  // ---- E7b ---- Bookmarks pane body: the scope toggle (LC-170), list rows (LC-122, LC-123, LC-171), the list region height (LC-126:
+  // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). Row insets are 9.5 left, 13 right.
+  'bm-scope-row': '36px',
+  'bm-scope-height': '24px',
+  'bm-small-size': '12px',
+  'bm-row-inset-start': '9.5px',
+  'bm-row-inset-end': '13px',
+  'bm-row-height': '27px',
+  'bm-row-pitch': '32px',
+  'bm-row-pad': '7px',
+  'bm-row-radius': '4px',
+  'bm-twoline-height': '44px',
+  'bm-twoline-pitch': '48px',
+  'bm-list-max': '160px',
+  'bm-twoline-list-max': '192px',
+  'bm-divider-gap': '13px',
+  'bm-button-height': '24px',
+  'bm-button-pad-x': '10px',
+  'bm-button-radius': '4px',
+  'bm-undo-height': '28px',
+  'bm-empty-gap': '12px',
   // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
   // are kept as measured; ours are marked.
   'tx-body-line': '21px',
@@ -67,13 +94,35 @@ const SIZES = Object.freeze({
   'tx-cell-pad-x': '11px',
   'tx-chip-pad-x': '4px',
   'tx-chip-radius': '3px',
+  // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
+  // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
+  'tx-chip-height': '17px',
+  'tx-th-pad-y': '3px',
+  'tx-bubble-max': '85%',
+  'tx-heading-xl': '1.4em',
+  'tx-heading-lg': '1.25em',
+  'tx-heading-md': '1.1em',
+  'tx-heading-line': '1.4',
+  'tx-underline-offset': '2px',
+  // Clear space under the last item (LC-043, LC-240: 45 at least), first line centre 22.6 under a table (LC-242: 12 clear), the opaque mask under
+  // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
+  'tx-end-clear': '45px',
+  'tx-table-after-gap': '12px',
+  'tx-pinned-clear': '6px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
+  'tx-group-rows-gap': '1px',
+  'tx-group-ring': '8px',
+  'tx-group-ring-stroke': '1.5px',
   'tx-group-text-start': '20px',
   'tx-group-chevron': '12px',
   'tx-chevron-gap': '6px',
+  'tx-chevron-gap-text': '10px',
+  'tx-chevron-inset': '4px',
   'tx-row-pitch': '31px',
+  'tx-agent-pitch': '25.6px',
+  'tx-agent-mark': '12px',
   'tx-dot': '8px',
   'tx-dot-center': '22.6px',
   'tx-label-start': '36.3px',
@@ -82,34 +131,60 @@ const SIZES = Object.freeze({
   'tx-meta-gap': '9px',
   'tx-badge-height': '15.5px',
   'tx-badge-pad': '6.3px',
+  'tx-badge-width': '58px',
+  'tx-block-gap': '10px',
   'tx-gutter-pad': '10.7px',
   'tx-gutter-number': '4ch',
   'tx-gutter-marker': '3.1ch',
   'tx-scroll-button': '29px',
   'tx-scroll-gap': '9px',
   'tx-new-dot': '7px',
+  'tx-new-dot-dx': '10.7px',
+  'tx-new-dot-dy': '10px',
   'tx-action-glyph': '16px',
   'tx-action-pitch': '25px',
+  // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
+  'tx-action-gap': '3px',
+  // Hover fade of the action row and the rewind icon: UNVERIFIED starting value, not measured in the reference; replace with the measured one.
+  'tx-fade': '150ms ease-out',
+  'tx-rewind-start': '28.5px',
+  'tx-rewind-top': '6.5px',
   'tx-divider-gap': '10px',
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
+  'tx-working-elapsed-gap': '7px',
+  'tx-working-lead': '3px',
+  'tx-kbd-width': '26px',
+  'tx-kbd-height': '17px',
+  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text, 10 above and below.
+  'tx-system-pad': '10px',
+  'tx-system-glyph': '14px',
+  'tx-system-gap': '8px',
+  'tx-notice-detail-rows': '12',
   'tx-pinned-height': '28px',
   'tx-status-pad': '24px',
   'tx-diagram-min': '120px',
   'tx-diagram-max': '320px',
-  // History popover (ours, re-check in E9): under the title row, as wide as the Bookmarks pane, never wider than the panel less the column margins.
-  'history-width': '362px',
+  // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
+  'history-margin': '4%',
   'history-max-height': '320px',
-  'history-row-height': '28px',
+  'history-search-height': '41px',
+  'history-row-height': '35px',
   'history-pad': '4px',
   'history-gap': '8px',
-  'history-radius': '6px',
+  'history-radius': '9px',
+  // UNMEASURED motion (no recording of the reference yet): our own value, a short fade; off under reduced motion.
+  'history-fade': '120ms',
+  'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */
 const COLOURS = Object.freeze({
   fg: 'var(--vscode-foreground)',
+  'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
+  'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
+  'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
   muted: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',
   bg: 'var(--vscode-editor-background)',
@@ -167,9 +242,10 @@ const COLOURS = Object.freeze({
 const PANE_OVERLAY_BELOW_PX = 640;
 
 const PREFIX = '--familiar-';
+const cardTokens = require('./card-tokens');
 const composerTokens = require('./composer-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 

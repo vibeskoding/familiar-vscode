@@ -30,12 +30,13 @@ test.after(async () => {
 });
 
 /** Write `transcript` and open the page on it. Resolves `{ page, stand, done }`; `scroll` and `bookmarks` seed the stand-in. */
-async function open(transcript, { width, height, scroll = null, working = null, bookmarks = [], dpr } = {}) {
+async function open(transcript, { width, height, scroll = null, working = null, live, bookmarks = [], dpr, timezone } = {}) {
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, transcript.text_());
-  const stand = new StandIn({ file, scroll, working, bookmarks });
+  const stand = new StandIn({ file, scroll, working, live, bookmarks });
   const page = await browser.openPage(chrome, server, { width, height, dpr });
   page.onMessage = stand.attach(page);
+  if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0 || document.getElementById('tx-status').textContent !== ''", { what: 'the first items' });
   await page.frames();
@@ -133,7 +134,7 @@ test('a tool group opens on a click; an edit row starts open with the gutter, th
     await click(page, '.group-head');
     await page.frames();
     assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true');
-    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Command']);
+    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash']);
     assert.equal(await count(page, '.diff-row.add'), 1);
     assert.equal(await count(page, '.diff-row.del'), 1);
     assert.deepEqual(await text(page, '.diff-row .mk'), ['', '\u2212', '+', '']);
@@ -287,7 +288,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   t.user('a');
   t.compact({ trigger: 'auto', pre: 168000, post: 21000 });
   t.summary('The **summary** text');
-  t.raw({ type: 'future-thing', n: 1 });
+  t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
   t.text('x'.repeat(1048576 + 10));
   t.text('after the large item');
   const { page, stand, done } = await open(t);
@@ -297,7 +298,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
     await click(page, '[data-act="compact"]');
     await page.frames();
     assert.match((await text(page, '.compact .summary'))[0], /The summary text/);
-    assert.deepEqual(await text(page, '.tx-item.note.unsupported .note-text'), ['Unsupported item: future-thing']);
+    assert.deepEqual(await text(page, '.tx-item.note.unsupported .note-text'), ['Unsupported item: assistant']);
     assert.match((await text(page, '.tx-item.note.large .note-text'))[0], /^Large item \(1\.0 MiB\)$/);
     assert.deepEqual(await text(page, '.tx-item.reply .md'), ['after the large item'], 'the rest draws');
     await click(page, '.tx-item.large [data-act="open"]');
@@ -314,10 +315,36 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
   t.tool('Bash', { command: 'sleep 9' });
   const { page, done } = await open(t, { working: { since: Date.now() - 5000, phase: 'run' } });
   try {
-    assert.match((await text(page, '.working .verb'))[0], /^.+\u2026 [5-9]s$/);
+    assert.match((await text(page, '.working .verb'))[0], /^.+\u2026$/);
+    assert.match((await text(page, '.working .elapsed'))[0], /^[5-9]s$/);
     assert.deepEqual(await text(page, '.working kbd'), ['Esc']);
+    const geometry = await page.evaluate(`(() => {
+      const box = (selector) => document.querySelector('.working ' + selector).getBoundingClientRect();
+      const dots = box('.dots'); const verb = box('.verb'); const elapsed = box('.elapsed'); const hint = box('.stop-hint');
+      return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right, hintRight: hint.right, lineRight: document.querySelector('.working').getBoundingClientRect().right };
+    })()`);
+    const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
+    assert.ok(Math.abs(rise - 29.8) < 2, `LC-143: last row centre to working line centre 29.8, got ${rise}`);
+    const keycap = await page.evaluate("(() => { const b = document.querySelector('.working kbd').getBoundingClientRect(); return [b.width, b.height]; })()");
+    assert.deepEqual(keycap, [26, 17], 'LC-060: keycap 26 x 17');
+    assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
+    assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
+    assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
+    assert.ok(Math.abs(geometry.lineRight - geometry.hintRight) < 0.5, 'the stop hint is right-aligned');
+    await page.evaluate("document.getElementById('tx-latest').hidden = false, document.getElementById('tx-dot').hidden = false, true");
+    const button = await page.evaluate(`(() => { const b = document.getElementById('tx-latest').getBoundingClientRect(); const d = document.getElementById('tx-dot').getBoundingClientRect();
+      return { size: b.width, dx: (d.left + d.width / 2) - (b.left + b.width / 2), dy: (b.top + b.height / 2) - (d.top + d.height / 2), centred: Math.abs((b.left + b.width / 2) - (() => { const c = document.getElementById('tx-spacer').getBoundingClientRect(); return c.left + c.width / 2; })()) }; })()`);
+    assert.equal(button.size, 29);
+    assert.ok(Math.abs(button.dx - 10.7) < 0.6 && Math.abs(button.dy - 10) < 0.6, `LC-216: dot centre 10.7 right and 10 above, got ${button.dx}, ${button.dy}`);
+    assert.ok(button.centred < 1, 'the button is centred on the column (not on the panel, which has a scrollbar gutter)');
+    if (process.env.FAMILIAR_SHOT_DIR) {
+      const shot = await page.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(process.env.FAMILIAR_SHOT_DIR, 'work-live-state.png'), Buffer.from(shot.data, 'base64'));
+    }
+    await page.evaluate("document.getElementById('tx-latest').hidden = true, document.getElementById('tx-dot').hidden = true, true");
     assert.equal(await count(page, '.group-rows'), 1, 'a running group lists its rows');
-    assert.deepEqual(await text(page, '.group-head .sentence'), ['Running a command']);
+    assert.deepEqual(await text(page, '.group-head .sentence'), ['Ran a command']);
+    assert.deepEqual(await text(page, '.group-head .suffix'), ['\u00b7 1 running']);
     await page.post({ type: 'transcript.working', working: null });
     await page.frames();
     assert.equal(await count(page, '.working'), 0);
@@ -560,7 +587,7 @@ test('integration: no raw copy key ever shows in the page, before the copy arriv
   t.result(c.id, 'x');
   t.compact({ trigger: 'auto', pre: 5000, post: 900 });
   t.summary('s');
-  t.raw({ type: 'future-thing' });
+  t.raw({ type: 'future-thing', message: { role: 'assistant', content: [] } });
   t.text('Reply with `code` and a [link](https://example.test/)');
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
@@ -923,6 +950,289 @@ test('Show the full text: a message to another agent, a hook text and a tool des
       await page.waitFor(`document.getElementById('tx-rows').textContent.includes(${JSON.stringify(needle)})`, { what: `the whole ${part}` });
       assert.equal(await count(page, `[data-part="${part}"]`), 0, `${part} button gone once shown`);
     }
+  } finally {
+    await done();
+  }
+});
+
+test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order pill, bookmark, history, add folder, new session, and no Files edited button', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t, { width: 900 });
+  try {
+    await page.post({ type: 'init', state: { title: 'Docs sweep' }, diff: { added: '+589', removed: '−77', aria: 'a', tip: 't' }, controls: { addDir: 'enabled', newChat: 'enabled' } });
+    const boxes = JSON.parse(await page.evaluate("JSON.stringify([...document.querySelectorAll('.header .actions > button')].map((b) => { const r = b.getBoundingClientRect(); return [b.id, r.width, r.height, r.left + r.width / 2]; }))"));
+    assert.deepEqual(boxes.map((b) => b[0]), ['bookmark', 'history', 'add-dir', 'new-chat']);
+    for (const [id, width, height] of boxes) assert.deepEqual([width, height], [28, 28], `${id} is 28 square`);
+    for (let i = 1; i < boxes.length; i += 1) assert.equal(boxes[i][3] - boxes[i - 1][3], 30, `${boxes[i][0]} is 30 from the one before`);
+    assert.equal(await count(page, '#edited-files'), 0);
+    const pill = JSON.parse(await page.evaluate("JSON.stringify(document.getElementById('pill').getBoundingClientRect().right <= document.getElementById('bookmark').getBoundingClientRect().left)"));
+    assert.equal(pill, true, 'the pill sits before the bookmark');
+    assert.equal(await page.evaluate("getComputedStyle(document.getElementById('pill-removed')).display !== 'none'"), true, 'both figures when both are non-zero');
+    await page.post({ type: 'diff', diff: { added: '+12', removed: null, aria: 'a', tip: 't' } });
+    assert.equal(await page.evaluate("document.getElementById('pill-removed').hidden"), true, 'no removed figure when none was removed');
+    await page.post({ type: 'diff', diff: { added: '–', removed: null, aria: 'why', tip: 'why', off: true } });
+    assert.equal(await page.evaluate("document.getElementById('pill').textContent"), '–', 'the dash sits in the same pill frame');
+  } finally {
+    await done();
+  }
+});
+
+/** The box of the first element matching `selector`, in CSS pixels. */
+const box = (page, selector, index = 0) => page.evaluate(`(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; })()`);
+const opacity = (page, selector, index = 0) => page.evaluate(`getComputedStyle(document.querySelectorAll(${JSON.stringify(selector)})[${index}]).opacity`);
+/** Screenshots are written only when FAMILIAR_SHOT_DIR names a folder. */
+const SHOTS = process.env.FAMILIAR_SHOT_DIR;
+
+async function shot(page, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(SHOTS, `action-${name}.png`), Buffer.from(data, 'base64'));
+}
+
+function twoReplies() {
+  const t = new Transcript({ start: Date.parse('2026-12-01T13:03:59.000Z') });
+  t.user('first question');
+  t.text('first answer');
+  t.user('second question');
+  t.text('second answer');
+  return t;
+}
+
+test('action row (LC-048): copy then bookmark one pitch apart, the first glyph on the column edge, the time at the right edge without a leading zero', { skip }, async () => {
+  const { page, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
+  try {
+    const row = await box(page, '.actions-row', 1);
+    const item = await box(page, '.tx-item.reply', 1);
+    const copy = await box(page, '.actions-row [data-act="copy"]', 1);
+    const mark = await box(page, '.actions-row [data-act="bookmark"]', 1);
+    const time = await box(page, '.actions-row .msg-time', 1);
+    assert.equal(row.h, 25, 'the row is one pitch high');
+    const body = await box(page, '.tx-item.reply .md', 1);
+    assert.equal(Math.round((row.top + row.bottom) / 2 - (body.bottom - 10.5)), 26, 'row centre 26 below the last text line centre (FC-TRN-42)');
+    assert.equal((mark.left + mark.right) / 2 - (copy.left + copy.right) / 2, 25, 'glyph centres 25 apart');
+    assert.equal(Math.round(copy.left + (copy.w - 16) / 2), Math.round(item.left), 'the first glyph edge is the column edge');
+    assert.equal(Math.round(time.right), Math.round(item.right), 'the time ends at the column edge');
+    assert.deepEqual((await text(page, '.actions-row .msg-time')).slice(-1), ['1:04 PM']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .msg-time')).fontSize"), '12px');
+    assert.equal(await page.evaluate("document.querySelector('.actions-row .icon-button svg').getBoundingClientRect().width"), 16);
+    await shot(page, 'row-at-rest');
+  } finally {
+    await done();
+  }
+});
+
+/** A group of every look: a read, an edit, commands (one blocked, one in the background), two running agents and a message. */
+function mixedGroup() {
+  const t = new Transcript();
+  t.user('Run the checks and look around');
+  const r = t.tool('Read', { file_path: '/w/repo/src/a.js' });
+  t.result(r.id, 'x');
+  const e = t.tool('Edit', { file_path: '/w/repo/src/a.js', old_string: 'let a = 1\nlet b = 1', new_string: 'let a = 2\nlet b = 2' });
+  t.result(e.id, 'ok', { extra: { toolUseResult: { structuredPatch: [{ oldStart: 4, newStart: 4, lines: [' c', '-let a = 1', '-let b = 1', '+let a = 2', '+let b = 2', ' d'] }] } } });
+  const c = t.tool('Bash', { command: 'npm test --silent', description: 'Run tests' });
+  t.result(c.id, 'ok\n1 passing\n');
+  const bad = t.tool('Bash', { command: 'rm -rf build', description: 'Clean' });
+  t.result(bad.id, 'PreToolUse:Bash hook error: not allowed here', { isError: true });
+  const bg = t.tool('Bash', { command: 'npm run watch', description: 'Watch', run_in_background: true });
+  t.result(bg.id, 'started', { extra: { toolUseResult: { backgroundTaskId: 'b1' } } });
+  const a1 = t.tool('Task', { subagent_type: 'Explore', description: 'map the parser', run_in_background: true });
+  t.result(a1.id, 'launched', { extra: { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a1' } } });
+  const a2 = t.tool('Task', { subagent_type: 'Plan', description: 'plan the split', run_in_background: true });
+  t.result(a2.id, 'launched', { extra: { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a2' } } });
+  const m = t.tool('SendMessage', { to: 'worker', summary: 'Status check', message: 'How far along are you?' });
+  t.result(m.id, 'queued');
+  return t;
+}
+
+const WORKING = { since: Date.now() - 5000, phase: 'run' };
+
+test('TOL-P1: a running mixed group: one sentence of verbs, " · N running", a ring, kinds, dots by state, meta and the blocked badge', { skip }, async () => {
+  const { page, done } = await open(mixedGroup(), { working: WORKING });
+  try {
+    assert.deepEqual(await text(page, '.group-head .sentence'), ['Read a file, started a command, ran 2 commands, started 2 agents, used a tool, edited a file']);
+    assert.deepEqual(await text(page, '.group-head .suffix'), ['· 1 blocked · 3 running']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.group-head .blocked-count')).color !== getComputedStyle(document.querySelector('.group-head .sentence')).color || getComputedStyle(document.documentElement).getPropertyValue('--familiar-warning').trim() === ''"), true, 'the blocked count has its own colour');
+    assert.equal(await page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'running');
+    assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true', 'a running group is open');
+    assert.equal(await page.evaluate("document.querySelector('.group-head').lastElementChild.classList.contains('group-chev')"), true, 'the chevron ends the header');
+    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Agent', 'Agent', 'Send message']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.dataset.state)"), ['done', 'done', 'done', 'blocked', 'running', 'running', 'running', 'done']);
+    assert.deepEqual(await text(page, '.row .badge'), ['Blocked']);
+    assert.deepEqual(await text(page, '.row .figs'), ['+2−2']);
+    assert.deepEqual(await text(page, '.row .tally'), [], 'a running agent shows no tally');
+    assert.deepEqual(await text(page, '.row .meta .muted'), ['2 lines', 'Queued']);
+    assert.equal(await count(page, '.row .chev'), 5, 'edit, three commands and the message have a chevron; reads and agents do not');
+  } finally {
+    await done();
+  }
+});
+
+test('gaps at rest (LC-038): the hidden time and the hidden action row take no height', { skip }, async () => {
+  const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
+  try {
+    const bubble = await box(page, '.bubble', 0);
+    const answer = await box(page, '.tx-item.reply .md', 0);
+    const nextBubble = await box(page, '.bubble', 1);
+    assert.equal(Math.round(answer.top - bubble.bottom), 10, 'user bubble to the next block: 5 to 10');
+    assert.equal(Math.round(nextBubble.top - answer.bottom), 38, 'a block to the next user bubble');
+  } finally {
+    await done();
+  }
+});
+
+test('TOL-P2: the ring is hollow and the finished mark solid; the dots, label and description sit where LC-203 puts them', { skip }, async () => {
+  const { page, done } = await open(mixedGroup(), { working: WORKING });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-progressBar-background', 'rgb(200, 100, 50)'), true");
+    const box = (selector, index = 0) => page.evaluate(`(() => { const e = document.querySelectorAll(${JSON.stringify(selector)})[${index}]; const g = document.querySelector('.tx-item.group').getBoundingClientRect(); const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { cx: r.left + r.width / 2 - g.left, left: r.left - g.left, w: r.width, h: r.height, bg: s.backgroundColor, border: s.borderTopWidth, shadow: s.boxShadow }; })()`);
+    const ring = await box('.group-head .mark');
+    assert.equal(ring.w, 8);
+    assert.equal(ring.bg, 'rgba(0, 0, 0, 0)', 'hollow');
+    assert.notEqual(ring.border, '0px');
+    assert.ok(Math.abs(ring.cx - 7) < 0.6, `ring centre ${ring.cx}`);
+    const text0 = await box('.group-head .sentence');
+    assert.ok(Math.abs(text0.left - 20) < 0.6, `sentence starts ${text0.left}`);
+    const dot = await box('.row .dot', 0);
+    assert.equal(dot.w, 8);
+    assert.ok(Math.abs(dot.cx - 22.6) < 0.6, `dot centre ${dot.cx}`);
+    assert.ok(Math.abs((await box('.row .kind', 0)).left - 36.3) < 0.6, 'kind label start');
+    const running = await box('.row[data-state="running"] .dot', 0);
+    assert.notEqual(running.shadow, 'none', 'the running agent mark has a halo');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); const a = rows[5].getBoundingClientRect().top; return Math.round((rows[6].getBoundingClientRect().top - a) * 10) / 10; })()"), 25.6, 'agent pitch');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); return Math.round((rows[3].getBoundingClientRect().top - rows[2].getBoundingClientRect().top) * 10) / 10; })()"), 31, 'tool pitch');
+  } finally {
+    await done();
+  }
+});
+
+test('action row: always on the last reply, on an earlier one only with a pointer over it', { skip }, async () => {
+  const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
+  try {
+    assert.equal(await count(page, '.actions-row'), 2);
+    assert.equal(await opacity(page, '.actions-row', 1), '1', 'the last reply');
+    assert.equal(await opacity(page, '.actions-row', 0), '0', 'an earlier reply at rest');
+    const reply = await box(page, '.tx-item.reply', 0);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: reply.left + 20, y: reply.top + 5 });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0]).opacity === '1'", { what: 'the row on hover' });
+    await shot(page, 'row-hover');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0]).opacity === '0'", { what: 'the row hidden again' });
+  } finally {
+    await done();
+  }
+});
+
+test('TOL-P3: when the session no longer works, a background call shows as done, the mark is solid and no running count shows', { skip }, async () => {
+  const { page, done } = await open(mixedGroup());
+  try {
+    assert.equal(await page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'done');
+    assert.deepEqual(await text(page, '.group-head .suffix'), ['· 1 blocked']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.group-head .mark')).borderTopWidth"), '0px', 'solid, not a ring');
+    await click(page, '.group-head');
+    await page.frames();
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.dataset.state)"), ['done', 'done', 'done', 'blocked', 'done', 'done', 'done', 'done']);
+  } finally {
+    await done();
+  }
+});
+
+test('action row: the bookmark glyph is filled while it is on and an outline while it is off', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t, { width: 600, height: 500, bookmarks: [] });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-icon-foreground', 'rgb(204, 204, 204)'), true");
+    const shown = () => page.evaluate("[...document.querySelectorAll('.actions-row .bookmark .glyph')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.className)");
+    assert.deepEqual(await shown(), ['glyph outline']);
+    await click(page, '[data-act="bookmark"]');
+    await page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
+    assert.deepEqual(await shown(), ['glyph solid']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(204, 204, 204)', 'solid in the icon colour (LC-048), not the accent');
+    await shot(page, 'bookmark-on');
+  } finally {
+    await done();
+  }
+});
+
+test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, posts the rewind, and the time sits 9 below', { skip }, async () => {
+  const { page, stand, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
+  try {
+    const bubble = await box(page, '.bubble', 0);
+    const icon = await box(page, '.rewind', 0);
+    assert.equal(await opacity(page, '.rewind', 0), '0');
+    assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
+    assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
+    assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
+    assert.equal(await page.evaluate("document.querySelector('.rewind').hasAttribute('aria-haspopup')"), false);
+    await click(page, '.rewind', 1);
+    await stand.idle();
+    assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
+    await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
+    const time = await box(page, '.tx-item.user > .msg-time', 0);
+    assert.equal(Math.round(time.top - bubble.bottom), 9);
+    await shot(page, 'user-hover');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
+  } finally {
+    await done();
+  }
+});
+
+test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, muted meta, chevron right for a message body, block gap, collapse indent', { skip }, async () => {
+  const { page, done } = await open(mixedGroup(), { working: WORKING });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-descriptionForeground', 'rgb(157, 157, 157)'), document.documentElement.style.setProperty('--vscode-foreground', 'rgb(204, 204, 204)'), true");
+    const geo = await page.evaluate(`(() => { const g = document.querySelector('.tx-item.group').getBoundingClientRect(); const b = document.querySelector('.badge').getBoundingClientRect(); const rows = [...document.querySelectorAll('.row')]; const edit = rows[1]; const blk = edit.querySelector('.block').getBoundingClientRect(); const next = rows[2].getBoundingClientRect(); return { w: b.width, right: b.right - g.left, ghost: getComputedStyle(document.querySelector('.chev.ghost')).opacity, meta: getComputedStyle(rows[2].querySelector('.meta')).color, gap: (next.top + next.height / 2) - blk.bottom }; })()`);
+    assert.equal(geo.w, 58);
+    assert.equal(geo.right, 775);
+    assert.equal(geo.ghost, '0');
+    assert.equal(geo.meta, 'rgb(157, 157, 157)');
+    assert.ok(Math.abs(geo.gap - 25.5) < 0.6, `block bottom to next row centre ${geo.gap}`);
+    assert.equal(await page.evaluate("[...document.querySelectorAll('.row')].at(-1).querySelector('.chev svg') !== null"), true);
+  } finally {
+    await done();
+  }
+});
+
+test('TOL-L1: an idle session with a live process still shows its background calls running; one with no process shows them done', { skip }, async () => {
+  const idleLive = await open(mixedGroup(), { working: null, live: true });
+  try {
+    assert.equal(await idleLive.page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'running');
+    assert.deepEqual(await text(idleLive.page, '.group-head .suffix'), ['\u00b7 1 blocked \u00b7 3 running']);
+    assert.equal(await count(idleLive.page, '.working'), 0, 'the working line stays hidden: the session is idle');
+    await idleLive.page.post({ type: 'transcript.working', working: null, live: false });
+    await idleLive.page.frames();
+    assert.deepEqual(await text(idleLive.page, '.group-head .suffix'), ['\u00b7 1 blocked'], 'the process ended: the calls read done');
+    await idleLive.page.post({ type: 'transcript.working', working: null, live: true });
+    await idleLive.page.frames();
+    assert.deepEqual(await text(idleLive.page, '.group-head .suffix'), ['\u00b7 1 blocked \u00b7 3 running']);
+  } finally {
+    await idleLive.done();
+  }
+  const idleDead = await open(mixedGroup(), { working: null, live: false });
+  try {
+    assert.equal(await idleDead.page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'done');
+    assert.deepEqual(await text(idleDead.page, '.group-head .suffix'), ['\u00b7 1 blocked']);
+  } finally {
+    await idleDead.done();
+  }
+});
+
+test('TOL-P4: a notification in the transcript ends the agent and gives its tally; the running count falls', { skip }, async () => {
+  const t = mixedGroup();
+  const { page, stand, done } = await open(t, { working: WORKING });
+  try {
+    const ix = stand.session.index;
+    const more = new Transcript({ start: Date.parse('2026-12-02T00:00:00Z') });
+    more.leaf = ix.uuid[ix.chain[ix.chain.length - 1]];
+    more.user('<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>s</summary>\n<usage>\ntotal_tokens: 74700\ntool_uses: 18\nduration_ms: 68000\n</usage>\n</task-notification>');
+    fs.appendFileSync(stand.session.file, more.text_());
+    await stand.grew();
+    await page.waitFor("document.querySelector('.group-head .suffix').textContent.includes('2 running')", { what: 'the running count to fall' });
+    assert.deepEqual(await text(page, '.row .tally'), ['74.7k tokens · 18 tools · 1m 8s']);
+    assert.equal(await page.evaluate("document.querySelectorAll('.row')[5].dataset.state"), 'done');
   } finally {
     await done();
   }

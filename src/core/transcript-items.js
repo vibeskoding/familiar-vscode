@@ -1,15 +1,17 @@
 'use strict';
 // From parsed transcript records to the plain objects the chat panel draws (no `vscode` import): one item per entry of the index.
-// Everything here is a pure function of the records it is given. A record it cannot read never throws: the item becomes an
-// "unsupported item" (FC-TRN-24). Texts are capped, because the page holds a window of items, not the file; the full text is a
+// Everything here is a pure function of the records it is given. A user or assistant record it cannot read never throws: the item becomes an
+// "unsupported item" (FC-TRN-24; the CLI's own bookkeeping records are not drawn at all, see the allow-list in transcript-index.js). Texts are capped, because the page holds a window of items, not the file; the full text is a
 // separate request (`fullText`).
 //
-// Item shapes (`k`): user, assistant, tools (a group of rows), compact, error, unsupported, large. Every item has `i` (its index)
+// Item shapes (`k`): user, assistant, tools (a group of rows), compact, shell, notice, error, unsupported, large. Every item has `i` (its index)
 // and `id` (the uuid a bookmark keeps) when it has one. Complexity: O(bytes of the records of the item).
 const path = require('path');
 const diffsnip = require('./diffsnip');
 const { E } = require('./transcript-index');
 const { shellRecord } = require('./shell-record');
+const { taskIdOf, END_STATE } = require('./task-notes');
+const notice = require('./notice');
 const { visibleText, visibleLine } = require('./visible-text');
 
 /** Characters of a message text sent in a window; a longer text carries `cut: true`. */
@@ -34,16 +36,18 @@ const KIND_OF_TOOL = Object.freeze({
 });
 const toolKind = (name) => (Object.prototype.hasOwnProperty.call(KIND_OF_TOOL, name) ? KIND_OF_TOOL[name] : 'other');
 
-/** Plain text of message content: a string, or the text blocks of an array; `images` counts image blocks. */
+/** Plain text of message content: a string, or the text blocks of an array, with the hidden blocks of notice.js cut out; `images` counts image blocks. */
 function contentText(content) {
-  if (typeof content === 'string') return { text: content, images: 0 };
+  if (typeof content === 'string') return { text: notice.stripHidden(content), images: 0 };
   if (!Array.isArray(content)) return { text: '', images: 0 };
   let images = 0;
   const texts = [];
   for (const block of content) {
     if (!isObject(block)) continue;
-    if (block.type === 'text' && typeof block.text === 'string') texts.push(block.text);
-    else if (block.type === 'image') images += 1;
+    if (block.type === 'text' && typeof block.text === 'string') {
+      const text = notice.stripHidden(block.text);
+      if (text) texts.push(text);
+    } else if (block.type === 'image') images += 1;
   }
   return { text: texts.join('\n\n'), images };
 }
@@ -55,12 +59,15 @@ function blocksOf(doc) {
   return Array.isArray(content) ? content.filter(isObject) : [];
 }
 
-/** Text of a tool result block (a string or text blocks). */
-function resultText(block) {
+/** `{ text, notes }` of a tool result block (a string or text blocks), as notice.js `splitResult` draws it. */
+function resultParts(block) {
   const c = block && block.content;
-  if (typeof c === 'string') return c;
-  return Array.isArray(c) ? c.filter((x) => isObject(x) && typeof x.text === 'string').map((x) => x.text).join('\n') : '';
+  if (typeof c === 'string') return notice.splitResult(c);
+  return notice.splitResult(Array.isArray(c) ? c.filter((x) => isObject(x) && typeof x.text === 'string').map((x) => x.text).join('\n') : '');
 }
+
+/** Text of a tool result block. */
+const resultText = (block) => resultParts(block).text;
 
 const lineCount = (text) => (text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0);
 
@@ -129,7 +136,9 @@ function toolRow(block, res, ctx) {
     if (r) row.range = r;
     row.desc = '';
   }
-  const text = res ? resultText(res.block) : '';
+  const parts = res ? resultParts(res.block) : { text: '', notes: [] };
+  const text = parts.text;
+  if (parts.notes.length) row.notes = parts.notes.map((n) => ({ tag: n.tag, ...capped('text', n.text) }));
   const extra = res && isObject(res.extra) ? res.extra : {};
   if (res) {
     row.state = 'done';
@@ -141,7 +150,29 @@ function toolRow(block, res, ctx) {
   else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
   else if (kind === 'agent') agentTally(row, extra, res);
   else if (kind === 'message') messageBody(row, input, res);
+  if (kind === 'run' || kind === 'agent') backgroundState(row, input, extra, res, ctx);
   return cleanRow(row);
+}
+
+/**
+ * A call that went to the background (it asked for it, or its launch result names a task) lives on after its own result: its state is the
+ * latest `<task-notification>` status of its task. No notification yet, or one that is not final, leaves it `pending` (the page shows it
+ * running while the session works); the tally of an agent comes from the notification's usage when the launch result had none. O(1).
+ */
+function backgroundState(row, input, extra, res, ctx) {
+  const task = taskIdOf(extra);
+  if (!task && input.run_in_background !== true) return;
+  row.bg = true;
+  if (!task) return;
+  row.task = task;
+  delete row.lines;
+  const note = ctx.tasks && ctx.tasks.get(task);
+  const end = note ? END_STATE[note.status] : undefined;
+  row.state = end || 'pending';
+  if (row.kind === 'agent' && note && end && !Object.keys(row.tally || {}).length) {
+    const { tokens, tools, ms } = note;
+    row.tally = { ...(tokens === undefined ? {} : { tokens }), ...(tools === undefined ? {} : { tools }), ...(ms === undefined ? {} : { ms }) };
+  }
 }
 
 /** Every text of a row that the user reads is made unable to mislead (visible-text.js). O(row). */
@@ -152,6 +183,7 @@ function cleanRow(row) {
     row.hook.text = visibleText(row.hook.text);
     row.hook.event = visibleLine(row.hook.event);
   }
+  if (row.notes) for (const n of row.notes) n.text = visibleText(n.text);
   if (body && body.t === 'cmd') {
     body.cmd = visibleText(body.cmd);
     if (body.out !== undefined) body.out = visibleText(body.out);
@@ -259,6 +291,7 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
   if (entry.kind === E.USER) return { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
   if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };
+  if (entry.kind === E.NOTICE) return noticeItem(base, first);
   if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
   if (entry.kind === E.COMPACT) return { ...base, k: 'compact', ...compaction(docs) };
   if (entry.kind === E.SHELL) return shellItem(base, docs) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
@@ -295,6 +328,16 @@ function shellItem(base, docs) {
   return {
     ...base, k: 'shell', ts: (docs[0] || {}).time, command: cmd.text, cmdCut: cmd.cut, pending: output === undefined,
     stdout: out.text, stdoutCut: out.cut, stdoutLines: lineCount(output ? output.stdout : ''), stderr: err.text, stderrCut: err.cut, stderrLines: lineCount(output ? output.stderr : ''),
+  };
+}
+
+/** A system-injected user record as one compact line: the variant, the status word, the summary and the collapsible detail (notice.js). */
+function noticeItem(base, first) {
+  const text = contentText(isObject(first.doc.message) ? first.doc.message.content : undefined).text;
+  const parsed = notice.parseNotice(text, notice.variantOf(notice.outerTag(text)) || 'output');
+  return {
+    ...base, k: 'notice', ts: first.time, variant: parsed.variant, status: visibleLine(parsed.status), summary: visibleLine(parsed.summary),
+    detail: visibleText(parsed.detail), name: visibleLine(parsed.name),
   };
 }
 

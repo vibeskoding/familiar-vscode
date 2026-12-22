@@ -6,7 +6,9 @@
 // never throw. The webview never sends a file path or a session id: the host owns both (it knows which panel a message came from).
 const ids = require('./ids');
 const text = require('./text');
+const { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND } = require('./panel-bookmarks-protocol');
 const composer = require('./composer-protocol');
+const card = require('./card-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -131,13 +133,16 @@ const INBOUND = Object.freeze({
   'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
+  'transcript.rewind': ITEM,
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
-  'changes.files': {},
+  // ---- E7b (Bookmarks pane) ----
+  ...BOOKMARK_INBOUND,
+  ...card.INBOUND,
 });
 
 /** Host to webview. */
@@ -152,8 +157,8 @@ const OUTBOUND = Object.freeze({
   // ---- E3 ----
   'transcript.init': {
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
-    from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: 'object', bookmarks: { array: { string: 64 }, max: 1000 },
-    scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } },
+    from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: 'object', bookmarks: { array: { string: 64 }, max: MAX_INDEX },
+    scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
@@ -163,18 +168,21 @@ const OUTBOUND = Object.freeze({
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
-  'transcript.working': { working: { nullable: { shape: WORKING } } },
-  'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },
+  'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },
+  'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
   'transcript.reveal': { ...ITEM },
   history: {
     query: { string: MAX_TITLE_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
     rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_ROWS },
   },
+  // ---- E7b (Bookmarks pane) ----
+  ...BOOKMARK_OUTBOUND,
+  ...card.OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
 const EVENTS = Object.freeze({
-  addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', newChatStarted: 'chat.started', sessionFollowed: 'session.followed', sessionMoved: 'session.moved', ...composer.EVENTS,
+  addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', newChatStarted: 'chat.started', sessionFollowed: 'session.followed', sessionMoved: 'session.moved', ...composer.EVENTS, ...card.EVENTS,
 });
 
 const refused = (reason) => ({ ok: false, reason });

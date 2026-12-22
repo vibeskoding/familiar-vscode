@@ -28,12 +28,12 @@ function composerHtml(t) {
       ${button({ id: 'cmp-agents', icon: '', label: t('cmp.agents'), cls: 'cmp-chip cmp-agents', extra: ' hidden', text: '<span class="cmp-dots" aria-hidden="true"><i></i><i></i></span><span class="cmp-label" id="cmp-agents-label"></span>' })}
       ${button({ id: 'cmp-model', icon: '', label: t('cmp.model'), cls: 'cmp-chip cmp-model', extra: ' aria-haspopup="true"', text: '<span class="cmp-model-name" id="cmp-model-name"></span><span class="cmp-model-effort" id="cmp-model-effort"></span>' })}
       <span class="cmp-spacer"></span>
-      <span class="cmp-clock" id="cmp-clock" hidden role="img">${use('watch')}<span class="cmp-clock-text" id="cmp-clock-text"></span></span>
-      ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' aria-haspopup="true"', text: '<span class="cmp-mode-name" id="cmp-mode-name"></span>' })}
+      <span class="cmp-clock" id="cmp-clock" hidden role="img">${use('clock')}<span class="cmp-clock-text" id="cmp-clock-text"></span></span>
+      ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' aria-haspopup="true"', text: use('shield-off', 'icon icon-off') + '<span class="cmp-mode-name" id="cmp-mode-name"></span><span class="cmp-mode-short" id="cmp-mode-short"></span>' })}
       ${button({ id: 'cmp-more', icon: 'ellipsis', label: t('cmp.more'), extra: ' hidden aria-haspopup="true"' })}
-      ${button({ id: 'cmp-stop', icon: 'debug-stop', label: t('cmp.stop'), cls: 'cmp-btn cmp-action cmp-stop', extra: ' hidden' })}
+      ${button({ id: 'cmp-stop', icon: 'stop-fill', label: t('cmp.stop'), cls: 'cmp-btn cmp-action cmp-stop', extra: ' hidden' })}
       ${button({ id: 'cmp-queue', icon: 'add', label: t('cmp.queue'), cls: 'cmp-btn cmp-action cmp-queue', extra: ' hidden', text: `<span class="cmp-queue-text">${esc(t('cmp.queue'))}</span>` })}
-      ${button({ id: 'cmp-send', icon: 'send', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
+      ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
   </div>

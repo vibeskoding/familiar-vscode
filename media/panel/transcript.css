@@ -44,8 +44,36 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* Body text follows the host's chat font settings (LC-030). Assumption: these variables may be missing in older hosts (engine 1.94
+     minimum, not verified); the editor font is then the fallback. */
+  font-family: var(--familiar-chat-font-family);
+  font-size: var(--familiar-chat-font-size);
   line-height: var(--familiar-tx-body-line);
-  scrollbar-gutter: stable;
+  /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
+  scrollbar-gutter: stable both-edges;
+}
+
+/* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
+.tx-scroller::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.tx-scroller::-webkit-scrollbar-button {
+  display: none;
+}
+
+.tx-scroller::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.tx-scroller::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+.tx-scroller::-webkit-scrollbar-thumb:active {
+  background: var(--familiar-scrollbar-thumb-active);
 }
 
 .tx-scroller:focus-visible {
@@ -59,6 +87,11 @@
   box-sizing: border-box;
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
+}
+
+/* Clear space under the last item, at the end of the scroll (LC-043, LC-240). */
+.tx-tail {
+  padding-bottom: var(--familiar-tx-end-clear);
 }
 
 /* The rows layer is moved by one transform. Never add will-change here (render spike R5). */
@@ -88,7 +121,9 @@
   line-height: var(--familiar-tx-pinned-height);
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-bubble-radius);
-  background: var(--familiar-widget-bg);
+  /* Opaque panel fill, and a mask below the bar so no transcript text touches its lower edge (LC-243). */
+  background: var(--familiar-bg);
+  box-shadow: 0 var(--familiar-tx-pinned-clear) 0 var(--familiar-bg);
 }
 
 .tx-item {
@@ -102,14 +137,19 @@
 /* ----- user bubble (LC-033, LC-045, LC-046) ----- */
 
 .tx-item.user {
+  position: relative;
   padding-top: var(--familiar-tx-turn-gap);
+}
+
+.tx-item.reply {
+  position: relative;
 }
 
 .bubble {
   position: relative;
   box-sizing: border-box;
   width: fit-content;
-  max-width: 100%;
+  max-width: var(--familiar-tx-bubble-max);
   margin-inline-start: auto;
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
@@ -152,11 +192,24 @@
 
 .msg-time {
   display: block;
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-time-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
   text-align: end;
   opacity: 0;
+}
+
+/* The time under a bubble shows on hover and takes no room: the bubble to the next block stays 5 to 10 (LC-036, LC-038). */
+.tx-item.user {
+  position: relative;
+}
+
+.tx-item.user > .msg-time {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  margin-top: var(--familiar-tx-time-gap);
+  pointer-events: none;
 }
 
 .tx-item:hover > .msg-time,
@@ -198,6 +251,14 @@
   margin-block: var(--familiar-tx-para-gap) 0;
 }
 
+.md strong {
+  font-weight: 600;
+}
+
+.md p.lead-in:not(:first-child) {
+  margin-block-start: var(--familiar-tx-leadin-gap);
+}
+
 .md h1,
 .md h2,
 .md h3,
@@ -206,7 +267,21 @@
 .md h6 {
   margin-block: var(--familiar-tx-leadin-gap) 0;
   font-size: inherit;
-  font-weight: 700;
+  font-weight: 600;
+  line-height: var(--familiar-tx-heading-line);
+}
+
+/* Heading scale in em of the body size: it follows the chat font size and never drops below the body. */
+.md h1 {
+  font-size: var(--familiar-tx-heading-xl);
+}
+
+.md h2 {
+  font-size: var(--familiar-tx-heading-lg);
+}
+
+.md h3 {
+  font-size: var(--familiar-tx-heading-md);
 }
 
 .md ul,
@@ -214,7 +289,21 @@
   padding-inline-start: var(--familiar-tx-list-indent);
 }
 
-.md li + li {
+.md ul {
+  list-style: disc outside;
+}
+
+.md ul ul {
+  list-style-type: circle;
+}
+
+.md ul ul ul {
+  list-style-type: square;
+}
+
+.md li + li,
+.md li > ul,
+.md li > ol {
   margin-top: var(--familiar-tx-list-gap);
 }
 
@@ -239,6 +328,11 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.md .link {
+  text-decoration: underline;
+  text-underline-offset: var(--familiar-tx-underline-offset);
 }
 
 .link:hover,
@@ -269,11 +363,16 @@
   line-height: var(--familiar-tx-code-line);
 }
 
+/* The chip is 17 high inside the 21 line whatever the monospace font (LC-040). */
 .md code.inline {
+  display: inline-block;
+  box-sizing: border-box;
+  height: var(--familiar-tx-chip-height);
   padding: 0 var(--familiar-tx-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-code-bg);
-  line-height: inherit;
+  line-height: var(--familiar-tx-chip-height);
+  vertical-align: baseline;
 }
 
 .md pre {
@@ -409,8 +508,9 @@ figure.diagram {
 }
 
 .table thead th {
+  padding-block: var(--familiar-tx-th-pad-y);
   border-top: 0;
-  font-weight: 700;
+  font-weight: 600;
   vertical-align: bottom;
 }
 
@@ -420,6 +520,23 @@ figure.diagram {
 
 .table .align-right {
   text-align: end;
+}
+
+/* The action line hangs below the table without taking room, so the next paragraph starts 12 clear of it (LC-242); "Show all rows" stays in the flow. */
+.md .table {
+  position: relative;
+}
+
+.md .table + * {
+  margin-block-start: var(--familiar-tx-table-after-gap);
+}
+
+.table-actions:not(:has([data-act="table-more"])) {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  z-index: 1;
+  background: var(--familiar-bg);
 }
 
 .table-actions {
@@ -448,14 +565,51 @@ figure.diagram {
 .actions-row {
   display: flex;
   align-items: center;
-  gap: calc(var(--familiar-tx-action-pitch) - var(--familiar-tx-action-glyph));
-  margin-top: var(--familiar-tx-chip-pad-x);
+  /* Glyph centres one pitch apart: the buttons are one pitch wide and touch; the first glyph's edge sits on the column edge. */
+  margin-top: var(--familiar-tx-action-gap);
+  margin-inline-start: calc((var(--familiar-tx-action-glyph) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
+  transition: opacity var(--familiar-tx-fade);
 }
 
 .actions-row .msg-time {
-  margin: 0 0 0 auto;
+  margin: 0;
+  margin-inline-start: auto;
+  font-size: var(--familiar-tx-small-size);
   opacity: 1;
+}
+
+/* A row that shows only on hover is an overlay too: at rest it takes no height, so the turn gap stays 38 (LC-038). The last reply's row is in the flow. */
+.actions-row:not(.always) {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions-row,
+  .rewind {
+    transition: none;
+  }
+}
+
+/* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11, FC-TRN-20) ----- */
+
+.rewind {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
+  top: var(--familiar-tx-rewind-top);
+  opacity: 0;
+  transition: opacity var(--familiar-tx-fade);
+}
+
+.tx-item:hover .rewind,
+.rewind:focus-visible {
+  opacity: 1;
+}
+
+.rewind:hover {
+  color: var(--familiar-fg);
 }
 
 .actions-row.always,
@@ -464,12 +618,18 @@ figure.diagram {
   opacity: 1;
 }
 
-.bookmark.on {
-  color: var(--familiar-accent);
+.actions-row .bookmark[aria-pressed="true"] {
+  /* The pressed look of a header toggle is the accent colour (LC-026); the reply's solid bookmark stays in the icon colour (LC-048). */
+  color: var(--familiar-icon);
 }
 
-.bookmark.on svg {
-  fill: var(--familiar-accent);
+.bookmark .solid,
+.bookmark.on .outline {
+  display: none;
+}
+
+.bookmark.on .solid {
+  display: inline-flex;
 }
 
 /* ----- tool-call group (LC-140 to LC-144, LC-200 to LC-206) ----- */
@@ -486,7 +646,6 @@ figure.diagram {
   min-height: var(--familiar-tx-group-height);
   padding: 0;
   border: 0;
-  padding-inline-start: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
   border-radius: var(--familiar-tx-block-radius);
   background: none;
   color: var(--familiar-fg);
@@ -506,7 +665,7 @@ figure.diagram {
 .mark {
   width: var(--familiar-tx-group-mark);
   height: var(--familiar-tx-group-mark);
-  margin-inline-end: calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
+  margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
   background: var(--familiar-muted);
 }
 
@@ -515,7 +674,15 @@ figure.diagram {
   background: var(--familiar-warning);
 }
 
-.mark[data-state="running"],
+/* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
+.mark[data-state="running"] {
+  width: var(--familiar-tx-group-ring);
+  height: var(--familiar-tx-group-ring);
+  margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2);
+  border: var(--familiar-tx-group-ring-stroke) solid var(--familiar-activity);
+  background: none;
+}
+
 .dot[data-state="running"] {
   background: var(--familiar-activity);
 }
@@ -523,6 +690,15 @@ figure.diagram {
 .sentence {
   flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.figs,
+.suffix {
+  flex: none;
+  white-space: nowrap;
 }
 
 .figs {
@@ -545,12 +721,23 @@ figure.diagram {
 }
 
 .group-chev {
+  flex: none;
   margin-inline-start: var(--familiar-tx-chevron-gap);
+}
+
+/* Straight after the sentence the glyph sits 10 away (LC-140); after the figures and the counts 6 (LC-200). */
+.sentence + .group-chev {
+  margin-inline-start: var(--familiar-tx-chevron-gap-text);
 }
 
 .group-chev svg {
   width: var(--familiar-tx-group-chevron);
   height: var(--familiar-tx-group-chevron);
+}
+
+/* A finished open group: header centre to first row centre 31.0 (LC-201); a running one with agent rows gets 27.4 from the row pitch (LC-140). */
+.tx-item.group[data-state="done"] .group-head {
+  margin-block-end: var(--familiar-tx-group-rows-gap);
 }
 
 .group-rows {
@@ -569,6 +756,23 @@ figure.diagram {
   position: relative;
 }
 
+/* A running agent or background command: a disc with a lighter halo, 12 across, on a tighter pitch, 25.6 (LC-142). */
+.row[data-state="running"][data-kind="agent"] .row-line,
+.row[data-state="running"][data-bg] .row-line {
+  min-height: var(--familiar-tx-agent-pitch);
+  padding-block: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
+}
+
+.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  top: calc(var(--familiar-tx-agent-pitch) / 2 - var(--familiar-tx-dot) / 2);
+}
+
+.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  box-shadow: 0 0 0 calc((var(--familiar-tx-agent-mark) - var(--familiar-tx-dot)) / 2) color-mix(in srgb, var(--familiar-activity) 30%, transparent);
+}
+
 .row-line {
   display: flex;
   align-items: baseline;
@@ -576,7 +780,7 @@ figure.diagram {
   box-sizing: border-box;
   min-height: var(--familiar-tx-row-pitch);
   padding-inline-start: var(--familiar-tx-label-start);
-  padding-block: 4px;
+  padding-block: calc((var(--familiar-tx-row-pitch) - var(--familiar-tx-body-line)) / 2);
 }
 
 .row-line[data-act] {
@@ -636,7 +840,9 @@ figure.diagram {
 
 .meta {
   display: inline-flex;
+  color: var(--familiar-muted);
   flex: none;
+  align-self: center;
   align-items: baseline;
   gap: var(--familiar-tx-meta-gap);
   margin-inline-start: auto;
@@ -650,17 +856,36 @@ figure.diagram {
 
 .chev {
   align-self: center;
-  margin-inline-end: -4px;
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
+  margin-inline: calc(var(--familiar-tx-meta-gap) - var(--familiar-tx-action-pitch) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
 }
 
 .badge {
   box-sizing: border-box;
+  width: var(--familiar-tx-badge-width);
   height: var(--familiar-tx-badge-height);
   padding-inline: var(--familiar-tx-badge-pad);
+  text-align: center;
   border-radius: var(--familiar-tx-block-radius-lg);
   background: color-mix(in srgb, var(--familiar-warning) 20%, transparent);
   color: var(--familiar-warning);
   line-height: var(--familiar-tx-badge-height);
+}
+
+/* The badge of a blocked call replaces the meta and the chevron (LC-209): the toggle stays for the keyboard, out of the line and unseen until focused. */
+.chev.ghost {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-action-pitch) / 2);
+  opacity: 0;
+}
+
+.chev.ghost:focus-visible {
+  opacity: 1;
+}
+
+.collapse {
+  margin-inline-start: var(--familiar-tx-group-text-start);
 }
 
 /* ----- bodies of rows (LC-206 to LC-214) ----- */
@@ -673,6 +898,10 @@ figure.diagram {
   border-radius: var(--familiar-tx-block-radius);
   background: var(--familiar-code-bg);
   overflow: hidden;
+}
+
+.row > .block {
+  margin-block-end: var(--familiar-tx-block-gap);
 }
 
 .block.msg,
@@ -819,6 +1048,78 @@ figure.diagram {
   color: var(--familiar-muted);
 }
 
+/* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
+   10 above and below, at the column left; the status word is plain muted text (an error colour when it failed), the detail folds under it. */
+.tx-item.notice {
+  padding-block: var(--familiar-tx-system-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.notice-line {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-system-gap);
+}
+
+.notice-line .icon {
+  width: var(--familiar-tx-system-glyph);
+  height: var(--familiar-tx-system-glyph);
+}
+
+.notice-status {
+  flex: none;
+  white-space: nowrap;
+}
+
+.notice-status[data-state="failed"] {
+  color: var(--familiar-error);
+}
+
+.notice-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.notice-toggle .icon {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+.notice-toggle:hover {
+  color: var(--familiar-fg);
+}
+
+.notice-toggle:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.notice-detail {
+  margin: var(--familiar-tx-system-gap) 0 0 calc(var(--familiar-tx-system-glyph) + var(--familiar-tx-system-gap));
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-block-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: calc(var(--familiar-tx-notice-detail-rows) * var(--familiar-tx-code-line));
+  overflow: auto;
+}
+
+.sys-note {
+  margin-inline-start: var(--familiar-tx-label-start);
+  padding-block: var(--familiar-tx-chip-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
 .tx-item.note.error .glyph {
   color: var(--familiar-error);
 }
@@ -835,17 +1136,27 @@ figure.diagram {
 .working {
   display: flex;
   align-items: center;
-  gap: var(--familiar-tx-working-gap);
-  padding-block: var(--familiar-tx-leadin-gap) var(--familiar-tx-working-gap);
+  padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
+}
+
+.working .verb {
+  margin-inline-start: var(--familiar-tx-working-gap);
+}
+
+.working .elapsed {
+  margin-inline-start: var(--familiar-tx-working-elapsed-gap);
+  color: var(--familiar-muted);
 }
 
 .dots {
   display: inline-flex;
-  gap: 2px;
+  flex: none;
+  justify-content: space-between;
   width: var(--familiar-tx-working-mark);
 }
 
 .dots i {
+  /* Period, delay and range are our own: the reference motion is unmeasured. */
   width: 3px;
   height: 3px;
   border-radius: 50%;
@@ -885,6 +1196,16 @@ figure.diagram {
   font-size: var(--familiar-tx-small-size);
 }
 
+.stop-hint kbd {
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--familiar-tx-kbd-width);
+  padding-inline: 0;
+  height: var(--familiar-tx-kbd-height);
+  text-align: center;
+  line-height: calc(var(--familiar-tx-kbd-height) - 2 * var(--familiar-divider-width));
+}
+
 kbd {
   padding: 0 var(--familiar-tx-chip-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-kbd-border);
@@ -920,6 +1241,8 @@ kbd {
 }
 
 .row-diff {
+  align-self: center;
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
 }
 
@@ -981,7 +1304,7 @@ kbd {
 
 .tx-latest {
   position: absolute;
-  inset-inline-start: 50%;
+  left: var(--familiar-tx-column-centre, 50%);
   bottom: var(--familiar-tx-scroll-gap);
   display: flex;
   align-items: center;
@@ -989,7 +1312,7 @@ kbd {
   box-sizing: border-box;
   width: var(--familiar-tx-scroll-button);
   height: var(--familiar-tx-scroll-button);
-  margin-inline-start: calc(-1 * var(--familiar-tx-scroll-button) / 2);
+  margin-left: calc(-1 * var(--familiar-tx-scroll-button) / 2);
   padding: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: 50%;
@@ -1008,8 +1331,8 @@ kbd {
 
 .tx-dot {
   position: absolute;
-  top: calc(-1 * var(--familiar-tx-new-dot) / 3);
-  inset-inline-end: calc(-1 * var(--familiar-tx-new-dot) / 3);
+  top: calc(50% - var(--familiar-tx-new-dot-dy) - var(--familiar-tx-new-dot) / 2);
+  inset-inline-end: calc(50% - var(--familiar-tx-new-dot-dx) - var(--familiar-tx-new-dot) / 2);
   width: var(--familiar-tx-new-dot);
   height: var(--familiar-tx-new-dot);
   border-radius: 50%;

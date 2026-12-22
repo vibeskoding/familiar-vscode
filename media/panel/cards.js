@@ -1,0 +1,436 @@
+'use strict';
+// Familiar chat panel, webview side: the card region (permission, question, plan and needs-terminal cards, the collapsed lines they leave,
+// and the "Needs you" bar). It shares the page's one `acquireVsCodeApi` through `window.familiarPanel` and its pure rules through
+// `window.familiarCardLogic`. It never builds markup from a message: every string reaches the page as text (textContent, text nodes,
+// aria-label), and a message of the wrong shape is ignored. The page sends choices only; the host builds every decision from the
+// request it keeps (see src/core/card-protocol.js).
+(function cards() {
+  const shared = window.familiarPanel;
+  const logic = window.familiarCardLogic;
+  if (!shared || !logic) return;
+  const { post } = shared;
+  const byId = (id) => document.getElementById(id);
+  const el = { region: byId('crd'), notice: byId('crd-notice'), list: byId('crd-list'), bar: byId('crd-bar'), barText: byId('crd-bar-text'), review: byId('crd-review'), live: byId('crd-live') };
+  const COPY = JSON.parse((byId('familiar-card-copy') || { textContent: '{}' }).textContent);
+  const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
+  const KINDS = ['permission', 'question', 'plan'];
+  const STATES = ['pending', 'sending', 'answered', 'elsewhere', 'expired', 'notSent'];
+  const OPEN_STATES = ['pending', 'sending', 'notSent'];
+  const MAX_CARDS = 100;
+  const NOTICES = { terminal: 'card.notice.terminal', bypass: 'card.notice.bypass' };
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const entries = new Map();
+  /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */
+  const folded = new Set();
+  let notice = 'none';
+  let barShown = false;
+
+  /** An element with `cls`, `text`, attributes and children; text goes in as text only. */
+  function h(tag, { cls, text, attrs } = {}, children = []) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    for (const [name, value] of Object.entries(attrs || {})) node.setAttribute(name, value);
+    for (const child of children) node.append(child);
+    return node;
+  }
+
+  /** `text` into `parent`: ordinary text as text nodes, and each hidden or control character as a chip with its code (FC-CRD-10). */
+  function fill(parent, text) {
+    for (const part of logic.segments(text)) {
+      if (part.chip) parent.append(h('span', { cls: 'crd-chip', text: t('card.escape', { hex: part.chip }), attrs: { 'aria-label': t('card.escape.aria', { hex: part.chip }) } }));
+      else parent.append(document.createTextNode(part.text));
+    }
+    return parent;
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
+  const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+  const NET_TOOLS = ['WebFetch', 'WebSearch'];
+
+  /** A decorative glyph from the page's icon sprite (`ci-<name>`); it never carries a name of its own. */
+  function glyph(name, cls) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', cls ? `crd-glyph ${cls}` : 'crd-glyph');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', `#ci-${name}`);
+    svg.append(use);
+    return svg;
+  }
+
+  /** The tool glyph of a card header: the kind decides for a question and a plan, the tool for a permission request. */
+  function toolGlyph(card) {
+    if (card.kind === 'question') return 'question';
+    if (card.kind === 'plan') return 'checklist';
+    if (card.terminalOnly) return 'terminal';
+    const tool = text(card.toolName);
+    if (tool === 'Bash') return 'terminal-cmd';
+    if (EDIT_TOOLS.includes(tool) || card.canOpen === true) return 'edit';
+    if (READ_TOOLS.includes(tool)) return 'search';
+    if (NET_TOOLS.includes(tool)) return 'globe';
+    return 'tools';
+  }
+
+  const STATE_GLYPHS = { answered: 'check', elsewhere: 'info', expired: 'history' };
+
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const text = (value) => (typeof value === 'string' ? value : '');
+  const button = (label, cls, onClick, attrs) => {
+    const node = h('button', { cls, text: label, attrs: { type: 'button', ...attrs } });
+    node.addEventListener('click', onClick);
+    return node;
+  };
+
+  function clock(ms) {
+    return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+
+  // ---------- the parts of an open card ----------
+
+  function inputBlock(card) {
+    if (typeof card.input !== 'string') return [];
+    const label = h('div', { cls: 'crd-label', text: t('card.input.label') });
+    const block = h('pre', { cls: 'crd-input', attrs: { tabindex: '0', 'aria-label': t('card.input.label') } });
+    return [label, fill(block, card.input)];
+  }
+
+  /** Every other field of the request, verbatim, each under its own name (the name is the agent's text too, so it is drawn through `fill`). */
+  function fieldBlocks(card) {
+    const out = [];
+    for (const field of list(card.fields)) {
+      if (!isObject(field)) continue;
+      const label = h('div', { cls: 'crd-label' });
+      fill(label, text(field.name));
+      label.prepend(document.createTextNode(`${t('card.field.label')} `));
+      out.push(label, fill(h('pre', { cls: 'crd-input', attrs: { tabindex: '0' } }), text(field.value)));
+    }
+    return out;
+  }
+
+  /** What an edit card adds under its preview: the note that the preview is cut (when it is), the editor button and the terminal button. */
+  function editActions(card) {
+    if (card.canOpen !== true) return [];
+    const buttons = [button(t('card.edit.open'), 'crd-btn', () => post1('card.open', card))];
+    if (card.partial === true) buttons.push(terminalAction(card));
+    const out = card.partial === true ? [h('p', { cls: 'crd-hint crd-partial', text: t('card.partial') })] : [];
+    return [...out, h('div', { cls: 'crd-actions' }, buttons)];
+  }
+
+  function rowsBlock(rows, more, cls) {
+    const block = h('div', { cls, attrs: { tabindex: '0' } });
+    for (const row of list(rows)) {
+      const line = h('div', { cls: 'crd-row', attrs: { 'data-k': isObject(row) ? text(row.k) : '' } });
+      line.append(h('span', { cls: 'crd-mark', text: isObject(row) ? text(row.k) : '' }));
+      fill(line, isObject(row) ? text(row.text) : typeof row === 'string' ? row : '');
+      block.append(line);
+    }
+    if (more > 0) block.append(h('div', { cls: 'crd-more', text: `+${more}` }));
+    return block;
+  }
+
+  function riskLine(card) {
+    const risks = list(card.risks).filter((r) => typeof r === 'string');
+    if (!risks.length) return [];
+    const mark = h('span', { cls: 'crd-warn', attrs: { 'aria-hidden': 'true' } });
+    return [h('p', { cls: 'crd-risk' }, [mark, h('span', { text: risks.join(' · ') })])];
+  }
+
+  /** One header line: the tool glyph and the title, and at the right the "Sending…" mark while a choice is on its way (LC-176). */
+  function head(card) {
+    const title = h('h3', { cls: 'crd-title', attrs: { title: card.title } });
+    titleParts(title, card);
+    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), title]);
+    if (card.state === 'sending') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.sending') })]));
+    return row;
+  }
+
+  /** The title as text, with the file name of an edit in monospace (LC-065); the name is found in the title, never added to it. */
+  function titleParts(title, card) {
+    const file = isObject(card.meta) ? text(card.meta.file) : '';
+    const at = file ? card.title.indexOf(file) : -1;
+    if (at < 0) {
+      title.textContent = card.title;
+      return;
+    }
+    title.append(document.createTextNode(card.title.slice(0, at)), h('code', { cls: 'crd-file', text: file }), document.createTextNode(card.title.slice(at + file.length)));
+  }
+
+  /** The chevron at the right of an open card's header: folds the card to its header and back (LC-065). */
+  function foldButton(card, node) {
+    const open = !folded.has(card.id);
+    const toggle = button('', 'crd-fold', () => {
+      const now = node.hasAttribute('data-folded');
+      if (now) {
+        node.removeAttribute('data-folded');
+        folded.delete(card.id);
+      } else {
+        node.setAttribute('data-folded', '');
+        folded.add(card.id);
+      }
+      toggle.setAttribute('aria-expanded', String(now));
+    }, { 'aria-label': t('card.details'), 'aria-expanded': String(open) });
+    toggle.append(glyph('chevron-down', 'crd-fold-glyph'));
+    if (!open) node.setAttribute('data-folded', '');
+    return toggle;
+  }
+
+  function metaLine(card) {
+    const meta = card.meta;
+    if (!isObject(meta)) return [];
+    return [h('p', { cls: 'crd-meta' }, [h('span', { text: text(meta.folder) }), h('span', { cls: 'crd-added', text: text(meta.added) })])];
+  }
+
+  function post1(type, card, extra) {
+    post(type, { id: card.id, ...extra });
+  }
+
+  /** Send the choice once: the card shows "Sending…" when the host's next upsert arrives; meanwhile its buttons are off. */
+  const idle = (node, busy) => !busy && node.getAttribute('data-sent') !== '1';
+
+  function choose(card, node, choice, extra) {
+    for (const control of node.querySelectorAll('button, input, textarea')) control.disabled = true;
+    node.setAttribute('data-sent', '1');
+    post1('card.answer', card, { choice, ...extra });
+  }
+
+  function noteField(card, node, choice, placeholder) {
+    const field = h('textarea', { cls: 'crd-note', attrs: { rows: '2', maxlength: '2000', placeholder, 'aria-label': placeholder } });
+    const send = button(t('card.note.send'), 'crd-btn crd-primary', () => choose(card, node, choice, { note: field.value }));
+    const row = h('div', { cls: 'crd-note-row', attrs: { hidden: '' } }, [field, send]);
+    row.hidden = true;
+    return { row, field };
+  }
+
+  // ---------- one kind of card each ----------
+
+  function permissionBody(card, node, busy) {
+    const out = [];
+    const options = list(card.options).filter((o) => isObject(o) && typeof o.key === 'string' && typeof o.label === 'string');
+    const note = noteField(card, node, 'tell', t('card.note.placeholder'));
+    const items = options.map((option, index) => {
+      const item = button('', 'crd-option', () => {
+        if (option.key === 'tell') {
+          note.row.hidden = false;
+          note.field.focus();
+        } else choose(card, node, option.key);
+      }, { 'data-key': option.key });
+      item.append(h('span', { cls: 'crd-num', text: String(index + 1) }), h('span', { cls: 'crd-option-label', text: option.label }));
+      if (option.key === 'no') {
+        item.append(h('kbd', { cls: 'crd-esc', text: t('card.esc'), attrs: { 'aria-hidden': 'true' } }));
+        item.setAttribute('aria-keyshortcuts', 'Escape');
+      }
+      item.disabled = busy;
+      return item;
+    });
+    out.push(h('div', { cls: 'crd-options', attrs: { role: 'group' } }, items), note.row, h('p', { cls: 'crd-hint', text: t('card.keys', { range: options.length > 1 ? `1-${options.length}` : '1' }) }));
+    node.addEventListener('keydown', (event) => {
+      if (event.target === note.field) {
+        if (event.key === 'Escape') {
+          note.row.hidden = true;
+          event.stopPropagation();
+          const tell = items.find((i) => i.getAttribute('data-key') === 'tell');
+          if (tell) tell.focus();
+        }
+        return;
+      }
+      const at = logic.optionForKey(event.key, options.length);
+      if (at >= 0 && idle(node, busy)) items[at].click();
+      else if (event.key === 'Escape' && idle(node, busy)) choose(card, node, 'no');
+    });
+    return out;
+  }
+
+  function questionBody(card, node, busy) {
+    const out = [];
+    const questions = list(card.questions).filter(isObject);
+    const checks = [];
+    const others = [];
+    questions.forEach((q, qi) => {
+      const group = h('fieldset', { cls: 'crd-question' }, [h('legend', { cls: 'crd-legend', text: text(q.question) })]);
+      if (text(q.header)) group.prepend(h('div', { cls: 'crd-header-chip', text: text(q.header) }));
+      const boxes = [];
+      list(q.options).forEach((o, oi) => {
+        const input = h('input', { attrs: { type: q.multi === true ? 'checkbox' : 'radio', name: `q${qi}` } });
+        input.disabled = busy;
+        boxes.push(input);
+        const label = h('label', { cls: 'crd-choice' }, [h('span', { cls: 'crd-num', text: String(oi + 1) }), input, h('span', { cls: 'crd-choice-text' }, [h('span', { text: isObject(o) ? text(o.label) : '' }), h('span', { cls: 'crd-choice-desc', text: isObject(o) ? text(o.description) : '' })])]);
+        group.append(label);
+      });
+      const other = h('input', { cls: 'crd-other', attrs: { type: 'text', maxlength: '2000', placeholder: t('card.q.other'), 'aria-label': t('card.q.other') } });
+      other.disabled = busy;
+      group.append(other);
+      checks.push(boxes);
+      others.push(other);
+      out.push(group);
+    });
+    const send = button(t('card.q.submit'), 'crd-btn crd-primary', () => {
+      const picks = checks.map((boxes) => logic.maskOf(boxes.map((b) => b.checked))).join(',');
+      choose(card, node, 'answer', { picks, others: JSON.stringify(others.map((o) => o.value)) });
+    });
+    const skip = button(t('card.q.skip'), 'crd-btn', () => choose(card, node, 'skip'));
+    send.disabled = busy;
+    skip.disabled = busy;
+    out.push(h('div', { cls: 'crd-actions' }, [send, skip]), h('p', { cls: 'crd-hint', text: t('card.esc') }));
+    node.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && idle(node, busy)) choose(card, node, 'skip');
+    });
+    return out;
+  }
+
+  function planBody(card, node, busy) {
+    const plan = isObject(card.plan) ? card.plan : {};
+    const note = h('textarea', { cls: 'crd-note', attrs: { rows: '2', maxlength: '2000', placeholder: t('card.note.placeholder'), 'aria-label': t('card.note.placeholder') } });
+    note.disabled = busy;
+    const open = button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card));
+    const approve = button(t('card.plan.approve'), 'crd-btn crd-primary', () => choose(card, node, 'approve'));
+    const revise = button(t('card.plan.revise'), 'crd-btn', () => choose(card, node, 'revise', { note: note.value }));
+    approve.disabled = busy;
+    revise.disabled = busy;
+    node.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && event.target !== note && idle(node, busy)) choose(card, node, 'revise', { note: '' });
+    });
+    return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), note, h('div', { cls: 'crd-actions' }, [open, approve, revise]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
+  }
+
+  function terminalAction(card) {
+    return button(t('act.openTerminal'), 'crd-btn', () => post1('card.terminal', card));
+  }
+
+  /** The card as the user answers it (pending, sending, or not sent). */
+  function openCard(card) {
+    const busy = card.state !== 'pending';
+    const node = h('article', { cls: 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
+    const header = head(card);
+    if (!card.terminalOnly) header.append(foldButton(card, node));
+    node.append(header);
+    if (card.terminalOnly) node.append(h('div', { cls: 'crd-actions' }, [terminalAction(card)]));
+    else {
+      node.append(...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+      if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
+      node.append(...editActions(card), ...riskLine(card));
+      const body = card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
+      node.append(...body(card, node, busy));
+    }
+    if (card.state === 'notSent') {
+      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t('card.state.failed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
+    }
+    return node;
+  }
+
+  /** The original card, read-only: what it asked, and nothing to press. */
+  function readOnlyCard(card) {
+    const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': card.title } });
+    node.append(head(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
+    if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
+    for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));
+    node.append(...riskLine(card));
+    if (card.terminalOnly) node.append(h('div', { cls: 'crd-actions' }, [terminalAction(card)]));
+    return node;
+  }
+
+  /** FC-CRD-09: one line, an icon, the outcome, the subject in muted text and the time; a click shows the original card, read-only. */
+  function collapsed(entry) {
+    const { card } = entry;
+    const wrap = h('div', { cls: 'crd-done', attrs: { 'data-id': card.id, 'data-state': card.state } });
+    const line = h('button', { cls: 'crd-line', attrs: { type: 'button', 'aria-expanded': String(entry.open), title: t('card.state.show') } }, [
+      glyph(STATE_GLYPHS[card.state] || 'info', 'crd-state'),
+      h('span', { cls: 'crd-outcome', text: text(card.outcome) }),
+      h('span', { cls: 'crd-subject', text: text(card.subject) }),
+      h('span', { cls: 'crd-time', text: clock(Number.isFinite(card.resolvedAt) ? card.resolvedAt : card.t) }),
+    ]);
+    line.addEventListener('click', () => {
+      entry.open = !entry.open;
+      draw(entry);
+    });
+    wrap.append(line);
+    if (entry.open) wrap.append(readOnlyCard(card));
+    return wrap;
+  }
+
+  // ---------- the list, the bar and the announcements ----------
+
+  function draw(entry) {
+    const node = OPEN_STATES.includes(entry.card.state) ? openCard(entry.card) : collapsed(entry);
+    if (entry.node) entry.node.replaceWith(node);
+    else el.list.append(node);
+    entry.node = node;
+    refresh();
+  }
+
+  /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
+  const visible = (node) => !el.list.clientHeight || node.offsetTop < el.list.scrollTop + el.list.clientHeight && node.offsetTop + node.offsetHeight > el.list.scrollTop;
+
+  function refresh() {
+    const all = [...entries.values()];
+    el.region.hidden = !all.length && notice === 'none';
+    el.notice.hidden = notice === 'none' || all.some((e) => OPEN_STATES.includes(e.card.state));
+    el.notice.textContent = NOTICES[notice] ? t(NOTICES[notice]) : '';
+    const bar = logic.needsBar(all.map((e) => ({ pending: OPEN_STATES.includes(e.card.state), inView: !e.node || visible(e.node) })));
+    el.bar.hidden = !bar.show;
+    el.barText.textContent = bar.waiting >= 2 ? t('need.bar.n', { n: bar.waiting }) : t('need.bar');
+    if (bar.show && !barShown) el.live.textContent = el.barText.textContent;
+    barShown = bar.show;
+  }
+
+  function review() {
+    const open = [...entries.values()].filter((e) => OPEN_STATES.includes(e.card.state));
+    const first = open[0];
+    if (!first || !first.node) return;
+    el.list.scrollTop = first.node.offsetTop;
+    const control = first.node.querySelector('button:not(.crd-fold), input, textarea');
+    if (control) control.focus();
+    refresh();
+  }
+
+  function announce(card) {
+    const line = [text(card.outcome), text(card.subject)].filter(Boolean).join(' ');
+    if (line) el.live.textContent = line;
+  }
+
+  function upsert(card) {
+    if (!isObject(card) || typeof card.id !== 'string' || !STATES.includes(card.state) || !KINDS.includes(card.kind) || typeof card.title !== 'string') return;
+    const before = entries.get(card.id);
+    const entry = before || { card, node: undefined, open: false };
+    entry.card = card;
+    entries.set(card.id, entry);
+    for (const [id, old] of entries) {
+      if (entries.size <= MAX_CARDS) break;
+      if (!OPEN_STATES.includes(old.card.state) && id !== card.id) {
+        if (old.node) old.node.remove();
+        entries.delete(id);
+      }
+    }
+    draw(entry);
+    if (before && !OPEN_STATES.includes(card.state)) announce(card);
+  }
+
+  function reset(next) {
+    for (const entry of entries.values()) if (entry.node) entry.node.remove();
+    entries.clear();
+    notice = next;
+    refresh();
+  }
+
+  const handlers = {
+    'card.init': (msg) => reset(Object.prototype.hasOwnProperty.call(NOTICES, msg.notice) ? msg.notice : 'none'),
+    'card.upsert': (msg) => upsert(msg.card),
+    'card.notice'(msg) {
+      notice = Object.prototype.hasOwnProperty.call(NOTICES, msg.notice) ? msg.notice : 'none';
+      refresh();
+    },
+  };
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!isObject(msg) || msg.v !== shared.protocol || typeof msg.type !== 'string' || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
+    handlers[msg.type](msg);
+  });
+  el.review.addEventListener('click', review);
+  el.list.addEventListener('scroll', refresh);
+  window.addEventListener('resize', refresh);
+}());

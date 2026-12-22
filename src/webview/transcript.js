@@ -5,6 +5,7 @@
 // The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { h, markup } = require('./dom');
+const { mountBookmarks } = require('./bookmarks');
 const { VirtualList } = require('./list');
 const { createItemRenderer } = require('./render');
 const { createRenderer: createMarkdown } = require('./markdown');
@@ -43,7 +44,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, lastIndex: -1, delivery: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
     },
@@ -145,6 +146,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.pinned.hidden = false;
   }
 
+  // The jump button is centred on the column, which lies in the scroller without its scrollbar gutter (LC-049).
+  const placeLatest = () => el.latest.style.setProperty('--familiar-tx-column-centre', `${el.scroller.offsetLeft + el.scroller.clientWidth / 2}px`);
+  new ResizeObserver(placeLatest).observe(el.scroller);
+  placeLatest();
+
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
 
@@ -158,9 +164,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const line = h('div', { class: 'working', role: 'status', 'aria-live': 'off' },
       h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'verb' }),
+      h('span', { class: 'elapsed' }),
       h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: ` ${t('work.stopHint')}` })));
-    const text = line.querySelector('.verb');
-    const paint = () => { text.textContent = t('work.verb.line', { verb, elapsed: format.duration(Date.now() - startedAt, t) }); };
+    const verbText = line.querySelector('.verb');
+    const elapsedText = line.querySelector('.elapsed');
+    const paint = () => {
+      verbText.textContent = t('work.verb', { verb });
+      elapsedText.textContent = format.duration(Date.now() - startedAt, t);
+    };
     paint();
     tail.append(line);
     tick = setInterval(paint, 1000);
@@ -237,6 +248,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.limit.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
       ui.working = isObject(msg.working) ? msg.working : null;
+      ui.live = msg.live === true;
       ui.lastIndex = msg.n - 1;
       showStatus(msg.status, msg.n);
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
@@ -282,6 +294,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'transcript.working'(msg) {
       ui.working = isObject(msg.working) ? msg.working : null;
+      ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
       renderWorking();
     },
@@ -355,6 +368,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    notice: (target) => {
+      const key = `n${itemOf(target)}`;
+      if (ui.openGroups.has(key)) ui.openGroups.delete(key);
+      else ui.openGroups.add(key);
+      list.refresh(itemOf(target));
+    },
+    sysnote: (target) => {
+      const { key } = target.closest('[data-key]').dataset;
+      if (ui.openGroups.has(key)) ui.openGroups.delete(key);
+      else ui.openGroups.add(key);
+      list.refresh(itemOf(target));
+    },
     bubble: (target) => {
       const bubble = target.closest('.bubble');
       const open = bubble.classList.toggle('expanded');
@@ -366,6 +391,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       post('transcript.copy', { epoch, item: itemOf(target) });
       flash(target, 'trn.copied');
     },
+    rewind: (target) => post('transcript.rewind', { epoch, item: itemOf(target) }),
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
@@ -483,11 +509,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   /** Set the size of code text from the x-height of the two fonts (LC-230): the token keeps its starting value when a font cannot be measured. */
   function calibrate() {
-    const style = getComputedStyle(document.body);
+    const style = getComputedStyle(el.scroller);
     const mono = getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-font-family').trim() || 'monospace';
     const canvas = document.createElement('canvas');
     const size = codeSizeFor({ bodyFamily: style.fontFamily, bodySize: Number.parseFloat(style.fontSize), codeFamily: mono, canvas });
-    if (size) document.documentElement.style.setProperty('--familiar-tx-code-size', `${size}px`);
+    const root = document.documentElement.style;
+    // Written only when it changes: the root style attribute is watched below, and an equal write must not wake the watcher again.
+    if (size && root.getPropertyValue('--familiar-tx-code-size') !== `${size}px`) root.setProperty('--familiar-tx-code-size', `${size}px`);
   }
 
   build();
@@ -498,12 +526,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     diagrams.themeChanged();
   });
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  // A change of the editor or chat font settings arrives as new variables on the root element: measure the code size again.
+  const fontWatcher = new MutationObserver(calibrate);
+  fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     themeWatcher.disconnect();
+    fontWatcher.disconnect();
     list.dispose();
     colourer.clear();
   });
 
   window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, scrollToEnd: () => list.scrollToEnd() });
+  // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
+  mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
 }());

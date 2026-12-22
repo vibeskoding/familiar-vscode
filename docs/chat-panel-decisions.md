@@ -42,13 +42,13 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Part | Decision | Why |
 |---|---|---|
 | Reader | Offset committed at the last line feed; each line classified from its first 2 KiB without `JSON.parse`; a line over 1 MiB keeps its head only and is drawn as a "Large item" (a tool result over the cap stays in its group). The active chain follows `parentUuid`; a user prompt or compaction whose parent is an older record is a rewind (a new branch), an assistant or tool record never is (parallel tool calls share a parent). | The spike measured about 265 MB/s; a rewrite or shrink is detected by size and the first 256 bytes and starts a new epoch. |
-| Entries | A prompt, a reply text, a run of thinking, tool calls and results (one group), a compaction with its summary, an unsupported record, an error. Records the CLI writes for itself (titles, snapshots, queue operations) and sidechains are never drawn. A malformed line is skipped. | Matches FC-TRN-04 and FC-TRN-24. One content block per assistant record is assumed (what the CLI writes); a record with mixed blocks is drawn by its first block. |
+| Entries | A prompt, a reply text, a run of thinking, tool calls and results (one group), a compaction with its summary, an error, and an "unsupported item" only for a user or assistant record whose content cannot be read. The index draws an allow-list of record types (`user`, `assistant`, and the `system` compaction boundary; owner, 2026-12-22: no "Unsupported" rows for bookkeeping): every other type (titles, snapshots, queue operations, api requests, cost state, hooks, modes, links, and types a later CLI adds) is skipped, with or without a `message` field, and sidechains are never drawn. Injected text is never raw: a task notification, a slash command and a local command's output are one compact system line; a system reminder, a local command caveat and editor context blocks are cut out of prompts. In a tool result only the one reminder the CLI appends at the very end is cut; any other hidden-tag block is text a file or a page put in front of the model, so it stays reachable as a collapsed "System note" under its row. A malformed line is skipped. | Matches FC-TRN-04 and FC-TRN-24. One content block per assistant record is assumed (what the CLI writes); a record with mixed blocks is drawn by its first block. |
 | Messages | `transcript.*`, versioned and schema-checked; every reply carries the epoch and an append a sequence number, a gap makes the page say `ready` again. The page never sends a path or a session id. | The render spike section 4.2. |
 | Links | Only http, https and mailto, with no credentials, no control or bidi characters, at most 2,048 characters; checked in the page and again in the host. | Transcript text is untrusted. |
 | Diagrams | `@mermaid-js/tiny` copied to `dist/webview/mermaid.js`, loaded by a nonce'd script on the first diagram; the result is shown as a `data:` image. Mermaid creates temporary style elements and attributes that the page's policy refuses (the browser logs `style-src` reports from `mermaid.js`); the image is complete and correct, and the policy is not widened. | A widening to `'unsafe-inline'` is refused (O-2). Options if the console noise matters: draw in a sandboxed frame (needs `frame-src`, a new `EXTRA_DIRECTIVES` entry) or filter. |
 | Code colour | highlight.js core plus 24 language files loaded when first needed, coloured from the theme's symbol colours (`--vscode-symbolIcon-*`): the page has no editor token colours (spike risk R7). Colours differ a little from the editor. | The product designer may choose another mapping. |
 | Code size | Calibrated at run time from the x-height of the body and editor fonts (OD-7): 0.875 of body, the line pitch fixed at 16. Proven by `test/webview/glyph-box.test.js` (ratio 0.867 to 0.875 on five fonts at pixel ratios 1 and 2). | A font-size number cannot hold the ratio on every font. |
-| Bookmarks | Three fields per reply in `globalState` (key `familiar.bookmarks`), at most 500; the host accepts only ids on the active chain. The Bookmarks pane list and the picker are epic E7. | FC-BMK-13. |
+| Bookmarks | Three fields per reply in `globalState` (key `familiar.bookmarks`), no limit on their number (owner rule, 2026-12-22); the host accepts only ids on the active chain. The Bookmarks pane list and the picker are epic E7. | FC-BMK-13. |
 
 **Fix round (2026-12-22, after the appsec and tech-lead reviews).**
 
@@ -252,3 +252,49 @@ A session the Claude Code panel holds (a row with `inPanel` or `inOtherWindow`) 
 | O-8 | Items of the E4 review rounds not done: tech-lead F19 items 1 to 5 (accessibility of the custom controls, E9), F20 (debounce of the draft save), F21 (split of the two large files, E8), F6 part 3 (`/cd` re-resolution of the transcript inside the 5 s listing window), F18. | E8 and E9 |
 | O-9 | `showQuickPick` of New session names folders by `path.basename` and shows the full path as detail; a folder name with `$(` is escaped, other markup is plain text in a quick pick. The CLI, not Familiar, decides whether a folder outside the window is trusted. The appsec review of E7 checks the second sentence. | E7 review |
 | O-10 | The side bar view of the panel (D-14, Gap). | Owner decision on scope |
+
+## Cards (epic E5)
+
+### E5-1. One spool folder per session, listened to only while its tab is open (2026-12-22)
+
+**Decision.** A session that the panel starts runs the approval hook through its own `--settings` file (`PanelCards.sessionSettings(key)`: hooks and two environment variables, no permission mode, nothing of the owner's settings). The file names a spool folder for that session, under the extension's storage. The panel keeps that folder's lease fresh only while the session's tab is open, and takes it away when the tab closes.
+
+**Why.** A lease means "someone here will answer". With one folder shared by every session and window, a window with no tab for a session would have to cancel its requests, and would cancel the requests another window is about to show. A folder per session, leased by the window that has the tab, has no such conflict, and a closed tab or a closed window returns every waiting request to the terminal dialog within about a second (the hook is fail-open).
+
+**Consequence.** A session that was not started through the panel has no folder: its tab says "Approvals for this session appear in the terminal". Spike SPK-P3 left a user-scope install (a consented edit of the owner's settings) as a later opt-in; E5 does not do it.
+
+### E5-2. Every failure falls open (2026-12-22)
+
+No lease, no folder, a folder that is a link or owned by someone else, a request over 256 KiB, an input too long to draw (200,000 characters), a malformed question, a decision file that is not exactly an allow or deny of the fixed shape, a lost lease, 45 seconds without an answer, and a closed tab all end with the hook exiting 0 and printing nothing, so the CLI shows its own dialog in the terminal. A card that cannot be drawn is a terminal-only card (FC-CRD-12): the wait is cancelled and the card says to answer in the terminal; its input is never cut.
+
+### E5-3. No signature on a local decision (2026-12-22)
+
+**Decision.** Option (a) of SPK-P3 Q-SIGN: the folder is mode 0700 and checked (real folder, owned by this user), ids and file names are validated, the hook prints only a file that starts with the fixed decision prefix and says allow or deny. No signature and no request hash.
+
+**Why.** A process of the same user can already edit the hook or the settings file, so a signature protects nothing against it. The request hash of the spike was dropped because `sha256sum` is not on every machine the sh hook runs on.
+
+### E5-4. The panel builds every decision; the page sends a choice (2026-12-22)
+
+The page sends `card.answer` with a choice, a note, or two flat strings for a question (`picks`, `others`); the host checks them against the request it stored and builds the JSON. "Allow and edit freely for this session" exists only for edit tools and is `setMode acceptEdits` for the session; no "always allow" rule is built from `permission_suggestions` (the contract's four choices have none). Free text is cleaned of controls, bidi and tag characters and capped at 2,000 characters.
+
+### E5-6. The user sees every field of what they allow (2026-12-22, contract M-16)
+
+A permission card lists, under the input line, every `tool_input` key that the line and the preview do not show (`run_in_background`, `replace_all`, `description`, an `offset`), verbatim and under the key's own name, with control and bidi characters as chips. The key names are the agent's text too and are drawn the same way. These fields count toward the 200,000 character display limit; over it the card is terminal-only and says it is too large. An edit's preview stays short (60 lines of 300 characters, 50 edits); when anything is cut the card says so and offers "Open in editor" (the whole change, every old and new text and every other field, hidden characters written as `U+XXXX`) and "Open terminal". "Open in editor" is offered for every edit tool. The message `card.plan.open` became `card.open` (a plan, or an edit request).
+
+### E5-7. The Windows hook runs the editor's own program (2026-12-22)
+
+On Windows the hook command is `process.execPath` with `ELECTRON_RUN_AS_NODE=1` in the session's settings `env`, never a bare `node` that the search path could resolve to another program. If the editor was updated and the path is gone, the hook cannot start (a non-blocking error) and the terminal dialog stays. Not run on Windows here: unit tests cover the command and the env only.
+
+### E5-5. Where a card shows (2026-12-22)
+
+The cards sit in their own region directly above the composer (with the Needs you bar below them), not inside the transcript. The transcript belongs to E3; an inline card needs a hook in its list. A pending card in that region is out of view only when the region itself scrolls (more cards than fit in 45 % of the panel).
+
+## Open items (E5)
+
+| Id | Item | Owner and when |
+|---|---|---|
+| O-E5-1 | **Closed (2026-12-22).** New session (`panel-sessions.js`) starts the draft's session with `--settings <file>` made for the draft id. `--bg` ignores `--session-id` (checked on CLI 2.1.348), so `cards.adopt` links the session id the CLI picked to that folder (`<storage>/hook/bind/<sessionId>`), which a reload finds again. | E7 |
+| O-E5-2 | Cards exist only when the CLI would prompt. In `acceptEdits`, `auto`, `bypassPermissions` or with allow rules there is no `PermissionRequest` (SPK-P3 R-MODE); the panel shows "No approvals needed in this mode" from the mode the hook reports. | E9 re-check |
+| O-E5-3 | Left and right arrows to change where an approval is saved (FC-CRD-03) are not built: the CLI's permission suggestions are not used (E5-4). | product decision |
+| O-E5-4 | What the hook does when the CLI ends it (terminal Esc: SIGTERM and an `Interrupt` event; terminal Enter: no signal, a post-tool event) is observed on CLI 2.1.348, not documented. | E9 contract test |
+| O-E5-5 | The risk hints are word and path heuristics (a guide, FC-CRD-10); a command built from variables or a script is not read. | none |

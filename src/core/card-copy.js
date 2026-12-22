@@ -1,0 +1,79 @@
+'use strict';
+// The strings of the approval, question and plan cards (no `vscode` import), keyed as in the contract's copy catalogue 0.3 (sections 4
+// and 9.2). Keys marked "ours" are not in the catalogue yet: they are new here and wait for the catalogue's next version.
+const { fill } = require('./panel-copy');
+
+const COPY = Object.freeze({
+  'card.edit.title': 'Make this change to {file}?',
+  'card.edit.added': '+{n}',
+  'card.cmd.title': 'Run this command?',
+  'card.tool.title': 'Allow {tool}?', // ours
+  'card.opt.once': 'Allow once',
+  'card.opt.session': 'Allow and edit freely for this session',
+  'card.opt.no': 'Deny',
+  'card.opt.tell': 'Deny and say what to do instead…',
+  'card.esc': 'Esc',
+  'card.keys': 'Press {range} to choose', // ours
+  'card.details': 'Details', // ours
+  'card.q.submit': 'Send answer',
+  'card.q.skip': 'Skip',
+  'card.q.other': 'Something else…',
+  'card.plan.title': 'Plan ready for review',
+  'card.plan.steps': '{n} steps',
+  'card.plan.open': 'Open plan',
+  'card.edit.open': 'Open in editor', // ours
+  'card.partial': 'Part of this change is cut in this view. Open it in the editor to read all of it, or answer in the terminal', // ours
+  'card.field.label': 'Also sent:', // ours
+  'card.plan.approve': 'Approve plan',
+  'card.plan.revise': 'Keep planning',
+  'card.input.label': 'Written by the agent',
+  'card.risk.delete': 'Deletes files',
+  'card.risk.net': 'Uses the network',
+  'card.risk.outside': 'Outside the project',
+  'card.escape': 'U+{hex}',
+  'card.escape.aria': 'Control character U+{hex}',
+  'card.state.sending': 'Sending…',
+  'card.state.once': 'Allowed once',
+  'card.state.session': 'Allowed for this session',
+  'card.state.no': 'Denied',
+  'card.state.tell': 'Denied with a note',
+  'card.state.answer': 'Answered',
+  'card.state.plan.ok': 'Plan approved',
+  'card.state.plan.revise': 'Kept planning',
+  'card.state.elsewhere': 'Answered on {client}',
+  'card.state.expired': 'Expired',
+  'card.state.failed': 'Not sent',
+  'card.state.show': 'Show this request',
+  'card.term.only': 'This question can only be answered in the terminal',
+  'card.error.retry': 'Retry',
+  'act.openTerminal': 'Open terminal',
+  'need.bar': 'Needs you',
+  'need.bar.n': 'Needs you · {n} waiting',
+  'need.review': 'Review', // ours
+  'card.note.placeholder': 'Tell the agent what to do instead', // ours
+  'card.note.send': 'Send', // ours
+  'card.client.terminal': 'terminal', // ours
+  'card.client.window': 'another window', // ours
+  'card.notice.terminal': 'Approvals for this session appear in the terminal', // ours
+  'card.notice.bypass': 'No approvals needed in this mode', // ours
+  'card.region.aria': 'Requests waiting for you', // ours
+  'card.too.large': 'This request is too large to show here. Answer it in the terminal', // ours
+});
+
+/** The keys the page needs. The titles, option labels and outcome lines come from the host already filled in. */
+const WEBVIEW_KEYS = Object.freeze([
+  'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
+  'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
+  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.terminal', 'card.notice.bypass',
+]);
+
+/** The string of card key `key` with `vars` filled in; an unknown key is a programming error. */
+function copy(key, vars) {
+  if (!Object.prototype.hasOwnProperty.call(COPY, key)) throw new Error(`unknown card copy key ${key}`);
+  return fill(COPY[key], vars);
+}
+
+/** The strings the page reads, by key. */
+const webviewCopy = () => Object.fromEntries(WEBVIEW_KEYS.map((k) => [k, COPY[k]]));
+
+module.exports = { COPY, WEBVIEW_KEYS, copy, webviewCopy };

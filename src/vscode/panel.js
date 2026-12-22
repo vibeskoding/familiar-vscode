@@ -16,10 +16,15 @@ const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
 const panelProtocol = require('../core/panel-protocol');
 const panelTrust = require('../core/panel-trust');
+const { BookmarkReader } = require('../core/bookmark-reader');
+const { Bookmarks } = require('../core/bookmarks');
 const { isTrusted } = require('./cli');
 const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
+const { BookmarkPicker } = require('./bookmark-picker');
+const { BookmarkPanes } = require('./panel-bookmarks');
+const { PanelCards } = require('./panel-cards');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
 const { PanelComposer, sweepAttachments } = require('./panel-composer');
 const { PanelDiffs } = require('./panel-diffs');
@@ -55,6 +60,7 @@ class Entry {
     this.result = undefined;
     this.trust = panelTrust.TRUSTED;
     this.live = false;
+    this.working = false;
     this.controls = undefined;
     this.changesTitle = undefined;
     this.opening = false;
@@ -83,22 +89,43 @@ class ChatPanels {
     this.starter = starter;
     this.entries = new Map();
     this.counter = 0;
-    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir });
+    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.content = new BaseContent({ life, trustOf: (cwd) => this.trustOf(cwd), folders, readBase });
+    this.bookmarks = new Bookmarks(context.globalState);
     this.transcripts = new Transcripts({
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
       configDir,
       store: context.globalState,
+      bookmarks: this.bookmarks,
+      onInit: (entry) => this.bookmarkPanes.flushReveal(entry),
+    });
+    this.bookmarkPanes = new BookmarkPanes({
+      post: (entry, message) => this.post(entry, message),
+      bookmarks: this.bookmarks,
+      reader: new BookmarkReader({ configDir, live: (sessionId) => this.liveSession(sessionId) }),
+      titlesOf: (wanted) => this.titlesOf(wanted),
+      entries: () => this.entries.values(),
+      openSession: (sessionId) => this.open({ sessionId }),
+    });
+    this.picker = new BookmarkPicker({
+      bookmarks: this.bookmarks,
+      reader: this.bookmarkPanes.reader,
+      titlesOf: (wanted) => this.titlesOf(wanted),
+      open: (bookmark) => this.openBookmark(bookmark),
+      afterChange: (bookmark) => this.bookmarkPanes.syncGlyphs(bookmark.session),
     });
     this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, ...diffOptions });
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry) => this.onReady(entry))
       .on('diff.open', (entry) => this.onDiffClick(entry))
-      .on('bookmarks.toggle', (entry, msg) => this.update(entry, { bookmarksOpen: msg.open }))
+      .on('bookmarks.toggle', (entry, msg) => {
+        this.update(entry, { bookmarksOpen: msg.open });
+        this.bookmarkPanes.onPane(entry, msg.open);
+      })
       .on('history.open', (entry) => this.sessions.openHistory(entry))
       .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query))
       .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
@@ -107,11 +134,20 @@ class ChatPanels {
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // ---- E3 ----
     this.transcripts.attach(this.router);
+    // ---- E7b ----
+    this.bookmarkPanes.attach(this.router);
     this.composer = new PanelComposer({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
       input, cli, folders, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
+    }).register(this.router);
+    // The approval, question and plan cards (E5). `cards.sessionSettings(key)` is what a session starter passes to the CLI.
+    this.cards = new PanelCards({
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), onEmit: (listener) => this.onDidEmit(listener) },
+      storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
+      hookDir: path.join(context.extensionPath, 'media', 'hook'),
+      life,
     }).register(this.router);
   }
 
@@ -181,6 +217,7 @@ class ChatPanels {
   /** The session behind a draft is listed: the draft tab becomes the tab of that session (same page, same place). Closes it when that session has a tab already. */
   attachDraft(entry, { sessionId, jobId, row }) {
     const { draftId, ...rest } = entry.state;
+    const draftKey = entry.key;
     if (!this.rekey(entry, sessionId)) {
       entry.panel.dispose();
       return;
@@ -188,6 +225,7 @@ class ChatPanels {
     entry.state = { ...rest, sessionId, jobId, ...(ids.isAbsolutePath(row.cwd) ? { cwd: row.cwd } : {}) };
     entry.unnamed = true;
     this.updateLive(entry, this.rowsOf(new Set([sessionId])).get(sessionId) || [row]);
+    this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
     this.events.fire(panelProtocol.event(panelProtocol.EVENTS.newChatStarted, { draftId, sessionId, jobId }));
@@ -261,6 +299,7 @@ class ChatPanels {
       panel.onDidDispose(() => this.drop(entry)),
     );
     this.entries.set(entry.key, entry);
+    this.cards.attach(entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
     if (this.onChange) this.onChange();
     return entry;
@@ -270,6 +309,7 @@ class ChatPanels {
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...dir, file))).toString();
     return panelHtml.buildHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), title,
+      cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       csp: { 'img-src': ['data:'] },
@@ -302,6 +342,7 @@ class ChatPanels {
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);
     this.composer.onReady(entry).catch(NOOP);
+    this.cards.onReady(entry);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
@@ -319,6 +360,7 @@ class ChatPanels {
 
   drop(entry) {
     this.composer.drop(entry);
+    this.cards.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
     if (this.onChange) this.onChange();
@@ -463,6 +505,7 @@ class ChatPanels {
   /** Whether any row of the session has a running process, and what the buttons make of it. */
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
+    entry.working = rows.some(model.isWorkingJob);
     this.syncControls(entry);
     this.transcripts.syncWorking(entry);
   }
@@ -487,6 +530,7 @@ class ChatPanels {
       }
       this.updateLive(entry, rows);
       this.composer.refresh(entry).catch(NOOP);
+      this.cards.refresh(entry);
     }
   }
 
@@ -503,6 +547,33 @@ class ChatPanels {
       entry.poller.invalidate();
       entry.poller.trigger({ force: true }).catch(NOOP);
     }
+  }
+
+  /** The bookmarks picker of every session (the command and the sessions view's title action, FC-BMK-17). */
+  showBookmarks() {
+    return this.picker.show();
+  }
+
+  /** Open or reveal the tab of the bookmark's session and scroll to its reply (a gone reply opens the session without a jump). */
+  async openBookmark(bookmark) {
+    const entry = await this.open({ sessionId: bookmark.session });
+    if (entry) this.bookmarkPanes.reveal(entry, bookmark.id);
+  }
+
+  /** The TranscriptSession of the open panel of `sessionId` once its page has the list, else undefined (the bookmark reader reads through it). */
+  liveSession(sessionId) {
+    const entry = this.entries.get(sessionId);
+    return entry && !entry.disposed && entry.tx && entry.tx.inited ? entry.tx.session : undefined;
+  }
+
+  /** The labels of the sessions in `wanted` (a Set of ids): a Map from id to the label the History list would show, else the title of an open tab. O(rows). */
+  titlesOf(wanted) {
+    const titles = new Map();
+    for (const [sessionId, rows] of this.rowsOf(wanted)) titles.set(sessionId, panelHistory.labelOf(rows));
+    for (const entry of this.entries.values()) {
+      if (wanted.has(entry.state.sessionId) && !titles.get(entry.state.sessionId)) titles.set(entry.state.sessionId, entry.state.title);
+    }
+    return titles;
   }
 
   /** The transcript file of the session a tab shows, found by session id, so a `/cd` that moved it does not lose it; undefined when there is none. */
@@ -531,7 +602,9 @@ class ChatPanels {
    * and gives them back through the serializer after the reload, and disposing them here would close them.
    */
   dispose() {
+    this.bookmarkPanes.dispose();
     this.composer.dispose();
+    this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);
     this.entries.clear();
   }

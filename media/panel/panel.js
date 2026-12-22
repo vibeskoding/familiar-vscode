@@ -8,7 +8,7 @@
   const byId = (id) => document.getElementById(id);
   const el = {
     panel: byId('panel'), title: byId('title'), pill: byId('pill'), added: byId('pill-added'), removed: byId('pill-removed'),
-    editedFiles: byId('edited-files'), bookmark: byId('bookmark'), addDir: byId('add-dir'), newChat: byId('new-chat'),
+    bookmark: byId('bookmark'), addDir: byId('add-dir'), newChat: byId('new-chat'),
     pane: byId('pane'), paneClose: byId('pane-close'),
   };
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
@@ -22,7 +22,7 @@
     api.setState(state);
   }
 
-  // ---- E3 ---- The transcript and the composer scripts share this page's one VS Code api (it can be acquired only once).
+  // The transcript, the composer and the card scripts share this page's one VS Code api (it can be acquired only once).
   window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember });
 
   function setLabel(button, text) {
@@ -35,6 +35,8 @@
     el.pane.hidden = !open;
     el.bookmark.setAttribute('aria-pressed', String(open));
     setLabel(el.bookmark, open ? el.bookmark.dataset.labelOn : el.bookmark.dataset.label);
+    // The Bookmarks pane script (src/webview/bookmarks.js) listens: it asks the host for the rows when the pane opens.
+    window.dispatchEvent(new CustomEvent('familiar:pane', { detail: { open } }));
   }
 
   function togglePane(open) {
@@ -50,6 +52,7 @@
     el.removed.textContent = diff.removed ? String(diff.removed) : '';
     el.removed.hidden = !diff.removed;
     el.pill.classList.toggle('off', diff.off === true);
+    el.pill.setAttribute('aria-disabled', String(diff.off === true));
     el.pill.title = String(diff.tip);
     el.pill.setAttribute('aria-label', String(diff.aria));
   }
@@ -102,8 +105,10 @@
   });
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
-  el.pill.addEventListener('click', () => post('diff.open'));
-  el.editedFiles.addEventListener('click', () => post('changes.files'));
+  // The not-counted dash opens nothing (FC-HDR-14); a figure opens the changes view (FC-HDR-08).
+  el.pill.addEventListener('click', () => {
+    if (!el.pill.classList.contains('off')) post('diff.open');
+  });
   el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');

@@ -140,9 +140,9 @@ test('every src/core module and src/core/index.js load without reaching the vsco
   assert.ok(CORE_MODULES.includes('index.js') && CORE_MODULES.length >= 11, `core modules found: ${CORE_MODULES.join(', ')}`);
   assert.equal(requested.filter((r) => r === 'vscode' || r.startsWith('vscode/')).length, 0, 'a core module required vscode');
   // One file is shared with the page, which loads it as a plain script (decision D-5): it has no require, so it reaches nothing.
-  const shared = path.join(REPO, 'media', 'panel', 'composer-logic.js');
-  assert.doesNotMatch(fs.readFileSync(shared, 'utf8'), /\brequire\(/, 'the file shared with the page is pure');
-  assert.deepEqual(leaked.filter((f) => path.resolve(f) !== shared), [], 'core modules must load nothing outside src/core (no src/vscode, no node_modules)');
+  const shared = ['composer-logic.js', 'card-logic.js'].map((n) => path.join(REPO, 'media', 'panel', n));
+  for (const file of shared) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\brequire\(/, `${file} is shared with the page and must be pure`);
+  assert.deepEqual(leaked.filter((f) => !shared.includes(path.resolve(f))), [], 'core modules must load nothing outside src/core (no src/vscode, no node_modules)');
   const own = (r) => r.startsWith('.') || (path.isAbsolute(r) && (r === CORE_DIR || r.startsWith(CORE_DIR + path.sep)));
   const nonBuiltin = requested.filter((r) => !own(r) && !Module.builtinModules.includes(r.replace(/^node:/, '')));
   assert.deepEqual(nonBuiltin, [], 'core modules use only Node built-ins and each other');
@@ -261,7 +261,7 @@ test('built dist/extension.js activates, registers exactly the contributed comma
 
     extension.activate(context);
     const contributed = MANIFEST.contributes.commands.map((c) => c.command).sort();
-    assert.equal(contributed.length, 53);
+    assert.equal(contributed.length, 54);
     assert.deepEqual([...fake.state.registered.keys()].sort(), contributed);
     assert.equal(registrations.length, contributed.length, 'no command is registered twice');
     assert.ok(Object.keys(fake.state.views).length >= 4, `views created: ${Object.keys(fake.state.views).join(', ')}`);

@@ -165,50 +165,11 @@ test('a second click while the first is open is one diff; a changed transcript i
   }
 });
 
-test('the list of edited files: one entry per file with its status, and the choice opens the diff of the whole session for that file', async () => {
-  const other = path.join(DOCS, 'sub', 'b.txt');
-  const s = await session([
-    ...WRITE, EDIT, use('e2', 'Edit', { file_path: other, old_string: 'x', new_string: 'y' }),
-  ], { disk: 'y' });
-  try {
-    s.t.fake.state.quickPick = (items) => items[0];
-    s.send({ type: 'changes.files' });
-    const [, left, right, title] = await waitFor(() => s.diffs()[0], 'the diff command');
-    const pick = s.t.fake.state.quickPicks[0];
-    assert.deepEqual(pick.items.map((i) => [i.label, i.description]), [['a.txt', 'A \u00b7 .'], ['b.txt', 'M \u00b7 sub']]);
-    assert.equal(pick.options.title, 'Files edited in this session \u00b7 2');
-    assert.deepEqual([textOf(s, left), textOf(s, right), title], ['', 'one\nTWO\n', 'a.txt \u00b7 all edits in this session']);
-  } finally {
-    s.t.cleanup();
-  }
-});
-
-test('the list: no edits says so, and a dismissed pick opens nothing; a label cannot draw an icon', async () => {
-  const none = await session([]);
-  try {
-    none.send({ type: 'changes.files' });
-    const notice = await waitFor(() => none.t.fake.state.messages.find((m) => m.level === 'info'), 'the notice');
-    assert.equal(notice.message, 'No files edited in this session yet');
-  } finally {
-    none.t.cleanup();
-  }
-  const icon = await session([use('i1', 'Write', { file_path: path.join(DOCS, '$(trash).txt'), content: 'x' })]);
-  try {
-    icon.send({ type: 'changes.files' });
-    const pick = await waitFor(() => icon.t.fake.state.quickPicks[0], 'the quick pick');
-    assert.equal(pick.items[0].label, '\\$(trash).txt');
-    assert.equal(icon.diffs().length, 0);
-  } finally {
-    icon.t.cleanup();
-  }
-});
-
 test('the protocol: the page sends an id and nothing else; a path, a long id or another type of value is refused', () => {
   const msg = (extra) => ({ v: 1, type: 'transcript.openDiff', ...extra });
   assert.deepEqual(parseInbound(msg({ id: 'toolu_01', path: '/etc/passwd', file: '/x' })), { ok: true, msg: { v: 1, type: 'transcript.openDiff', id: 'toolu_01' } });
   assert.equal(parseInbound(msg({ id: 'x'.repeat(80) })).ok, true);
   for (const bad of [{ id: 'x'.repeat(81) }, { id: 7 }, { id: null }, {}, { id: ['a'] }]) assert.equal(parseInbound(msg(bad)).ok, false, JSON.stringify(bad));
-  assert.equal(parseInbound({ v: 1, type: 'changes.files', path: '/x' }).ok, true);
 });
 
 test('the provider: serves only what the host stored, by key; an unknown key, a forged address and a missing query give empty text; it has no write side', async () => {

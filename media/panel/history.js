@@ -39,14 +39,17 @@
     item.setAttribute('aria-selected', 'false');
     item.dataset.n = String(row.n);
     item.title = row.folder;
-    item.setAttribute('aria-label', row.time ? `${row.label}, ${row.time}` : row.label);
+    item.setAttribute('aria-label', [row.label, row.folder, row.time].filter(Boolean).join(', '));
     const label = document.createElement('span');
     label.className = 'history-label';
     label.textContent = row.label;
     const time = document.createElement('span');
     time.className = 'history-time';
     time.textContent = row.time;
-    item.append(label, time);
+    const folder = document.createElement('span');
+    folder.className = 'history-folder';
+    folder.textContent = row.folder;
+    item.append(label, folder, time);
     return item;
   }
 

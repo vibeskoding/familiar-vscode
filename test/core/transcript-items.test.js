@@ -141,13 +141,13 @@ test('compaction: figures, auto flag and the summary text; unknown figures are l
 test('an unsupported record and a large item are rows; the rest of the transcript still draws', async () => {
   const t = new Transcript();
   t.user('a');
-  t.raw({ type: 'future-thing', n: 1 });
+  t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
   t.text('x'.repeat(RENDER_CAP + 1));
   t.text('after');
   const { s } = await sessionOf(t);
   const items = await all(s);
   assert.deepEqual(items.map((i) => i.k), ['user', 'unsupported', 'large', 'assistant']);
-  assert.equal(items[1].type, 'future-thing');
+  assert.equal(items[1].type, 'assistant');
   assert.ok(items[2].size > RENDER_CAP);
   assert.equal(s.isLarge(2), true);
   assert.equal((await s.rawOf(2)).length > RENDER_CAP, true);

@@ -121,6 +121,13 @@ test('a mermaid fence is a diagram figure with its source as escaped text and no
   assert.doesNotMatch(html, /class="code"/);
 });
 
+test('a paragraph that is one bold phrase is a lead-in line; bold inside a longer line or with other text is not', () => {
+  assert.equal(render('**Lead in**'), '<p class="lead-in"><strong>Lead in</strong></p>\n');
+  assert.equal(render('**Lead in** and more'), '<p><strong>Lead in</strong> and more</p>\n');
+  assert.equal(render('**a** **b**'), '<p><strong>a</strong> <strong>b</strong></p>\n');
+  assert.equal(render('_not bold_'), '<p><em>not bold</em></p>\n');
+});
+
 test('inline code is escaped and keeps its class', () => {
   assert.match(render('use `a < b && c`'), /<code class="inline">a &lt; b &amp;&amp; c<\/code>/);
 });

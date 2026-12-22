@@ -173,6 +173,12 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "familiar.bookmarks",
+        "title": "Bookmarks",
+        "category": "Familiar",
+        "icon": "$(bookmark)"
+      },
+      {
         "command": "familiar.moveHere",
         "title": "Move to This Project",
         "category": "Familiar"
@@ -455,6 +461,11 @@
           "command": "familiar.refresh",
           "when": "view == familiar.projects",
           "group": "1_actions@1"
+        },
+        {
+          "command": "familiar.bookmarks",
+          "when": "view == familiar.projects",
+          "group": "1_actions@2"
         },
         {
           "command": "familiar.newGroup",

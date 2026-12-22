@@ -1,0 +1,516 @@
+/* Familiar chat panel: the card region above the composer (contract FC-CRD-01, 07, 09 to 12).
+   Only the custom properties of src/core/panel-tokens.js and src/core/card-tokens.js are used: no literal colour, no literal measure. */
+
+.crd {
+  flex: none;
+  box-sizing: border-box;
+  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  margin-inline: auto;
+  padding-bottom: var(--familiar-crd-gap);
+}
+
+.crd-notice {
+  margin: 0;
+  padding: 0 var(--familiar-crd-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-list::-webkit-scrollbar,
+.crd-input::-webkit-scrollbar,
+.crd-preview::-webkit-scrollbar {
+  width: var(--familiar-crd-scrollbar-width);
+  height: var(--familiar-crd-scrollbar-width);
+}
+
+.crd-list::-webkit-scrollbar-track,
+.crd-input::-webkit-scrollbar-track,
+.crd-preview::-webkit-scrollbar-track,
+.crd-list::-webkit-scrollbar-corner,
+.crd-input::-webkit-scrollbar-corner,
+.crd-preview::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.crd-list::-webkit-scrollbar-thumb,
+.crd-input::-webkit-scrollbar-thumb,
+.crd-preview::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-crd-scrollbar-radius);
+  background: var(--familiar-crd-scrollbar-thumb);
+}
+
+.crd-list::-webkit-scrollbar-thumb:hover,
+.crd-input::-webkit-scrollbar-thumb:hover,
+.crd-preview::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-crd-scrollbar-thumb-hover);
+}
+
+.crd-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-crd-gap);
+  max-height: var(--familiar-crd-region-max-height);
+  overflow-y: auto;
+}
+
+.crd-card {
+  box-sizing: border-box;
+  padding: var(--familiar-crd-pad);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-border);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.crd-card:focus-visible,
+.crd-input:focus-visible,
+.crd-preview:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* One-line header: the tool glyph, the title and, at the right, the sending mark (LC-065, LC-176). */
+.crd-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  margin: 0 0 var(--familiar-crd-gap);
+}
+
+.crd-glyph {
+  flex: none;
+  width: var(--familiar-crd-head-glyph-size);
+  height: var(--familiar-crd-head-glyph-size);
+  fill: currentColor;
+}
+
+.crd-file {
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-tx-code-size);
+}
+
+.crd-fold {
+  flex: none;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.crd-fold:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-fold-glyph {
+  width: var(--familiar-crd-fold-glyph-size);
+  height: var(--familiar-crd-fold-glyph-size);
+  transition: none;
+}
+
+.crd-fold[aria-expanded="false"] .crd-fold-glyph {
+  rotate: -90deg;
+}
+
+/* A folded card keeps its header only. */
+.crd-card[data-folded] > :not(.crd-head) {
+  display: none;
+}
+
+.crd-tool {
+  color: var(--familiar-icon);
+}
+
+.crd-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--familiar-font-size);
+  font-weight: 600;
+}
+
+.crd-meta {
+  display: flex;
+  gap: var(--familiar-crd-gap);
+  margin: 0 0 var(--familiar-crd-chip-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  overflow-wrap: anywhere;
+}
+
+.crd-added {
+  color: var(--familiar-crd-added);
+}
+
+.crd-label {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  margin-bottom: var(--familiar-crd-chip-pad);
+}
+
+/* Verbatim input: monospace, shown whole, scrolls inside the block and is never cut (FC-CRD-10). */
+.crd-input,
+.crd-preview {
+  box-sizing: border-box;
+  margin: 0 0 var(--familiar-crd-gap);
+  padding: calc(var(--familiar-crd-gap) - var(--familiar-crd-chip-pad) / 2) var(--familiar-crd-gap);
+  overflow: auto;
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-option-radius);
+  background: var(--familiar-crd-code-bg);
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.crd-input {
+  margin-bottom: var(--familiar-crd-gap);
+  max-height: var(--familiar-crd-input-height);
+}
+
+.crd-preview {
+  max-height: var(--familiar-crd-preview-height);
+}
+
+.crd-row[data-k="+"] {
+  background: var(--familiar-crd-added-bg);
+}
+
+.crd-row[data-k="-"] {
+  background: var(--familiar-crd-removed-bg);
+}
+
+.crd-row[data-k="+"] .crd-mark {
+  color: var(--familiar-crd-added);
+}
+
+.crd-row[data-k="-"] .crd-mark {
+  color: var(--familiar-crd-removed);
+}
+
+.crd-mark {
+  display: inline-block;
+  width: 1.5ch;
+  user-select: none;
+}
+
+.crd-more {
+  color: var(--familiar-muted);
+}
+
+/* A hidden or control character, drawn as its code. */
+.crd-chip {
+  display: inline-block;
+  padding: 0 var(--familiar-crd-chip-pad);
+  border-radius: var(--familiar-crd-chip-pad);
+  background: var(--familiar-crd-chip-bg);
+  color: var(--familiar-crd-chip-fg);
+  font-size: var(--familiar-crd-small-size);
+  line-height: 1.4;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.crd-risk {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-chip-pad);
+  margin: 0 0 var(--familiar-crd-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-warn {
+  flex: none;
+  width: var(--familiar-crd-icon-size);
+  height: var(--familiar-crd-icon-size);
+  background: var(--familiar-crd-warn);
+  clip-path: polygon(50% 8%, 96% 90%, 4% 90%);
+}
+
+.crd-options {
+  display: flex;
+  flex-direction: column;
+}
+
+.crd-option,
+.crd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  box-sizing: border-box;
+  min-height: var(--familiar-crd-option-height);
+  padding: 0 var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-option-border);
+  border-radius: var(--familiar-crd-option-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.crd-option {
+  width: 100%;
+  border-color: transparent;
+}
+
+/* The row that has the focus is the selected row: filled with the primary button role (LC-066). */
+/* With no row focused, the first row is the selected one (LC-066). */
+.crd-options:not(:focus-within) .crd-option:first-child:not(:disabled),
+.crd-option:focus-visible:not(:disabled) {
+  border-color: var(--familiar-crd-primary-bg);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+  outline: var(--familiar-focus-width) solid transparent;
+}
+
+.crd-options:not(:focus-within) .crd-option:first-child .crd-num,
+.crd-option:focus-visible .crd-num {
+  color: inherit;
+}
+
+.crd-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The Esc hint at the right of the decline row. */
+.crd-esc {
+  flex: none;
+  color: var(--familiar-muted);
+  font-family: inherit;
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-options:not(:focus-within) .crd-option:first-child .crd-esc,
+.crd-option:focus-visible .crd-esc {
+  color: inherit;
+}
+
+.crd-option:hover:not(:disabled),
+.crd-btn:hover:not(:disabled) {
+  background: var(--familiar-crd-option-hover);
+}
+
+.crd-option:disabled,
+.crd-btn:disabled {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.crd-option:focus-visible,
+.crd-btn:focus-visible,
+.crd-line:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-num {
+  flex: none;
+  min-width: 1.5ch;
+  color: var(--familiar-muted);
+}
+
+.crd-primary {
+  border-color: var(--familiar-crd-primary-bg);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+}
+
+.crd-primary:hover:not(:disabled) {
+  background: var(--familiar-crd-primary-hover);
+}
+
+.crd-actions,
+.crd-note-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-crd-gap);
+  margin-top: var(--familiar-crd-gap);
+}
+
+.crd-note,
+.crd-other {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  margin-top: var(--familiar-crd-gap);
+  padding: var(--familiar-crd-chip-pad) var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-input-border);
+  border-radius: var(--familiar-crd-chip-pad);
+  background: var(--familiar-crd-input-bg);
+  color: var(--familiar-crd-input-fg);
+  font-family: inherit;
+  font-size: inherit;
+  resize: vertical;
+}
+
+.crd-note-row .crd-note {
+  width: auto;
+  margin-top: 0;
+}
+
+.crd-hint {
+  margin: var(--familiar-crd-gap) 0 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-sending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-crd-chip-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-sending .crd-glyph {
+  width: var(--familiar-crd-small-glyph-size);
+  height: var(--familiar-crd-small-glyph-size);
+}
+
+.crd-error {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  margin: var(--familiar-crd-gap) 0 0;
+  color: var(--familiar-crd-danger);
+}
+
+.crd-question {
+  margin: 0 0 var(--familiar-crd-gap);
+  padding: 0;
+  border: 0;
+}
+
+.crd-legend {
+  padding: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.crd-header-chip {
+  display: inline-block;
+  margin-bottom: var(--familiar-crd-chip-pad);
+  padding: 0 var(--familiar-crd-gap);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-chip-bg);
+  color: var(--familiar-crd-chip-fg);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--familiar-crd-gap);
+  padding: var(--familiar-crd-chip-pad) 0;
+}
+
+.crd-choice-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.crd-choice-desc {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+/* Collapsed card (FC-CRD-09): icon, outcome, subject in muted text, time at the right. */
+.crd-line {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--familiar-crd-line-height);
+  padding: 0 var(--familiar-crd-gap);
+  border: 0;
+  border-radius: var(--familiar-crd-chip-pad);
+  background: transparent;
+  color: var(--familiar-muted);
+  font-family: inherit;
+  font-size: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.crd-line:hover {
+  background: var(--familiar-crd-option-hover);
+}
+
+.crd-state {
+  width: var(--familiar-crd-state-glyph-size);
+  height: var(--familiar-crd-state-glyph-size);
+}
+
+.crd-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--familiar-muted);
+}
+
+.crd-outcome {
+  flex: none;
+}
+
+.crd-time {
+  flex: none;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-readonly {
+  margin-top: var(--familiar-crd-chip-pad);
+}
+
+/* The Needs you bar (FC-CRD-11): directly above the composer. */
+.crd-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  min-height: var(--familiar-crd-bar-height);
+  margin-top: var(--familiar-crd-gap);
+  padding: 0 var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-bar-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.crd-bar .crd-btn {
+  min-height: var(--familiar-crd-button-height);
+}
+
+.crd-dot {
+  flex: none;
+  width: var(--familiar-crd-dot-size);
+  height: var(--familiar-crd-dot-size);
+  border-radius: 50%;
+  background: var(--familiar-crd-warn);
+}
+
+.crd-bar-text {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+
+.crd-live {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}

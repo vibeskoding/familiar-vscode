@@ -6,6 +6,8 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
+const cardCopy = require('./card-copy');
+const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
 const { sprite } = require('./composer-icons');
 
@@ -78,7 +80,7 @@ function historyPopover(t) {
   const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
   const data = Object.entries(templates).map(([name, key]) => ` data-${name}="${escapeHtml(t(key))}"`).join('');
   return `<div class="history" id="history-pop" role="dialog" aria-label="${escapeHtml(t('hist.aria'))}" hidden${data}>
-      <input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false" maxlength="200">
+      <div class="history-search-row">${svg('search')}<input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false" maxlength="200"></div>
       <ul class="history-list" id="history-list" role="listbox" aria-label="${escapeHtml(t('hist.aria'))}"></ul>
       <p class="history-status" id="history-status" role="status"></p>
     </div>`;
@@ -90,11 +92,11 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, historyUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, historyUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
-  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...extraUris, ...(historyUri === undefined ? [] : [historyUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...Object.values(cardUris), ...extraUris, ...(historyUri === undefined ? [] : [historyUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -102,7 +104,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, h
   });
   // Both start disabled: the host says in `init` which of them works (the folder button needs a live chat, and both need their backend).
   const addDir = iconButton({
-    id: 'add-dir', icon: 'root-folder', label: t('hdr.addDir.soon'),
+    id: 'add-dir', icon: 'new-folder', label: t('hdr.addDir.soon'),
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
   });
   const history = iconButton({
@@ -121,7 +123,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, h
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
 ${toCss()}</style>
-<link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}
+<link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
 ${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 ${sprite()}
@@ -131,7 +133,6 @@ ${sprite()}
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       <div class="actions">
-        ${iconButton({ id: 'edited-files', icon: 'files', label: t('hdr.files') })}
         ${bookmark}
         ${history}
         ${addDir}
@@ -149,16 +150,15 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
         <h2 class="pane-title" id="pane-title">${escapeHtml(t('bm.title'))}</h2>
         ${iconButton({ id: 'pane-close', icon: 'close', label: t('bm.close') })}
       </div>
-      <div class="pane-body">
-        <p class="pane-text">${escapeHtml(t('bm.empty'))}</p>
-        <p class="pane-text">${escapeHtml(t('bm.empty.hint'))}</p>
-      </div>
+      <div class="pane-body bm-body" id="pane-body"></div>
     </aside>
   </div>
+  ${cardHtml((key) => cardCopy.webviewCopy()[key])}
   ${composerHtml(t)}
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
-<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}
+${copyBlock(nonce, cardCopy.webviewCopy())}
+<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
 ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;

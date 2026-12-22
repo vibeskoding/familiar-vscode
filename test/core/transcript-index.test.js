@@ -34,7 +34,7 @@ test('entries: prompts, replies and a run of thinking, tool calls and results ma
   assert.deepEqual(result, { changed: true, reset: false, from: 0 });
 });
 
-test('skipped records: sidechains, meta notes, bookkeeping types and malformed lines are not drawn; an unknown type is', async () => {
+test('skipped records: sidechains, meta notes, every type outside the conversation allow-list (even one that carries a message) and malformed lines are not drawn', async () => {
   const t = new Transcript();
   t.user('hi');
   t.text('sub', { sidechain: true });
@@ -44,11 +44,11 @@ test('skipped records: sidechains, meta notes, bookkeeping types and malformed l
   t.lines.push('{"type":"user","oops');
   t.lines.push('not json at all');
   t.lines.push('');
+  t.raw({ type: 'x'.repeat(60), message: { role: 'assistant', content: [] } });
   t.raw({ type: 'x'.repeat(60), something: 1 });
   t.text('ok');
   const { ix } = await indexOf(t);
-  assert.deepEqual(kinds(ix), [E.USER, E.UNSUPPORTED, E.ASSISTANT]);
-  assert.equal(ix.typeName.get(ix.recordsOf(1)[0]).length, 40, 'a record type name is cut at 40 characters');
+  assert.deepEqual(kinds(ix), [E.USER, E.ASSISTANT]);
 });
 
 test('classify: kinds from the head, JSON fallback when the head shows no type, never a throw', () => {
@@ -172,10 +172,10 @@ test('compaction: the boundary and its summary are one divider entry', async () 
   assert.equal(ix.recordsOf(2).length, 2);
 });
 
-test('an unknown record without a uuid is drawn right after the record that was newest when it was read', async () => {
+test('an assistant record without a uuid whose first block is of a kind we cannot read is drawn right after the record that was newest when it was read', async () => {
   const t = new Transcript();
   t.user('a');
-  t.raw({ type: 'brand-new-kind', payload: 1 });
+  t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
   t.text('b');
   const { ix } = await indexOf(t);
   assert.deepEqual(kinds(ix), [E.USER, E.UNSUPPORTED, E.ASSISTANT]);
@@ -321,9 +321,9 @@ test('TL F-1: a skipped record between a compaction boundary and its summary kee
   assert.deepEqual(kinds(ix), [E.USER, E.COMPACT]);
 });
 
-test('TL F-3: a file that starts with an unknown record without a uuid keeps its first prompt when a reply is appended', async () => {
+test('TL F-3: a file that starts with an unreadable record without a uuid keeps its first prompt when a reply is appended', async () => {
   const t = new Transcript();
-  t.raw({ type: 'brand-new-kind' });
+  t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
   t.user('first prompt');
   const { ix, file } = await indexOf(t);
   assert.deepEqual(kinds(ix), [E.UNSUPPORTED, E.USER]);
@@ -348,7 +348,7 @@ test('TL F-5: a record whose message comes first still gets its uuid, parent and
 test('TL F-15: entryOfUuid never answers with an entry made from an unknown record', async () => {
   const t = new Transcript();
   const u = t.user('a');
-  t.raw({ type: 'brand-new-kind' });
+  t.raw({ type: 'brand-new-kind', message: { role: 'user', content: 'x' } });
   const { ix } = await indexOf(t);
   assert.equal(ix.entryOfUuid(u), 0);
 });
@@ -392,9 +392,9 @@ test('a record without a uuid whose type is recognised is drawn as that kind (a 
     JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello' } }),
     JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] } }),
     JSON.stringify({ type: 'user', message: { role: 'user', content: '<bash-input>ls</bash-input>' } }),
-    JSON.stringify({ type: 'future-thing' }),
+    JSON.stringify({ type: 'future-thing', message: { role: 'assistant', content: [] } }),
   ];
   const { ix } = await indexOf({ text_: () => `${lines.join('\n')}\n` });
-  assert.deepEqual(kinds(ix), [E.USER, E.ASSISTANT, E.USER, E.UNSUPPORTED].map((k, i) => (i === 2 ? E.SHELL : k)));
+  assert.deepEqual(kinds(ix), [E.USER, E.ASSISTANT, E.SHELL], 'the unknown type is skipped');
   assert.equal(ix.entries[1].last, 2, 'the reply flag works for a record without a uuid');
 });

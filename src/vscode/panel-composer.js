@@ -96,7 +96,8 @@ class PanelComposer {
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
-      .on('composer.terminal', (e) => this.terminal(e));
+      .on('composer.terminal', (e) => this.terminal(e))
+      .on('transcript.rewind', (e) => this.rewind(e));
     return this;
   }
 
@@ -195,7 +196,7 @@ class PanelComposer {
     const facts = composer.facts || {};
     const sections = menu.build({
       handled: this.handled,
-      facts: { agents: facts.agents, runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
+      facts: { switches: facts.switches, agents: facts.agents, runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
     const version = copy('menu.version', { version: this.extensionVersion || '-', agentVersion: facts.agentVersion || '-' });
     const signature = JSON.stringify([sections, version]);
@@ -427,6 +428,20 @@ class PanelComposer {
     if (result !== 'shown') this.note(entry, 'cmp.note.noLive');
   }
 
+  /** The rewind icon of a user message: Esc twice and the terminal, for an idle session only (the user picks the point in the CLI's own dialog). */
+  async rewind(entry) {
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !this.active || typeof this.input.rewind !== 'function') return this.note(entry, 'cmp.note.noLive');
+    const result = await this.input.rewind(sessionId);
+    if (result === 'busy') this.note(entry, 'cmp.note.rewind.busy');
+    else if (result === 'waiting') {
+      this.note(entry, 'cmp.note.waiting');
+      this.offerTerminal(entry);
+    } else if (result === 'noLive') this.note(entry, 'cmp.note.noLive');
+    else if (result !== 'shown') this.note(entry, 'cmp.note.rewind.failed');
+    return undefined;
+  }
+
   /** The note after the add-folder button sent its command (FC-ADD-02): queued behind a turn, or added. */
   noteAddDir(entry, folder, result) {
     if (result.status === 'queued') this.note(entry, 'addDir.queued', 'info');
@@ -444,7 +459,14 @@ class PanelComposer {
       if (row.id === 'compact') await this.compact(entry);
       else await this.runCommand(entry, action.command);
     } else if (action.host) await this.hostAction(entry, action.host);
+    else if (action.event && row.unknownCommand && !this.switchKnown(entry, row.id)) await this.runCommand(entry, row.unknownCommand);
     else if (action.event) this.eventAction(entry, row, action.event, msg.text);
+  }
+
+  /** Whether the state of switch `id` was read (true or false); an unknown state runs the row's own slash command, which shows the real one. */
+  switchKnown(entry, id) {
+    const switches = (this.state(entry).facts || {}).switches;
+    return Boolean(switches) && typeof switches[id] === 'boolean';
   }
 
   eventAction(entry, row, name, text) {

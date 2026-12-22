@@ -2,6 +2,7 @@
   "commands": [
     "familiar.archive",
     "familiar.attach",
+    "familiar.bookmarks",
     "familiar.clearSearch",
     "familiar.collapseAll.background",
     "familiar.collapseAll.projects",

@@ -22,7 +22,7 @@ class Element {
     this.title = '';
     this.listeners = {};
     this.classes = new Set();
-    this.classList = { toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)) };
+    this.classList = { toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)), contains: (name) => this.classes.has(name) };
   }
 
   setAttribute(name, value) {
@@ -49,7 +49,7 @@ class Element {
 
 /** The page the markup of panel-html.js would make, with the script loaded; `host(message)` plays a message from the extension. */
 function load({ stored, version = V } = {}) {
-  const page = { posted: [], saved: [], focused: undefined };
+  const page = { posted: [], saved: [], focused: undefined, events: [] };
   const labels = { bookmark: { label: 'Bookmarks', labelOn: 'Hide bookmarks' }, addDir: { label: 'Add', labelOff: 'No live chat', labelSoon: 'Add soon' }, newChat: { label: 'New', labelSoon: 'New soon' } };
   const elements = {
     panel: new Element(page, 'panel', { pane: 'closed' }),
@@ -59,7 +59,6 @@ function load({ stored, version = V } = {}) {
     'pill-removed': new Element(page, 'pill-removed'),
     bookmark: new Element(page, 'bookmark', { label: labels.bookmark.label, labelOn: labels.bookmark.labelOn }, { 'aria-pressed': 'false' }),
     history: new Element(page, 'history'),
-    'edited-files': new Element(page, 'edited-files'),
     'add-dir': new Element(page, 'add-dir', { label: labels.addDir.label, labelOff: labels.addDir.labelOff, labelSoon: labels.addDir.labelSoon }, { 'aria-disabled': 'true' }),
     'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
     pane: new Element(page, 'pane'),
@@ -72,7 +71,12 @@ function load({ stored, version = V } = {}) {
   let state = stored;
   const context = vm.createContext({
     document: { body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id] },
-    window: { addEventListener: (type, fn) => windowListeners.push([type, fn]) },
+    // The pane script (src/webview/bookmarks.js) listens for `familiar:pane`; the stand-in records what the header script announces.
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    window: {
+      addEventListener: (type, fn) => windowListeners.push([type, fn]),
+      dispatchEvent: (event) => page.events.push([event.type, JSON.parse(JSON.stringify(event.detail))]),
+    },
     acquireVsCodeApi: () => ({
       // Objects made inside the context have another Object prototype: a JSON round trip makes them comparable.
       postMessage: (message) => page.posted.push(JSON.parse(JSON.stringify(message))),
@@ -141,18 +145,28 @@ test('the pill: hidden without a diff, only the added figure when nothing was re
   t.host(INIT({ diff: { added: '\u2013', removed: null, aria: 'why', tip: 'why', off: true } }));
   assert.equal(t.el.pill.classes.has('off'), true);
   assert.equal(t.el.pill.attributes['aria-label'], 'why');
+  assert.equal(t.el.pill.attributes['aria-disabled'], 'true', 'the dash is announced as unavailable');
   t.host({ v: V, type: 'diff', diff: { added: '+1', removed: '\u22122', aria: 'a', tip: 't' } });
   assert.equal(t.el.pill.classes.has('off'), false);
+  assert.equal(t.el.pill.attributes['aria-disabled'], 'false');
   t.host({ v: V, type: 'diff', diff: null });
   assert.equal(t.el.pill.hidden, true);
 });
 
-test('clicks: the pill asks for the changes, the edited-files button asks for the session\'s edited files (the History button belongs to history.js)', () => {
+test('clicks: the pill opens the changes view; the not-counted dash opens nothing; there is no separate edited-files button', () => {
   const t = load();
   t.clear();
   t.el.pill.emit('click');
-  t.el['edited-files'].emit('click');
-  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }, { v: 1, type: 'changes.files' }]);
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }]);
+  t.clear();
+  t.host(INIT({ diff: { added: '\u2013', removed: null, aria: 'why', tip: 'why', off: true } }));
+  t.el.pill.emit('click');
+  assert.deepEqual(t.page.posted, [], 'a click on the dash does nothing');
+  t.host({ v: V, type: 'diff', diff: { added: '+1', removed: null, aria: 'a', tip: 't' } });
+  t.el.pill.emit('click');
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }], 'a figure opens it again');
+  assert.equal(SOURCE.includes('edited-files'), false);
+  assert.equal(SOURCE.includes('changes.files'), false);
 });
 
 test('a state message is saved for a reload and shows nothing; one without a title is ignored', () => {
@@ -255,4 +269,16 @@ test('a state saved before a reload is read back by the script, and init replace
   t.host(INIT());
   assert.equal(t.state().title, 'Docs sweep');
   assert.equal(t.state().bookmarksOpen, false);
+});
+
+test('the pane announces every open and close to the Bookmarks pane script with a familiar:pane event (init, button, close cross, Escape)', () => {
+  const t = load();
+  t.host(INIT({ state: { ...INIT().state, bookmarksOpen: true } }));
+  assert.deepEqual(t.page.events, [['familiar:pane', { open: true }]], 'a page rebuilt with the pane open asks for its rows');
+  t.el.bookmark.emit('click');
+  t.el.bookmark.emit('click');
+  t.el.pane.emit('keydown', { key: 'Escape' });
+  t.el['pane-close'].emit('click');
+  assert.deepEqual(t.page.events.map(([, d]) => d.open), [true, false, true, false, false]);
+  assert.ok(t.page.events.every(([type]) => type === 'familiar:pane'));
 });

@@ -308,6 +308,18 @@ test('composer markup: one box with its controls, accessible names, no inline ha
   assert.match(page, /id="cmp-stop"[^>]*hidden/);
 });
 
+test('right footer glyphs (LC-080 to LC-083): clock not an hourglass, crossed shield for bypass, arrow-up send, filled stop square; full bypass name', () => {
+  const page = composerHtml((key) => panelCopy.copy(key));
+  assert.match(page, /id="cmp-clock"[^>]*><svg[^>]*><use href="#ci-clock"/);
+  assert.match(page, /id="cmp-send"[^>]*><svg[^>]*><use href="#ci-arrow-up"/);
+  assert.match(page, /id="cmp-stop"[^>]*><svg[^>]*><use href="#ci-stop-fill"/);
+  assert.match(page, /id="cmp-mode"[^>]*><svg[^>]*><use href="#ci-shield"\/><\/svg><svg class="icon icon-off"[^>]*><use href="#ci-shield-off"/);
+  for (const gone of ['ci-watch', 'ci-send', 'ci-debug-stop']) assert.doesNotMatch(page, new RegExp(gone));
+  assert.match(icons.sprite(), /<path fill="currentColor"/);
+  assert.equal(panelCopy.copy('mode.bypassPermissions.full'), 'Bypass permissions');
+  assert.equal(panelCopy.copy('mode.bypassPermissions'), 'Bypass');
+});
+
 test('the sprite holds every icon once, uses only paths, and every icon the page asks for exists', () => {
   const sprite = icons.sprite();
   for (const name of Object.keys(icons.ICONS)) assert.equal(sprite.split(`id="ci-${name}"`).length, 2, name);
@@ -356,4 +368,15 @@ test('left footer markup: commands is a square with a slash (not a terminal glyp
   assert.equal((agents.match(/<i><\/i>/g) || []).length, 2);
   assert.doesNotMatch(agents, /<svg|spinner/);
   assert.ok(icons.ICONS['slash-box']);
+});
+
+test('menu switches are tri-state: a state that was read is true or false, anything else is unknown (null) and never Off; an unknown switch with its own command stays enabled', () => {
+  const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
+  const unknown = menu.build({ facts: { live: true } });
+  for (const id of ['workflows', 'fast', 'fallback', 'focus']) assert.deepEqual([find(unknown, id).switch, find(unknown, id).on], [true, null], id);
+  const read = menu.build({ facts: { live: true, switches: { fast: true, workflows: false, fallback: 'yes', focus: undefined } } });
+  assert.deepEqual([find(read, 'fast').on, find(read, 'workflows').on, find(read, 'fallback').on, find(read, 'focus').on], [true, false, null, null], 'only a boolean counts as read');
+  assert.equal(find(unknown, 'focus').state, 'enabled', 'Focus view with no known state runs /focus, so no "Coming soon"');
+  assert.equal(find(unknown, 'workflows').state, 'disabled', 'a switch with no command and no handler stays "Coming soon"');
+  assert.equal(find(menu.build({ facts: {} }), 'attach').switch, undefined, 'a plain row has no switch');
 });

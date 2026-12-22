@@ -10,13 +10,16 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'mode', 'mode-name', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
   const SVG = 'http://www.w3.org/2000/svg';
   const NOTICE_MS = 6000;
   const MAX_VISIBLE_COMMANDS = 60;
+  const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
+  /** The popovers that have a box of their own (the rest are wide lists or small cards). */
+  const PICKER_KINDS = ['mode', 'model'];
   const MODEL_ALIASES = ['default', 'sonnet', 'opus', 'haiku'];
   const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
   /** Circumference of the ring (radius 6): the dash that draws it. */
@@ -153,7 +156,9 @@
     el.clock.title = el.clock.getAttribute('aria-label');
     // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
-    el['mode-name'].textContent = modeName;
+    const fullKey = `mode.${session.mode}.full`;
+    el['mode-name'].textContent = session.mode && Object.prototype.hasOwnProperty.call(COPY, fullKey) ? t(fullKey) : modeName;
+    el['mode-short'].textContent = modeName;
     el.mode.hidden = !session.mode && !session.modePending;
     el.mode.dataset.mode = session.mode || '';
     el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
@@ -181,11 +186,19 @@
     const movable = { model: el.model, ring: el.ring, commands: el.cmds };
     for (const node of Object.values(movable)) node.style.display = '';
     el['clock-text'].hidden = false;
+    el.mode.dataset.short = 'false';
     for (const [name, node] of [['add', el.add], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
     for (const [name, node] of Object.entries(movable)) widths[name] = node.hidden ? 0 : node.offsetWidth;
-    const moved = logic.overflow({ available: el.footer.clientWidth, widths, gap: FOOTER_GAP, menuWidth: ACTION_SIZE });
+    const budget = { available: el.footer.clientWidth, gap: FOOTER_GAP, menuWidth: ACTION_SIZE };
+    let moved = logic.overflow({ ...budget, widths });
+    // The mode keeps its full name until the row overflows; then it takes its short name (the narrow footer, FC-CMP-11).
+    if (moved.length && !el.mode.hidden) {
+      el.mode.dataset.short = 'true';
+      widths.mode = el.mode.offsetWidth;
+      moved = logic.overflow({ ...budget, widths });
+    }
     el['clock-text'].hidden = moved.includes('clock');
     for (const [name, node] of Object.entries(movable)) node.style.display = moved.includes(name) ? 'none' : '';
     el.more.hidden = moved.length === 0;
@@ -228,7 +241,7 @@
 
   function openPop(kind, small) {
     popKind = kind;
-    el.pop.dataset.kind = small ? 'small' : 'wide';
+    el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
     el.pop.hidden = false;
     el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : 'cmp.menu.aria'));
   }
@@ -244,12 +257,37 @@
     el.text.setAttribute('aria-activedescendant', all[active].id);
   }
 
+  /** The effort track of the menu row (LC-097): five dots and a thumb on the current one; it only shows the level, the row opens the picker. */
+  function slider(level) {
+    const track = h('span', { cls: 'cmp-slider', attrs: { 'aria-hidden': 'true' } }, EFFORT_LEVELS.map(() => h('span', { cls: 'cmp-slider-dot' })));
+    track.style.setProperty('--cmp-level', String(level));
+    track.append(h('span', { cls: 'cmp-slider-thumb' }));
+    return track;
+  }
+
+  /** A switch row's state: true or false only when the host read it, otherwise null (unknown, drawn neutral and exposed as mixed). */
+  const switchState = (r) => (typeof r.on === 'boolean' ? r.on : null);
+
   /** A row of a popover: icon, label, hint and value; `run` is its action. */
-  function row({ id, iconName, label, hint, value, off, tone, run }) {
+  function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current, level }) {
+    const slot = h('span', { cls: 'cmp-row-value', text: value || '' });
+    if (Number.isInteger(level) && level >= 0) slot.append(slider(level));
+    const isSwitch = on === true || on === false || on === null;
+    if (isSwitch) slot.append(h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }));
     const node = h('li', { cls: 'cmp-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-disabled': String(Boolean(off)), tabindex: '-1' } }, [
-      iconName ? icon(iconName) : h('span'), h('span', { cls: 'cmp-row-label', text: label }), h('span', { cls: 'cmp-row-hint', text: hint || '' }), h('span', { cls: 'cmp-row-value', text: value || '' }),
+      iconName ? icon(iconName) : h('span'), h('span', { cls: 'cmp-row-label', text: label }), h('span', { cls: 'cmp-row-hint', text: hint || '' }), slot,
     ]);
+    if (isSwitch) node.setAttribute('aria-checked', on === null ? 'mixed' : String(on));
+    if (hint) node.title = hint;
+    if (reason) {
+      node.title = reason;
+      node.setAttribute('aria-describedby', `cmp-opt-${id}-why`);
+      node.append(h('span', { cls: 'cmp-sr', text: reason, attrs: { id: `cmp-opt-${id}-why` } }));
+    }
     if (tone) node.dataset.tone = tone;
+    if (current) node.dataset.current = 'true';
+    if (!hint) node.dataset.bare = 'true';
+    if (!value && !isSwitch && !(Number.isInteger(level) && level >= 0)) node.dataset.plain = 'true';
     node.addEventListener('click', () => {
       if (!off) run();
     });
@@ -281,15 +319,16 @@
     for (const section of menuSections) {
       const rows = section.rows.filter((r) => logic.matches(q, `${r.label} ${r.hint} ${r.id === 'btw' ? 'btw' : ''}`));
       if (!rows.length) continue;
+      if (out.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
       out.push(h('li', { cls: 'cmp-section', text: section.label, attrs: { role: 'presentation' } }));
       for (const r of rows) {
         out.push(r.state === 'note' ? h('li', { cls: 'cmp-note-row', text: r.label, attrs: { role: 'presentation' } })
-          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', run: () => runRow(r) }));
+          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? EFFORT_LEVELS.indexOf(session.effort) : undefined, run: () => runRow(r) }));
       }
     }
     if (q) {
       const found = commands.filter((name) => logic.matches(q.replace(/^\//, ''), name)).slice(0, MAX_VISIBLE_COMMANDS);
-      if (found.length) out.push(h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
+      if (found.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
       for (const name of found) out.push(row({ id: `cmd-${name}`, iconName: 'terminal-cmd', label: `/${name}`, run: () => insertSlash(name) }));
     }
     if (!out.length) out.push(h('li', { cls: 'cmp-note-row', text: t('cmp.menu.empty'), attrs: { role: 'presentation' } }));
@@ -352,14 +391,15 @@
     return !session.mode ? t('cmp.mode.unknown') : t('cmp.mode.step');
   }
 
+  /** The mode picker: a centred list of the session's modes, each with its one-line effect; the reason a mode cannot be picked now is its tooltip (modes change one step at a time). */
   function openModeMenu() {
     openPop('mode', true);
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
     for (const mode of session.modes) {
       const next = mode === session.modeNext && !session.modePending;
       list.append(row({
-        id: `mode-${mode}`, iconName: mode === session.mode ? 'check' : '', label: t(`mode.${mode}`), hint: next ? t(`mode.${mode}.hint`) : modeRowHint(mode),
-        tone: mode === 'bypassPermissions' ? 'danger' : '', off: !next,
+        id: `mode-${mode}`, iconName: mode === session.mode ? 'check' : '', label: t(`mode.${mode}`), hint: t(`mode.${mode}.hint`),
+        tone: mode === 'bypassPermissions' ? 'danger' : '', off: !next, current: mode === session.mode, reason: next || mode === session.mode ? '' : modeRowHint(mode),
         run: () => stepMode(mode),
       }));
     }
@@ -374,6 +414,7 @@
     closePop(true);
   }
 
+  /** The model picker (FC-CMP-04): the model, the effort level where there is one, then the switches of the Model section (workflows, fast mode, fallback); a switch's hint is its tooltip, the box is too narrow for a hint column. */
   function openModelMenu() {
     openPop('model', true);
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.model.menu.aria') } });
@@ -381,10 +422,14 @@
       post(type, { [key]: value });
       closePop(true);
     };
+    const current = String(session.model || '').toLowerCase();
     list.append(h('li', { cls: 'cmp-section', text: t('menu.sec.model'), attrs: { role: 'presentation' } }));
-    for (const alias of MODEL_ALIASES) list.append(row({ id: `model-${alias}`, label: t(`cmp.model.${alias}`), run: pick('composer.model', 'model', alias) }));
-    list.append(h('li', { cls: 'cmp-section', text: t('cmp.effort'), attrs: { role: 'presentation' } }));
-    for (const level of EFFORT_LEVELS) list.append(row({ id: `effort-${level}`, label: t(`cmp.effort.${level}`), run: pick('composer.effort', 'effort', level) }));
+    for (const alias of MODEL_ALIASES) list.append(row({ id: `model-${alias}`, iconName: alias !== 'default' && current.includes(alias) ? 'check' : '', label: t(`cmp.model.${alias}`), run: pick('composer.model', 'model', alias) }));
+    list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }, []), h('li', { cls: 'cmp-section', text: t('cmp.effort'), attrs: { role: 'presentation' } }));
+    for (const level of EFFORT_LEVELS) list.append(row({ id: `effort-${level}`, iconName: level === session.effort ? 'check' : '', label: t(`cmp.effort.${level}`), run: pick('composer.effort', 'effort', level) }));
+    const switches = (menuSections.find((s) => s.id === 'model') || { rows: [] }).rows.filter((r) => r.switch);
+    if (switches.length) list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
+    for (const r of switches) list.append(row({ id: r.id, iconName: r.icon, label: r.label, reason: r.hint, off: r.state === 'disabled', on: switchState(r), run: () => runRow(r) }));
     el.pop.replaceChildren(list);
     setActive(0);
   }
@@ -415,7 +460,7 @@
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.more') } });
     const moved = (el.more.dataset.moved || '').split(' ').filter(Boolean);
     const entries = {
-      clock: () => row({ id: 'more-clock', iconName: 'watch', label: el.clock.title, run: () => closePop(true) }),
+      clock: () => row({ id: 'more-clock', iconName: 'clock', label: el.clock.title, run: () => closePop(true) }),
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [logic.modelLabel(session.model), el['model-effort'].textContent].filter(Boolean).join(' '), run: openModelMenu }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
@@ -451,13 +496,27 @@
     post('composer.mention', { seq: mentionSeq, query });
   }
 
+  /** `a/b/c.js` to `{ name: 'c.js', parent: 'a/b' }`; a path without a slash has no parent; a folder's trailing slash is not part of its name. */
+  function splitPath(raw) {
+    const path = raw.replace(/\/+$/, '') || raw;
+    const at = path.lastIndexOf('/');
+    return at < 0 ? { name: path, parent: '' } : { name: path.slice(at + 1) || path, parent: path.slice(0, at) };
+  }
+
+  /** The file's glyph: the extension host exposes no file icon theme to a page, so the codicon of its kind (folder, picture, file). */
+  function mentionIcon(item) {
+    if (item.dir) return 'folder';
+    return IMAGE_EXTENSION.test(item.path) ? 'file-media' : 'file';
+  }
+
   function showMentions(items) {
     if (!mentionState) return;
     openPop('mention');
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mention.aria') } });
     for (const item of items) {
       if (!isObject(item) || typeof item.path !== 'string') continue;
-      list.append(row({ id: `m${list.children.length}`, iconName: item.dir ? 'folder' : 'file', label: item.path, run: () => chooseMention(item) }));
+      const { name, parent } = splitPath(item.path);
+      list.append(row({ id: `m${list.children.length}`, iconName: mentionIcon(item), label: name, hint: parent, run: () => chooseMention(item) }));
     }
     if (!list.children.length) list.append(h('li', { cls: 'cmp-note-row', text: t('cmp.mention.none'), attrs: { role: 'presentation' } }));
     el.pop.replaceChildren(list);

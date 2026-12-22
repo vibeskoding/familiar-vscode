@@ -489,6 +489,17 @@ test('isRunningJob: a process id, or a working or blocked state without one, on 
   assert.equal(m.isRunningJob(undefined), false);
 });
 
+test('isWorkingJob: only a running background row whose live state is working, whatever the panel flags say', () => {
+  assert.equal(m.isWorkingJob(bg({ state: 'working' })), true);
+  assert.equal(m.isWorkingJob(bg({ pid: 5, state: 'working', inPanel: true })), true, 'a row open in a panel still works');
+  assert.equal(m.isWorkingJob(bg({ pid: 5, status: 'busy' })), true);
+  assert.equal(m.isWorkingJob(bg({ state: 'blocked' })), false, 'waiting is not working');
+  assert.equal(m.isWorkingJob(bg({ pid: 5, state: 'done' })), false);
+  assert.equal(m.isWorkingJob(bg({ state: 'done' })), false);
+  assert.equal(m.isWorkingJob({ kind: 'interactive', pid: 5, state: 'working' }), false, 'a saved or interactive row is not a live job');
+  assert.equal(m.isWorkingJob(undefined), false);
+});
+
 test('isArchived never archives a job that is working or blocked, even without a process id', () => {
   const old = { updatedAt: NOW - 400 * DAY, startedAt: NOW - 400 * DAY };
   assert.equal(m.isArchived(bg({ ...old, state: 'done' }), {}, 14, NOW), true);

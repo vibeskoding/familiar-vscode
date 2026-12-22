@@ -26,16 +26,16 @@ function findStarted(rows, { jobId, cwd, since }) {
 
 /**
  * Start a new background session in `cwd` and wait for its row. `deps`: `run(args, cwd)` (the CLI, resolves its output), `list()` (the
- * agent view's rows), `isDirectory(path)`, `sleep(ms)`, `isCancelled()` and `now()`. Resolves `{ ok: true, jobId, sessionId, row }` or
+ * agent view's rows), `args` (more CLI arguments, e.g. `--settings <file>`), `isDirectory(path)`, `sleep(ms)`, `isCancelled()` and `now()`. Resolves `{ ok: true, jobId, sessionId, row }` or
  * `{ ok: false, reason }` (a key of FAILURES) and never rejects; a CLI error is returned as `error` so the caller can word it.
  * Time: one CLI call and at most LIST_ATTEMPTS listings; space O(rows).
  */
-async function startSession({ cwd, run, list, isDirectory, sleep, isCancelled = () => false, now = Date.now, attempts = LIST_ATTEMPTS, intervalMs = LIST_INTERVAL_MS }) {
+async function startSession({ cwd, run, list, isDirectory, sleep, args = [], isCancelled = () => false, now = Date.now, attempts = LIST_ATTEMPTS, intervalMs = LIST_INTERVAL_MS }) {
   if (!ids.isAbsolutePath(cwd) || !isDirectory(cwd)) return { ok: false, reason: FAILURES.folder };
   const since = now();
   let out;
   try {
-    out = await run(model.newSessionArgs(), cwd);
+    out = await run([...model.newSessionArgs(), ...args], cwd);
   } catch (error) {
     return { ok: false, reason: FAILURES.cli, error };
   }

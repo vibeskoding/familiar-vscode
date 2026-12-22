@@ -1,6 +1,6 @@
 'use strict';
 // The diffs of the files a session edited (epic E6): a click on an Edit, MultiEdit or Write row opens Visual Studio Code's own diff
-// editor, and a list of the session's edited files opens the diff of each file. Both sides are read-only virtual documents of the
+// editor. Both sides are read-only virtual documents of the
 // `familiar-diff:` scheme that this module serves from memory; a document is never read from a path in its address and never written.
 // What the sides hold is rebuilt from the transcript's tool calls (core/diffrebuild). The page sends only a tool call id: the host owns
 // the transcript path, the session folder and the roots a file may be read from.
@@ -17,7 +17,6 @@ const notify = require('./notify');
 
 const SCHEME = 'familiar-diff';
 const DIFF_COMMAND = 'vscode.diff';
-const LABEL_ESCAPE = /\$\(/g;
 
 /**
  * Serves the text of virtual documents held in memory, by a random key in the address. Read-only: it has no write path. A document stays
@@ -62,8 +61,6 @@ class DiffStore {
   }
 }
 
-const plainLabel = (label) => label.replace(LABEL_ESCAPE, '\\$(');
-
 class PanelDiffs {
   /**
    * `trustOf(cwd)` (panel-trust verdict). Test seams: `transcriptFile(entry)` (default: the session's file under the Claude config folder),
@@ -94,8 +91,7 @@ class PanelDiffs {
   /** Add the page's two messages to `router`. */
   handlers(router) {
     return router
-      .on('transcript.openDiff', (entry, msg) => this.guarded(entry, () => this.openCall(entry, msg.id)))
-      .on('changes.files', (entry) => this.guarded(entry, () => this.pickFile(entry)));
+      .on('transcript.openDiff', (entry, msg) => this.guarded(entry, () => this.openCall(entry, msg.id)));
   }
 
   /** One action at a time per panel (a double click opens one diff); a failure shows one fixed notice. */
@@ -147,32 +143,6 @@ class PanelDiffs {
       return;
     }
     await this.show(diff, diff.mode === 'full' ? 'diff.tab.edit' : 'diff.tab.snippet');
-  }
-
-  /** A quick pick of the files the session edited; the choice opens the diff of the whole session for that file. */
-  async pickFile(entry) {
-    const planned = await this.planOf(entry);
-    const files = planned ? diffrebuild.listFiles(planned) : [];
-    if (files.length === 0) {
-      notify.info(panelCopy.copy('diff.files.none'));
-      return;
-    }
-    const cwd = entry.state.cwd;
-    const items = files.map((f) => ({
-      label: plainLabel(f.name),
-      description: `${f.status} \u00b7 ${plainLabel(ids.isAbsolutePath(cwd) && ids.isInside(path.dirname(f.path), cwd) ? path.relative(cwd, path.dirname(f.path)) || '.' : path.dirname(f.path))}`,
-      file: f,
-    }));
-    const picked = await vscode.window.showQuickPick(items, { title: panelCopy.copy('diff.files.title', { n: files.length }), matchOnDescription: true });
-    if (!picked) return;
-    const group = planned.files.get(picked.file.path);
-    if (!group) return;
-    const diff = await diffrebuild.diffOfFile(planned, group, { readDisk: this.diskFor(entry) });
-    if (!diff) {
-      notify.info(panelCopy.copy('diff.none'));
-      return;
-    }
-    await this.show(diff, diff.mode === 'full' ? 'diff.tab.file' : 'diff.tab.snippet');
   }
 
   /** Put both sides in the store and open the editor; a failure to open frees both. */

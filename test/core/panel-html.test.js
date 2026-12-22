@@ -36,9 +36,9 @@ test('every script and style element carries the nonce; the one script is from a
 test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
   const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
   const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
-  assert.equal(scripts.length, 3, 'the copy, the page script and history.js');
-  assert.match(scripts[2], new RegExp(`nonce="${NONCE}"`));
-  assert.match(scripts[2], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.equal(scripts.length, 4, 'the copy, the cards\' copy, the page script and history.js');
+  assert.match(scripts[3], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[3], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
   assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
   assert.match(page, /id="history-pop" role="dialog" aria-label="Past sessions" hidden/);
   assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search past sessions"/);
@@ -77,7 +77,7 @@ test('the header has the buttons in the contract order: title, pill, bookmark, h
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
   const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 6);
+  assert.equal(buttons.length, 5);
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
@@ -92,7 +92,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this session', 'No live session to add a folder to', 'Bookmarks', 'Close bookmarks', 'No bookmarks yet', 'Use the bookmark icon under a reply to keep it here.']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this session', 'No live session to add a folder to', 'Close bookmarks']) {
     assert.ok(page.includes(text), text);
   }
 });
@@ -162,9 +162,8 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 24, 'six header icons and eighteen of the transcript');
-  for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning']) assert.ok(icons.ICONS[name], name);
-  assert.match(icons.svg('files'), /viewBox="0 0 24 24"/, 'the files glyph is drawn on its own 24 by 24 box');
+  assert.equal(Object.keys(icons.ICONS).length, 25, 'five header icons and nineteen of the transcript, with the solid bookmark and rewind');
+  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 

@@ -182,8 +182,8 @@ function activate(context) {
   // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
   const starter = {
     available: true,
-    start: (cwd, isCancelled) => panelNewchat.startSession({
-      cwd, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectorySync, sleep: (ms) => life.sleep(ms), isCancelled,
+    start: (cwd, isCancelled, args) => panelNewchat.startSession({
+      cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectorySync, sleep: (ms) => life.sleep(ms), isCancelled,
     }),
   };
   const panels = new ChatPanels({
@@ -798,6 +798,7 @@ function activate(context) {
       const s = await pick(arg, (x) => x.sessionId);
       if (s) await panels.open(s);
     },
+    'familiar.bookmarks': () => panels.showBookmarks(),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);

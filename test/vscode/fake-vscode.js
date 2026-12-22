@@ -242,6 +242,21 @@ function makeWindow(state) {
       state.quickPicks.push({ items, options });
       return state.quickPick ? state.quickPick(items, options) : undefined;
     },
+    // A quick pick the code controls (createQuickPick): `accept.fire()` plays Enter on `selectedItems`, `button.fire({ item })` an end button.
+    createQuickPick: () => {
+      const accept = new FakeEmitter();
+      const hidden = new FakeEmitter();
+      const button = new FakeEmitter();
+      const pick = {
+        items: [], selectedItems: [], shown: false, disposed: false, accept, button,
+        onDidAccept: accept.event, onDidHide: hidden.event, onDidTriggerItemButton: button.event,
+        show() { this.shown = true; },
+        hide() { this.shown = false; hidden.fire(); },
+        dispose() { this.disposed = true; },
+      };
+      state.pickers.push(pick);
+      return pick;
+    },
     createWebviewPanel: (viewType, title, showOptions, options) => {
       const panel = new FakeWebviewPanel(viewType, title, showOptions, options, state.cspSource);
       state.panels.push(panel);
@@ -312,7 +327,7 @@ function createFake(options = {}) {
     tabGroups: options.tabGroups || [],
     closedTabs: [],
     clipboard: [],
-    panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [],
+    panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [], pickers: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);

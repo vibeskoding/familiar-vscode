@@ -39,10 +39,10 @@ function stateOf({ pending, route }) {
   return WATCHED.includes(route) ? 'watching' : 'off';
 }
 
-/** The payload of the `card.approvals` message. `keys` is the setting of the key route (an already open prompt can be answered here). */
-function describe({ pending, bypass, covered, terminals, keys, unavailable }) {
+/** The payload of the `card.approvals` message. `keys` is the setting of the key route (an already open prompt can be answered here); `attachable` says a live background job exists, whose terminal Familiar can open. */
+function describe({ pending, bypass, covered, terminals, keys, unavailable, attachable }) {
   const route = routeOf({ bypass, covered, terminals, unavailable });
-  return { state: stateOf({ pending, route }), route, keys: keys === true };
+  return { state: stateOf({ pending, route }), route, keys: keys === true, attachable: attachable === true };
 }
 
 module.exports = { ROUTES, STATES, terminalsOf, routeOf, needsYou, stateOf, describe };

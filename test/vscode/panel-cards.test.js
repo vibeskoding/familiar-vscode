@@ -157,7 +157,7 @@ test('sessionSettings: with no storage folder the cards are off and the call say
   await assert.rejects(sim.cards.sessionSettings(SID), /not available/);
   await sim.cards.onReady(sim.entry);
   assert.equal(sim.posted[0].notice, 'none', 'no strip above the composer any more');
-  assert.deepEqual(sim.posted[1], { v: 1, type: 'card.approvals', state: 'off', route: 'nospool', keys: false });
+  assert.deepEqual(sim.posted[1], { v: 1, type: 'card.approvals', state: 'off', route: 'nospool', keys: false, attachable: false });
   sim.dispose();
 });
 
@@ -212,7 +212,7 @@ test('the approvals state follows the settings: a tab with none is not watched, 
   await sim.cards.onReady(sim.entry);
   assert.equal(sim.posted[1].state, 'off');
   await sim.cards.sessionSettings(sim.key);
-  assert.deepEqual(sim.posted.at(-1), { v: 1, type: 'card.approvals', state: 'watching', route: 'hook', keys: false }, 'sessionSettings refreshes the open tab');
+  assert.deepEqual(sim.posted.at(-1), { v: 1, type: 'card.approvals', state: 'watching', route: 'hook', keys: false, attachable: false }, 'sessionSettings refreshes the open tab');
   sim.dispose();
 });
 
@@ -633,10 +633,10 @@ const approvalsOf = (sim) => sim.posted.filter((m) => m.type === 'card.approvals
 test('APPROVALS BUTTON: a request turns it to pending the moment the card opens, and back to watching when the card resolves; nothing polls', async () => {
   const sim = setup();
   await sim.start();
-  assert.deepEqual(approvalsOf(sim).at(-1), { v: 1, type: 'card.approvals', state: 'watching', route: 'hook', keys: false });
+  assert.deepEqual(approvalsOf(sim).at(-1), { v: 1, type: 'card.approvals', state: 'watching', route: 'hook', keys: false, attachable: false });
   const before = sim.life.live;
   const id = await sim.request('Bash', { command: 'ls' });
-  assert.deepEqual(approvalsOf(sim).at(-1), { v: 1, type: 'card.approvals', state: 'pending', route: 'hook', keys: false });
+  assert.deepEqual(approvalsOf(sim).at(-1), { v: 1, type: 'card.approvals', state: 'pending', route: 'hook', keys: false, attachable: false });
   assert.equal(sim.posted.at(-2).type, 'card.upsert', 'the card first, then the button');
   await sim.send('card.answer', { id, choice: 'once' });
   await sim.consume(id);
@@ -776,7 +776,7 @@ test('APPROVALS BUTTON: a payload on the two messages is refused (they carry not
   const sim = setup();
   await sim.cards.onReady(sim.entry);
   assert.equal(cardProtocol.INBOUND['approvals.turnOn'] !== undefined && Object.keys(cardProtocol.INBOUND['approvals.turnOn']).length, 0);
-  assert.deepEqual(Object.keys(cardProtocol.OUTBOUND['card.approvals']), ['state', 'route', 'keys']);
+  assert.deepEqual(Object.keys(cardProtocol.OUTBOUND['card.approvals']), ['state', 'route', 'keys', 'attachable']);
   sim.dispose();
 });
 
@@ -896,7 +896,7 @@ test('the protocol: every card message type has a handler, and the router refuse
   const sim = setup();
   await sim.start();
   assert.deepEqual(sim.router.unhandled().filter((t) => t.startsWith('card.') || t.startsWith('approvals.')), []);
-  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['approvals.settings', 'approvals.turnOn', 'card.answer', 'card.open', 'card.retry', 'card.terminal']);
+  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['approvals.openTerminal', 'approvals.settings', 'approvals.turnOn', 'card.answer', 'card.open', 'card.retry', 'card.terminal']);
   for (const payload of [{ choice: 'once' }, { id: 5, choice: 'once' }, { id: nextId(), choice: 'sudo' }, { id: nextId() }, { id: 'x'.repeat(41), choice: 'once' }, { id: nextId(), choice: 'once', note: 'n'.repeat(2001) }, { id: nextId(), choice: 'once', picks: 7 }]) {
     const result = await sim.send('card.answer', payload);
     assert.equal(result.ok, false, JSON.stringify(payload).slice(0, 60));
@@ -953,4 +953,15 @@ test('a hostile request (ANSI, bidi, a fake option line, 300 KB) shows as text a
   await sim.send('card.answer', { id, choice: 'no' });
   assert.equal(JSON.stringify(sim.dec(id)).includes('auto mode'), false);
   sim.dispose();
+});
+
+test('APPROVALS BUTTON: Open terminal of the popover opens the terminal of the tab\'s own session, and the state says whether there is one', async () => {
+  const sim = await setup();
+  sim.cards.refresh(sim.entry);
+  await sim.send('approvals.openTerminal', {});
+  assert.deepEqual(sim.calls.terminal, [SID]);
+  sim.cards.refresh(sim.entry, [{ kind: 'background', pid: 7, status: 'busy', state: 'working' }]);
+  assert.equal(sim.posted.filter((m) => m.type === 'card.approvals').pop().attachable, true);
+  sim.cards.refresh(sim.entry, []);
+  assert.equal(sim.posted.filter((m) => m.type === 'card.approvals').pop().attachable, false);
 });

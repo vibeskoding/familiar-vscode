@@ -1,0 +1,132 @@
+'use strict';
+// The answer gateway (no `vscode` import; decision D-9a, plan E5b section 3.4): the only code that asks the input channel to write an answer
+// key into a session that waits. A card click arrives as a card the host built itself (`{ id, kind, callId, fingerprint }`) and a choice; the
+// gateway plans one key from the closed table, runs the pre-flight against the live session (twice, the second time right before the byte),
+// lets the channel write it once, and confirms from the transcript or the row. It never receives text of the page or of the session as bytes.
+// Every refusal writes 0 bytes. Complexity: O(records in the transcript tail) per pre-flight; the ledger holds at most MAX_LEDGER cards.
+const { KINDS, planAnswer, digitFor } = require('./answer-keys');
+const { pendingCall, hasResult, sameCall } = require('./pending-call');
+const hint = require('./waiting-hint');
+
+/** A listing at most this old will do for the read-only check that enables a card's buttons (AR-4: within 300 ms p95). */
+const CHECK_AGE_MS = 300;
+/** Cards remembered as answered or unconfirmed (a card id is never reused, so an old one falling out cannot be answered: its call is long gone). */
+const MAX_LEDGER = 200;
+
+/** The choices that need the live label layout of the dialog to pick their digit. */
+const NEEDS_SIGNATURE = Object.freeze(['approve', 'answer']);
+
+class AnswerGateway {
+  /**
+   * `channel` is the InputChannel; `enabled()` is the setting `familiar.cards.keyAnswers`; `needs(sessionId)` resolves the job file's `needs`
+   * line or undefined; `signature(sessionId, call)` resolves the matched dialog signature or undefined (route D; none exists until B5, so
+   * label-verified digits are never written without it). Every dependency may reject: a failed read refuses the answer.
+   */
+  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined }) {
+    this.channel = channel;
+    this.enabled = enabled;
+    this.needs = needs;
+    this.signature = signature;
+    this.ledger = new Map();
+  }
+
+  /**
+   * The pre-flight (plan 3.4, steps 2 to 5): resolves `{ ok: true, jobId }` or `{ ok: false, reason }`. `pre` is the precondition of a planned
+   * answer. Reasons: `unreadable`, `noLive`, `notWaiting` (the row says nothing waits: a stray key would become a draft), `kind` (it waits for
+   * something else), `call` (no single unresolved call, or not the one the card shows), `needs`, `signature`.
+   */
+  async preflight(sessionId, pre, { maxAgeMs }) {
+    let row;
+    try {
+      row = await this.channel.row(sessionId, { maxAgeMs });
+    } catch {
+      return { ok: false, reason: 'unreadable' };
+    }
+    if (!row || !row.jobId) return { ok: false, reason: 'noLive' };
+    const raw = row.row || row;
+    const situation = hint.classify(raw);
+    if (situation === 'none') return { ok: false, reason: 'notWaiting' };
+    if (!hint.agrees(situation, pre.kind) || raw.waitingFor !== pre.waitingFor || raw.status !== 'waiting') return { ok: false, reason: 'kind' };
+    const call = pendingCall(await this.channel.records(sessionId));
+    if (!sameCall(call, pre)) return { ok: false, reason: 'call' };
+    let needsLine;
+    try {
+      needsLine = await this.needs(sessionId);
+    } catch {
+      return { ok: false, reason: 'unreadable' };
+    }
+    if (!hint.needsAgrees(needsLine, call)) return { ok: false, reason: 'needs' };
+    if (pre.signed) {
+      let signature;
+      try {
+        signature = await this.signature(sessionId, call);
+      } catch {
+        return { ok: false, reason: 'unreadable' };
+      }
+      if (digitFor(signature, pre.label) !== pre.digit) return { ok: false, reason: 'signature' };
+    }
+    return { ok: true, jobId: row.jobId };
+  }
+
+  /** The read-only check that enables a card's buttons: the same pre-flight with no key. Writes nothing, attaches nothing. */
+  check(sessionId, card) {
+    if (!card || !Object.prototype.hasOwnProperty.call(KINDS, card.kind) || !card.callId || !card.fingerprint) return Promise.resolve({ ok: false, reason: 'call' });
+    const pre = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, signed: false };
+    return this.preflight(sessionId, pre, { maxAgeMs: CHECK_AGE_MS });
+  }
+
+  /** True once the prompt of `callId` is gone: its result is in the transcript, or the row no longer waits. A failed read is never proof. */
+  async resolved(sessionId, callId) {
+    if (hasResult(await this.channel.records(sessionId), callId)) return true;
+    try {
+      const row = await this.channel.row(sessionId, { maxAgeMs: CHECK_AGE_MS });
+      return Boolean(row) && hint.classify(row.row || row) === 'none';
+    } catch {
+      return false;
+    }
+  }
+
+  remember(cardId, state) {
+    this.ledger.delete(cardId);
+    if (state) this.ledger.set(cardId, state);
+    for (const old of [...this.ledger.keys()].slice(0, Math.max(0, this.ledger.size - MAX_LEDGER))) this.ledger.delete(old);
+  }
+
+  /**
+   * Answer card `card` with `choice` (`{ choice, label? }`, built by the host from its own stored card; `label` is the stored label of the picked
+   * option, never page text). One key per card: a second click while one is in flight is `busy`, a click on an answered card is `used`, and a card
+   * that ended `unconfirmed` may be tried again only with `retry`, which runs the whole pre-flight again and sends only if the same prompt still
+   * waits. Resolves the channel's `{ status, reason? }` (`answered`, `unconfirmed`, `refused`, `noLive`, `failed`).
+   */
+  async answer(sessionId, card, choice, { retry = false } = {}) {
+    if (!this.enabled()) return { status: 'refused', reason: 'off' };
+    const state = this.ledger.get(card.id);
+    if (state === 'inflight') return { status: 'refused', reason: 'busy' };
+    if (state === 'answered' || (state === 'unconfirmed' && !retry)) return { status: 'refused', reason: 'used' };
+    let signature;
+    if (NEEDS_SIGNATURE.includes(choice.choice)) {
+      try {
+        signature = await this.signature(sessionId, undefined);
+      } catch {
+        return { status: 'refused', reason: 'unreadable' };
+      }
+    }
+    const planned = planAnswer(card, choice, signature);
+    if (!planned) return { status: 'refused', reason: 'nokey' };
+    if (this.ledger.get(card.id) === 'inflight') return { status: 'refused', reason: 'busy' };
+    this.remember(card.id, 'inflight');
+    let result;
+    try {
+      result = await this.channel.answer(sessionId, planned, {
+        preflight: (options) => this.preflight(sessionId, planned.precondition, options),
+        confirm: () => this.resolved(sessionId, card.callId),
+      });
+    } catch {
+      result = { status: 'failed' };
+    }
+    this.remember(card.id, result.status === 'answered' ? 'answered' : result.status === 'unconfirmed' ? 'unconfirmed' : undefined);
+    return result;
+  }
+}
+
+module.exports = { AnswerGateway, CHECK_AGE_MS, MAX_LEDGER };

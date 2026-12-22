@@ -30,10 +30,13 @@ const ALL_FRAMES = new Set([ANSWER_KEYS.allowOnce, ANSWER_KEYS.deny, ...Object.v
 /** True when `bytes` is exactly one entry of the closed table. The gateway checks this again at the moment of the write. O(1). */
 const isAnswerFrame = (bytes) => typeof bytes === 'string' && ALL_FRAMES.has(bytes);
 
-/** The one option of `signature` whose label equals `label` exactly (no trimming, no case folding), as its number; undefined when none or when two have it. O(options). */
+/**
+ * The one option of `signature` whose label equals `label` exactly (no trimming, no case folding), as its number; undefined when none or when two
+ * have it. A line the signature marks `free` (the CLI's own "Type something else" text box) is never an answer a click can pick. O(options).
+ */
 function digitFor(signature, label) {
   if (!signature || !Array.isArray(signature.options) || typeof label !== 'string' || !label) return undefined;
-  const found = signature.options.filter((o) => o && o.label === label);
+  const found = signature.options.filter((o) => o && o.free !== true && o.label === label);
   if (found.length !== 1) return undefined;
   const { n } = found[0];
   return Number.isInteger(n) && DIGITS[n] ? n : undefined;

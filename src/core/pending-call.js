@@ -50,8 +50,13 @@ function pendingCall(records) {
   return { ...call, kind: hook.kindOf(call.name), fingerprint: fingerprint(call.name, call.input) };
 }
 
+/** True when a `tool_result` for call `id` is in `records`: positive proof that the call was answered (a failed read of the tail is never proof). O(records). */
+function hasResult(records, id) {
+  return (Array.isArray(records) ? records : []).some((record) => blocksOf(record).some((b) => b.type === 'tool_result' && b.tool_use_id === id));
+}
+
 /** True when `current` (a `pendingCall` result) is the call a card was drawn for: same id and same fingerprint, and not ambiguous. */
 const sameCall = (current, card) => Boolean(current) && current.ambiguous !== true && Boolean(card)
   && current.id === card.callId && current.fingerprint === card.fingerprint;
 
-module.exports = { canonical, fingerprint, pendingCall, sameCall };
+module.exports = { canonical, fingerprint, pendingCall, hasResult, sameCall };

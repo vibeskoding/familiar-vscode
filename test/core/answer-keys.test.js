@@ -114,3 +114,9 @@ test('hostile text in a label never becomes a byte: the frame is always a table 
   assert.equal(out.frame, '2');
   assert.ok(isAnswerFrame(out.frame));
 });
+
+test('a free-text line of the signature is never picked by label', () => {
+  const layout = { options: [{ n: 1, label: 'Alpha' }, { n: 2, label: 'Type something else', free: true }] };
+  assert.equal(planAnswer(card('question'), { choice: 'answer', label: 'Type something else' }, layout), undefined);
+  assert.equal(planAnswer(card('question'), { choice: 'answer', label: 'Alpha' }, layout).frame, '1');
+});

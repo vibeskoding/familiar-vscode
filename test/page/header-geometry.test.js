@@ -110,6 +110,28 @@ for (const width of [320, 400, 600, 900, 1190]) {
   });
 }
 
+for (const width of [320, 400, 600, 900]) {
+  test(`${width} px: while the approvals button is not shown it takes no room (pill right edge to the bookmark centre 18); shown, it sits between them and the vendor buttons do not move`, { skip }, async () => {
+    const page = await open(width, { approvals: null });
+    try {
+      assert.equal(await page.evaluate("getComputedStyle(document.getElementById('approvals')).display"), 'none');
+      const pill = await rect(page, '#pill');
+      const bookmark = await rect(page, '#bookmark');
+      const history = await rect(page, '#history');
+      const newChat = await rect(page, '#new-chat');
+      near(bookmark.cx - pill.right, 18, 0.6, 'pill right edge to the bookmark centre with no approvals button');
+      await page.post(WATCHING);
+      await page.frames();
+      const after = { pill: await rect(page, '#pill'), approvals: await rect(page, '#approvals'), bookmark: await rect(page, '#bookmark'), history: await rect(page, '#history'), newChat: await rect(page, '#new-chat') };
+      near(after.approvals.cx - after.pill.right, 18, 0.6, 'pill right edge to the approvals centre');
+      near(after.bookmark.cx - after.approvals.cx, 30, 0.1, 'approvals to bookmark');
+      for (const [was, now] of [[bookmark, after.bookmark], [history, after.history], [newChat, after.newChat]]) near(now.cx, was.cx, 0.1, 'a vendor button stays anchored to the right edge');
+    } finally {
+      await page.close();
+    }
+  });
+}
+
 test('the add-folder button keeps the 30 pitch to the approvals button when the pill is hidden; the focus order is title area, add folder, pill, approvals, bookmark, history, new session', { skip }, async () => {
   const page = await open(600, { diff: null });
   try {

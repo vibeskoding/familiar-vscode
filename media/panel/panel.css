@@ -259,14 +259,14 @@ textarea {
 }
 
 /* Approvals button (ours, between the pill and the bookmark): the shield with a check when the session is watched, with a slash when it is not; the dot says a
-   request waits (amber, bigger) or the session is not watched (warning); a watched session with nothing waiting has no dot. It stays unseen until the host names its state. */
+   request waits (amber, bigger) or the session is not watched (warning); a watched session with nothing waiting has no dot. It takes no room until the host names its state, so the pill sits 18 from the bookmark centre meanwhile. */
 [id="approvals"] {
   position: relative;
   margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
 }
 
 [id="approvals"][data-state="unknown"] {
-  visibility: hidden;
+  display: none;
 }
 
 [id="approvals"] .appr-off,

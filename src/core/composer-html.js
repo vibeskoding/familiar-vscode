@@ -12,8 +12,11 @@ function button({ id, icon, label, cls = 'cmp-btn', extra = '', text = '' }) {
   return `<button type="button" class="${cls}" id="${id}" aria-label="${esc(label)}" title="${esc(label)}"${extra}>${icon ? use(icon) : ''}${text}</button>`;
 }
 
-/** The composer region as HTML. `t(key)` is the copy lookup. O(1): a fixed amount of markup. */
-function composerHtml(t) {
+/**
+ * The composer region as HTML. `t(key)` is the copy lookup; `reserveStatus` keeps the status row's room from the first paint (a folder in a git
+ * repository gets a branch row a moment later). O(1): a fixed amount of markup.
+ */
+function composerHtml(t, { reserveStatus = false } = {}) {
   return `<footer class="composer-region" id="composer-region">
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
   <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
@@ -39,7 +42,7 @@ function composerHtml(t) {
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
   </div>
-  <div class="cmp-status" id="cmp-status" role="group" aria-label="${esc(t('cmp.status.aria'))}" hidden>
+  <div class="cmp-status" id="cmp-status" role="group" aria-label="${esc(t('cmp.status.aria'))}"${reserveStatus ? ' data-reserve="true"' : ' hidden'}>
     ${button({ id: 'cmp-branch', icon: 'git-branch', label: t('cmp.git.aria'), cls: 'cmp-stat cmp-branch', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-branch-text"></span>' })}
     ${button({ id: 'cmp-pr', icon: 'git-pull-request', label: t('cmp.pr.aria'), cls: 'cmp-stat cmp-pr', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-pr-text"></span>' })}
   </div>

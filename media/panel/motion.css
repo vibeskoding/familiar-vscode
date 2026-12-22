@@ -255,19 +255,24 @@
   animation: mo-pulse-soft var(--familiar-mo-dur-pulse-slow) var(--familiar-mo-ease-loop) infinite;
 }
 
-/* The loading spinner of the status line keeps turning under reduced motion (icon map): a loading cue, not decoration. */
-@keyframes mo-spin {
+/* The segment of the loading bar slides across (only `translate` moves). */
+@keyframes mo-load {
+  from {
+    translate: -100%;
+  }
+
   to {
-    transform: rotate(360deg);
+    translate: 286%;
   }
 }
 
-.ses-spinner {
-  animation: mo-spin var(--familiar-mo-spin-turn) linear infinite;
+.load-bar::before {
+  animation: mo-load var(--familiar-mo-load-turn) linear infinite;
 }
 
 /* Reduced motion: the dots stay on, still and full; nothing else moves (durations are 0s by token). */
 @media (prefers-reduced-motion: reduce) {
+  .load-bar::before,
   .dots i,
   .cmp-dots i,
   .agt-mark[data-state="running"],

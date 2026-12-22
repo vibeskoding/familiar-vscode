@@ -91,6 +91,8 @@ const COPY = Object.freeze({
   'st.empty.title': 'No messages yet',
   'st.empty.body': 'Ask about your code, or type / for commands',
   'st.loading': 'Loading this session…',
+  'st.retry': 'Retry',
+  'st.loading.aria': 'Loading chat',
   'st.error': 'The transcript could not be read',
   'st.loading.starting': 'Starting the session…',
   'st.loading.slow': 'Still starting. This is taking longer than usual',

@@ -37,9 +37,8 @@ const SIZES = Object.freeze({
   'mo-pulse-step': '0.2s',
   // One cycle of the slow pulse of the agents list mark (UNMEASURED; the interim value of ui-agents).
   'mo-dur-pulse-slow': '1.6s',
-  // One turn of the loading spinner of the status line. NOT a `mo-dur-` token on purpose: the icon map keeps this spinner turning under
-  // reduced motion (a loading cue, not decoration), so it is not zeroed; UNMEASURED (the interim value of the session states).
-  'mo-spin-turn': '0.9s',
+  // One pass of the loading bar's segment. NOT a `mo-dur-` token: a zeroed infinite loop is not defined to hold still, so motion.css switches it off.
+  'mo-load-turn': '1.2s',
   'mo-ease-out': 'ease-out',
   'mo-ease-loop': 'ease-in-out',
   // How far a thing rises or sinks while it fades in.

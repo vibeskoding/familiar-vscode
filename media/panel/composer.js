@@ -467,6 +467,7 @@
 
   /** The host's last word on the branch and the pull request (`composer.git`). */
   let git = { branch: null, pr: null };
+  let gitSeen = false;
 
   /** Branch and pull request in one line under the box; the branch name is cut with an ellipsis by the style. */
   function renderStatus() {
@@ -486,7 +487,8 @@
       el.pr.setAttribute('aria-label', label);
       el.pr.title = label;
     }
-    el.status.hidden = [el.branch, el.pr].every((node) => node.hidden);
+    // The room the host reserved stays until the first git facts: the row never appears under a box that is already drawn.
+    el.status.hidden = [el.branch, el.pr].every((node) => node.hidden) && !(el.status.dataset.reserve && !gitSeen);
   }
 
   // ---------- notices ----------
@@ -1405,6 +1407,7 @@
       const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;
       const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
       git = { branch, pr };
+      gitSeen = true;
       renderStatus();
     },
     'composer.capabilities': (msg) => {

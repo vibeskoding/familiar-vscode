@@ -2222,15 +2222,11 @@ figure.diagram .diagram-source {
 }
 
 .ses-line {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--familiar-ses-spinner-gap);
   font-size: var(--familiar-ses-text-size);
 }
 
-.ses-spinner {
-  flex: none;
-  stroke-width: 2.5;
+.ses-retry {
+  margin-top: var(--familiar-ses-button-gap);
 }
 
 .tx-status .ses-glyph {

@@ -232,6 +232,8 @@ function diagramLayout(read) {
   if (px('dg-gantt-bar-height')) gantt.barHeight = px('dg-gantt-bar-height');
   if (px('dg-gantt-bar-gap')) gantt.barGap = px('dg-gantt-bar-gap');
   if (px('dg-font-size')) Object.assign(gantt, { fontSize: px('dg-font-size'), sectionFontSize: px('dg-font-size') });
+  if (px('dg-gantt-left')) gantt.leftPadding = px('dg-gantt-left');
+  if (px('dg-gantt-right')) gantt.rightPadding = px('dg-gantt-right');
   const sequence = { mirrorActors: false, width: 1 };
   if (Number.isFinite(margin) && margin >= 0) Object.assign(sequence, { diagramMarginX: margin, diagramMarginY: px('dg-sequence-pad-y') ?? margin });
   if (px('dg-message-gap')) sequence.messageMargin = px('dg-message-gap');
@@ -248,7 +250,8 @@ function libraryOptions(read, dark, width) {
   const variables = themeVariables(read, dark);
   const layout = diagramLayout(read);
   // A gantt chart is drawn as wide as the box it sits in, so that it shows at scale 1 (bars, text and axis at their configured sizes) instead of being shrunk to fit.
-  if (Number.isFinite(width) && width > 0) Object.assign(layout.gantt, { useWidth: Math.round(width), useMaxWidth: false });
+  const side = pixels(read('dg-gantt-side')) || 0;
+  if (Number.isFinite(width) && width > 2 * side) Object.assign(layout.gantt, { useWidth: Math.round((width - 2 * side) * 10) / 10, useMaxWidth: false });
   return {
     startOnLoad: false, securityLevel: 'strict', look: 'classic', htmlLabels: false, flowchart: { htmlLabels: false, ...layout.flowchart }, sequence: layout.sequence, gantt: layout.gantt,
     theme: 'base', themeVariables: variables, themeCSS: themeCss(read), fontFamily: variables.fontFamily, maxTextSize: Number.MAX_SAFE_INTEGER, maxEdges: Number.MAX_SAFE_INTEGER,

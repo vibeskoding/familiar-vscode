@@ -43,6 +43,10 @@ const SIZES = Object.freeze({
   'dg-gantt-bar-height': '21px',
   'dg-gantt-bar-gap': '5px',
   'dg-axis-size': '12px',
+  // The chart sits 30 inside the box on each side (bands 30.0 from the left, 30.4 from the right); in its own coordinates the earliest bar starts at 69 and the plot ends 10.6 before the right edge.
+  'dg-gantt-side': '30px',
+  'dg-gantt-left': '69px',
+  'dg-gantt-right': '10.6px',
   // The one line above a box that holds the source or an error: the box's own side padding (ours).
   'dg-side-pad': '12px',
   // ---- The separate panel (ours) ----

@@ -246,6 +246,8 @@ test('LV-08 Project views: the History list of this chat (opened by the user onc
   const { page, done } = await open(t);
   try {
     await page.evaluate("document.getElementById('history').click(), true");
+    // The stand-in host answers the opening with this chat's own prompt; the rows below are posted after it, so they are the change under test.
+    await page.waitFor("document.querySelectorAll('.history-option').length === 1", { what: 'the host\'s own answer' });
     const rows = (n) => Array.from({ length: n }, (_, i) => ({ n: i, i: i * 2, label: `Message ${i}`, role: 'you', marks: [], lead: false, trail: false, pics: 0, time: `${i}m`, tip: '2026-12-22 09:05 +07:00' }));
     assertLive(await liveAfter(page, { type: 'history', query: '', state: 'ready', mode: 'recent', more: false, rows: rows(2) }, "document.querySelectorAll('.history-option').length === 2"), 'history rows');
     assertLive(await liveAfter(page, { type: 'history', query: '', state: 'ready', mode: 'recent', more: false, rows: rows(3) }, "document.querySelectorAll('.history-option').length === 3"), 'a message that appears');

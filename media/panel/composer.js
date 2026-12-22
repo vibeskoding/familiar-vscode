@@ -1197,7 +1197,7 @@
       return;
     }
     // Up and Down walk through the messages this chat has sent (composer-recall.js); a popup that is open owns the arrows (handled above).
-    if (recall && !(session.working && queued.size) && recall.key(event, { popup: Boolean(popKind) })) return;
+    if (recall && recall.key(event, { popup: Boolean(popKind) })) return;
     if (popKind === 'mention' || (popKind === 'menu' && logic.isSlashStart(el.text.value))) {
       if (event.key === 'Enter' || event.key === 'Tab') {
         const node = options()[active];

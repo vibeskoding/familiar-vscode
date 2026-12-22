@@ -1,2 +1,5 @@
+# Every checkout gets LF, Windows runners included (their git has core.autocrlf=true): tests read repository files and
+# compare them line by line. Git still detects binary files and leaves them alone.
+* text=auto eol=lf
 # The pinned conformance corpus is hashed as raw bytes: never convert its newlines (Windows CI checkouts included).
 test/fixtures/conformance/** -text

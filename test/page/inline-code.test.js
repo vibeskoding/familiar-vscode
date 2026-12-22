@@ -233,3 +233,35 @@ for (const width of [320, 400, 900]) {
     }
   });
 }
+
+const BOLD_REPLY = [
+  '# Heading with `familiar.reportIssue.enabled`',
+  '',
+  '**Set `familiar.reportIssue.enabled` in `src/webview/render.js`**',
+  '',
+  '| `head.cell` | value |',
+  '|---|---|',
+  '| **`body.cell`** | 1 |',
+  '',
+  'Done.',
+].join('\n');
+
+test('inline code and file chips keep the normal weight inside bold text, headings and table heads', { skip }, async () => {
+  const t = new Transcript();
+  t.user('ok');
+  t.text(BOLD_REPLY);
+  const file = path.join(tempDir('test-inline-weight-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const stand = new StandIn({ file, scroll: null, working: null, bookmarks: [] });
+  const page = await browser.openPage(chrome, server, { width: 600, height: 900 });
+  page.onMessage = stand.attach(page);
+  try {
+    await browser.load(page);
+    await page.waitFor("document.querySelectorAll('.md code.inline').length > 4", { what: 'the chips' });
+    const chips = await page.evaluate("[...document.querySelectorAll('.md code.inline')].map((c) => ({ text: c.textContent, weight: getComputedStyle(c).fontWeight, around: Number(getComputedStyle(c.parentElement).fontWeight) }))");
+    assert.deepEqual(chips.filter((c) => c.weight !== '400'), [], 'no chip is bold');
+    assert.ok(chips.filter((c) => c.around >= 600).length >= 4, 'the sample really puts chips inside bold surroundings');
+  } finally {
+    await page.close();
+  }
+});

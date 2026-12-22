@@ -681,6 +681,7 @@ code.inline {
   overflow-wrap: anywhere;
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-inline-code-size);
+  font-weight: var(--familiar-tx-inline-code-weight);
   line-height: var(--familiar-tx-chip-line);
   vertical-align: baseline;
 }

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A read-only session is refused by the extension itself, not only by the chat page.
 
 ### Fixed
+- Chat panel: inline code and file chips are no longer bold inside bold text, headings and table heads.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 
 ### Changed

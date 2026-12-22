@@ -133,6 +133,7 @@
 .crd-file {
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-inline-code-size);
+  font-weight: var(--familiar-tx-inline-code-weight);
 }
 
 .crd-fold {

@@ -110,7 +110,6 @@ const SIZES = Object.freeze({
   // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
   'tx-end-clear': '45px',
   'tx-table-after-gap': '12px',
-  'tx-pinned-clear': '6px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
@@ -179,10 +178,14 @@ const SIZES = Object.freeze({
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  // The pinned prompt (our design, no capture: Q-20): two lines at most as a bubble, 8 below the header, text fades over 10 under it.
+  // The stuck prompt is the user's bubble held at the top (LC-263 to LC-265): two lines at most, 11.7 below the header divider, a chevron
+  // 17.3 from the right edge (centre); the text under it is hidden for 3.9, then ramps in linearly to full at 20.6 (sampled, LC-265).
   'tx-pinned-lines': '2',
-  'tx-pinned-top': '8px',
-  'tx-pinned-fade': '10px',
+  'tx-pinned-top': '11.7px',
+  'tx-pinned-hold': '3.9px',
+  'tx-pinned-fade': '20.6px',
+  'tx-pinned-chev-end': '10.3px',
+  'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   'tx-todo-head': '28px',
   'tx-todo-row': '22px',

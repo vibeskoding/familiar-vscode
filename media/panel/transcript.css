@@ -130,10 +130,9 @@
   top: 0;
 }
 
-/* Pinned last prompt (FC-TRN-16, LC-243): a zero-height sticky anchor, so showing or hiding it never moves the rows. The wrap hangs
-   below it: an opaque mask over the whole strip (the top gap, the bar and its side margins, so no text shows around the rounded
-   corners) with a fading edge below, and the bar itself as an opaque two-line bubble without a border (the header already has the
-   divider). The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
+/* Stuck prompt (FC-TRN-16, LC-263 to LC-265): the user's own bubble held at the top, right-aligned on the column, hugging its text up to the
+   bubble cap, two lines at most. A zero-height sticky anchor, so showing or hiding it never moves the rows. An opaque mask covers the strip
+   behind it (the top gap and the side margins, so no text shows around the rounded corners); the text under the bubble is hidden for a few px, then fades in. The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
   top: 0;
@@ -147,7 +146,7 @@
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
   padding-top: var(--familiar-tx-pinned-top);
-  transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100% - var(--familiar-tx-pinned-clear))));
+  transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100%)));
 }
 
 .pinned-mask {
@@ -163,15 +162,17 @@
   position: absolute;
   inset-inline: 0;
   top: 100%;
-  height: calc(var(--familiar-tx-pinned-clear) + var(--familiar-tx-pinned-fade));
-  background: linear-gradient(var(--familiar-bg) var(--familiar-tx-pinned-clear), transparent);
+  height: var(--familiar-tx-pinned-fade);
+  background: linear-gradient(var(--familiar-bg) var(--familiar-tx-pinned-hold), transparent);
 }
 
 .pinned-bar {
   position: relative;
   display: block;
   box-sizing: border-box;
-  width: 100%;
+  width: fit-content;
+  max-width: var(--familiar-tx-bubble-max);
+  margin-inline-start: auto;
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border: 0;
   border-radius: var(--familiar-tx-bubble-radius);
@@ -193,6 +194,18 @@
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--familiar-tx-pinned-lines);
+}
+
+/* Only a prompt cut to two lines shows the chevron, at the right end of line 2. */
+.pinned-bar.clamped .pinned-text {
+  padding-inline-end: var(--familiar-tx-action-glyph);
+}
+
+.pinned-chev {
+  position: absolute;
+  inset-inline-end: var(--familiar-tx-pinned-chev-end);
+  bottom: var(--familiar-tx-pinned-chev-bottom);
+  display: flex;
 }
 
 .tx-item {

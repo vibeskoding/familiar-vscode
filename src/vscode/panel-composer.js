@@ -7,6 +7,11 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const attachments = require('../core/composer-attachments');
+const claudeSettings = require('../core/claude-settings');
+const host = require('../core/host');
+const models = require('../core/models');
+const { locateTranscript } = require('../core/panel-follow');
+const sessionExport = require('../core/session-export');
 const editorContext = require('../core/composer-context');
 const logic = require('../core/composer-logic');
 const menu = require('../core/composer-menu');
@@ -87,7 +92,8 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life, configDir = host.configDir() }) {
+    this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
     this.images = images;
@@ -124,7 +130,8 @@ class PanelComposer {
       .on('composer.sendNow', (e) => this.sendNow(e))
       .on('composer.takeBack', (e) => this.takeBack(e))
       .on('composer.mode', (e, m) => this.setMode(e, m))
-      .on('composer.model', (e, m) => this.runCommand(e, `model ${m.model}`, 'cmp.note.model'))
+      .on('composer.model', (e, m) => this.setModel(e, m.model))
+      .on('composer.ultracode', (e, m) => this.setUltracode(e, m.on))
       .on('composer.effort', (e, m) => this.runCommand(e, `effort ${m.effort}`, 'cmp.note.model'))
       .on('composer.attach', (e) => this.attach(e))
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
@@ -164,6 +171,7 @@ class PanelComposer {
     composer.lastMenu = '';
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.panels.post(entry, panelProtocol.message('composer.models', { models: models.catalogue() }));
     this.postContext(entry);
     if (this.status) this.status.onReady(entry).catch(NOOP);
     for (const [id, item] of composer.attachments.items) if (item.kind === 'image') this.sendThumb(entry, id, item.path).catch(NOOP);
@@ -277,6 +285,10 @@ class PanelComposer {
     // When the job's process started: the Agents popup tells a background call of this process from one of an earlier process.
     composer.startedAt = row && row.row && Number.isFinite(row.row.startedAt) ? row.row.startedAt : undefined;
     const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover });
+    composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd });
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
+    if (payload.ultracode === null && typeof composer.flags.ultracode === 'boolean') payload.ultracode = composer.flags.ultracode;
     if (!holder) composer.takeover = false;
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
@@ -337,15 +349,25 @@ class PanelComposer {
     return counts;
   }
 
+  /** The state of the menu's switches where it was read (transcript or the CLI's settings file); a missing key is unknown. */
+  switchFacts(composer) {
+    const out = {};
+    const ultracode = (composer.facts || {}).ultracode;
+    if (typeof ultracode === 'boolean') out.workflows = ultracode;
+    const flag = (composer.flags || {}).switchModelsOnFlag;
+    if (typeof flag === 'boolean') out.fallback = flag;
+    return out;
+  }
+
   /** The menu rows with the footer's facts; posted only when it changed. */
   postMenu(entry) {
     const composer = this.state(entry);
     const facts = composer.facts || {};
     const sections = menu.build({
       handled: this.handled,
-      facts: { switches: facts.switches, agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
+      facts: { switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
-    const version = copy('menu.version', { version: this.extensionVersion || '-', agentVersion: facts.agentVersion || '-' });
+    const version = facts.agentVersion ? copy('menu.version', { agentVersion: facts.agentVersion }) : '';
     const signature = JSON.stringify([sections, version]);
     if (signature === composer.lastMenu) return;
     composer.lastMenu = signature;
@@ -609,6 +631,53 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
+  /** A click on a model of the picker: the page names a catalogue id (or `default`); the host maps it to the argument and types the visible `/model <arg>`. */
+  async setModel(entry, key) {
+    const arg = models.argFor(key);
+    if (!arg) return this.note(entry, 'cmp.note.model');
+    return this.runCommand(entry, `model ${arg}`, 'cmp.note.model');
+  }
+
+  /** The Ultracode toggle: the CLI's own `/effort ultracode on|off`, typed visibly. */
+  async setUltracode(entry, on) {
+    return this.runCommand(entry, `effort ultracode ${on ? 'on' : 'off'}`, 'cmp.note.model');
+  }
+
+  /** The flagged-message switch: the CLI's `switchModelsOnFlag` setting, flipped in the user's settings file; the CLI reloads the file while it runs. */
+  async toggleFallback(entry) {
+    const flags = this.state(entry).flags || {};
+    const result = await claudeSettings.write({ configDir: this.configDir, key: 'switchModelsOnFlag', value: flags.switchModelsOnFlag !== true });
+    if (!result.ok) this.note(entry, result.reason === 'parse' ? 'cmp.note.settings.parse' : 'cmp.note.settings.write');
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /** Clear: a new session, so the user is asked first (the tab follows the new transcript). */
+  async clearSession(entry) {
+    if (!(await notify.confirm(copy('menu.clear.ask'), copy('menu.clear.detail'), copy('menu.clear.button'), { life: this.life, modal: true }))) return;
+    await this.runCommand(entry, 'clear');
+  }
+
+  /** Export: the whole session as text or as a Markdown file, by the user's choice. */
+  async exportSession(entry) {
+    const copyText = copy('menu.export.copy');
+    const saveFile = copy('menu.export.save');
+    const choice = await vscode.window.showQuickPick([copyText, saveFile], { placeHolder: copy('menu.export') });
+    if (!choice || entry.disposed) return;
+    const file = await locateTranscript(entry.state.sessionId, { configDir: this.configDir }).catch(() => undefined);
+    const exported = file ? await sessionExport.renderFile(file, { title: entry.state.title || '' }).catch(() => undefined) : undefined;
+    if (!exported) return this.note(entry, 'cmp.note.export');
+    if (choice === copyText) {
+      await vscode.env.clipboard.writeText(exported.text);
+      return this.note(entry, 'menu.export.copied', 'info');
+    }
+    const cwd = entry.state.cwd || (this.folders()[0] && this.folders()[0].uri && this.folders()[0].uri.fsPath);
+    const name = `${(entry.state.title || 'session').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`;
+    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(cwd ? path.join(cwd, name) : name), filters: { Markdown: ['md'] } });
+    if (!target || entry.disposed) return undefined;
+    await fs.promises.writeFile(target.fsPath, exported.markdown);
+    return this.note(entry, 'menu.export.saved', 'info', { file: path.basename(target.fsPath) });
+  }
+
   /** Compact: the CLI's command, only when the footer's own rule allows it (not while working, not for an ended session). */
   async compact(entry) {
     const facts = this.state(entry).facts;
@@ -676,6 +745,11 @@ class PanelComposer {
   async hostAction(entry, name) {
     if (name === 'terminal') await this.terminal(entry);
     else if (name === 'settings') await vscode.commands.executeCommand('workbench.action.openSettings', 'familiar');
+    else if (name === 'oldLook') await vscode.commands.executeCommand('workbench.action.openSettings', 'familiar.officialPanel.enabled');
+    else if (name === 'ultracode') await this.setUltracode(entry, (this.state(entry).facts || {}).ultracode !== true);
+    else if (name === 'fallback') await this.toggleFallback(entry);
+    else if (name === 'export') await this.exportSession(entry);
+    else if (name === 'clear') await this.clearSession(entry);
     else if (name === 'help') await vscode.env.openExternal(vscode.Uri.parse(HELP_URL));
     else if (name === 'report') await vscode.env.openExternal(vscode.Uri.parse(REPORT_URL));
   }

@@ -39,7 +39,7 @@
     item.setAttribute('aria-selected', 'false');
     item.dataset.n = String(row.n);
     item.title = row.folder;
-    item.setAttribute('aria-label', row.time ? `${row.label}, ${row.time}` : row.label);
+    item.setAttribute('aria-label', [row.label, row.folder, row.time].filter(Boolean).join(', '));
     const label = document.createElement('span');
     label.className = 'history-label';
     label.textContent = row.label;

@@ -146,7 +146,7 @@ test('the answer is shown as text rows with the title, the folder, the age, the 
   const [first] = t.options();
   assert.deepEqual([first.children[0].textContent, first.children[1].textContent, first.children[2].textContent, first.title], ['Docs sweep', 'docs', '5m', 'docs']);
   assert.equal(first.getAttribute('role'), 'option');
-  assert.equal(first.getAttribute('aria-label'), 'Docs sweep, 5m');
+  assert.equal(first.getAttribute('aria-label'), 'Docs sweep, docs, 5m');
   assert.deepEqual(t.selected(), ['0']);
   assert.equal(t.el['history-search'].getAttribute('aria-activedescendant'), 'history-option-0');
   assert.equal(t.el['history-status'].textContent, '3 sessions');

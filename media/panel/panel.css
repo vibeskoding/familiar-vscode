@@ -291,7 +291,7 @@ body {
   align-items: center;
   gap: var(--familiar-history-gap);
   box-sizing: border-box;
-  height: var(--familiar-history-row-height);
+  min-height: var(--familiar-history-row-height);
   padding: 0 var(--familiar-history-gap);
   border-radius: var(--familiar-history-row-radius);
   cursor: pointer;

@@ -1042,6 +1042,9 @@ test('a message over the window cap offers the whole message; a command over its
     await click(page, '[data-act="full-msg"]');
     await page.waitFor("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')", { what: 'the whole message', ms: 15000 });
     assert.equal(await count(page, '[data-act="full-msg"]'), 0);
+    // The view stays on the message the reader opened (the list holds its top); the command's group is at the end of the list.
+    await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight; return true; })()");
+    await page.waitFor("document.querySelector('.group-head')", { what: 'the group at the end' });
     await page.evaluate("document.querySelector('.group-head').click(), true");
     await page.frames();
     await page.evaluate("document.querySelector('.row .chev').click(), true");

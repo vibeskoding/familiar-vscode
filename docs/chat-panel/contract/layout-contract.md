@@ -631,3 +631,15 @@ Counts of section 25: 7 rows (LC-390 to LC-396).
 
 Counts of section 26: 2 rows (LC-397, LC-398). Note: the owner's order moves the pill away from the vendor buttons (in the reference the pill sits directly before the bookmark): a recorded owner deviation (DV-L3).
 
+## 27. Header folder and git tags (owner request 2026-12-22; ui-status, branch feat/header-dir-git 6e31fdd; our design, values from the code and tests; no reference capture shows git tags)
+
+| ID | Item | Rule |
+|---|---|---|
+| LC-399 | Folder in the title slot | a home-relative path; the parent part muted #989899 weight 400, cut first with an ellipsis; the last name strong #D6D6D6 14 px; left edge on the column's left edge; tooltip the absolute path; a click shows the folder in the file manager. **Weight of the last name: the owner wrote "basename normal weight" (400); the reference title is 600 (S19 to S36): the owner's words are followed (400), a recorded deviation DV-L4** |
+| LC-400 | Git tags | after the folder, 8 from it and 6 apart: the branch (or the 7-character sha when detached), then "worktree" (only for a linked worktree), then the pull request as "#123"; each tag 23 high, 12 px #989899, border 1 px #252526, radius 5; a draft pull request has a dashed border; a merged one has the activity-colour glyph; the branch tag at most 40 % of the header width, cut with an ellipsis; not a git folder: no tags; no folder known: nothing |
+| LC-401 | Narrow widths | at a panel width of 400 and below the PR tag drops and the worktree tag keeps its glyph only; the folder is cut before the tags give way; nothing overlaps the buttons; the title heading is no longer drawn (it stays in the page and the panel region carries the session name) |
+| LC-402 | Header order (amends LC-397) | folder, git tags, [the empty title heading, which only takes the leftover room], context text, todo, pill, add-folder, approvals, decisions, bookmark, history, new chat |
+| LC-403 | Status row (replaces the branch and pull request content of LC-388) | the composer no longer shows the branch or the pull request; its status row holds only the digest chip |
+
+Counts of section 27: 5 rows (LC-399 to LC-403).
+

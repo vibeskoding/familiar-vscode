@@ -671,7 +671,7 @@ test('the sticky prompt stays inside the transcript: the header and its popovers
   const { page, done, secondTop } = await openTwoAt(400);
   try {
     await scrollTo(page, secondTop + 200);
-    await page.waitFor(`${BAR}`, { what: 'the bar' });
+    await page.waitFor(`${BAR} && ${PUSH} === 0`, { what: 'the bar, in place' });
     const m = await page.evaluate(`(() => {
       const bar = ${BAR}.getBoundingClientRect();
       const head = document.querySelector('.header');

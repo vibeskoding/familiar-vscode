@@ -188,23 +188,22 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
 ${bootMarkup({ aria: escapeHtml(t('st.loading.aria') || ''), line: escapeHtml(t(starting ? 'st.loading.starting' : 'st.loading') || ''), failed: escapeHtml(t('st.boot.failed') || ''), reload: escapeHtml(t('st.boot.reload') || '') })}
 <div class="panel" id="panel" role="region" data-pane="closed">
   <header class="header" id="header">
-    <!-- Header order, left to right (owner, 2026-12-22): the session folder and its git tags (the title is not drawn: the tab shows the session name), context window text, task list, diff pill, approvals (ours), decisions (ours), bookmark, history, new chat, session menu. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
+    <!-- Header order, left to right (owner, 2026-12-23). Left group: session folder, worktree ("wtree"), branch, diff pill, pull request. The title is not drawn (the tab shows the session name) and takes the room in between. Right group: task list, decisions (ours), bookmark, history, approvals (ours), new chat, session menu. A hidden button takes no room. -->
     <div class="header-inner">
-      <button type="button" class="dir" id="dir" aria-label="${escapeHtml(t('hdr.dir'))}" title="${escapeHtml(t('hdr.dir'))}" hidden><span class="dir-parent" id="dir-parent"></span><span class="dir-name" id="dir-name"></span></button>
-      <div class="gtags" id="gtags" hidden>
+      <button type="button" class="dir" id="dir" aria-label="${escapeHtml(t('hdr.dir'))}" title="${escapeHtml(t('hdr.dir'))}" hidden>${use('folder')}<span class="dir-parent" id="dir-parent"></span><span class="dir-name" id="dir-name"></span></button>
+      <div class="gtags" id="gtags">
+        <span class="gtag gtag-wt" id="gt-wt" role="img" hidden>${use('repo-forked')}<span class="gtag-text">${escapeHtml(t('hdr.git.worktree'))}</span></span>
         <button type="button" class="gtag" id="gt-branch" aria-label="${escapeHtml(t('hdr.git.branch'))}" title="${escapeHtml(t('hdr.git.branch'))}" hidden>${use('git-branch')}<span class="gtag-text" id="gt-branch-text"></span></button>
-        <span class="gtag gtag-wt" id="gt-wt" title="${escapeHtml(t('hdr.git.worktree.aria'))}" hidden>${use('repo-forked')}<span class="gtag-text">${escapeHtml(t('hdr.git.worktree'))}</span></span>
+        <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
         <button type="button" class="gtag" id="gt-pr" aria-label="${escapeHtml(t('hdr.git.pr'))}" title="${escapeHtml(t('hdr.git.pr'))}" hidden>${use('git-pull-request')}<span class="gtag-text" id="gt-pr-text"></span></button>
       </div>
       <h1 class="title" id="title">${escapeHtml(title)}</h1>
-      <button type="button" class="ctx" id="hdr-ctx" aria-haspopup="true" hidden></button>
       ${todo}
-      <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
-      ${approvals}
       ${decisions}
       <div class="actions">
         ${bookmark}
         ${history}
+        ${approvals}
         ${newChat}
         ${menuButton(t)}
       </div>

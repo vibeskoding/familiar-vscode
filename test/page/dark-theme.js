@@ -3,6 +3,11 @@
 // the composer outside the host draws real colours. Values are the editor's public defaults for the Dark Modern theme.
 const DARK = {
   '--vscode-font-family': 'system-ui, sans-serif',
+  '--vscode-charts-yellow': '#cca700',
+  '--vscode-charts-orange': '#d18616',
+  '--vscode-charts-purple': '#b180d7',
+  '--vscode-charts-green': '#89d185',
+  '--vscode-charts-red': '#f14c4c',
   '--vscode-font-size': '13px',
   '--vscode-editor-font-family': 'monospace',
   '--vscode-foreground': '#cccccc',

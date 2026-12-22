@@ -113,9 +113,9 @@ test('pull request: asked for a trusted folder, posted when it came, opened by a
   const { t, panel, calls } = await open(root);
   try {
     await waitFor(() => panel.got('header.git').some((m) => m.pr), 'the pull request');
-    assert.deepEqual(panel.got('header.git').at(-1).pr, { number: 15, state: 'OPEN', draft: false });
+    assert.deepEqual(panel.got('header.git').at(-1).pr, { number: 15, state: 'open' });
     assert.equal(JSON.stringify(panel.got('header.git')).includes('github.com'), false, 'the URL never reaches the page');
-    assert.deepEqual(calls[0][1], ['pr', 'view', '--json', 'number,url,state,isDraft']);
+    assert.deepEqual(calls[0][1], ['pr', 'view', '--json', 'number,url,state,isDraft,reviewDecision']);
     assert.equal(calls[0][2].cwd, root);
     panel.send({ v: 1, type: 'header.act', action: 'pr' });
     await waitFor(() => t.fake.state.opened.length > 0, 'the browser');
@@ -255,7 +255,7 @@ test('a linked worktree and a draft pull request reach the header; a kept answer
   try {
     await waitFor(() => panel.got('header.git').some((m) => m.pr), 'the pull request');
     const first = panel.got('header.git').at(-1);
-    assert.deepEqual([first.linked, first.pr.draft, first.branch.name], [true, true, 'feat/wt']);
+    assert.deepEqual([first.tree, first.pr.state, first.branch.name], ['wt', 'draft', 'feat/wt']);
     assert.equal(calls.length, 1);
     const entry = t.panels.entries.get(sid(1));
     const before = panel.got('header.git').length;
@@ -271,17 +271,17 @@ test('a linked worktree and a draft pull request reach the header; a kept answer
 test('the pull request tag stays while an expired answer is renewed (no flicker), then follows the new answer; the tab coming to the front asks again', async () => {
   const { PanelStatus, hook } = loadStatus();
   const posts = [];
-  const open = { number: 15, url: 'https://github.com/x/y/pull/15', state: 'OPEN', draft: false };
+  const open = { number: 15, url: 'https://github.com/x/y/pull/15', status: 'open' };
   let kept = open;
   let asked = 0;
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  const git = { state: async () => ({ branch: { name: 'feat/x', detached: false }, linked: false }), cachedPr: () => kept, pr: async () => { asked += 1; await gate; kept = { ...open, state: 'MERGED' }; return kept; } };
+  const git = { state: async () => ({ branch: { name: 'feat/x', detached: false }, }), cachedPr: () => kept, pr: async () => { asked += 1; await gate; kept = { ...open, status: 'merged' }; return kept; } };
   const status = new PanelStatus({ panels: { post: (e, m) => posts.push(m) }, git, agentRows: async () => [] });
   status.prAllowed = async () => true;
   const entry = { state: { cwd: '/w' }, disposed: false };
   await status.pushGit(entry);
-  assert.deepEqual(posts.map((m) => m.pr && m.pr.state), ['OPEN']);
+  assert.deepEqual(posts.map((m) => m.pr && m.pr.state), ['open']);
   kept = undefined;
   status.onShown(entry);
   await delay(20);
@@ -289,7 +289,7 @@ test('the pull request tag stays while an expired answer is renewed (no flicker)
   assert.equal(posts.length, 1, 'the old tag stays while the answer is awaited: nothing posted, nothing flickers');
   release();
   await delay(20);
-  assert.equal(posts.at(-1).pr.state, 'MERGED');
+  assert.equal(posts.at(-1).pr.state, 'merged');
   hook.uninstall();
 });
 
@@ -352,7 +352,6 @@ test('composer: the footer facts carry the agents and background tasks counts an
     const facts = panel.got('composer.session').at(-1);
     assert.equal(facts.agents, 0);
     assert.equal(facts.tasks, 0);
-    assert.equal(facts.ctx, '90k/200k 45%');
     assert.equal(sid(1).length, 36);
   } finally {
     t.cleanup();

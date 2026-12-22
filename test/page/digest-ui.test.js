@@ -124,41 +124,26 @@ test('the header button: hidden at 0 and 0 (no slot), a count badge and a name w
   }
 });
 
-test('header order and the slot rule at 320, 400, 600 and 900: the button sits right of the approvals shield and left of the bookmark, on the 30 pitch, and a hidden approvals or decisions button leaves no gap', { skip }, async () => {
+test('header order and the slot rule at 320, 400, 600 and 900: decisions sits left of the bookmark, approvals right of history, on the 30 pitch, and a hidden button leaves no gap', { skip }, async () => {
   for (const width of [320, 400, 600, 900]) {
     const { page, done } = await open(width, 700);
     try {
       await page.post({ type: 'card.approvals', state: 'watching', route: 'hook', keys: true });
       await counts(page, 2, 1);
       await page.frames();
-      const geo = () => page.evaluate(`(() => { const r = (id) => { const e = document.getElementById(id); const b = e.getBoundingClientRect(); return { hidden: e.hidden || getComputedStyle(e).display === 'none', left: b.left, right: b.right, cx: (b.left + b.right) / 2 }; };
-        return { appr: r('approvals'), dec: r('decisions'), bm: r('bookmark'), scroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth }; })()`);
-      let g = await geo();
-      assert.equal(g.scroll, true, `${width}: no horizontal scroll`);
-      if (!g.appr.hidden) {
-        assert.ok(g.appr.right <= g.dec.left + 0.5 && g.dec.right <= g.bm.left + 0.5, `${width}: approvals, decisions, bookmark in that order`);
-        assert.ok(Math.abs(g.dec.cx - g.appr.cx - 30) <= 0.6, `${width}: decisions is 30 right of approvals: ${g.dec.cx - g.appr.cx}`);
-      }
-      assert.ok(Math.abs(g.bm.cx - g.dec.cx - 30) <= 0.6, `${width}: bookmark is 30 right of decisions: ${g.bm.cx - g.dec.cx}`);
+      const centres = () => page.evaluate("(() => Object.fromEntries(['decisions', 'bookmark', 'history', 'approvals', 'new-chat'].map((id) => { const e = document.getElementById(id); const b = e.getBoundingClientRect(); return [id, b.width ? (b.left + b.right) / 2 : null]; })))()");
+      const tight = await page.evaluate("document.getElementById('header').hasAttribute('data-tight')");
+      const pitch = tight ? 26 : 30;
+      let g = await centres();
+      assert.equal(await page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, `${width}: no horizontal scroll`);
+      const chain = ['decisions', 'bookmark', 'history', 'approvals', 'new-chat'];
+      for (let i = 1; i < chain.length; i += 1) assert.ok(Math.abs(g[chain[i]] - g[chain[i - 1]] - pitch) <= 0.6, `${width}: ${chain[i]} is ${pitch} right of ${chain[i - 1]}: ${JSON.stringify(g)}`);
       await counts(page, 0, 0);
-      g = await geo();
-      assert.equal(g.dec.hidden, true);
-      const pitchHidden = g.bm.cx - g.appr.cx;
-      assert.ok(Math.abs(pitchHidden - 30) <= 0.6, `${width}: hidden decisions leaves no slot (approvals to bookmark ${pitchHidden})`);
+      g = await centres();
+      assert.equal(g.decisions, null, `${width}: hidden decisions takes no room`);
       await clean(page);
     } finally {
       await done();
-    }
-    // Approvals not named by the host yet (its button takes no room): the decisions button still sits on the 30 pitch before the bookmark.
-    const plain = await open(width, 700);
-    try {
-      await counts(plain.page, 1, 0);
-      await plain.page.frames();
-      const g = await plain.page.evaluate("(() => { const c = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return (b.left + b.right) / 2; }; return { dec: c('decisions'), bm: c('bookmark'), appr: getComputedStyle(document.getElementById('approvals')).display }; })()");
-      assert.equal(g.appr, 'none');
-      assert.ok(Math.abs(g.bm - g.dec - 30) <= 0.6, `${width}: without approvals the button keeps its 30 pitch to the bookmark: ${g.bm - g.dec}`);
-    } finally {
-      await plain.done();
     }
   }
 });

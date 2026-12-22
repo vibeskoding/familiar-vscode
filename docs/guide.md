@@ -151,6 +151,8 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.move.addPreviousFolder` | `false` | true / false; user settings only | After a move, add the previous folder to `permissions.additionalDirectories` in the target's `.claude/settings.local.json` (applies to every session of that project) |
 | `familiar.background.groupBy` | `folder` | `folder`, `custom` | How Background (and Archived) group their sessions: by folder, or in your own groups |
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
+| `familiar.digest.enabled` | `true` | true / false | Shows the decision digest in the panel: answer buttons under a reply that ends with a `familiar-digest` block, and the Decisions chip and list; off, such a block is an ordinary code block and the chip is hidden |
+| `familiar.digest.answerMode` | `send` | `send`, `draft`; machine scope | What a click on a digest answer does: `send` sends it at once as your own message with the text shown under the button, `draft` puts the text in the message box. Shift+Click does the other one for that click |
 | `familiar.contextRing.threshold` | `50` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
 

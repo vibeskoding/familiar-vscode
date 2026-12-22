@@ -11,6 +11,7 @@ const composer = require('./composer-protocol');
 const agents = require('./agents-protocol');
 const card = require('./card-protocol');
 const sq = require('./sq-protocol');
+const digestSeen = require('./digest-seen');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -288,6 +289,9 @@ function parseState(raw, { migrations } = {}) {
   const draft = composer.parseDraft(current.composer);
   if (draft) state.composer = draft;
   if (current.jobId !== undefined) state.jobId = current.jobId;
+  // Additive and optional (an older state has none): the digest items this tab marked Seen. A restored value is cleaned; an empty list is left out.
+  const seen = digestSeen.parseSeen(current.digestSeen);
+  if (seen.length) state.digestSeen = seen;
   return state;
 }
 

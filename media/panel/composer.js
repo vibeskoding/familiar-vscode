@@ -407,7 +407,6 @@
     el['tasks-label'].textContent = tasksLabel();
     el.tasks.setAttribute('aria-label', t('cmp.tasks.aria', { n: tasksCount() }));
     el.tasks.title = el.tasks.getAttribute('aria-label');
-    renderHeaderContext();
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = session.model || '';
     el['model-effort'].textContent = session.effort ? effortWord(session.effort) : '';
@@ -453,24 +452,6 @@
   /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
   const tasksCount = () => (Number.isInteger(session.tasks) ? session.tasks : 0);
   const tasksLabel = () => (tasksCount() === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasksCount() }));
-
-  /**
-   * The context window as text in the header, before the header buttons: "861k/1M 86%" (the host's figures, the ring's data), muted, warning from 80 % and
-   * danger from 95 % like the ring; hidden when the figures are unknown. Its name and tooltip say it in words. The header is the page's, the facts are the session's.
-   */
-  const headerContext = byId('hdr-ctx');
-
-  function renderHeaderContext() {
-    if (!headerContext) return;
-    const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    headerContext.hidden = !session.ctx || percent === undefined;
-    if (headerContext.hidden) return;
-    headerContext.textContent = session.ctx;
-    headerContext.dataset.tone = logic.ringTone(percent);
-    const words = typeof session.ctxWords === 'string' && session.ctxWords ? session.ctxWords : session.ctx;
-    headerContext.setAttribute('aria-label', words);
-    headerContext.title = words;
-  }
 
   const agentsLabel = () => (session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents }));
 
@@ -539,9 +520,11 @@
    * branch (or the short sha of a detached HEAD), a linked worktree and the pull request as tags after it. The host decides what is shown and holds the path,
    * the branch name and the URL: a click names an action (`reveal`, `copy`, `pr`), never a path. The composer shows none of it.
    */
-  const head = Object.fromEntries(['dir', 'dir-parent', 'dir-name', 'gtags', 'gt-branch', 'gt-branch-text', 'gt-wt', 'gt-pr', 'gt-pr-text'].map((k) => [k, byId(k)]));
+  const head = Object.fromEntries(['dir', 'dir-parent', 'dir-name', 'gt-branch', 'gt-branch-text', 'gt-wt', 'gt-pr', 'gt-pr-text'].map((k) => [k, byId(k)]));
   let headerDir = null;
-  let headerGit = { branch: null, linked: false, pr: null };
+  let headerGit = { branch: null, tree: null, pr: null };
+  /** The glyph of each pull request status: a shape of its own, so the colour is never the only sign. */
+  const PR_ICONS = { open: 'git-pull-request', draft: 'git-pull-request-draft', review: 'eye', approved: 'pass', changes: 'request-changes', merged: 'git-merge', closed: 'git-pull-request-closed' };
 
   function renderHeaderDir() {
     if (!head.dir) return;
@@ -551,11 +534,12 @@
     head['dir-name'].textContent = headerDir.name;
     head.dir.title = headerDir.full;
     head.dir.setAttribute('aria-label', t('hdr.dir.aria', { path: headerDir.full }));
+    layoutHeader();
   }
 
   function renderHeaderGit() {
-    if (!head.gtags) return;
-    const { branch, linked, pr } = headerGit;
+    if (!head['gt-branch']) return;
+    const { branch, tree, pr } = headerGit;
     head['gt-branch'].hidden = !branch;
     if (branch) {
       head['gt-branch-text'].textContent = branch.name;
@@ -563,16 +547,57 @@
       head['gt-branch'].setAttribute('aria-label', label);
       head['gt-branch'].title = label;
     }
-    head['gt-wt'].hidden = !(branch && linked);
+    head['gt-wt'].hidden = !(branch && tree);
+    if (tree) {
+      const label = t('hdr.git.worktree.aria', { name: tree });
+      head['gt-wt'].setAttribute('aria-label', label);
+      head['gt-wt'].title = label;
+    }
     head['gt-pr'].hidden = !(branch && pr);
     if (pr) {
       head['gt-pr-text'].textContent = t('hdr.pr', { n: pr.number });
-      head['gt-pr'].dataset.state = pr.draft ? 'DRAFT' : pr.state;
-      const label = t(pr.draft ? 'cmp.pr.aria.draft' : 'cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
+      head['gt-pr'].dataset.state = pr.state;
+      const name = PR_ICONS[pr.state] || PR_ICONS.open;
+      if (shared.ensureIcon) shared.ensureIcon(name);
+      head['gt-pr'].querySelector('use').setAttribute('href', `#ci-${name}`);
+      const label = t('cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
       head['gt-pr'].setAttribute('aria-label', label);
       head['gt-pr'].title = label;
     }
-    head.gtags.hidden = head['gt-branch'].hidden;
+    layoutHeader();
+  }
+
+  /** The branch tag's cap as a share of the header row (the style's `header-gtag-max`). */
+  const BRANCH_SHARE = 0.4;
+
+  /** True when `node` (shown) draws an ellipsis: its text is wider than its box, fractions of a pixel included. */
+  function isCut(node) {
+    if (!node || !node.offsetWidth) return false;
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    return text.getBoundingClientRect().width - node.getBoundingClientRect().width > 0.02;
+  }
+
+  /**
+   * The narrow header, by what fits and not by a fixed width. The folder's parent gives way by itself; while the folder's name or the branch would be cut,
+   * the pull request goes first, then the worktree tag. If the row still runs over (every button shown on a phone-narrow panel), the header tightens its
+   * margin, buttons and pill, then the branch keeps its glyph only. The diff always stays. O(1) layout reads.
+   */
+  function layoutHeader() {
+    const header = byId('header');
+    const last = byId('session-menu-button');
+    if (!header || !head.dir || !last) return;
+    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph']) header.removeAttribute(key);
+    const inner = header.querySelector('.header-inner');
+    const tags = byId('gtags');
+    // Over: the last button leaves the row, or the left group clips a tag or the diff pill.
+    const over = () => last.getBoundingClientRect().right - inner.getBoundingClientRect().right > 8.5 || tags.scrollWidth > tags.clientWidth;
+    // A long branch name is cut at its cap (40 % of the row) at any width: that is not a squeeze, only a cut below the cap is.
+    const branchSqueezed = () => isCut(head['gt-branch-text']) && head['gt-branch'].getBoundingClientRect().width < inner.clientWidth * BRANCH_SHARE - 1;
+    const squeezed = () => isCut(head['dir-name']) || branchSqueezed() || over();
+    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', over]]) {
+      if (needed()) header.setAttribute(key, '');
+    }
   }
 
   // ---------- notices ----------
@@ -1558,8 +1583,8 @@
     },
     'header.git': (msg) => {
       const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;
-      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state, draft: msg.pr.draft === true } : null;
-      headerGit = { branch, linked: msg.linked === true, pr };
+      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
+      headerGit = { branch, tree: typeof msg.tree === 'string' && msg.tree ? msg.tree : null, pr };
       renderHeaderGit();
     },
     'composer.capabilities': (msg) => {
@@ -1743,11 +1768,15 @@
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
   el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
   el.clock.addEventListener('click', () => (popKind === 'ttl' ? closePop(true) : openTtlMenu()));
-  if (headerContext) headerContext.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
+  if (head.dir && typeof ResizeObserver === 'function') {
+    // The other header items (the pill, the buttons that appear) change the room the left group has.
+    const relayout = new ResizeObserver(() => layoutHeader());
+    for (const node of ['header', 'pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) relayout.observe(node);
+  }
   if (head.dir) {
     head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));
     head['gt-branch'].addEventListener('click', () => post('header.act', { action: 'copy' }));
@@ -1757,7 +1786,7 @@
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
-    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text && event.target !== headerContext) closePop(false);
+    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
   });
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });

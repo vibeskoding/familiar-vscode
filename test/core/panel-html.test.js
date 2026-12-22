@@ -68,9 +68,9 @@ test('the page carries the protocol version and the tokens, and no literal colou
   assert.deepEqual(tokens.literalColours(page.replace(tokens.toFixedCss(), '')), [], 'the only literals are the fixed colours per theme kind');
 });
 
-test('the header has the buttons in the contract order: title, context text, task list, pill, approvals, bookmark, history, new chat, session menu (owner 2026-12-22: no add-folder button, the menu holds Add Directory)', () => {
+test('the header has the buttons in the contract order: the left group (folder, worktree, branch, diff, pull request), then task list, bookmark, history, approvals, new chat, menu (owner 2026-12-23)', () => {
   const page = html();
-  const order = ['title', 'hdr-ctx', 'todo', 'pill', 'approvals', 'bookmark', 'history', 'new-chat', 'session-menu-button'].map((id) => page.indexOf(` id="${id}"`));
+  const order = ['dir', 'gt-wt', 'gt-branch', 'pill', 'gt-pr', 'title', 'todo', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button'].map((id) => page.indexOf(` id="${id}"`));
   assert.ok(order.every((i) => i > 0), 'all present');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order');
   assert.equal(new Set(ids(page)).size, ids(page).length, 'ids are unique');
@@ -86,7 +86,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
     assert.match(b, /title="[^"]+"/);
   }
   const header = page.split('<footer')[0];
-  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 12, 'the eight icon buttons, the pane close and the three git tag glyphs');
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 13, 'the eight icon buttons, the pane close, the folder glyph and the three git tag glyphs');
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" tabindex="-1" hidden>/);
   assert.ok(!page.includes('agents-pane'), 'the Agents popup is built on its first open: no markup, no element in the page at rest');
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
@@ -191,11 +191,12 @@ test('the webview scripts read the version from the page, build no markup from m
 test('the header has the session folder button and the git tags in place of the drawn title; the heading stays, the region is named', () => {
   const page = html();
   const header = page.split('<footer')[0];
-  const order = ['id="dir"', 'id="gtags"', 'id="gt-branch"', 'id="gt-wt"', 'id="gt-pr"', 'id="title"', 'id="hdr-ctx"'].map((m) => header.indexOf(m));
+  const order = ['id="dir"', 'id="gtags"', 'id="gt-wt"', 'id="gt-branch"', 'id="pill"', 'id="gt-pr"', 'id="title"'].map((m) => header.indexOf(m));
   assert.ok(order.every((i) => i > 0) && [...order].sort((a, b) => a - b).join() === order.join(), `the folder, then its tags, then the heading that takes the room, then the context text: ${order}`);
   assert.match(page, /<div class="panel" id="panel" role="region" data-pane="closed">/);
   assert.match(page, /<button type="button" class="dir" id="dir" aria-label="[^"]+" title="[^"]+" hidden>/, 'hidden until the host names the folder');
   for (const id of ['gt-branch', 'gt-pr']) assert.match(page, new RegExp(`<button type="button" class="gtag" id="${id}" aria-label="[^"]+" title="[^"]+" hidden>`));
-  assert.match(page, /id="gt-wt" title="[^"]+" hidden>/, 'the worktree tag is not a button');
+  assert.match(page, /<span class="gtag gtag-wt" id="gt-wt" role="img" hidden>/, 'the worktree tag is not a button; its name arrives with the worktree');
+  assert.doesNotMatch(page, /hdr-ctx/, 'the context figure left the header: the composer ring is the one place');
   assert.doesNotMatch(page, /id="title" title=/, 'the heading has no tooltip: it is not drawn');
 });

@@ -42,10 +42,6 @@ const SIZES = Object.freeze({
   // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
   'header-pill-gap': '4px',
   'header-pill-gap-before': '2px',
-  // The context window text before the header buttons (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
-  'header-ctx-size': '12px',
-  'header-ctx-gap': '8px',
-  'header-ctx-gap-after': '6px',
   // The session folder and its git tags in the header (owner, 2026-12-22): the folder 14 px like the title it replaces; the tags 12 px, as high as the pill, 6 apart, the
   // branch tag at most 40 % of the header, the folder cut before the tags give way.
   'header-gtag-size': '12px',
@@ -54,6 +50,11 @@ const SIZES = Object.freeze({
   'header-gtag-radius': '5px',
   'header-gtag-lead': '8px',
   'header-gtag-max': '40cqw',
+  // The faint tint and edge of a header tag from its own glyph colour; the header when every button is shown on a phone-narrow panel.
+  'header-tag-tint': '10%',
+  'header-tag-edge': '30%',
+  'header-tight-margin': '8px',
+  'header-tight-button': '26px',
   'header-dir-min': '48px',
   'header-button-size': '28px',
   // The widest the Report Issue dialog gets (ours).
@@ -336,6 +337,18 @@ const COLOURS = Object.freeze({
   'pill-border': 'var(--vscode-editorWidget-border)',
   // LC-276, LC-277: the header's own divider, the pill's edge and its added figure; measured values in FIXED (dark), these variables for the other kinds.
   'header-divider': 'var(--vscode-panel-border)',
+  // Header glyph colours (owner, 2026-12-23: not bland): one per kind, from the theme's chart colours; no blue (the needs-input dot's colour). A pull
+  // request's colour follows its status, which also has a glyph of its own.
+  'tag-dir': 'var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground))',
+  'tag-worktree': 'var(--vscode-charts-orange, var(--vscode-editorWarning-foreground))',
+  'tag-branch': 'var(--vscode-charts-purple, var(--vscode-symbolIcon-methodForeground))',
+  'tag-pr-open': 'var(--vscode-charts-green, var(--vscode-gitDecoration-addedResourceForeground))',
+  'tag-pr-draft': 'var(--vscode-descriptionForeground)',
+  'tag-pr-review': 'var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground))',
+  'tag-pr-approved': 'var(--vscode-charts-green, var(--vscode-gitDecoration-addedResourceForeground))',
+  'tag-pr-changes': 'var(--vscode-charts-red, var(--vscode-errorForeground))',
+  'tag-pr-merged': 'var(--vscode-charts-purple, var(--vscode-symbolIcon-methodForeground))',
+  'tag-pr-closed': 'var(--vscode-charts-red, var(--vscode-errorForeground))',
   // The session folder in the title's place (OD-12, spec-diff3): #D6D6D6 in 2026 Dark.
   'header-dir': 'var(--vscode-foreground)',
   'header-pill-border': 'var(--vscode-editorWidget-border)',

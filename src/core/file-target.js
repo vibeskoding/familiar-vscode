@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { hasUnsafe, isNetworkPath, MAX_WORD } = require('./path-scan');
-const ids = require('./ids');
+const { mayReach, realpathNoShare } = require('./safe-path');
 
 /** How long a stat answer is reused: long enough for a hover and a click, short enough that a file just created shows up. */
 const STAT_TTL_MS = 4000;
@@ -15,16 +15,6 @@ const STAT_TTL_MS = 4000;
 const STAT_ENTRIES = 2000;
 /** Stat calls in flight at once: hovering across a table of paths never floods the disk. */
 const STAT_PARALLEL = 4;
-
-/**
- * True when the file system may be asked about `abs`: it is not on the network, or it lies inside one of the `trusted` folders (the user's
- * own: the job's folder, the home, the workspace) that is itself on the network. On Windows the mere question `stat \\\\host\\share` sends
- * the user's credentials to `host`, so this is asked of every resolved path before any file system call. Pure; O(folders x length).
- */
-function mayReach(abs, trusted, p = path) {
-  if (!isNetworkPath(abs)) return true;
-  return trusted.some((root) => typeof root === 'string' && isNetworkPath(root) && ids.isInside(abs, root, p));
-}
 
 /** `written` as an absolute path of `p`, or undefined when there is no folder to read it against. */
 function absoluteFor(written, { cwd, home, fallback }, p) {
@@ -49,10 +39,14 @@ function resolveWritten(written, { cwd, home, fallback } = {}, p = path) {
   return abs && mayReach(abs, [cwd, home, fallback], p) ? { abs } : { refused: true };
 }
 
-/** `{ state: 'exists' | 'dir' | 'missing', real? }` of `abs`: symlinks followed (`real` is the target when it differs), any error is `missing`. */
-async function inspect(abs) {
+/**
+ * `{ state: 'exists' | 'dir' | 'missing', real? }` of `abs`: symlinks followed (`real` is the target when it differs), any error is `missing`, and
+ * so is a link that leads to a network share outside the `trusted` folders (it is not followed).
+ */
+async function inspect(abs, trusted = []) {
   try {
-    const real = await fs.promises.realpath(abs);
+    const real = await realpathNoShare(abs, trusted);
+    if (!real) return { state: 'missing' };
     const stat = await fs.promises.stat(real);
     const state = stat.isDirectory() ? 'dir' : stat.isFile() ? 'exists' : 'missing';
     return state === 'missing' ? { state } : { state, ...(real !== abs ? { real } : {}) };
@@ -73,11 +67,11 @@ class StatCache {
   }
 
   /** The answer for `abs` under `key` (a cached one when fresh). Never rejects. */
-  get(key, abs) {
+  get(key, abs, trusted) {
     const hit = this.entries.get(key);
     if (hit && (hit.pending || this.clock() - hit.at < this.ttl)) return hit.pending || Promise.resolve(hit.value);
     const pending = new Promise((resolve) => {
-      this.waiting.push(() => this.look(abs).catch(() => ({ state: 'missing' })).then((value) => {
+      this.waiting.push(() => this.look(abs, trusted).catch(() => ({ state: 'missing' })).then((value) => {
         this.entries.set(key, { value, at: this.clock() });
         resolve(value);
       }).finally(() => {

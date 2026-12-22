@@ -131,6 +131,8 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 **Why.** Enter in a permission, plan, question or sandbox prompt picks the highlighted option; a message typed while one is open could approve it. Checked on the real CLI (2.1.348, own haiku session with a forced permission prompt, row `blocked` / `waiting` / `permission prompt`): send, Shift+Tab and add-dir wrote 0 bytes.
 
+**Amended 2026-12-22 by D-9a** (owner order): one narrow exception exists, an answer key written after a click on a card. Everything above stays for every other write.
+
 ## D-10. The command-list probe and the mode step are host decisions (2026-12-22)
 
 **Decision.** (1) `claude -p /context` runs only in a trusted window and for a folder that passes the same rule as the diff count (E2, `panel-trust`); otherwise nothing is spawned and only the static text and dialog commands pass. On a timeout the whole process group is ended (`host.run(..., { group: true })`: SIGTERM, then SIGKILL after 2 s; POSIX). A stale list is returned at once and refreshed in the background, so a send never waits for the process. With a list, a name passes when the list or its terminal-only set has it, or the panel itself emits it (`PANEL_COMMANDS`). (2) Every mode step is confirmed by the HOST with a Familiar question (`notify.confirm`, a notification: the project shows no modal dialog at all, owner rule of E1) that names the step and its effect; the page has no confirmation flag, and a `composer.mode` message is only a request. The press is remembered in the editor's global state (`familiar.panel.modePress`, shared by every window, forgotten after 24 h), so a reload, a reopened tab or a second window cannot press again; the mode stays unknown until a prompt written after the press shows it.
@@ -397,3 +399,21 @@ The cards sit in their own region directly above the composer (with the Needs yo
 **Also in this change (DOM budget, no visible change).** The icon and the time under a bubble are built when the pointer or focus first reaches it, a bubble is one tab stop (`tabindex 0`, contract focus ring) and the icon follows it in the tab order, and a short message is one element. The time stays available to a screen reader as the bubble's `aria-description`.
 
 **Undo.** `git revert` the commit "Bubble: one Rewind icon" (it removes `beginEdit` of the composer, `startEdit` of the transcript, `trn.edit`, the `.msg-acts` column).
+
+## D-9a. One answer key may reach a waiting session, after a click on its card (2026-12-22, owner order; amends D-9)
+
+**Owner order (2026-12-22, translated).** "The Familiar chat panel must be able to do approvals just like the terminal. Don't be silly. A user must not have to open the terminal just to approve." The plan is `docs/chat-panel/plan-e5b.md` with the evidence in `docs/chat-panel/spikes/confirmations.md`.
+
+**Decision (O-1 approved, narrowly).** A write into a waiting session is allowed only when all of these hold: it is caused by one click of the user on a card of that session that shows the exact request; it is one key from the closed table `ANSWER_KEYS` (`src/core/answer-keys.js`); the pre-flight of the answer gateway passed at that moment (a fresh row says the session waits for that kind of prompt, the transcript has exactly one unresolved call with the card's id and fingerprint, and for a digit the label layout was verified); it is sent once per card; it is never sent on a timer, on a retry that did not re-check, or from text of the page or of the session. Everything else in D-9 stays: no paste, no CR typed for a message, no Ctrl+U, no Shift+Tab into a waiting session; Esc (Stop) stays allowed. A card click is the user's answer to a question the CLI asked: it sends no text, no draft, no message and no slash command, so it is not an injected prompt (wave 3 rule). The setting `familiar.cards.keyAnswers` turns the gateway into a no-op.
+
+**Why.** Without it a prompt that is already open and has no hook request (after a reload, a session started elsewhere, a non-tool dialog) is answerable only in the terminal, which the owner rejected. Option (c) of the plan, any dialog and any key, stays refused.
+
+**Residual risk accepted (plan R-8).** A terminal user pressing in the same millisecond: the second key meets a closed dialog or the next prompt; the pre-flight and the verification after the key bound it, and it is documented.
+
+## D-9b. The other owner answers of E5b (2026-12-22, owner order, recorded by the orchestrator)
+
+| Id | Answer |
+|---|---|
+| O-2 | The 23 interactive TUI pages get a read-only mirror and a Close (Esc) button, not full answers. |
+| O-3 | A gate that exists before a session does (workspace trust, first run, custom API key, `/login`) gets a setup card that runs the step in a visible terminal titled for the step. No blind keys. |
+| O-4 | Not decided in this record (the hook install belongs to the hook brief B6). |

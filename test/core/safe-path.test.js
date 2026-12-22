@@ -1,0 +1,101 @@
+'use strict';
+// A link, a `.git` file or a settings entry that leads to a network share is never followed: on Windows the look itself sends the user's
+// credentials. The Windows rules run on every platform with `path.win32` and a fake file system that records every path it is asked about.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const { mayReach, realpathNoShare } = require('../../src/core/safe-path');
+const { findRepo, readState } = require('../../src/core/git-head');
+const { settingsDirs } = require('../../src/core/added-dirs');
+
+const win = path.win32;
+const EVIL = /^[\\/]{2}evil/i;
+
+/** `tree` maps a path to `{ dir: true }`, `{ file: text }` or `{ link: target }`. */
+function fake(tree) {
+  const asked = [];
+  const look = (name) => {
+    asked.push(name);
+    const node = tree[name] || (win.parse(name).root === name ? { dir: true } : undefined);
+    if (!node) throw Object.assign(new Error(name), { code: 'ENOENT' });
+    return node;
+  };
+  const stats = (node) => ({ isDirectory: () => Boolean(node.dir), isFile: () => node.file !== undefined, isSymbolicLink: () => node.link !== undefined });
+  const promises = {
+    lstat: async (name) => stats(look(name)),
+    stat: async (name) => {
+      let node = look(name);
+      while (node.link !== undefined) node = look(win.resolve(win.dirname(name), node.link));
+      return stats(node);
+    },
+    readlink: async (name) => look(name).link,
+    realpath: async (name) => { look(name); return name; },
+    open: async (name) => {
+      const text = look(name).file;
+      return { read: async (buffer) => ({ buffer, bytesRead: buffer.write(text) }), close: async () => {} };
+    },
+    readFile: async (name) => look(name).file,
+  };
+  return { fsApi: { promises }, asked, p: win, evil: () => asked.filter((name) => EVIL.test(name)) };
+}
+
+const repo = (dot, more = {}) => ({ 'C:\\r': { dir: true }, 'C:\\r\\.git': dot, ...more });
+
+test('a gitdir that names a share is not gone to: no repository, no branch', async () => {
+  for (const text of ['gitdir: \\\\evil\\s\\g\n', 'gitdir: //evil/s/g\n']) {
+    const f = fake(repo({ file: text }));
+    assert.equal(await findRepo('C:\\r', f), undefined, text);
+    assert.equal(await readState('C:\\r', f), undefined, text);
+    assert.deepEqual(f.evil(), [], text);
+  }
+});
+
+test('a .git, a gitdir or a HEAD that is a link to a share is not followed', async () => {
+  const cases = [
+    repo({ link: '\\\\evil\\s\\g' }),
+    repo({ file: 'gitdir: C:\\g\n' }, { 'C:\\g': { link: '\\??\\UNC\\evil\\s' } }),
+    repo({ dir: true }, { 'C:\\r\\.git\\HEAD': { link: '\\\\?\\UNC\\evil\\s\\HEAD' } }),
+  ];
+  for (const tree of cases) {
+    const f = fake(tree);
+    assert.equal(await readState('C:\\r', f), undefined);
+    assert.deepEqual(f.evil(), []);
+  }
+});
+
+test('a local linked worktree and a repository of a session that itself works on a share are still read', async () => {
+  const local = fake(repo({ file: 'gitdir: C:\\g\n' }, { 'C:\\g': { dir: true }, 'C:\\g\\HEAD': { file: 'ref: refs/heads/main\n' } }));
+  assert.equal((await readState('C:\\r', local)).branch.name, 'main');
+  const share = fake({ '\\\\files\\team\\r': { dir: true }, '\\\\files\\team\\r\\.git': { dir: true }, '\\\\files\\team\\r\\.git\\HEAD': { file: 'ref: refs/heads/dev\n' } });
+  assert.equal((await readState('\\\\files\\team\\r', share)).branch.name, 'dev');
+});
+
+test('realpathNoShare: a link to a share, direct, chained or in the middle of a path, resolves to nothing and the share is never asked', async () => {
+  const tree = {
+    'C:\\r': { dir: true }, 'C:\\r\\direct': { link: '\\\\evil\\s' }, 'C:\\r\\chain': { link: 'direct' }, 'C:\\r\\rooted': { link: '\\r\\direct' }, 'C:\\r\\ok': { link: 'real' }, 'C:\\r\\real': { file: 'x' },
+  };
+  for (const name of ['C:\\r\\direct', 'C:\\r\\direct\\a.txt', 'C:\\r\\chain', 'C:\\r\\rooted', '\\\\evil\\s\\a']) {
+    const f = fake(tree);
+    assert.equal(await realpathNoShare(name, ['C:\\r'], f), undefined, name);
+    assert.deepEqual(f.evil(), [], name);
+  }
+  assert.equal(await realpathNoShare('C:\\r\\ok', ['C:\\r'], fake(tree)), 'C:\\r\\real');
+  await assert.rejects(realpathNoShare('C:\\r\\gone', ['C:\\r'], fake(tree)), { code: 'ENOENT' });
+});
+
+test('realpathNoShare: a folder of the user that is a link to a share stays reachable, and a mounted volume is a local disk', async () => {
+  const tree = { 'C:\\work': { link: '\\\\files\\team\\r' }, '\\\\files\\team\\r\\': { dir: true }, '\\\\files\\team\\r\\a': { file: 'x' } };
+  const f = fake(tree);
+  f.fsApi.promises.realpath = async (name) => (name === 'C:\\work' ? '\\\\files\\team\\r' : name);
+  f.fsApi.promises.lstat = async (name) => ({ isSymbolicLink: () => name === 'C:\\work' });
+  assert.equal(await realpathNoShare('C:\\work\\a', ['C:\\work'], f), '\\\\files\\team\\r\\a');
+  assert.equal(mayReach('\\\\?\\Volume{0b1c2d3e-0000-0000-0000-100000000000}\\data', [], win), true);
+});
+
+test('additionalDirectories: a share that a project\'s settings name is left out, a local folder stays', async () => {
+  const listed = JSON.stringify({ permissions: { additionalDirectories: ['\\\\evil\\s', '//evil/s/x', 'C:\\data', '..\\lib'] } });
+  const f = fake({ 'C:\\r\\.claude\\settings.json': { file: listed } });
+  f.fsApi.promises.stat = async () => ({ isFile: () => true, size: listed.length });
+  const dirs = await settingsDirs('C:\\r', { configDir: 'C:\\c', fsApi: f.fsApi, p: win, home: 'C:\\Users\\u' });
+  assert.deepEqual(dirs, ['C:\\data', 'C:\\lib']);
+});

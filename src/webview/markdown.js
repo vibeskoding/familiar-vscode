@@ -52,6 +52,12 @@ function createRenderer(t, { parse } = {}) {
       html: ({ text }) => escapeHtml(text),
       image: ({ text, href }) => escapeHtml(text || href || ''),
       checkbox: ({ checked }) => (checked ? '[x] ' : '[ ] '),
+      // A paragraph that is one bold phrase is a lead-in line: the stylesheet gives it the larger gap above (LC-031).
+      paragraph(token) {
+        const inner = this.parser.parseInline(token.tokens);
+        const leadIn = token.tokens.length === 1 && token.tokens[0].type === 'strong';
+        return `<p${leadIn ? ' class="lead-in"' : ''}>${inner}</p>\n`;
+      },
       codespan: ({ text }) => `<code class="inline">${escapeHtml(text)}</code>`,
       code: codeBlock,
       link(token) {

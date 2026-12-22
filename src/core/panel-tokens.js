@@ -8,6 +8,9 @@
 const SIZES = Object.freeze({
   'font-family': 'var(--vscode-font-family)',
   'font-size': 'var(--vscode-font-size)',
+  // Body text of the transcript (LC-030): the host's chat font settings win; an older host that lacks them gets the editor chrome font.
+  'chat-font-family': 'var(--vscode-chat-font-family, var(--vscode-font-family))',
+  'chat-font-size': 'var(--vscode-chat-font-size, var(--vscode-font-size))',
   'divider-width': '1px',
   'focus-width': '1px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
@@ -88,6 +91,16 @@ const SIZES = Object.freeze({
   'tx-cell-pad-x': '11px',
   'tx-chip-pad-x': '4px',
   'tx-chip-radius': '3px',
+  // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
+  // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
+  'tx-chip-height': '17px',
+  'tx-th-pad-y': '3px',
+  'tx-bubble-max': '85%',
+  'tx-heading-xl': '1.4em',
+  'tx-heading-lg': '1.25em',
+  'tx-heading-md': '1.1em',
+  'tx-heading-line': '1.4',
+  'tx-underline-offset': '2px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',

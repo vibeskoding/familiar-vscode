@@ -83,6 +83,8 @@ test('popover layout: 92 % of the panel, search row 41, session rows 35, title a
     assert.equal(m.search.h, 41);
     assert.ok(m.glyph.x < m.search.x + 20, 'the glyph is at the left of the search row');
     assert.deepEqual(m.rows, [35, 35, 35]);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.history-option[aria-selected=true]')).backgroundColor"), 'rgb(42, 45, 46)', 'the selected row has the neutral hover fill, not the accent');
+    assert.equal(await page.evaluate("getComputedStyle(document.getElementById('history-search')).outlineStyle"), 'none', 'no ring on the search field (LC-105)');
     assert.ok(m.ends.every((e) => e.time < 0 && !e.over), 'the age is right-aligned inside its row; nothing overflows');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.history-option')].map((o) => [...o.children].map((c) => c.className))"), ROWS.map(() => ['history-label', 'history-folder', 'history-time']));
     assert.deepEqual(await page.evaluate('window.__errors'), []);

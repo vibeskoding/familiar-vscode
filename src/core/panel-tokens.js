@@ -38,6 +38,9 @@ const SIZES = Object.freeze({
   'pane-header-height': '30px',
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
+  // Scrollbars of the pane lists, the pane detail and the History list (LC-006, LC-125, LC-099): 5 wide, no buttons, no track.
+  'scrollbar-width': '5px',
+  'scrollbar-radius': '3px',
   'pane-body-pad': '12px',
   // ---- E7b ---- Bookmarks pane body: the scope toggle (LC-170), list rows (LC-122, LC-123, LC-171), the list region height (LC-126:
   // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). Row insets are 9.5 left, 13 right.
@@ -167,6 +170,8 @@ const COLOURS = Object.freeze({
   'kbd-border': 'var(--vscode-keybindingLabel-border)',
   'kbd-fg': 'var(--vscode-keybindingLabel-foreground)',
   'list-hover': 'var(--vscode-list-hoverBackground)',
+  'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
+  'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'hl-keyword': 'var(--vscode-symbolIcon-keywordForeground)',
   'hl-string': 'var(--vscode-symbolIcon-stringForeground)',
   'hl-number': 'var(--vscode-symbolIcon-numberForeground)',

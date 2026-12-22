@@ -420,6 +420,7 @@ test('wide panel: the pane is 362 px beside the chat; more than five rows scroll
     assert.equal(g.pos, 'static');
     assert.equal(g.list, 160, 'five rows of 32');
     assert.equal(g.scrollable, true);
+    assert.equal(await page.evaluate("(() => { const l = document.querySelector('.bm-list'); return l.offsetWidth - l.clientWidth; })()"), 5, 'a 5 wide scrollbar, not the native one (LC-125)');
     assert.ok(g.detail > 60, `the detail keeps the rest (${g.detail})`);
     assert.ok(g.detailTop >= g.listBottom, 'the detail is under the list');
     await shot(page, 'many-1190');

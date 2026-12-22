@@ -271,9 +271,13 @@ body {
   font-size: inherit;
 }
 
+/* The search row shows no ring (LC-105); keyboard focus colours its divider instead. */
 .history-search:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-  outline-offset: calc(-1 * var(--familiar-focus-width));
+  outline: none;
+}
+
+.history-search-row:focus-within {
+  border-block-end-color: var(--familiar-focus);
 }
 
 .history-list {
@@ -302,8 +306,7 @@ body {
 }
 
 .history-option[aria-selected="true"] {
-  background: var(--familiar-list-active-bg);
-  color: var(--familiar-list-active-fg);
+  background: var(--familiar-list-hover);
 }
 
 .history-label {
@@ -330,11 +333,6 @@ body {
   text-align: end;
   color: var(--familiar-muted);
   font-size: var(--familiar-header-pill-size);
-}
-
-.history-option[aria-selected="true"] .history-time,
-.history-option[aria-selected="true"] .history-folder {
-  color: inherit;
 }
 
 .history-status {
@@ -616,4 +614,35 @@ body {
   .bm-seg[aria-checked="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
   }
+}
+
+/* Scrollbars (LC-006, LC-125): 5 wide, a rounded thumb, no arrows and no track. */
+.pane-body::-webkit-scrollbar,
+.bm-list::-webkit-scrollbar,
+.bm-detail::-webkit-scrollbar,
+.history-list::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.pane-body::-webkit-scrollbar-track,
+.bm-list::-webkit-scrollbar-track,
+.bm-detail::-webkit-scrollbar-track,
+.history-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pane-body::-webkit-scrollbar-thumb,
+.bm-list::-webkit-scrollbar-thumb,
+.bm-detail::-webkit-scrollbar-thumb,
+.history-list::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.pane-body::-webkit-scrollbar-thumb:hover,
+.bm-list::-webkit-scrollbar-thumb:hover,
+.bm-detail::-webkit-scrollbar-thumb:hover,
+.history-list::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
 }

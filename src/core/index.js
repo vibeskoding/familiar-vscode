@@ -1,6 +1,13 @@
 'use strict';
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
+  'agents-copy': require('./agents-copy'),
+  'agents-ledger': require('./agents-ledger'),
+  'agents-model': require('./agents-model'),
+  'agents-output': require('./agents-output'),
+  'agents-protocol': require('./agents-protocol'),
+  'agents-side': require('./agents-side'),
+  'agents-tokens': require('./agents-tokens'),
   'bookmark-reader': require('./bookmark-reader'),
   'bookmark-rows': require('./bookmark-rows'),
   bookmarks: require('./bookmarks'),

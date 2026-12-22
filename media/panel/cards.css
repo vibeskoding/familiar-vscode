@@ -61,6 +61,11 @@
   background: var(--familiar-crd-scrollbar-thumb);
 }
 
+/* The list's own thumb is not drawn until the pointer is over the list or focus is in it: at rest it would sit on the edge of a card (N-71, the reference card has none there). */
+.crd-list:not(:hover):not(:focus-within)::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
 .crd-list::-webkit-scrollbar-thumb:hover,
 .crd-input::-webkit-scrollbar-thumb:hover,
 .crd-preview::-webkit-scrollbar-thumb:hover {

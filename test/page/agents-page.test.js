@@ -92,7 +92,7 @@ const plain = () => {
 };
 
 const ROWS = [
-  { ref: 'a1', kind: 'main', depth: 0, label: '', task: '', state: 'working', last: 'Edit src/a.js', ms: 61000 },
+  { ref: 'a1', kind: 'main', depth: 0, label: '', task: '', state: 'working', model: 'Opus 4', ctx: 90000, ms: 61000 },
   { ref: 'a2', kind: 'agent', depth: 1, label: 'reviewer', task: 'Check the parser', state: 'running', tokens: 221700, tools: 14, ms: 65000, last: 'Read /p/a.js' },
   { ref: 'a3', kind: 'agent', depth: 2, label: 'helper', task: '<img src=x onerror="window.__pwned=1">', state: 'running', tools: 1, ms: 5000 },
   { ref: 'a4', kind: 'agent', depth: 1, label: 'explorer', task: 'Look around', state: 'done', tokens: 4200, tools: 1, ms: 12000 },
@@ -100,12 +100,22 @@ const ROWS = [
   { ref: 'a6', kind: 'command', depth: 0, label: 'Lint', task: 'npm run lint', state: 'failed', ms: 9000 },
 ];
 const runningOf = (rows) => rows.filter((r) => r.kind !== 'main' && r.state === 'running').length;
+const DETAIL = { ref: 'a2', prompt: 'Review <b>the</b> parser', report: null, agentType: 'reviewer', model: 'sonnet-5-5', mode: 'background', total: 14, canOpen: true, canStop: false };
+const REPORT = `# Findings\n\nThe parser **fails** on nested lists.\n\n${'A long explanatory line that makes the report longer than its clamp. '.repeat(8)}\n\n- one\n- two`;
 
 async function openDialog(page, rows = ROWS) {
   await post(page, 'agents.show', {});
   await page.waitFor("document.querySelector('.agt-layer') && !document.querySelector('.agt-layer').hidden", { what: 'the dialog' });
   await post(page, 'agents.rows', { rev: 1, rows, running: runningOf(rows) });
   await page.waitFor("document.querySelector('.agt-row') || !document.querySelector('.agt-empty').hidden", { what: 'the rows' });
+}
+
+/** Open the list, choose the row `index` and answer its detail. */
+async function openAgent(page, { index = 1, detail = DETAIL } = {}) {
+  await openDialog(page);
+  await click(page, '.agt-row', index);
+  await page.waitFor("!document.querySelector('.agt-head-detail').hidden", { what: 'the detail view' });
+  if (detail) await post(page, 'agents.detail', detail);
 }
 
 test('the page at rest holds no Agents DOM; the first open builds the dialog once', { skip }, async () => {
@@ -122,29 +132,39 @@ test('the page at rest holds no Agents DOM; the first open builds the dialog onc
   }
 });
 
-test('the dialog: roles, the main agent, agents as a tree, commands in their own list; figures with the time first, last actions, hostile text as text', { skip }, async () => {
+test('the list: title and subtitle, the main agent, agents as a tree with two lines and the figures at the right, background tasks under a divider', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
     await openDialog(page);
     assert.deepEqual(kinds(sent, 'agents.open').map((m) => m.open), [true]);
     assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog'); return [d.getAttribute('role'), d.getAttribute('aria-modal'), d.getAttribute('aria-labelledby'), document.getElementById('agents-title').textContent]; })()"), ['dialog', 'true', 'agents-title', 'Agents']);
-    assert.deepEqual(await text(page, '.agt-count'), ['3'], 'running agents and commands; the main agent is not counted');
-    assert.deepEqual(await text(page, '.agt-name'), ['Main agent', 'reviewer', 'helper', 'explorer', 'npm run build', 'npm run lint']);
+    assert.deepEqual(await text(page, '.agt-subtitle'), ['3 agents']);
+    assert.deepEqual(await text(page, '.agt-name'), ['Session', 'reviewer', 'helper', 'explorer', 'npm run build', 'npm run lint'], 'the main row carries the session name');
     assert.deepEqual(await text(page, '.agt-task'), ['', 'Check the parser', '<img src=x onerror="window.__pwned=1">', 'Look around', '', '']);
-    assert.deepEqual(await text(page, '.agt-tally'), ['1m 1s', '1m 5s · 221.7k tokens · 14 tools', '5s · 1 tool', '12s · 4.2k tokens · 1 tool', '3s · running', '9s · failed'], 'the elapsed time first; an absent figure is left out with its dot');
-    assert.deepEqual(await text(page, '.agt-last:not([hidden])'), ['Last: Edit src/a.js', 'Last: Read /p/a.js']);
-    assert.deepEqual(await text(page, '.agt-section'), ['Background tasks']);
+    assert.deepEqual(await text(page, '.agt-sub'), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Running', 'Finished', 'shell', 'shell']);
+    assert.deepEqual(await text(page, '.agt-time'), ['1m 1s', '1m 5s', '5s', '12s', '3s', '9s'], 'the elapsed time over the tokens');
+    assert.deepEqual(await text(page, '.agt-tokens'), ['', '221.7k tokens', '', '4.2k tokens', '', ''], 'an absent figure is left out');
+    assert.deepEqual(await text(page, '.agt-section'), ['2 background tasks']);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-list')].map((l) => [l.getAttribute('role'), l.children.length])"), [['list', 4], ['list', 2]]);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-item')].map((e) => e.style.getPropertyValue('--agt-depth'))"), ['0', '0', '1', '0', '0', '0']);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-row')].map((e) => e.dataset.state)"), ['working', 'running', 'running', 'done', 'running', 'failed']);
-    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-row')].map((e) => e.getAttribute('aria-expanded'))"), ['false', 'false', 'false', 'false', 'false', 'false']);
+    assert.equal(await count(page, '.agt-row .agt-chev svg'), 6, 'a chevron on every row');
     assert.equal(await count(page, '.agt-dialog img, .agt-dialog script, .agt-dialog [onerror]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
     assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a1', 'the focus goes to the first row');
-    assert.equal(await page.evaluate("document.querySelector('.agt-row').getAttribute('aria-label')"), 'Main agent, Working');
-    const surface = await page.evaluate("(() => { const s = getComputedStyle(document.querySelector('.agt-dialog')); const l = document.querySelector('.agt-layer').getBoundingClientRect(); const d = document.querySelector('.agt-dialog').getBoundingClientRect(); return [s.borderTopWidth, Math.round(d.width), Math.abs((d.left + d.width / 2) - (l.left + l.width / 2)) < 1, d.height <= l.height * 0.8 + 1]; })()");
-    assert.deepEqual(surface, ['1px', 480, true, true], 'one border, the fixed width, centred, at most 80 % of the height');
-    assert.equal(await count(page, '.agt-dialog .agt-dialog, .agt-scroll .agt-scroll, .agt-detail .agt-detail'), 0);
+    assert.equal(await page.evaluate("document.querySelector('.agt-row').getAttribute('aria-label')"), 'Session, Working');
+    const geometry = await page.evaluate(`(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      const d = box('.agt-dialog'); const head = box('.header'); const l = box('.agt-layer');
+      const tick = getComputedStyle(document.querySelectorAll('.agt-item[data-kind="agent"]')[0], '::before');
+      const divider = getComputedStyle(document.querySelector('.agt-section'));
+      return [Math.round(d.width), Math.abs(d.top - (head.bottom + 8.3)) < 1.5, Math.abs((d.left + d.width / 2) - (l.left + l.width / 2)) < 1, d.height < l.height, tick.borderInlineStartWidth, divider.borderTopWidth,
+        Math.round(parseFloat(getComputedStyle(document.querySelector('.agt-title')).fontSize)), getComputedStyle(document.querySelector('.agt-title')).fontWeight, getComputedStyle(document.querySelector('.agt-layer')).backgroundColor !== 'rgba(0, 0, 0, 0)'];
+    })()`);
+    assert.deepEqual(geometry, [520, true, true, true, '1px', '1px', 16, '600', true], 'width 520, 8.3 under the header, centred, the tree line and the divider 1 px, title 16 / 600, the panel dimmed');
+    const pitch = await page.evaluate("(() => { const r = [...document.querySelectorAll('.agt-item[data-kind=\"agent\"]')].map((e) => e.getBoundingClientRect()); return Math.round((r[1].top - r[0].top) * 10) / 10; })()");
+    assert.ok(pitch >= 50 && pitch <= 52, `the pitch of two plain agent rows is 51, got ${pitch}`);
+    assert.equal(await count(page, '.agt-dialog .agt-dialog, .agt-scroll .agt-scroll'), 0);
     await clean(page);
     await shot(page, 'dialog-1000');
   } finally {
@@ -152,7 +172,7 @@ test('the dialog: roles, the main agent, agents as a tree, commands in their own
   }
 });
 
-test('the empty state shows only its words; at 320 px the dialog fits the panel, scrolls inside and cuts no figure', { skip }, async () => {
+test('the empty state shows only its words; at 320 px the dialog fills the panel with a 16 margin and cuts no figure', { skip }, async () => {
   const { page, done } = await open(plain(), { width: 320, height: 600 });
   try {
     await openDialog(page, [ROWS[0]]);
@@ -164,11 +184,11 @@ test('the empty state shows only its words; at 320 px the dialog fits the panel,
     await page.waitFor("document.querySelectorAll('.agt-row').length === 41", { what: 'rows' });
     const box = await page.evaluate(`(() => {
       const d = document.querySelector('.agt-dialog').getBoundingClientRect(); const s = document.querySelector('.agt-scroll');
-      const cut = [...document.querySelectorAll('.agt-tally')].filter((e) => e.scrollWidth > e.clientWidth).length;
+      const cut = [...document.querySelectorAll('.agt-fig')].filter((e) => e.scrollWidth > e.clientWidth).length;
       const names = [...document.querySelectorAll('.agt-line')].filter((e) => e.scrollWidth > e.clientWidth).length;
-      return [Math.round(d.left), Math.round(d.width), document.documentElement.scrollWidth <= 320, d.height <= 600 * 0.8 + 1, s.scrollHeight > s.clientHeight, cut, names > 0];
+      return [Math.round(d.left), Math.round(d.width), document.documentElement.scrollWidth <= 320, document.getElementById('panel').getBoundingClientRect().bottom - d.bottom >= 8, s.scrollHeight > s.clientHeight, cut, names > 0];
     })()`);
-    assert.deepEqual(box, [16, 288, true, true, true, 0, true], 'the panel minus the margin, within 80 %, an inner scroll, no figure cut, the long task cut');
+    assert.deepEqual(box, [8, 304, true, true, true, 0, true], 'the panel minus 16, above the bottom limit, an inner scroll, no figure cut, the long task cut');
     await shot(page, 'dialog-320');
     await clean(page);
   } finally {
@@ -176,54 +196,91 @@ test('the empty state shows only its words; at 320 px the dialog fits the panel,
   }
 });
 
-test('choosing a row opens its detail under it (prompt, tool calls, Open transcript); Stop agent is disabled with its reason and a terminal step', { skip }, async () => {
+test('the agent detail: back arrow, mark, title, status and figures, type, model and mode; the report clamped to five lines with Show more and Show as written; Prompt collapsed; the tool-call count; Open transcript', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
-    await openDialog(page);
-    await click(page, '.agt-row', 1);
-    await page.waitFor("document.querySelector('.agt-item .agt-detail')", { what: 'the detail' });
+    await openAgent(page, { detail: { ...DETAIL, report: REPORT, reportAt: Date.now() } });
     assert.deepEqual(kinds(sent, 'agents.detail').map((m) => m.ref), ['a2']);
-    assert.equal(await page.evaluate("document.querySelector('.agt-row[data-ref=\"a2\"]').getAttribute('aria-expanded')"), 'true');
-    assert.equal(await page.evaluate("document.querySelector('.agt-detail').parentElement === document.querySelector('.agt-row[data-ref=\"a2\"]').parentElement"), true, 'the detail sits inside the chosen row\'s own item');
-    await post(page, 'agents.detail', { ref: 'a2', prompt: 'Review <b>the</b> parser', calls: Array.from({ length: 60 }, (_, i) => ({ kind: 'read', target: `/p/f${i}.js` })), total: 60, canOpen: true, canStop: false });
-    await page.waitFor("document.querySelector('.agt-prompt')", { what: 'the prompt' });
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'detail');
+    assert.deepEqual(await text(page, '.agt-head-detail .agt-title'), ['Check the parser']);
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running · 1m 5s · 221.7k tokens', 'reviewer · sonnet-5-5 · background']);
+    assert.equal(await page.evaluate("document.querySelector('.agt-meta strong').textContent"), 'Running');
+    assert.equal(await page.evaluate("document.activeElement.className.includes('agt-back')"), true, 'the focus is on the back arrow');
+    assert.equal(await page.evaluate("document.querySelector('.agt-back').getAttribute('aria-label')"), 'Back');
+    assert.equal(await count(page, '.agt-head-detail .agt-mark'), 1);
+    await page.waitFor("document.querySelector('.agt-report')", { what: 'the report' });
+    assert.equal(await count(page, '.agt-report h1'), 1, 'Markdown is drawn');
+    assert.equal(await page.evaluate("document.querySelector('.agt-report').classList.contains('clamped')"), true, 'a long report starts clamped');
+    assert.deepEqual(await text(page, '.agt-link'), ['Show as written']);
+    assert.equal(await page.evaluate("(() => { const r = document.querySelector('.agt-report'); return r.getBoundingClientRect().height <= 5 * 21.2 + 1; })()"), true, 'five lines at 21.2');
+    await click(page, '[data-act="report-more"]');
+    assert.deepEqual(await text(page, '[data-act="report-more"]'), ['Show less']);
+    assert.equal(await page.evaluate("document.querySelector('.agt-report').classList.contains('clamped')"), false);
+    await click(page, '[data-act="raw"]');
+    assert.match((await text(page, '.agt-report'))[0], /^# Findings/, 'as written: the Markdown source');
+    assert.equal(await count(page, '.agt-report h1'), 0);
+    assert.deepEqual(await text(page, '.agt-prompt-toggle'), ['Prompt']);
+    assert.equal(await count(page, '.agt-prompt'), 0, 'Prompt starts folded');
+    await click(page, '.agt-prompt-toggle');
     assert.deepEqual(await text(page, '.agt-prompt'), ['Review <b>the</b> parser']);
-    assert.equal(await count(page, '.agt-call'), 50, 'the last 50 calls');
-    assert.deepEqual(await text(page, '.agt-detail .link-button'), ['Show 10 earlier calls', 'Stop it in the terminal']);
-    await click(page, '[data-act="calls-earlier"]');
-    assert.equal(await count(page, '.agt-call'), 60);
-    assert.equal(await page.evaluate("document.querySelector('.agt-btn.danger').getAttribute('aria-disabled')"), 'true');
+    assert.deepEqual(await text(page, '.agt-calls'), ['14 tool calls']);
+    assert.equal(await count(page, '.agt-call'), 0, 'the calls themselves are in the trace view');
+    assert.equal(await page.evaluate("document.querySelector('.agt-stop-btn').getAttribute('aria-disabled')"), 'true');
     assert.deepEqual(await text(page, '#agt-stop-reason'), ['Stopping one agent is not available in this version']);
-    await click(page, '.agt-btn.danger');
-    await click(page, '[data-act="transcript"]');
+    await click(page, '.agt-stop-btn');
     await click(page, '[data-act="terminal"]');
     await page.frames();
-    assert.deepEqual(kinds(sent, 'agents.transcript').map((m) => m.ref), ['a2']);
-    assert.equal(sent.filter((m) => m.type === 'composer.terminal').length, 1);
     assert.equal(sent.filter((m) => /stop/.test(m.type)).length, 0, 'the disabled button sends nothing');
-    await click(page, '.agt-row', 1);
-    assert.equal(await count(page, '.agt-detail'), 0, 'choosing the row again folds the detail');
-    await click(page, '.agt-row', 3);
-    await post(page, 'agents.detail', { ref: 'a4', prompt: null, calls: [], total: 0, canOpen: false, canStop: false });
-    await page.waitFor("document.querySelector('.agt-prompt')", { what: 'the second detail' });
-    assert.equal(await count(page, '.agt-btn'), 0, 'a finished agent has no Stop');
-    assert.deepEqual(await text(page, '.agt-prompt'), ['The prompt is not available']);
+    assert.equal(sent.filter((m) => m.type === 'composer.terminal').length, 1);
+    assert.deepEqual(await page.evaluate("(() => { const f = document.querySelector('.agt-footer'); const b = document.querySelector('.agt-action'); return [f.hidden, b.textContent, Math.round(b.getBoundingClientRect().height)]; })()"), [false, 'Open transcript', 26]);
+    await shot(page, 'detail-agent');
+    // Back returns to the list with the focus on the row.
+    await click(page, '.agt-back');
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'list');
+    assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a2');
     await clean(page);
   } finally {
     await done();
   }
 });
 
-test('a background command shows its output, kept in place while it updates, with earlier output on request; output is text, never markup', { skip }, async () => {
+test('a detail field the data lacks is left out with its dot: no model, no mode, no tokens, no report', { skip }, async () => {
+  const { page, done } = await open(plain());
+  try {
+    await openAgent(page, { index: 3, detail: { ref: 'a4', prompt: null, report: null, agentType: 'explorer', total: 0, canOpen: false, canStop: false } });
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Finished · 12s · 4.2k tokens', 'explorer']);
+    assert.deepEqual(await text(page, '.agt-subhead, .agt-view-detail > p.agt-muted'), ['The agent has not written a report', '0 tool calls']);
+    assert.equal(await page.evaluate("document.querySelector('.agt-footer').hidden"), true, 'nothing to open without a file');
+    await click(page, '.agt-prompt-toggle');
+    assert.deepEqual(await text(page, '.agt-prompt'), ['The prompt is not available']);
+    assert.equal(await count(page, '.agt-stop-btn'), 0, 'a finished agent has no Stop');
+    await click(page, '.agt-back');
+    await click(page, '.agt-row', 1);
+    await post(page, 'agents.detail', { ...DETAIL, model: undefined, mode: undefined });
+    await page.waitFor("document.querySelector('.agt-meta:nth-of-type(2)')", { what: 'the detail' });
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running · 1m 5s · 221.7k tokens', 'reviewer'], 'no model and no mode: no dots');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('a background command: the title is the command, "Running · shell · time", an Output box 384 high kept at its end, "No output yet", Stop disabled with its reason', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
-    await openDialog(page);
-    await click(page, '.agt-row', 4);
-    await page.waitFor("document.querySelector('.agt-detail')", { what: 'the detail' });
+    await openAgent(page, { index: 4, detail: undefined });
     assert.deepEqual(kinds(sent, 'agents.output').map((m) => [m.ref, m.bytes]), [['a5', undefined]]);
+    assert.deepEqual(await text(page, '.agt-head-detail .agt-title'), ['npm run build']);
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running · shell · 3s']);
+    await post(page, 'agents.outputText', { ref: 'a5', state: 'none', text: '', bytes: 0, size: 0, more: false });
+    await page.waitFor("document.querySelector('.agt-output-status')", { what: 'the empty output' });
+    assert.deepEqual(await text(page, '.agt-output-status'), ['No output yet']);
+    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-output-box').getBoundingClientRect().height)"), 384);
+    assert.deepEqual(await text(page, '[data-act="output-toggle"]'), ['Output']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.agt-output-box')).flexDirection"), 'column-reverse', 'the end stays in view with CSS alone');
     await post(page, 'agents.outputText', { ref: 'a5', state: 'ok', text: 'step 1\n<img src=x onerror="window.__pwned=2">\n', bytes: 100, size: 400, more: true });
     await page.waitFor("document.querySelector('.agt-output')", { what: 'the output' });
-    assert.equal(await count(page, '.agt-output img'), 0);
+    assert.equal(await count(page, '.agt-output img'), 0, 'output is text, never markup');
     await page.evaluate("document.querySelector('.agt-output').dataset.same = '1', true");
     await post(page, 'agents.outputText', { ref: 'a5', state: 'ok', text: 'step 1\nstep 2\n', bytes: 100, size: 410, more: true });
     await page.waitFor("document.querySelector('.agt-output').textContent.includes('step 2')", { what: 'the new output' });
@@ -232,15 +289,83 @@ test('a background command shows its output, kept in place while it updates, wit
     await click(page, '[data-act="output-refresh"]');
     await page.frames();
     assert.deepEqual(kinds(sent, 'agents.output').slice(1).map((m) => m.bytes), [400, 100]);
+    assert.equal(await page.evaluate("document.querySelector('.agt-stop-btn').getAttribute('aria-disabled')"), 'true');
+    assert.deepEqual(await text(page, '#agt-stop-reason'), ['Stopping one background task is not available in this version']);
     await post(page, 'agents.outputText', { ref: 'a5', state: 'gone', text: '', bytes: 0, size: 0, more: false });
-    await page.waitFor("document.querySelector('.agt-detail p.muted')?.textContent === 'The output file is not available'", { what: 'the gone state' });
+    await page.waitFor("document.querySelector('.agt-output-status')?.textContent === 'The output file is not available'", { what: 'the gone state' });
+    await click(page, '[data-act="output-toggle"]');
+    assert.equal(await count(page, '.agt-output-box'), 0, 'Output folds');
+    await shot(page, 'detail-shell');
     await clean(page);
   } finally {
     await done();
   }
 });
 
-test('modal: the rest of the panel is inert, Tab wraps inside, Esc closes, a click on the backdrop closes but one inside does not; focus returns to the opener', { skip }, async () => {
+test('the main agent detail: the session name, state, model and tokens in context, and a summary of its agents', { skip }, async () => {
+  const { page, done } = await open(plain());
+  try {
+    await openAgent(page, { index: 0, detail: undefined });
+    assert.deepEqual(await text(page, '.agt-head-detail .agt-title'), ['Session']);
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Working · Opus 4 · 90k tokens in context']);
+    assert.deepEqual(await text(page, '.agt-subhead'), ['3 agents']);
+    assert.deepEqual(await text(page, '.agt-summary'), ['1 finished', '2 running']);
+    assert.equal(await page.evaluate("document.querySelector('.agt-footer').hidden"), true);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+/** One tool row as the host's `toolRows` makes it. */
+const toolRow = (n, extra = {}) => ({ id: `toolu_${n}`, kind: 'run', state: 'done', desc: `step ${n}`, ri: n, body: { t: 'cmd', cmd: `echo ${n}`, cmdCut: false, out: `${n}\n`, outCut: false, lines: 1 }, lines: 1, ...extra });
+
+test('Open transcript widens the dialog to the trace view: the prompt clamped to three lines, the agent\'s tool rows drawn by the transcript renderer, the report and its time; Open in editor; earlier calls; back', { skip }, async () => {
+  const { page, sent, done } = await open(plain(), { width: 1600, height: 900 });
+  try {
+    await openAgent(page, { detail: { ...DETAIL, prompt: 'Line one\nLine two\nLine three\nLine four\nLine five\nLine six', report: 'The final **report**.', reportAt: Date.parse('2026-12-22T09:30:00Z') } });
+    await click(page, '.agt-action');
+    await page.waitFor("document.querySelector('.agt-dialog').dataset.view === 'trace'", { what: 'the trace view' });
+    assert.deepEqual(kinds(sent, 'agents.trace').map((m) => [m.ref, m.before]), [['a2', undefined]]);
+    assert.deepEqual(await text(page, '.agt-view-trace > p'), ['Reading the agent transcript']);
+    await post(page, 'agents.traceRows', { ref: 'a2', state: 'ok', total: 14, from: 12, rows: [toolRow(0), toolRow(1, { state: 'failed' })] });
+    await page.waitFor("document.querySelector('.agt-trace .row')", { what: 'the tool rows' });
+    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-dialog').getBoundingClientRect().width)"), 1000, 'the trace view is 1000 wide');
+    assert.equal(await page.evaluate("document.querySelector('.agt-trace-prompt').classList.contains('clamped')"), true);
+    assert.deepEqual(await text(page, '.agt-trace-prompt .agt-toggle'), ['Show more']);
+    await click(page, '.agt-trace-prompt .agt-toggle');
+    assert.equal(await page.evaluate("document.querySelector('.agt-trace-prompt').classList.contains('clamped')"), false);
+    assert.equal(await count(page, '.agt-trace .row'), 2, 'one row per call, drawn by the transcript renderer');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-trace .row')].map((r) => r.dataset.state)"), ['done', 'failed']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.agt-trace .group-head')).display"), 'none', 'the group header is not drawn: the rows are the agent\'s own');
+    assert.deepEqual(await text(page, '.agt-trace .row .desc'), ['step 0', 'step 1']);
+    await click(page, '.agt-trace .row .chev');
+    await page.waitFor("document.querySelector('.agt-trace .cmd-line')", { what: 'the command box' });
+    assert.match((await text(page, '.agt-trace .cmd-line'))[0], /^\$\s*echo 0/);
+    assert.deepEqual(await text(page, '.agt-trace-report .md'), ['The final report.']);
+    assert.equal(await count(page, '.agt-trace-time'), 1);
+    assert.deepEqual(await text(page, '[data-act="trace-earlier"]'), ['Show 12 earlier tool calls']);
+    await click(page, '[data-act="trace-earlier"]');
+    await page.frames();
+    assert.deepEqual(kinds(sent, 'agents.trace').slice(1).map((m) => m.before), [12]);
+    await post(page, 'agents.traceRows', { ref: 'a2', state: 'ok', total: 14, from: 0, rows: Array.from({ length: 12 }, (_, i) => toolRow(i + 100)) });
+    await page.waitFor("document.querySelectorAll('.agt-trace .row').length === 14", { what: 'the earlier rows before the held ones' });
+    assert.equal(await count(page, '[data-act="trace-earlier"]'), 0);
+    assert.equal(await page.evaluate("document.querySelector('.agt-action').textContent"), 'Open in editor');
+    await click(page, '.agt-action');
+    await page.frames();
+    assert.deepEqual(kinds(sent, 'agents.transcript').map((m) => m.ref), ['a2']);
+    await shot(page, 'trace-1600');
+    await click(page, '.agt-back');
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'detail');
+    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-dialog').getBoundingClientRect().width)"), 520);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('modal: the rest of the panel is inert, Tab wraps inside, Esc closes from anywhere, a click on the backdrop closes but one inside does not; focus returns to the opener', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
     await page.evaluate("document.getElementById('history').focus(), true");
@@ -248,26 +373,24 @@ test('modal: the rest of the panel is inert, Tab wraps inside, Esc closes, a cli
     assert.equal(await page.evaluate("[...document.getElementById('panel').children].filter((c) => !c.classList.contains('agt-layer')).every((c) => c.inert)"), true, 'every other region of the panel is inert');
     await page.evaluate("document.getElementById('history').focus(), true");
     assert.notEqual(await page.evaluate('document.activeElement.id'), 'history', 'the header cannot take the focus');
-    // Tab wraps: the stops are the close cross, then the one row with the roving tab stop; forward from the last goes to the first, Shift+Tab back.
     const tab = (shift) => page.evaluate(`document.querySelector('.agt-dialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: ${shift}, bubbles: true, cancelable: true })), true`);
+    // The stops of the list are the close cross, then the one row with the roving tab stop.
     await page.evaluate("document.querySelector('.agt-row').focus(), true");
     await tab(false);
     assert.equal(await page.evaluate("document.activeElement.className.includes('agt-close')"), true, 'forward from the last stop wraps to the close cross');
     await tab(true);
     assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a1', 'backward from the first stop wraps to the last');
-    // A click inside does not close; on the backdrop it does.
     await click(page, '.agt-row', 1);
-    assert.equal(await page.evaluate("document.querySelector('.agt-layer').hidden"), false);
+    assert.equal(await page.evaluate("document.querySelector('.agt-layer').hidden"), false, 'a click inside does not close');
     await page.evaluate("(() => { const l = document.querySelector('.agt-layer'); l.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); l.click(); })(), true");
     assert.equal(await page.evaluate("document.querySelector('.agt-layer').hidden"), true);
     assert.equal(await page.evaluate('document.activeElement.id'), 'history', 'the focus is back where it was');
-    assert.deepEqual(await page.evaluate("[...document.getElementById('panel').children].some((c) => c.inert)"), false, 'nothing stays inert');
+    assert.equal(await page.evaluate("[...document.getElementById('panel').children].some((c) => c.inert)"), false, 'nothing stays inert');
     assert.deepEqual(kinds(sent, 'agents.open').map((m) => m.open), [true, false]);
-    // Esc from anywhere closes.
     await openDialog(page);
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'list', 'it opens on the list again');
     await page.evaluate("document.body.focus(), document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), true");
     assert.equal(await page.evaluate("document.querySelector('.agt-layer').hidden"), true);
-    // Close cross.
     await openDialog(page);
     await click(page, '.agt-close');
     assert.equal(await page.evaluate("document.querySelector('.agt-layer').hidden"), true);
@@ -277,7 +400,7 @@ test('modal: the rest of the panel is inert, Tab wraps inside, Esc closes, a cli
   }
 });
 
-test('keyboard: arrows, Home and End move between rows with one tab stop; moving does not choose', { skip }, async () => {
+test('keyboard: arrows, Home and End move between rows with one tab stop; Enter chooses a row', { skip }, async () => {
   const { page, done } = await open(plain());
   try {
     await openDialog(page);
@@ -290,37 +413,34 @@ test('keyboard: arrows, Home and End move between rows with one tab stop; moving
     assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a6', 'no wrap past the end');
     await key(page, '.agt-row[data-ref="a6"]', 'Home');
     assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a1');
-    assert.equal(await count(page, '.agt-row[aria-expanded="true"]'), 0);
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'list', 'moving does not choose');
   } finally {
     await done();
   }
 });
 
-test('live: a second-by-second update patches the same nodes, keeps the focus and the open detail, counts the elapsed time, announces a finished row', { skip }, async () => {
+test('live: a second-by-second update patches the same nodes, keeps the focus, counts the elapsed time in the list and in a detail header, announces a finished row, and a vanished row returns to the list', { skip }, async () => {
   const { page, done } = await open(plain());
   try {
     await openDialog(page);
     await page.evaluate("[...document.querySelectorAll('.agt-row')].forEach((e, i) => { e.dataset.tag = String(i); }), true");
-    await click(page, '.agt-row', 1);
-    await post(page, 'agents.detail', { ref: 'a2', prompt: 'p', calls: [], total: 14, canOpen: true, canStop: false });
-    await page.waitFor("document.querySelector('.agt-prompt')", { what: 'the detail' });
     await page.evaluate("document.querySelector('.agt-row[data-ref=\"a4\"]').focus(), true");
-    const before = (await text(page, '.agt-tally'))[1];
-    await page.waitFor(`document.querySelectorAll('.agt-tally')[1].textContent !== ${JSON.stringify(before)}`, { what: 'the clock counting', timeout: 4000 });
-    // Rows change: a2 finishes, a new agent appears first among the running ones, the order changes.
+    const before = (await text(page, '.agt-time'))[1];
+    await page.waitFor(`document.querySelectorAll('.agt-time')[1].textContent !== ${JSON.stringify(before)}`, { what: 'the clock counting', timeout: 4000 });
     const next = [ROWS[0], { ...ROWS[2], ref: 'a7', label: 'newcomer', task: 'fresh', depth: 1 }, ROWS[2], { ...ROWS[1], state: 'done', tokens: 230000 }, ...ROWS.slice(3)];
     await post(page, 'agents.rows', { rev: 2, rows: next, running: runningOf(next) });
-    await page.waitFor("document.querySelector('.agt-count').textContent === '3'", { what: 'the count' });
-    assert.deepEqual(await text(page, '.agt-name').then((n) => n.slice(0, 4)), ['Main agent', 'newcomer', 'helper', 'reviewer']);
+    await page.waitFor("document.querySelector('.agt-row[data-ref=\"a2\"]').dataset.state === 'done'", { what: 'the update' });
+    assert.deepEqual(await text(page, '.agt-name').then((n) => n.slice(0, 4)), ['Session', 'newcomer', 'helper', 'reviewer']);
     assert.deepEqual(await page.evaluate("['a1', 'a2', 'a4'].map((r) => document.querySelector('.agt-row[data-ref=\"' + r + '\"]').dataset.tag)"), ['0', '1', '3'], 'the same nodes, patched');
     assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a4', 'the focus stays on the row it was on');
-    assert.equal(await count(page, '.agt-detail'), 1, 'the open detail stays');
-    assert.equal(await page.evaluate("document.querySelector('.agt-row[data-ref=\"a2\"]').dataset.state"), 'done');
-    await page.waitFor("document.querySelector('.agt-dialog .sr-only').textContent === 'reviewer finished'", { what: 'the announcement' });
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog .sr-only').textContent"), 'reviewer finished');
+    assert.deepEqual(await text(page, '.agt-sub').then((n) => n.slice(0, 4)), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Running', 'Finished']);
+    // A detail header counts the clock too, and a row that vanishes returns to the list.
+    await click(page, '.agt-row[data-ref="a7"]');
+    const meta = (await text(page, '.agt-meta:not([hidden])'))[0];
+    await page.waitFor(`document.querySelector('.agt-meta').textContent !== ${JSON.stringify(meta)}`, { what: 'the header clock', timeout: 4000 });
     await post(page, 'agents.rows', { rev: 3, rows: [ROWS[0]], running: 0 });
-    await page.waitFor("document.querySelectorAll('.agt-row').length === 0", { what: 'the empty state' });
-    assert.equal(await count(page, '.agt-detail'), 0);
-    assert.equal(await page.evaluate("document.querySelector('.agt-count').hidden"), true);
+    await page.waitFor("document.querySelector('.agt-dialog').dataset.view === 'list' && document.querySelectorAll('.agt-row').length === 0", { what: 'the empty list' });
     await clean(page);
   } finally {
     await done();
@@ -337,11 +457,10 @@ test('a large list: the first 200 rows are drawn, "Show earlier agents" adds a p
     await click(page, '.agt-more');
     assert.equal(await count(page, '.agt-row'), 400);
     await page.evaluate("document.querySelector('.agt-row').dataset.tag = 'kept', true");
-    const changed = rows.map((r, i) => (i === 5 ? { ...r, tools: 9999 } : r));
+    const changed = rows.map((r, i) => (i === 5 ? { ...r, task: 'changed task' } : r));
     await post(page, 'agents.rows', { rev: 2, rows: changed, running: runningOf(changed) });
-    await page.waitFor("[...document.querySelectorAll('.agt-tally')].some((e) => e.textContent.includes('9999'))", { what: 'the update' });
+    await page.waitFor("[...document.querySelectorAll('.agt-task')].some((e) => e.textContent === 'changed task')", { what: 'the update' });
     assert.equal(await page.evaluate("document.querySelector('.agt-row').dataset.tag"), 'kept');
-    // Updating the 400 drawn rows twice takes far less than a frame budget times the rows: nothing is rebuilt.
     const ms = await page.evaluate(`(() => { const t0 = performance.now(); window.postMessage({ v: ${protocol.PROTOCOL_VERSION}, type: 'agents.rows', rev: 3, rows: ${JSON.stringify(changed)}, running: 500 }, '*'); return new Promise((r) => setTimeout(() => r(performance.now() - t0), 0)); })()`);
     assert.ok(ms < 500, `an update of a large list took ${Math.round(ms)} ms`);
     await clean(page);

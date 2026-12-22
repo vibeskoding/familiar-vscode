@@ -464,3 +464,28 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 **Not covered.** A session whose process was started outside an editor terminal, or by the vendor's panel (R4 only), a background job started with `/bg` from such a terminal (the variable is carried or not: not tested), and Windows.
 
 **Undo.** `git revert` the B6 commits; for a user: the stop command.
+**The popup's three views (2026-12-22, orchestrator decision A + B after the owner's eleven captures; contract section 19, LC-320 to LC-336).**
+
+| Part | Decision | Why |
+|---|---|---|
+| Frame | 520 wide (the trace view 1000), top-anchored 8.3 under the header and growing down to a limit 8.3 above the bottom, radius 7, a 50 % black overlay over the whole panel. A panel narrower than 568: the dialog is the panel minus 16 (our rule, LC-333; the reference narrow state is not captured). | Sampled values of the captures. |
+| List | Title and "{n} agents" subtitle; the main agent row (session name, "Main agent · model · tokens in context"); the agents as a tree (line at 21.8, a curved tick to each dot) on a 51 pitch with the status word and, at the right, the time over the tokens; a divider and "{n} background tasks" with the command as title and "shell". | LC-324 to LC-327. |
+| Detail | A separate view with a back arrow: status, time and tokens; type, model and mode; the report clamped to five lines (Show more, Show as written); a collapsible Prompt; the number of tool calls; "Open transcript" pinned at the bottom. A command: the Output box (384 high, its end kept in view by `column-reverse`, no script or layout read) and Stop. The main agent: a summary. | LC-328 to LC-331. |
+| Trace | "Open transcript" widens the dialog: the prompt clamped to three lines, the agent's tool calls drawn by the transcript's own group renderer (100 calls a page, "Show N earlier tool calls"), the report and its time; the footer button there is "Open in editor", which opens the agent's own `agent-*.jsonl` with `vscode.open` (streamed by the editor, no text copied into the extension; set read-only for the session when the editor has the command). | LC-332; the paging rule of `fix/no-limits`. |
+| Stop | Disabled, with its reason and a link that opens the terminal, for an agent and for a background command. | The CLI has no per-agent or per-task stop outside its terminal screen (`claude stop` ends the whole job, killing every agent and command); our own fallback (FC-AGT-03 is class "ours", no owner decision covers it), kept disabled until a per-task stop is proven by the spike SPK-P4 (own haiku sessions, temporary HOME). Needed to enable it: a CLI verb or a documented key for one task (SPK-P4), then a write through the existing guarded input channel (never into a waiting session). |
+| Colours | The sampled dark values are `FIXED` entries `agt-*` in `panel-tokens.js`, each with a theme variable as its fallback in `agents-tokens.js`. | Wave 3 colour rule. |
+
+**Data behind the detail (verified against the real files of CLI 2.1.353, shapes only).**
+
+| Field | Source | State |
+|---|---|---|
+| Status, time, tokens (finished) | final `<task-notification>` usage, else the launch or foreground result, else the agent's own file | exists; the running token figure is the context size of the agent's last reply (the CLI's total could not be reproduced) |
+| Agent type, description | `subagent_type` and `description` of the call, `agent-*.meta.json` (`agentType`, `description`, `toolUseId`) | exists |
+| Model | `message.model` of the agent's replies (the label drops the `claude-` prefix, as the composer's) | exists; absent for an agent that has not replied (left out with its dot) |
+| Mode | "background" when the call had `run_in_background` | exists; the foreground word of the reference is not observed, so none is shown |
+| Report | the agent's last text; shown once the agent is no longer running | exists |
+| Prompt, tool calls | first user record, tool_use blocks and their results | exists |
+| Main agent's model and tokens in context | the composer's session facts (`model`, `tokens.used`) | exists |
+| Shell output | the task's `<id>.output` file (read-only, last 64 KiB, grows on request) | exists while the CLI keeps the file |
+| Permission mode of an agent | not found in any sub-agent record | **missing**: would need the CLI to write it; shown nowhere |
+| Stop for one task | none | **missing**, see Stop |

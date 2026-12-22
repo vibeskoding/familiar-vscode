@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { readLines, openRegular } = require('./util');
-const { toolKind, describeFull, contentText } = require('./transcript-items');
+const { toolKind, describeFull, contentText, toolRows } = require('./transcript-items');
 const { visibleLine, visibleText } = require('./visible-text');
 
 const FILE_NAME = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/;
@@ -68,7 +68,7 @@ class SideFiles {
   async refresh(id, file) {
     let entry = this.agents.get(id);
     if (!entry) {
-      entry = { id, file, meta: undefined, offset: 0, tools: new Set(), ctx: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set(), size: 0 };
+      entry = { id, file, meta: undefined, offset: 0, tools: new Set(), ctx: undefined, model: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set(), size: 0 };
       this.agents.set(id, entry);
       entry.meta = await readMeta(path.join(this.dir, `agent-${id}.meta.json`));
     }
@@ -83,7 +83,7 @@ class SideFiles {
     } catch {
       return;
     }
-    if (size < entry.offset) Object.assign(entry, { offset: 0, tools: new Set(), ctx: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set() });
+    if (size < entry.offset) Object.assign(entry, { offset: 0, tools: new Set(), ctx: undefined, model: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set() });
     entry.size = size;
     if (size === entry.offset) return;
     const state = {};
@@ -110,6 +110,7 @@ function fold(entry, line) {
     return;
   }
   if (!isObject(doc) || doc.type !== 'assistant') return;
+  if (isObject(doc.message) && str(doc.message.model) && doc.message.model !== '<synthetic>') entry.model = doc.message.model.slice(0, 80);
   const usage = isObject(doc.message) && isObject(doc.message.usage) ? doc.message.usage : undefined;
   if (usage) {
     const n = (k) => (Number.isFinite(usage[k]) ? usage[k] : 0);
@@ -146,17 +147,17 @@ async function readMeta(file) {
 }
 
 /**
- * The detail of one agent file: `{ prompt, calls, total }` (`calls` the last `max` tool calls in order, `total` all of them). The prompt is
- * the first user record. Streams the file once; O(bytes) time, O(max) space.
+ * The detail of one agent file: `{ prompt, report, reportAt, total }`. The prompt is the first user record; the report is the agent's last
+ * text (its final answer once it has ended); `total` counts its tool calls. Streams the file once; O(bytes) time, O(prompt + report) space.
  */
-async function readDetail(file, { max }) {
+async function readDetail(file) {
   let prompt;
-  const calls = [];
-  let total = 0;
+  let report;
+  let reportAt;
   const seen = new Set();
   for await (const line of readLines(file)) {
-    const user = line.includes('"type":"user"') && prompt === undefined;
-    if (!user && !line.includes('"tool_use"')) continue;
+    const wantsPrompt = prompt === undefined && line.includes('"type":"user"');
+    if (!wantsPrompt && !line.includes('"type":"assistant"')) continue;
     let doc;
     try {
       doc = JSON.parse(line);
@@ -170,14 +171,51 @@ async function readDetail(file, { max }) {
     }
     if (doc.type !== 'assistant') continue;
     for (const block of blocksOf(doc)) {
-      if (block.type !== 'tool_use' || seen.has(block.id)) continue;
-      seen.add(block.id);
-      total += 1;
-      calls.push(callLine(block));
-      if (calls.length > max) calls.shift();
+      if (block.type === 'tool_use') seen.add(block.id);
+      else if (block.type === 'text' && str(block.text).trim()) {
+        report = block.text.trim();
+        reportAt = stamp(doc);
+      }
     }
   }
-  return { prompt, calls, total };
+  return { prompt, report: report === undefined ? undefined : visibleText(report), reportAt: Number.isFinite(reportAt) ? reportAt : undefined, total: seen.size };
+}
+
+/**
+ * A page of the agent's tool calls as the main transcript draws them (the rows of `transcript-items.toolRows`): the calls with index in
+ * `[from, from + count)` (the last `count` when `from` is undefined). Two streaming passes, the second keeps only the records of the
+ * page: O(bytes) time, O(calls ids + page) space. Resolves `{ rows, total, from }`.
+ */
+async function readTrace(file, { cwd, from, count }) {
+  const order = [];
+  for await (const line of readLines(file)) {
+    if (!line.includes('"tool_use"') || !line.includes('"type":"assistant"')) continue;
+    try {
+      const doc = JSON.parse(line);
+      if (isObject(doc) && doc.type === 'assistant') for (const block of blocksOf(doc)) if (block.type === 'tool_use' && str(block.id)) order.push(block.id);
+    } catch {
+      // A line that is not JSON holds no call.
+    }
+  }
+  const start = from === undefined ? Math.max(0, order.length - count) : Math.min(from, order.length);
+  const wanted = new Set(order.slice(start, start + count));
+  const docs = [];
+  if (wanted.size) {
+    for await (const line of readLines(file)) {
+      if (!line.includes('"tool_use') ) continue;
+      let doc;
+      try {
+        doc = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (!isObject(doc) || !blocksOf(doc).some((b) => (b.type === 'tool_use' && wanted.has(b.id)) || (b.type === 'tool_result' && wanted.has(b.tool_use_id)))) continue;
+      docs.push({ doc, time: stamp(doc), nextTime: undefined });
+    }
+  }
+  docs.forEach((d, i) => { d.nextTime = i + 1 < docs.length ? docs[i + 1].time : undefined; });
+  const rows = toolRows(docs, { cwd: str(cwd) }).filter((r) => r.kind !== 'think');
+  return { rows, total: order.length, from: start };
 }
 
 /**
@@ -232,34 +270,4 @@ function shown(k, text) {
   return { k, text: visibleText(cut ? text.slice(0, ITEM_CHARS) : text), ...(cut ? { cut: true } : {}) };
 }
 
-/** The whole agent file as readable plain text for the read-only editor tab: prompt, text and calls, each separated by a blank line. O(bytes). */
-async function readText(file) {
-  const out = [];
-  const byCall = new Map();
-  for await (const line of readLines(file)) {
-    if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
-    let doc;
-    try {
-      doc = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!isObject(doc) || doc.isMeta === true) continue;
-    if (doc.type === 'user') {
-      const text = promptOf(doc);
-      if (text && !out.length) out.push(`Prompt:\n${visibleText(text)}`);
-    } else if (doc.type === 'assistant') {
-      for (const block of blocksOf(doc)) {
-        if (block.type === 'text' && str(block.text).trim()) out.push(visibleText(block.text.trim()));
-        else if (block.type === 'tool_use' && !byCall.has(block.id)) {
-          byCall.set(block.id, true);
-          const { kind, target } = callLine(block);
-          out.push(`> ${kind}: ${target}`);
-        }
-      }
-    }
-  }
-  return `${out.join('\n\n')}\n`;
-}
-
-module.exports = { SideFiles, sideDirOf, readDetail, readTranscript, readText, callLine, FILE_NAME };
+module.exports = { SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine, FILE_NAME };

@@ -401,6 +401,25 @@ const FIXED = Object.freeze({
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
     activity: '#FF9A1F',
+    // Agents popup (contract LC-336, sampled from the owner's captures 2026-12-22); each keeps its theme variable in agents-tokens COLOURS.
+    'agt-surface': '#1D1E1F',
+    'agt-border': '#373839',
+    'agt-backdrop': '#000000', // with agt-backdrop-alpha: a 50 % black overlay over the whole panel
+    'agt-title-ink': '#D6D6D6',
+    'agt-text-ink': '#BFBFBF',
+    'agt-muted-ink': '#A6A6A6',
+    'agt-hover-ink': '#BFBFBF',
+    'agt-hover': '#292A2B',
+    'agt-tree': '#414243',
+    'agt-divider': '#2E2F30',
+    'agt-done': '#5FB983',
+    'agt-box-fill': '#171819',
+    'agt-box-border': '#323334',
+    'agt-prompt-fill': '#2E2E2F',
+    'agt-button-border': '#3B3C3D',
+    'agt-button-ink': '#CCCCCC',
+    'agt-underline': '#838383',
+    'agt-scroll-thumb': '#767676',
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({

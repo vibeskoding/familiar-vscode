@@ -115,5 +115,5 @@ test('the running marks read the one token: no stylesheet names the activity amb
   assert.match(read('composer.css'), /\.cmp-dots i \{[^}]*background: var\(--familiar-activity\)/, 'the agents chip dots');
   assert.match(read('transcript.css'), /\.dots i \{[^}]*background: var\(--familiar-activity\)/, 'the working-line dots');
   assert.match(read('transcript.css'), /\.mark\[data-state="running"\] \{[^}]*solid var\(--familiar-activity\)/, 'the group ring');
-  assert.match(read('agents.css'), /\.agt-mark\[data-state="running"\][^{]*\{[^}]*background: var\(--familiar-activity\)/, 'the agent disc');
+  assert.match(read('agents.css'), /\.agt-mark i \{[^}]*background: var\(--familiar-activity\)/, 'the three dots of a running agent (LC-326)');
 });

@@ -49,6 +49,29 @@
   // The transcript, the composer and the card scripts share this page's one VS Code api (it can be acquired only once).
   window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon });
 
+  // The header and the dock float over the transcript; their measured heights are the transcript's paddings (--familiar-hdr-h, --familiar-cmp-h on the panel).
+  // A ResizeObserver callback runs after layout and before paint, so a bar that grows or shrinks and the paddings that follow it land in one frame; the event
+  // tells the transcript to keep a view at the end at the end. O(1) per resize; no polling.
+  function trackBars() {
+    const header = byId('header');
+    const dock = byId('dock');
+    const heights = new Map();
+    const set = (bar, px) => {
+      if (heights.get(bar) === px) return false;
+      heights.set(bar, px);
+      el.panel.style.setProperty(bar === header ? '--familiar-hdr-h' : '--familiar-cmp-h', `${px}px`);
+      return true;
+    };
+    for (const bar of [header, dock]) set(bar, bar.getBoundingClientRect().height);
+    const watch = new ResizeObserver((entries) => {
+      let changed = false;
+      for (const entry of entries) changed = set(entry.target, entry.borderBoxSize[0].blockSize) || changed;
+      if (changed) window.dispatchEvent(new CustomEvent('familiar:layout'));
+    });
+    for (const bar of [header, dock]) watch.observe(bar);
+  }
+  trackBars();
+
   function setLabel(button, text) {
     button.setAttribute('aria-label', text);
     button.title = text;

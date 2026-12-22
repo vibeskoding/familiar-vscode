@@ -196,10 +196,10 @@ test('tool rows and groups say which tool and which state: name, expanded and pr
   }
 });
 
-test('the tab order follows the layout contract: header, transcript, cards, composer, and every stop is a control', { skip }, async () => {
+test('the tab order follows the layout contract: header, transcript, pane, task list, cards, composer, and every stop is a control', { skip }, async () => {
   const page = await open();
   try {
-    const regionOf = `(() => { const e = document.activeElement; if (e.closest('header')) return 0; if (e.closest('main')) return 1; if (e.closest('aside:not([hidden])')) return 2; if (e.closest('#crd')) return 3; if (e.closest('#composer-region')) return 4; return -1; })()`;
+    const regionOf = `(() => { const e = document.activeElement; if (e.closest('header')) return 0; if (e.closest('main')) return 1; if (e.closest('aside:not([hidden])') || e.closest('#tx-todo')) return 2; if (e.closest('#crd')) return 3; if (e.closest('#composer-region')) return 4; return -1; })()`;
     const seen = [];
     let last = -1;
     for (let i = 0; i < 60; i += 1) {

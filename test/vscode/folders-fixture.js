@@ -91,7 +91,7 @@ function window(options = {}) {
   const stub = stubRun(rows, { configDir: () => run.configDir, cd: options.cd, onCall: options.onCall });
   run = activateExtension({
     settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: options.folders || [FOLDER], claudeInstalled: true, trusted: options.trusted, globalState: options.globalState, workspaceState: options.workspaceState, extensionMode: options.extensionMode,
-    answers: options.answers, quickPick: options.quickPick, openDialog: options.openDialog,
+    answers: options.answers, quickPick: options.quickPick, openDialog: options.openDialog, manifestDefaults: options.manifestDefaults,
   });
   const projects = path.join(run.configDir, 'projects');
   // Every project folder is a repository root (own .git), so the folder groups and the folder pick name it, not this checkout.

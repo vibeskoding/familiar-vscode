@@ -69,7 +69,7 @@ test('the chat panel URL is built only for a valid session id', async () => {
   const run = activateExtension({ claudeInstalled: true, folders: [FOLDER] });
   try {
     for (const sessionId of ['../../x', 'abc', '', undefined, `${SESSION_ID}/../x`]) {
-      await run.fake.vscode.commands.executeCommand('familiar.open', { session: { sessionId, cwd: FOLDER, name: 'x' } });
+      await run.fake.vscode.commands.executeCommand('familiar.openInChatPanel', { session: { sessionId, cwd: FOLDER, name: 'x' } });
     }
     assert.deepEqual(run.fake.state.opened, []);
     assert.equal(run.fake.state.terminals.length, 0);
@@ -81,7 +81,7 @@ test('the chat panel URL is built only for a valid session id', async () => {
 test('a valid session id opens the documented chat panel URL', async () => {
   const run = activateExtension({ claudeInstalled: true, folders: [FOLDER] });
   try {
-    const opening = run.fake.vscode.commands.executeCommand('familiar.open', { session: { sessionId: SESSION_ID, cwd: FOLDER, name: 'x' } });
+    const opening = run.fake.vscode.commands.executeCommand('familiar.openInChatPanel', { session: { sessionId: SESSION_ID, cwd: FOLDER, name: 'x' } });
     await waitFor(() => run.fake.state.opened.length > 0, 'the panel URL');
     assert.deepEqual(run.fake.state.opened, [PANEL_URI]);
     run.dispose();

@@ -66,7 +66,7 @@ test('LC-J03 a session that is being opened at this moment is skipped by a drop,
     t.rows.push(row, job(9, { cwd: a }));
     t.panelAccepts('Chat 1');
     await ready(t);
-    const opening = t.command('familiar.open', { session: row });
+    const opening = t.command('familiar.openInChatPanel', { session: row });
     await waitFor(() => stopping, 'the stop of the hand-off');
     await drop(t, [row], { folder: { path: a } });
     await opening;

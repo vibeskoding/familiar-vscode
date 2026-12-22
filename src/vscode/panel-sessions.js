@@ -108,15 +108,18 @@ class PanelSessions {
   /**
    * New session from the page: pick the folder (this tab's folder first), open a draft tab, start the background session there and
    * attach the tab to it once the agent view lists it. One picker at a time; a failure closes the draft tab and says why once.
+   * A given absolute `given` folder (from `ChatPanels.openNew`) skips the pick; `entry` may then be undefined.
    */
-  async newSession(entry) {
+  async newSession(entry, given) {
     if (!this.starter.available || this.choosing || !requireTrust(panelCopy.copy('hdr.new'))) return;
-    this.choosing = true;
-    let folder;
-    try {
-      folder = await this.chooseFolder(entry);
-    } finally {
-      this.choosing = false;
+    let folder = ids.isAbsolutePath(given) ? given : undefined;
+    if (!folder) {
+      this.choosing = true;
+      try {
+        folder = await this.chooseFolder(entry || { state: {} });
+      } finally {
+        this.choosing = false;
+      }
     }
     if (!folder || this.life.disposed) return;
     const draft = this.panels.openDraft(folder);

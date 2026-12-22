@@ -382,7 +382,8 @@
   color: var(--familiar-cmp-error);
 }
 
-/* Popovers: one container, above the box, opened by a button or by typing / or @. */
+/* Popovers: one container, above the box, opened by a button or by typing / or @. The open motion (a short fade and rise) is our own value:
+   the reference's is unmeasured, so no parity is claimed for it; reduced motion turns it off. */
 .cmp-pop {
   position: absolute;
   inset-inline: 0;
@@ -397,6 +398,32 @@
   border-radius: var(--familiar-cmp-pop-radius);
   background: var(--familiar-cmp-pop-bg);
   box-shadow: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-pop-shadow);
+  animation: cmp-pop-in var(--familiar-cmp-pop-motion) ease-out;
+}
+
+@keyframes cmp-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--familiar-cmp-pop-rise));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp-pop {
+    animation: none;
+  }
+}
+
+/* Below 360 px of popover the hints go, so the labels keep their full text; the hint stays in the row's tooltip. */
+.cmp-pop {
+  container-type: inline-size;
+}
+
+@container (max-width: 360px) {
+  .cmp-pop[data-kind="wide"] .cmp-row-hint,
+  .cmp-pop[data-kind="wide"] .cmp-slider {
+    display: none;
+  }
 }
 
 .cmp-pop[data-kind="small"] {
@@ -404,6 +431,22 @@
   inset-inline-end: 0;
   width: var(--familiar-cmp-pop-small);
   padding: var(--familiar-cmp-pad-x);
+}
+
+/* The mode picker is a centred list, the model picker sits over its footer button; both keep their rows inside a 6 px inset. */
+.cmp-pop[data-kind="mode"],
+.cmp-pop[data-kind="model"] {
+  inset-inline: 0;
+  margin-inline: auto;
+  padding: var(--familiar-cmp-pop-gap) 0;
+}
+
+.cmp-pop[data-kind="mode"] {
+  width: min(var(--familiar-cmp-pop-mode), 100%);
+}
+
+.cmp-pop[data-kind="model"] {
+  width: min(var(--familiar-cmp-pop-model), 100%);
 }
 
 .cmp-filter {
@@ -421,39 +464,91 @@
   font-size: var(--familiar-font-size);
 }
 
+.cmp-filter::placeholder {
+  color: var(--familiar-cmp-placeholder);
+}
+
+/* One grid for the whole list: icon, label, hint, value. Every row is a subgrid of it, so the hints start in one column in every row (LC-093). */
 .cmp-list {
   flex: 1 1 auto;
   min-height: 0;
   margin: 0;
   padding: 0;
+  padding-inline: var(--familiar-cmp-row-inset);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   list-style: none;
+  display: grid;
+  /* The lead and trail tracks are the row's padding: the label starts 12 from the box edge and the value ends 19 from it (LC-092, LC-094). */
+  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-pad-x) - var(--familiar-cmp-icon) - var(--familiar-cmp-pop-gap) * 2), max-content) minmax(0, 1fr) auto calc(var(--familiar-cmp-value-inset) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
+  grid-auto-rows: min-content;
+  column-gap: var(--familiar-cmp-pop-gap);
+  align-content: start;
+}
+
+.cmp-list > * {
+  grid-column: 1 / -1;
+}
+
+/* The scrollbar is 5 wide in the right gutter (LC-099). */
+.cmp-list::-webkit-scrollbar {
+  width: var(--familiar-cmp-scrollbar);
+}
+
+.cmp-list::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-cmp-scrollbar);
+  background: var(--familiar-cmp-scrollbar-thumb);
+}
+
+/* A row without a hint lets its label run over the hint column, so only rows with a hint decide where that column starts (LC-093). */
+.cmp-row[data-bare="true"] .cmp-row-label {
+  grid-column: 3 / 5;
+}
+
+.cmp-row[data-bare="true"] .cmp-row-hint {
+  display: none;
+}
+
+.cmp-row[data-bare="true"][data-plain="true"] .cmp-row-label {
+  grid-column: 3 / 6;
+}
+
+.cmp-row[data-plain="true"] .cmp-row-hint {
+  grid-column: 4 / 6;
 }
 
 .cmp-section {
   box-sizing: border-box;
   height: var(--familiar-cmp-section-height);
-  padding: 0 var(--familiar-cmp-pad-x);
+  padding: 0 calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);
   line-height: var(--familiar-cmp-section-height);
 }
 
+.cmp-sep {
+  height: var(--familiar-divider-width);
+  margin: var(--familiar-cmp-sep-before) calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset)) var(--familiar-cmp-sep-after);
+  background: var(--familiar-cmp-separator);
+}
+
 .cmp-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--familiar-cmp-pop-gap);
   box-sizing: border-box;
   height: var(--familiar-cmp-row-height);
-  margin: 0 var(--familiar-cmp-row-inset);
-  padding: 0 calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
   border-radius: var(--familiar-cmp-btn-radius);
   cursor: pointer;
 }
 
-.cmp-row:hover,
-.cmp-row[aria-selected="true"] {
+.cmp-row:hover {
   background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-row[aria-selected="true"] {
+  outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
+  outline-offset: calc(var(--familiar-focus-width) * -1);
 }
 
 .cmp-row[aria-disabled="true"] {
@@ -466,11 +561,13 @@
 }
 
 .cmp-row-label {
-  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .cmp-row-hint {
-  flex: 1 1 auto;
+  grid-column: 4;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -480,20 +577,148 @@
 }
 
 .cmp-row-value {
-  flex: none;
+  grid-column: 5;
+  display: flex;
+  justify-content: flex-end;
+  margin-inline-end: calc(var(--familiar-cmp-pop-gap) * -1);
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);
 }
 
+/* Empty cells that hold the lead and trail tracks open. */
+.cmp-row::before,
+.cmp-row::after {
+  content: "";
+}
+
+/* A row with a one-line effect under its label (the mode picker). */
+.cmp-pop[data-kind="mode"] .cmp-list {
+  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(0, 1fr) calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row {
+  grid-template-rows: auto auto;
+  height: auto;
+  min-height: var(--familiar-cmp-row-height-tall);
+  align-content: center;
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row-hint {
+  white-space: normal;
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row > svg,
+.cmp-pop[data-kind="mode"] .cmp-row > span:first-child {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row-label {
+  grid-column: 3;
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row::after {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row[data-current="true"] {
+  opacity: 1;
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row-value {
+  display: none;
+}
+
+.cmp-pop[data-kind="mode"] .cmp-row-hint {
+  grid-column: 3;
+}
+
+.cmp-slider {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: var(--familiar-cmp-slider-width);
+  height: var(--familiar-cmp-slider-height);
+  padding: 0 calc((var(--familiar-cmp-slider-thumb) - var(--familiar-cmp-slider-dot)) / 2);
+}
+
+.cmp-slider-dot {
+  width: var(--familiar-cmp-slider-dot);
+  height: var(--familiar-cmp-slider-dot);
+  border-radius: 50%;
+  background: var(--familiar-divider);
+}
+
+.cmp-slider-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--cmp-level) * (var(--familiar-cmp-slider-width) - var(--familiar-cmp-slider-thumb)) / 4);
+  width: var(--familiar-cmp-slider-thumb);
+  height: var(--familiar-cmp-slider-thumb);
+  border-radius: 50%;
+  background: var(--familiar-cmp-button-bg);
+  transform: translateY(-50%);
+}
+
+.cmp-switch {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: var(--familiar-cmp-switch-width);
+  height: var(--familiar-cmp-switch-height);
+  padding: var(--familiar-cmp-switch-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
+  border-radius: var(--familiar-cmp-switch-height);
+}
+
+.cmp-switch::before {
+  content: "";
+  width: var(--familiar-cmp-switch-thumb);
+  height: var(--familiar-cmp-switch-thumb);
+  border-radius: 50%;
+  background: var(--familiar-muted);
+}
+
+.cmp-switch[data-on="true"] {
+  justify-content: flex-end;
+  border-color: var(--familiar-cmp-button-bg);
+  background: var(--familiar-cmp-button-bg);
+}
+
+.cmp-switch[data-on="unknown"] {
+  justify-content: center;
+  border-style: dashed;
+}
+
+.cmp-switch[data-on="unknown"]::before {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.cmp-sr {
+  position: absolute;
+  width: var(--familiar-divider-width);
+  height: var(--familiar-divider-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cmp-switch[data-on="true"]::before {
+  background: var(--familiar-cmp-button-fg);
+}
+
 .cmp-note-row {
-  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
+  padding: var(--familiar-cmp-pop-gap) calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);
 }
 
 .cmp-version {
   flex: none;
-  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-value-inset) var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
   text-align: end;
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);

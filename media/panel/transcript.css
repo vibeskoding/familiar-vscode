@@ -582,6 +582,11 @@ figure.diagram {
   transition: opacity var(--familiar-tx-fade);
 }
 
+.actions-row .icon-button,
+.actions-row .msg-time {
+  color: var(--familiar-ref-muted);
+}
+
 .actions-row .msg-time {
   margin: 0;
   margin-inline-start: auto;
@@ -629,8 +634,8 @@ figure.diagram {
 }
 
 .actions-row .bookmark[aria-pressed="true"] {
-  /* The pressed look of a header toggle is the accent colour (LC-026); the reply's solid bookmark stays in the icon colour (LC-048). */
-  color: var(--familiar-icon);
+  /* The pressed look of a header toggle is the accent colour (LC-026); the reply's solid bookmark keeps the colour of the other action glyphs (LC-048). */
+  color: var(--familiar-ref-muted);
 }
 
 .bookmark .solid,

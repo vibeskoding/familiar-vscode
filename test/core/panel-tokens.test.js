@@ -36,8 +36,8 @@ test('every colour is a Visual Studio Code theme variable, none a value', () => 
   for (const [name, value] of Object.entries(tokens.ALL)) assert.deepEqual(tokens.literalColours(value), [], name);
 });
 
-test('toCss: one --familiar- property per token, in a :root rule, and nothing else', () => {
-  const out = tokens.toCss();
+test('toCss: one --familiar- property per token, in a :root rule, then only the fixed colours of the theme kinds', () => {
+  const out = tokens.toCss().replace(tokens.toFixedCss(), '');
   assert.match(out, /^:root \{\n[\s\S]*\n\}\n$/);
   const names = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
   assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
@@ -118,5 +118,5 @@ test('FIXED: the one table of fixed hex values; each role exists with a theme-va
     assert.deepEqual(tokens.literalColours(tokens.ALL[name]), [], name);
   }
   assert.equal(tokens.toCss().includes('#'), false, 'the :root block holds no literal colour');
-  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'table-fill': '#1C1D1E', 'table-border': '#323334', 'scrollbar-thumb': '#737373' });
+  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'table-border': '#323334', 'scrollbar-thumb': '#737373' });
 });

@@ -203,6 +203,9 @@ const COLOURS = Object.freeze({
   removed: 'var(--vscode-gitDecoration-deletedResourceForeground)',
   hover: 'var(--vscode-toolbar-hoverBackground)',
   pressed: 'var(--vscode-toolbar-activeBackground)',
+  // Option C (owner, 2026-12-22): a measured colour that no theme variable matches within dE 3 is a FIXED value per theme kind (FIXED below); this variable
+  // is the nearest one and the fallback for every kind without a measured value. Muted text and action glyphs of the reference, #989899 in 2026 Dark (F5): input.placeholderForeground #989898, dE 0.6 in Dark Modern.
+  'ref-muted': 'var(--vscode-input-placeholderForeground)',
   // Toggled-on glyph (LC-026): the accent colour; contract names no variable, a link colour keeps contrast in every theme.
   accent: 'var(--vscode-textLink-foreground)',
   focus: 'var(--vscode-focusBorder)',
@@ -264,6 +267,7 @@ const FIXED = Object.freeze({
     'code-text': '#DEDEDE',
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
     meta: '#989899', // F5: ref meta text of a tool row
+    'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
     'table-fill': '#1C1D1E',
     'table-border': '#323334',
     'scrollbar-thumb': '#737373',
@@ -281,7 +285,7 @@ const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|o
 /** The full custom property name of token `name`. */
 const prop = (name) => `${PREFIX}${name}`;
 
-/** `:root { --familiar-...: ...; }`, one property per token, in a stable order. O(tokens). */
+/** `:root { --familiar-...: ...; }`, one property per token, in a stable order, O(tokens). */
 function toCss() {
   const lines = Object.entries(ALL).map(([name, value]) => `  ${prop(name)}: ${value};`);
   return `:root {\n${lines.join('\n')}\n}\n`;

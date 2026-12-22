@@ -9,29 +9,84 @@ const path = require('path');
 const FILE = 'settings.json';
 const LOCAL_FILE = 'settings.local.json';
 const FILE_MODE = 0o600;
-/** The keys the panel reads and may write; nothing else is ever touched. */
-const KEYS = Object.freeze(['switchModelsOnFlag', 'ultracode']);
+const isBoolean = (value) => typeof value === 'boolean';
+/** The cache lifetimes the CLI accepts for `promptCacheTtl` (the footer clock's lifetime choice); it ignores any other value. */
+const CACHE_TTLS = Object.freeze(['5m', '1h']);
+const isCacheTtl = (value) => CACHE_TTLS.includes(value);
+/** The keys the panel reads, each with the test of the values it accepts. `ultracode` is read only (the CLI writes it); nothing else is ever touched. */
+const VALID = Object.freeze({ switchModelsOnFlag: isBoolean, ultracode: isBoolean, promptCacheTtl: isCacheTtl });
+const READ_KEYS = Object.freeze(Object.keys(VALID));
+/** The keys a caller writes: the menu switch and the lifetime of the cache clock. */
+const WRITE_KEYS = Object.freeze(['switchModelsOnFlag', 'promptCacheTtl']);
+/** The most a settings file may hold: a real one is a few KB; a bigger file (or a device) is unreadable, never parsed. A bound against memory exhaustion, not a product limit. */
+const MAX_BYTES = 1024 * 1024;
+/** A file that does not deliver its bytes (a pipe nobody writes to, a stalled mount) is given up after this long. */
+const READ_TIMEOUT_MS = 3000;
+const NOFOLLOW = fs.constants.O_NOFOLLOW || 0;
+const NONBLOCK = fs.constants.O_NONBLOCK || 0;
 
-async function readJson(file) {
+/**
+ * The text of a settings file, read through one handle, or a rejection: opened with O_NOFOLLOW and O_NONBLOCK (a link, or a pipe, never blocks or is followed; on a
+ * platform without them a link is refused by `lstat` first), it must be a regular file (`fstat` on the handle, so nothing can be swapped in after the check), at most
+ * MAX_BYTES (at most MAX_BYTES + 1 bytes are read; more is refused, never parsed), within READ_TIMEOUT_MS. Async only. O(MAX_BYTES).
+ */
+async function boundedText(file, { maxBytes = MAX_BYTES, timeoutMs = READ_TIMEOUT_MS } = {}) {
+  if (!NOFOLLOW) {
+    const st = await fs.promises.lstat(file);
+    if (st.isSymbolicLink()) throw Object.assign(new Error('a link'), { code: 'ELINK' });
+  }
+  const handle = await fs.promises.open(file, fs.constants.O_RDONLY | NOFOLLOW | NONBLOCK);
+  let timer;
   try {
-    const value = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    const st = await handle.stat();
+    if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'ENOTFILE' });
+    if (st.size > maxBytes) throw Object.assign(new Error('too big'), { code: 'ETOOBIG' });
+    const buffer = Buffer.alloc(Math.min(maxBytes + 1, st.size + 1));
+    const reading = (async () => {
+      let total = 0;
+      for (;;) {
+        if (total === buffer.length) throw Object.assign(new Error('too big'), { code: 'ETOOBIG' });
+        const { bytesRead } = await handle.read(buffer, total, buffer.length - total, null);
+        if (bytesRead === 0) return total;
+        total += bytesRead;
+      }
+    })();
+    const timeout = new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error('timed out'), { code: 'ETIMEOUT' })), timeoutMs);
+      if (timer.unref) timer.unref();
+    });
+    const total = await Promise.race([reading, timeout]);
+    return buffer.toString('utf8', 0, total);
+  } finally {
+    clearTimeout(timer);
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/** The settings object of `file`, or undefined for a file that is missing, unreadable, too big, not a regular file, not JSON or not an object (one quiet line to `log` for the odd ones). */
+async function readJson(file, log) {
+  try {
+    const value = JSON.parse(await boundedText(file));
     return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT' && log) log(`settings: ${path.basename(file)} ignored (${err.code || 'not JSON'})`);
     return undefined;
   }
 }
 
 /**
- * The boolean value of each key in KEYS, or absent when no file sets it: the user file, then the project files of `cwd` (`.claude/settings.json`,
- * `.claude/settings.local.json`) over it, as the CLI orders them. Never throws. O(files).
+ * The boolean value of each key in READ_KEYS, or absent when no file sets it: the user file (a link into the config folder is a deliberate layout and is followed;
+ * any other link is not), then the project files of `cwd` (`.claude/settings.json`, `.claude/settings.local.json`) over it, as the CLI orders them. Project files are read
+ * only when `trusted` is true (the folder is in a trusted workspace; decision 24) and never through a link. Every file is read with the bounds of `boundedText`. Never throws. O(files).
  */
-async function read({ configDir, cwd }) {
-  const files = [path.join(configDir, FILE)];
-  if (cwd) files.push(path.join(cwd, '.claude', FILE), path.join(cwd, '.claude', LOCAL_FILE));
+async function read({ configDir, cwd, trusted = false, log }) {
   const out = {};
+  const user = await targetOf(path.join(configDir, FILE), configDir);
+  const files = user ? [user] : [];
+  if (cwd && trusted === true) files.push(path.join(cwd, '.claude', FILE), path.join(cwd, '.claude', LOCAL_FILE));
   for (const file of files) {
-    const json = await readJson(file);
-    if (json) for (const key of KEYS) if (typeof json[key] === 'boolean') out[key] = json[key];
+    const json = await readJson(file, log);
+    if (json) for (const key of READ_KEYS) if (VALID[key](json[key])) out[key] = json[key];
   }
   return out;
 }
@@ -91,22 +146,51 @@ async function replace(file, text, mode) {
 }
 
 /**
+ * `text` with `key` set to `value`, every other byte kept (numbers, escapes, key order, comments' absence): an existing top-level boolean is replaced in place when its
+ * name appears once in the text; a missing key is added after the last member, with the indent, line ends and final newline of the file. Undefined when that cannot be done
+ * safely (the name appears more than once), and the file is then left alone. `json` is the parsed `text` (an empty object for an empty file). O(text).
+ */
+function splice(text, key, value, json) {
+  const crlf = typeof text === 'string' && text.includes('\r\n');
+  const nl = crlf ? '\r\n' : '\n';
+  const literal = JSON.stringify(value);
+  if (text === undefined || !text.trim()) return `{${nl}${DEFAULT_INDENT}"${key}": ${literal}${nl}}${nl}`;
+  if (key in json) {
+    const pattern = new RegExp(`("${key}"\\s*:\\s*)(true|false|"(?:[^"\\\\]|\\\\.)*")`, 'g');
+    const found = text.match(pattern) || [];
+    return found.length === 1 ? text.replace(pattern, `$1${literal}`) : undefined;
+  }
+  const close = text.lastIndexOf('}');
+  let last = close - 1;
+  while (last >= 0 && /\s/.test(text[last])) last -= 1;
+  if (close < 0 || last < 0) return undefined;
+  const indent = indentOf(text);
+  const member = indent === 0 ? `"${key}":${literal}` : `"${key}": ${literal}`;
+  const comma = text[last] === '{' ? '' : ',';
+  const head = text.slice(0, last + 1);
+  const tail = text.slice(last + 1);
+  if (indent === 0) return `${head}${comma}${member}${tail}`;
+  return `${head}${comma}${nl}${indent}${member}${/^\s*\n/.test(tail) || /^\s*\r\n/.test(tail) ? tail : nl + tail}`;
+}
+
+/**
  * Set `key` to `value` in the user settings file. Resolves `{ ok: true, changed }` (`changed: false`: the file already held the value, nothing was
  * written), or `{ ok: false, reason }` with `key` (not one the panel may write), `parse` (the file exists and is not plain JSON: it is not repaired),
  * `link` (a symbolic link to somewhere outside the config folder) or `write`. Every other key of the file stays, in its order, with its indent, line
  * ends and final newline; the first write copies the file to `settings.json.familiar-bak` (an existing backup is never replaced); the mode of the file is
  * kept (0600 for a file made here). Atomic; async fs only; nothing of the file is logged. O(file size).
  */
-async function write({ configDir, key, value }) {
-  if (!KEYS.includes(key) || typeof value !== 'boolean') return { ok: false, reason: 'key' };
+async function writeNow({ configDir, key, value }) {
+  if (!WRITE_KEYS.includes(key) || !VALID[key](value)) return { ok: false, reason: 'key' };
   const file = await targetOf(path.join(configDir, FILE), configDir);
   if (!file) return { ok: false, reason: 'link' };
   let text;
   let mode = FILE_MODE;
   try {
-    text = await fs.promises.readFile(file, 'utf8');
+    text = await boundedText(file);
     mode = (await fs.promises.stat(file)).mode & 0o777;
   } catch (err) {
+    if (err.code === 'ETOOBIG' || err.code === 'ENOTFILE') return { ok: false, reason: 'parse' };
     if (err.code !== 'ENOENT') return { ok: false, reason: 'write' };
   }
   let json = {};
@@ -119,11 +203,8 @@ async function write({ configDir, key, value }) {
     if (json === null || typeof json !== 'object' || Array.isArray(json)) return { ok: false, reason: 'parse' };
   }
   if (json[key] === value) return { ok: true, changed: false };
-  json[key] = value;
-  const crlf = text !== undefined && text.includes('\r\n');
-  let out = JSON.stringify(json, null, indentOf(text || ''));
-  if (crlf) out = out.replace(/\n/g, '\r\n');
-  if (text === undefined || /\n\s*$/.test(text)) out += crlf ? '\r\n' : '\n';
+  const out = splice(text, key, value, json);
+  if (out === undefined) return { ok: false, reason: 'parse' };
   try {
     await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     if (text !== undefined) await backupOnce(file);
@@ -134,4 +215,15 @@ async function write({ configDir, key, value }) {
   }
 }
 
-module.exports = { KEYS, read, write };
+/** One write at a time per settings file in this process (the toggle and another caller in two panels), so the second reads what the first wrote. */
+const queues = new Map();
+function write(options) {
+  const file = path.join(String(options && options.configDir), FILE);
+  const run = (queues.get(file) || Promise.resolve()).then(() => writeNow(options));
+  const tail = run.catch(() => undefined);
+  queues.set(file, tail);
+  tail.then(() => { if (queues.get(file) === tail) queues.delete(file); });
+  return run;
+}
+
+module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, boundedText, read, write };

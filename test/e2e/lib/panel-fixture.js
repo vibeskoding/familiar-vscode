@@ -39,4 +39,7 @@ const attachActivity = () => session.attachLog().filter((e) => e.kind !== 'detac
  */
 const isScreenRead = (args) => args[0] === 'attach' && args.length === 2;
 
-module.exports = { isScreenRead, LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity };
+/** What reached the fake attach apart from its start and end: input only. A screen read writes nothing. */
+const inputActivity = () => attachActivity().filter((e) => e.kind !== 'attach');
+
+module.exports = { inputActivity, isScreenRead, LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity };

@@ -11,7 +11,7 @@ const { describe, it, before, beforeEach, afterEach, after } = require('node:tes
 const session = require('../lib/session');
 const records = require('../lib/records');
 const { PanelPage } = require('../lib/panel');
-const { LOGIN, seed, makeIdle, attachedBytes, attachActivity } = require('../lib/panel-fixture');
+const { LOGIN, seed, makeIdle, attachedBytes, inputActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -73,7 +73,7 @@ describe('Decision digest: a card in the panel and the click that answers it (fa
     assert.equal(await page.click(`${BUTTON}[data-i="1"]`), true);
     await waitFor('the text in the composer', async () => (await composerText()) === 'Q2: Wait', { timeoutMs: SEND_BOUND_MS });
     await waitPast(SETTLE_AND_CONFIRM_MS, 'nothing may be written to the session');
-    assert.deepEqual(attachActivity(), [], 'no attach, no byte');
+    assert.deepEqual(inputActivity(), [], 'no byte is written (a screen read may attach)');
   });
 
   for (const [name, label] of [['a label over 200 characters', LONG_LABEL], ['a label with an @ mention', 'Read @src/core/secret.js first'], ['a label that is a slash command', '/clear and start over']]) {
@@ -82,7 +82,7 @@ describe('Decision digest: a card in the panel and the click that answers it (fa
       assert.equal(await page.click(`${BUTTON}[data-i="0"]`), true);
       await waitFor('the text in the composer', async () => (await composerText()) === `Q3: ${label}`, { timeoutMs: SEND_BOUND_MS });
       await waitPast(SETTLE_AND_CONFIRM_MS, 'nothing may be written to the session');
-      assert.deepEqual(attachActivity(), [], 'no attach, no byte');
+      assert.deepEqual(inputActivity(), [], 'no byte is written (a screen read may attach)');
     });
   }
 
@@ -102,7 +102,7 @@ describe('Decision digest: a card in the panel and the click that answers it (fa
     }, BUTTON);
     assert.match(await page.inner((d) => d.getElementById('tx-rows').innerText), /Replaced by a newer version/);
     await waitPast(SETTLE_AND_CONFIRM_MS, 'nothing may have been written while the card was replaced');
-    assert.deepEqual(attachActivity(), [], 'the replaced revision sent nothing');
+    assert.deepEqual(inputActivity(), [], 'the replaced revision sent nothing');
     assert.equal(await page.click(`${BUTTON}[data-i="0"]`), true);
     await waitFor('the paste of the NEW revision', () => attachedBytes() === PASTE('Q4: Option C'), { timeoutMs: SEND_BOUND_MS });
   });

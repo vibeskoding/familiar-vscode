@@ -74,6 +74,8 @@ describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
 
   it('at low usage the session menu has Compact Conversation: two clicks send /compact once, the row animates and the divider appears', async () => {
     await open(lowUsage);
+    // The usage arrives with the next state of the session, after the composer knows that it is live.
+    await page.wait('the context ring', (d) => !d.getElementById('cmp-ring').hidden);
     const before = await state(page);
     assert.equal(before.ring, true, 'the ring shows at every level');
     assert.equal(before.menuItem, true);

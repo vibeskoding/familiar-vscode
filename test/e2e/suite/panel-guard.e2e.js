@@ -16,6 +16,7 @@ const { tabLabels, PanelPage } = require('../lib/panel');
 const { startOrphan, killOrphans, IDLE } = require('../lib/processes');
 const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
+const { attachedBytes, isScreenRead } = require('../lib/panel-fixture');
 
 const [HELD] = SAVED;
 const UNKNOWN = /already runs \(pid \d+\) in a terminal or in a window Familiar cannot identify/;
@@ -115,6 +116,7 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
   it('a live background job of this project is not a fork risk: Open shows its tab (control)', async () => {
     await waitFor('Fix the login bug in Background', async () => (await session.backgroundTexts()).some((t) => t.includes('Fix the login bug')));
     await session.openRow('Background', 'Fix the login bug', { what: 'its tab', until: () => tabLabels().includes('Fix the login bug') });
-    assert.deepEqual(didNothing().cliOtherThanListing, [], 'and nothing was attached to it');
+    assert.deepEqual(didNothing().cliOtherThanListing.filter((a) => !isScreenRead(a)), [], 'nothing was started, stopped or resumed');
+    assert.equal(attachedBytes(), '', 'and nothing was written to it');
   });
 });

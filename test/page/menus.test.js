@@ -95,6 +95,12 @@ test('LC-090 to LC-100: the command menu is a popover above the box with the fil
     near(versionText, 19, 'the version line ends 19 from the right edge');
     const switches = await page.evaluate("[...document.querySelectorAll('.cmp-switch')].map((s) => [Math.round(s.getBoundingClientRect().width), Math.round(s.getBoundingClientRect().height), s.dataset.on])");
     assert.deepEqual(switches.slice(0, 1), [[32, 18, 'true']], 'the Workflows switch is on, 32 x 18');
+    await page.evaluate("document.querySelector('.cmp-slider').scrollIntoView({ block: 'center' }), true");
+    const slider = await rect(page, '.cmp-slider');
+    const popNow = await rect(page, '#cmp-pop');
+    assert.deepEqual([Math.round(slider.width), Math.round(slider.height)], [77, 18], 'the effort track is 77 x 18 (LC-097)');
+    near(popNow.right - slider.right, 19, 'controls end 19 from the right edge (LC-094)');
+    await page.evaluate("document.querySelector('.cmp-list').scrollTop = 0, true");
     await shot(page, 'command-menu');
   } finally {
     await page.close();

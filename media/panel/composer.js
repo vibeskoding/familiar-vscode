@@ -247,12 +247,21 @@
     el.text.setAttribute('aria-activedescendant', all[active].id);
   }
 
+  /** The effort track of the menu row (LC-097): five dots and a thumb on the current one; it only shows the level, the row opens the picker. */
+  function slider(level) {
+    const track = h('span', { cls: 'cmp-slider', attrs: { 'aria-hidden': 'true' } }, EFFORT_LEVELS.map(() => h('span', { cls: 'cmp-slider-dot' })));
+    track.style.setProperty('--cmp-level', String(level));
+    track.append(h('span', { cls: 'cmp-slider-thumb' }));
+    return track;
+  }
+
   /** A switch row's state: true or false only when the host read it, otherwise null (unknown, drawn neutral and exposed as mixed). */
   const switchState = (r) => (typeof r.on === 'boolean' ? r.on : null);
 
   /** A row of a popover: icon, label, hint and value; `run` is its action. */
-  function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current }) {
+  function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current, level }) {
     const slot = h('span', { cls: 'cmp-row-value', text: value || '' });
+    if (Number.isInteger(level) && level >= 0) slot.append(slider(level));
     const isSwitch = on === true || on === false || on === null;
     if (isSwitch) slot.append(h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }));
     const node = h('li', { cls: 'cmp-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-disabled': String(Boolean(off)), tabindex: '-1' } }, [
@@ -266,6 +275,7 @@
     }
     if (tone) node.dataset.tone = tone;
     if (current) node.dataset.current = 'true';
+    if (!hint) node.dataset.bare = 'true';
     node.addEventListener('click', () => {
       if (!off) run();
     });
@@ -301,7 +311,7 @@
       out.push(h('li', { cls: 'cmp-section', text: section.label, attrs: { role: 'presentation' } }));
       for (const r of rows) {
         out.push(r.state === 'note' ? h('li', { cls: 'cmp-note-row', text: r.label, attrs: { role: 'presentation' } })
-          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.switch ? switchState(r) : undefined, run: () => runRow(r) }));
+          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? EFFORT_LEVELS.indexOf(session.effort) : undefined, run: () => runRow(r) }));
       }
     }
     if (q) {

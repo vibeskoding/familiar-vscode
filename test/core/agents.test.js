@@ -470,3 +470,27 @@ test('the state colours of the Agents window are the sidebar\'s (docs/status-ico
     for (const [status, colour] of Object.entries(PALETTE[theme])) assert.equal(tokens.FIXED[selector][`agt-${status}`], colour, `${theme} ${status}`);
   }
 });
+
+test('a continued session: links to an earlier session\'s agent files are no agents of this one; a quiet file-only agent never runs; one agent id is counted once', async () => {
+  const fx = fixture();
+  writeMain(fx.file, [
+    agentCall('toolu_1', { bg: true }), result('toolu_1', { isAsync: true, agentId: 'own1' }),
+    agentCall('toolu_2', { bg: true, at: 6 }), result('toolu_2', { isAsync: true, agentId: 'own1' }),
+  ]);
+  const now = T0 + 20 * 60000;
+  writeSide(fx.dir, 'own1', [sideAssistant('own1', [], { at: 1199 })], { agentType: 'x', toolUseId: 'toolu_2' });
+  writeSide(fx.dir, 'quiet1', [sideAssistant('quiet1', [], { at: 2 })], { agentType: 'x', toolUseId: 'toolu_old' });
+  const earlier = path.join(fx.root, 'earlier');
+  fs.mkdirSync(earlier);
+  writeSide(earlier, 'linked1', [sideAssistant('linked1', [], { at: 1199 })]);
+  fs.symlinkSync(path.join(earlier, 'agent-linked1.jsonl'), path.join(fx.dir, 'agent-linked1.jsonl'));
+  fs.symlinkSync(path.join(earlier, 'gone.jsonl'), path.join(fx.dir, 'agent-broken1.jsonl'));
+  const ledger = new MainLedger({ file: fx.file });
+  await ledger.update();
+  const side = new SideFiles({ dir: fx.dir });
+  await side.update();
+  const rows = buildRows({ ledger, side: side.agents, now, live: true, working: true });
+  const agents = rows.filter((r) => r.kind === 'agent');
+  assert.deepEqual(agents.map((r) => [r.file, r.state]), [['own1', 'running'], ['quiet1', 'done']]);
+  assert.equal(runningCount(rows), 1);
+});

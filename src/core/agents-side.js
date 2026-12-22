@@ -50,11 +50,14 @@ class SideFiles {
     this.agents = new Map();
   }
 
-  /** Read the folder and every changed file once; resolves to the summaries. A missing folder is an empty list. */
+  /**
+   * Read the folder and every changed file once; resolves to the summaries. A missing folder is an empty list. Only regular files are
+   * this session's agents: the CLI links the files of an earlier session's agents into the folder of the session that continues it.
+   */
   async update() {
     let names;
     try {
-      names = await fs.promises.readdir(this.dir);
+      names = (await fs.promises.readdir(this.dir, { withFileTypes: true })).filter((d) => d.isFile()).map((d) => d.name);
     } catch {
       this.agents.clear();
       return this.agents;

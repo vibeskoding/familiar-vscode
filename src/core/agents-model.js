@@ -10,7 +10,8 @@
 //    belongs to the turn in progress (it started after the last prompt and the session works); a background call started in this process
 //    (after the job's start time, when known) and, for an agent with its own file, whose file grew within BG_QUIET_MS;
 //  - anything else has no result and no sign of life: "unknown" (shown "No result"), never "running";
-//  - an agent that only its own file shows (started by another agent) is running while its parent runs and its file still grows
+//  - an agent that only its own file shows (started by another agent) is running while its file grows: written within
+//    NESTED_QUIET_MS, or within BG_QUIET_MS under a parent agent that runs. The main agent as parent is no sign of life
 //    (**[UNVERIFIED]**: no record of the CLI says when such an agent ended; `NESTED_QUIET_MS` is the heuristic).
 const { END_STATE } = require('./agents-ledger');
 const { visibleLine } = require('./visible-text');
@@ -81,8 +82,7 @@ function buildRows({ ledger, side, now, live, working, waiting, since, main = {}
   const claimed = new Set();
   const ledgers = [ledger, ...[...side.values()].map((e) => e.shells).filter(Boolean)];
   const stopped = new Set(ledgers.flatMap((l) => [...(l.stopped || [])]));
-  for (const call of ledger.calls.values()) {
-    if (call.kind !== 'agent') continue;
+  for (const call of latestPerAgent(ledger)) {
     const note = ledger.noteOf(call);
     const entry = byAgentId.get(call.agentId || (note && note.taskId)) || byUse.get(call.id);
     const state = stateOfCall(call, note, facts, { now, entry, stopped, lastPromptAt: ledger.lastPromptAt });
@@ -98,6 +98,17 @@ function buildRows({ ledger, side, now, live, working, waiting, since, main = {}
   addNested({ nodes, side, claimed, now, facts, stopped });
   addCommands({ nodes, ledger, side, now, facts, stopped });
   return order(nodes, { main, facts, working });
+}
+
+/** The agent calls of the transcript, one per agent id: a later call that names the same agent replaces the earlier one. O(calls). */
+function latestPerAgent(ledger) {
+  const byId = new Map();
+  for (const call of ledger.calls.values()) {
+    if (call.kind !== 'agent') continue;
+    const note = ledger.noteOf(call);
+    byId.set(call.agentId || (note && note.taskId) || call.id, call);
+  }
+  return byId.values();
 }
 
 const DEAD_OWNER = new Set(['stopped', 'failed']);
@@ -132,9 +143,9 @@ function addNested({ nodes, side, claimed, now, facts, stopped }) {
   const stateOf = new Map(nodes.filter((n) => n.file).map((n) => [n.file, n.state]));
   const pending = new Map([...side.values()].filter((e) => !claimed.has(e.id)).map((e) => [e.id, e]));
   const add = (entry, parentId) => {
-    const parentState = parentId ? stateOf.get(parentId) : 'running';
-    const recent = Number.isFinite(entry.lastAt) && now - entry.lastAt <= NESTED_QUIET_MS;
-    const state = !facts.live ? 'unknown' : stopped.has(entry.id) ? 'stopped' : recent || parentState === 'running' ? 'running' : 'done';
+    const quiet = Number.isFinite(entry.lastAt) ? now - entry.lastAt : Infinity;
+    const alive = quiet <= NESTED_QUIET_MS || (stateOf.get(parentId) === 'running' && quiet <= BG_QUIET_MS);
+    const state = !facts.live ? 'unknown' : stopped.has(entry.id) ? 'stopped' : alive ? 'running' : 'done';
     stateOf.set(entry.id, state);
     nodes.push({
       key: `side:${entry.id}`, kind: 'agent', file: entry.id, parent: parentId ? parentKey(nodes, parentId) : 'main', state, startedAt: entry.firstAt,

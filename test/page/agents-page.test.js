@@ -528,6 +528,27 @@ test('a large list: the first 200 rows are drawn, "Show earlier agents" adds a p
   }
 });
 
+test('the tasks chip opens the dialog scrolled to the Background tasks section; the agents chip opens it at the top', { skip }, async () => {
+  const { page, done } = await open(plain(), { height: 600 });
+  try {
+    const rows = [ROWS[0], ...Array.from({ length: 30 }, (_, i) => ({ ref: `d${i}`, kind: 'agent', depth: 1, label: 'w', task: `agent ${i}`, state: 'done', ms: 1000 })), ...ROWS.filter((r) => r.kind === 'command')];
+    await post(page, 'agents.show', { section: 'tasks' });
+    await page.waitFor("document.querySelector('.agt-layer') && !document.querySelector('.agt-layer').hidden", { what: 'the dialog' });
+    await post(page, 'agents.rows', { rev: 1, rows, running: 1 });
+    await page.waitFor("document.querySelectorAll('.agt-row').length === 33", { what: 'the rows' });
+    const place = () => page.evaluate("(() => { const s = document.querySelector('.agt-scroll').getBoundingClientRect(); const h = document.querySelector('.agt-section').getBoundingClientRect(); return [Math.round(h.top - s.top), document.querySelector('.agt-scroll').scrollTop > 0, Math.round(document.querySelector('.agt-scroll').scrollHeight), Math.round(s.height), document.querySelectorAll('.agt-list')[0].children.length]; })()");
+    const [offset, scrolled, sh, ch, n] = await place();
+    assert.ok(scrolled && offset >= 0 && offset < ch && n === 31 && sh > 3 * ch, `the Background tasks heading is scrolled into view (${offset} of ${ch}; the list is ${sh} tall)`);
+    await key(page, '.agt-dialog', 'Escape');
+    await post(page, 'agents.show', {});
+    await page.waitFor("!document.querySelector('.agt-layer').hidden", { what: 'the dialog again' });
+    assert.equal(await page.evaluate("document.querySelector('.agt-scroll').scrollTop"), 0, 'the agents chip opens at the top');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
 test('Bookmarks keeps its pane form: it opens beside the chat, and the dialog opens over it and leaves it open when it closes', { skip }, async () => {
   const { page, done } = await open(plain());
   try {

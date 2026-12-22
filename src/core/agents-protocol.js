@@ -35,7 +35,8 @@ const ROW = {
 
 /** Host to webview. */
 const AGENTS_OUTBOUND = Object.freeze({
-  'agents.show': {},
+  /** `section: 'tasks'`: open scrolled to the Background tasks section (the footer's tasks chip). */
+  'agents.show': { section: { optional: { enum: ['tasks'] } } },
   'agents.rows': { rev: REV, rows: { array: { shape: ROW }, max: MAX_ROWS }, running: COUNT },
   'agents.detail': {
     ref: REF, prompt: { nullable: { string: MAX_TEXT } }, report: { nullable: { string: MAX_TEXT } }, reportAt: { optional: { int: [0, 9007199254740991] } },

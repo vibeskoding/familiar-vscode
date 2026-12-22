@@ -19,6 +19,11 @@ function composerHtml(t) {
   <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
     <div class="cmp-shell" id="cmp-shell" hidden>${use('terminal')}<span class="cmp-shell-label">${esc(t('cmp.shell'))}</span><span class="cmp-shell-note" id="cmp-shell-note"></span></div>
+    <div class="cmp-alist" id="cmp-alist" hidden>
+      <button type="button" class="cmp-alist-head" id="cmp-alist-head" aria-label="${esc(t('cmp.alist.collapse'))}" aria-expanded="true" aria-controls="cmp-alist-rows">${use('chevron-down')}<span class="cmp-alist-title">${esc(t('cmp.alist.toggle'))}</span><span class="cmp-alist-count" id="cmp-alist-count"></span></button>
+      <ul class="cmp-alist-rows" id="cmp-alist-rows" aria-label="${esc(t('cmp.alist.aria'))}"></ul>
+      <button type="button" class="cmp-alist-more" id="cmp-alist-more" aria-label="${esc(t('cmp.alist.less.aria'))}" aria-expanded="false" hidden></button>
+    </div>
     <textarea class="cmp-text" id="cmp-text" rows="1" spellcheck="false" autocomplete="off" aria-label="${esc(t('cmp.box.aria'))}" placeholder="${esc(t('cmp.placeholder'))}" data-placeholder="${esc(t('cmp.placeholder'))}" data-placeholder-queue="${esc(t('cmp.placeholder.queue'))}" aria-autocomplete="list" aria-controls="cmp-pop"></textarea>
     <div class="cmp-size" id="cmp-size" hidden></div>
     <div class="cmp-footer" id="cmp-footer">
@@ -36,6 +41,13 @@ function composerHtml(t) {
       ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
+  </div>
+  <div class="cmp-status" id="cmp-status" role="group" aria-label="${esc(t('cmp.status.aria'))}" hidden>
+    ${button({ id: 'cmp-branch', icon: 'git-branch', label: t('cmp.git.aria'), cls: 'cmp-stat cmp-branch', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-branch-text"></span>' })}
+    ${button({ id: 'cmp-pr', icon: 'git-pull-request', label: t('cmp.pr.aria'), cls: 'cmp-stat cmp-pr', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-pr-text"></span>' })}
+    ${button({ id: 'cmp-tasks', icon: '', label: t('cmp.tasks.aria'), cls: 'cmp-stat cmp-tasks', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-tasks-text"></span>' })}
+    <span class="cmp-spacer"></span>
+    <span class="cmp-ctxtext" id="cmp-ctxtext" hidden></span>
   </div>
 </footer>`;
 }

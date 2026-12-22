@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-59 commands and 23 settings in total.
+59 commands and 24 settings in total.
+
+### Added
+- Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
 
 ### Security
 - A file or folder whose path reads as a second `@` mention (whitespace followed by `@`, for example a crafted folder name in a cloned repository) is no longer attached, named or offered in the `@` menu, so a message cannot pull in another file of yours.

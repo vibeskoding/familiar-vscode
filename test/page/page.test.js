@@ -982,6 +982,8 @@ test('action row (LC-048): copy then bookmark one pitch apart, the first glyph o
     const mark = await box(page, '.actions-row [data-act="bookmark"]', 1);
     const time = await box(page, '.actions-row .msg-time', 1);
     assert.equal(row.h, 25, 'the row is one pitch high');
+    const body = await box(page, '.tx-item.reply .md', 1);
+    assert.equal(Math.round((row.top + row.bottom) / 2 - (body.bottom - 10.5)), 26, 'row centre 26 below the last text line centre (FC-TRN-42)');
     assert.equal((mark.left + mark.right) / 2 - (copy.left + copy.right) / 2, 25, 'glyph centres 25 apart');
     assert.equal(Math.round(copy.left + (copy.w - 16) / 2), Math.round(item.left), 'the first glyph edge is the column edge');
     assert.equal(Math.round(time.right), Math.round(item.right), 'the time ends at the column edge');
@@ -989,6 +991,19 @@ test('action row (LC-048): copy then bookmark one pitch apart, the first glyph o
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .msg-time')).fontSize"), '12px');
     assert.equal(await page.evaluate("document.querySelector('.actions-row .icon-button svg').getBoundingClientRect().width"), 16);
     await shot(page, 'row-at-rest');
+  } finally {
+    await done();
+  }
+});
+
+test('gaps at rest (LC-038): the hidden time and the hidden action row take no height', { skip }, async () => {
+  const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
+  try {
+    const bubble = await box(page, '.bubble', 0);
+    const answer = await box(page, '.tx-item.reply .md', 0);
+    const nextBubble = await box(page, '.bubble', 1);
+    assert.equal(Math.round(answer.top - bubble.bottom), 10, 'user bubble to the next block: 5 to 10');
+    assert.equal(Math.round(nextBubble.top - answer.bottom), 38, 'a block to the next user bubble');
   } finally {
     await done();
   }

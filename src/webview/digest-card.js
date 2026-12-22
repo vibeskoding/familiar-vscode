@@ -221,11 +221,26 @@ function createDigestCards({ post, t, locale, openDialog, schedule = (fn) => set
     return card.confirmed;
   }
 
+  /** After a keyboard answer the focus moves to the next open question of the page, so a list can be cleared without hunting; never into the composer. */
+  function advanceFrom(key) {
+    const items = [...document.querySelectorAll('.dgs-card .dgs-item')];
+    const at = items.findIndex((n) => n.dataset.key === key);
+    const next = items.slice(at + 1).find((n) => n.dataset.state === 'open' && n.dataset.kind === 'question');
+    const target = next && (next.querySelector('[data-act="opt"][tabindex="0"], [data-act="other"][tabindex="0"]') || next.querySelector('.dgs-btn'));
+    if (target) target.focus();
+  }
+
   function onState(rows) {
     for (const row of rows) host.set(row.key, row);
     for (const card of [...cards]) {
       if (!card.items.some((i) => rows.some((r) => r.key === i.key))) continue;
       if (settle(card)) render(card);
+    }
+    const advancing = ui.advance && host.get(ui.advance);
+    if (advancing && advancing.state !== 'open') {
+      const key = ui.advance;
+      ui.advance = undefined;
+      advanceFrom(key);
     }
   }
 

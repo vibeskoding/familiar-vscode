@@ -276,6 +276,25 @@ test('keyboard: one tab stop on the option set, arrows move it, Enter activates;
   }
 });
 
+test('after a keyboard answer the focus moves to the next open question, never into the composer', { skip }, async () => {
+  const two = { v: 1, items: [{ kind: 'question', id: 'A-1', text: 'First?', options: [{ label: 'yes' }] }, { kind: 'question', id: 'A-2', text: 'Second?', options: [{ label: 'yes' }] }] };
+  const { page, sent, ids, done } = await open((tr) => [tr.text(fence(two))]);
+  try {
+    await watch(page, sent);
+    const row = (id, over = {}) => hostRow({ key: `q:${id}`, kind: 'question', id, text: id, options: [{ label: 'yes', rec: false, safe: true }], sends: [`${id}: yes`], msg: ids[0], rev: `${ids[0]}.${id}`, ...over });
+    await state(page, [row('A-1'), row('A-2')]);
+    await page.waitFor("document.querySelectorAll('.dgs-card [data-act=opt]').length === 2", { what: 'both questions' });
+    await act(page, "document.querySelector('[data-key=\"q:A-1\"] [data-act=opt]').focus()");
+    // Enter on a button is a click with detail 0.
+    await act(page, "document.activeElement.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }))");
+    await state(page, [row('A-1', { state: 'answered', section: 'earlier', answer: 'yes', canSend: false })]);
+    assert.equal(await evaluate(page, "document.activeElement.closest('.dgs-item') && document.activeElement.closest('.dgs-item').dataset.key"), 'q:A-2');
+    assert.notEqual(await evaluate(page, 'document.activeElement.id'), 'cmp-text');
+  } finally {
+    await done();
+  }
+});
+
 test('320 px: no horizontal scroll, every target at least 24 px, long ids and labels wrap (AC-14)', { skip }, async () => {
   const wide = { v: 1, items: [{ kind: 'question', id: 'A'.repeat(80), text: 'B'.repeat(200), options: [{ label: 'C'.repeat(120) }, { label: 'short' }] }] };
   const { page, sent, ids, done } = await open((tr) => [tr.text(fence(wide))], { width: 320, height: 700 });

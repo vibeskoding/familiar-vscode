@@ -2,7 +2,8 @@
 // What one transcript says about background work, line by line (no `vscode` import): the launches, what ended them, and whether a launch
 // cannot be read. The one rule behind the stop guard (`tasks.js`) for the session's own transcript and for every sub-agent's file, built
 // on the ledger of the Agents pane (`agents-ledger.js`), which knows Monitor calls and `TaskStop`. A sub-agent's background commands
-// belong to the session's process, so stopping the session kills them too.
+// belong to the session's process, so stopping the session kills them too. Every file is read whole (a shell can run for hours), once, and
+// then only what was added; reads are asynchronous.
 // Space: O(task ids + background calls) per scan; time O(length) per line.
 const nodeFs = require('fs');
 const path = require('path');
@@ -18,6 +19,11 @@ const NON_TERMINAL = new Set(['running', 'pending', 'in_progress', 'started']);
 /** The notification statuses after which a sub-agent's commands are dead with it (a finished agent's run on). */
 const DEAD_AGENT = new Set(['failed', 'killed', 'stopped']);
 const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const RECORD_START = /^\{"[A-Za-z_]+":/;
+/** The longest line read (a memory bound only: launch records are a few KiB, a report inside a notification can be long). */
+const MAX_LINE_BYTES = 64 * 1024 * 1024;
+/** Bytes compared to tell an appended file from a rewritten one. */
+const HEAD_BYTES = 256;
 
 /** The parsed record of a transcript line, else undefined. */
 function parseRecord(line) {
@@ -85,16 +91,19 @@ class WorkScan {
     this.launchResults = new Set();
     /** Times of launch records no id can be read from. */
     this.unnamed = [];
+    /** True once a line looked like a transcript record. */
+    this.recognised = false;
   }
 
-  /** Fold one line; `truncated`: it was cut at the read limit (only a notification is read from it). */
-  take(line, truncated = false) {
+  /** Fold one line. */
+  take(line) {
     if (this.side && !line.includes('"toolUseResult"') && !line.includes('"type":"assistant"') && !line.includes('<task-notification>')) return;
+    if (!this.recognised) this.recognised = RECORD_START.test(line) && line.trimEnd().endsWith('}') && line.includes('"type":"');
     if (line.includes('"type":"api-request-blob"')) return;
     if (line.includes('<task-notification>')) {
+      // `unclosed`: a half-written last line still ends its task.
       for (const note of notificationsOf(line, { unclosed: true })) if (!NON_TERMINAL.has(note.status)) this.finished.add(note.id);
     }
-    if (truncated) return;
     this.ledger.take(line);
     let record;
     let parsed = false;
@@ -140,31 +149,40 @@ class WorkScan {
 
 /** Scans of whole files already read, by path: a later read takes only the bytes added. */
 const wholeScans = new Map();
+/** The read in progress of each file. */
+const reading = new Map();
 
-/** The scan of one whole file, brought up to date. Reads of one file run one after another. O(bytes added). */
-function wholeScan(file, size, side) {
-  let entry = wholeScans.get(file);
-  if (!entry || size < entry.offset) {
-    entry = { scan: new WorkScan({ file, side }), offset: 0, last: Promise.resolve() };
-    wholeScans.set(file, entry);
-  }
-  const read = entry.last.then(async () => {
-    const state = {};
-    for await (const line of readLines(file, { start: entry.offset, state })) entry.scan.take(line);
-    entry.offset = state.offset;
-    return entry.scan;
-  });
-  entry.last = read.catch(() => undefined);
+/** The scan of one whole file, brought up to date through one open of it, with its size. Reads of one file run one after another. O(bytes added). */
+function wholeScan(file, side) {
+  const last = reading.get(file) || Promise.resolve();
+  const read = last.then(() => readInto(file, side));
+  reading.set(file, read.catch(() => undefined));
   return read;
 }
 
-/** The size and time of a regular file; a link, a folder or a device rejects. */
-async function statOf(file) {
+async function readInto(file, side) {
   const handle = await openRegular(file);
+  let streamed = false;
   try {
-    return await handle.stat();
+    const { size } = await handle.stat();
+    const buf = Buffer.alloc(Math.min(HEAD_BYTES, size));
+    await handle.read(buf, 0, buf.length, 0);
+    const head = buf.toString('latin1');
+    let entry = wholeScans.get(file);
+    if (!entry || size < entry.offset || !head.startsWith(entry.head)) {
+      entry = { scan: new WorkScan({ file, side }), offset: 0, head };
+      wholeScans.set(file, entry);
+    }
+    if (size > entry.offset) {
+      const state = {};
+      streamed = true;
+      for await (const line of readLines(file, { start: entry.offset, state, maxLineBytes: MAX_LINE_BYTES, handle })) entry.scan.take(line);
+      entry.offset = state.offset;
+    }
+    return { scan: entry.scan, size };
   } finally {
-    await handle.close();
+    // A stream closes its handle itself.
+    if (!streamed) await handle.close();
   }
 }
 
@@ -187,28 +205,27 @@ async function subAgentScans(transcriptPath, since) {
     const found = FILE_NAME.exec(name);
     if (!found) continue;
     const file = path.join(dir, name);
-    const info = await statOf(file);
-    if (fromCurrentProcess(info.mtimeMs, since)) scans.push({ agentId: found[1], scan: await wholeScan(file, info.size, true) });
+    const { mtimeMs } = await nodeFs.promises.lstat(file);
+    if (fromCurrentProcess(mtimeMs, since)) scans.push({ agentId: found[1], scan: (await wholeScan(file, true)).scan });
   }
   return scans;
 }
 
 /**
- * How many background tasks of the current process still run, from the scan of the session's transcript tail (`main`) and of its
- * sub-agents' files; undefined when a launch cannot be read, rejects when a file cannot. A task ends by its notification or a
- * `TaskStop`, in whichever file, and a sub-agent's command with the agent that was stopped or failed. A sub-agent's file is read whole,
- * so what ends its commands is looked up in the whole transcript too (an agent stopped hours ago is far before the tail).
+ * How many background tasks of the current process still run, from the session's transcript and its sub-agents' files; undefined when
+ * that cannot be told (an empty file, no record of a transcript, a launch that cannot be read); rejects when a file cannot be read. A
+ * task ends by its notification or a `TaskStop`, in whichever file, and a sub-agent's command with the agent that was stopped or failed.
  * O(launches + bytes added).
  */
-async function countPending(main, transcriptPath, since) {
+async function countPending(transcriptPath, since) {
+  const { scan: main, size } = await wholeScan(transcriptPath, false);
+  if (size <= 0 || !main.recognised) return undefined;
   const subs = await subAgentScans(transcriptPath, since);
-  const history = subs.some((s) => s.scan.launchedSince(since).size) ? [await wholeScan(transcriptPath, (await statOf(transcriptPath)).size, false)] : [];
-  const sources = [main, ...history, ...subs.map((s) => s.scan)];
+  const sources = [main, ...subs.map((s) => s.scan)];
   const ended = new Set(sources.flatMap((scan) => [...scan.finished, ...scan.ledger.stopped]));
-  const alive = subs.filter((s) => !sources.some((scan) => scan.agentDied(s.agentId))).map((s) => s.scan);
-  const running = [main, ...alive];
+  const running = [main, ...subs.filter((s) => !sources.some((scan) => scan.agentDied(s.agentId))).map((s) => s.scan)];
   if (running.some((scan) => scan.unreadable(since))) return undefined;
   return new Set(running.flatMap((scan) => [...scan.launchedSince(since)].filter((id) => !ended.has(id)))).size;
 }
 
-module.exports = { WorkScan, countPending };
+module.exports = { countPending };

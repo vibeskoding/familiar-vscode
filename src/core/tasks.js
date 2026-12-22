@@ -1,65 +1,18 @@
 'use strict';
 // Background work a session started and has not seen finish (no `vscode` import): async agents and background shell
 // commands. Stopping the session's process kills them, and they are not restored, so a hand-off must know about them.
-// Read from the transcript tail and the sub-agents' files; the shapes it relies on are described at `pendingBackgroundWork`.
-const nodeFs = require('fs');
+// Read from the transcript and the sub-agents' files (`work-scan.js`); the shapes it relies on are described at `pendingBackgroundWork`.
 const model = require('./model');
 const sources = require('./sources');
-const { openRegular } = require('./util');
-const { WorkScan, countPending } = require('./work-scan');
+const { countPending } = require('./work-scan');
 
-const TAIL_BYTES = 4 * 1024 * 1024;
-const CHUNK_BYTES = 64 * 1024;
-const MAX_LINE_BYTES = 256 * 1024;
 const MIN_REREAD_MS = 15000;
-const RECORD_START = /^\{"[A-Za-z_]+":/;
 // Why a guard says "not safe" when no count could be read (an idle session whose background work is unknown).
 const UNKNOWN_REASON = 'Familiar cannot read its background tasks';
 
-/** Call `onLine(text, truncated)` for each complete line of bytes [start, end) of `fh`; a first line cut by `start` is dropped. O(end - start) time, O(CHUNK + MAX_LINE) space. */
-async function forEachLine(fh, start, end, onLine) {
-  const buf = Buffer.allocUnsafe(CHUNK_BYTES);
-  let parts = [];
-  let held = 0;
-  let truncated = false;
-  let dropFirst = start > 0;
-  const keep = (piece) => {
-    const room = MAX_LINE_BYTES - held;
-    if (room <= 0) {
-      truncated = true;
-      return;
-    }
-    const part = Buffer.from(piece.subarray(0, room));
-    parts.push(part);
-    held += part.length;
-    if (part.length < piece.length) truncated = true;
-  };
-  const flush = () => {
-    if (dropFirst) dropFirst = false;
-    else if (held) onLine(Buffer.concat(parts, held).toString('utf8'), truncated);
-    parts = [];
-    held = 0;
-    truncated = false;
-  };
-  for (let pos = start; pos < end;) {
-    const { bytesRead } = await fh.read(buf, 0, Math.min(CHUNK_BYTES, end - pos), pos);
-    if (!bytesRead) break;
-    pos += bytesRead;
-    const view = buf.subarray(0, bytesRead);
-    for (let from = 0; ;) {
-      const nl = view.indexOf(10, from);
-      keep(view.subarray(from, nl === -1 ? bytesRead : nl));
-      if (nl === -1) break;
-      flush();
-      from = nl + 1;
-    }
-  }
-  if (held && !dropFirst) onLine(Buffer.concat(parts, held).toString('utf8'), truncated);
-}
-
 /**
  * How many background tasks (async agents and background shell commands) the session started and has not seen finish,
- * read from the last 4 MiB of its transcript and from the files of its sub-agents (their commands run in the same process); `undefined` when that cannot be told (file missing or unreadable, not a
+ * read from its whole transcript and from the files of its sub-agents (their commands run in the same process); `undefined` when that cannot be told (file missing or unreadable, not a
  * file, empty, no line of the tail looks like a transcript record, or a launch record cannot be read, see below). Never 0 for
  * an unknown.
  *
@@ -73,41 +26,24 @@ async function forEachLine(fh, start, end, onLine) {
  *    not running/pending/in_progress/started (seen: completed, failed, killed, stopped). The same notification appears
  *    in several record kinds (queued, attached, delivered), so ids are collected in sets; a notification means the task
  *    ended even if the session has not read it yet.
- *  - a task counts when its launch is inside the tail, no finish for it is, and (when `since` is given) its launch was
+ *  - a task counts when it was launched, no finish for it is seen, and (when `since` is given) its launch was
  *    written by the current process: the record's top-level `timestamp` (ISO 8601) is at or after `since` minus 2 s.
  *    Stopping a session's process kills its background tasks and no notification is written (seen 2026-12-19: three tasks
  *    of a chat-panel process were still counted after the session went to Background), so launches before the
  *    current process started are history. `since` is the epoch ms the process started (the `startedAt` of its
  *    `claude agents --json` row); an unknown `since`, or a launch without a readable timestamp, counts as before.
  *  - `TaskStop` ends a task and writes no notification; a Monitor is a task too (both through the ledger, `work-scan.js`);
- *  - sub-agents (`<session id>/subagents/agent-*.jsonl`, the whole file, read once and then only what was added; a file not written
- *    since the process started is left unread): the same rules, and their commands end with an agent that was stopped or failed;
- *  - a launch of the session's own transcript older than the tail is not seen (the count is then a lower bound), and a task of the CURRENT process that died
- *    alone (its process lives on) without a notification stays counted.
- * Lines over 256 KiB keep their first 256 KiB: a notification is still found, a launch (always far shorter) is not.
- * `fsApi` is the `fs` module or a stand-in with `promises.open` (tests; the tail only). Time O(tail + bytes added to the sub-agent
- * files and, when they launched anything, to the transcript) (a line is parsed only when it mentions a launch field or `run_in_background`), space O(64 KiB + 256 KiB + task ids +
- * background tool calls).
+ *  - every file is read whole, once, and then only what was added (a shell can run for hours, far before any tail);
+ *  - sub-agents (`<session id>/subagents/agent-*.jsonl`; a file not written since the process started is left unread): the same rules, and their commands end with an agent that was stopped or failed;
+ *  - a task of the CURRENT process that died alone (its process lives on) without a notification stays counted.
+ * Time O(bytes added since the last read; the first read is the whole files) (a line is parsed only when it mentions a launch field or
+ * `run_in_background`), space O(task ids + background tool calls).
  */
-async function pendingBackgroundWork(transcriptPath, fsApi = nodeFs, { tailBytes = TAIL_BYTES, since } = {}) {
-  let fh;
+async function pendingBackgroundWork(transcriptPath, { since } = {}) {
   try {
-    fh = await openRegular(transcriptPath, fsApi);
-    const { size } = await fh.stat();
-    if (size <= 0) return undefined;
-    const main = new WorkScan({ file: transcriptPath });
-    let recognised = false;
-    await forEachLine(fh, Math.max(0, size - tailBytes), size, (line, truncated) => {
-      const text = line.trim();
-      if (!recognised && !truncated && RECORD_START.test(text) && text.endsWith('}') && text.includes('"type":"')) recognised = true;
-      main.take(text, truncated);
-    });
-    if (!recognised) return undefined;
-    return await countPending(main, transcriptPath, since);
+    return await countPending(transcriptPath, since);
   } catch {
     return undefined;
-  } finally {
-    if (fh) await fh.close().catch(() => undefined);
   }
 }
 
@@ -115,9 +51,9 @@ async function pendingBackgroundWork(transcriptPath, fsApi = nodeFs, { tailBytes
  * `pendingBackgroundWork` for session `s` (`sessionId`, `cwd`, and `startedAt`, when its row has one, as the start of its
  * current process); undefined when its transcript location cannot be built.
  */
-async function pendingFor(s, { configDir, fsApi } = {}) {
+async function pendingFor(s, { configDir } = {}) {
   const file = s && sources.transcriptOf(s.sessionId, s.cwd, configDir);
-  return file ? pendingBackgroundWork(file, fsApi, { since: s.startedAt }) : undefined;
+  return file ? pendingBackgroundWork(file, { since: s.startedAt }) : undefined;
 }
 
 /** "N background task(s) still running" for a positive count. */
@@ -178,7 +114,7 @@ function stoppedSuffix(n) {
   return n === 1 ? '; 1 background task it was running was stopped' : `; ${n} background tasks it was running were stopped`;
 }
 
-/** `canStopSafely` for `session` with one transcript read; a failing read is an unknown count. O(4 MiB). */
+/** `canStopSafely` for `session` with one transcript read; a failing read is an unknown count. O(bytes added). */
 async function checkStop(session, options = {}) {
   return canStopSafely(session, await pendingFor(session, options).catch(() => undefined), options);
 }
@@ -239,11 +175,11 @@ function lossNote(guard) {
  * The last known pending count of each running background session, so a notice that Claude Code took a session into a
  * panel can say what the move stopped (the transcript no longer tells afterwards). A session is read again when its
  * process changed (`startedAt`: the count depends on it), or when its transcript changed (`lastActivity`) and at least 15 s
- * passed since its last read: O(running sessions) per poll plus O(4 MiB) per reread. Entries of sessions no longer running in Background are dropped by `retain`.
+ * passed since its last read: O(running sessions) per poll plus O(bytes added) per reread. Entries of sessions no longer running in Background are dropped by `retain`.
  */
 class PendingTracker {
-  constructor({ configDir, fsApi, clock = Date.now, read = pendingFor } = {}) {
-    this.options = { configDir, fsApi };
+  constructor({ configDir, clock = Date.now, read = pendingFor } = {}) {
+    this.options = { configDir };
     this.clock = clock;
     this.read = read;
     this.known = new Map();
@@ -272,5 +208,5 @@ class PendingTracker {
 }
 
 module.exports = {
-  pendingBackgroundWork, pendingFor, isIdleStatus, canStopSafely, checkStop, checkStopAll, refusalText, BUSY_WHY, UNREADABLE_WHY, lossNote, batchLossLines, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
+  pendingBackgroundWork, pendingFor, isIdleStatus, canStopSafely, checkStop, checkStopAll, refusalText, BUSY_WHY, UNREADABLE_WHY, lossNote, batchLossLines, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker,
 };

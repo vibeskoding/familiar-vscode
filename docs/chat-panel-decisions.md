@@ -721,4 +721,4 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 **Known limit.** A command that dies without any of these records stays "running" (the files hold no other sign).
 
-**The hand-off guard** (`core/tasks.js`, rules in `core/work-scan.js`) counts the same way: sub-agents' commands, `TaskStop`, Monitor, and nothing of an agent that was stopped or failed. It fails closed: a sub-agent file it cannot read makes the count unknown. It still reads only the last 4 MiB of the main transcript for the session's own launches.
+**The hand-off guard** (`core/tasks.js`, rules in `core/work-scan.js`) counts the same way: sub-agents' commands, `TaskStop`, Monitor, and nothing of an agent that was stopped or failed. It fails closed: a sub-agent file it cannot read makes the count unknown. It reads every file whole (a shell can run for hours), once and then only what was added, asynchronously; the first check of a very large session takes a few seconds.

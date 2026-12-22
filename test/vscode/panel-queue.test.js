@@ -30,7 +30,7 @@ function makeInput() {
   return input;
 }
 
-const sendMsg = (panel, text, id, attachments = []) => panel.send({ v: 1, type: 'composer.send', text, clientId: id, attachments });
+const sendMsg = (panel, text, id, attachments = []) => panel.send({ v: 1, type: 'composer.send', text, clientId: id, attachments, queue: true });
 const lastItems = (panel) => (panel.got('queue.items').at(-1) || { items: [] }).items;
 const ids = (panel) => lastItems(panel).map((i) => i.id);
 

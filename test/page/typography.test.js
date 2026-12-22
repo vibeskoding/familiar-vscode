@@ -380,7 +380,9 @@ const COLOURS = `(() => {
   const scroller = document.getElementById('tx-scroller');
   return {
     body: c(md.querySelector('p'), 'color'),
+    title: c(document.querySelector('#title'), 'color'),
     strong: c(md.querySelector('strong'), 'color'),
+    title: c(document.querySelector('#title'), 'color'),
     code: c(md.querySelector('p code.inline'), 'color'),
     muted: c(md.querySelector('blockquote'), 'color'),
     tableFill: c(md.querySelector('.table table'), 'backgroundColor'),
@@ -396,6 +398,7 @@ test('colour pass: under a dark theme the measured colours apply (body BFBFBF, b
     const c = await page.evaluate(COLOURS);
     assert.equal(c.body, 'rgb(191, 191, 191)');
     assert.equal(c.strong, 'rgb(214, 214, 214)');
+    assert.equal(c.title, 'rgb(214, 214, 214)', 'the header title (OD-12)');
     assert.equal(c.code, 'rgb(242, 242, 242)'); // the inline chip text: the owner-requested stronger chip (2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');

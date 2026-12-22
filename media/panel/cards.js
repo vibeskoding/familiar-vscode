@@ -57,6 +57,7 @@
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
     const use = document.createElementNS(SVG_NS, 'use');
+    if (shared.ensureIcon) shared.ensureIcon(name);
     use.setAttribute('href', `#ci-${name}`);
     svg.append(use);
     return svg;

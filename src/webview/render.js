@@ -19,9 +19,17 @@ const MORE_ROWS = 100;
 /** A message that is one slash command with its arguments (LC-033: drawn in monospace). */
 const SLASH_COMMAND = /^\/[\w:.-]+(?:[ \t][^\n]*)?$/;
 
-/** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
+/** A file mention in a sent message (LC-272): `@path`, or `@"path with spaces"`, at the start or after white space; trailing punctuation stays outside it. */
+const MENTION = /(^|\s)(@(?:"[^"\n]+"|[^\s"]*[^\s".,;:!?)\]]))/g;
+/** The two lines our own paste wrapper adds around pasted text (`<pasted_content id="ac2e">` and its closing line, same id) and the blank lines around the message: not drawn (LC-273). */
+const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/gm;
+const EDGE_BLANKS = /^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
+const viewText = (text) => text.replace(PASTE_TAG_LINE, '').replace(EDGE_BLANKS, '');
+
 /** A message of more rendered lines than this starts collapsed to two (Q-24); one of 4 lines or fewer is never collapsed. */
 const COLLAPSE_ABOVE_LINES = 8;
+/** A one-line message of at most this many characters is a single flat element: it cannot render to more than a few lines, so it never collapses. */
+const FLAT_MAX_CHARS = 90;
 
 /** A template's `{name}` placeholders filled from `vars`. */
 const fillText = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
@@ -61,14 +69,22 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   const messageText = (item, key) => (ui.full.has(`${item.i}:msg`) ? ui.full.get(`${item.i}:msg`) : item[key]);
   const fullMessageButton = (item) => (item.cut && !ui.full.has(`${item.i}:msg`) ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full-msg', text: t('trn.showFull') }) : undefined);
 
-  /** An agent that works cannot be rewound or edited (FC-TRN-20): the button stays in the tab order, says why, and does nothing. */
-  function actButton(act, label, glyph) {
+  /** Rewind to here (LC-037): while the agent works it stays in the tab order, says why ("Stop the turn first") and does nothing. */
+  function rewindButton() {
     const off = Boolean(ui.working);
-    return h('button', { type: 'button', class: `icon-button msg-act ${act}`, 'data-act': act, 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon(glyph));
+    const label = t('trn.rewind');
+    return h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon('discard'));
   }
 
-  /** The Rewind and Edit icons of a user bubble: built when the pointer or the keyboard first reaches the bubble, so a long list does not carry 9 elements per message. */
-  const userActs = () => h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit'));
+  /** What a user message adds when the pointer or focus first reaches it: the Rewind icon in the bubble and the time under it (both left out of the list at rest: DOM budget; a screen reader gets the time from the bubble's description). */
+  function reachUser(bubble, item) {
+    const row = bubble.parentElement;
+    if (!bubble.querySelector('.rewind')) bubble.prepend(rewindButton());
+    const when = item && !row.querySelector(':scope > .msg-time') ? stamp(item.ts) : undefined;
+    if (when) row.append(when);
+  }
+
+  const sentAt = (ms) => (time(ms) ? t('trn.user.time.aria', { time: clock(ms) }) : undefined);
 
   /**
    * One attachment chip (LC-035): a thumbnail box and its label. The box holds a real `<img>` once the page has the picture (`ui.picture` asks the
@@ -81,26 +97,45 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('span', { class: `chip${inline ? ' inline' : ''}` }, thumb, h('span', { text: t('trn.attach.n', { n }) }));
   }
 
+  /** `text` as strings and `mention` spans: each file mention is its own chip, the rest stays text. O(length). */
+  function mentions(text) {
+    const out = [];
+    let at = 0;
+    for (const match of text.matchAll(MENTION)) {
+      const start = match.index + match[1].length;
+      if (start > at) out.push(text.slice(at, start));
+      out.push(h('span', { class: 'mention', text: match[2] }));
+      at = start + match[2].length;
+    }
+    if (at < text.length) out.push(text.slice(at));
+    return out;
+  }
+
   /** The text of a prompt as a node list: each `[Image #N]` token of a picture the message has becomes its chip in place; the rest is text. */
   function textParts(text, item, used) {
-    return messageImages.segments(text, item.images || 0).map((part) => {
-      if (part.image === undefined) return part.text;
+    return messageImages.segments(text, item.images || 0).flatMap((part) => {
+      if (part.image === undefined) return mentions(part.text);
       used.add(part.image);
-      return attachChip(item, part.image, true);
+      return [attachChip(item, part.image, true)];
     });
   }
 
   function user(item) {
-    const text = messageImages.splitImageMentions(messageText(item, 'text')).text;
+    const text = viewText(messageImages.splitImageMentions(messageText(item, 'text')).text);
     const used = new Set();
     const parts = textParts(text, item, used);
     const shown = text.trim() !== '';
     const loose = Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false));
-    const bubble = h('div', { class: 'bubble', role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria') },
+    // A short message with no chip is one element, the bubble that holds its text (it can never reach the collapse line count, even at 320 px);
+    // any other keeps the text in its own box, with a chevron that the page shows only when the message renders to more than COLLAPSE_ABOVE_LINES lines.
+    const flat = shown && text.length <= FLAT_MAX_CHARS && !text.includes('\n') && !loose.length;
+    const slash = shown && SLASH_COMMAND.test(text) ? ' slash' : '';
+    const label = { role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria'), 'aria-description': sentAt(item.ts) };
+    const bubble = flat ? h('div', { class: `bubble bubble-text${slash}`, ...label }, ...parts) : h('div', { class: 'bubble', ...label },
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
-      shown ? h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}` }, ...parts) : undefined,
+      shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
       shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
-    return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item), stamp(item.ts));
+    return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item));
   }
 
   function actions(item) {
@@ -437,7 +472,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return el;
   }
 
-  return { render, clock, userActs };
+  return { render, clock, reachUser };
 }
 
 module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, COLLAPSE_ABOVE_LINES };

@@ -23,6 +23,14 @@ const SIZES = Object.freeze({
   'agt-sub-max': '320px',
   'agt-sub-indent': '20px',
   'agt-gap-small': '4px',
+  // The popup (owner request 2026-12-22): a comfortable fixed width, never wider than the panel minus the margin, at most 80 % of the height.
+  'agt-width': '480px',
+  'agt-margin': '32px',
+  'agt-max-height': '80%',
+  'agt-head-height': '40px',
+  'agt-layer': '10',
+  'agt-backdrop-mix': '55%',
+  'agt-scroll-pad': '8px',
 });
 
 module.exports = { SIZES, COLOURS: Object.freeze({}) };

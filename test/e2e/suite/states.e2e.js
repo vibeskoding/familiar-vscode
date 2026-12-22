@@ -13,6 +13,15 @@ const { status } = require('../lib/features');
 // since epic E8 (default off); these groups test that hand-off, so they switch it on once the build has the switch.
 const officialPanelOn = () => (status('e8').on ? session.familiar().update('officialPanel.enabled', true, vscode.ConfigurationTarget.Global) : undefined);
 
+/**
+ * Retry in Chat Panel (`familiar.openInChatPanel`, shown only while familiar.officialPanel.enabled is on): since epic E8 a click on a row opens the
+ * Familiar panel, and this command is the one way left to the hand-off to the Claude Code panel. The command waits for the user's answer to its
+ * question, so it is not awaited here; `listed` is the row the fake CLI lists (the shape a tree row carries).
+ */
+const retryInChatPanel = (listed) => {
+  vscode.commands.executeCommand('familiar.openInChatPanel', { session: listed }).then(undefined, () => undefined);
+};
+
 const rowOf = async (title, text) => (await session.rows(title)).find((r) => r.text.includes(text));
 
 // One top-level suite (suite/index.js counts them); the groups below are nested in it.
@@ -57,10 +66,11 @@ describe('Session states', () => {
 
     it('treats it as idle: no warning that tasks are running, and it is handed to the chat panel', async () => {
       // The task was launched 20 minutes ago, 10 minutes before the process of the job started: stopping a process ends its tasks.
-      session.addBackground(OLD, { extra: [launch(OLD.sessionId, 'bshell01', 2 * OPENED_MS)] });
+      const listed = session.addBackground(OLD, { extra: [launch(OLD.sessionId, 'bshell01', 2 * OPENED_MS)] });
       await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(OLD.name)));
       // The first observable effect of the click is the stop of the idle process; the panel URI at the end of the chain is awaited below with the normal bound.
-      await session.openRow('Background', OLD.name, { what: 'the idle process to be stopped for the hand-off', until: () => session.callsSinceReset().some((c) => c.args[0] === 'stop' && c.args[1] === OLD.id) });
+      retryInChatPanel(listed);
+      await waitFor('the idle process to be stopped for the hand-off', () => session.callsSinceReset().some((c) => c.args[0] === 'stop' && c.args[1] === OLD.id));
       await waitFor('the session sent to the chat panel', async () => {
         if (session.panelRequests().some((u) => u.includes(OLD.sessionId))) return true;
         const calls = session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args.join(' '));
@@ -74,9 +84,10 @@ describe('Session states', () => {
     });
 
     it('still warns, and stops nothing, when the task was launched by the current process', async () => {
-      session.addBackground(CURRENT, { extra: [launch(CURRENT.sessionId, 'bshell02', MINUTE_MS)] });
+      const listed = session.addBackground(CURRENT, { extra: [launch(CURRENT.sessionId, 'bshell02', MINUTE_MS)] });
       await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(CURRENT.name)));
-      const warning = await session.openRow('Background', CURRENT.name, { what: 'the warning about the running task', until: async () => (await session.notices('1 background task still running'))[0] });
+      retryInChatPanel(listed);
+      const warning = await waitFor('the warning about the running task', async () => (await session.notices('1 background task still running'))[0]);
       assert.ok(warning.buttons.some((b) => b.label === 'Stop and open in panel'), 'the user decides whether to stop it');
       await vscode.commands.executeCommand('notifications.clearAll');
       await session.settle();
@@ -93,10 +104,11 @@ describe('Session states', () => {
     };
 
     it('stops it and sends the panel a URI with the continue prompt pre-filled (not sent: the URI only carries it)', async () => {
-      session.addBackground(WORKING);
+      const listed = session.addBackground(WORKING);
       await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(WORKING.name)));
       const asked = 'it is working right now';
-      const warning = await session.openRow('Background', WORKING.name, { what: 'the question about the working session', until: async () => (await session.notices(asked))[0] });
+      retryInChatPanel(listed);
+      const warning = await waitFor('the question about the working session', async () => (await session.notices(asked))[0]);
       assert.deepEqual(warning.buttons.map((b) => b.label), ['Stop and open in panel']);
       assert.deepEqual(session.panelRequests(), [], 'nothing reaches the panel before the answer');
       assert.ok(await session.clickNoticeButton(asked, 'Stop and open in panel'));

@@ -36,7 +36,7 @@ function line(data, failed) {
 async function run() {
   const fixture = JSON.parse(process.env.FAMILIAR_E2E_FIXTURE);
   const only = process.env.FAMILIAR_E2E_ONLY;
-  const names = fs.readdirSync(__dirname).filter((f) => f.endsWith('.e2e.js') && (!only || f.includes(only))).sort();
+  const names = fs.readdirSync(__dirname).filter((f) => f.endsWith('.e2e.js') && (!only || only.split(',').some((part) => f.includes(part)))).sort();
   const files = names.map((f) => path.join(__dirname, f));
   const report = path.join(fixture.root, 'results.txt');
   const failures = [];

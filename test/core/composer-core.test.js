@@ -51,6 +51,12 @@ test('no inbound composer schema uses the opaque object spec, and none can carry
   }
 });
 
+test('the shared test builder of composer.session fills every field of the schema', () => {
+  const { composerSession } = require('../support/composer-session');
+  assert.equal(protocol.message('composer.session', composerSession()).live, true);
+  assert.equal(protocol.message('composer.session', composerSession({ tasks: 11, ctx: '90k/1M 9%' })).tasks, 11);
+});
+
 test('outbound: session, menu, notice and delivery payloads validate; a bad payload is a programming error', () => {
   const clock = { visible: true, state: 'warm', minutes: 5 };
   const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, tasks: 0, ctx: '5/10 50%', clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };

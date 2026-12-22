@@ -16,7 +16,7 @@ const SEND_BOUND_MS = 25000;
 const ENDING_VERBS = new Set(['stop', 'rm', 'kill', 'respawn']);
 
 const jobOf = (row) => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.find((s) => s.id === row.id);
-const endingCalls = () => session.callsSinceReset().filter((c) => ENDING_VERBS.has(c.args[0])).map((c) => c.args);
+const endingCalls = () => session.actionCallsSinceReset().filter((c) => ENDING_VERBS.has(c.args[0])).map((c) => c.args);
 
 describe('Chat panel: closing the panel keeps the session running (E2, E4)', needs('e2', 'e3', 'e4'), () => {
   let page;

@@ -899,9 +899,7 @@
   color: var(--familiar-fg);
 }
 
-.cmp-stat:focus-visible,
-.cmp-alist-head:focus-visible,
-.cmp-alist-more:focus-visible {
+.cmp-stat:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
@@ -928,82 +926,6 @@
 
 .cmp-ctxtext {
   flex: none;
-}
-
-/* The running agents above the text: a head that folds the list, one line per agent (name, task cut with an ellipsis, elapsed time and the
-   token tally that is never cut), and "N more" that opens the rest. No limit on the rows: past half the box's height cap the list scrolls. */
-.cmp-alist {
-  box-sizing: border-box;
-  padding: var(--familiar-cmp-chips-top) var(--familiar-cmp-pad-x) 0;
-  font-size: var(--familiar-cmp-small-size);
-}
-
-.cmp-alist-head,
-.cmp-alist-more {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--familiar-cmp-quote-gap);
-  height: var(--familiar-cmp-alist-row);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--familiar-muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.cmp-alist-head:hover,
-.cmp-alist-more:hover {
-  color: var(--familiar-fg);
-}
-
-.cmp-alist-head .icon {
-  width: var(--familiar-cmp-status-glyph);
-  height: var(--familiar-cmp-status-glyph);
-}
-
-.cmp-alist-head[aria-expanded="false"] .icon {
-  transform: rotate(-90deg);
-}
-
-.cmp-alist-rows {
-  margin: 0;
-  padding: 0;
-  max-height: calc(var(--familiar-cmp-max-height) / 2);
-  overflow-y: auto;
-  list-style: none;
-}
-
-.cmp-agent-row {
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-cmp-pop-gap);
-  height: var(--familiar-cmp-alist-row);
-  white-space: nowrap;
-  color: var(--familiar-fg);
-}
-
-.cmp-agent-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-
-.cmp-agent-task {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--familiar-muted);
-}
-
-.cmp-agent-meta {
-  flex: none;
-  color: var(--familiar-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .cmp-status[data-fit="natural"] .cmp-branch {

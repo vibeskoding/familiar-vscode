@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'alist', 'alist-head', 'alist-count', 'alist-rows', 'alist-more', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -32,9 +32,6 @@
   const MAX_FILE_BYTES = 3 * 2 ** 26;
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
-  /** The running agents the list shows before "N more"; the rest opens on a click, with no limit. */
-  const AGENTS_SHOWN = 3;
-  const AGENTS_TICK_MS = 1000;
 
   let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
@@ -86,6 +83,7 @@
     svg.setAttribute('height', '16');
     svg.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS(SVG, 'use');
+    if (shared.ensureIcon) shared.ensureIcon(name);
     use.setAttribute('href', `#ci-${name}`);
     svg.append(use);
     return svg;
@@ -368,15 +366,8 @@
 
   // ---------- status row and running agents ----------
 
-  /** The host's last word on the branch and the pull request (`composer.git`), and on the running agents (`composer.agents`). */
+  /** The host's last word on the branch and the pull request (`composer.git`). */
   let git = { branch: null, pr: null };
-  let agentRows = [];
-  /** When `agentRows` was read: a running agent's elapsed time is the figure sent plus the time since. */
-  let agentsReadAt = 0;
-  let alistOpen = true;
-  let alistAll = false;
-  let agentMeta = [];
-  let agentTimer;
 
   /** Branch, pull request, background tasks and context figures in one line under the box; what does not fit is dropped in this order: context, then the tasks' words. */
   function renderStatus() {
@@ -421,51 +412,6 @@
     delete el.status.dataset.fit;
   }
 
-  function stopAgentTimer() {
-    clearInterval(agentTimer);
-    agentTimer = undefined;
-  }
-
-  /** The elapsed time and tally of each listed agent; the time counts on from the host's reading, so the list moves every second with no message. */
-  function tickAgents() {
-    const since = Date.now() - agentsReadAt;
-    agentMeta.forEach(({ node, row }) => {
-      const parts = [];
-      if (Number.isFinite(row.ms)) parts.push(logic.duration(row.ms + since, (key, vars) => t(key, vars)));
-      if (row.tally) parts.push(t('cmp.alist.tally', { tally: row.tally }));
-      node.textContent = parts.join(' · ');
-    });
-  }
-
-  /** The running agents above the text, collapsible; "N more" opens the rest. Hidden when none run. */
-  function renderAgentList() {
-    const rows = agentRows;
-    el.alist.hidden = rows.length === 0;
-    agentMeta = [];
-    if (!rows.length) {
-      stopAgentTimer();
-      el['alist-rows'].replaceChildren();
-      return;
-    }
-    el['alist-count'].textContent = String(rows.length);
-    el['alist-head'].setAttribute('aria-expanded', String(alistOpen));
-    el['alist-head'].setAttribute('aria-label', `${t(alistOpen ? 'cmp.alist.collapse' : 'cmp.alist.expand')} (${rows.length})`);
-    el['alist-rows'].hidden = !alistOpen;
-    const shown = alistAll ? rows : rows.slice(0, AGENTS_SHOWN);
-    el['alist-rows'].replaceChildren(...shown.map((row) => {
-      const meta = h('span', { cls: 'cmp-agent-meta' });
-      agentMeta.push({ node: meta, row });
-      return h('li', { cls: 'cmp-agent-row', attrs: { title: `${row.name}${row.task ? `: ${row.task}` : ''}` } }, [h('span', { cls: 'cmp-agent-name', text: row.name }), h('span', { cls: 'cmp-agent-task', text: row.task }), meta]);
-    }));
-    const extra = rows.length - AGENTS_SHOWN;
-    el['alist-more'].hidden = !alistOpen || extra <= 0;
-    el['alist-more'].textContent = alistAll ? t('cmp.alist.less') : t('cmp.alist.more', { n: extra });
-    el['alist-more'].setAttribute('aria-label', alistAll ? t('cmp.alist.less.aria') : t('cmp.alist.more.aria', { n: extra }));
-    el['alist-more'].setAttribute('aria-expanded', String(alistAll));
-    tickAgents();
-    if (agentTimer === undefined) agentTimer = setInterval(tickAgents, AGENTS_TICK_MS);
-  }
-
   // ---------- notices ----------
 
   /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
@@ -479,20 +425,6 @@
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
     } else el.notice.textContent = text;
     if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
-  }
-
-  // ---------- edit and resend (FC-TRN-20) ----------
-
-  // What the box held before an Edit and resend put a message in it. Armed until the user types or the host refuses the rewind (an error notice):
-  // the refusal gives the box back as it was ("the composer is left as it was"), a later keystroke makes the new text the user's own.
-  let edit = null;
-
-  function undoEdit() {
-    if (!edit) return;
-    el.text.value = edit.before;
-    edit = null;
-    renderAll();
-    saveDraft();
   }
 
   // ---------- popovers ----------
@@ -863,7 +795,6 @@
       return;
     }
     sendWhenNamed = false;
-    edit = null;
     const clientId = newClientId();
     const side = logic.slashParts(text.trim());
     const bubble = !(side && side.name === 'btw');
@@ -1084,8 +1015,6 @@
 
   // ---------- host messages ----------
 
-  const validAgentRow = (r) => isObject(r) && typeof r.name === 'string' && typeof r.task === 'string';
-
   function validSession(msg) {
     return typeof msg.live === 'boolean' && typeof msg.working === 'boolean' && typeof msg.modePending === 'boolean' && isObject(msg.clock) && Array.isArray(msg.modes);
   }
@@ -1117,12 +1046,6 @@
       const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
       git = { branch, pr };
       renderStatus();
-    },
-    'composer.agents': (msg) => {
-      if (!Array.isArray(msg.rows)) return;
-      agentRows = msg.rows.filter(validAgentRow);
-      agentsReadAt = Date.now();
-      renderAgentList();
     },
     'composer.menu': (msg) => {
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
@@ -1180,7 +1103,6 @@
     },
     'composer.notice': (msg) => {
       if (msg.tone === 'error') {
-        undoEdit();
         sendWhenNamed = false;
         // A picture the host refused never gets a name: its chip and token go.
         for (const chip of chips.filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
@@ -1249,10 +1171,7 @@
 
   // ---------- wiring ----------
 
-  el.text.addEventListener('input', () => {
-    edit = null;
-    onInput();
-  });
+  el.text.addEventListener('input', onInput);
   el.text.addEventListener('keydown', onKeydown);
   el.text.addEventListener('paste', onPaste);
   el.box.addEventListener('dragenter', (event) => carriesFiles(event) && (event.preventDefault(), setDropTarget(true)));
@@ -1286,14 +1205,6 @@
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.branch.addEventListener('click', () => post('composer.git', { action: 'copy' }));
   el.pr.addEventListener('click', () => post('composer.git', { action: 'pr' }));
-  el['alist-head'].addEventListener('click', () => {
-    alistOpen = !alistOpen;
-    renderAgentList();
-  });
-  el['alist-more'].addEventListener('click', () => {
-    alistAll = !alistAll;
-    renderAgentList();
-  });
   el.pop.addEventListener('keydown', popKey);
   document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
@@ -1362,13 +1273,6 @@
       const quoted = String(text).split('\n').map((line) => `> ${line}`).join('\n');
       const { value } = el.text;
       el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n\n`;
-      el.text.setSelectionRange(el.text.value.length, el.text.value.length);
-      el.text.focus();
-      onInput();
-    },
-    beginEdit(text) {
-      edit = { before: el.text.value };
-      el.text.value = String(text);
       el.text.setSelectionRange(el.text.value.length, el.text.value.length);
       el.text.focus();
       onInput();

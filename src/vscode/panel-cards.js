@@ -15,6 +15,8 @@ const card = require('../core/card-model');
 const cardProtocol = require('../core/card-protocol');
 const hook = require('../core/hook-protocol');
 const { HookSpool, ensureFolder } = require('../core/hook-spool');
+const { SessionFiles } = require('../core/terminal-waiting');
+const { TerminalCards } = require('./panel-terminal');
 const hookSettings = require('../core/hook-settings');
 const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
@@ -47,6 +49,9 @@ class Rec {
   }
 }
 
+/** The read-only cards of sessions in other terminals look at the CLI's session files at most this often per tab. */
+const TERMINAL_LOOK_MS = 1000;
+
 class PanelCards {
   /**
    * `panels` is `{ post(entry, message), entries (Map), fire(event), onEmit(listener) }` of the container. `storageDir` is where the spool
@@ -55,9 +60,10 @@ class PanelCards {
    * pair that signs decisions (`{ publicKey, privateKey }`, from the host's secret storage; `setKeys` supplies it later): without it the
    * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown)`,
    * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId),
-   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist.
+   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist. `configDir` (the CLI's config folder) lets the read-only
+   * cards of sessions Familiar cannot answer exist (panel-terminal.js); `terminalFiles` replaces its reader in tests.
    */
-  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles }) {
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
@@ -79,6 +85,12 @@ class PanelCards {
     /** True when the owner consented to the hook in the user settings: every session has it, so none needs its own settings file. */
     this.userHook = false;
     this.subscription = undefined;
+    /** Called once the signing key is known and the spool listens (the terminal environment waits for it). */
+    this.onKeys = undefined;
+    /** Called when a tab of the panel attaches (the first-run question about the terminal cards hangs on it). */
+    this.onTab = undefined;
+    const files = terminalFiles || (configDir ? new SessionFiles(configDir) : undefined);
+    this.terminalCards = answers && files ? new TerminalCards({ files, records: answers.records, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
     this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
   }
 
@@ -115,8 +127,20 @@ class PanelCards {
     this.signer = spoolAuth.signerOf(keys);
     this.ready = this.ready.then(() => this.startSpool()).then(() => {
       for (const entry of this.panels.entries.values()) this.refresh(entry);
+      if (this.onKeys) this.onKeys();
     });
     return this.ready;
+  }
+
+  /**
+   * What the terminal plugin needs (src/vscode/terminal-env.js): the shared spool folder, the folder of the copied hook programs and the public
+   * key; undefined until the signing key is known. Waits for the start-up work, so the hook programs exist.
+   */
+  async terminalInputs() {
+    if (!this.storageDir || !this.signer) return undefined;
+    await this.ready;
+    for (const dir of [this.root, this.spoolRoot, this.sharedDir]) await ensureFolder(dir);
+    return { spoolDir: this.sharedDir, hookDir: this.binDir, publicKey: this.signer.publicKey };
   }
 
   /** The user-scope hook is (or is no longer) installed: new sessions then start without their own settings file, and every tab is covered. */
@@ -262,6 +286,7 @@ class PanelCards {
     }
     if (!rec.sessionId && entry.state.sessionId) rec.sessionId = entry.state.sessionId;
     this.claim(rec);
+    if (this.onTab) Promise.resolve(this.onTab()).catch(() => undefined);
     return rec;
   }
 
@@ -349,6 +374,10 @@ class PanelCards {
       });
     }
     if (this.waiting && rows) this.waiting.consider(rec, rows);
+    if (this.terminalCards && this.now() - (rec.terminalLookAt || 0) >= TERMINAL_LOOK_MS) {
+      rec.terminalLookAt = this.now();
+      this.terminalCards.consider(rec, rows);
+    }
   }
 
   syncNotice(rec) {
@@ -368,7 +397,8 @@ class PanelCards {
     this.recs.delete(entry.key);
     rec.disposed = true;
     for (const item of rec.store.pending()) {
-      if (item.source !== 'waiting' && (item.state === 'pending' || item.state === 'notSent')) this.unclaimed.set(item.id, { id: item.id, request: item.request, digest: item.digest, stamp: item.stamp });
+      // Only a request of a hook is kept: a card of the key route or the read-only terminal card has no request file and no digest, and as a kept request it would come back as a card with answer buttons (review F-9).
+      if (item.source !== 'waiting' && item.source !== 'terminal' && item.digest && (item.state === 'pending' || item.state === 'notSent')) this.unclaimed.set(item.id, { id: item.id, request: item.request, digest: item.digest, stamp: item.stamp });
     }
     for (const timer of rec.timers.values()) this.life.clearTimeout(timer);
     rec.timers.clear();
@@ -426,6 +456,11 @@ class PanelCards {
 
   deliver(rec, found) {
     const { request } = found;
+    if (!found.digest) {
+      // No bytes were read for this request, so no decision could be bound to it: no card with buttons.
+      this.cancel(rec, found.id);
+      return;
+    }
     if (request.mode) rec.mode = request.mode;
     const item = card.build({ id: found.id, request, folders: this.foldersOf(rec, request) });
     item.digest = found.digest;
@@ -438,6 +473,8 @@ class PanelCards {
     }
     rec.store.add(item);
     this.push(rec, item);
+    // This window shows the card, so a hook that waits for a sign of life (the terminal plugin) may keep waiting for the answer.
+    if (this.spool) this.spool.acknowledge(found.id, found.digest).catch(() => undefined);
     this.syncNotice(rec);
     this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.cardPending, { sessionId: request.sessionId, id: found.id }));
   }
@@ -538,7 +575,7 @@ class PanelCards {
     const waiting = rec && this.waiting && rec.store.get(msg.id);
     if (waiting && waiting.source === 'waiting') return this.waiting.answer(rec, waiting, msg);
     const item = rec && this.spool && rec.store.get(msg.id);
-    if (!item || item.state !== 'pending' || item.source === 'waiting' || card.grantLocked(item, msg.choice)) return undefined;
+    if (!item || item.state !== 'pending' || item.source === 'waiting' || item.source === 'terminal' || card.grantLocked(item, msg.choice)) return undefined;
     const answer = this.answerOf(item, msg);
     const decision = answer && hook.buildDecision(item.kind, item.request, answer);
     if (!decision) return undefined;

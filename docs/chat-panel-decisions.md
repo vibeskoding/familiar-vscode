@@ -418,7 +418,7 @@ The cards sit in their own region directly above the composer (with the Needs yo
 |---|---|
 | O-2 | The 23 interactive TUI pages get a read-only mirror and a Close (Esc) button, not full answers. |
 | O-3 | A gate that exists before a session does (workspace trust, first run, custom API key, `/login`) gets a setup card that runs the step in a visible terminal titled for the step. No blind keys. |
-| O-4 | Not decided in this record (the hook install belongs to the hook brief B6). |
+| O-4 | See D-9c. |
 
 ## Mermaid box and separate diagram panel (2026-12-22, owner: "Mermaid, clean, can be enlarged in a separate panel")
 
@@ -443,3 +443,24 @@ The cards sit in their own region directly above the composer (with the Needs yo
 | Changes view: 1,000 files and a notice about the rest; drop of at most 500 sessions; 20,000 indexed files; 2,000 command names; 200-character chip names, queries and command text | No limit |
 
 Kept, each a technical safeguard that refuses nothing: syntax colouring of blocks up to 2,000 characters only (appsec F-4: one synchronous highlight call, cost grows with the square of the length; the contract says 4,000, the measured 400 ms at that size is why the code keeps 2,000; a longer block draws as plain code in the same box, and colouring in idle slices is not possible because highlight.js 11 has no incremental call and cutting a block would colour a multi-line comment or string wrongly), the one-line display cut of titles and labels in the trees and dialogs (`text.cleanDisplay`, 200 characters, a hygiene rule for untrusted text), and the wire ceilings of the protocol (64 Mi characters, 100,000 items) that only stop a corrupt message.
+
+## D-9c. Approval cards for terminal sessions: environment plugin, read-only notice, no global write (2026-12-22, owner order, orchestrator decisions O-4a to O-4d)
+
+**Owner order (2026-12-22, translated).** A write to the global settings file is allowed in principle, but it should be possible inside the extension, the way the vendor's extension does it. Spike: `docs/chat-panel/spikes/hook-in-extension.md`.
+
+| Id | Decision |
+|---|---|
+| O-4a | Accepted: sessions started in a terminal that Visual Studio Code opens get the approval hook through `CLAUDE_CODE_PLUGIN_DIRS` (CLI 2.1.280 and later), set with the extension's environment variable collection. The plugin folder is `terminal-plugin` in the extension's own storage; nothing is written to `~/.claude/settings.json` or any file the user maintains. |
+| O-4b | External terminals and the vendor's panel get a read-only card ("This request is waiting in the terminal where the session started"): the request is shown, nothing can be pressed, nothing is written. Reviewed again after a month. R5 (a write to the global settings file) is not built. |
+| O-4c | Minimum CLI 2.1.280. An older CLI gets no variable and one note. Windows gets none either: the hook is not built there (security finding F-4). |
+| O-4d | The setting `familiar.cards.terminalSessions` (machine scope, default off) and the first-run question (asked once, when the first panel tab opens) switch it on; it applies to new terminals only. The command **Familiar: Stop Approval Cards in Terminals** turns the setting off, clears the variable and removes the folder. |
+
+**AR-1 exception.** The lint of the copy tables refuses every string that names the terminal as the place to answer. The R4 line names the terminal as where the request waits, so it is one separate key, `card.terminal.waiting`, listed as the only exception in `test/core/copy-lint.test.js`; the test fails for a second exception, for a changed text and for use of the key outside the read-only card.
+
+**Acknowledgement (review F-10).** The hook of the terminal plugin is loaded by every `claude` run in an editor terminal, including scripts and `claude -p`. A window with no tab for the session cannot answer, and the CLI would have denied at once, so the plugin's hook carries an acknowledgement bound of 2 s (`TERMINAL_ACK_MS`, the last hook argument). The window that has a tab for the request's session writes a signed `ack/<id>` file when it draws the card (signature over `familiar-ack-v1`, the request id and the SHA-256 of the request bytes, so a forged ack, one for another request or other bytes, a decision signature and a link are all ignored); another window with no tab writes nothing. Without a valid ack within the bound the hook ends with no output (event reason `noack`) and removes its request, so the terminal or the `-p` default stays in charge. After an ack the wait is the usual 10 minutes. The bound is the only limit: a host that needs longer than 2 s to see the request loses the card for that request, and the terminal dialog answers it. Sessions Familiar starts itself keep the old behaviour (no bound, the hook waits for a window that returns), because they have no ack argument. A request that arrives while no tab exists (a closed tab, a reload) now falls open after 2 s for terminal sessions.
+
+**What stays until a terminal restarts.** The collection is not persistent: it lives while the extension is active. Disabling or uninstalling the extension, turning the setting off or running the stop command removes the variable from terminals opened afterwards. A terminal that was open keeps its value until it is restarted; its sessions then load a plugin folder that may be gone, which the CLI reports as a non-blocking hook error, and the terminal dialog stays in charge. The same holds for a hostile repository whose `disableAllHooks` is true: the hook does not run and the terminal dialog stays.
+
+**Not covered.** A session whose process was started outside an editor terminal, or by the vendor's panel (R4 only), a background job started with `/bg` from such a terminal (the variable is carried or not: not tested), and Windows.
+
+**Undo.** `git revert` the B6 commits; for a user: the stop command.

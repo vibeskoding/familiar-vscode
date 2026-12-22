@@ -59,6 +59,9 @@ const COPY = Object.freeze({
   'card.src.waiting': 'Read from the session. Answering sends the key for you', // ours
   'card.src.unverified': 'Familiar cannot confirm which request is open, so it offers only Deny. Deny stops the request that is open now', // ours
   'card.opt.deny.stop': 'Deny and stop this turn', // ours
+  // The one string that names the terminal as the place of an answer. It is for a session Familiar cannot answer (R4, plan E5b B6d) and is the
+  // only exception of the AR-1 lint (test/core/copy-lint.test.js); it must not be used for any other card state.
+  'card.terminal.waiting': 'This request is waiting in the terminal where the session started', // ours
   'card.state.stale': 'This request is no longer open', // ours
   'card.state.gone': 'Answered elsewhere', // ours
   'card.state.unconfirmed': 'Not confirmed. The request may still be open', // ours
@@ -74,7 +77,7 @@ const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
   'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.hookoff', 'card.notice.bypass', 'card.large.title', 'card.large.open',
-  'card.src.waiting', 'card.src.unverified', 'card.opt.once', 'card.opt.deny.stop', 'card.state.checking', 'card.state.unconfirmed',
+  'card.src.waiting', 'card.src.unverified', 'card.terminal.waiting', 'card.opt.once', 'card.opt.deny.stop', 'card.state.checking', 'card.state.unconfirmed',
 ]);
 
 /** The string of card key `key` with `vars` filled in; an unknown key is a programming error. */

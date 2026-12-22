@@ -16,12 +16,39 @@ const ONLY_TERMINAL = Object.freeze([
 // The tables that carry requests of the CLI (AR-1 names these two). Other tables, such as the agents list, are not requests.
 const TABLES = Object.freeze({ 'card-copy': cardCopy.COPY, 'composer-copy': composerCopy.COPY });
 
-test('no copy key names the terminal as the only place to answer', () => {
+/**
+ * The one exception (plan E5b B6d, R4): the line of the read-only card of a session Familiar cannot answer, which says where the request waits.
+ * It is a separate key, used only by that card; an exception for any other key fails the build.
+ */
+const EXCEPTIONS = Object.freeze({ 'card-copy:card.terminal.waiting': 'This request is waiting in the terminal where the session started' });
+
+test('no copy key names the terminal as the only place to answer, except the one key of the read-only card', () => {
   const found = [];
   for (const [table, copy] of Object.entries(TABLES)) {
-    for (const [key, value] of Object.entries(copy)) if (typeof value === 'string' && ONLY_TERMINAL.some((re) => re.test(value))) found.push(`${table}:${key}: ${value}`);
+    for (const [key, value] of Object.entries(copy)) {
+      if (typeof value === 'string' && ONLY_TERMINAL.some((re) => re.test(value)) && EXCEPTIONS[`${table}:${key}`] !== value) found.push(`${table}:${key}: ${value}`);
+    }
   }
   assert.deepEqual(found, []);
+});
+
+test('the exception stays exactly one key with exactly its text, and only the read-only card uses it', () => {
+  assert.deepEqual(Object.keys(EXCEPTIONS), ['card-copy:card.terminal.waiting']);
+  assert.equal(cardCopy.COPY['card.terminal.waiting'], EXCEPTIONS['card-copy:card.terminal.waiting']);
+  const users = [];
+  const root = path.resolve(__dirname, '..', '..');
+  for (const dir of ['src', 'media/panel']) {
+    for (const file of fs.readdirSync(path.join(root, dir), { recursive: true }).map(String).filter((f) => f.endsWith('.js'))) {
+      if (fs.readFileSync(path.join(root, dir, file), 'utf8').includes('card.terminal.waiting')) users.push(`${dir}/${file}`);
+    }
+  }
+  assert.deepEqual(users.sort(), ['media/panel/cards.js', 'src/core/card-copy.js', 'src/core/card-model.js']);
+});
+
+test('the exception does not hide the old strings: a variant of the exception text that sends the user there to answer is still refused', () => {
+  for (const text of ['This request is waiting in the terminal where the session started. Answer it there', 'Answer it in the terminal', 'This request is waiting in the terminal']) {
+    assert.ok(ONLY_TERMINAL.some((re) => re.test(text)) && EXCEPTIONS['card-copy:card.terminal.waiting'] !== text, text);
+  }
 });
 
 test('the removed keys stay removed, and the optional terminal action is still there', () => {

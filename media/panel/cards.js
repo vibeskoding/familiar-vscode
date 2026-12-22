@@ -340,6 +340,17 @@
     return out;
   }
 
+  /** R4: a request that waits in a session this panel cannot answer. The request is drawn by the parts above; there is nothing to press. */
+  function terminalBody(card) {
+    const out = [h('p', { cls: 'crd-hint crd-terminal', text: t('card.terminal.waiting') })];
+    for (const q of list(card.questions)) {
+      if (!isObject(q)) continue;
+      out.push(h('p', { cls: 'crd-meta', text: text(q.question) }), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => h('li', { text: isObject(o) ? text(o.label) : '' }))));
+    }
+    if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
+    return out;
+  }
+
   /** The card as the user answers it (pending, sending, or not sent). */
   function openCard(card) {
     const busy = card.state !== 'pending';
@@ -349,7 +360,7 @@
     node.append(header, ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     node.append(...editActions(card), ...riskLine(card));
-    const body = card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
+    const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
     node.append(...body(card, node, busy));
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
       node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));

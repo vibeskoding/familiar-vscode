@@ -27,8 +27,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **New Session** and **New Session in Folder…** (and a new-session request from another window) open a new chat tab in the Familiar panel of this window while `familiar.officialPanel.enabled` is off; with it on they behave as before.
 - The command ids do not change; only where they show does.
 - A card in the chat panel can answer a permission, question or plan prompt that no hook reported (the session was already waiting): the new setting `familiar.cards.keyAnswers` (user settings only, off by default) lets a click write one fixed key into the session, after Familiar read the session again and confirmed that the same request is still open.
+- Approval cards for Claude Code sessions started in a terminal of this editor: the new setting `familiar.cards.terminalSessions` (user settings only, off by default) makes Familiar add one environment variable, `CLAUDE_CODE_PLUGIN_DIRS`, to the terminals it opens, pointing at a plugin folder in Familiar's own storage that carries the approval hook. Nothing is written to your own settings or any file you maintain. It takes effect for new terminals; the command **Familiar: Stop Approval Cards in Terminals** turns it off and removes the variable and the folder. Needs Claude Code CLI 2.1.280 or later; sessions in other terminals keep their terminal dialog.
+- The approval hook of terminal sessions waits for an answer only when a Familiar tab for the session shows the request: the panel acknowledges it within moments, and without an acknowledgement in 2 seconds the hook lets the terminal (or a `claude -p` run) decide, so scripts are not held up for ten minutes.
+- A session that waits in a terminal Familiar cannot answer (an external terminal, the Claude Code panel) shows a read-only card in its Familiar tab: the full request and the line "This request is waiting in the terminal where the session started". It has no button and writes nothing; it reads the CLI's own session file and the session's transcript.
 
-56 commands and 19 settings in total (4 commands and 6 settings added).
+57 commands and 20 settings in total (5 commands and 7 settings added).
 
 ### Fixed
 - Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).

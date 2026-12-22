@@ -186,6 +186,7 @@ class ChatPanels {
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), onEmit: (listener) => this.onDidEmit(listener) },
       storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
       hookDir: path.join(context.extensionPath, 'media', 'hook'),
+      configDir,
       life,
       answers: input.answers,
     }).register(this.router);
@@ -545,7 +546,11 @@ class ChatPanels {
     const rowsById = this.rowsOf(wanted);
     for (const entry of this.entries.values()) {
       const rows = rowsById.get(entry.state.sessionId);
-      if (!rows) continue;
+      if (!rows) {
+        // No listing row (a session of another terminal that the CLI does not list): the cards still look at its own session file.
+        this.cards.refresh(entry);
+        continue;
+      }
       // A session that was just started keeps the title of a new session until it has a name or a title of its own (FC-HDR-11).
       if (entry.unnamed && panelHistory.isNamed(rows)) entry.unnamed = false;
       if (!entry.unnamed) this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), entry.state.title));

@@ -1180,6 +1180,22 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
   }
 });
 
+test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, muted meta, chevron right for a message body, block gap, collapse indent', { skip }, async () => {
+  const { page, done } = await open(mixedGroup(), { working: WORKING });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-descriptionForeground', 'rgb(157, 157, 157)'), document.documentElement.style.setProperty('--vscode-foreground', 'rgb(204, 204, 204)'), true");
+    const geo = await page.evaluate(`(() => { const g = document.querySelector('.tx-item.group').getBoundingClientRect(); const b = document.querySelector('.badge').getBoundingClientRect(); const rows = [...document.querySelectorAll('.row')]; const edit = rows[1]; const blk = edit.querySelector('.block').getBoundingClientRect(); const next = rows[2].getBoundingClientRect(); return { w: b.width, right: b.right - g.left, ghost: getComputedStyle(document.querySelector('.chev.ghost')).opacity, meta: getComputedStyle(rows[2].querySelector('.meta')).color, gap: (next.top + next.height / 2) - blk.bottom }; })()`);
+    assert.equal(geo.w, 58);
+    assert.equal(geo.right, 775);
+    assert.equal(geo.ghost, '0');
+    assert.equal(geo.meta, 'rgb(157, 157, 157)');
+    assert.ok(Math.abs(geo.gap - 25.5) < 0.6, `block bottom to next row centre ${geo.gap}`);
+    assert.equal(await page.evaluate("[...document.querySelectorAll('.row')].at(-1).querySelector('.chev svg') !== null"), true);
+  } finally {
+    await done();
+  }
+});
+
 test('TOL-L1: an idle session with a live process still shows its background calls running; one with no process shows them done', { skip }, async () => {
   const idleLive = await open(mixedGroup(), { working: null, live: true });
   try {

@@ -129,6 +129,8 @@ const SIZES = Object.freeze({
   'tx-meta-gap': '9px',
   'tx-badge-height': '15.5px',
   'tx-badge-pad': '6.3px',
+  'tx-badge-width': '58px',
+  'tx-block-gap': '10px',
   'tx-gutter-pad': '10.7px',
   'tx-gutter-number': '4ch',
   'tx-gutter-marker': '3.1ch',

@@ -22,11 +22,12 @@ test('the policy forbids everything by default and allows scripts only with the 
   assert.match(page, /<meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'nonce-/);
 });
 
-test('every script and style element carries the nonce; there is one script, from a file', () => {
+test('every script and style element carries the nonce; the one script is from a file, and the copy is a data block', () => {
   const page = html();
-  const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  const all = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  for (const script of all) assert.match(script, new RegExp(`nonce="${NONCE}"`));
+  const scripts = all.filter((s) => !/type="application\/json"/.test(s));
   assert.equal(scripts.length, 1);
-  assert.match(scripts[0], new RegExp(`nonce="${NONCE}"`));
   assert.match(scripts[0], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
   for (const style of page.matchAll(/<style\b[^>]*>/g)) assert.match(style[0], new RegExp(`nonce="${NONCE}"`));
   assert.equal([...page.matchAll(/<style\b/g)].length, 1);
@@ -63,7 +64,8 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
-  assert.equal([...page.matchAll(/<svg\b[^>]*aria-hidden="true"/g)].length, 6);
+  const header = page.split('<footer')[0];
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 6);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
@@ -145,8 +147,10 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
 });
 
 test('the webview script reads the version from the page, builds no markup from messages and uses no eval', () => {
-  const js = fs.readFileSync(path.resolve(__dirname, '..', '..', 'media', 'panel', 'panel.js'), 'utf8');
-  assert.match(js, /document\.body\.dataset\.protocol/);
+  const dir = path.resolve(__dirname, '..', '..', 'media', 'panel');
+  assert.match(fs.readFileSync(path.join(dir, 'panel.js'), 'utf8'), /document\.body\.dataset\.protocol/);
+  // The page's scripts together (panel.js, the composer's, and every later epic's) send and handle every message type.
+  const js = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   for (const type of Object.keys(protocol.INBOUND)) assert.ok(js.includes(`'${type}'`), `the script sends ${type}`);
   for (const type of Object.keys(protocol.OUTBOUND)) assert.match(js, new RegExp(`\\b${type}\\b`), `the script handles ${type}`);

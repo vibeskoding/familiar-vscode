@@ -6,12 +6,17 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
+const { composerHtml } = require('./composer-html');
+const { sprite } = require('./composer-icons');
 
 const NONCE_PATTERN = /^[A-Za-z0-9]{16,64}$/;
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /** `value` safe in element text and in a double-quoted attribute. O(length). */
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+/** `value` as JSON that is safe inside a script element: `<`, `>` and `&` and the two line separators are written as escapes, so no text can close the element. O(length). */
+const jsonForPage = (value) => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** The directives a later epic may widen (transcript images, fonts), and nothing else: `default-src 'none'` and the script rule stay. */
 const EXTRA_DIRECTIVES = Object.freeze(['img-src', 'font-src']);
@@ -74,10 +79,10 @@ function iconButton({ id, icon, label, extra = '' }) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
-  for (const value of [scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  for (const value of [scriptUri, styleUri, ...Object.values(composerUris)]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -101,9 +106,10 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webvie
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
 ${toCss()}</style>
-<link rel="stylesheet" href="${styleUri}">
+<link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}
 </head>
 <body data-protocol="${PROTOCOL_VERSION}">
+${sprite()}
 <div class="panel" id="panel" data-pane="closed">
   <header class="header">
     <div class="header-inner">
@@ -131,8 +137,10 @@ ${toCss()}</style>
       </div>
     </aside>
   </div>
+  ${composerHtml(t)}
 </div>
-<script nonce="${nonce}" src="${scriptUri}"></script>
+<script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
+<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}
 </body>
 </html>
 `;

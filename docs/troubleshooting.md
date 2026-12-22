@@ -83,6 +83,15 @@ Lower `familiar.searchIndexMaxMB` (default 64, range 8 to 1024). It applies at o
 
 Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not document. If its shape changes, rows fall back. Report it with your Claude Code version.
 
+## Report a problem
+
+**Familiar: Report Issue** opens a dialog with the problems Familiar recorded on this machine (cause and effect only, the
+last 7 days at most), your optional notes and screenshots, and a preview. **Open GitHub issue** opens the prefilled page;
+you submit it yourself. A report too long for a link is put on your clipboard: paste it into the issue. Screenshots are
+not uploaded by the link: Familiar saves them to a folder, and you drag them into the issue. In a remote window that folder
+is on the remote machine, and the dialog shows its path. Set `familiar.reportIssue.enabled` to `false` to switch
+recording and every report button off.
+
 ## Still stuck
 
 Run **Familiar: Copy Diagnostics** (it works in Restricted Mode too), then open an issue with the bug template: https://github.com/vibeskoding/familiar-vscode/issues/new/choose, and paste the text where the form asks for it. Remove private text from anything else you paste.

@@ -8,6 +8,7 @@
 // the hook stored, and the page only sends a choice. The state of a session (watched, not watched, a request waits) goes to the header's approvals button (src/core/approvals.js).
 // Complexity: O(cards of one session) per event; memory is the pending cards plus at most MAX_HISTORY resolved ones per open tab, and the
 // requests of sessions with no tab (each is a live hook that waits; none is dropped).
+const notify = require('./notify');
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
@@ -698,6 +699,7 @@ class PanelCards {
 
   notSent(rec, id) {
     const moved = rec.store.move(id, 'notSent');
+    if (moved) notify.record('card.failed');
     if (moved) this.push(rec, moved);
   }
 

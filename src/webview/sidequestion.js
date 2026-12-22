@@ -5,6 +5,7 @@
 // draws the one `sq.state` message it is sent and sends back a question or a button press. Every string reaches the page as text; the one
 // use of markup is the output of the closed-list Markdown renderer (raw HTML in an answer is shown as text, no image is loaded).
 // A hidden tab rebuilds the page: the popup is then closed and the host holds every exchange. The host keeps every exchange; the popup draws the newest, 5 earlier ones, and 5 more each time "older questions" is pressed, so drawing is O(shown).
+const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { use } = require('../core/composer-icons');
@@ -119,7 +120,8 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     retry.setAttribute('aria-disabled', String(ui.reason === 'offline' || ui.reason === 'readonly'));
     const glyph = h('span', { class: 'sq-error-glyph' });
     markup(glyph, svg('error'));
-    return h('div', { class: 'sq-error', role: 'group' }, glyph, h('span', { class: 'sq-error-text', text: t('sq.error', { reason: item.err }) }), retry);
+    return h('div', { class: 'sq-error', role: 'group' }, glyph, h('span', { class: 'sq-error-text', text: t('sq.error', { reason: item.err }) }), retry,
+      h('button', { type: 'button', class: 'sq-link report-link', 'data-report': 'side-question', 'data-report-code': 'sq.failed', 'aria-label': REPORT.reportLabel }));
   }
 
   function noteRow(item) {

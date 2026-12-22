@@ -1,0 +1,52 @@
+'use strict';
+// The redaction and the fingerprint of a problem report, against the vectors the mobile app shares (docs/report-format.md).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { redactReport, CLASSES } = require('../../src/core/redact');
+const { reportFingerprint } = require('../../src/core/report');
+const vectors = require('../fixtures/report-vectors.json');
+
+test('no hostile sample leaves its marked part or this machine\'s names behind', () => {
+  for (const v of vectors.redact) assert.doesNotMatch(redactReport(v.in, vectors.context), /canary|\bada\b|workbench/i, v.in);
+});
+
+test('the marked part of every reviewer sample is gone', () => {
+  for (const v of vectors.redact) for (const mark of v.gone || []) assert.ok(!redactReport(v.in, vectors.context).includes(mark), `${v.class}: ${mark}`);
+});
+
+test('every vector: the secret goes and the words around it stay', () => {
+  for (const v of vectors.redact) assert.equal(redactReport(v.in, vectors.context), v.out, `${v.class}: ${v.in}`);
+});
+
+test('every class has at least one vector', () => {
+  const covered = new Set(vectors.redact.map((v) => v.class));
+  assert.deepEqual(CLASSES.map((c) => c.id).filter((id) => !covered.has(id)), []);
+});
+
+test('false positives: versions, times, code names and plain words stay as they are', () => {
+  for (const text of vectors.keep) assert.equal(redactReport(text, vectors.context), text);
+});
+
+test('a second pass changes nothing, and nothing but a string gives nothing', () => {
+  for (const v of vectors.redact) assert.equal(redactReport(v.out, vectors.context), v.out, v.in);
+  for (const value of [undefined, null, 3, {}]) assert.equal(redactReport(value), '');
+});
+
+test('Windows home in both slash forms and as JSON, a short or missing name, and an extra class', () => {
+  const context = { home: 'C:\\Users\\Ada', user: 'jo', host: '' };
+  assert.equal(redactReport('C:\\Users\\Ada\\p c:/users/ada/q C:\\\\Users\\\\Ada\\\\r', context), '~/[path] ~/[path] ~/[path]');
+  assert.equal(redactReport('jo said no', context), 'jo said no', 'a name under 3 characters is not a whole-word rule');
+  const extra = [{ id: 'push-token', rules: () => [[/ExponentPushToken\[[^\]]*\]/g, '[push-token]']] }];
+  assert.equal(redactReport('to ExponentPushToken[abc]', context, extra), 'to [push-token]');
+});
+
+test('hostile sizes stay linear', () => {
+  const inputs = ['a'.repeat(200000), 'password='.repeat(20000), '-----BEGIN '.repeat(20000), 'a.'.repeat(100000), '1.'.repeat(100000), 'a:'.repeat(100000), `${'a'.repeat(100000)}@`, `http://${'a'.repeat(100000)}`, '-eyJ'.repeat(40000), 'aa://'.repeat(40000), 'a@'.repeat(80000), 'mysql '.repeat(20000), ' -u '.repeat(40000), '/home/'.repeat(30000), '_key'.repeat(40000), 'A1/'.repeat(60000), 'password '.repeat(40000), 'aa://a:'.repeat(20000), 'password:\n '.repeat(20000), '/a/'.repeat(60000), '+1 '.repeat(60000), '1 '.repeat(100000), 'a@a:'.repeat(40000), '<token'.repeat(40000), 'sshpass '.repeat(20000), '-key-'.repeat(40000), 'login '.repeat(30000), 'redis-cli '.repeat(20000), 'name="key'.repeat(20000), 'secrets:\n- '.repeat(20000), ' -p'.repeat(60000), 'a:1:'.repeat(50000), '~/a'.repeat(60000), '\\\\a\\'.repeat(40000)];
+  const started = Date.now();
+  for (const text of inputs) redactReport(text, vectors.context);
+  assert.ok(Date.now() - started < 6000, `${Date.now() - started} ms`);
+});
+
+test('fingerprint vectors', () => {
+  for (const v of vectors.fingerprint) assert.equal(reportFingerprint(v.feature, v.code), v.out);
+});

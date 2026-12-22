@@ -6,9 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-59 commands and 23 settings in total.
+60 commands and 24 settings in total.
 
 ### Added
+- Report Issue (the chat panel's session menu, the sidebar title menu, the command **Familiar: Report Issue** and a **Report** button next to errors): opens a prefilled GitHub issue with a fixed layout that you read and submit with your own account; nothing is sent by Familiar. Familiar keeps a short local list of the problems it saw (cause and effect only), redacts credentials and personal data from every text, and can save screenshots you black out yourself for you to drag into the issue. New setting `familiar.reportIssue.enabled` (on by default; off records nothing, deletes the list and hides everything about reporting).
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
 - Manage Directory: the primary and added directories of a session, updating live; the sidebar's session menu has Add Directory and Manage Directory for a session with a running process.
 - Chat panel model picker in two steps (model family, then version) with the CLI's descriptions and prices, the check mark that follows the session, an effort slider with the levels of the current model, and an Ultracode switch. The models, versions, effort levels, switches and slash commands come from the installed CLI at run time (cached per CLI version, refreshed in the background, a built-in seed when the CLI cannot be asked), so new or removed models need no update. The commands menu rows Bookmarks, Export session, Clear session, Focus view and the flagged-message switch now work, and its version line shows the CLI version. The row "Use the previous design" is removed (there is no previous design).

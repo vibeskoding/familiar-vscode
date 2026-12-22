@@ -99,7 +99,7 @@ Background and Archived always show the state colour, whatever the folder: the f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 59 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 60 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
@@ -163,6 +163,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.move.addPreviousFolder` | `false` | true / false; user settings only | After a move, add the previous folder to `permissions.additionalDirectories` in the target's `.claude/settings.local.json` (applies to every session of that project) |
 | `familiar.background.groupBy` | `folder` | `folder`, `custom` | How Background (and Archived) group their sessions: by folder, or in your own groups |
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
+| `familiar.reportIssue.enabled` | `true` | true / false; machine scope | Keeps a short local list of problems and offers **Report Issue**. Off records nothing, deletes the list and hides every report button and command |
 | `familiar.digest.enabled` | `true` | true / false | Shows the decision digest in the panel: answer buttons under a reply that ends with a `familiar-digest` block, and the Decisions chip and list; off, such a block is an ordinary code block and the chip is hidden |
 | `familiar.digest.answerMode` | `send` | `send`, `draft`; machine scope | What a click on a digest answer does: `send` sends it at once as your own message with the text shown under the button, `draft` puts the text in the message box. Shift+Click does the other one for that click |
 | `familiar.cards.keyAnswers` | `true` (development line) | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. A release needs the owner's written approval to keep this on |

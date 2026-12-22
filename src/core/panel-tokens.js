@@ -56,6 +56,8 @@ const SIZES = Object.freeze({
   'header-gtag-max': '40cqw',
   'header-dir-min': '48px',
   'header-button-size': '28px',
+  // The widest the Report Issue dialog gets (ours).
+  'rpt-width': '560px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
   'header-icon-size': '16px',
@@ -342,6 +344,12 @@ const COLOURS = Object.freeze({
   'ref-muted': 'var(--vscode-input-placeholderForeground)',
   // Toggled-on glyph (LC-026): the accent colour; contract names no variable, a link colour keeps contrast in every theme.
   accent: 'var(--vscode-textLink-foreground)',
+  // The buttons of the Report Issue dialog: the theme's own primary and secondary button.
+  'rpt-button-bg': 'var(--vscode-button-secondaryBackground)',
+  'rpt-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
+  'rpt-primary-bg': 'var(--vscode-button-background)',
+  'rpt-primary-fg': 'var(--vscode-button-foreground)',
+  'rpt-contrast': 'var(--vscode-contrastBorder, var(--vscode-button-background))',
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours
   // (R7 of the render spike: the page has no token colours of the editor, the nearest theme variables are the symbol icon colours).

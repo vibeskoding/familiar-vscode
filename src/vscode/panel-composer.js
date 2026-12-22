@@ -197,6 +197,7 @@ class PanelComposer {
   }
 
   note(entry, key, tone = 'error', vars, action) {
+    if (tone === 'error') notify.record(key, { during: entry.composer && entry.composer.facts && entry.composer.facts.working ? 'working' : undefined });
     this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(action ? { action } : {}) }));
   }
 
@@ -615,6 +616,7 @@ class PanelComposer {
         if (state === 'sent') this.state(entry).pending.delete(clientId);
       }
       if (state === 'sent') this.queue.seen(entry, clientId);
+      if (state === 'failed') notify.record('send.failed');
       // Not sent: the message goes back above the box with its actions instead of a bubble that can only be retried.
       if (state !== 'failed' || !this.queue.unconfirmed(entry, clientId)) this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
     }

@@ -4,6 +4,7 @@
 // the deleted-session box. Every string reaches the page as text; the art and glyphs are our own shapes drawn with DOM calls, in
 // `currentColor`. The decisions (timing, who holds, which slot) are in src/core/session-state.js.
 const { h } = require('./dom');
+const { COPY: REPORT } = require('../core/report-copy');
 const { statusLine, nextChangeMs, slotState, LIVE_LINE_MS } = require('../core/session-state');
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -34,6 +35,8 @@ const goneGlyph = (size) => drawing(size, [['circle', { cx: '12', cy: '12', r: '
 const eyeGlyph = (size) => drawing(size, [['path', { d: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z' }], ['circle', { cx: '12', cy: '12', r: '3' }]], 'ses-glyph');
 
 const isWaiting = (state) => state === 'loading' || state === 'starting';
+/** A load or start longer than this is recorded as a problem (silently). */
+const STUCK_MS = 30000;
 
 /**
  * `{ status, bar, region, box, t, post, focusComposer }`: the status element, the progress bar under the header, the composer region and its box,
@@ -48,6 +51,7 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
   const held = { readOnly: false, holder: null, takeover: false, live: false, claudePanel: null };
   let lineTimer;
   let liveTimer;
+  let stuckTimer;
   let since = 0;
   let lastPainted;
   let welcomed = false;
@@ -77,9 +81,10 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
     if (next !== undefined) lineTimer = setTimeout(paintLine, next);
   }
 
-  /** The one error that takes the bar's place: what went wrong and Retry. The text in the box stays. */
-  function paintFailure(sentence) {
-    status.append(h('div', { class: 'status-body', text: sentence }), button('st.retry', () => post('transcript.retry'), 'ses-retry'));
+  /** The one error that takes the bar's place: what went wrong, Retry and Report. The text in the box stays. */
+  function paintFailure(sentence, feature, code) {
+    status.append(h('div', { class: 'status-body', text: sentence }), button('st.retry', () => post('transcript.retry'), 'ses-retry'),
+      h('button', { type: 'button', class: 'link-button report-link', 'data-report': feature, 'data-report-code': code, 'aria-label': REPORT.reportLabel }));
   }
 
   function paintStatus() {
@@ -93,8 +98,8 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
     else if (state === 'missing' && count > 0) status.hidden = true;
     else if (isWaiting(state)) paintLine();
     else if (state === 'missing') status.append(goneGlyph(24), h('div', { class: 'ses-sentence', text: t('st.deleted') }), button('st.deleted.go', goSessions));
-    else if (state === 'error') paintFailure(t('st.error'));
-    else if (state === 'startFailed') paintFailure(view.note);
+    else if (state === 'error') paintFailure(t('st.error'), 'transcript', 'transcript.failed');
+    else if (state === 'startFailed') paintFailure(view.note, 'open', 'start.failed');
     else if (count === 0) {
       status.append(art(48), h('div', { class: 'status-title', text: t('st.empty.title') }), h('div', { class: 'status-body', text: t('st.empty.body') }), button('st.empty.tour', () => post('session.tour'), 'ses-link'));
       if (!welcomed) {
@@ -145,6 +150,10 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
     show(state, count, note = '') {
       // The clock of a load starts once: a start that goes on to read the transcript is one wait, not two.
       if (isWaiting(state) && !isWaiting(view.status)) since = Date.now();
+      if (!isWaiting(state)) {
+        clearTimeout(stuckTimer);
+        stuckTimer = undefined;
+      } else if (stuckTimer === undefined) stuckTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('familiar:fault', { detail: { kind: 'load.stuck' } })), STUCK_MS);
       view.status = state;
       view.count = count;
       view.note = note;

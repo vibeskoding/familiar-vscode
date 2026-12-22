@@ -94,6 +94,12 @@ The `claude` CLI sends session content to Anthropic or your configured provider 
 - [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md) and [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md)
 - [Changelog](CHANGELOG.md)
 
+## Report a problem
+
+Run **Familiar: Report Issue** (also in the chat panel's session menu, the sidebar title menu and next to errors). Familiar
+opens a prefilled GitHub issue that you read and submit with your own account; nothing is sent by Familiar. Writing is
+optional, and `familiar.reportIssue.enabled` turns the whole feature off.
+
 ## Support, licence and sponsor
 
 - Questions: the Q&A tab of the Marketplace page. Bugs and ideas: [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues). What is supported: [SUPPORT.md](SUPPORT.md). Security reports: [SECURITY.md](SECURITY.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), under the [Code of Conduct](CODE_OF_CONDUCT.md).

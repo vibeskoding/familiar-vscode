@@ -9,6 +9,7 @@
 // long transcript paints first and a very large diagram never delays a click; there is no size limit (the library's own limits are lifted).
 // A fence that is still open (the reply is streaming) shows its source and is drawn once, after it closes (a new figure). A diagram that
 // does not parse shows its source and one line with the parser's message.
+const { COPY: REPORT } = require('../core/report-copy');
 const { h } = require('./dom');
 const { loadScript } = require('./assets');
 const { svg: icon } = require('../core/panel-icons');
@@ -111,6 +112,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
     const setStatus = (state, message) => {
       status.textContent = message || '';
       status.dataset.state = state || '';
+      if (state === 'error') status.append(h('button', { type: 'button', class: 'link-button report-link', 'data-report': 'transcript', 'data-report-code': 'diagram.failed', 'aria-label': REPORT.reportLabel }));
     };
     const show = (url) => {
       const size = naturalSize(url);
@@ -134,6 +136,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
         view.failed = true;
         select('source');
         setStatus('error', t('code.mermaid.error', { message: errorLine(error) }));
+        window.dispatchEvent(new CustomEvent('familiar:fault', { detail: { kind: 'diagram.failed' } }));
         resized();
       });
     };

@@ -3,6 +3,7 @@
 // typed `/btw` or a command menu row opens the popup. The exchanges live in `core/side-question.js` for the life of this window host
 // (memory only: nothing reaches the transcript, the settings or the disk). The answer comes from a fork of the session that the CLI never
 // saves (see the core file); the session itself never sees the question, so a running turn is not interrupted.
+const notify = require('./notify');
 const vscode = require('vscode');
 const { host } = require('../core');
 const sideQuestion = require('../core/side-question');
@@ -118,6 +119,7 @@ class PanelSideQuestion {
       const out = await this.runner(this.claudePath(), sideQuestion.buildArgs(sessionId, question), { cwd, timeoutMs: ANSWER_TIMEOUT_MS, signal: signal || this.life.signal, group: true });
       return sideQuestion.parseResult(out);
     } catch (err) {
+      notify.record('sq.failed');
       return { ok: false, reason: sideQuestion.cleanReason(cliMessage(err)) };
     }
   }

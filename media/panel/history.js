@@ -71,9 +71,19 @@
     el.list.replaceChildren(...rows.map(option));
     el.list.hidden = rows.length === 0;
     el.status.textContent = statusOf(msg);
+    if (msg.state === 'error') el.status.append(reportButton());
     el.more.hidden = !(msg.total > rows.length);
     setActive(keepActive ? Math.min(Math.max(active, 0), rows.length - 1) : 0);
     keepActive = false;
+  }
+
+  function reportButton() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'link-button report-link';
+    button.setAttribute('data-report', 'history');
+    button.setAttribute('aria-label', 'Report this problem');
+    return button;
   }
 
   function open() {

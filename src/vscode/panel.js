@@ -45,6 +45,7 @@ const { Transcripts } = require('./panel-transcript');
 const { DiagramViewer } = require('./panel-diagram');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
+const { PANEL_MESSAGES: REPORT_MESSAGES } = require('./report');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -168,6 +169,8 @@ class ChatPanels {
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
+    // Report Issue: the reporter of the extension (vscode/report.js) sets `this.reporter`; without one these do nothing.
+    for (const type of REPORT_MESSAGES) this.router.on(type, (entry, msg) => this.reporter && this.reporter.fromPanel(entry, msg));
     this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
     // ---- E3 ----
     this.transcripts.attach(this.router);
@@ -381,6 +384,7 @@ class ChatPanels {
   /** The draft's session did not start: the tab stays, with the sentence and Retry in place of the bar, and the typed text in the box. */
   failDraft(entry, sentence) {
     entry.startError = sentence;
+    notify.record('start.failed');
     this.post(entry, panelProtocol.message('transcript.status', { epoch: 0, status: 'startFailed', note: sentence }));
   }
 
@@ -512,9 +516,15 @@ class ChatPanels {
     return true;
   }
 
+  /** The chat tab the user is in and whose page is up, or undefined. O(open tabs). */
+  activeEntry() {
+    return [...this.entries.values()].find((e) => !e.disposed && e.ready && e.panel.active);
+  }
+
   /** A message from the webview: the Router validates it and runs its handler. A refused one is dropped; a failing handler shows one fixed notice. */
   onMessage(entry, raw) {
     if (entry.disposed) return;
+    if (raw && typeof raw.type === 'string') notify.step(raw.type);
     this.router.dispatch(entry, raw).catch(() => notify.error(panelCopy.copy('err.action')));
   }
 
@@ -526,6 +536,7 @@ class ChatPanels {
   onReady(entry) {
     entry.ready = true;
     this.sendInit(entry);
+    if (this.reporter) this.reporter.tellPanel(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);

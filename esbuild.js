@@ -55,6 +55,9 @@ async function main() {
       entryPoints: ['src/webview/transcript.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'transcript.js'), ...common,
     },
     {
+      entryPoints: ['src/webview/report-page.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'report.js'), ...common,
+    },
+    {
       entryPoints: ['src/webview/diagram-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'diagram-viewer.js'), ...common,
     },
     {

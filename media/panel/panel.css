@@ -1369,3 +1369,226 @@ button.gtag:hover {
 .dec-badge[hidden] {
   display: none;
 }
+
+/* Report Issue: the dialog (report-dialog.js) and the "Report" buttons next to errors. The buttons exist only while the host says reporting is on. */
+body:not([data-report="on"]) .report-link {
+  display: none;
+}
+
+.report-link {
+  margin-inline-start: var(--familiar-history-gap);
+}
+
+/* The word is drawn here (the accessible name is the button's aria-label), so the error's own text stays as it is. */
+.report-link::after {
+  content: "Report";
+}
+
+button.report-link:not(.link-button) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.rpt-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--familiar-dock-layer) + var(--familiar-hdr-layer));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--familiar-history-margin);
+  background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
+}
+
+.rpt-layer[hidden] {
+  display: none;
+}
+
+.rpt-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-gap);
+  box-sizing: border-box;
+  width: min(100%, var(--familiar-rpt-width));
+  max-height: 100%;
+  padding: var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  text-align: start;
+}
+
+.rpt-dialog:focus {
+  outline: none;
+}
+
+.rpt-head,
+.rpt-actions,
+.rpt-row,
+.rpt-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--familiar-history-gap);
+}
+
+.rpt-head {
+  justify-content: space-between;
+}
+
+.rpt-actions {
+  justify-content: flex-end;
+}
+
+.rpt-title {
+  margin: 0;
+  font-size: inherit;
+}
+
+.rpt-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-gap);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--familiar-focus-width);
+  scrollbar-color: var(--familiar-scrollbar-thumb) transparent;
+}
+
+.rpt-body > * {
+  flex: none;
+  margin: 0;
+}
+
+.rpt-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-pad);
+  min-width: 0;
+}
+
+.rpt-field > p {
+  margin: 0;
+}
+
+.rpt-label {
+  font-weight: 600;
+}
+
+.rpt-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-input-border, var(--familiar-pill-border));
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-input-bg);
+  color: var(--familiar-input-fg);
+  font: inherit;
+  resize: vertical;
+}
+
+.rpt-input:disabled {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.rpt-mono {
+  font-family: var(--familiar-font-mono);
+}
+
+.rpt-preview {
+  box-sizing: border-box;
+  max-height: 16em;
+  margin: 0;
+  overflow: auto;
+  padding: var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rpt-images {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rpt-image {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-pad);
+  margin-block-end: var(--familiar-history-gap);
+}
+
+.rpt-canvas {
+  max-width: 100%;
+  height: auto;
+  align-self: flex-start;
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.rpt-muted {
+  color: var(--familiar-muted);
+}
+
+.rpt-warning {
+  color: var(--familiar-fg);
+  border-inline-start: var(--familiar-focus-width) solid var(--familiar-warning);
+  padding-inline-start: var(--familiar-history-gap);
+}
+
+.rpt-public {
+  margin: 0;
+  font-weight: 600;
+}
+
+.rpt-status {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.rpt-status:empty {
+  display: none;
+}
+
+.rpt-btn {
+  min-height: var(--familiar-header-button-size);
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-rpt-button-bg);
+  color: var(--familiar-rpt-button-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rpt-primary {
+  border-color: var(--familiar-rpt-contrast);
+  background: var(--familiar-rpt-primary-bg);
+  color: var(--familiar-rpt-primary-fg);
+}
+
+.rpt-btn[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.rpt-btn:focus-visible,
+.rpt-input:focus-visible,
+.rpt-preview:focus-visible,
+.rpt-check input:focus-visible,
+button.report-link:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
+}

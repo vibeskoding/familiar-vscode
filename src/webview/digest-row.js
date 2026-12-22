@@ -6,6 +6,7 @@
 // "Sends: ..." only shows the string the host built (`row.sends[i]`). A node is built once per key; when something the user can see changed,
 // its inside is rebuilt and the focus is put back on the same control, so a state change in place never drops the keyboard user.
 // Time: O(options drawn) per rebuild; space: O(rows drawn).
+const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
 const { safeUrl } = require('../core/panel-links');
 const view = require('../core/digest-view');
@@ -165,7 +166,8 @@ function createRowKit(env) {
     if (row.state === 'queued') return h('p', { class: 'dgs-state', text: t('digest.state.queued') });
     if (row.state !== 'failed') return undefined;
     return h('p', { class: 'dgs-state dgs-failed' }, t('digest.state.failed'), ' ',
-      h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'retry', 'data-fid': 'retry', text: t('digest.retry') }));
+      h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'retry', 'data-fid': 'retry', text: t('digest.retry') }),
+      h('button', { type: 'button', class: 'link-button report-link', 'data-report': 'decisions', 'aria-label': REPORT.reportLabel }));
   }
 
   /** The whole answer of an answered row (the summary line is one line; nothing is cut, a long answer is clamped with Show more). */

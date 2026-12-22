@@ -26,6 +26,22 @@ function rest(items) {
 
 const show = (method) => (value, ...items) => vscode.window[method](message(value), ...rest(items));
 
+const REPORT = 'Report';
+/** The problem log of "Report Issue" (vscode/report.js), or undefined when reporting is off: then nothing below does anything. */
+let problems;
+
+/** Record an error or a warning, and offer "Report" after the caller's own buttons. Choosing it opens the dialog and answers the caller with nothing. */
+const showProblem = (level, method) => (value, ...items) => {
+  if (!problems) return show(method)(value, ...items);
+  const log = problems;
+  const code = log.notice(level, value);
+  return Promise.resolve(show(method)(value, ...items, REPORT)).then((choice) => {
+    if (choice !== REPORT) return choice;
+    log.show({ code });
+    return undefined;
+  });
+};
+
 /** One line of a question's detail as a sentence: it ends in a stop unless it already ends in punctuation. */
 const sentence = (line) => (/[.!?…:;)]$/.test(line) ? line : `${line}.`);
 
@@ -105,8 +121,19 @@ async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEO
 
 module.exports = {
   info: show('showInformationMessage'),
-  warn: show('showWarningMessage'),
-  error: show('showErrorMessage'),
+  warn: showProblem('warning', 'showWarningMessage'),
+  error: showProblem('error', 'showErrorMessage'),
+  REPORT,
+  setProblems(log) {
+    problems = log;
+  },
+  /** A problem that shows somewhere other than a notification, and what the user did: both silent. */
+  record(code, extra) {
+    if (problems) problems.record(code, extra);
+  },
+  step(code) {
+    if (problems) problems.step(code);
+  },
   confirm,
   choose,
   CONFIRM_TIMEOUT_MS,

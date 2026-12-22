@@ -150,12 +150,11 @@ const SIZES = Object.freeze({
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
   // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
-  // sits one icon pitch under the rewind icon, same column.
+  // shares the column of the rewind icon, under it.
   'tx-thumb-w': '25px',
   'tx-thumb-h': '18px',
   'tx-chip-row-height': '23px',
   'tx-chips-gap': '8px',
-  'tx-edit-top': '30px',
   // Chevron of a clamped message (LC-045): glyph 14, 18 from the bubble edge (the 25 wide button holds it centred, so 12.5 to the button edge),
   // centred on line 2 (5 from the bubble bottom); the clamped text keeps 22 clear at the end of its lines.
   'tx-chev-size': '14px',

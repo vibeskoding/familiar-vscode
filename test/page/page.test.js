@@ -1560,3 +1560,21 @@ test('the compacting row: a wavy line and the words replace the working line; it
     }
   }
 });
+
+test('a boundary the host names as its own draws "Auto-compacted" though the record says manual, on a divider already on screen; other dividers stay "Compacted"', { skip }, async () => {
+  const t = new Transcript();
+  t.user('a');
+  const ours = t.compact({ trigger: 'manual', pre: 190000 });
+  t.compact({ trigger: 'manual', pre: 90000 });
+  const { page, done } = await open(t);
+  try {
+    assert.match((await text(page, '.divider.wavy .label'))[0], /^Compacted /);
+    await page.evaluate(`window.familiarTranscript.setOwnCompactions([${JSON.stringify(ours)}]), true`);
+    await page.frames();
+    const labels = await text(page, '.divider.wavy .label');
+    assert.match(labels[0], /^Auto-compacted · 95% of 200k context · \d{2}:\d{2}$/);
+    assert.match(labels[1], /^Compacted · 45% /);
+  } finally {
+    await done();
+  }
+});

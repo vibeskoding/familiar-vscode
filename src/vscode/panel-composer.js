@@ -9,6 +9,7 @@ const vscode = require('vscode');
 const attachments = require('../core/composer-attachments');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
+const { createClaims } = require('../core/auto-compact-claims');
 const host = require('../core/host');
 const capabilities = require('../core/cli-capabilities');
 const models = require('../core/models');
@@ -104,7 +105,7 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, autoCompactOn = () => true, clock = Date.now, memento, life, configDir = host.configDir(), caps }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, autoCompactOn = () => true, claimsDir, clock = Date.now, memento, life, configDir = host.configDir(), caps }) {
     /** The CLI capability snapshot service (src/core/cli-capabilities.js); without it the seed catalogue answers. */
     this.caps = caps;
     this.stopCaps = caps ? caps.onChange(() => this.pushCapabilities()) : () => undefined;
@@ -123,6 +124,8 @@ class PanelComposer {
     this.folders = folders;
     this.ringAt = ringAt;
     this.autoCompactOn = autoCompactOn;
+    /** The errors already answered, shared by every window (src/core/auto-compact-claims.js). */
+    this.claims = createClaims(claimsDir);
     /** How long the CLI gets to compact by itself before Familiar does (a property so a test can shorten it). */
     this.autoCompactDelayMs = autoCompact.DEFAULT_DELAY_MS;
     this.clock = clock;
@@ -356,11 +359,18 @@ class PanelComposer {
         composer.autoTimer = setTimeout(() => this.refresh(entry).catch(NOOP), Math.max(50, effect.ms));
         if (typeof composer.autoTimer.unref === 'function') composer.autoTimer.unref();
       } else if (effect.type === 'compact') {
-        this.sendAutoCompact(entry, sessionId, effect.prompt).catch(NOOP);
+        // Another window or an earlier life of this tab may have answered this error: then nothing is sent.
+        if (await this.claims.claim(sessionId, effect.key)) {
+          composer.autoKey = effect.key;
+          this.sendAutoCompact(entry, sessionId, effect.prompt).catch(NOOP);
+        } else composer.auto = { ...composer.auto, phase: 'idle' };
       } else if (effect.type === 'failed') {
         this.note(entry, `cmp.autocompact.failed.${effect.reason}`, 'error', undefined, 'compact');
+        if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
+        composer.autoKey = undefined;
       }
     }
+    payload.ownCompactions = await this.ownCompactions(sessionId, records);
     return composer.auto.phase === 'compacting';
   }
 
@@ -368,19 +378,50 @@ class PanelComposer {
   async sendAutoCompact(entry, sessionId, prompt) {
     const result = await this.input.send(sessionId, '/compact');
     if (result.status === 'refused' || result.status === 'failed' || result.status === 'noLive') {
-      this.state(entry).auto = { ...this.state(entry).auto, phase: 'idle' };
+      const composer = this.state(entry);
+      composer.auto = { ...composer.auto, phase: 'idle' };
       this.note(entry, 'cmp.autocompact.failed.none', 'error', undefined, 'compact');
+      if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
+      composer.autoKey = undefined;
       return;
     }
     if (typeof prompt === 'string') this.queueVisible(entry, prompt);
     this.refresh(entry).catch(NOOP);
   }
 
-  /** Put `text` in the queue as a bubble the user can see (Queued), then send it: the CLI runs it when the turn ends. */
-  queueVisible(entry, text) {
+  /**
+   * The boundaries of the compactions Familiar started (the CLI records our typed `/compact` as manual): a claim without a boundary takes the first one
+   * after its error. O(claims * records), and records are read only while a claim is open.
+   */
+  async ownCompactions(sessionId, records) {
+    const boundaries = [];
+    for (const claim of await this.claims.list(sessionId)) {
+      let { boundary } = claim;
+      if (!boundary && !claim.failed) {
+        boundary = autoCompact.boundaryAfterError(records, claim.key);
+        if (boundary) await this.claims.settle(sessionId, claim.key, { boundary });
+      }
+      if (boundary) boundaries.push(boundary);
+    }
+    return boundaries.slice(-protocol.MAX_OWN_COMPACTIONS);
+  }
+
+  /**
+   * Put `text` in the queue as a bubble the user can see (Queued), then send it: the CLI runs it when the turn ends. The text goes exactly as given:
+   * whole, with no mention of the open editor added (only the bubble is cut for the page).
+   */
+  async queueVisible(entry, text) {
+    const sessionId = entry.state.sessionId;
     const clientId = `h${this.clock().toString(36)}${(this.hostIds = (this.hostIds || 0) + 1).toString(36)}`;
+    const composer = this.state(entry);
+    composer.pending.set(clientId, { text, state: 'queued' });
     this.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId, state: 'queued', text: text.slice(0, protocol.MAX_SEND_CHARS) }] }));
-    return this.send(entry, { clientId, text, attachments: [] });
+    const sending = this.input.send(sessionId, text, { clientId });
+    this.track();
+    const result = await sending;
+    if (result.status === 'refused' || result.status === 'noLive') composer.pending.delete(clientId);
+    this.report(entry, clientId, result);
+    this.track();
   }
 
   /** The live state of the session as the CLI listing last said it: the transcript's working line follows it (it was only the views' 5 s poll before). */

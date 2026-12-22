@@ -450,7 +450,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   function compact(item) {
     const stampOf = format.localStamp(item.ts);
     const win = item.before === undefined ? undefined : windowOf(item.before);
-    const suffix = item.auto ? '.auto' : '';
+    // The CLI records a `/compact` Familiar typed as manual: the host says which boundaries were its own.
+    const suffix = item.auto || ui.ownCompactions.has(item.boundary) ? '.auto' : '';
     let label;
     if (win && stampOf) label = t(`trn.compact${suffix}`, { pct: Math.round((item.before / win) * 100), window: format.figure(win, t), time: stampOf.hm });
     else if (stampOf) label = t(`trn.compact.time${suffix}`, { time: stampOf.hm });

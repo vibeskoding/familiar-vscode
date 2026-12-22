@@ -1412,6 +1412,7 @@
       const tx = window.familiarTranscript;
       if (tx && tx.setContextLimit) tx.setContextLimit(session.tokens ? session.tokens.limit : undefined);
       if (tx && tx.setCompacting) tx.setCompacting(session.compacting);
+      if (tx && tx.setOwnCompactions) tx.setOwnCompactions(Array.isArray(session.ownCompactions) ? session.ownCompactions : []);
       // The check mark follows a switch made anywhere, the terminal included.
       if (popKind === 'model') openModelMenu(modelStep, true);
       if (popKind === 'ctx') openCtxMenu();

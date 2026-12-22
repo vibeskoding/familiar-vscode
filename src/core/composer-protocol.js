@@ -19,6 +19,8 @@ const IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'imag
 // schema needs a ceiling, and these sit far above anything a person sends (a message up to 64 Mi characters, an image up to 256 Mi characters of base64,
 // a hundred thousand chips or messages), only so a runaway page cannot exhaust memory with one message.
 const MAX_SEND_CHARS = 2 ** 26;
+/** A page bound on one message, far above what a session can hold (one entry per automatic compaction). */
+const MAX_OWN_COMPACTIONS = 10000;
 const MAX_LIST = 100000;
 const MAX_IMAGE_BASE64_CHARS = 2 ** 28;
 const MAX_ID_CHARS = 32;
@@ -82,7 +84,7 @@ const OUTBOUND = Object.freeze({
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
-    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
+    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
@@ -142,5 +144,5 @@ function parseDraft(raw) {
 
 module.exports = {
   MODES, MODELS, EFFORTS, IMAGE_MIMES, MAX_SEND_CHARS, MAX_LIST, MAX_IMAGE_BASE64_CHARS, MAX_COMMANDS, MAX_MENU_SECTIONS, MAX_MENTIONS, MAX_NOTICE_CHARS,
-  ATTACH_ID, ATTACHMENT_KINDS, DELIVERY_STATES, GIT_ACTIONS, PR_STATES, INBOUND, OUTBOUND, EVENTS, parseDraft,
+  MAX_OWN_COMPACTIONS, ATTACH_ID, ATTACHMENT_KINDS, DELIVERY_STATES, GIT_ACTIONS, PR_STATES, INBOUND, OUTBOUND, EVENTS, parseDraft,
 };

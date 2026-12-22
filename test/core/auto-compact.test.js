@@ -39,7 +39,7 @@ test('waits about 2 s for the CLI, then sends /compact once and queues the faile
   r = ac.step(r.state, view(records, { now: 2500 }));
   assert.deepEqual(r.effects, [{ type: 'wait', ms: 500 }], 'still inside the 2 s');
   r = ac.step(r.state, view(records, { now: 3000 }));
-  assert.deepEqual(r.effects, [{ type: 'compact', prompt: 'big paste' }]);
+  assert.deepEqual(r.effects, [{ type: 'compact', prompt: 'big paste', key: 'e-Prompt is too long' }]);
   assert.equal(r.state.phase, 'compacting');
   // The same error never fires again, even after the machine goes back to idle.
   let again = ac.step({ ...r.state, phase: 'idle' }, view(records, { now: 99000 }));
@@ -102,4 +102,34 @@ test('a second compaction is told from the first by its own boundary key; a boun
   assert.deepEqual(ac.step(sent, view([...first, boundary('b2')])).effects, [{ type: 'done' }]);
   assert.equal(ac.lastBoundaryKey([{ type: 'system', subtype: 'compact_boundary' }]), '#0');
   assert.equal(ac.lastBoundaryKey([]), '');
+});
+
+test('a stale error does nothing: a later successful turn or a later prompt makes it history (an old session opened again)', () => {
+  const reply = { type: 'assistant', uuid: 'r1', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'done' }] } };
+  for (const after of [[user('again'), reply], [user('a new prompt')], [reply], [user('again'), tooLong('Some other API error', { uuid: 'other' })]]) {
+    const records = [user('x'), tooLong(), ...after];
+    assert.equal(ac.findTooLong(records), undefined, JSON.stringify(after).slice(0, 60));
+    assert.deepEqual(ac.step(ac.initial(), view(records, { now: 99000 })).effects, []);
+  }
+  const quiet = [user('x'), tooLong(), { type: 'system', subtype: 'turn_duration' }, { type: 'queue-operation', operation: 'enqueue' }, user('meta', { isMeta: true }), user('side', { isSidechain: true })];
+  assert.equal(ac.findTooLong(quiet).prompt, 'x', 'bookkeeping records do not make it stale');
+});
+
+test('only text the user typed is queued again: injected records give no prompt, and no older message stands in for them', () => {
+  const injected = [
+    user('<teammate-message teammate_id="a">do it</teammate-message>'), user('  <user-prompt-submit-hook>x</user-prompt-submit-hook>'), user('<task-notification>done</task-notification>'),
+    user('from the harness', { rowSource: 'harness' }), user('from the system', { promptSource: 'system' }), user('from a peer', { origin: { kind: 'peer' } }),
+  ];
+  for (const last of injected) assert.equal(ac.findTooLong([user('older typed'), last, tooLong()]).prompt, undefined, last.message.content);
+  assert.equal(ac.findTooLong([user('typed', { origin: { kind: 'human' }, promptSource: 'typed' }), tooLong()]).prompt, 'typed');
+  assert.equal(ac.findTooLong([user('a < b and <3'), tooLong()]).prompt, 'a < b and <3');
+  const long = 'y'.repeat(500000);
+  assert.equal(ac.findTooLong([user(long), tooLong()]).prompt.length, long.length);
+});
+
+test('boundaryAfterError: the first boundary after that error, else nothing', () => {
+  const records = [boundary('before'), user('x'), tooLong(), boundary('ours', 'manual'), boundary('later')];
+  assert.equal(ac.boundaryAfterError(records, 'e-Prompt is too long'), 'ours');
+  assert.equal(ac.boundaryAfterError(records, 'unknown'), undefined);
+  assert.equal(ac.boundaryAfterError(records.slice(0, 3), 'e-Prompt is too long'), undefined);
 });

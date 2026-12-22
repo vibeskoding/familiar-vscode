@@ -13,7 +13,8 @@ const DEFAULT_DELAY_MS = 2000;
 const TOO_LONG = /^Prompt is too long/;
 const CLI_TRIED = /automatic compaction failed/i;
 const NOT_COMPACTABLE = /single exchange|not enough messages/i;
-const COMMAND_TEXT = /^\s*<(command-name|command-message|local-command|bash-input|bash-stdout|task-notification|system-reminder)/;
+/** Text that opens with a tag is markup the CLI or another agent wrote (a command, a task notification, a teammate or hook message), not typed. */
+const TAG_TEXT = /^\s*<[A-Za-z]/;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -39,29 +40,62 @@ function lastBoundaryKey(records) {
   return '';
 }
 
+/** A user or assistant record of the main conversation that moves it on: a later one makes an earlier error stale. */
+function movesOn(record) {
+  if (!isObject(record) || record.isSidechain === true) return false;
+  if (record.type === 'assistant') return record.isApiErrorMessage !== true;
+  return record.type === 'user' && record.isMeta !== true && record.isCompactSummary !== true;
+}
+
+/** The text of `record` when the user typed it, else undefined (injected by the CLI, a hook or another agent, or not plain text). */
+function typedText(record) {
+  if (record.rowSource === 'harness' || record.promptSource === 'system') return undefined;
+  if (isObject(record.origin) && record.origin.kind !== 'human') return undefined;
+  const body = plainText(record);
+  return body !== undefined && body.trim() && !TAG_TEXT.test(body) ? body : undefined;
+}
+
+/** The text of the typed message that failed: the last real user record before index `at`, when the user typed it. */
+function failedPrompt(records, at) {
+  for (let j = at - 1; j >= 0; j -= 1) {
+    const before = records[j];
+    if (!isObject(before) || before.type !== 'user' || before.isMeta === true || before.isSidechain === true || before.isCompactSummary === true) continue;
+    return typedText(before);
+  }
+  return undefined;
+}
+
+const keyOf = (record, i) => String(record.uuid || `${record.timestamp || ''}#${i}`);
+
 /**
- * The newest "Prompt is too long" error of the main thread: `{ key, text, cliTried, notCompactable, prompt }` or undefined. `prompt` is the text of the
- * user message that failed (the last real user record before the error) when it is plain text, else undefined. An error followed by a boundary
- * (the CLI compacted, or the user did) is not "the newest unhandled": it carries `boundaryAfter`.
+ * The "Prompt is too long" error that is still the last word of the main conversation: `{ key, text, prompt, cliTried, notCompactable, boundaryAfter }`,
+ * or undefined. An error followed by a later user record or a real reply is history (an old session opened again): nothing is done about it.
+ * A compaction boundary after it (the CLI's own retry) sets `boundaryAfter`.
  */
 function findTooLong(records) {
+  let boundaryAfter = false;
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const record = records[i];
-    if (!isTooLong(record) || record.isSidechain === true) continue;
-    const text = plainText(record);
-    let prompt;
-    for (let j = i - 1; j >= 0; j -= 1) {
-      const before = records[j];
-      if (!isObject(before) || before.type !== 'user' || before.isMeta === true || before.isSidechain === true || before.isCompactSummary === true) continue;
-      const body = plainText(before);
-      prompt = body !== undefined && body.trim() && !COMMAND_TEXT.test(body) ? body : undefined;
-      break;
+    if (isTooLong(record) && record.isSidechain !== true) {
+      const text = plainText(record);
+      return {
+        key: keyOf(record, i), text, prompt: failedPrompt(records, i),
+        cliTried: CLI_TRIED.test(text), notCompactable: NOT_COMPACTABLE.test(text), boundaryAfter,
+      };
     }
-    return {
-      key: String(record.uuid || `${record.timestamp || ''}#${i}`), text, prompt,
-      cliTried: CLI_TRIED.test(text), notCompactable: NOT_COMPACTABLE.test(text),
-      boundaryAfter: records.slice(i + 1).some(isBoundary),
-    };
+    if (isBoundary(record)) boundaryAfter = true;
+    if (movesOn(record)) return undefined;
+  }
+  return undefined;
+}
+
+/** The uuid of the first compaction boundary after the error record `key`, else undefined: the compaction that answered that error. */
+function boundaryAfterError(records, key) {
+  let seen = false;
+  for (let i = 0; i < records.length; i += 1) {
+    const record = records[i];
+    if (!seen) seen = isTooLong(record) && keyOf(record, i) === key;
+    else if (isBoundary(record)) return typeof record.uuid === 'string' ? record.uuid : undefined;
   }
   return undefined;
 }
@@ -102,8 +136,8 @@ function step(state, { records, working, enabled, now, delayMs = DEFAULT_DELAY_M
   if (now - state.seenAt < delayMs) return { state, effects: [{ type: 'wait', ms: delayMs - (now - state.seenAt) }] };
   return {
     state: { ...handled, phase: 'compacting', sentAt: now, baseline: lastBoundaryKey(records), idleSince: 0 },
-    effects: [{ type: 'compact', prompt: error.prompt }],
+    effects: [{ type: 'compact', prompt: error.prompt, key: error.key }],
   };
 }
 
-module.exports = { DEFAULT_DELAY_MS, initial, step, compactionSent, findTooLong, lastBoundaryKey, plainText };
+module.exports = { DEFAULT_DELAY_MS, initial, step, compactionSent, findTooLong, boundaryAfterError, lastBoundaryKey, plainText };

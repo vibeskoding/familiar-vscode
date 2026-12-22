@@ -107,6 +107,7 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     tokens: usage,
     ringAt: ringThreshold(ringAt),
     compacting: false,
+    ownCompactions: [],
     agents,
     tasks,
     ctx: contextText(usage),

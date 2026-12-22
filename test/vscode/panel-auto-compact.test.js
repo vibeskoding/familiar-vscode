@@ -3,9 +3,12 @@
 // channel and records in the shapes the spike found (docs/chat-panel/spikes/compaction.md, 2026-12-22). No CLI, no real ~/.claude.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, tempDir } = require('../core/helpers');
+const { createClaims } = require('../../src/core/auto-compact-claims');
 const { setup, sid, DOCS } = require('./panel-fixture');
 
 test.after(cleanup);
@@ -146,5 +149,77 @@ test('a compaction that never writes a boundary ends as a failure once the sessi
     assert.equal(ok.panel.got('composer.notice').filter((n) => n.action === 'compact').length, 0, 'no failure note');
   } finally {
     ok.t.cleanup();
+  }
+});
+
+test('once per error across tabs, reloads and windows: a second opening that shares the claims folder sends nothing', async () => {
+  const dir = path.join(tempDir('test-auto-claims-'), 'auto-compact');
+  const records = [userRec('x', 'u1'), tooLongRec()];
+  const first = await openWith(records);
+  first.composer.claims = createClaims(dir);
+  try {
+    await first.composer.refresh(first.entry);
+    await waitFor(() => first.input.calls.send.length >= 2, 'the first window sends');
+  } finally {
+    first.t.cleanup();
+  }
+  const second = await openWith(records);
+  second.composer.claims = createClaims(dir);
+  try {
+    await second.composer.refresh(second.entry);
+    await pause(SETTLE_MS);
+    await second.composer.refresh(second.entry);
+    assert.equal(second.input.calls.send.length, 0, 'the reopened tab does not send again');
+    assert.equal(second.panel.got('composer.session').at(-1).compacting, false);
+  } finally {
+    second.t.cleanup();
+  }
+});
+
+test('claims: exactly one of many concurrent callers wins; a folder that cannot be written claims nothing', async () => {
+  const root = tempDir('test-auto-claims-race-');
+  const dir = path.join(root, 'auto-compact');
+  const wins = await Promise.all(Array.from({ length: 20 }, () => createClaims(dir).claim('s', 'k')));
+  assert.equal(wins.filter(Boolean).length, 1);
+  fs.writeFileSync(path.join(root, 'file'), '');
+  assert.equal(await createClaims(path.join(root, 'file', 'sub')).claim('s', 'k'), false);
+});
+
+test('a compaction Familiar started is named for the page ("Auto-compacted" though the CLI records it as manual), also after a reopen', async () => {
+  const dir = path.join(tempDir('test-auto-claims-own-'), 'auto-compact');
+  const records = [userRec('y', 'u1'), tooLongRec()];
+  const first = await openWith(records);
+  first.composer.claims = createClaims(dir);
+  const manual = { ...boundaryRec('ours'), compactMetadata: { trigger: 'manual', preTokens: 190000 } };
+  try {
+    await first.composer.refresh(first.entry);
+    await waitFor(() => first.input.calls.send.length >= 2, 'compact sent');
+    assert.deepEqual(first.panel.got('composer.session').at(-1).ownCompactions, []);
+    first.input.state.records = [...records, manual];
+    await first.composer.refresh(first.entry);
+    await waitFor(() => first.panel.got('composer.session').at(-1).ownCompactions.includes('ours'), 'the boundary is ours');
+  } finally {
+    first.t.cleanup();
+  }
+  const second = await openWith([...records, manual, userRec('later', 'u9')]);
+  second.composer.claims = createClaims(dir);
+  try {
+    await second.composer.refresh(second.entry);
+    assert.deepEqual(second.panel.got('composer.session').at(-1).ownCompactions, ['ours']);
+    assert.equal(second.input.calls.send.length, 0);
+  } finally {
+    second.t.cleanup();
+  }
+});
+
+test('the queued message is sent whole, however long, with nothing added', async () => {
+  const long = 'z'.repeat(1000000);
+  const { t, panel, input, entry, composer } = await openWith([userRec(long, 'u1'), tooLongRec()]);
+  try {
+    await composer.refresh(entry);
+    await waitFor(() => input.calls.send.length >= 2, 'compact and the message');
+    assert.equal(input.calls.send[1][1], long);
+  } finally {
+    t.cleanup();
   }
 });

@@ -51,6 +51,12 @@ at run time and is not bundled. The chat panel's page (`dist/webview/`) bundles 
 | [marked](https://github.com/markedjs/marked) | 18.4.2 | MIT, © the marked authors | Markdown of assistant messages |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause, © the highlight.js contributors; the licence text ships in `dist/webview/LICENSES.txt` | Code colouring, language files loaded on demand |
 | [@mermaid-js/tiny](https://github.com/mermaid-js/mermaid) | 12.4.1 | MIT, © Knut Sveidqvist and the Mermaid contributors, with the licences of the packages it bundles (listed in the header of the file) | Diagram preview, loaded on the first diagram only |
+| [roughjs](https://github.com/rough-stuff/rough) | 4.6.6 | MIT, © Preet Shihn | Excalidraw preview, loaded on the first drawing only ([`docs/dependencies-canvas.md`](docs/dependencies-canvas.md)) |
+| [perfect-freehand](https://github.com/steveruizok/perfect-freehand) | 1.2.3 | MIT, © Stephen Ruiz Ltd | Excalidraw freehand strokes, loaded with it |
+
+The Excalidraw preview also ships, unchanged, the font files Excalidraw draws with (Virgil, Excalifont, Nunito, Lilita One and Cascadia Code under the
+SIL Open Font License 1.1, Comic Shanns under MIT); their notices are in `dist/webview/LICENSES.txt`. The draw.io preview is Familiar's
+own code and ships no draw.io code, shapes or icons.
 
 One third-party asset ships: the path data of 24 icons of the chat panel (the header: `bookmark`, `history`, `add`,
 `new-folder`, `close`; the transcript: `arrow-down`, `chevron-right`, `chevron-down`, `copy`, `error`, `info`, `check`, `file`,

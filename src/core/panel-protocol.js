@@ -108,6 +108,10 @@ const MAX_CLIP_CHARS = 67108864;
 /** A picture to the page: base64 characters (the ceiling of one message, not a product limit; composer-protocol holds the same bound for a pasted image). */
 const MAX_PICTURE_CHARS = 2 ** 28;
 const MAX_URL_CHARS = 2048;
+/** A path written in the transcript: the longest path any supported operating system takes (Windows extended-length, 32,767 characters), a wire bound against a corrupt message. */
+const MAX_PATH_CHARS = 32767;
+const PATH = { string: MAX_PATH_CHARS };
+const LINE_NO = { optional: { int: [1, 2147483647] } };
 /** A search query: a wire bound against a corrupt message; nothing is refused for its length. */
 const MAX_TEXT_CHARS = 67108864;
 const MAX_ITEMS_PER_MESSAGE = 100;
@@ -152,6 +156,9 @@ const INBOUND = Object.freeze({
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
+  // A path as the text wrote it (never resolved by the page) and its line and column; the host resolves it against the session folder. `file.stat` asks whether it exists (hover and focus).
+  'file.open': { path: PATH, line: LINE_NO, col: LINE_NO },
+  'file.stat': { path: PATH },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
   // A diagram to open in the separate panel: its drawing as the page's `data:` URL and its source; the host checks the URL again (diagram-viewer.js) and derives the tab title itself.
   'diagram.open': { url: { string: MAX_CLIP_CHARS }, source: { string: MAX_CLIP_CHARS } },
@@ -174,6 +181,10 @@ const OUTBOUND = Object.freeze({
   ...composer.OUTBOUND,
   init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
   diff: { diff: { nullable: 'object' } },
+  // The session folder and the user's home, for showing a path relative to them (the page never resolves a path), sent with the transcript and when the folder changes.
+  'file.paths': { cwd: { optional: PATH }, home: { optional: PATH } },
+  'file.stat': { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } },
+  'file.notice': { kind: { enum: ['missing', 'pending', 'refused'] }, path: PATH },
   title: { title: { string: MAX_TITLE_CHARS } },
   // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
   state: { state: 'object' },
@@ -199,6 +210,7 @@ const OUTBOUND = Object.freeze({
   'transcript.todos': { todos: { array: { shape: TODO }, max: MAX_INDEX } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
   'transcript.reveal': { ...ITEM },
+  'transcript.copied': { ...ITEM, ok: 'boolean' },
   history: {
     query: { string: MAX_TEXT_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
     rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_N },

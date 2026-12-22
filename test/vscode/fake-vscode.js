@@ -361,6 +361,7 @@ function createFake(options = {}) {
     MarkdownString: FakeMarkdownString,
     DataTransferItem: FakeDataTransferItem,
     TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
+    Range: class { constructor(line, character, endLine, endCharacter) { this.start = { line, character }; this.end = { line: endLine, character: endCharacter }; } },
     ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },

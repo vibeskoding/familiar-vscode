@@ -898,7 +898,7 @@
   }
  },
  {
-  "name": "heuristic: a line holding U+2028 is not an item (the dot does not match it), the list ends there",
+  "name": "heuristic: a numbered line whose text holds U+2028 is not an item",
   "text": "Decided for you\n1. Use A\u2028continues",
   "expect": {
    "items": [],

@@ -19,7 +19,7 @@ const MANIFEST = require(path.resolve(__dirname, '..', '..', '..', 'package.json
 const OPEN_STEP_MS = 60000;
 // Notices of VS Code itself in the window under test, not of Familiar (docs/testing-e2e.md, observation O2).
 const VSCODE_NOTICES = /All installed extensions are temporarily disabled/;
-const LAUNCHER_SETTINGS = new Set(['claudePath', 'pollSeconds']);
+const LAUNCHER_SETTINGS = new Set(['claudePath', 'pollSeconds', 'cards.terminalSessions', 'cards.keyAnswers']);
 
 const fixture = JSON.parse(process.env.FAMILIAR_E2E_FIXTURE);
 const initialState = fs.readFileSync(fixture.stateFile, 'utf8');

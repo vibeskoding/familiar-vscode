@@ -205,7 +205,7 @@ class PanelSessions {
     this.panels.update(entry, { sessionId: change.sessionId, jobId: change.jobId, ...(change.cwd ? { cwd: change.cwd } : {}) });
     // The new session shows the name the job carries; without one the tab keeps the title it had.
     if (panelHistory.isNamed(rows)) this.panels.update(entry, { title: panelProtocol.cleanTitle(panelHistory.labelOf(rows), entry.state.title) });
-    entry.panel.title = entry.state.title;
+    this.panels.badge.apply(entry);
     this.panels.updateLive(entry, rows);
     this.panels.sendInit(entry);
     this.panels.transcripts.follow(entry).catch(() => this.panels.transcripts.fail(entry));

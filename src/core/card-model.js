@@ -353,6 +353,13 @@ class CardStore {
     return this.all().filter((c) => PENDING_STATES.includes(c.state));
   }
 
+  /** How many cards wait for an answer here; O(cards), no sort (the header button and the tab badge read it at every change). */
+  pendingCount() {
+    let n = 0;
+    for (const c of this.cards.values()) if (PENDING_STATES.includes(c.state)) n += 1;
+    return n;
+  }
+
   /** Move card `id` to `state`; returns the card, or undefined when the move is not allowed (a resolved card stays as it is). */
   move(id, state, patch = {}) {
     const card = this.cards.get(id);

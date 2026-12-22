@@ -89,7 +89,7 @@ async function open(width) {
   await browser.load(page);
   await page.evaluate(`(() => { const v = ${JSON.stringify(DARK)}; for (const k in v) document.documentElement.style.setProperty(k, v[k]); document.body.style.background = '#1f1f1f'; return true; })()`);
   await page.waitFor("document.querySelector('.working') && document.querySelector('.actions-row.always')", { what: 'the working line and the reply row' });
-  await page.post({ type: 'card.init', notice: 'hookoff' });
+  await page.post({ type: 'card.init', notice: 'bypass' });
   await page.frames();
   return page;
 }

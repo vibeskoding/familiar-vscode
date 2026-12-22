@@ -118,4 +118,4 @@ function signatureConfirms(signature, call) {
   return signature.tool === call.name && expected !== '' && signature.request === expected;
 }
 
-module.exports = { SITUATIONS, CONFIRMABLE, SIGNED, classify, agrees, parseNeeds, needsConfirms, shapesObserved, signatureConfirms };
+module.exports = { OBSERVED_FROM, OBSERVED_BELOW, SITUATIONS, CONFIRMABLE, SIGNED, classify, agrees, parseNeeds, needsConfirms, shapesObserved, signatureConfirms };

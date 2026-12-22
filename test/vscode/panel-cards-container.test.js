@@ -43,7 +43,8 @@ test('a session started with the settings gets cards in its own tab only; an ans
     assert.equal(panel.got('card.init')[0].notice, 'none');
     const other = await t.open(2);
     await waitFor(() => other.got('card.init').length, 'the card init of the other tab');
-    assert.equal(other.got('card.init')[0].notice, 'hookoff', 'a session started elsewhere says so');
+    assert.equal(other.got('card.approvals')[0].state, 'off', 'a session started elsewhere is not watched, and the button says so');
+    assert.equal(panel.got('card.approvals')[0].state, 'watching');
 
     const paths = hook.spoolPaths(spoolDir);
     const id = cardId();
@@ -88,7 +89,8 @@ test('a hidden tab keeps its cards on the host and the page gets them again when
     panel.show();
     panel.send({ v: 1, type: 'ready' });
     await waitFor(() => panel.got('card.upsert').length, 'the card again');
-    assert.deepEqual(panel.got().map((m) => m.type).filter((x) => x.startsWith('card.')), ['card.init', 'card.upsert']);
+    assert.deepEqual(panel.got().map((m) => m.type).filter((x) => x.startsWith('card.')), ['card.init', 'card.approvals', 'card.upsert']);
+    assert.equal(panel.got('card.approvals')[0].state, 'pending', 'a tab that comes back learns that a request waits, from the same source as its cards');
     assert.equal(panel.got('card.upsert')[0].card.id, id);
   } finally {
     t.cleanup();

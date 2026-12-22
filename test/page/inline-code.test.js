@@ -126,7 +126,7 @@ for (const theme of Object.keys(THEMES)) {
       assert.ok(border >= MIN_BORDER, `${theme} border ${m.border} on ${panel}: ${border.toFixed(2)}:1`);
       assert.ok(text >= MIN_TEXT, `${theme} text ${m.text} on ${m.fill}: ${text.toFixed(2)}:1`);
       assert.equal(m.borderWidth, '1px');
-      assert.ok(parseFloat(m.padX) >= 5 && parseFloat(m.radius) >= 4, `padding ${m.padX}, radius ${m.radius}`);
+      assert.ok(parseFloat(m.padX) === 2 && parseFloat(m.radius) >= 4, `padding ${m.padX}, radius ${m.radius}`);
       assert.equal(m.size, m.bodySize === m.size ? m.size : m.size, 'monospace size is the code size token');
     } finally {
       await page.close();
@@ -175,12 +175,12 @@ for (const width of [320, 400, 600, 900]) {
 }
 
 // Gaps are measured from the nearest drawn character to the chip border, at the 13 px body size: a word space is 4 px, so the chip pulls in by 1 px (3 px left)
-// (owner request: too far from the text) but not touch it; before a full stop or comma the chip adds no gap of its own; the inner padding stays at 6 and 1.
+// (owner request: too far from the text) but not touch it; before a full stop or comma the chip adds no gap of its own; the inner padding is 2 and 1 (N-84: chips must not have wide padding).
 const SPACE_GAP = [2, 3.5];
 const SPACE_GAP_AFTER = [2, 4.5]; // a plain word space: the chip pulls in only at its start, so a full stop keeps its own gap
 const PUNCT_GAP = [-1, 1];
-const MIN_PAD_X = 6;
-const MIN_CELL_PAD_X = 4; // a table cell keeps the narrower chip padding of the table metrics (fix/tables, tx-cell-chip-pad-x)
+const MIN_PAD_X = 2; // N-84: 3.9 from the fill edge to the ink = 1 border + 2 padding + the glyph's side bearing
+const MIN_CELL_PAD_X = 2; // a table cell: the same
 const MIN_PAD_Y = 1;
 
 for (const width of [320, 400, 600]) {
@@ -203,6 +203,7 @@ for (const width of [320, 400, 600]) {
         const label = `${c.in} chip "${c.text}"`;
         const minX = c.in === 'cell' ? MIN_CELL_PAD_X : MIN_PAD_X;
         assert.ok(c.padL >= minX && c.padR >= minX && c.padT >= MIN_PAD_Y, `${label}: padding ${c.padL}/${c.padR}/${c.padT}`);
+        assert.ok(c.padL <= minX + 0.5 && c.padR <= minX + 0.5, `${label}: the padding is narrow, ${c.padL}/${c.padR}`);
         assert.equal(c.lines, 1, `${label} stays on one line`);
         if (c.gapBefore !== null && c.beforeChar === ' ') assert.ok(c.gapBefore >= SPACE_GAP[0] * (c.space / 4) && c.gapBefore <= SPACE_GAP[1] * (c.space / 4), `${label}: gap before ${c.gapBefore}`);
         if (c.gapBefore !== null && c.beforeChar === '(') assert.ok(c.gapBefore >= PUNCT_GAP[0] && c.gapBefore <= PUNCT_GAP[1], `${label}: gap after a bracket ${c.gapBefore}`);

@@ -104,7 +104,7 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
   const page = await open([CARDS.edit]);
   try {
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-head > *')].map((e) => e.tagName.toLowerCase() + ':' + (e.querySelector('use') ? e.querySelector('use').getAttribute('href') : e.textContent))"), ['svg:#ci-edit', 'h3:Make this change to parser.js?', 'button:#ci-chevron-down']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-title code.crd-file')).fontFamily"), '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace', 'the file name is monospace (the mono stack token)');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-title code.crd-file')).fontFamily"), 'monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace', 'the file name is monospace (the mono token: the editor font, then the fixed stack)');
     const head = await box(page, '.crd-head');
     assert.ok(head.height <= 20, `the header is one line (${head.height} px)`);
     const order = await page.evaluate("[...document.querySelectorAll('.crd-card > *')].map((e) => e.className.split(' ')[0])");
@@ -114,7 +114,7 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
     const code = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--familiar-tx-code-size')");
     assert.equal(`${input.fontSize}px`, code.trim(), 'the verbatim box takes the code size token');
     assert.equal(input.lineHeight, '16px');
-    assert.equal(input.family, '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace');
+    assert.equal(input.family, 'monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => e.textContent)"), ['1Allow once', '2Allow and edit freely for this session', '3DenyEsc', '4Deny and say what to do instead…']);
     assert.equal(await page.evaluate("document.querySelectorAll('.crd-option svg').length"), 0, 'no glyph on a choice');
     assert.equal(await page.evaluate("document.querySelector('.crd-hint').textContent"), 'Press 1-4 to choose');

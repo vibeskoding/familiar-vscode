@@ -1,0 +1,5250 @@
+{
+  "schema": 1,
+  "function": "digestParse",
+  "description": "Reads the JSON text of one familiar-digest block: { status: ok | version | invalid, version?, items, invalid, skipped }. Duplicate member names and nesting beyond 256 make a block invalid.",
+  "source": [
+    "familiar-vscode (MIT) branch feat/digest-core, tip b1ea243: test/fixtures/digest/{parse,schema,vectors}.json and src/core/digest-*.js, spec docs/chat-panel/design/decision-digest.md and digest-vectors.md",
+    "cases without a vsc origin are decisions of this corpus (FORMAT.md, \"Digest\"); their expectations are written from the rules and checked against the reference"
+  ],
+  "cases": [
+    {
+      "id": "valid-question-and-decision",
+      "description": "valid question and decision",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\",\"evidence\":\"CLAUDE.md:42\",\"undoable\":true,\"undoNote\":\"undo #7 restores the table\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid",
+              "evidence": "CLAUDE.md:42",
+              "undoNote": "undo #7 restores the table"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "empty-items",
+      "description": "empty items",
+      "input": [
+        "{\"v\":1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-2",
+      "description": "version 2",
+      "input": [
+        "{\"v\":2,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": 2,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-0",
+      "description": "version 0",
+      "input": [
+        "{\"v\":0,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": 0,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-missing",
+      "description": "version missing",
+      "input": [
+        "{\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-string",
+      "description": "version string",
+      "input": [
+        "{\"v\":\"1\",\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-float",
+      "description": "version float",
+      "input": [
+        "{\"v\":1.5,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "items-not-an-array",
+      "description": "items not an array",
+      "input": [
+        "{\"v\":1,\"items\":{}}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "not-json",
+      "description": "not json",
+      "input": [
+        "{\"v\":1,"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "json-array-at-top",
+      "description": "json array at top",
+      "input": [
+        "[1]"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "json-null",
+      "description": "json null",
+      "input": [
+        "null"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "empty-string",
+      "description": "empty string",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "unknown-kind-skipped",
+      "description": "unknown kind skipped",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"note\",\"text\":\"x\"},{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 1
+        }
+      }
+    },
+    {
+      "id": "kind-missing",
+      "description": "kind missing",
+      "input": [
+        "{\"v\":1,\"items\":[{\"id\":\"O-1\",\"text\":\"x\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "kind",
+              "reason": "kind"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "item-is-a-string",
+      "description": "item is a string",
+      "input": [
+        "{\"v\":1,\"items\":[\"x\"]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "kind",
+              "reason": "kind"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "question-without-id",
+      "description": "question without id",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-o-4-q-1-a-b",
+      "description": "id O-4 Q.1 a:b",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\"},{\"kind\":\"question\",\"id\":\"Q.1\",\"text\":\"Allow writing a hook?\"},{\"kind\":\"question\",\"id\":\"a:b\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": []
+            },
+            {
+              "kind": "question",
+              "key": "q:Q.1",
+              "id": "Q.1",
+              "text": "Allow writing a hook?",
+              "options": []
+            },
+            {
+              "kind": "question",
+              "key": "q:a:b",
+              "id": "a:b",
+              "text": "Allow writing a hook?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-empty",
+      "description": "id empty",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-leading-dash",
+      "description": "id leading dash",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"-x\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-unicode",
+      "description": "id unicode",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"Ö-1\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-with-space",
+      "description": "id with space",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"a b\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-trailing-line-feed",
+      "description": "id trailing line feed",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\\n\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-not-a-string",
+      "description": "id not a string",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":4,\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-empty",
+      "description": "text empty",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-whitespace",
+      "description": "text whitespace",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"  \\n \"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-multi-line",
+      "description": "text multi line",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"a\\nb\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "a\nb",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "options-absent-reply-only",
+      "description": "options absent reply only",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "options-null",
+      "description": "options null",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":null}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "options-not-array",
+      "description": "options not array",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":\"yes\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options",
+              "reason": "type"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-empty-fails-item",
+      "description": "option label empty fails item",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options[0].label",
+              "reason": "label"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-whitespace-fails-item",
+      "description": "option label whitespace fails item",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"  \"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options[0].label",
+              "reason": "label"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-not-a-string-fails-item",
+      "description": "option label not a string fails item",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":5}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options[0].label",
+              "reason": "label"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-not-an-object-fails-item",
+      "description": "option not an object fails item",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[\"yes\"]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options[0].label",
+              "reason": "label"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-newline-unsafe",
+      "description": "option label newline unsafe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\\nb\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\nb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-bidi-u-202e-unsafe",
+      "description": "option label bidi U+202E unsafe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"yes\u202eno\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "yes\u202eno",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-bidi-u-2066-u-2069-u-200e-u-200f-u-061c",
+      "description": "option label bidi U+2066 U+2069 U+200E U+200F U+061C",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\u2066\"},{\"label\":\"a\u2069\"},{\"label\":\"a\u200e\"},{\"label\":\"a\u200f\"},{\"label\":\"a\u061c\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\u2066",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2069",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200e",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u061c",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-zero-width",
+      "description": "option label zero width",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\u200b\"},{\"label\":\"a\u200c\"},{\"label\":\"a\u200d\"},{\"label\":\"a\u2060\"},{\"label\":\"a\ufeff\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\u200b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200c",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200d",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2060",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufeff",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-control-c0-del-c1",
+      "description": "option label control C0 DEL C1",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\\u0007\"},{\"label\":\"a\u007f\"},{\"label\":\"a\u0085\"},{\"label\":\"a\\u001b[31m\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\u0007",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u007f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u0085",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u001b[31m",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-tag-character",
+      "description": "option label tag character",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\udb40\udc41\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\udb40\udc41",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-line-separators",
+      "description": "option label line separators",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\u2028\"},{\"label\":\"a\u2029\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\u2028",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2029",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-lone-surrogate",
+      "description": "option label lone surrogate",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"t\",\"options\":[{\"label\":\"a\\ud800\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "t",
+              "options": [
+                {
+                  "label": "a\ud800",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-variation-selectors-are-unsafe",
+      "description": "option label variation selectors are unsafe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"yes\ufe00\"},{\"label\":\"yes\ufe0e\"},{\"label\":\"a\ufe0f\"},{\"label\":\"yes\udb40\udd00\"},{\"label\":\"yes\udb40\uddef\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "yes\ufe00",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "yes\ufe0e",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "yes\udb40\udd00",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "yes\udb40\uddef",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-fillers-braille-blank-mongolian-annotation-marks-are-unsafe",
+      "description": "option label fillers, braille blank, mongolian, annotation marks are unsafe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\u3164\"},{\"label\":\"a\u115f\"},{\"label\":\"a\uffa0\"},{\"label\":\"a⠀\"},{\"label\":\"a\u180b\"},{\"label\":\"a\u034f\"},{\"label\":\"a\ufff9\"},{\"label\":\"a\ud834\udd73\"},{\"label\":\"a\udb40\udc80\"},{\"label\":\"a\u2065\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\u3164",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u115f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\uffa0",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a⠀",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u180b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u034f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufff9",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ud834\udd73",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb40\udc80",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2065",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-emoji-with-one-presentation-selector-stays-safe-with-two-it-does-not",
+      "description": "option label emoji with one presentation selector stays safe, with two it does not",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"❤\ufe0f\"},{\"label\":\"✔\ufe0f ok\"},{\"label\":\"❤\ufe0f\ufe0f\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "❤\ufe0f",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "✔\ufe0f ok",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "❤\ufe0f\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-json-object-key-rejects-the-block",
+      "description": "duplicate JSON object key: the block is not accepted (changed from the familiar-vscode case, where the last value won as JSON.parse does)",
+      "input": [
+        "{\"v\":1,\"v\":2,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-7-0-is-the-integer-7",
+      "description": "decision number 7.0 is the integer 7",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7.0,\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "t",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-1e1-is-the-integer-10",
+      "description": "decision number 1e1 is the integer 10",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":1e1,\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:10",
+              "n": 10,
+              "text": "t",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-7-5-is-not-an-integer",
+      "description": "decision number 7.5 is not an integer",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7.5,\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-unicode-white-space-only-is-empty",
+      "description": "text of Unicode white space only is empty",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u00a0\u3000\u2003\ufeff\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-of-unicode-white-space-only-is-empty-and-fails-the-item",
+      "description": "label of Unicode white space only is empty and fails the item",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"\u00a0\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options[0].label",
+              "reason": "label"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-emoji-and-combining-marks-safe",
+      "description": "option label emoji and combining marks safe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"👍 yes\"},{\"label\":\"é\"},{\"label\":\"نعم\"},{\"label\":\"はい\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "👍 yes",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "é",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "نعم",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "はい",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "option-label-trailing-space-kept",
+      "description": "option label trailing space kept",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"yes \"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "yes ",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "two-recommended-first-marked",
+      "description": "two recommended first marked",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\",\"recommended\":true},{\"label\":\"b\",\"recommended\":true}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "b",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "unsafe-option-is-never-the-recommended-one",
+      "description": "unsafe option is never the recommended one",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\u202e\",\"recommended\":true},{\"label\":\"b\",\"recommended\":true}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a\u202e",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "b",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "recommended-not-boolean-ignored",
+      "description": "recommended not boolean ignored",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\",\"recommended\":\"true\"},{\"label\":\"b\",\"recommended\":1}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "b",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "multi-true-invalid",
+      "description": "multi true invalid",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"multi\":true}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "multi",
+              "reason": "multi"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "multi-false-ok",
+      "description": "multi false ok",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"multi\":false}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "n-0",
+      "description": "n 0",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":0,\"text\":\"Use Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "n-1",
+      "description": "n -1",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":-1,\"text\":\"Use Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "n-1-5",
+      "description": "n 1.5",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":1.5,\"text\":\"Use Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "n-string",
+      "description": "n string",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":\"7\",\"text\":\"Use Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "n-2-53-1-valid",
+      "description": "n 2^53-1 valid",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":9007199254740991,\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:9007199254740991",
+              "n": 9007199254740991,
+              "text": "t",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "n-2-53-invalid",
+      "description": "n 2^53 invalid",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":9007199254740992,\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-text-empty",
+      "description": "decision text empty",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-undoable-false",
+      "description": "decision undoable false",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"undoable\":false}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": false
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-undoable-not-boolean",
+      "description": "decision undoable not boolean",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"undoable\":\"no\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "undoable",
+              "reason": "type"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-choice-not-a-string",
+      "description": "decision choice not a string",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":3}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "choice",
+              "reason": "type"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-evidence-not-a-string",
+      "description": "decision evidence not a string",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"evidence\":{}}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "evidence",
+              "reason": "type"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-evidence-null-ignored",
+      "description": "decision evidence null ignored",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"evidence\":null}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "same-key-twice-neither-is-kept-the-rest-stays",
+      "description": "same key twice: neither is kept, the rest stays",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"first\"},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\"},{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"second\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true
+            }
+          ],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "key",
+              "reason": "duplicate"
+            },
+            {
+              "index": 2,
+              "field": "key",
+              "reason": "duplicate"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "same-key-three-times",
+      "description": "same key three times",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"a\"},{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"b\"},{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"c\"},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true
+            }
+          ],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "key",
+              "reason": "duplicate"
+            },
+            {
+              "index": 1,
+              "field": "key",
+              "reason": "duplicate"
+            },
+            {
+              "index": 2,
+              "field": "key",
+              "reason": "duplicate"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "same-decision-number-twice",
+      "description": "same decision number twice",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"one\"},{\"kind\":\"decision\",\"n\":3,\"text\":\"two\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "key",
+              "reason": "duplicate"
+            },
+            {
+              "index": 1,
+              "field": "key",
+              "reason": "duplicate"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "question-and-decision-with-the-same-number-do-not-collide",
+      "description": "question and decision with the same number do not collide",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"7\",\"text\":\"Allow writing a hook?\"},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:7",
+              "id": "7",
+              "text": "Allow writing a hook?",
+              "options": []
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "extra-fields-ignored",
+      "description": "extra fields ignored",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"colour\":\"red\",\"options\":[{\"label\":\"a\",\"icon\":\"x\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "a",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "bad-item-among-good-ones",
+      "description": "bad item among good ones",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"\",\"text\":\"Allow writing a hook?\"},{\"kind\":\"question\",\"id\":\"O-5\",\"text\":\"Allow writing a hook?\"},{\"kind\":\"decision\",\"n\":0,\"text\":\"Use Mermaid\"},{\"kind\":\"decision\",\"n\":8,\"text\":\"Use Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-5",
+              "id": "O-5",
+              "text": "Allow writing a hook?",
+              "options": []
+            },
+            {
+              "kind": "decision",
+              "key": "d:8",
+              "n": 8,
+              "text": "Use Mermaid",
+              "undoable": true
+            }
+          ],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            },
+            {
+              "index": 2,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "html-and-markup-stay-text",
+      "description": "html and markup stay text",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"<img src=x onerror=alert(1)> **b** [l](javascript:alert(1))\",\"options\":[{\"label\":\"<b>yes</b>\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "<img src=x onerror=alert(1)> **b** [l](javascript:alert(1))",
+              "options": [
+                {
+                  "label": "<b>yes</b>",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-of-600-characters-is-valid",
+      "description": "id of 600 characters is valid",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "id": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "text": "Allow writing a hook?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-of-5000-characters-is-valid",
+      "description": "id of 5000 characters is valid",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"text\":\"Allow writing a hook?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "id": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "text": "Allow writing a hook?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-of-5000-characters-is-valid-and-kept-whole",
+      "description": "label of 5000 characters is valid and kept whole",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow writing a hook?",
+              "options": [
+                {
+                  "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "nesting-of-exactly-256-levels-is-read",
+      "description": "nesting of exactly 256 levels is read",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"a\",\"text\":\"t\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:a",
+              "id": "a",
+              "text": "t",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "nesting-of-257-levels-is-not-a-digest",
+      "description": "nesting of 257 levels is not a digest",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"a\",\"text\":\"t\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "nesting-of-1000-levels-is-not-a-digest",
+      "description": "nesting of 1000 levels is not a digest",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"a\",\"text\":\"t\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "brackets-inside-strings-do-not-count-as-nesting",
+      "description": "brackets inside strings do not count as nesting",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-at-top-level-rejects-the-block",
+      "description": "the member name v twice: not accepted, even when both values are the same",
+      "input": [
+        "{\"v\":1,\"v\":1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-inside-an-item-rejects-the-block",
+      "description": "an item with id twice: the whole block is invalid, not just the item",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"id\":\"B\",\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-in-an-ignored-extra-field-rejects-the-block",
+      "description": "a duplicate in an object nobody reads still counts",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"t\",\"extra\":{\"x\":1,\"x\":2}}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-written-with-an-escape-rejects-the-block",
+      "description": "the names are compared after decoding: \"id\" and \"\\u0069d\" are the same name",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"\\u0069d\":\"B\",\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-items-key-rejects-the-block",
+      "description": "items twice",
+      "input": [
+        "{\"v\":1,\"items\":[],\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-empty-key-rejects-the-block",
+      "description": "the empty member name twice",
+      "input": [
+        "{\"v\":1,\"items\":[],\"\":1,\"\":2}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "same-key-in-different-objects-is-fine",
+      "description": "a name may repeat across objects: only one object may not repeat it",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"t\"},{\"kind\":\"question\",\"id\":\"B\",\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:A",
+              "id": "A",
+              "text": "t",
+              "options": []
+            },
+            {
+              "kind": "question",
+              "key": "q:B",
+              "id": "B",
+              "text": "t",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "keys-differing-in-case-are-different",
+      "description": "Id and id are two names",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"Id\":\"B\",\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:A",
+              "id": "A",
+              "text": "t",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-hiding-a-deep-value-is-invalid",
+      "description": "the duplicate rule and the depth rule both reject; the answer is invalid either way",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"x\":1}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-1-point-0-is-version-1",
+      "description": "v written 1.0 is the integer 1",
+      "input": [
+        "{\"v\":1.0,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-1e0-is-version-1",
+      "description": "v written 1e0 is the integer 1",
+      "input": [
+        "{\"v\":1e0,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-10e-1-is-version-1",
+      "description": "v written 10e-1 is the integer 1",
+      "input": [
+        "{\"v\":10e-1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-2-point-0-is-version-2",
+      "description": "v written 2.0 is the integer 2: a version note, not invalid",
+      "input": [
+        "{\"v\":2.0,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": 2,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-2e0-is-version-2",
+      "description": "v written 2E0",
+      "input": [
+        "{\"v\":2E0,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": 2,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-negative-is-a-version",
+      "description": "v -1 is an integer other than 1",
+      "input": [
+        "{\"v\":-1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": -1,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-0-point-0-is-version-0",
+      "description": "v 0.0",
+      "input": [
+        "{\"v\":0.0,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": 0,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-minus-zero-is-version-0",
+      "description": "v -0 is reported as 0 (the corpus has one zero)",
+      "input": [
+        "{\"v\":-0,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": 0,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-1-point-5-is-invalid",
+      "description": "v 1.5 is not an integer",
+      "input": [
+        "{\"v\":1.5,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-1-point-0000001-is-invalid",
+      "description": "v 1.0000001 is not an integer",
+      "input": [
+        "{\"v\":1.0000001,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-too-large-for-a-number-is-invalid",
+      "description": "v 1e400 is infinite, not an integer",
+      "input": [
+        "{\"v\":1e400,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-true-is-invalid",
+      "description": "v true",
+      "input": [
+        "{\"v\":true,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-null-is-invalid",
+      "description": "v null",
+      "input": [
+        "{\"v\":null,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-array-is-invalid",
+      "description": "v [1]",
+      "input": [
+        "{\"v\":[1],\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "version-2-hides-bad-items",
+      "description": "a version note keeps nothing, even when items is not an array",
+      "input": [
+        "{\"v\":2,\"items\":\"x\"}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "version",
+          "version": 2,
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-1e1-uppercase-exponent",
+      "description": "n written 1E1 is 10",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":1E1,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:10",
+              "n": 10,
+              "text": "Use A",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-0-point-7e1-is-7",
+      "description": "n written 0.7e1 is 7",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":0.7e1,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use A",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-2-pow-53-minus-1-written-with-a-fraction",
+      "description": "n 9007199254740991.0 is the largest safe integer",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":9007199254740991.0,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:9007199254740991",
+              "n": 9007199254740991,
+              "text": "Use A",
+              "undoable": true
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-2-pow-53-written-with-a-fraction-is-invalid",
+      "description": "n 9007199254740992.0 is not safe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":9007199254740992.0,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-2-pow-53-plus-1-rounds-and-is-invalid",
+      "description": "n 9007199254740993 reads as 9007199254740992 and is not safe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":9007199254740993,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-1e21-is-invalid",
+      "description": "n 1e21 is an integer but not a safe one",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":1e21,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-minus-zero-is-invalid",
+      "description": "n -0 is below 1",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":-0,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-0-point-9-is-invalid",
+      "description": "n 0.9 is not an integer",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":0.9,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-1e400-is-invalid",
+      "description": "n 1e400",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":1e400,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-null-is-invalid",
+      "description": "n null",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":null,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "decision-number-true-is-invalid",
+      "description": "n true",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":true,\"text\":\"Use A\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "n",
+              "reason": "n"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-an-ideographic-space-only-is-empty",
+      "description": "U+3000 only is white space for trim",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u3000\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-a-bom-only-is-empty",
+      "description": "U+FEFF is white space for trim",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\ufeff\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-an-nbsp-and-a-line-separator-only-is-empty",
+      "description": "U+00A0 U+2028 U+2029 are white space for trim",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u00a0\u2028\u2029\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-en-quad-to-hair-space-only-is-empty",
+      "description": "U+2000 to U+200A",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "text",
+              "reason": "text"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-a-zero-width-space-only-is-not-empty",
+      "description": "U+200B is not white space: the text is kept (only labels are checked for hidden characters)",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u200b\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "\u200b",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-a-next-line-only-is-not-empty",
+      "description": "U+0085 is not white space for trim: the text is kept",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u0085\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "\u0085",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-of-a-mongolian-vowel-separator-only-is-not-empty",
+      "description": "U+180E is not white space since Unicode 6.3: the text is kept",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u180e\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "\u180e",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "text-is-kept-with-its-white-space",
+      "description": "surrounding white space is part of the text",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u00a0 Allow? \u3000\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "\u00a0 Allow? \u3000",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-of-a-bom-only-fails-the-item",
+      "description": "U+FEFF only is blank for trim, so the item fails before the hidden-character check",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"\ufeff\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options[0].label",
+              "reason": "label"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-of-an-nbsp-only-fails-the-item",
+      "description": "U+00A0 only",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"\u00a0\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "options[0].label",
+              "reason": "label"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-of-a-zero-width-space-only-is-unsafe-not-blank",
+      "description": "U+200B is not white space: the item is read and the option is not clickable",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"\u200b\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "\u200b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-of-a-next-line-only-is-unsafe-not-blank",
+      "description": "U+0085 is not white space: the item is read and the option is not clickable (C1 control)",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"\u0085\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "\u0085",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-of-a-mongolian-vowel-separator-only-is-unsafe",
+      "description": "U+180E: not white space, but default-ignorable",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"\u180e\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "\u180e",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-with-non-breaking-space-inside-is-safe",
+      "description": "a space that shows is not hidden",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\u00a0b\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\u00a0b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-with-ideographic-space-inside-is-safe",
+      "description": "U+3000 inside",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\u3000b\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\u3000b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-with-en-space-and-thin-space-inside-is-safe",
+      "description": "U+2002 U+2009 U+202F U+205F",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\u2002\u2009\u202f\u205fb\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\u2002\u2009\u202f\u205fb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-with-a-bom-inside-is-unsafe",
+      "description": "U+FEFF between letters is default-ignorable",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\ufeffb\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\ufeffb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-with-a-line-feed-is-unsafe",
+      "description": "a label is one line",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\\nb\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\nb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "label-with-a-tab-is-unsafe",
+      "description": "a tab is a control",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\\tb\"},{\"label\":\"ok\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\tb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "ok",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "invisible-ranges-boundaries-part-1",
+      "description": "U+00AD, U+034F, U+061C, U+115F-1160, U+17B4-17B5, U+180B-180F, U+200B-200F, U+202A-202E, U+2060-206F: both ends unsafe, both neighbours safe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a¬b\"},{\"label\":\"a\u00adb\"},{\"label\":\"a\u00adb\"},{\"label\":\"a®b\"},{\"label\":\"a͎b\"},{\"label\":\"a\u034fb\"},{\"label\":\"a\u034fb\"},{\"label\":\"a͐b\"},{\"label\":\"a؛b\"},{\"label\":\"a\u061cb\"},{\"label\":\"a\u061cb\"},{\"label\":\"a؝b\"},{\"label\":\"aᅞb\"},{\"label\":\"a\u115fb\"},{\"label\":\"a\u1160b\"},{\"label\":\"aᅡb\"},{\"label\":\"aឳb\"},{\"label\":\"a\u17b4b\"},{\"label\":\"a\u17b5b\"},{\"label\":\"aាb\"},{\"label\":\"a᠊b\"},{\"label\":\"a\u180bb\"},{\"label\":\"a\u180fb\"},{\"label\":\"a᠐b\"},{\"label\":\"a\u200ab\"},{\"label\":\"a\u200bb\"},{\"label\":\"a\u200fb\"},{\"label\":\"a‐b\"},{\"label\":\"a\u2029b\"},{\"label\":\"a\u202ab\"},{\"label\":\"a\u202eb\"},{\"label\":\"a\u202fb\"},{\"label\":\"a\u205fb\"},{\"label\":\"a\u2060b\"},{\"label\":\"a\u206fb\"},{\"label\":\"a⁰b\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a¬b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u00adb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u00adb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a®b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a͎b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u034fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u034fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a͐b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a؛b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u061cb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u061cb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a؝b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "aᅞb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u115fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u1160b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "aᅡb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "aឳb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u17b4b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u17b5b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "aាb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a᠊b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u180bb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u180fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a᠐b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u200ab",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u200bb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a‐b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u2029b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202ab",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202eb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202fb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u205fb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u2060b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u206fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a⁰b",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "invisible-ranges-boundaries-part-2",
+      "description": "U+3164, U+FE00-FE0F, U+FEFF, U+FFA0, U+FFF0-FFF8, U+1BCA0-1BCA3, U+1D173-1D17A, U+E0000-E0FFF: both ends unsafe, both neighbours safe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"aㅣb\"},{\"label\":\"a\u3164b\"},{\"label\":\"a\u3164b\"},{\"label\":\"aㅥb\"},{\"label\":\"a﷿b\"},{\"label\":\"a\ufe00b\"},{\"label\":\"a︐b\"},{\"label\":\"a\ufefeb\"},{\"label\":\"a\ufeffb\"},{\"label\":\"a\ufeffb\"},{\"label\":\"a\uff00b\"},{\"label\":\"aﾟb\"},{\"label\":\"a\uffa0b\"},{\"label\":\"a\uffa0b\"},{\"label\":\"aﾡb\"},{\"label\":\"a\uffefb\"},{\"label\":\"a\ufff0b\"},{\"label\":\"a\ufff8b\"},{\"label\":\"a\ufff9b\"},{\"label\":\"a𛲟b\"},{\"label\":\"a\ud82f\udca0b\"},{\"label\":\"a\ud82f\udca3b\"},{\"label\":\"a\ud82f\udca4b\"},{\"label\":\"a𝅲b\"},{\"label\":\"a\ud834\udd73b\"},{\"label\":\"a\ud834\udd7ab\"},{\"label\":\"a𝅻b\"},{\"label\":\"a\udb3f\udfffb\"},{\"label\":\"a\udb40\udc00b\"},{\"label\":\"a\udb43\udfffb\"},{\"label\":\"a\udb44\udc00b\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "aㅣb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u3164b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u3164b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "aㅥb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a﷿b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ufe00b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a︐b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ufefeb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ufeffb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufeffb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\uff00b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "aﾟb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\uffa0b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\uffa0b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "aﾡb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\uffefb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ufff0b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufff8b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufff9b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a𛲟b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ud82f\udca0b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ud82f\udca3b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ud82f\udca4b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a𝅲b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ud834\udd73b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ud834\udd7ab",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a𝅻b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\udb3f\udfffb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\udb40\udc00b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb43\udfffb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb44\udc00b",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "invisible-reserved-code-points-inside-the-ranges",
+      "description": "unassigned code points inside a Default_Ignorable block are unsafe too: U+2065, U+FFF0, U+FFF8, U+E0002, U+E0080, U+E0FFF",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\u2065b\"},{\"label\":\"a\ufff0b\"},{\"label\":\"a\ufff8b\"},{\"label\":\"a\udb40\udc02b\"},{\"label\":\"a\udb40\udc80b\"},{\"label\":\"a\udb43\udfffb\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\u2065b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufff0b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufff8b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb40\udc02b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb40\udc80b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb43\udfffb",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "invisible-bidi-and-format-controls",
+      "description": "every bidi and joiner control: U+061C U+200E U+200F U+202A-202E U+2066-2069 U+200B-200D U+2060 U+2062-2064",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\u061cb\"},{\"label\":\"a\u200eb\"},{\"label\":\"a\u200fb\"},{\"label\":\"a\u202ab\"},{\"label\":\"a\u202bb\"},{\"label\":\"a\u202cb\"},{\"label\":\"a\u202db\"},{\"label\":\"a\u202eb\"},{\"label\":\"a\u2066b\"},{\"label\":\"a\u2067b\"},{\"label\":\"a\u2068b\"},{\"label\":\"a\u2069b\"},{\"label\":\"a\u200bb\"},{\"label\":\"a\u200cb\"},{\"label\":\"a\u200db\"},{\"label\":\"a\u2060b\"},{\"label\":\"a\u2062b\"},{\"label\":\"a\u2063b\"},{\"label\":\"a\u2064b\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\u061cb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200eb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202ab",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202bb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202cb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202db",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u202eb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2066b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2067b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2068b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2069b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200bb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200cb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u200db",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2060b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2062b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2063b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2064b",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "control-and-separator-boundaries",
+      "description": "U+001F U+0020 U+007E U+007F U+009F U+00A0 and U+2027 U+2028 U+2029 U+202A, U+27FF U+2800 U+2801, U+FFF8 U+FFF9 U+FFFB U+FFFC",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\\u001fb\"},{\"label\":\"a b\"},{\"label\":\"a~b\"},{\"label\":\"a\u007fb\"},{\"label\":\"a\u009fb\"},{\"label\":\"a\u00a0b\"},{\"label\":\"a‧b\"},{\"label\":\"a\u2028b\"},{\"label\":\"a\u2029b\"},{\"label\":\"a⟿b\"},{\"label\":\"a⠀b\"},{\"label\":\"a⠁b\"},{\"label\":\"a\ufff9b\"},{\"label\":\"a\ufffab\"},{\"label\":\"a\ufffbb\"},{\"label\":\"a￼b\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\u001fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a~b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u007fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u009fb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u00a0b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a‧b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\u2028b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\u2029b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a⟿b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a⠀b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a⠁b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ufff9b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufffab",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ufffbb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a￼b",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "astral-neighbours-of-the-hidden-ranges",
+      "description": "U+1BC9F U+1BCA4, U+1D172 U+1D17B, U+DFFFF U+E1000, U+1F600 U+10FFFF are safe; U+E0100 U+E01EF U+E0001 U+E007F are unsafe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a𛲟b\"},{\"label\":\"a\ud82f\udca4b\"},{\"label\":\"a𝅲b\"},{\"label\":\"a𝅻b\"},{\"label\":\"a\udb3f\udfffb\"},{\"label\":\"a\udb44\udc00b\"},{\"label\":\"a😀b\"},{\"label\":\"a\udbff\udfffb\"},{\"label\":\"a\udb40\udd00b\"},{\"label\":\"a\udb40\uddefb\"},{\"label\":\"a\udb40\udc01b\"},{\"label\":\"a\udb40\udc7fb\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a𛲟b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\ud82f\udca4b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a𝅲b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a𝅻b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\udb3f\udfffb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\udb44\udc00b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a😀b",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\udbff\udfffb",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "a\udb40\udd00b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb40\uddefb",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb40\udc01b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\udb40\udc7fb",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "invisible-alone-fails-nothing-but-is-unsafe",
+      "description": "a label of one soft hyphen is not blank (not white space) and not clickable",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"\u00ad\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "\u00ad",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "lone-surrogates-in-every-position",
+      "description": "a high surrogate alone, a low surrogate alone, and a low before a high are unsafe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\\ud800\"},{\"label\":\"\\udc00b\"},{\"label\":\"\\udc00\\ud800\"},{\"label\":\"a\\ud800 b\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\ud800",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "\udc00b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "\udc00\ud800",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "a\ud800 b",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "surrogate-pair-written-as-two-escapes-is-one-character",
+      "description": "the escapes \\ud83d\\ude00 decode to U+1F600: safe",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"t\",\"options\":[{\"label\":\"x\\ud83d\\ude00\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:A",
+              "id": "A",
+              "text": "t",
+              "options": [
+                {
+                  "label": "x😀",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "emoji-selector-after-pictographic-characters",
+      "description": "U+FE0F after a heart, a copyright sign, a thumbs up and a keyboard is safe; U+FE0E after a heart too",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"❤\ufe0f\"},{\"label\":\"©\ufe0f\"},{\"label\":\"👍\ufe0f\"},{\"label\":\"⌨\ufe0f\"},{\"label\":\"❤\ufe0e\"},{\"label\":\"ok ✔\ufe0f\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "❤\ufe0f",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "©\ufe0f",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "👍\ufe0f",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "⌨\ufe0f",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "❤\ufe0e",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "ok ✔\ufe0f",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "emoji-selector-after-anything-else-is-unsafe",
+      "description": "U+FE0F after a letter, a digit, a hash, a space, a ZWJ, at the start, or after a selector",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\ufe0f\"},{\"label\":\"1\ufe0f⃣\"},{\"label\":\"#\ufe0f\"},{\"label\":\" \ufe0f\"},{\"label\":\"\ufe0f\"},{\"label\":\"\ufe0e\"},{\"label\":\"❤\ufe0f\ufe0f\"},{\"label\":\"❤\ufe0e\ufe0f\"},{\"label\":\"❤\u200d\ufe0f\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "1\ufe0f⃣",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "#\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": " \ufe0f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "\ufe0e",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "❤\ufe0f\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "❤\ufe0e\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "❤\u200d\ufe0f",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "other-variation-selectors-are-unsafe-even-after-an-emoji",
+      "description": "U+FE00 and U+E0100 after a heart",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"❤\ufe00\"},{\"label\":\"❤\udb40\udd00\"},{\"label\":\"❤\udb40\udc01\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "❤\ufe00",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "❤\udb40\udd00",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "❤\udb40\udc01",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "ordinary-text-in-many-scripts-is-safe",
+      "description": "Latin with marks, Greek, Cyrillic, Hebrew, Arabic, Devanagari, Thai, Hangul syllables, CJK, kana, emoji with a ZWJ is NOT safe (the joiner is hidden)",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"café\"},{\"label\":\"αβ\"},{\"label\":\"да\"},{\"label\":\"שלום\"},{\"label\":\"مرحبا\"},{\"label\":\"नमस्ते\"},{\"label\":\"สวัสดี\"},{\"label\":\"안녕\"},{\"label\":\"你好\"},{\"label\":\"はい\"},{\"label\":\"👨\u200d👩\"}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "café",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "αβ",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "да",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "שלום",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "مرحبا",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "नमस्ते",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "สวัสดี",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "안녕",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "你好",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "はい",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "👨\u200d👩",
+                  "recommended": false,
+                  "safe": false
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "recommended-unsafe-option-consumes-the-mark",
+      "description": "the first option that says recommended true owns the mark even when it is unsafe: a later safe one is not recommended",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\u200b\",\"recommended\":true},{\"label\":\"b\",\"recommended\":true}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a\u200b",
+                  "recommended": false,
+                  "safe": false
+                },
+                {
+                  "label": "b",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "recommended-after-a-plain-option",
+      "description": "only the option that says true is marked",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\"},{\"label\":\"b\",\"recommended\":true},{\"label\":\"c\",\"recommended\":true}]}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "a",
+                  "recommended": false,
+                  "safe": true
+                },
+                {
+                  "label": "b",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "c",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "multi-as-a-string-is-ignored",
+      "description": "only the boolean true makes a question multi-choice",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"multi\":\"true\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "undoable-null-is-invalid",
+      "description": "undoable must be a boolean when present; null is not absent",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use A\",\"undoable\":null}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "undoable",
+              "reason": "type"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "undo-note-is-kept",
+      "description": "an optional string field of a decision is kept",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use A\",\"undoNote\":\"revert the commit\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use A",
+              "undoable": true,
+              "undoNote": "revert the commit"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "undo-note-not-a-string-is-invalid",
+      "description": "undoNote 5",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Use A\",\"undoNote\":5}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "undoNote",
+              "reason": "type"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "item-null-and-array-are-invalid-kind",
+      "description": "items that are not objects",
+      "input": [
+        "{\"v\":1,\"items\":[null,[],5,\"x\"]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "kind",
+              "reason": "kind"
+            },
+            {
+              "index": 1,
+              "field": "kind",
+              "reason": "kind"
+            },
+            {
+              "index": 2,
+              "field": "kind",
+              "reason": "kind"
+            },
+            {
+              "index": 3,
+              "field": "kind",
+              "reason": "kind"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "kind-not-a-string-is-invalid-and-wrong-case-is-skipped",
+      "description": "kind 5 is invalid; Question is another kind (skipped, counted)",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":5},{\"kind\":\"Question\",\"id\":\"A\",\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "kind",
+              "reason": "kind"
+            }
+          ],
+          "skipped": 1
+        }
+      }
+    },
+    {
+      "id": "id-written-with-an-escape-is-decoded",
+      "description": "O\\u002d4 is O-4",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O\\u002d4\",\"text\":\"t\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "t",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-with-a-fullwidth-digit-is-invalid",
+      "description": "the id format is ASCII only",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"０\",\"text\":\"Allow?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [
+            {
+              "index": 0,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "id-of-a-single-character-and-a-colon-end",
+      "description": "A, 0 and A: are ids; : alone is not",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"Allow?\"},{\"kind\":\"question\",\"id\":\"0\",\"text\":\"Allow?\"},{\"kind\":\"question\",\"id\":\"A:\",\"text\":\"Allow?\"},{\"kind\":\"question\",\"id\":\":\",\"text\":\"Allow?\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:A",
+              "id": "A",
+              "text": "Allow?",
+              "options": []
+            },
+            {
+              "kind": "question",
+              "key": "q:0",
+              "id": "0",
+              "text": "Allow?",
+              "options": []
+            },
+            {
+              "kind": "question",
+              "key": "q:A:",
+              "id": "A:",
+              "text": "Allow?",
+              "options": []
+            }
+          ],
+          "invalid": [
+            {
+              "index": 3,
+              "field": "id",
+              "reason": "id"
+            }
+          ],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-surrounding-json-white-space",
+      "description": "space, tab, CR and LF around the value are white space",
+      "input": [
+        " \t\r\n{\"v\":1,\"items\":[]} \n\r\t "
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-no-break-space-around-is-invalid",
+      "description": "U+00A0 is not JSON white space",
+      "input": [
+        "\u00a0{\"v\":1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-byte-order-mark-is-invalid",
+      "description": "U+FEFF before the value",
+      "input": [
+        "\ufeff{\"v\":1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-trailing-comma-is-invalid",
+      "description": "trailing comma in items",
+      "input": [
+        "{\"v\":1,\"items\":[],}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-trailing-comma-in-an-array-is-invalid",
+      "description": "trailing comma in an array",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"x\"},]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-comment-is-invalid",
+      "description": "a comment",
+      "input": [
+        "{\"v\":1,/*c*/\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-single-quotes-is-invalid",
+      "description": "single quoted names",
+      "input": [
+        "{'v':1,'items':[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-content-after-the-value-is-invalid",
+      "description": "a second value after the first",
+      "input": [
+        "{\"v\":1,\"items\":[]} {}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-unquoted-names-is-invalid",
+      "description": "unquoted name",
+      "input": [
+        "{v:1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-nan-is-invalid",
+      "description": "NaN is not JSON",
+      "input": [
+        "{\"v\":NaN,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-leading-zero-number-is-invalid",
+      "description": "v 01",
+      "input": [
+        "{\"v\":01,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-plus-sign-number-is-invalid",
+      "description": "v +1",
+      "input": [
+        "{\"v\":+1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-trailing-dot-number-is-invalid",
+      "description": "v 1.",
+      "input": [
+        "{\"v\":1.,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-hex-number-is-invalid",
+      "description": "v 0x1",
+      "input": [
+        "{\"v\":0x1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-an-exponent-without-digits-is-invalid",
+      "description": "v 1e",
+      "input": [
+        "{\"v\":1e,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-raw-tab-in-a-string-is-invalid",
+      "description": "a raw U+0009 inside a string",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"a\tb\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-raw-line-feed-in-a-string-is-invalid",
+      "description": "a raw U+000A inside a string",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"a\nb\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-raw-line-separator-in-a-string-is-valid",
+      "description": "a raw U+2028 inside a string is allowed by JSON",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"a\u2028b\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:A",
+              "id": "A",
+              "text": "a\u2028b",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-an-unknown-escape-is-invalid",
+      "description": "backslash x",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"a\\xb\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-short-unicode-escape-is-invalid",
+      "description": "backslash u with three digits",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"a\\u123\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-uppercase-hex-escape-is-valid",
+      "description": "backslash u00E9 is e acute",
+      "input": [
+        "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"caf\\u00E9 \\/ \\b\\f\\n\\r\\t \\\" \\\\\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:A",
+              "id": "A",
+              "text": "café / \b\f\n\r\t \" \\",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-an-unterminated-string-is-invalid",
+      "description": "no closing quote",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":\"abc}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-missing-colon-is-invalid",
+      "description": "no colon",
+      "input": [
+        "{\"v\" 1,\"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-missing-comma-is-invalid",
+      "description": "no comma",
+      "input": [
+        "{\"v\":1 \"items\":[]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-literal-in-the-wrong-case-is-invalid",
+      "description": "True",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":True}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-with-a-truncated-literal-is-invalid",
+      "description": "tru",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":tru}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-that-is-an-empty-object-is-invalid",
+      "description": "no v",
+      "input": [
+        "{}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-that-is-a-string-is-invalid",
+      "description": "a top-level string",
+      "input": [
+        "\"v\""
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-that-is-a-number-is-invalid",
+      "description": "a top-level number",
+      "input": [
+        "1"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-that-is-a-bare-brace-is-invalid",
+      "description": "an opening brace only",
+      "input": [
+        "{"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "document-of-only-white-space-is-invalid",
+      "description": "blank text",
+      "input": [
+        " \n "
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "nesting-of-256-written-as-arrays-in-an-extra-field",
+      "description": "the top-level object is level 1: 255 arrays inside make 256",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "nesting-of-257-written-as-arrays-in-an-extra-field",
+      "description": "256 arrays inside make 257",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "nesting-of-256-written-as-objects-in-an-extra-field",
+      "description": "objects count like arrays: 255 objects inside",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "ok",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "nesting-of-257-written-as-objects-in-an-extra-field",
+      "description": "256 objects inside",
+      "input": [
+        "{\"v\":1,\"items\":[],\"x\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "a-value-that-is-not-a-string-is-invalid",
+      "description": "the argument is any JSON value; only a string can be a block",
+      "input": [
+        5
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "id": "null-is-invalid",
+      "description": "JSON null as the argument",
+      "input": [
+        null
+      ],
+      "expect": {
+        "ok": {
+          "status": "invalid",
+          "items": [],
+          "invalid": [],
+          "skipped": 0
+        }
+      }
+    }
+  ]
+}

@@ -254,10 +254,13 @@ test('the Agents menu row and the chip ask the page to open the pane, for that s
     const panel = await openWithAgents(t);
     t.panels.events.fire(protocol.event('composer.menuAction', { sessionId: sid(1), row: 'agents', event: 'agents', text: '' }));
     await waitFor(() => panel.got('agents.show').length === 1, 'the show message');
+    t.panels.events.fire(protocol.event('composer.menuAction', { sessionId: sid(1), row: 'agents', event: 'agents', text: 'tasks' }));
+    await waitFor(() => panel.got('agents.show').length === 2, 'the tasks show message');
+    assert.deepEqual([panel.got('agents.show')[0].section, panel.got('agents.show')[1].section], [undefined, 'tasks'], 'the tasks chip asks for the Background tasks section');
     t.panels.events.fire(protocol.event('composer.menuAction', { sessionId: sid(2), row: 'agents', event: 'agents', text: '' }));
     t.panels.events.fire(protocol.event('composer.menuAction', { sessionId: sid(1), row: 'bookmarks', event: 'bookmarks', text: '' }));
     await new Promise((r) => setTimeout(r, 30));
-    assert.equal(panel.got('agents.show').length, 1);
+    assert.equal(panel.got('agents.show').length, 2);
   } finally {
     t.cleanup();
   }

@@ -244,7 +244,7 @@ test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a border
     const m = await page.evaluate(MEASURE);
     assert.notEqual(m.inline.bg, 'rgba(0, 0, 0, 0)');
     near(px(m.inline.radius), 4, 'chip radius', 0.5);
-    near(px(m.inline.padX), 6, 'chip padding', 0.5);
+    near(px(m.inline.padX), 2, 'chip padding (N-84)', 0.5);
     assert.match(m.inline.family, /DejaVu Sans Mono/);
     near(px(m.code.radius), 8, 'code block radius', 1);
     assert.equal(m.code.border, '1px');
@@ -441,7 +441,7 @@ test('LC-TYPE-01 to 03: body, bold, heading, table cell, header and buttons draw
       };
     })()`);
     const sans = /^Arial, "Liberation Sans", Arimo, Helvetica, sans-serif$/;
-    const mono = /^"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace$/;
+    const mono = /, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace$/;
     for (const key of ['body', 'strong', 'heading', 'cell', 'title', 'button', 'textarea']) {
       if (got[key] !== null) assert.match(got[key], sans, key);
     }

@@ -3,7 +3,7 @@
 // field added to the schema is added here once and no unrelated test breaks. A test names only what it cares about in `extra`.
 const DEFAULTS = Object.freeze({
   live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false,
-  model: 'Opus 5.6', modelKey: 'claude-opus-5-6', modelRaw: 'claude-opus-5-6', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high', tokens: null, agents: 0, tasks: 0, ctx: null, ringAt: 50, clock: { visible: false, state: 'hidden', minutes: null },
+  model: 'Opus 5.6', modelKey: 'claude-opus-5-6', modelRaw: 'claude-opus-5-6', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high', tokens: null, agents: 0, tasks: 0, ctx: null, ctxWords: null, ringAt: 50, clock: { visible: false, state: 'hidden', minutes: null },
   drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
 });
 

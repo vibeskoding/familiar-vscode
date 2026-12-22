@@ -1,6 +1,6 @@
 'use strict';
 // Familiar chat panel, webview side: the card region (permission, question, plan and needs-terminal cards, the collapsed lines they leave,
-// and the "Needs you" bar). It shares the page's one `acquireVsCodeApi` through `window.familiarPanel` and its pure rules through
+// and the "Needs you" bar) and the approvals button of the header with its popover. It shares the page's one `acquireVsCodeApi` through `window.familiarPanel` and its pure rules through
 // `window.familiarCardLogic`. It never builds markup from a message: every string reaches the page as text (textContent, text nodes,
 // aria-label), and a message of the wrong shape is ignored. The page sends choices only; the host builds every decision from the
 // request it keeps (see src/core/card-protocol.js).
@@ -19,7 +19,7 @@
   /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */
   const KEY_LABELS = { once: 'card.opt.once', no: 'card.opt.deny.stop', revise: 'card.plan.revise', skip: 'card.q.skip' };
   const MAX_CARDS = 100;
-  const NOTICES = { hookoff: 'card.notice.hookoff', bypass: 'card.notice.bypass', nokey: 'card.notice.nokey' };
+  const NOTICES = { bypass: 'card.notice.bypass', nokey: 'card.notice.nokey' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
   /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */
@@ -477,9 +477,104 @@
     refresh();
   }
 
+  // ---------- the approvals button of the header ----------
+
+  const apprBtn = byId('approvals');
+  const apprHeader = byId('header');
+  let approvals = null;
+  let pop = null;
+  let popText = null;
+  let popActions = null;
+  let isOpen = false;
+  let refilling = false;
+
+  /** The button says the state in words (name and tooltip) and in the glyph and the dot; the popover, if open, follows. */
+  function showApprovals(next) {
+    approvals = next;
+    if (!apprBtn) return;
+    const view = logic.approvalsView(next);
+    apprBtn.dataset.state = next.state;
+    apprBtn.dataset.watched = String(view.watched);
+    apprBtn.setAttribute('aria-label', t(view.name));
+    apprBtn.title = t(view.name);
+    if (isOpen) fillPop();
+  }
+
+  /** The popover's paragraphs and its buttons (at most two); text only. */
+  function fillPop() {
+    const view = logic.approvalsView(approvals);
+    const hadFocus = pop.contains(document.activeElement);
+    refilling = true;
+    popText.replaceChildren(...view.lines.map((key) => h('p', { cls: 'appr-line', text: t(key) })));
+    popActions.replaceChildren(...view.actions.map((action) => {
+      const control = h('button', { cls: 'crd-btn', text: t(action.label), attrs: { type: 'button' } });
+      control.addEventListener('click', () => {
+        closePop(true);
+        post(action.type);
+      });
+      return control;
+    }));
+    popActions.hidden = view.actions.length === 0;
+    refilling = false;
+    if (hadFocus && !pop.contains(document.activeElement)) focusPop();
+  }
+
+  function focusPop() {
+    const first = popActions.querySelector('button');
+    if (first) first.focus();
+    else pop.focus();
+  }
+
+  /** Built on the first press, so a page that never opens it holds none of it. */
+  function buildPop() {
+    popText = h('div', { cls: 'appr-text', attrs: { id: 'approvals-text' } });
+    popActions = h('div', { cls: 'appr-actions' });
+    pop = h('div', { cls: 'appr-pop', attrs: { id: 'approvals-pop', role: 'dialog', 'aria-label': t('card.appr.aria'), 'aria-describedby': 'approvals-text', tabindex: '-1' } }, [popText, popActions]);
+    pop.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closePop(true);
+    });
+    pop.addEventListener('focusout', (event) => {
+      if (refilling) return;
+      if (!(event.relatedTarget instanceof Node) || (!pop.contains(event.relatedTarget) && event.relatedTarget !== apprBtn)) closePop(false);
+    });
+    apprHeader.append(pop);
+    apprBtn.setAttribute('aria-controls', 'approvals-pop');
+  }
+
+  function openPop() {
+    if (!approvals) return;
+    if (!pop) buildPop();
+    isOpen = true;
+    fillPop();
+    pop.hidden = false;
+    apprBtn.setAttribute('aria-expanded', 'true');
+    focusPop();
+  }
+
+  function closePop(restoreFocus) {
+    if (!isOpen) return;
+    isOpen = false;
+    pop.hidden = true;
+    apprBtn.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) apprBtn.focus();
+  }
+
+  if (apprBtn) {
+    apprBtn.addEventListener('click', () => (isOpen ? closePop(true) : openPop()));
+    document.addEventListener('pointerdown', (event) => {
+      if (isOpen && event.target instanceof Node && !pop.contains(event.target) && !apprBtn.contains(event.target)) closePop(false);
+    });
+  }
+
   const handlers = {
     'card.init': (msg) => reset(Object.prototype.hasOwnProperty.call(NOTICES, msg.notice) ? msg.notice : 'none'),
     'card.upsert': (msg) => upsert(msg.card),
+    'card.approvals'(msg) {
+      const next = logic.approvalsOf(msg);
+      if (next) showApprovals(next);
+    },
     'card.notice'(msg) {
       notice = Object.prototype.hasOwnProperty.call(NOTICES, msg.notice) ? msg.notice : 'none';
       refresh();

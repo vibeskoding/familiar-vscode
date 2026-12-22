@@ -194,6 +194,10 @@ function createDigestCards({ post, t, locale, openDialog, schedule = (fn) => set
     schedule(() => {
       pending = false;
       const keys = [...liveKeys()];
+      // The host may already hold rows for the keys of a card built just now (another card of the page watches the same ids, or a newer reply changed
+      // them before this card existed): the watch set is then unchanged, no answer will come, and the card would stay hidden while the older card
+      // turned into a frozen one (neither has buttons). Settle every unconfirmed card that is on the page from what the host already said.
+      for (const card of cards) if (!card.confirmed && card.figure.isConnected && card.items.some((i) => host.has(i.key)) && settle(card)) render(card);
       const signature = JSON.stringify(keys);
       if (signature === watched) return;
       watched = signature;

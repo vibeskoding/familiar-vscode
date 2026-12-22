@@ -96,7 +96,7 @@ test('Open, Open in Familiar Panel and Rename stay on every row while both switc
 /** A window with the real defaults (both switches off): rows, a transcript each, and the list of everything that started. */
 function offWindow(options = {}) {
   // The first-run question about terminal cards is asked when the first Familiar tab opens (test/vscode/terminal-cards.test.js); these tests are about the open flows.
-  const t = window({ manifestDefaults: true, ...options, globalState: { 'familiar.terminalCards.asked': true, ...options.globalState } });
+  const t = window({ manifestDefaults: true, ...options, globalState: { 'familiar.terminalCards.informed': true, ...options.globalState } });
   // The listing and the start-up version probe are not starts.
   const started = () => t.stub.calls.filter((a) => a.join(' ') !== 'agents --json --all' && a[0] !== '--version');
   return Object.assign(t, { started });

@@ -55,6 +55,25 @@ test('no inbound composer schema uses the opaque object spec, and none can carry
   }
 });
 
+test('contextText and contextWords: the figures as the ring has them, in short text and in words; under 1k, over the window, thresholds and unknown', () => {
+  const { contextText, contextWords } = require('../../src/core/composer-session');
+  const cases = [
+    [{ used: 861000, limit: 1000000 }, '861k/1M 86%', 'Context: 861 thousand of 1 million tokens used, 86 percent'],
+    [{ used: 90000, limit: 1000000 }, '90k/1M 9%', 'Context: 90 thousand of 1 million tokens used, 9 percent'],
+    [{ used: 999, limit: 200000 }, '999/200k 0%', 'Context: 999 of 200 thousand tokens used, 0 percent'],
+    [{ used: 0, limit: 200000 }, '0/200k 0%', 'Context: 0 of 200 thousand tokens used, 0 percent'],
+    [{ used: 1000, limit: 200000 }, '1.0k/200k 0%', 'Context: 1.0 thousand of 200 thousand tokens used, 0 percent'],
+    [{ used: 1200000, limit: 1000000 }, '1.2M/1M 100%', 'Context: 1.2 million of 1 million tokens used, 100 percent'],
+    [{ used: 199999, limit: 200000 }, '200k/200k 99%', 'Context: 200 thousand of 200 thousand tokens used, 99 percent'],
+  ];
+  for (const [usage, text, words] of cases) {
+    assert.equal(contextText(usage), text);
+    assert.equal(contextWords(usage), words);
+  }
+  assert.equal(contextText(null), null);
+  assert.equal(contextWords(null), null);
+});
+
 test('the shared test builder of composer.session fills every field of the schema', () => {
   const { composerSession } = require('../support/composer-session');
   assert.equal(protocol.message('composer.session', composerSession()).live, true);
@@ -63,7 +82,7 @@ test('the shared test builder of composer.session fills every field of the schem
 
 test('outbound: session, menu, notice and delivery payloads validate; a bad payload is a programming error', () => {
   const clock = { visible: true, state: 'warm', minutes: 5 };
-  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, tasks: 0, ctx: '5/10 50%', clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
+  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, tasks: 0, ctx: '5/10 50%', ctxWords: 'Context: 5 of 10 tokens used, 50 percent', clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
   assert.equal(protocol.message('composer.session', body).live, true);
   assert.throws(() => protocol.message('composer.session', { ...body, mode: 7 }), /does not fit/);
   assert.throws(() => protocol.message('input.delivery', { clientId: 'c', state: 'lost' }), /does not fit/);
@@ -161,7 +180,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
     live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high',
-    tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
+    tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', ctxWords: 'Context: 150 thousand of 200 thousand tokens used, 75 percent', clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
 });
@@ -415,4 +434,16 @@ test('ringThreshold: a whole percent from 0 to 100, else the default of 50 (FC-C
   assert.equal(sessionInfo.ringThreshold(99.6), 100);
   assert.equal(sessionInfo.ringThreshold(101), 100);
   assert.equal(sessionInfo.ringThreshold(-5), 0);
+});
+
+test('sessionPayload: a working turn shows the full lifetime, warm, from a two-hour-old reply; when the turn ends the count starts from its last reply (D-clock)', () => {
+  const row = (state) => ({ id: 'aa000001', kind: 'background', pid: 5, state, sessionId: SID });
+  const old = reply();
+  const working = sessionInfo.sessionPayload({ row: row('working'), records: [old], nowMs: T0 + 2 * 3600 * 1000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
+  assert.deepEqual(working.clock, { visible: true, state: 'warm', minutes: 60 });
+  const ended = reply({ timestamp: '2026-12-22T12:00:00.000Z' });
+  const done = sessionInfo.sessionPayload({ row: row('done'), records: [old, ended], nowMs: T0 + 2 * 3600 * 1000 + 61000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
+  assert.deepEqual(done.clock, { visible: true, state: 'warm', minutes: 59 });
+  const idleOld = sessionInfo.sessionPayload({ row: row('done'), records: [old], nowMs: T0 + 2 * 3600 * 1000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
+  assert.deepEqual(idleOld.clock, { visible: true, state: 'cold', minutes: 0 });
 });

@@ -9,13 +9,14 @@ const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { mountSelectionBar } = require('./selection-bar');
+const { createFileLinks } = require('./file-links');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
-const { createTodoDock } = require('./todo');
+const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
@@ -30,6 +31,10 @@ const { createSessionStates } = require('./session-states');
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
+/** How long the check of a successful copy stays before it fades out (the fade itself is the CSS token mo-dur-fade), and how long a failed copy shows its colour. */
+const CHECK_MS = 1200;
+const FADE_MS = 300;
+const FAILED_MS = 1500;
 const VERB_MS = 9000;
 const ANNOUNCE_CHARS = 200;
 const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
@@ -43,8 +48,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const root = byId('transcript');
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
-  // The pinned task list is the top row of the dock that floats over the bottom of the list; the dock's measured height keeps the list and the jump button clear of it.
-  const todoDock = createTodoDock({ root: byId('tx-todo'), t: (key, vars) => t(key, vars) });
+  // The task list is a header button with a popover under it (owner order 2026-12-22); the rows it leaves in the transcript are drawn by render.js.
+  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let copy = FALLBACK_COPY;
@@ -53,9 +58,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return vars ? template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name]))) : template;
   };
 
+  // Paths in the text: a link that shows its short form and opens the path as written (file-links.js).
+  const files = createFileLinks({ post, t, root });
+  const filesAbort = new AbortController();
+  files.listen(filesAbort.signal);
+
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -103,7 +113,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
   root.append(live);
 
-  const markdown = createMarkdown(t);
+  const markdown = createMarkdown(t, { files });
   const renderMarkdown = (source) => markdown(source);
 
   function build() {
@@ -390,6 +400,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
+    'file.paths': (msg) => files.setPaths(msg),
+    'file.stat': (msg) => files.onStat(msg),
+    'file.notice': (msg) => files.onNotice(msg),
     'agents.subItems': (msg) => agentSub.onItems(msg),
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
@@ -409,10 +422,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       earlySession = undefined;
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
       renderWorking();
-      todoDock.set(msg.todos);
+      todoHeader.set(msg.todos);
     },
     'transcript.todos'(msg) {
-      todoDock.set(msg.todos);
+      todoHeader.set(msg.todos);
     },
     'transcript.items'(msg) {
       if (msg.epoch !== epoch) return;
@@ -497,14 +510,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'transcript.bookmarks'(msg) {
       ui.bookmarks = new Set(Array.isArray(msg.ids) ? msg.ids : []);
-      for (const node of el.rows.querySelectorAll('[data-act="bookmark"]')) {
-        const on = ui.bookmarks.has(node.dataset.id);
-        node.classList.toggle('on', on);
-        node.setAttribute('aria-pressed', String(on));
-        const label = t(on ? 'trn.bookmark.off' : 'trn.bookmark');
-        node.setAttribute('aria-label', label);
-        node.title = label;
-      }
+      for (const node of el.rows.querySelectorAll('[data-act="bookmark"]')) paintBookmark(node, ui.bookmarks.has(node.dataset.id));
+    },
+    'transcript.copied'(msg) {
+      if (msg.epoch !== epoch) return;
+      const node = list.elementAt(msg.item);
+      const button = node && node.querySelector('[data-act="copy"]');
+      if (button) copyFeedback(button, msg.ok);
     },
   };
 
@@ -559,6 +571,46 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }, COPIED_MS);
   }
 
+  /** Draw the bookmark button of a reply in state `on`: the solid green glyph, the pressed state, the label and tooltip. */
+  function paintBookmark(node, on) {
+    node.classList.toggle('on', on);
+    node.setAttribute('aria-pressed', String(on));
+    const label = t(on ? 'trn.bookmark.off' : 'trn.bookmark');
+    node.setAttribute('aria-label', label);
+    node.title = label;
+  }
+
+  /** The markup of an icon as the item renderer draws it (a glyph box around the svg), so a swapped glyph keeps the same layout. */
+  const glyphOf = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
+  const copyTimers = new WeakMap();
+  /**
+   * Show the result of a copy on its button: success turns the glyph into a check in the done colour for CHECK_MS, fades it out over FADE_MS and
+   * brings the copy glyph back; a failure keeps the glyph, colours it as an error and says so in the tooltip. Nothing moves: the glyph is swapped in place.
+   */
+  function copyFeedback(button, ok) {
+    clearTimeout(copyTimers.get(button));
+    const rest = () => {
+      button.replaceChildren(glyphOf('copy'));
+      delete button.dataset.state;
+      button.setAttribute('aria-label', t('trn.copy'));
+      button.title = t('trn.copy');
+    };
+    const label = t(ok ? 'trn.copied' : 'trn.copy.failed');
+    button.dataset.state = ok ? 'ok' : 'fail';
+    button.replaceChildren(glyphOf(ok ? 'check' : 'copy'));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    live.textContent = label;
+    if (!ok) {
+      copyTimers.set(button, setTimeout(rest, FAILED_MS));
+      return;
+    }
+    copyTimers.set(button, setTimeout(() => {
+      button.dataset.state = 'fade';
+      copyTimers.set(button, setTimeout(rest, FADE_MS));
+    }, CHECK_MS));
+  }
+
   const actions = {
     group: (target) => toggleGroup(itemOf(target), (target.closest('.group-head') || target).getAttribute('aria-expanded') === 'true' || target.classList.contains('collapse')),
     row: (target) => toggleRow(itemOf(target), Number(target.closest('[data-row]').dataset.row)),
@@ -593,14 +645,24 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       target.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
       list.schedule();
     },
-    copy: (target) => {
-      post('transcript.copy', { epoch, item: itemOf(target) });
-      flash(target, 'trn.copied');
-    },
+    // The check shows only once the host says the text is on the clipboard (`transcript.copied`), never before.
+    copy: (target) => post('transcript.copy', { epoch, item: itemOf(target) }),
     rewind: (target) => {
       if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
     },
-    bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
+    // The glyph shows the new state at once; the host's list (`transcript.bookmarks`) then confirms or corrects it.
+    bookmark: (target) => {
+      const on = !ui.bookmarks.has(target.dataset.id);
+      if (on) ui.bookmarks.add(target.dataset.id);
+      else ui.bookmarks.delete(target.dataset.id);
+      paintBookmark(target, on);
+      target.classList.remove('pop');
+      void target.offsetWidth;
+      target.classList.add('pop');
+      target.addEventListener('animationend', () => target.classList.remove('pop'), { once: true });
+      live.textContent = t(on ? 'trn.bookmarked' : 'bm.removed');
+      post('transcript.bookmark', { epoch, id: target.dataset.id });
+    },
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
     plan: (target) => post('transcript.plan', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
@@ -669,7 +731,27 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     takeBack: () => window.dispatchEvent(new CustomEvent('familiar:takeBack')),
   };
 
+  // A line that opens and closes (tool row, notice, compaction line) takes the click anywhere on it, but not the end of a drag, a selection, the later clicks
+  // of a double click, or a click on a link or button inside it (those match their own data-act first).
+  const CLICK_SLOP = 4;
+  const TOGGLES = new Set(['row', 'notice', 'sysnote', 'compact']);
+  let pointerDown;
+  el.scroller.addEventListener('pointerdown', (event) => {
+    pointerDown = { x: event.clientX, y: event.clientY };
+  }, true);
+  /** True when the click ended a selection or a drag over `line`, or is the second click of a double click. A key press (detail 0) always counts. */
+  function endsSelection(event, line) {
+    if (event.detail === 0) return false;
+    if (event.detail > 1) return true;
+    if (pointerDown && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) >= CLICK_SLOP) return true;
+    if (event.target.closest('button')) return false; // the chevron itself is a deliberate target; a selection left in the line does not block it
+    const selection = window.getSelection();
+    return Boolean(selection && selection.rangeCount && !selection.isCollapsed && selection.containsNode(line, true));
+  }
+
   el.scroller.addEventListener('click', (event) => {
+    // A file link opens its path (file-links.js); the row or bubble around it does not also toggle.
+    if (event.target.closest('.fpath')) return;
     const link = event.target.closest('a[data-url]');
     if (link) {
       event.preventDefault();
@@ -685,8 +767,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }
     const target = event.target.closest('[data-act]');
     if (!target || !el.scroller.contains(target)) return;
+    if (TOGGLES.has(target.dataset.act) && endsSelection(event, target.closest('.row-line, .notice-line, .divider') || target)) return;
     const act = actions[target.dataset.act];
     if (act) act(target);
+    // A click of the mouse must not leave the focus on a reply's action button: the row shows on focus, and would stay shown after the pointer left.
+    if (event.detail > 0 && target.matches('.actions-row button')) target.blur();
   });
 
   // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
@@ -708,7 +793,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let sideQuestion;
   const token = (name) => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
   const selectionBar = mountSelectionBar({
-    root, rows: el.rows, scroller: el.scroller, t, post,
+    root, rows: el.rows, scroller: el.scroller, t, post, textOf: (selection) => files.selectionText(selection),
     composer: () => (window.familiarComposer && typeof window.familiarComposer.insertQuote === 'function' ? window.familiarComposer : undefined),
     side: () => sideQuestion,
     ensureIcon: panel.ensureIcon,
@@ -723,6 +808,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
+    filesAbort.abort();
     themeWatcher.disconnect();
     list.dispose();
     agentSub.dispose();

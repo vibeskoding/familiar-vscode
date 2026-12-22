@@ -258,3 +258,35 @@ test('appsec F-5: a link carries its real destination in its title (the normalis
   assert.match(html, /title="https:\/\/github\.example-login\.test\/x" data-url="https:\/\/github\.example-login\.test\/x">https:\/\/github\.com\/org\/repo<\/a>/);
   assert.match(html, /title="https:\/\/xn--pple-43d\.com\/"/);
 });
+
+test('file links: paths in prose, chips, headings, lists and cells go to the files seam; fences, links and images do not', () => {
+  const files = { html: (hit, orig, chip) => `<F${chip ? ' chip' : ''} p="${hit.path}">${orig}</F>` };
+  const render = createRenderer((k) => k, { files });
+  const html = render([
+    '# See src/a.js',
+    '',
+    'Edit src/b.js:3, `src/c.js` and `npm run x`; not 1.2.3.',
+    '',
+    '- item docs/d.md',
+    '',
+    '| f |',
+    '|---|',
+    '| src/e.js |',
+    '',
+    '```',
+    'src/fence.js',
+    '```',
+    '',
+    '[label src/link.js](https://example.test) then src/after.js',
+    '',
+    '![src/image.png](x.png)',
+  ].join('\n'));
+  const found = [...html.matchAll(/<F( chip)? p="([^"]+)">([^<]+)<\/F>/g)].map((m) => [Boolean(m[1]), m[2], m[3]]);
+  assert.deepEqual(found, [[false, 'src/a.js', 'src/a.js'], [false, 'src/b.js', 'src/b.js:3'], [true, 'src/c.js', 'src/c.js'], [false, 'docs/d.md', 'docs/d.md'], [false, 'src/e.js', 'src/e.js'], [false, 'src/after.js', 'src/after.js']]);
+  assert.ok(html.includes('<code class="inline">npm run x</code>'));
+  assert.ok(html.includes('src/fence.js') && !html.includes('p="src/fence.js"'));
+});
+
+test('file links: without the seam the output is the same as before', () => {
+  assert.ok(!createRenderer((k) => k)('Edit src/b.js and `src/c.js`').includes('fpath'));
+});

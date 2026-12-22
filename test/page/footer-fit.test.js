@@ -33,6 +33,8 @@ const STATES = {
   'working with text': { session: { working: true, ...BYPASS, clock: { visible: true, state: 'warm', minutes: 60 } }, text: 'hello', expect: 'queue' },
   'working, text empty': { session: { working: true, ...BYPASS, clock: { visible: true, state: 'warm', minutes: 60 } }, text: '', expect: 'stop' },
   'clock cold': { session: { working: true, clock: { visible: true, state: 'cold', minutes: null } }, text: 'hello', expect: 'queue' },
+  '2 tasks and 19 agents': { session: { working: true, agents: 19, tasks: 2, ...BYPASS, clock: { visible: true, state: 'warm', minutes: 60 } }, text: 'hello', expect: 'queue' },
+  '1 task, idle': { session: { agents: 0, tasks: 1 }, text: 'hello', expect: 'send' },
   'agents 999': { session: { working: true, agents: 999, tasks: 12, ...BYPASS }, text: 'hello', expect: 'queue' },
   'agents 17, bypass permissions, ring': { session: { working: true, agents: 17, ...BYPASS, tokens: { used: 90000, limit: 100000 }, ctx: '90k/100k 90%', clock: { visible: true, state: 'warm', minutes: 60 } }, text: 'hello', expect: 'queue' },
   'long model name': { session: { model: 'claude-sonnet-5-5-with-a-very-long-name-20261222', effort: 'xhigh', working: true, agents: 3, ...BYPASS }, text: 'hello', expect: 'queue' },
@@ -82,10 +84,14 @@ for (const width of [320, 360, 400, 600]) {
         for (const r of action) assert.ok(Math.abs(r.width - 26) < 0.6 && Math.abs(r.height - 26) < 0.6, `${r.id} keeps 26 x 26: ${r.width} x ${r.height}`);
         // The contract's order: the clock text, the model, the ring, the commands button. An item goes only after every present item before it has gone.
         const sess = composerSession({ effort: 'high', ...state.session });
-        const present = { clock: sess.clock.visible, model: Boolean(sess.model), ring: Boolean(sess.tokens) && (100 * sess.tokens.used) / sess.tokens.limit >= sess.ringAt, commands: true };
-        const ORDER = ['clock', 'model', 'ring', 'commands'];
-        assert.deepEqual(m.moved, ORDER.filter((n) => m.moved.includes(n)), 'moved items are listed in the contract order');
+        const present = { clock: sess.clock.visible, model: Boolean(sess.model), ring: Boolean(sess.tokens) && (100 * sess.tokens.used) / sess.tokens.limit >= sess.ringAt, commands: true, tasks: (sess.tasks || 0) > 0 };
+        const ORDER = ['clock', 'model', 'ring', 'commands', 'tasks'];
+        assert.deepEqual(m.moved, ORDER.filter((n) => m.moved.includes(n)), 'moved items are listed in the contract order (the tasks chip goes into the menu after every contract item)');
         for (const name of m.moved) for (const earlier of ORDER.slice(0, ORDER.indexOf(name))) assert.ok(!present[earlier] || m.moved.includes(earlier), `${name} moved before ${earlier}`);
+        const tasksRow = m.rows.find((r) => r.id === 'cmp-tasks');
+        const agentsRow = m.rows.find((r) => r.id === 'cmp-agents');
+        if (tasksRow && agentsRow) assert.ok(tasksRow.right <= agentsRow.left, 'the tasks chip is before the agents chip');
+        if (sess.tasks > 0) assert.ok(tasksRow || m.moved.includes('tasks'), 'the tasks are in the footer or in the menu, never lost');
         assert.equal(m.more, m.moved.length > 0, 'the menu button shows only when something moved');
         assert.deepEqual(m.errors, []);
       } finally {

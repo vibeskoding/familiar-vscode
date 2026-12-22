@@ -66,7 +66,8 @@ test('enter, expand, chevron and flash classes get their animations; hover fades
     assert.equal((await probe(page, '<div class="mo-chev-close"></div>')).name, 'mo-chev-close');
     const flash = await probe(page, '<div class="tx-flash"></div>');
     assert.deepEqual([flash.name, flash.duration], ['mo-flash', '1.5s']);
-    assert.equal((await probe(page, '<div class="actions-row"></div>')).transition, '0.1s');
+    // The parts of the action row fade (the row itself only delays its pointer-events switch), so the probe reads a child.
+    assert.equal((await probe(page, '<div class="actions-row"><i></i></div>')).transition.split(', ')[0], '0.1s');
   } finally {
     await page.close();
   }

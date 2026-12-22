@@ -3,7 +3,7 @@
 // message (or one file growth read by the real session), dispatches no click, key, scroll or focus, and requires the change on screen
 // by the second animation frame after the message (one frame to run the handler and schedule, one to paint = the frame budget; a
 // timer, a poll or a user gesture in the page would miss it). Every check first proves the old state, so a page that already shows
-// the new state cannot pass. Surfaces: transcript tail, tool rows, todo dock, approval cards, queue state, read-only state, History
+// the new state cannot pass. Surfaces: transcript tail, tool rows, todo header button, approval cards, queue state, read-only state, History
 // (Project views of the panel), Agents pane. Branch and PR status of the composer's status row (LV-12).
 // Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
@@ -173,16 +173,16 @@ test('LV-03 tool rows: a tool call that starts and the result that follows each 
   }
 });
 
-test('LV-04 todo dock: a new task list and a changed task state show within the frame budget', { skip }, async () => {
+test('LV-04 todo header button: a new task list and a changed task state show within the frame budget', { skip }, async () => {
   const t = new Transcript();
   t.user('plan');
   t.text('ok');
   const { page, done } = await open(t);
   try {
-    assert.equal(await read(page, "document.getElementById('tx-todo').hidden"), true);
+    assert.equal(await read(page, "document.getElementById('todo').hidden"), true);
     const todos = [{ id: 't1', text: 'Read', active: 'Reading', state: 'active' }, { id: 't2', text: 'Fix', active: 'Fixing', state: 'pending' }];
-    assertLive(await liveAfter(page, { type: 'transcript.todos', todos }, "!document.getElementById('tx-todo').hidden && document.querySelectorAll('.todo-item').length === 2"), 'todo list');
-    assertLive(await liveAfter(page, { type: 'transcript.todos', todos: todos.map((x) => ({ ...x, state: 'done' })) }, "document.querySelector('.todo-head').getAttribute('aria-label').startsWith('Task list, 2 of 2')"), 'todo state');
+    assertLive(await liveAfter(page, { type: 'transcript.todos', todos }, "!document.getElementById('todo').hidden && document.getElementById('todo').title === 'Task list: 0 of 2 done. Now: Reading'"), 'todo list');
+    assertLive(await liveAfter(page, { type: 'transcript.todos', todos: todos.map((x) => ({ ...x, state: 'done' })) }, "document.getElementById('todo').getAttribute('aria-label') === 'Task list: all 2 done'"), 'todo state');
   } finally {
     await done();
   }

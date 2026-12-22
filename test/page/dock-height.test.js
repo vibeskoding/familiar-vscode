@@ -1,6 +1,6 @@
 'use strict';
 // The ceiling of the dock (gap N-40, orchestrator decision 2026-12-22) in a real browser at 320, 400, 600, 900 and 1190 px wide and 300, 500 and 1000 px high,
-// with two pending cards, a task list, a waiting strip and a five-line box (the case that took 81 % of a 1000 px panel). Rules, reusable by the mobile app:
+// with two pending cards, a waiting strip and a five-line box (the case that took 81 % of a 1000 px panel). Rules, reusable by the mobile app:
 //   D1  the dock is never higher than the larger of its floor (the box and one card's choices) and the smaller of 60 % of the panel and what leaves the
 //       transcript 120 px under the header; what is above the box scrolls inside itself, so nothing is removed;
 //   D2  a pending card's choices are never out of reach: for each card, scrolled into view, each of its choices lies inside the card region and takes the pointer;
@@ -53,8 +53,6 @@ test.after(async () => {
 const px = (name) => parseFloat(tokens.ALL[name]);
 const OPTIONS = [{ key: 'once', label: 'Allow once' }, { key: 'session', label: 'Allow and edit freely for this session' }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }];
 const card = (n, extra) => ({ id: `17660000000000000${String(n).padStart(3, '0')}-${n}`, kind: 'permission', toolName: 'Edit', state: 'pending', t: 1766000000000, subject: 'parser.js', terminalOnly: false, title: `Make change ${n} to parser.js?`, input: '/work/app/src/parser.js', canOpen: true, risks: ['Outside the project'], meta: { file: 'parser.js', folder: '/work/app/src', added: '+2' }, preview: { rows: [{ k: '-', text: 'const depth = 1;' }, { k: '+', text: 'const depth = 2;' }, { k: '+', text: 'const limit = depth * 8;' }], more: 0 }, options: OPTIONS, fields: [], ...extra });
-const todo = (content, status, activeForm = '') => ({ content, status, activeForm });
-
 function transcript() {
   const t = new Transcript();
   t.user(FIRST);
@@ -62,8 +60,6 @@ function transcript() {
     t.text(`Answer ${i}. ${'A line of the reply that is long enough to wrap on a narrow panel. '.repeat(3)}`);
     t.user(`Question ${i + 1}`);
   }
-  const call = t.tool('TodoWrite', { todos: Array.from({ length: 6 }, (_, i) => todo(`Task ${i + 1}`, i < 2 ? 'completed' : i === 2 ? 'in_progress' : 'pending', `Doing task ${i + 1}`)) });
-  t.result(call.id, 'ok');
   t.text(`Final answer ${LAST}`);
   return t;
 }
@@ -105,14 +101,14 @@ const MEASURE = `(() => {
   const box = document.getElementById('cmp-box');
   return {
     header: r(document.querySelector('.header')), dock: r(document.getElementById('dock')), list: r(list), box: r(box), text: { ...r(text), scrollHeight: text.scrollHeight, clientHeight: text.clientHeight, minHeight: parseFloat(getComputedStyle(text).minHeight) },
-    footer: r(document.getElementById('cmp-footer')), todo: r(document.getElementById('tx-todo')), todoHidden: document.getElementById('tx-todo').hidden,
+    footer: r(document.getElementById('cmp-footer')),
     bar: !document.getElementById('crd-bar').hidden, padBottom: parseFloat(getComputedStyle(document.getElementById('tx-scroller')).paddingBottom), last, innerHeight, overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   };
 })()`;
 const measure = async (page) => { await page.frames(); return page.evaluate(MEASURE); };
 
 /** The ceiling the rule gives for a panel `height` high: the larger of the floor and the smaller of the share and what leaves the transcript its strip. */
-const ceiling = (height, header, { cards = true, todo = true, bar = false } = {}) => Math.min(height - header, Math.max(Math.min(height * 0.6, height - header - px('dock-tx-min')), px('dock-floor') + (cards ? px('crd-min-height') + px('crd-gap') : 0) + (bar && height > 330 ? px('crd-bar-height') + px('crd-gap') : 0) + (todo && height > 330 ? px('tx-todo-head') + 1 : 0)));
+const ceiling = (height, header, { cards = true, bar = false } = {}) => Math.min(height - header, Math.max(Math.min(height * 0.6, height - header - px('dock-tx-min')), px('dock-floor') + (cards ? px('crd-min-height') + px('crd-gap') : 0) + (bar && height > 330 ? px('crd-bar-height') + px('crd-gap') : 0)));
 
 /** For card `n` (0 based): scrolled into view, its first choice lies inside the card list and takes the pointer. Returns the problem, or ''. */
 const reachable = (page, n) => page.evaluate(`(() => {
@@ -139,7 +135,7 @@ async function shot(page, name) {
 
 for (const height of HEIGHTS) {
   for (const width of WIDTHS) {
-    test(`${width} x ${height}: two pending cards, a task list, a waiting strip and a five-line box: the dock stays under its ceiling, every card's choices are reachable, the last line is above the dock`, { skip }, async () => {
+    test(`${width} x ${height}: two pending cards, a waiting strip and a five-line box: the dock stays under its ceiling, every card's choices are reachable, the last line is above the dock`, { skip }, async () => {
       const page = await open(width, height);
       try {
         const m = await measure(page);
@@ -149,7 +145,7 @@ for (const height of HEIGHTS) {
         assert.equal(m.dock.bottom, height, 'the dock sits on the bottom edge');
         assert.ok(Math.abs(m.padBottom - m.dock.height) <= 0.5, `the padding ${m.padBottom} equals the dock height ${m.dock.height}`);
         const strip = m.dock.top - header;
-        const floor = px('dock-floor') + px('crd-min-height') + px('crd-gap') + (m.bar && height > 330 ? px('crd-bar-height') + px('crd-gap') : 0) + (height > 330 ? px('tx-todo-head') + 1 : 0);
+        const floor = px('dock-floor') + px('crd-min-height') + px('crd-gap') + (m.bar && height > 330 ? px('crd-bar-height') + px('crd-gap') : 0);
         assert.ok(strip >= Math.min(px('dock-tx-min'), height - header - floor) - 0.5, `the transcript strip (${strip}) keeps its minimum, or what the floor leaves`);
         if (height >= 500) assert.ok(strip >= px('dock-tx-min') - 0.5, `the transcript strip (${strip}) keeps its 120 at 500 and 1000 high`);
         if (height === 1000) assert.ok(m.dock.height <= height * 0.6 + 0.5, `at most 60 % of the panel (${m.dock.height})`);

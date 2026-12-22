@@ -32,6 +32,7 @@ const { loadKeysBounded } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
+const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
 const { PanelSideQuestion } = require('./panel-sq');
 const { PanelDiffs } = require('./panel-diffs');
@@ -81,6 +82,8 @@ class Entry {
     this.unnamed = false;
     this.poller = undefined;
     this.listeners = [];
+    /** The sources that need the user now (`cards`, `waiting`, `digest`): the tab shows the badge while there is one (panel-badge.js). */
+    this.needs = new Set();
   }
 }
 
@@ -100,6 +103,7 @@ class ChatPanels {
     this.entries = new Map();
     this.counter = 0;
     this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
+    this.badge = new PanelBadge({ icons: this.tabIcons() });
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.bookmarks = new Bookmarks(context.globalState);
@@ -187,7 +191,7 @@ class ChatPanels {
     }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
-      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, update: (entry, patch) => this.update(entry, patch), onEmit: (listener) => this.onDidEmit(listener) },
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, update: (entry, patch) => this.update(entry, patch), mark: (entry, source, on) => this.badge.mark(entry, source, on), onEmit: (listener) => this.onDidEmit(listener) },
       composer: this.composer,
       enabled: () => vscode.workspace.getConfiguration('familiar.digest').get('enabled') !== false,
       answerMode: () => (vscode.workspace.getConfiguration('familiar.digest').get('answerMode') === 'draft' ? 'draft' : 'send'),
@@ -201,7 +205,7 @@ class ChatPanels {
     this.composer.handle('agents');
     // The approval, question and plan cards (E5). `cards.sessionSettings(key)` is what a session starter passes to the CLI.
     this.cards = new PanelCards({
-      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), onEmit: (listener) => this.onDidEmit(listener) },
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), mark: (entry, source, on) => this.badge.mark(entry, source, on), onEmit: (listener) => this.onDidEmit(listener) },
       storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
       hookDir: path.join(context.extensionPath, 'media', 'hook'),
       configDir,
@@ -240,7 +244,9 @@ class ChatPanels {
 
   /** `entry.state` with `patch` applied. */
   update(entry, patch) {
+    const moved = 'cwd' in patch && patch.cwd !== entry.state.cwd;
     entry.state = { ...entry.state, ...patch };
+    if (moved) this.transcripts.sendPaths(entry);
   }
 
   // ---------- opening ----------
@@ -349,10 +355,13 @@ class ChatPanels {
     return { enableScripts: true, localResourceRoots: [MEDIA_DIR, WEBVIEW_DIR].map((dir) => vscode.Uri.file(path.join(this.context.extensionPath, ...dir))) };
   }
 
-  /** Familiar's own mark for the tab (one file per theme brightness). */
-  tabIcon() {
+  /** Familiar's own mark for the tab and the same mark with the needs-you dot (one file per theme brightness). */
+  tabIcons() {
     const file = (name) => vscode.Uri.file(path.join(this.context.extensionPath, 'media', name));
-    return { light: file('chat-panel-light.svg'), dark: file('chat-panel-dark.svg') };
+    return {
+      plain: { light: file('chat-panel-light.svg'), dark: file('chat-panel-dark.svg') },
+      badged: { light: file('chat-panel-needs-light.svg'), dark: file('chat-panel-needs-dark.svg') },
+    };
   }
 
   /** Give `panel` its page and register it. The page is built first: when that throws, nothing is registered and the caller closes the tab. */
@@ -360,7 +369,7 @@ class ChatPanels {
     const html = this.html(panel, state.title);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
     panel.webview.options = this.webviewOptions();
-    panel.iconPath = this.tabIcon();
+    panel.iconPath = this.badge.iconOf(entry);
     panel.webview.html = html;
     entry.poller = new DiffPoller({
       life: this.life,
@@ -376,6 +385,7 @@ class ChatPanels {
     this.entries.set(entry.key, entry);
     this.cards.attach(entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
+    this.badge.apply(entry);
     if (this.onChange) this.onChange();
     return entry;
   }
@@ -560,6 +570,7 @@ class ChatPanels {
   /** Whether any row of the session has a running process, and what the buttons make of it. */
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
+    this.badge.mark(entry, 'waiting', waitingNeed(rows));
     // The composer reads the live state at every transcript growth; its answer is newer than this snapshot of the views' poll.
     if (!(entry.workingAt && Date.now() - entry.workingAt < WORKING_FRESH_MS)) entry.working = rows.some(model.isWorkingJob);
     this.syncControls(entry);
@@ -597,7 +608,7 @@ class ChatPanels {
   setTitle(entry, title) {
     if (title === entry.state.title) return;
     this.update(entry, { title });
-    entry.panel.title = title;
+    this.badge.apply(entry);
     this.post(entry, panelProtocol.message('title', { title }));
   }
 

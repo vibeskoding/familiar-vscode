@@ -80,7 +80,7 @@ const OUTBOUND = Object.freeze({
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
-    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
+    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },

@@ -125,3 +125,35 @@ test('a notification for a task that was never launched here changes nothing in 
   const result = await session.refresh();
   assert.ok(result.from >= before - 2, `from ${result.from} stays in the newest turn`);
 });
+
+const longBlock = (id, status, report) => `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_${id}</tool-use-id>\n<output-file>/t/tasks/${id}.output</output-file>\n<status>${status}</status>\n<summary>done</summary>\n<result>${report}</result>\n<usage><subagent_tokens>900</subagent_tokens><tool_uses>4</tool_uses><duration_ms>7000</duration_ms></usage>\n</task-notification>`;
+
+test('notificationsOf: a block is read to its closing tag whatever its length (a long report inside the block), figures from its end', () => {
+  for (const size of [0, 3999, 4001, 6001, 250000]) {
+    const got = notificationsOf(JSON.stringify(longBlock('a1', 'completed', 'r'.repeat(size))), { detail: true });
+    assert.deepEqual(got.map((n) => [n.id, n.status, n.tokens, n.tools, n.ms, n.toolUseId]), [['a1', 'completed', 900, 4, 7000, 'toolu_a1']], `report of ${size} characters`);
+  }
+  assert.equal(notificationsOf(JSON.stringify(longBlock('a1', 'completed', '<status>failed</status><task-id>x</task-id>'.repeat(200)))).length, 1, 'tags inside the report are not read');
+});
+
+test('notificationsOf: a block that names several tasks gives each one a note; only a one-task block carries figures', () => {
+  const text = JSON.stringify(`<task-notification>\n<task-id>a1</task-id>\n<task-id>b2</task-id>\n<task-id>c3</task-id>\n<status>failed</status>\n<summary>3 background agents didn't finish before the previous session ended</summary>\n</task-notification>`);
+  assert.deepEqual(notificationsOf(text), [{ id: 'a1', status: 'failed' }, { id: 'b2', status: 'failed' }, { id: 'c3', status: 'failed' }]);
+  assert.deepEqual(notificationsOf(text, { detail: true }).map((n) => n.summary.slice(0, 2)), ['3 ', '3 ', '3 ']);
+});
+
+test('notificationsOf: an unclosed block is left out, or read from its head when the caller reads lines that may be cut', () => {
+  const cut = JSON.stringify(`<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<result>${'x'.repeat(5000)}`);
+  assert.deepEqual(notificationsOf(cut), []);
+  assert.deepEqual(notificationsOf(cut, { unclosed: true }), [{ id: 'a1', status: 'completed' }]);
+});
+
+test('notificationsOf: 3,000 notes with 7,000-character reports parse in one linear pass, well under a second', () => {
+  const text = JSON.stringify(Array.from({ length: 3000 }, (_, i) => longBlock(`t${i}`, i % 2 ? 'failed' : 'completed', 'y'.repeat(7000))).join('\n'));
+  const t0 = Date.now();
+  const got = notificationsOf(text);
+  const ms = Date.now() - t0;
+  assert.equal(got.length, 3000);
+  assert.equal(got[2999].id, 't2999');
+  assert.ok(ms < 1000, `parsing took ${ms} ms`);
+});

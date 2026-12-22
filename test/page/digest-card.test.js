@@ -172,6 +172,32 @@ test('the same key in a later reply: the earlier card shows Replaced by a newer 
   }
 });
 
+test('two replies with the same id, the host answers in any order and at any delay (0, 15, 60, 150 ms after load): the newer card is always drawn and clickable, the older one frozen; 50 rounds', { skip }, async () => {
+  const later = { v: 1, items: [{ kind: 'question', id: 'O-4', text: 'Allow writing a hook?', options: [{ label: 'ok' }] }] };
+  const tr = new Transcript();
+  tr.user('hello');
+  const ids = [tr.text(fence(BLOCK)), tr.text(fence(later))];
+  const file = path.join(tempDir('test-digest-card-'), 's.jsonl');
+  fs.writeFileSync(file, tr.text_());
+  const delays = [0, 15, 60, 150];
+  for (let round = 0; round < 50; round += 1) {
+    const stand = new StandIn({ file });
+    const page = await browser.openPage(chrome, server, { width: 1000, height: 800, theme: 'vscode-dark' });
+    page.onMessage = stand.attach(page);
+    try {
+      await browser.load(page);
+      // The host's answer for the newer revision arrives before, during or after the cards are built, and is never repeated: no watch changes after it.
+      await new Promise((r) => setTimeout(r, delays[round % delays.length]));
+      await state(page, [rows(ids[1], { 'q:O-4': { options: [{ label: 'ok', rec: false, safe: true }], sends: ['O-4: ok'] } })[0]]);
+      await page.waitFor("document.querySelectorAll('.dgs-card').length === 2", { what: `both cards (round ${round}) without another host answer` });
+      const cards = await evaluate(page, `[...document.querySelectorAll('.dgs-card')].map((c) => [...c.querySelectorAll('.dgs-item')].map((i) => [i.dataset.key, i.dataset.state, i.querySelectorAll('[data-act=opt]').length]))`);
+      assert.deepEqual(cards, [[['q:O-4', 'superseded', 0]], [['q:O-4', 'open', 1]]], `round ${round}`);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('a block the host does not hold goes back to plain code; a newer version keeps its code block and gets the note; an empty block draws nothing (AC-11)', { skip }, async () => {
   const { page, sent, done } = await open((tr) => [tr.text(fence(BLOCK)), tr.text(fence('{"v":2,"items":[]}')), tr.text(fence('{"v":1,"items":[]}')), tr.text(fence('not json'))]);
   try {

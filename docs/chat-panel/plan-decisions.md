@@ -220,3 +220,39 @@ The transcript window and the digest index are separate. The page validates a bl
 | L6 | the dialog focuses the first row, not a button, on open; a repeated Enter or Space never activates a button |
 | L7 | `unicode-bidi: isolate` on labels, ids, the Sends line and the answer summary |
 | L8 | `digest.items` is posted only when the rows or the scanning flag changed |
+
+### 12.6 Regular expressions in the digest code (audit of 2026-12-22, after the numbered-line finding)
+
+Finding: `NUMBERED_RE` (`\s+(.+)$`) was O(n^2) on a numbered line of spaces followed by U+2028 or U+2029 (`.` does not match a line terminator, so after `\s+` consumed the run the engine gave one space back at a time: 80,000 spaces took 6.7 s). `OPEN_FENCE_RE` (`(`{3,}|~{3,})(.*)$`) had the same shape with a run of backticks followed by U+2028. Both are replaced by character scans (`digest-parse.js`); the fence and heading scans too. Lines end at LF, CR (CR LF is one), U+2028 and U+2029; the fence body is the raw text between the fence lines.
+
+| Regex | Where | Verdict |
+|---|---|---|
+| `OPEN_FENCE_RE`, `CLOSE_FENCE_RE`, `HEADING_RE`, `NUMBERED_RE`, the line split | `digest-parse.js` | Replaced by scans (O(length), each character read once) |
+| `ID_RE` `^[A-Za-z0-9][A-Za-z0-9._:-]*$` | `digest-schema.js`, `digest-text.js` | Linear: one class under one star, then `$`; a failure at the end costs one backtrack pass over a single class, no alternative to retry |
+| `UNSAFE_RE` (class, `\p{Default_Ignorable_Code_Point}` with a lookahead, one lookbehind of one character) | `digest-schema.js`, copied into `digest-text.js` (`UNSAFE_ALL`) and `digest-view.js` (`HIDDEN`) | Linear: no quantifier, constant work per position |
+| `MENTION_RE` `(^|[^\p{L}\p{N}_.])@\S\|\[Image #\d` | `digest-text.js` | Linear: no quantifier on a repeated class; the alternatives start at different characters |
+| `COMMAND_RE` `^\s*[!/]` | `digest-text.js` | Linear: anchored once, `\s*` then one class, a failure backtracks over the run once |
+| `/\r\n?\|\u2028\|\u2029/g`, `/\t/g`, `/\r\n/g` | `digest-text.js`, `digest-view.js` | Linear: literal alternatives, no overlap beyond the CR LF prefix |
+| `/^[ \t]+/` | `digest-index.js` (twice) | Linear: anchored, one class, no continuation that can fail |
+| `/\s+/g` replaced by a space | `digest-view.js` | Linear: global, each run consumed once, nothing follows it in the pattern |
+
+Tests: `test/core/digest-parse.test.js` (a million spaces or tabs then U+2028 or U+2029; runs of digits, dots, markers, hashes, backticks, tildes and white space; a reply of 1,000 hostile lines, each bound well under what a quadratic scan needs).
+
+### 12.7 What "duplicate key" means (decided 2026-12-22; the corpus and the owner's rules are the arbiter)
+
+| Case | Rule | Cases |
+|---|---|---|
+| The same member name twice in one JSON object, anywhere in the block, nested or in a field nobody reads (names compared after unescaping: `"id"` and `"\\u0069d"` are one name) | **The whole block is rejected** (`status: invalid`, nothing drawn). `JSON.parse` keeps the last member, which would let a reply hide a member from a reviewer who reads the first; an assistant could then show one option and send another. `hasDuplicateMember` in `digest-schema.js`, one pass | `schema.json`: "duplicate JSON object key: the whole block is rejected"; the corpus `digestParse` cases |
+| Two items with the same item key (`q:<id>` or `d:<n>`) in one block, or in two blocks of one reply | Every item with that key is dropped and counted invalid (reason `duplicate`); the block itself stays and its other items are kept | `schema.json`, `parse.json`, `vectors.json` |
+| The same item key in a later reply | A newer revision: the earlier one is superseded (not a duplicate) | `vectors.json` |
+| The same number twice in a "Decided for you" list | The last line wins and takes the place of that line | `parse.json` |
+
+An earlier version of this note said "the last value wins" for the JSON member case and asked the owner; that is replaced by the decision above.
+
+### 12.8 Line terminators (decided 2026-12-22, replaces the L9 note)
+
+Lines end at LF, CR and CR LF only (CommonMark); U+2028 and U+2029 are ordinary characters, as in the page's Markdown renderer, so the host and the page now agree and the L9 difference is gone. A fence opening line that holds U+2028 or U+2029 is not a fence opening; a numbered "Decided for you" line whose text holds one is not a numbered line (they may be part of the white space before the text); "1. " has no text and ends the list, "1.  " has a blank text and the list goes on; the heading words fold ASCII case only (U+0130 and U+212A do not). The corpus pins all of it (`digestBlock`). The scans stay single-pass: a numbered line of a million spaces then U+2028 is linear (`test/core/digest-parse.test.js`).
+
+### 12.9 The shared conformance corpus
+
+`test/fixtures/conformance/` is the corpus of familiar-mobile `main` 45f90ba (PR #15), corpusSha256 `475db32a5c3192f18c11a6de392cbbfed3217133f596686ee806b9cdc0a1149d`, **provisional**: it moves once more (a `workingClock` function and one more `digestBlock` case are queued) and only the final one is to be pinned. The earlier areas are byte-identical to the previous pin. `test/core/conformance-digest.js` maps `digestParse`, `digestBlock` and `digestRows` to our code (shape only); all 830 cases pass. Differences found and fixed in our code: the duplicate member rule, the line terminators, `1. ` with no text, ASCII-only case folding of the heading, `-0` as version 0.

@@ -5,7 +5,7 @@
 // is kept until a tab for that session opens (the hook waits for a window, see media/hook), so a request that arrived while the tab was closed
 // or the page was rebuilt becomes a card when the tab is ready. The hook is installed per session (`sessionSettings`, Familiar's own file) or,
 // with the owner's consent, once for every session (src/core/hook-install.js). The panel owns no decision: it builds each one from the request
-// the hook stored, and the page only sends a choice. A session that no hook covers shows the notice "approvals appear once you allow Familiar".
+// the hook stored, and the page only sends a choice. The state of a session (watched, not watched, a request waits) goes to the header's approvals button (src/core/approvals.js).
 // Complexity: O(cards of one session) per event; memory is the pending cards plus at most MAX_HISTORY resolved ones per open tab, and the
 // requests of sessions with no tab (each is a live hook that waits; none is dropped).
 const fs = require('fs');
@@ -21,6 +21,7 @@ const hookSettings = require('../core/hook-settings');
 const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
 const copyTable = require('../core/card-copy');
+const approvals = require('../core/approvals');
 const { WaitingCards } = require('./panel-waiting');
 
 /** A decision that is not consumed by the hook within this time leaves the card "Not sent" with Retry (FC-CRD-09). */
@@ -45,7 +46,9 @@ class Rec {
     this.added = new Set();
     this.timers = new Map();
     this.cancelled = new Set();
-    this.notice = 'hookoff';
+    this.notice = 'none';
+    /** The last `card.approvals` payload sent, as JSON: an equal one is not sent again. */
+    this.approvals = '';
   }
 }
 
@@ -89,6 +92,13 @@ class PanelCards {
     this.onKeys = undefined;
     /** Called when a tab of the panel attaches (the first-run question about the terminal cards hangs on it). */
     this.onTab = undefined;
+    /** The terminal setting, as `{ enabled(), state() }` (terminal-cards.js); until it is wired the terminals count as off. */
+    this.terminals = { enabled: () => false, state: () => 'off' };
+    /** Runs the first-run consent question again and, on Turn On, sets the terminal setting (terminal-cards.js). */
+    this.onTurnOn = undefined;
+    /** Opens the Familiar settings filtered to the approvals (a seam for tests). */
+    this.openSettings = () => vscode.commands.executeCommand('workbench.action.openSettings', 'familiar.cards');
+    this.keyAnswers = () => Boolean(answers && answers.enabled());
     const files = terminalFiles || (configDir ? new SessionFiles(configDir) : undefined);
     this.terminalCards = answers && files ? new TerminalCards({ files, records: answers.records, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
     this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
@@ -176,7 +186,9 @@ class PanelCards {
       .on('card.answer', (entry, msg) => this.answer(entry, msg))
       .on('card.retry', (entry, msg) => this.retry(entry, msg))
       .on('card.terminal', (entry, msg) => this.terminal(entry, msg))
-      .on('card.open', (entry, msg) => this.open(entry, msg));
+      .on('card.open', (entry, msg) => this.open(entry, msg))
+      .on('approvals.turnOn', () => this.turnOn())
+      .on('approvals.settings', () => this.openApprovalSettings());
     if (this.panels.onEmit) {
       this.subscription = this.panels.onEmit((event) => {
         if (event && event.type === 'addDir.picked') this.noteFolder(event.sessionId, event.path);
@@ -245,9 +257,21 @@ class PanelCards {
     if (!this.storageDir) return false;
     for (const key of [entry.state.sessionId, entry.state.draftId, await this.boundKey(entry.state.sessionId)]) {
       if (typeof key !== 'string' || !KEY.test(key)) continue;
-      if (await fs.promises.access(path.join(this.settingsRoot, `${key}.json`)).then(() => true, () => false)) return true;
+      if (await this.settingsArmed(path.join(this.settingsRoot, `${key}.json`))) return true;
     }
     return false;
+  }
+
+  /** True when the settings file at `file` arms the hook for THIS window: it names this window's signing key and the shared spool folder (a file of an older key or another storage would leave a request unanswerable). O(file size). */
+  async settingsArmed(file) {
+    if (!this.signer) return false;
+    try {
+      const text = JSON.stringify(JSON.parse(await fs.promises.readFile(file, 'utf8')));
+      const escaped = (value) => JSON.stringify(value).slice(1, -1);
+      return text.includes(escaped(this.signer.publicKey)) && text.includes(escaped(this.sharedDir));
+    } catch {
+      return false;
+    }
   }
 
   /** The settings key that `adopt` linked to `sessionId`, or undefined. O(1): one small read. */
@@ -278,7 +302,7 @@ class PanelCards {
         await fs.promises.writeFile(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 });
         if (rec) rec.covered = true;
       } catch {
-        // No link: after a reload this tab shows "approvals appear once you allow Familiar" until a request arrives; nothing else is lost.
+        // No link: after a reload the header button says the session is not watched until a request arrives; nothing else is lost.
       }
     }
     this.refresh(entry);
@@ -323,6 +347,7 @@ class PanelCards {
       }
     })().finally(() => {
       this.starting = undefined;
+      this.syncAllApprovals();
     });
     await this.starting;
   }
@@ -353,8 +378,51 @@ class PanelCards {
 
   noticeOf(rec) {
     if (rec.mode === BYPASS) return 'bypass';
-    if (this.keysUnavailable && !this.signer) return 'nokey';
-    return this.userHook || rec.covered ? 'none' : 'hookoff';
+    return this.keysUnavailable && !this.signer ? 'nokey' : 'none';
+  }
+
+  /** Why this window cannot answer a request now (`nokey`, `nospool`), or undefined: the button says "watching" only when it can. */
+  unavailable() {
+    if (!this.signer) return 'nokey';
+    return this.spool && this.spool.running ? undefined : 'nospool';
+  }
+
+  /** The payload of the header button of `rec`'s tab: what the session is, why, and whether the key route is on. O(1). */
+  approvalsOf(rec) {
+    return approvals.describe({
+      pending: rec.store.pendingCount(),
+      bypass: rec.mode === BYPASS,
+      covered: this.userHook || rec.covered === true,
+      unavailable: this.unavailable(),
+      terminals: approvals.terminalsOf(this.terminals.enabled(), this.terminals.state()),
+      keys: this.keyAnswers(),
+    });
+  }
+
+  /** Tell the page how the button stands; an unchanged state (or `force`, a page that was just built) is sent once only. */
+  syncApprovals(rec, force = false) {
+    if (rec.disposed) return;
+    // The tab's badge and the header button read the same rule (approvals.needsYou) at the same moment, so they cannot disagree.
+    if (this.panels.mark) this.panels.mark(rec.entry, 'cards', approvals.needsYou(rec.store.pendingCount()));
+    const payload = this.approvalsOf(rec);
+    const key = JSON.stringify(payload);
+    if (!force && key === rec.approvals) return;
+    rec.approvals = key;
+    this.panels.post(rec.entry, panelProtocol.message('card.approvals', payload));
+  }
+
+  /** A setting or the terminal environment changed: every open tab recomputes. O(open tabs). */
+  syncAllApprovals() {
+    for (const rec of this.recs.values()) this.syncApprovals(rec);
+  }
+
+  /** The popover's first button: the consent question of the terminal cards, with its own text; nothing is written unless the user says Turn On. */
+  async turnOn() {
+    if (this.onTurnOn) await this.onTurnOn();
+  }
+
+  openApprovalSettings() {
+    return Promise.resolve(this.openSettings()).catch(() => undefined);
   }
 
   /** The page is ready (again): its list starts empty, so send the notice and every card. */
@@ -364,6 +432,7 @@ class PanelCards {
     if (rec.disposed) return;
     rec.notice = this.noticeOf(rec);
     this.panels.post(entry, panelProtocol.message('card.init', { notice: rec.notice }));
+    this.syncApprovals(rec, true);
     for (const item of rec.store.all()) this.push(rec, item);
   }
 
@@ -390,6 +459,7 @@ class PanelCards {
   }
 
   syncNotice(rec) {
+    this.syncApprovals(rec);
     const notice = this.noticeOf(rec);
     if (notice === rec.notice) return;
     rec.notice = notice;
@@ -439,6 +509,7 @@ class PanelCards {
 
   push(rec, item) {
     this.panels.post(rec.entry, panelProtocol.message('card.upsert', { card: card.present(item) }));
+    this.syncApprovals(rec);
   }
 
   /** Ask the hook of request `id` to stop waiting (its terminal dialog stays). `own` is the record that asked, for its own `cancelled` set. */

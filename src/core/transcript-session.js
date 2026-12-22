@@ -429,6 +429,24 @@ class TranscriptSession {
     });
   }
 
+  /**
+   * The paths the session's Write, Edit, MultiEdit and NotebookEdit calls named, as written (unescaped), for "Not created yet": a click on a path
+   * that does not exist yet says so when the transcript shows the call that will make it. O(tool calls); called on a click only.
+   */
+  writtenPaths() {
+    const names = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+    const out = [];
+    for (const meta of this.index.toolMeta.values()) {
+      if (!names.has(meta.name) || !meta.path) continue;
+      try {
+        out.push(JSON.parse(`"${meta.path}"`));
+      } catch {
+        // an escape the record did not complete (a cut path): skipped
+      }
+    }
+    return out;
+  }
+
   /** The file of row `row` of the tools entry `i` (a path the transcript named) and the first line of its range, or undefined. */
   fileOf(i, row) {
     return this.locked(async () => {

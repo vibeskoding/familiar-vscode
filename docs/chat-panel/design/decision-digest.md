@@ -270,7 +270,7 @@ Why a fence: it needs no prose guessing; markdown renderers (terminal, GitHub, t
 | Path | Type | Required | Rule |
 |---|---|---|---|
 | `v` | integer | yes | `1`. Any other value: the whole block is shown as an ordinary code block and the card says `digest.version` |
-| `items` | array | yes | Items are validated one by one; an invalid item is dropped and counted, the others stay. A key that two items share (`q:<id>` or `d:<n>`) is ambiguous: every item with it is dropped and counted (reviewed 2026-12-22; the first draft said last wins) |
+| `items` | array | yes | Items are validated one by one; an invalid item is dropped and counted, the others stay. An object that holds the same member name twice (anywhere in the block, names compared after unescaping) rejects the whole block (decided 2026-12-22). A key that two items share (`q:<id>` or `d:<n>`) is ambiguous: every item with it is dropped and counted (reviewed 2026-12-22; the first draft said last wins) |
 | JSON nesting | structure | | At most 256 levels of arrays and objects (the top-level object is level 1); a deeper block is not a digest and stays ordinary code. This is the only limit of the schema: it protects the stack of a recursive parser (the mobile one included), a real block is 3 or 4 levels deep. Ids, labels, texts, evidence and the number of items and options have no upper bound |
 | `items[].kind` | string | yes | `question` or `decision`; any other value: item skipped (forward compatibility), not counted as invalid |
 | `question.id` | string | yes | Pattern `^[A-Za-z0-9][A-Za-z0-9._:-]*$` (an identifier format, not a size cap) |

@@ -4,7 +4,8 @@
 // for windows of items by index; it never sends a path or a session id (the host owns both). Everything it shows comes from the file
 // and is untrusted: links are checked here before they are opened, paths come from the transcript and open only on a click.
 // Hidden panels read nothing (the tail is paused) and rebuild their list from the host's index when shown again (decision D-1).
-const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const vscode = require('vscode');
 const { ids } = require('../core');
 const panelCopy = require('../core/panel-copy');
@@ -12,6 +13,7 @@ const panelProtocol = require('../core/panel-protocol');
 const { safeUrl } = require('../core/panel-links');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
+const { resolveWritten, inspect, StatCache, samePath } = require('../core/file-target');
 const { Bookmarks } = require('../core/bookmarks');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
@@ -19,8 +21,6 @@ const notify = require('./notify');
 const { openPlanDocument } = require('./panel-cards');
 
 const SAVED_MS = 3000;
-/** A path that names a network share or a device (`\\\\host\\share`, `\\\\.\\pipe`): never opened, whatever the transcript says. */
-const NETWORK_PATH = /^[\\/]{2}/;
 
 class Transcripts {
   /**
@@ -28,7 +28,9 @@ class Transcripts {
    * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS, images }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache() }) {
+    this.home = home;
+    this.stats = stats;
     this.images = images;
     this.undoMs = undoMs;
     this.post = post;
@@ -39,7 +41,7 @@ class Transcripts {
     this.onInit = onInit;
     this.onGrow = onGrow;
     this.open = {
-      file: openFile, plan: openPlanDocument, record: openRecord, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
     };
   }
@@ -58,6 +60,8 @@ class Transcripts {
       .on('transcript.full', guarded((entry, msg) => this.onFull(entry, msg)))
       .on('transcript.rows', guarded((entry, msg) => this.onRows(entry, msg)))
       .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
+      .on('file.open', (entry, msg) => this.onPathOpen(entry, msg).catch(() => this.notice(entry, 'refused', msg.path)))
+      .on('file.stat', (entry, msg) => this.onPathStat(entry, msg).catch(NOOP))
       .on('transcript.view', guarded((entry, msg) => this.onView(entry, msg)))
       .on('transcript.image', (entry, msg) => this.onImage(entry, msg))
       .on('transcript.plan', guarded((entry, msg) => this.onPlan(entry, msg)))
@@ -104,6 +108,7 @@ class Transcripts {
 
   /** The page is ready: read the file, then give it the transcript (a window around its saved position, or the last screen). */
   async onReady(entry) {
+    this.sendPaths(entry);
     if (!entry.state.sessionId) {
       // A draft (a New session tab) waits for its job to be listed: it says so until the session attaches (FC-HDR-11, st.loading.starting).
       this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, entry.state.draftId ? 'starting' : 'empty')));
@@ -255,9 +260,66 @@ class Transcripts {
     const tx = this.current(entry, msg);
     if (!tx) return;
     const file = await tx.session.fileOf(msg.item, msg.row);
-    if (!file || !ids.isAbsolutePath(file.path) || NETWORK_PATH.test(file.path)) return;
-    const st = await fs.promises.stat(file.path).catch(() => undefined);
-    if (st && st.isFile()) await this.open.file(file.path, file.line);
+    if (file && ids.isAbsolutePath(file.path)) await this.openWritten(entry, file.path, file.line);
+  }
+
+  // ---------- paths written in the text (docs/chat-panel/design/file-links.md) ----------
+
+  /** The session folder and the user's home, as the page needs them to show a path relative to the project. */
+  placeOf(entry) {
+    const folders = vscode.workspace.workspaceFolders || [];
+    return { cwd: entry.state.cwd, home: this.home(), fallback: folders[0] && folders[0].uri.fsPath };
+  }
+
+  /** Tell the page the folder its paths are shown against: when the page is ready and again when the folder changes. */
+  sendPaths(entry) {
+    if (entry.disposed || !entry.ready) return;
+    const { cwd, home } = this.placeOf(entry);
+    this.post(entry, panelProtocol.message('file.paths', { ...(cwd ? { cwd } : {}), ...(home ? { home } : {}) }));
+  }
+
+  notice(entry, kind, written) {
+    if (!entry.disposed) this.post(entry, panelProtocol.message('file.notice', { kind, path: written }));
+  }
+
+  /** A page asks whether a path exists (hover, focus): the cached answer of a metadata lookup, never the file. */
+  async onPathStat(entry, msg) {
+    const place = this.placeOf(entry);
+    const target = resolveWritten(msg.path, place);
+    const key = `${place.cwd || ''}\0${msg.path}`;
+    const found = target.abs ? await this.stats.get(key, target.abs) : { state: 'missing' };
+    if (entry.disposed) return;
+    this.post(entry, panelProtocol.message('file.stat', { path: msg.path, state: found.state, ...(found.real ? { real: found.real } : {}) }));
+  }
+
+  /** A click on a path: `file.open` carries the path as written. A file opens in the editor beside the chat, a folder is revealed, a path that is not there says so. */
+  async onPathOpen(entry, msg) {
+    await this.openWritten(entry, msg.path, msg.line, msg.col);
+  }
+
+  async openWritten(entry, written, line, col) {
+    const place = this.placeOf(entry);
+    const target = resolveWritten(written, place);
+    if (!target.abs) {
+      this.notice(entry, 'refused', written);
+      return;
+    }
+    // Looked up afresh (not from the cache): the answer decides what opens.
+    const found = await inspect(target.abs);
+    if (entry.disposed) return;
+    if (found.state === 'exists') await this.open.file(found.real || target.abs, line, col);
+    else if (found.state === 'dir') await this.open.dir(found.real || target.abs);
+    else this.notice(entry, this.willBeWritten(entry, target.abs, place) ? 'pending' : 'missing', written);
+  }
+
+  /** True when the session's transcript holds a Write or Edit call for `abs`, so the file may be about to exist. */
+  willBeWritten(entry, abs, place) {
+    const tx = entry.tx;
+    if (!tx) return false;
+    return tx.session.writtenPaths().some((p) => {
+      const there = resolveWritten(p, place);
+      return Boolean(there.abs) && samePath(there.abs, abs);
+    });
   }
 
   /**
@@ -293,8 +355,18 @@ class Transcripts {
 
   async onCopy(entry, msg) {
     const tx = this.current(entry, msg);
-    const text = tx ? await tx.session.textOf(msg.item) : undefined;
-    if (text) await this.open.copy(text);
+    if (!tx) return;
+    const text = await tx.session.textOf(msg.item);
+    let ok = false;
+    if (text) {
+      try {
+        await this.open.copy(text);
+        ok = true;
+      } catch {
+        // The clipboard refused: the page is told, and shows it on the button.
+      }
+    }
+    this.post(entry, panelProtocol.message('transcript.copied', { epoch: tx.session.epoch, item: msg.item, ok }));
   }
 
   async onOpen(entry, msg) {
@@ -350,10 +422,26 @@ class Transcripts {
   }
 }
 
-async function openFile(file, line) {
-  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+/** The editor group a file opens in: one that already shows a text editor, else beside the chat, so the chat tab is never replaced. */
+function editorColumn() {
+  const shown = (vscode.window.visibleTextEditors || []).find((e) => e.viewColumn);
+  return shown ? shown.viewColumn : vscode.ViewColumn.Beside;
+}
+
+/** A file at `line` and `col` (counted from 1) through `vscode.open`, which streams a large file and asks the user about a binary one. */
+async function openFile(file, line, col) {
   const at = Number.isInteger(line) && line > 0 ? line - 1 : 0;
-  await vscode.window.showTextDocument(doc, { preview: true, selection: new vscode.Range(at, 0, at, 0) });
+  const from = Number.isInteger(col) && col > 0 ? col - 1 : 0;
+  await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true, viewColumn: editorColumn(), selection: new vscode.Range(at, from, at, from) });
+}
+
+/** A folder: shown in the Explorer when it lies inside an open workspace folder, else in the operating system's file manager. */
+async function revealFolder(dir) {
+  const inside = (vscode.workspace.workspaceFolders || []).some((f) => {
+    const rel = path.relative(f.uri.fsPath, dir);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  });
+  await vscode.commands.executeCommand(inside ? 'revealInExplorer' : 'revealFileInOS', vscode.Uri.file(dir));
 }
 
 /** The session file at `line`, in the editor itself (`vscode.open`, which streams a large file and is not held to the 50 MB of `openTextDocument`): the record is never copied into memory here. */

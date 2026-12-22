@@ -4,13 +4,18 @@
 // The panel's stylesheet uses only these names; the host writes them into the page, so there is one source for each number.
 // Contract rows are named in the comments (LC-nnn). Values marked "ours" are our design where the contract has no capture.
 
+/** The fixed monospace stack: the face of the reference code (DejaVu Sans Mono), its metric twin, then system and generic families. */
+const MONO_STACK = '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace';
+
 /** Lengths and other plain values. */
 const SIZES = Object.freeze({
   // The two font stacks (LC-TYPE-01 to LC-TYPE-03, spec-font 2026-12-22, provisional): the chat text and every control draw in an Arial-metric sans, code in a plain
   // monospace, and neither follows the host's UI or editor font. System and generic families only (no font file ships); Arial on Windows and macOS,
   // Liberation Sans and Arimo (metric-compatible) on Linux, the generic family last. The host font variables are not part of a stack.
   'font-sans': 'Arial, "Liberation Sans", Arimo, Helvetica, sans-serif',
-  'font-mono': '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace',
+  // Code (OD-21, LC-345 amendment, owner 2026-12-22: "by eye it must be the same"): the editor's own code font first, then the fixed stack. On the owner's machines both are
+  // DejaVu Sans Mono. The host variable is the one documented exception to "no host font in a stack"; where it is absent the fallback list stands in for it.
+  'font-mono': `var(--vscode-editor-font-family, ${MONO_STACK}), ${MONO_STACK}`,
   // Body size (LC-TYPE-04, spec-font 2026-12-22): 14 on a 21 pitch (LC-030), no longer the host's 13.
   'font-size': '14px',
   'chat-font-size': '14px',
@@ -37,6 +42,10 @@ const SIZES = Object.freeze({
   // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
   'header-pill-gap': '4px',
   'header-pill-gap-before': '2px',
+  // The context window text before the add-folder button (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
+  'header-ctx-size': '12px',
+  'header-ctx-gap': '8px',
+  'header-ctx-gap-after': '6px',
   'header-button-size': '28px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
@@ -100,7 +109,7 @@ const SIZES = Object.freeze({
   'tx-chip-inset': '3px',
   'tx-time-gap': '9px',
   // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
-  // The mono family is fixed (font-mono), so the size no longer follows the x-height of the user's editor font (OD-7 calibration retired).
+  // The size is a fixed number (the OD-7 x-height calibration is retired), tuned for DejaVu Sans Mono, which is also the editor font on the owner's machines.
   'tx-code-size': '12.25px',
   // Inline code in running text (LC-TYPE-04 final rows, 2026-12-22): 13 px, 0.93 of the body (two captures give an inline advance of 14 device px).
   'tx-inline-code-size': '13px',
@@ -114,7 +123,10 @@ const SIZES = Object.freeze({
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
   'tx-table-copy-inset': '1.5px',
   'tx-cell-pad-y': '4px',
-  'tx-cell-chip-pad-x': '4px',
+  // Inline code chip, N-84 (spec-diff3): 3.9 CSS px from the fill edge to the glyph ink on both sides; with the 1 px border and the glyph's side bearing that is 2 of padding,
+  // in a paragraph, a list and a table cell alike.
+  'tx-cell-chip-pad-x': '2px',
+  'tx-inline-chip-pad-x': '2px',
   'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
@@ -193,6 +205,8 @@ const SIZES = Object.freeze({
   'tx-action-end-extra': '3.5px',
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
+  // The transparent strip that joins the rewind icon to its bubble, so the hover is not lost between them.
+  'tx-rewind-bridge': '6px',
   // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
   // shares the column of the rewind icon, under it.
   'tx-thumb-w': '25px',
@@ -228,11 +242,16 @@ const SIZES = Object.freeze({
   'tx-pinned-chev-end': '10.3px',
   'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
-  'tx-todo-head': '28px',
+  // Task list popover under the header button (ours; owner order 2026-12-22): about 360 wide (the Bookmarks pane's 362), 8 from the panel edges, 4 under the button; the surface is the History popover's.
+  'todo-pop-width': '362px',
+  'todo-pop-margin': '8px',
+  'todo-pop-gap': '4px',
+  'todo-pop-pad': '8px',
+  'todo-mark-dot': '6px',
+  'todo-mark-dot-inset': '3px',
   'tx-todo-row': '22px',
   'tx-todo-mark': '14px',
   'tx-todo-ring': '1.5px',
-  'tx-todo-max': '30vh',
   'tx-status-pad': '24px',
   // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
   'history-margin': '4%',
@@ -244,6 +263,14 @@ const SIZES = Object.freeze({
   'history-radius': '9px',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
+  // The approvals button of the header (ours): the status dot on its glyph (8 for a waiting request, 6 for the others, so the dot's size differs as well as its colour),
+  // its ring in the header's colour, and the popover (the History popover's surface, 320 wide at most, 12 px text).
+  'appr-dot-size': '6px',
+  'appr-dot-size-pending': '8px',
+  'appr-dot-inset': '2px',
+  'appr-dot-ring': '1.5px',
+  'appr-pop-width': '320px',
+  'appr-pop-gap': '8px',
   // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
   'sel-height': '28px',
   'sel-gap': '6px',
@@ -301,6 +328,7 @@ const COLOURS = Object.freeze({
   // The accent border of a pending permission, question or plan card (N-54): the activity role's value, kept in step by panel-brand.test.js.
   'crd-accent': 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
+  'done-ink': 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
   // A blocked call (LC-204, LC-209): its dot, its pill text and the group's count; the pill fill. Measured values in FIXED (dark).
   blocked: 'var(--vscode-editorWarning-foreground)',
@@ -447,6 +475,30 @@ const FIXED = Object.freeze({
     'dg-signal': '#BFBFBF',
     'dg-action': '#989899',
     'dg-underline': '#79797A',
+    // Charts (owner request 2026-12-22: colour like the vendor's gantt; spec-diff3, LC-370 to LC-379, pixel-sampled in 2026 Dark). Measured: bar fill and
+    // border, today line, grid, section bands, axis and section text. Ours (not in the capture): active, done and critical bars, the series of the other chart types
+    // (accent and coral mixes dark enough for 4.5:1 text), and the text colour of the chart types.
+    'dg-bar-fill': '#2D455F',
+    'dg-bar-border': '#57A3F8',
+    'dg-bar-active-fill': '#33506F',
+    'dg-bar-done-fill': '#2A2B2C',
+    'dg-bar-done-border': '#7E7E7F',
+    'dg-crit-fill': '#503733',
+    'dg-crit-border': '#EF8773',
+    'dg-today': '#EF8773',
+    'dg-grid': '#262729',
+    'dg-section-fill': '#1D1E1F',
+    'dg-section-fill-alt': '#1C1D1E',
+    'dg-axis-text': '#9D9D9E',
+    'dg-section-text': '#BFBFBF',
+    'dg-text-light': '#BFBFBF',
+    'dg-text-dark': '#1F1F1F',
+    'dg-s1': '#2D455F',
+    'dg-s2': '#33506F',
+    'dg-s3': '#503733',
+    'dg-s4': '#3C3F44',
+    'dg-s5': '#1F3A57',
+    'dg-s6': '#5A4540',
     'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
@@ -463,6 +515,7 @@ const FIXED = Object.freeze({
     'agt-hover': '#292A2B',
     'agt-tree': '#414243',
     'agt-divider': '#2E2F30',
+    'done-ink': '#5FB983', // a done state of a reply action (bookmarked, copied): the same green as a finished agent
     'agt-done': '#5FB983',
     'agt-box-fill': '#171819',
     'agt-box-border': '#323334',
@@ -474,6 +527,24 @@ const FIXED = Object.freeze({
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
+    // Charts in a light theme: dark steel-blue fills with light text read on a light box as well (4.5:1 text, 3:1 borders); no capture (ours).
+    'dg-bar-fill': '#2F4A6B',
+    'dg-bar-border': '#005FB8',
+    'dg-bar-active-fill': '#2B5A8A',
+    'dg-bar-done-fill': '#4B5563',
+    'dg-bar-done-border': '#6B7280',
+    'dg-crit-fill': '#7A2A31',
+    'dg-crit-border': '#C0343C',
+    'dg-today': '#C0343C',
+    'dg-axis-text': '#616161', // 5.5:1 on the Light Modern code block fill; descriptionForeground #717171 gives 4.3
+    'dg-text-light': '#FFFFFF',
+    'dg-text-dark': '#1F1F1F',
+    'dg-s1': '#1F3A57',
+    'dg-s2': '#2B5A8A',
+    'dg-s3': '#3A6EA5',
+    'dg-s4': '#4B4F55',
+    'dg-s5': '#6A6D72',
+    'dg-s6': '#34506E',
     'hl-keyword': '#0000FF',
     'hl-string': '#A31515',
     'hl-number': '#087B51',

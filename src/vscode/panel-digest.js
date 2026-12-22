@@ -108,6 +108,7 @@ class PanelDigest {
   /** The page is ready (or rebuilt): it will send `digest.watch` again; the counts go now. */
   onReady(entry) {
     if (!this.enabled()) {
+      if (this.panels.mark) this.panels.mark(entry, 'digest', false);
       // The page learns that the digest is off and draws every block as ordinary code.
       this.panels.post(entry, panelProtocol.message('digest.counts', { waiting: 0, decided: 0, scanning: false, enabled: false }));
       return;
@@ -226,10 +227,13 @@ class PanelDigest {
 
   /** Tell the page what changed: the counts, the watched rows that differ from the last push, and every row while the dialog is open. */
   publish(entry) {
-    if (!this.enabled() || entry.disposed || !entry.ready) return;
+    if (!this.enabled() || entry.disposed) return;
     const dg = this.state(entry);
     const seen = this.seenOf(dg);
     const counts = { ...dg.index.counts(seen), scanning: dg.scanning, enabled: true };
+    // The tab's badge follows the questions that wait, ready page or not (a hidden tab keeps its scan results).
+    if (this.panels.mark) this.panels.mark(entry, 'digest', counts.waiting > 0);
+    if (!entry.ready) return;
     const signature = JSON.stringify(counts);
     if (signature !== dg.lastCounts) {
       dg.lastCounts = signature;

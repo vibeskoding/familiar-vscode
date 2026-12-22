@@ -1,8 +1,9 @@
 'use strict';
 // The header, the column and the waiting strip against the measured values (LC-241, LC-246, LC-274 to LC-277, LC-245, LC-150, Q-21) in a real browser at
 // 320, 400, 600, 900 and 1190 px: title 14 / 600 on the column's left edge; one column of at most 767 shared by header, transcript and composer; header
-// 35 high with the 1 px divider; pill 23 high, signs on both figures, added and edge colours; the add-folder button left of the pill, every reference control
-// on its place (pill right edge 18 to the bookmark glyph centre, pitch 30, last glyph centre 6 inside); the waiting strip's glyph and spacing.
+// 35 high with the 1 px divider; pill 23 high, signs on both figures, added and edge colours; the add-folder button left of the pill and the approvals button
+// right of it (pill right edge 18 to the approvals glyph centre), every vendor control on its place (bookmark, history and new session on the 30 pitch, last
+// glyph centre 6 inside); the waiting strip's glyph and spacing (now only the bypass words).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const browser = require('./browser');
@@ -28,13 +29,16 @@ test.after(async () => {
 
 const DIFF = { added: '+589', removed: '−77', aria: 'a', tip: 't' };
 
-async function open(width, { diff = DIFF, notice = 'none' } = {}) {
+const WATCHING = { type: 'card.approvals', state: 'watching', route: 'hook', keys: true };
+
+async function open(width, { diff = DIFF, notice = 'none', approvals = WATCHING } = {}) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
   page.onMessage = () => undefined;
   await browser.load(page);
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post({ type: 'init', state: { title: 'Fix parser crash' }, diff, controls: { addDir: 'enabled', newChat: 'enabled' } });
   await page.post({ type: 'card.init', notice });
+  if (approvals) await page.post(approvals);
   await page.frames();
   return page;
 }
@@ -78,15 +82,22 @@ for (const width of [320, 400, 600, 900, 1190]) {
     try {
       const pill = await rect(page, '#pill');
       const add = await rect(page, '#add-dir');
+      const approvals = await rect(page, '#approvals');
       const [bookmark, history, newChat] = [await rect(page, '#bookmark'), await rect(page, '#history'), await rect(page, '#new-chat')];
       const header = await rect(page, '.header-inner');
       near(pill.height, 23, 0.1, 'pill height');
-      near(bookmark.cx - pill.right, 18, 0.6, 'pill right edge to the bookmark centre');
+      near(approvals.cx - pill.right, 18, 0.6, 'pill right edge to the approvals centre');
+      near(approvals.width, 28, 0.1, 'the approvals button has the box of the other header buttons');
+      near(bookmark.cx - approvals.cx, 30, 0.1, 'approvals to bookmark pitch');
       near(pill.left - add.cx, 18, 0.6, 'pill left edge to the add-folder centre');
       near(history.cx - bookmark.cx, 30, 0.1, 'bookmark to history pitch');
       near(newChat.cx - history.cx, 30, 0.1, 'history to new session pitch');
       near(header.right - newChat.cx, 6, 0.6, 'last glyph centre inside the column right edge');
       assert.ok(add.right <= pill.left && add.cx < pill.left, 'add-folder is left of the pill');
+      assert.ok(pill.right <= approvals.left, 'the approvals button is right of the pill');
+      assert.equal(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth && document.getElementById('header').scrollWidth <= window.innerWidth"), true, 'the header does not overflow');
+      const title = await rect(page, '#title');
+      assert.ok(title.right <= add.left + 0.5 && title.width >= 0, 'the title gives way (it truncates) before any button does');
       const figures = await page.evaluate("(() => { const a = document.getElementById('pill-added'); const r = document.getElementById('pill-removed'); const p = getComputedStyle(document.getElementById('pill')); return { added: a.textContent, removed: r.textContent, minus: r.textContent.codePointAt(0), addedColour: getComputedStyle(a).color, edge: p.borderTopColor, radius: p.borderTopLeftRadius }; })()");
       assert.equal(figures.added, '+589');
       assert.equal(figures.minus, 0x2212, 'a true minus, not a hyphen');
@@ -99,16 +110,16 @@ for (const width of [320, 400, 600, 900, 1190]) {
   });
 }
 
-test('the add-folder button keeps the 30 pitch when the pill is hidden; the focus order is title area, add folder, pill, bookmark, history, new session', { skip }, async () => {
+test('the add-folder button keeps the 30 pitch to the approvals button when the pill is hidden; the focus order is title area, add folder, pill, approvals, bookmark, history, new session', { skip }, async () => {
   const page = await open(600, { diff: null });
   try {
     const add = await rect(page, '#add-dir');
-    const bookmark = await rect(page, '#bookmark');
-    near(bookmark.cx - add.cx, 30, 0.1, 'add-folder to bookmark pitch without the pill');
+    const approvals = await rect(page, '#approvals');
+    near(approvals.cx - add.cx, 30, 0.1, 'add-folder to approvals pitch without the pill');
     await page.post({ type: 'diff', diff: DIFF });
     await page.frames();
     const order = await page.evaluate("[...document.querySelectorAll('.header button')].filter((b) => !b.hidden && getComputedStyle(b).display !== 'none').map((b) => b.id)");
-    assert.deepEqual(order.slice(0, 5), ['add-dir', 'pill', 'bookmark', 'history', 'new-chat']);
+    assert.deepEqual(order.slice(0, 6), ['add-dir', 'pill', 'approvals', 'bookmark', 'history', 'new-chat']);
     assert.equal(await page.evaluate("document.querySelectorAll('.header [tabindex]').length"), 0, 'no positive tabindex reorders them');
   } finally {
     await page.close();
@@ -117,7 +128,7 @@ test('the add-folder button keeps the 30 pitch when the pill is hidden; the focu
 
 for (const width of [320, 400, 600]) {
   test(`${width} px: the waiting strip is 12 px text with a 12 glyph 6 before it, the glyph 12 inside the box's left edge, its bottom edge 6 above the composer box`, { skip }, async () => {
-    const page = await open(width, { notice: 'hookoff' });
+    const page = await open(width, { notice: 'bypass' });
     try {
       const m = await page.evaluate(`(() => {
         const n = document.getElementById('crd-notice'); const g = n.querySelector('.crd-notice-glyph'); const t = n.querySelector('.crd-notice-text'); const box = document.getElementById('cmp-box').getBoundingClientRect();

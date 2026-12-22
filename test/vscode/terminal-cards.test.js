@@ -19,14 +19,15 @@ function load({ version = '2.1.348' } = {}) {
   const calls = [];
   context.environmentVariableCollection = {
     clear() { calls.push('clear'); this.map.clear(); }, map: new Map(), persistent: true,
-    prepend(name, value) { calls.push('prepend'); this.map.set(name, value); },
+    prepend(name, value) { calls.push('prepend'); calls.told = fake.state.messages.length; this.map.set(name, value); },
   };
-  const panels = { cards: { terminalInputs: async () => ({ spoolDir: `${storage}/hook/spool/shared`, hookDir: `${storage}/hook/bin`, publicKey: KEY }) } };
+  const synced = [];
+  const panels = { cards: { terminalInputs: async () => ({ spoolDir: `${storage}/hook/spool/shared`, hookDir: `${storage}/hook/bin`, publicKey: KEY }), syncAllApprovals: () => synced.push('sync') } };
   const cfg = () => fake.vscode.workspace.getConfiguration('familiar');
   const terminalCards = require('../../src/vscode/terminal-cards');
   const wired = terminalCards.register({ context, cfg, panels, life: undefined, cliVersion: () => version });
   const messages = () => fake.state.messages.map((m) => m.message);
-  return { fake, context, panels, cfg, wired, calls, storage, messages, terminalCards, done: hook.uninstall };
+  return { fake, context, panels, cfg, wired, calls, synced, storage, messages, terminalCards, done: hook.uninstall };
 }
 
 test('the setting is a boolean, machine scope, default on (owner order 2026-12-22); the stop command is in the manifest and registered', () => {
@@ -71,12 +72,13 @@ test('turning the setting on sets the variable for new terminals and tells the u
   }
 });
 
-test('the setting already on at start-up sets the variable without a restart note', async () => {
+test('the setting already on at start-up sets the variable with the one-time notice but no restart note', async () => {
   const t = load();
   try {
     t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
     assert.equal(await t.wired.apply(), 'on');
-    assert.deepEqual(t.messages(), []);
+    assert.deepEqual(t.messages().filter((m) => /already open keep/.test(m)), []);
+    assert.equal(t.messages().length, 1);
   } finally {
     t.done();
   }
@@ -113,37 +115,61 @@ test('the stop command turns the setting off, removes the variable and the folde
   }
 });
 
-test('first run: one information notice, shown once, with nothing to answer and no setting written', async () => {
+test('first run: one information notice, shown BEFORE the variable is first applied (activation), once, with nothing to answer and no setting written', async () => {
   const t = load();
   try {
-    await t.panels.cards.onTab();
+    assert.equal(await t.wired.apply(), 'on');
     assert.equal(t.fake.state.messages.length, 1);
+    assert.equal(t.calls.told, 1, 'the notice was already shown when the variable was put in place: no terminal carries it before the user was told');
     assert.equal(t.fake.state.messages[0].message, 'Familiar now watches approval requests of Claude Code sessions started in Visual Studio Code terminals. Turn off in settings.');
     assert.deepEqual(t.fake.state.messages[0].items || [], [], 'a notice, not a question');
     assert.equal(t.fake.state.userSettings['familiar.cards.terminalSessions'], undefined, 'the default is not written into the user settings');
-    await t.panels.cards.onTab();
+    await t.wired.apply();
+    await t.wired.apply();
     assert.equal(t.fake.state.messages.length, 1, 'told once');
   } finally {
     t.done();
   }
 });
 
-test('first run: nothing is said when the user switched it off, or when this profile was told before', async () => {
+test('first run: nothing is said when the user switched it off or turned it on themselves; a profile that was only asked before is told; a told profile is not', async () => {
   const off = load();
   try {
     off.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
-    await off.panels.cards.onTab();
+    await off.wired.apply();
     assert.equal(off.fake.state.messages.length, 0);
+    assert.deepEqual(off.calls.filter((c) => c === 'prepend'), []);
   } finally {
     off.done();
   }
+  const earlier = load();
+  try {
+    await earlier.context.globalState.update('familiar.terminalCards.asked', true);
+    await earlier.wired.apply();
+    assert.equal(earlier.fake.state.messages.length, 1, 'a profile that clicked Not Now to the old question has no stored false: the default turned it on, so it is told');
+  } finally {
+    earlier.done();
+  }
   const told = load();
   try {
+    assert.equal(told.terminalCards.ASKED_KEY, 'familiar.terminalCards.informed');
     await told.context.globalState.update(told.terminalCards.ASKED_KEY, true);
-    await told.panels.cards.onTab();
+    await told.wired.apply();
     assert.equal(told.fake.state.messages.length, 0);
+    assert.equal(told.calls.filter((c) => c === 'prepend').length, 1, 'the variable is still applied');
   } finally {
     told.done();
+  }
+  const own = load();
+  try {
+    own.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
+    await own.wired.apply();
+    own.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
+    await own.wired.apply(true);
+    assert.deepEqual(own.messages().filter((m) => /now watches/.test(m)), [], 'the user turned it on themselves: only the restart note');
+    assert.equal(own.context.globalState.get(own.terminalCards.ASKED_KEY), true);
+  } finally {
+    own.done();
   }
 });
 
@@ -152,6 +178,52 @@ test('a workspace cannot change it: the setting is machine scope, read from the 
   try {
     assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'].scope, 'machine');
     assert.equal(t.cfg().get('cards.terminalSessions'), true);
+  } finally {
+    t.done();
+  }
+});
+
+test('APPROVALS BUTTON: Turn on for terminals (for a user who turned the setting off) asks the consent question (exact text, Turn On and Not Now) and writes only on Turn On', async () => {
+  const CONSENT_TEXT = 'Familiar will add one environment variable to the terminals it opens so that approval requests from Claude Code sessions started there can be answered in the Familiar panel. You can turn it off at any time.';
+  const t = load();
+  try {
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
+    t.fake.state.answers.push('Not Now');
+    await t.panels.cards.onTurnOn();
+    assert.equal(t.fake.state.messages.length, 1, 'asked on the click');
+    assert.equal(t.fake.state.messages[0].message, CONSENT_TEXT, 'the consent text is the one of O-4d');
+    assert.deepEqual(t.fake.state.messages[0].items, ['Turn On', 'Not Now']);
+    assert.notEqual(t.fake.state.userSettings['familiar.cards.terminalSessions'], true, 'Not Now writes nothing');
+    t.fake.state.answers.push(undefined);
+    await t.panels.cards.onTurnOn();
+    assert.notEqual(t.fake.state.userSettings['familiar.cards.terminalSessions'], true, 'closing the question writes nothing');
+    t.fake.state.answers.push('Turn On');
+    await t.panels.cards.onTurnOn();
+    assert.equal(t.fake.state.userSettings['familiar.cards.terminalSessions'], true);
+    const asked = t.fake.state.messages.length;
+    await t.panels.cards.onTurnOn();
+    assert.equal(t.fake.state.messages.length, asked, 'with the setting on there is nothing to ask');
+  } finally {
+    t.done();
+  }
+});
+
+test('APPROVALS BUTTON: the cards read the terminal setting and its state live, and every change of either recomputes the tabs', async () => {
+  const t = load({ version: '2.1.100' });
+  try {
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
+    assert.deepEqual([t.panels.cards.terminals.enabled(), t.panels.cards.terminals.state()], [false, 'off']);
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
+    assert.equal(t.panels.cards.terminals.enabled(), true);
+    const before = t.synced.length;
+    await t.wired.apply(true);
+    assert.ok(t.synced.length > before, 'apply recomputes the open tabs');
+    assert.equal(t.panels.cards.terminals.state(), 'oldCli');
+    const count = t.synced.length;
+    t.wired.onConfigChanged({ affectsConfiguration: (key) => key === 'familiar.cards.keyAnswers' });
+    assert.equal(t.synced.length, count + 1, 'the key route setting changes the popover words');
+    t.wired.onConfigChanged({ affectsConfiguration: () => false });
+    assert.equal(t.synced.length, count + 1, 'another setting changes nothing');
   } finally {
     t.done();
   }

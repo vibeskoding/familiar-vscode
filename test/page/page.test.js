@@ -1134,9 +1134,10 @@ test('action row (LC-048): copy then bookmark one pitch apart, the first glyph o
     const copy = await box(page, '.actions-row [data-act="copy"]', 1);
     const mark = await box(page, '.actions-row [data-act="bookmark"]', 1);
     const time = await box(page, '.actions-row .msg-time', 1);
-    assert.equal(row.h, 25, 'the row is one pitch high');
+    assert.equal(row.h, 25 + 3, 'the row is one pitch high plus the 3 px gap above it, which is the row\'s own padding so the hover is not lost in it');
+    assert.equal(copy.h, 25, 'the buttons are one pitch high');
     const body = await box(page, '.tx-item.reply .md', 1);
-    assert.equal(Math.round((row.top + row.bottom) / 2 - (body.bottom - 10.5)), 26, 'row centre 26 below the last text line centre (FC-TRN-42)');
+    assert.equal(Math.round((copy.top + copy.bottom) / 2 - (body.bottom - 10.5)), 26, 'row centre 26 below the last text line centre (FC-TRN-42)');
     assert.equal((mark.left + mark.right) / 2 - (copy.left + copy.right) / 2, 25, 'glyph centres 25 apart');
     assert.equal(Math.round(copy.left + (copy.w - 16) / 2), Math.round(item.left), 'the first glyph edge is the column edge');
     assert.equal(Math.round(time.right), Math.round(item.right), 'the time ends at the column edge');
@@ -1241,11 +1242,11 @@ test('action row colours (F5): the glyphs and the time are #989899 in the dark k
     assert.deepEqual(await colours(dark.page), ['rgb(152, 152, 153)', 'rgb(152, 152, 153)', 'rgb(152, 152, 153)']);
     await click(dark.page, '.actions-row [data-act="bookmark"]');
     await dark.page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
-    assert.deepEqual(await colours(dark.page), ['rgb(152, 152, 153)', 'rgb(152, 152, 153)', 'rgb(152, 152, 153)'], 'solid bookmark keeps the colour');
-    await dark.page.evaluate("document.body.className = 'vscode-dark vscode-high-contrast', true");
-    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(1, 2, 3)', 'rgb(1, 2, 3)'], 'high contrast keeps the theme variable');
+    assert.deepEqual(await colours(dark.page), ['rgb(152, 152, 153)', 'rgb(95, 185, 131)', 'rgb(152, 152, 153)'], 'the bookmarked glyph is the done green (owner 2026-12-22); the others keep the colour');
+    await dark.page.evaluate("document.documentElement.style.setProperty('--vscode-charts-green', 'rgb(10, 200, 10)'), document.body.className = 'vscode-dark vscode-high-contrast', true");
+    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(10, 200, 10)', 'rgb(1, 2, 3)'], 'high contrast keeps the theme variables (the bookmarked glyph the theme green)');
     await dark.page.evaluate("document.body.className = 'vscode-light', true");
-    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(1, 2, 3)', 'rgb(1, 2, 3)'], 'light keeps the theme variable');
+    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(10, 200, 10)', 'rgb(1, 2, 3)'], 'light keeps the theme variables');
   } finally {
     await dark.done();
   }
@@ -1274,14 +1275,14 @@ test('action row: always on the last reply, on an earlier one only with a pointe
   const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
   try {
     assert.equal(await count(page, '.actions-row'), 2);
-    assert.equal(await opacity(page, '.actions-row', 1), '1', 'the last reply');
-    assert.equal(await opacity(page, '.actions-row', 0), '0', 'an earlier reply at rest');
+    assert.equal(await opacity(page, '.actions-row [data-act="copy"]', 1), '1', 'the last reply');
+    assert.equal(await opacity(page, '.actions-row [data-act="copy"]', 0), '0', 'an earlier reply at rest');
     const reply = await box(page, '.tx-item.reply', 0);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: reply.left + 20, y: reply.top + 5 });
-    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0]).opacity === '1'", { what: 'the row on hover' });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0].firstElementChild).opacity === '1'", { what: 'the row on hover' });
     await shot(page, 'row-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0]).opacity === '0'", { what: 'the row hidden again' });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0].firstElementChild).opacity === '0'", { what: 'the row hidden again', ms: 3000 });
   } finally {
     await done();
   }
@@ -1305,13 +1306,13 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   const { t } = sample();
   const { page, done } = await open(t, { width: 600, height: 500, bookmarks: [] });
   try {
-    await page.evaluate("document.documentElement.style.setProperty('--vscode-input-placeholderForeground', 'rgb(204, 204, 204)'), true");
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-input-placeholderForeground', 'rgb(204, 204, 204)'), document.documentElement.style.setProperty('--vscode-charts-green', 'rgb(10, 200, 10)'), true");
     const shown = () => page.evaluate("[...document.querySelectorAll('.actions-row .bookmark .glyph')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.className)");
     assert.deepEqual(await shown(), ['glyph outline']);
     await click(page, '[data-act="bookmark"]');
     await page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
     assert.deepEqual(await shown(), ['glyph solid']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(204, 204, 204)', 'solid in the colour of the action glyphs (LC-048), not the accent');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(10, 200, 10)', 'solid in the done green (the theme variable here), not the accent');
     await shot(page, 'bookmark-on');
   } finally {
     await done();

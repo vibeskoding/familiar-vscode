@@ -12,7 +12,7 @@
 const { h } = require('./dom');
 const { loadScript } = require('./assets');
 const { svg: icon } = require('../core/panel-icons');
-const { themeVariables, themeCss, diagramLayout, tokenReader } = require('./diagram-theme');
+const { libraryOptions, tokenReader } = require('./diagram-theme');
 const { naturalSize } = require('./diagram-zoom');
 
 /** Configuration keys that a diagram's own `%%{init}%%` directive or front matter must not change: the page's choices stay. */
@@ -56,14 +56,11 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
   };
 
   /** Draw `source`: calls are serialised and each yields to the browser first. Resolves the data URL, rejects with the parser's error. */
-  const draw = (source) => {
+  const draw = (source, width) => {
     const run = async () => {
       await yieldToBrowser();
-      const read = tokenReader(body);
-      const variables = themeVariables(read, isDark(body));
-      const css = themeCss(read);
-      const layout = diagramLayout(read);
-      const key = `${JSON.stringify(variables)}\n${css}\n${JSON.stringify(layout)}\n${source}`;
+      const options = libraryOptions(tokenReader(body), isDark(body), width);
+      const key = `${JSON.stringify(options)}\n${source}`;
       if (cache.has(key)) {
         const url = cache.get(key);
         cache.delete(key);
@@ -71,10 +68,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
         return url;
       }
       const mermaid = await load();
-      mermaid.initialize({
-        startOnLoad: false, securityLevel: 'strict', look: 'classic', htmlLabels: false, flowchart: { htmlLabels: false, ...layout.flowchart }, sequence: layout.sequence, theme: 'base', themeVariables: variables, themeCSS: css,
-        fontFamily: variables.fontFamily, maxTextSize: Number.MAX_SAFE_INTEGER, maxEdges: Number.MAX_SAFE_INTEGER, secure: [...SECURE_KEYS],
-      });
+      mermaid.initialize({ ...options, secure: [...SECURE_KEYS] });
       await mermaid.parse(source);
       await yieldToBrowser();
       const { svg } = await mermaid.render(`familiar-diagram-${counter += 1}`, source);
@@ -131,7 +125,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
       if (view.drawing || streaming) return;
       view.drawing = true;
       setStatus('drawing', t('code.mermaid.drawing'));
-      draw(source).then((url) => {
+      draw(source, figure.clientWidth).then((url) => {
         view.drawing = false;
         if (figure.isConnected) show(url);
       }, (error) => {

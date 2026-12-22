@@ -59,7 +59,7 @@ test('no inline event handler, no style attribute, no javascript: address, no if
   assert.doesNotMatch(page, /javascript:|<iframe|<object|<embed|<form/i);
 });
 
-test('the page carries the protocol version and the tokens, and no literal colour anywhere', () => {
+test('the page carries the protocol version and the tokens, and no literal colour anywhere but the sampled fixed values', () => {
   const page = html();
   assert.match(page, new RegExp(`<body data-protocol="${protocol.PROTOCOL_VERSION}">`));
   assert.ok(page.includes(tokens.toCss()));

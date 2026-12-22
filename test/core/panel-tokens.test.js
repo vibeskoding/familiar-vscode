@@ -45,6 +45,13 @@ test('toCss: one --familiar- property per token, in a :root rule, then only the 
   assert.equal(Object.keys(tokens.SIZES).filter((k) => k in tokens.COLOURS).length, 0, 'a name is a size or a colour, not both');
 });
 
+test('fixedCss: only the sampled roles, per theme kind, each a role that exists; the stylesheets still hold no literal colour', () => {
+  const out = tokens.fixedCss();
+  assert.match(out, /^body\.vscode-dark \{\n {2}--familiar-meta: #989899;\n\}\n$/);
+  for (const values of Object.values(tokens.FIXED)) for (const name of Object.keys(values)) assert.ok(name in tokens.COLOURS, `${name} is a colour role`);
+  assert.deepEqual(tokens.literalColours(css), []);
+});
+
 test('literalColours: finds hex colours, colour functions and the reference terracotta; leaves variables and keywords', () => {
   for (const bad of ['#fff', '#D97757', '#d97757', 'color: #00112233;', 'rgb(1,2,3)', 'rgba(0 0 0 / 5%)', 'hsl(10 20% 30%)', 'oklch(0.5 0.1 20)', 'color(srgb 1 0 0)']) {
     assert.ok(tokens.literalColours(bad).length > 0, bad);

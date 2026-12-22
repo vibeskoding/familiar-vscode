@@ -186,6 +186,8 @@ const COLOURS = Object.freeze({
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
   muted: 'var(--vscode-descriptionForeground)',
+  // Meta text of a tool row (19-meta): the variable where no fixed value applies; see FIXED.
+  meta: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',
   bg: 'var(--vscode-editor-background)',
   divider: 'var(--vscode-panel-border)',
@@ -258,25 +260,26 @@ const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|o
 const prop = (name) => `${PREFIX}${name}`;
 
 /**
- * Fixed colours per theme kind (option C): the token name (a key of COLOURS, which is its fallback) and the measured value. Only the dark kind is
- * measured so far (colour-samples.md, 2026 Dark); light and high contrast keep the theme variable until they are sampled (SR-26).
+ * THE table of fixed colours (option C, owner 2026-12-22): a role whose measured reference colour is more than dE 3 (CIEDE2000) from every theme
+ * variable (colour-samples.md, theme 2026 Dark). Each key is a token of ALL, whose theme variable is its fallback in every theme this table does
+ * not cover. The values apply only under FIXED_SELECTOR: a dark theme, not high contrast (whose colours the theme owns). Only dark is measured so far;
+ * light and high contrast need their own samples (SR-26). The only place in the panel where a colour is a literal.
  */
 const FIXED = Object.freeze({
-  dark: Object.freeze({ 'ref-muted': '#989899' }),
+  'ref-muted': '#989899', // F5, 24: action glyphs and the reply time; descriptionForeground and icon.foreground #8C8C8C are dE 4.1 away
+  meta: '#989899', // 19-meta: meta text of a tool row
 });
 
-/** The body classes the host sets: `vscode-dark` also marks high contrast dark, which keeps its own variables. */
-const KIND_SELECTOR = Object.freeze({ dark: 'body.vscode-dark:not(.vscode-high-contrast)' });
+/** Where the fixed colours apply. */
+const FIXED_SELECTOR = 'body.vscode-dark:not(.vscode-high-contrast)';
 
-/** The rules of the fixed colours, one per theme kind; empty when none. O(fixed colours). */
+/** The rule of the fixed colours. O(fixed colours). */
 function toFixedCss() {
-  return Object.entries(FIXED).map(([kind, values]) => {
-    const lines = Object.entries(values).map(([name, value]) => `  ${prop(name)}: ${value};`);
-    return `${KIND_SELECTOR[kind]} {\n${lines.join('\n')}\n}\n`;
-  }).join('');
+  const lines = Object.entries(FIXED).map(([name, value]) => `  ${prop(name)}: ${value};`);
+  return `${FIXED_SELECTOR} {\n${lines.join('\n')}\n}\n`;
 }
 
-/** `:root { --familiar-...: ...; }`, one property per token, in a stable order, then the fixed colours. O(tokens). */
+/** `:root { --familiar-...: ...; }`, one property per token, in a stable order, then the fixed colours of a dark theme. O(tokens). */
 function toCss() {
   const lines = Object.entries(ALL).map(([name, value]) => `  ${prop(name)}: ${value};`);
   return `:root {\n${lines.join('\n')}\n}\n${toFixedCss()}`;
@@ -287,4 +290,4 @@ function literalColours(source) {
   return String(source).match(new RegExp(COLOUR_LITERAL, 'g')) || [];
 }
 
-module.exports = { SIZES, COLOURS, FIXED, ALL, toFixedCss, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };
+module.exports = { SIZES, COLOURS, FIXED, FIXED_SELECTOR, ALL, toFixedCss, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };

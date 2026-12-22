@@ -30,11 +30,11 @@ test.after(async () => {
 });
 
 /** Write `transcript` and open the page on it. Resolves `{ page, stand, done }`; `scroll` and `bookmarks` seed the stand-in. */
-async function open(transcript, { width, height, scroll = null, working = null, live, bookmarks = [], dpr, timezone } = {}) {
+async function open(transcript, { width, height, scroll = null, working = null, live, bookmarks = [], dpr, timezone, theme } = {}) {
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, transcript.text_());
   const stand = new StandIn({ file, scroll, working, live, bookmarks });
-  const page = await browser.openPage(chrome, server, { width, height, dpr });
+  const page = await browser.openPage(chrome, server, { width, height, dpr, theme });
   page.onMessage = stand.attach(page);
   if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
   await browser.load(page);
@@ -1209,6 +1209,34 @@ test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, 
     assert.equal(await page.evaluate("[...document.querySelectorAll('.row')].at(-1).querySelector('.chev svg') !== null"), true);
   } finally {
     await done();
+  }
+});
+
+test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variable in a light one; ring, halo, timeline rule and dots from the stand-ins and variables', { skip }, async () => {
+  const vars = "(() => { const v = { '--vscode-descriptionForeground': '#8C8C8C', '--vscode-progressBar-background': '#0e70c0', '--vscode-editorGroup-border': '#272829', '--vscode-charts-green': '#89d185', '--vscode-editorWarning-foreground': '#cca700' }; for (const k in v) document.documentElement.style.setProperty(k, v[k]); return true; })()";
+  const read = `(() => { const css = (e, p) => getComputedStyle(e)[p]; const rows = [...document.querySelectorAll('.row')]; return { meta: css(rows[2].querySelector('.meta'), 'color'), queued: css(rows.at(-1).querySelector('.meta .muted'), 'color'), label: css(rows[2].querySelector('.kind'), 'color'), ring: css(document.querySelector('.mark'), 'borderTopColor'), rule: getComputedStyle(document.querySelector('.group-rows'), '::before').borderLeftColor, halo: css(rows[5].querySelector('.dot'), 'boxShadow'), done: css(rows[2].querySelector('.dot'), 'backgroundColor'), blocked: css(rows[3].querySelector('.dot'), 'backgroundColor'), running: css(rows[5].querySelector('.dot'), 'backgroundColor') }; })()`;
+  const dark = await open(mixedGroup(), { working: WORKING, theme: 'vscode-dark' });
+  try {
+    await dark.page.evaluate(vars);
+    const c = await dark.page.evaluate(read);
+    assert.equal(c.meta, 'rgb(152, 152, 153)', 'F5: fixed #989899 in a dark theme');
+    assert.equal(c.queued, 'rgb(152, 152, 153)');
+    assert.equal(c.label, 'rgb(140, 140, 140)', 'the kind label keeps the variable');
+    assert.equal(c.ring, 'rgb(14, 112, 192)', 'F9: the stand-in activity colour, not the brand orange');
+    assert.equal(c.running, 'rgb(14, 112, 192)');
+    assert.match(c.halo, /^(rgba\(14, 112, 192, 0\.3\)|color\(srgb 0\.0549\d* 0\.439\d* 0\.752\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');
+    assert.equal(c.rule, 'rgb(39, 40, 41)');
+    assert.equal(c.done, 'rgb(137, 209, 133)');
+    assert.equal(c.blocked, 'rgb(204, 167, 0)');
+  } finally {
+    await dark.done();
+  }
+  const light = await open(mixedGroup(), { working: WORKING, theme: 'vscode-light' });
+  try {
+    await light.page.evaluate(vars);
+    assert.equal((await light.page.evaluate(read)).meta, 'rgb(140, 140, 140)', 'other theme kinds keep the variable');
+  } finally {
+    await light.done();
   }
 });
 

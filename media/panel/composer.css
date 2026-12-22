@@ -19,8 +19,7 @@
   padding-bottom: var(--familiar-cmp-footer-pad);
 }
 
-.cmp-notice,
-.cmp-status {
+.cmp-notice {
   flex: none;
 }
 
@@ -978,70 +977,6 @@
   }
 }
 
-/* Status row under the box: branch, pull request, background tasks, the context figures at the right. One line, never wraps (FC-CMP-11);
-   the branch name is cut with an ellipsis first, and what still does not fit is dropped by the page (composer.js, layoutStatus). */
-.cmp-status {
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-cmp-status-gap);
-  box-sizing: border-box;
-  height: var(--familiar-cmp-status-height);
-  margin-top: var(--familiar-cmp-footer-pad);
-  padding: 0 var(--familiar-cmp-pad-x);
-  overflow: hidden;
-  white-space: nowrap;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-cmp-small-size);
-}
-
-.cmp-stat {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: var(--familiar-cmp-quote-gap);
-  min-width: 0;
-  height: var(--familiar-cmp-status-height);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.cmp-stat:hover {
-  color: var(--familiar-fg);
-}
-
-.cmp-stat:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-  outline-offset: calc(-1 * var(--familiar-focus-width));
-}
-
-.cmp-stat .icon {
-  flex: none;
-  width: var(--familiar-cmp-status-glyph);
-  height: var(--familiar-cmp-status-glyph);
-}
-
-.cmp-branch {
-  flex: 0 1 auto;
-}
-
-.cmp-stat-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cmp-pr[data-state="MERGED"] .icon {
-  color: var(--familiar-cmp-activity);
-}
-
-.cmp-status[data-fit="natural"] .cmp-branch {
-  flex: none;
-}
-
 /* ----- the model picker, two steps (LC-360 to LC-363, ours: families, then versions) ----- */
 
 .cmp-model-list {
@@ -1190,6 +1125,229 @@ body[data-focus="true"] .tx-item.group {
 
 .cmp-pop[data-kind="wide"] .cmp-row-value {
   margin-inline-end: 0;
+}
+
+/* The context popover: the figures on the left, a compact Compact now button on the right of the same row, the bar under them (owner, 2026-12-22). */
+.cmp-ctx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-cmp-pop-gap);
+  margin-block-end: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-ctx-figures {
+  min-width: 0;
+}
+
+.cmp-ctx-head .cmp-pop-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* While a compaction runs the ring turns (the arc keeps its share); motion.css owns the animation. */
+.cmp-ring[data-compacting="true"] .cmp-ring-svg {
+  transform-origin: center;
+}
+
+/* ----- the queue above the box: one dashed item per held message (LC-390 to LC-396) ----- */
+
+.qi-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--familiar-qi-gap);
+  margin-bottom: var(--familiar-qi-gap);
+}
+
+.qi-list[hidden] {
+  display: none;
+}
+
+.qi {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: var(--familiar-qi-max-width);
+  height: var(--familiar-qi-height);
+  padding-inline: var(--familiar-qi-pad-left) var(--familiar-qi-pad-right);
+  border: var(--familiar-qi-dash) dashed var(--familiar-qi-dash-colour);
+  border-radius: var(--familiar-qi-radius);
+  color: var(--familiar-fg);
+}
+
+.qi:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
+}
+
+.qi-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-inline-end: var(--familiar-qi-text-gap);
+}
+
+/* The word and the three buttons share one fixed area, so the box keeps its width on hover and on focus. */
+.qi-actions {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: calc(3 * var(--familiar-qi-btn));
+  height: 100%;
+}
+
+.qi-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: var(--familiar-qi-pad-right);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+  white-space: nowrap;
+}
+
+.qi-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--familiar-qi-btn);
+  height: var(--familiar-qi-btn);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-qi-btn-radius);
+  background: none;
+  color: var(--familiar-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.qi-btn .icon {
+  width: var(--familiar-qi-glyph);
+  height: var(--familiar-qi-glyph);
+}
+
+.qi-sendNow {
+  color: var(--familiar-fg);
+}
+
+.qi:hover .qi-btn,
+.qi:focus-within .qi-btn {
+  opacity: 1;
+}
+
+.qi:hover .qi-state,
+.qi:focus-within .qi-state {
+  opacity: 0;
+}
+
+.qi-btn:hover,
+.qi-btn:focus-visible {
+  background: var(--familiar-qi-hover);
+}
+
+.qi-btn:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The Removed toast: a quiet line under the items with the one Undo button. */
+.qi-toast {
+  display: flex;
+  gap: var(--familiar-qi-pad-right);
+  align-items: center;
+  padding-inline: var(--familiar-qi-pad-left);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+}
+
+.qi-undo,
+.qi-cancel,
+.qi-save {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.qi-undo:hover {
+  text-decoration: underline;
+}
+
+.qi-undo:focus-visible,
+.qi-cancel:focus-visible,
+.qi-save:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* The edit popup: the panel's own dialog shell, a multi-line field, the attached names, Cancel and Save. */
+.qi-dialog {
+  width: min(560px, calc(100% - 2 * var(--familiar-column-margin)));
+}
+
+.qi-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-qi-gap);
+  padding: var(--familiar-cmp-pad-x);
+}
+
+.qi-label {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+}
+
+.qi-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(6 * var(--familiar-cmp-line));
+  max-height: 50vh;
+  padding: var(--familiar-qi-gap) var(--familiar-cmp-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
+  border-radius: var(--familiar-cmp-radius);
+  background: var(--familiar-cmp-input-bg);
+  color: var(--familiar-fg);
+  font: inherit;
+  line-height: var(--familiar-cmp-line);
+  resize: vertical;
+}
+
+.qi-field:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.qi-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-cmp-footer-pad);
+}
+
+.qi-file {
+  padding: 0 var(--familiar-cmp-chip-pad);
+  border-radius: var(--familiar-cmp-chip-radius);
+  background: var(--familiar-cmp-chip-bg);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.qi-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--familiar-cmp-footer-gap);
+}
+
+.qi-save[disabled] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
 }
 
 /* A long label is cut with an ellipsis and never touches its hint: 12 stay free before the hint column (N-97). */

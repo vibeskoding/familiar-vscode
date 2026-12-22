@@ -287,3 +287,36 @@
     animation: none;
   }
 }
+
+/* ---- a compaction in progress: the wavy line slides sideways, the context ring turns (UNMEASURED) ---- */
+@keyframes mo-wave-slide {
+  to {
+    transform: translateX(calc(-1 * var(--familiar-tx-wave-period)));
+  }
+}
+
+@keyframes mo-ring-turn {
+  from {
+    transform: rotate(-90deg);
+  }
+
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+.compacting-row .rule .wave-fill {
+  width: calc(100% + var(--familiar-tx-wave-period));
+  animation: mo-wave-slide var(--familiar-mo-dur-wave) linear infinite;
+}
+
+.cmp-ring[data-compacting="true"] .cmp-ring-svg {
+  animation: mo-ring-turn var(--familiar-mo-dur-ring) linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compacting-row .rule .wave-fill,
+  .cmp-ring[data-compacting="true"] .cmp-ring-svg {
+    animation: none;
+  }
+}

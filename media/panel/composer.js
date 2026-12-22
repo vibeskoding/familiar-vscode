@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -39,7 +39,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -88,8 +88,8 @@
   let mentionState;
   let counter = 0;
   const pending = new Map();
-  /** The ids of this panel's messages that are Queued (the agent has not started on them): the page's own copy of the host's queue. */
-  const queued = new Set();
+  /** The ids of the messages the host holds while the session works (`queue.items`): a message sent behind them is held too, so its bubble waits for the host. */
+  let held = new Set();
   /**
    * What a send promises before the CLI has answered, so the working line and the Stop button show in the frame of the press (latency, owner rule 2026-12-22):
    * `{}` from the press, `{ sentAt }` once the message is Sent or Queued. It ends when the host says the session works (the host then owns the state), when
@@ -306,9 +306,14 @@
     el.size.textContent = hidden.length ? t('cmp.hidden', { list: hidden.join(', ') }) : '';
   }
 
+  /** A live session that is not read-only, or one that Send first continues here. */
+  function canSend() {
+    return session.sendContinues === true || (session.live && !session.readOnly);
+  }
+
   function renderButtons() {
     const hasText = el.text.value.trim().length > 0 || visibleChips().length > 0;
-    const state = logic.buttons({ hasText, working: session.working, sendable: session.live && !session.readOnly, held: session.waiting === true });
+    const state = logic.buttons({ hasText, working: session.working, sendable: canSend(), held: session.waiting === true });
     el.send.hidden = state.send === 'off';
     el.stop.hidden = state.stop === 'off';
     el.queue.hidden = state.queue === 'off';
@@ -320,11 +325,12 @@
 
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    el.ring.hidden = !logic.ringVisible(percent, session.ringAt);
+    el.ring.dataset.compacting = String(Boolean(session.compacting));
+    el.ring.hidden = !(session.compacting && percent !== undefined) && !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const tone = logic.ringTone(percent);
     el.ring.dataset.tone = tone;
-    const label = t('cmp.ctx.aria', { pct: percent });
+    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
     el['ring-fill'].style.strokeDashoffset = String(RING_LENGTH * (1 - percent / 100));
@@ -451,7 +457,6 @@
   }
 
   function renderAll() {
-    renderStatus();
     renderChips();
     renderSize();
     renderButtons();
@@ -463,30 +468,47 @@
     layoutFooter();
   }
 
-  // ---------- status row and running agents ----------
+  // ---------- the header's folder and git tags ----------
 
-  /** The host's last word on the branch and the pull request (`composer.git`). */
-  let git = { branch: null, pr: null };
+  /**
+   * The session's folder and its git tags live in the header (owner, 2026-12-22): the folder home-relative, its parent muted and its last name strong; the
+   * branch (or the short sha of a detached HEAD), a linked worktree and the pull request as tags after it. The host decides what is shown and holds the path,
+   * the branch name and the URL: a click names an action (`reveal`, `copy`, `pr`), never a path. The composer shows none of it.
+   */
+  const head = Object.fromEntries(['dir', 'dir-parent', 'dir-name', 'gtags', 'gt-branch', 'gt-branch-text', 'gt-wt', 'gt-pr', 'gt-pr-text'].map((k) => [k, byId(k)]));
+  let headerDir = null;
+  let headerGit = { branch: null, linked: false, pr: null };
 
-  /** Branch and pull request in one line under the box; the branch name is cut with an ellipsis by the style. */
-  function renderStatus() {
-    const { branch, pr } = git;
-    el.branch.hidden = !branch;
+  function renderHeaderDir() {
+    if (!head.dir) return;
+    head.dir.hidden = !headerDir;
+    if (!headerDir) return;
+    head['dir-parent'].textContent = headerDir.parent;
+    head['dir-name'].textContent = headerDir.name;
+    head.dir.title = headerDir.full;
+    head.dir.setAttribute('aria-label', t('hdr.dir.aria', { path: headerDir.full }));
+  }
+
+  function renderHeaderGit() {
+    if (!head.gtags) return;
+    const { branch, linked, pr } = headerGit;
+    head['gt-branch'].hidden = !branch;
     if (branch) {
-      el['branch-text'].textContent = branch.name;
+      head['gt-branch-text'].textContent = branch.name;
       const label = t(branch.detached ? 'cmp.git.detached.aria' : 'cmp.git.aria', { name: branch.name });
-      el.branch.setAttribute('aria-label', label);
-      el.branch.title = label;
+      head['gt-branch'].setAttribute('aria-label', label);
+      head['gt-branch'].title = label;
     }
-    el.pr.hidden = !pr;
+    head['gt-wt'].hidden = !(branch && linked);
+    head['gt-pr'].hidden = !(branch && pr);
     if (pr) {
-      el['pr-text'].textContent = t('cmp.pr', { n: pr.number });
-      el.pr.dataset.state = pr.state;
-      const label = t('cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
-      el.pr.setAttribute('aria-label', label);
-      el.pr.title = label;
+      head['gt-pr-text'].textContent = t('hdr.pr', { n: pr.number });
+      head['gt-pr'].dataset.state = pr.draft ? 'DRAFT' : pr.state;
+      const label = t(pr.draft ? 'cmp.pr.aria.draft' : 'cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
+      head['gt-pr'].setAttribute('aria-label', label);
+      head['gt-pr'].title = label;
     }
-    el.status.hidden = [el.branch, el.pr].every((node) => node.hidden);
+    head.gtags.hidden = head['gt-branch'].hidden;
   }
 
   // ---------- notices ----------
@@ -506,6 +528,15 @@
       const open = h('button', { cls: 'link-button', text: t('cmp.note.waiting.open'), attrs: { type: 'button' } });
       open.addEventListener('click', () => post('composer.terminal'));
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
+    } else if (action === 'compact' && text) {
+      // A failed compaction stays until it is answered: Compact now tries again (the host queues it behind a running turn).
+      const retry = h('button', { cls: 'link-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button' } });
+      retry.addEventListener('click', () => {
+        post('composer.compact');
+        notice('', 'info');
+      });
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
+      return;
     } else el.notice.textContent = text;
     if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
@@ -891,19 +922,22 @@
     if (!session.tokens) return;
     const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
     openPop('ctx', true);
-    const block = logic.compactBlocked({ working: session.working, live: session.live, readOnly: session.readOnly });
+    const block = logic.compactBlocked({ live: session.live, readOnly: session.readOnly });
     const fill = h('div', { cls: 'cmp-bar-fill' });
     fill.style.width = `${percent}%`;
-    const button = h('button', { cls: 'cmp-pop-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button', 'aria-disabled': String(Boolean(block)) } });
+    // The button sits beside the figures (owner, 2026-12-22). It is never disabled by a running turn: the host queues `/compact` as a visible item that runs when the turn ends.
+    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.compactNow');
+    const button = h('button', { cls: 'cmp-pop-button', text: label, attrs: { type: 'button', 'aria-disabled': String(Boolean(block) || session.compacting) } });
+    if (session.working && !block && !session.compacting) button.title = t('cmp.ctx.queued');
     button.addEventListener('click', () => {
-      if (block) return;
+      if (block || session.compacting) return;
       post('composer.compact');
       closePop(true);
     });
-    const parts = [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
-      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) }),
-      h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill]), button];
-    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(block === 'busy' ? 'cmp.ctx.busy' : 'cmp.ctx.off') }));
+    const figures = h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
+      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
+    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill])];
+    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
     el.pop.replaceChildren(...parts);
     button.focus();
   }
@@ -1066,16 +1100,17 @@
   }
 
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
-  function send() {
+  /** `now` (Ctrl or Cmd+Enter): the message goes to the CLI at once, as a held item's Send now does, instead of waiting for the end of the turn. */
+  function send({ now = false } = {}) {
     const text = el.text.value;
     const shown = visibleChips();
     // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
     // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
-    if ((!text.trim() && !shown.length) || (!leaving && (!session.live || session.readOnly || session.waiting === true))) return;
+    if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
-      sendWhenNamed = true;
+      sendWhenNamed = { now };
       return;
     }
     sendWhenNamed = false;
@@ -1084,15 +1119,16 @@
     const bubble = !(side && side.name === 'btw');
     if (bubble) {
       pending.set(clientId, text);
-      if (session.working) queued.add(clientId);
       // The box's own thumbnails go with the waiting bubble, so its [Image #N] tokens draw as chips with a picture before the transcript holds the files.
       const pics = {};
       for (const chip of shown) if (chip.token && thumbs.has(chipKey(chip))) pics[chip.token] = thumbs.get(chipKey(chip));
       for (const chip of shown) if (chip.token && !(chip.token in pics)) pics[chip.token] = '';
-      const waiting = [clientId, session.working ? 'queued' : 'sending', text];
+      const waiting = [clientId, 'sending', text];
       if (Object.keys(pics).length) waiting.push(pics);
-      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
-      expectWork(text);
+      // While the session works (or messages are held) the host holds this one in its queue and draws it above the box: no bubble until it is sent.
+      const holds = !now && (session.working || held.size > 0);
+      if (!holds && window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
+      if (!holds) expectWork(text);
     }
     // The pictures go in the order of their tokens, then the other files; a chip whose token left the text is not sent and the host drops it.
     const order = logic.tokenNumbers(text);
@@ -1102,7 +1138,7 @@
       if (chip.id) post('composer.unattach', { id: chip.id });
       else if (chip.ref) cancelled.add(chip.ref);
     }
-    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept() });
+    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}) });
     el.text.value = '';
     chips = [];
     thumbs.clear();
@@ -1135,24 +1171,10 @@
     else post('composer.stop');
   }
 
-  /** Send what is queued now; the host holds this until a send in flight reached the channel. */
-  function flushQueue() {
-    if (queued.size && session.working && session.waiting !== true) post('composer.sendNow');
-  }
-
-  /**
-   * Ctrl or Cmd+Enter: the typed text is queued first, then the queue goes out at once. Idle, or in Shell state, the key is a plain send (the CLI
-   * only queues a command there).
-   */
-  function sendNowKey() {
-    const shell = isShell();
-    send();
-    if (!shell) flushQueue();
-  }
-
-  /** Take the queued messages back into the box (Up from the first line, or the button of the queue). */
-  function takeBack() {
-    if (queued.size && session.working) post('composer.takeBack');
+  /** Ctrl or Cmd+Enter: the typed text goes to the CLI at once; with an empty box the first held item does. */
+  function sendNow() {
+    if (el.text.value.trim() || chips.length) send({ now: true });
+    else if (held.size) post('queue.sendNow', { id: held.values().next().value });
   }
 
   /** Text the panel puts into the box by itself never starts a shell command: one space goes before a leading exclamation mark (FC-SHL-06). */
@@ -1209,16 +1231,10 @@
         }
       }
     }
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      sendNowKey();
-    } else if (event.key === 'ArrowUp' && !event.shiftKey && !event.isComposing && queued.size && el.text.selectionStart === 0 && el.text.selectionEnd === 0) {
-      // Up from the first line, as in the CLI: a box with its caret on the first row has nowhere to go, so the key takes the queue back.
-      event.preventDefault();
-      takeBack();
-    } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      send();
+      if (event.ctrlKey || event.metaKey) sendNow();
+      else send();
     } else if (event.key === 'Escape' && !session.working && isShell()) {
       // Esc leaves Shell state, as in the CLI; the command text stays.
       event.preventDefault();
@@ -1374,8 +1390,6 @@
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
     if (state === 'sent' || state === 'queued') boundHope();
     else if (state === 'failed') endHope(true);
-    if (state === 'queued') queued.add(clientId);
-    else queued.delete(clientId);
     if (state === 'sent') {
       pending.delete(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
@@ -1396,16 +1410,25 @@
       chosen = {};
       clearTimeout(pendingTimer);
       renderAll();
+      const tx = window.familiarTranscript;
+      if (tx && tx.setContextLimit) tx.setContextLimit(session.tokens ? session.tokens.limit : undefined);
+      if (tx && tx.setCompacting) tx.setCompacting(session.compacting);
+      if (tx && tx.setOwnCompactions) tx.setOwnCompactions(Array.isArray(session.ownCompactions) ? session.ownCompactions : []);
       // The check mark follows a switch made anywhere, the terminal included.
       if (popKind === 'model') openModelMenu(modelStep, true);
+      if (popKind === 'ctx') openCtxMenu();
       if (popKind === 'ttl') openTtlMenu();
       if (waitChanged) notice('', 'info');
     },
-    'composer.git': (msg) => {
+    'header.dir': (msg) => {
+      headerDir = isObject(msg.dir) && typeof msg.dir.name === 'string' && typeof msg.dir.parent === 'string' && typeof msg.dir.full === 'string' ? { parent: msg.dir.parent, name: msg.dir.name, full: msg.dir.full } : null;
+      renderHeaderDir();
+    },
+    'header.git': (msg) => {
       const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;
-      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
-      git = { branch, pr };
-      renderStatus();
+      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state, draft: msg.pr.draft === true } : null;
+      headerGit = { branch, linked: msg.linked === true, pr };
+      renderHeaderGit();
     },
     'composer.capabilities': (msg) => {
       if (!isObject(msg.picker) || !Array.isArray(msg.picker.families) || !isObject(msg.picker.default)) return;
@@ -1455,7 +1478,7 @@
       }
       renderAll();
       saveDraft();
-      if (sendWhenNamed && chips.every((c) => c.id)) send();
+      if (sendWhenNamed && chips.every((c) => c.id)) send(sendWhenNamed);
     },
     'composer.context': (msg) => {
       const next = isObject(msg.context) ? msg.context : null;
@@ -1477,6 +1500,14 @@
       }
       notice(String(msg.text || ''), msg.tone, msg.action);
     },
+    // The host's held queue: a message it holds is no waiting bubble (its item is drawn above the box), and a bubble drawn for one that was held after all goes.
+    'queue.items': (msg) => {
+      held = new Set(Array.isArray(msg.items) ? msg.items.filter((i) => isObject(i) && typeof i.id === 'string').map((i) => i.id) : []);
+      for (const id of held) {
+        pending.delete(id);
+        if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(id);
+      }
+    },
     'composer.focus': () => el.text.focus(),
     // Text the user chose with a click (a digest button with Shift, Undo, Something else): after the draft and a blank line, never replacing it; the caret goes after it.
     'composer.insert': (msg) => {
@@ -1493,7 +1524,6 @@
     // A bubble that is not going out (a digest send refused): it goes, and the box keeps what the user typed.
     'input.dropped': (msg) => {
       pending.delete(msg.clientId);
-      queued.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
       saveDraft();
@@ -1520,29 +1550,11 @@
       }
       saveDraft();
     },
-    // The CLI gave the queued entries back: their bubbles go and their text goes into the box ahead of what is typed there, one entry per line.
-    'composer.takenBack': (msg) => {
-      const items = Array.isArray(msg.items) ? msg.items.filter((i) => isObject(i) && typeof i.clientId === 'string' && typeof i.text === 'string') : [];
-      if (!items.length) return;
-      for (const item of items) {
-        pending.delete(item.clientId);
-        queued.delete(item.clientId);
-        unsent = unsent.filter((u) => u.clientId !== item.clientId);
-        if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(item.clientId);
-      }
-      const back = plain(items.map((i) => i.text).join('\n'));
-      el.text.value = el.text.value ? `${back}\n${el.text.value}` : back;
-      el.text.setSelectionRange(back.length, back.length);
-      renderAll();
-      saveDraft();
-      el.text.focus();
-    },
     // Nothing was written (a refusal): the bubble goes and the text returns to the box.
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
       pending.delete(msg.clientId);
-      queued.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
       el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
@@ -1597,8 +1609,11 @@
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
-  el.branch.addEventListener('click', () => post('composer.git', { action: 'copy' }));
-  el.pr.addEventListener('click', () => post('composer.git', { action: 'pr' }));
+  if (head.dir) {
+    head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));
+    head['gt-branch'].addEventListener('click', () => post('header.act', { action: 'copy' }));
+    head['gt-pr'].addEventListener('click', () => post('header.act', { action: 'pr' }));
+  }
   el.pop.addEventListener('keydown', popKey);
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
@@ -1608,8 +1623,6 @@
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });
-  window.addEventListener('familiar:sendNow', () => flushQueue());
-  window.addEventListener('familiar:takeBack', () => takeBack());
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 

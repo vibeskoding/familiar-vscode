@@ -89,7 +89,7 @@ test('footer facts come from the transcript tail: mode, model, effort, context a
   }
 });
 
-test('a working session keeps the clock and the menu disables Compact with its reason', async () => {
+test('a working session keeps the clock and the menu offers Compact as queued', async () => {
   const input = makeInput();
   input.state.records = [reply()];
   input.state.row.row.state = 'working';
@@ -100,7 +100,7 @@ test('a working session keeps the clock and the menu disables Compact with its r
     assert.deepEqual([facts.working, facts.clock.visible], [true, true]);
     await waitFor(() => panel.got('composer.commands').length > 0, 'the command list');
     const compact = panel.got('composer.menu').at(-1).sections.flatMap((s) => s.rows).find((r) => r.id === 'compact');
-    assert.deepEqual([compact.state, compact.hint], ['disabled', 'Wait for the turn to end']);
+    assert.deepEqual([compact.state, compact.hint], ['enabled', 'Queued: runs when the turn ends']);
   } finally {
     t.cleanup();
   }
@@ -222,76 +222,6 @@ test('retry: asks the channel; an unknown message says so', async () => {
     input.state.retryResult = { status: 'unknown' };
     panel.send({ v: 1, type: 'composer.retry', clientId: 'c9' });
     await waitFor(() => notices(panel).length > 0, 'a note');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('send now: asks the channel once, says nothing when it went out, and a refusal while the session waits shows the reason', async () => {
-  const { t, panel, input } = await open();
-  try {
-    panel.send({ v: 1, type: 'composer.sendNow' });
-    await waitFor(() => input.calls.sendNow.length > 0, 'send now');
-    assert.deepEqual(input.calls.sendNow, [sid(1)]);
-    await flush();
-    assert.deepEqual(notices(panel), []);
-    input.state.sendNowResult = { status: 'refused', reason: 'waiting' };
-    panel.send({ v: 1, type: 'composer.sendNow' });
-    await waitFor(() => notices(panel).length > 0, 'the waiting note');
-    input.state.sendNowResult = { status: 'failed' };
-    panel.send({ v: 1, type: 'composer.sendNow' });
-    await waitFor(() => notices(panel).length > 1, 'the failure note');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('send now reaches the channel at once, even while a send is stuck: the host never waits behind it (the channel orders the two)', async () => {
-  const input = makeInput();
-  const order = [];
-  let release;
-  input.send = async () => { await new Promise((r) => { release = r; }); order.push('send'); return { status: 'queued' }; };
-  input.sendNow = async () => { order.push('sendNow'); return { status: 'pending' }; };
-  const { t, panel } = await open({ input });
-  try {
-    panel.send({ v: 1, type: 'composer.send', text: 'later', clientId: 'c1', attachments: [] });
-    panel.send({ v: 1, type: 'composer.sendNow' });
-    await waitFor(() => order.length === 1, 'send now');
-    assert.deepEqual(order, ['sendNow'], 'not held behind the send');
-    release();
-    await waitFor(() => order.length === 2, 'both');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('take back: the page gets the original text of each entry, oldest first, and the entries are forgotten by the host', async () => {
-  const { t, panel, input, entry } = await open();
-  try {
-    panel.send({ v: 1, type: 'composer.send', text: 'first', clientId: 'q1', attachments: [] });
-    await waitFor(() => input.calls.send.length === 1, 'the send');
-    input.state.takeBackResult = { status: 'taken', items: [{ clientId: 'q1', text: 'first\n@/x/y' }] };
-    panel.send({ v: 1, type: 'composer.takeBack' });
-    await waitFor(() => panel.got('composer.takenBack').length > 0, 'the take back');
-    assert.deepEqual(panel.got('composer.takenBack')[0].items, [{ clientId: 'q1', text: 'first' }]);
-    assert.equal(t.panels.composer.state(entry).pending.has('q1'), false);
-    input.state.takeBackResult = { status: 'nothing' };
-    panel.send({ v: 1, type: 'composer.takeBack' });
-    await flush();
-    await flush();
-    assert.equal(panel.got('composer.takenBack').length, 1, 'nothing taken, nothing posted');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('take back while the session waits refuses with the waiting reason and posts nothing', async () => {
-  const { t, panel, input } = await open();
-  try {
-    input.state.takeBackResult = { status: 'refused', reason: 'waiting' };
-    panel.send({ v: 1, type: 'composer.takeBack' });
-    await waitFor(() => notices(panel).length > 0, 'the note');
-    assert.equal(panel.got('composer.takenBack').length, 0);
   } finally {
     t.cleanup();
   }
@@ -572,7 +502,7 @@ test('model, effort and ultracode are the CLI\'s own commands, typed visibly thr
   }
 });
 
-test('compact: sent when the footer allows it; ignored while working or for a session that is not live', async () => {
+test('compact: sent when the footer allows it; while a turn works it is queued as a visible item, never silently dropped', async () => {
   const { t, panel, input } = await open();
   try {
     panel.send({ v: 1, type: 'composer.compact' });
@@ -582,9 +512,11 @@ test('compact: sent when the footer allows it; ignored while working or for a se
     input.state.row.state = 'working';
     await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
     panel.send({ v: 1, type: 'composer.compact' });
-    await flush();
-    await flush();
-    assert.equal(input.calls.send.length, 1);
+    await waitFor(() => input.calls.send.length === 2, 'the queued compact');
+    assert.equal(input.calls.send[1][1], '/compact');
+    const pending = panel.got('input.pending').flatMap((m) => m.items).filter((i) => i.text === '/compact' && i.state === 'queued');
+    assert.equal(pending.length, 1, 'the page was told to draw one queued item');
+    assert.ok(input.calls.send[1][2] === pending[0].clientId, 'sent under the same client id, so its delivery follows the bubble');
   } finally {
     t.cleanup();
   }

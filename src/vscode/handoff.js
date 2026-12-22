@@ -20,8 +20,6 @@ const MOVE_HERE = 'Move to This Project';
 const MOVE_TO_FOLDER = 'Change Directory…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
 const ATTACH_TO_TERMINAL = 'Open in Terminal';
-// Shown when the Claude Code panel already runs the session: attaching a second process to it would fork the conversation.
-const HELD_BY_OFFICIAL_PANEL = 'Open in the Claude Code panel, or close it there first';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
 // Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
@@ -494,10 +492,12 @@ class Handoff {
    * Chat panel -> background, after its process ended: same id, the interrupted step continues when it was working.
    * The session's cross-process lock is taken first and held until the launch settles: a second extension host that
    * reacted to the same close finds it held and does nothing, and one that comes later finds the job in a fresh listing.
+   * `explicit` (the user's Continue here) runs with the hand-off switch off and never sends a continuation prompt.
    */
-  async toBackground(s, label, wasBusy) {
+  async toBackground(s, label, wasBusy, { explicit = false } = {}) {
     const { life, runClaude, tick } = this.deps;
-    if (!switches.isOfficialPanelOn() || !isTrusted() || this.handing.has(s.sessionId)) return;
+    if (!switches.isOfficialPanelOn() && !explicit) return;
+    if (!isTrusted() || this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     let release;
     try {
@@ -514,7 +514,7 @@ class Handoff {
       const reopened = chatTabs().some((t) => t.label === label) && !model.panelChatWithLabel(now, label, s.sessionId);
       if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid)) || reopened) return;
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
-      const prompt = wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
+      const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
       await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
@@ -527,37 +527,14 @@ class Handoff {
   }
 
   /**
-   * The rows of `s` that the Claude Code panel holds (this window's panel or another window's), per the latest listing (not per the
-   * clicked row, which can be a search hit or a row built before it was opened); the row's own marks count only when the session
-   * is not listed at all. O(sessions).
-   */
-  panelHolder(s) {
-    const listed = this.rowsOf(s);
-    return (listed.length ? listed : [s]).find((r) => r.inPanel || r.inOtherWindow);
-  }
-
-  /**
-   * True when `s` is held by the Claude Code panel, after dealing with it: with the Claude Code panel switch on, that chat is shown
-   * (its tab, or its window); with it off, a one-line refusal says so and nothing is opened, because a second process on one
-   * conversation would fork it. O(sessions).
-   */
-  async heldByClaudePanel(s) {
-    if (!this.panelHolder(s)) return false;
-    if (switches.isOfficialPanelOn()) await this.focusIfOpen(s);
-    else notify.info(HELD_BY_OFFICIAL_PANEL);
-    return true;
-  }
-
-  /**
    * Default action (click on a row, Open, a notification button, `familiar.open`): the Familiar panel of this window, whatever the
    * session's folder (this project, a folder below it, or one outside every open folder: no window is opened and no question asked).
-   * A session the Claude Code panel holds is not opened a second time (see `heldByClaudePanel`); an empty chat has nothing to open.
-   * A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens: its tab is read-only
+   * An empty chat has nothing to open. A session held by the Claude Code panel (this window or another), or running where Familiar
+   * cannot identify it (a terminal, a window without Familiar), opens too: its tab is read-only
    * while the process holds it (FC-SES-06, FC-OPN-04, Q-11), so nothing is typed into it. Never stops, starts or attaches anything itself.
    */
   async open(s) {
     await this.claim(s);
-    if (await this.heldByClaudePanel(s)) return;
     if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;

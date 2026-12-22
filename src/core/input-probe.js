@@ -3,6 +3,7 @@
 // restored draft may still sit in the prompt (finding S2, Ctrl+U before a paste), and the session's mode, model, effort and context use.
 // The transcript is the CLI's own, undocumented format: every field is read defensively and a record that does not fit is skipped.
 const cacheClock = require('./cache-clock');
+const { isMidTurnMessage, contentOf } = require('./queued-command');
 
 const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>', '<bash-stdout>'];
 /** A shell command (typed with a leading !) is recorded as a user record `<bash-input> cmd</bash-input>`, then `<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>` (observed 2026-12-22). */
@@ -26,7 +27,7 @@ function parseTail(text) {
 
 /** The text of a user record's content (a string, or the text blocks of an array); '' when it holds a tool result or anything else. */
 function userText(record) {
-  const content = record.message && record.message.content;
+  const content = contentOf(record);
   if (typeof content === 'string') return content;
   if (!Array.isArray(content) || content.some((b) => b && b.type === 'tool_result')) return '';
   return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
@@ -44,6 +45,7 @@ function pictureOnly(record) {
  */
 function inputKind(record) {
   if (record && record.type === 'system' && record.subtype === 'local_command') return String(record.content || '').startsWith('<command-name>') ? 'command' : undefined;
+  if (isMidTurnMessage(record)) return record.isSidechain ? undefined : 'prompt';
   if (!record || record.type !== 'user' || record.isSidechain || record.isMeta) return undefined;
   const text = userText(record);
   if (!text) return pictureOnly(record) && record.rowSource !== 'harness' ? 'prompt' : undefined;
@@ -93,6 +95,8 @@ function interruptedSince(records, sinceMs) {
 function draftMayRemain(records, { nowMs, minAgeMs = 0 } = {}) {
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const record = records[i];
+    // A message taken mid-turn went into the running turn: it is no draft in the box.
+    if (record.type === 'attachment') continue;
     if (record.type === 'assistant' && cacheClock.isReply(record)) return false;
     const kind = inputKind(record);
     if (kind === 'interrupt' || kind === 'command') return false;

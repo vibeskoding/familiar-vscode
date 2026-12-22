@@ -82,7 +82,7 @@ test('the shared test builder of composer.session fills every field of the schem
 
 test('outbound: session, menu, notice and delivery payloads validate; a bad payload is a programming error', () => {
   const clock = { visible: true, state: 'warm', minutes: 5, ttl: '5m' };
-  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, tasks: 0, ctx: '5/10 50%', ctxWords: 'Context: 5 of 10 tokens used, 50 percent', clock, ttlSetting: '1h', ttlSupported: true, ttlLocked: false, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
+  const body = { compacting: false, ownCompactions: [], live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, tasks: 0, ctx: '5/10 50%', ctxWords: 'Context: 5 of 10 tokens used, 50 percent', clock, ttlSetting: '1h', ttlSupported: true, ttlLocked: false, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
   assert.equal(protocol.message('composer.session', body).live, true);
   assert.throws(() => protocol.message('composer.session', { ...body, mode: 7 }), /does not fit/);
   assert.throws(() => protocol.message('input.delivery', { clientId: 'c', state: 'lost' }), /does not fit/);
@@ -134,7 +134,7 @@ test('menu: Compact follows the composer rules (busy, ended), the agents row sho
   const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
   const registry = undefined;
   assert.equal(find(menu.build({ registry, facts: { live: true } }), 'compact').state, 'enabled');
-  assert.deepEqual([find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').state, find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').hint], ['disabled', 'Wait for the turn to end']);
+  assert.deepEqual([find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').state, find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').hint], ['enabled', 'Queued: runs when the turn ends']);
   assert.equal(find(menu.build({ registry, facts: { live: false } }), 'compact').hint, 'Not available in this session');
   assert.equal(find(menu.build({ registry, facts: { live: true, readOnly: true } }), 'compact').state, 'disabled');
   assert.equal(find(menu.build({ facts: { agents: 3 } }), 'agents').value, '3');
@@ -179,7 +179,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID, cwd: '/w' };
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
-    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high',
+    live: true, compacting: false, ownCompactions: [], working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high',
     tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', ctxWords: 'Context: 150 thousand of 200 thousand tokens used, 75 percent', clock: { visible: true, state: 'warm', minutes: 58, ttl: '1h' }, ttlSetting: null, ttlSupported: true, ttlLocked: false, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));

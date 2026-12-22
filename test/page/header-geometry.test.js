@@ -1,6 +1,6 @@
 'use strict';
 // The header, the column and the waiting strip against the measured values (LC-241, LC-246, LC-274 to LC-277, LC-245, LC-150, Q-21) in a real browser at
-// 320, 400, 600, 900 and 1190 px: title 14 / 600 on the column's left edge; one column of at most 767 shared by header, transcript and composer; header
+// 320, 400, 600, 900 and 1190 px: the folder (14 px, name 600) on the column's left edge; one column of at most 767 shared by header, transcript and composer; header
 // 35 high with the 1 px divider; pill 23 high, signs on both figures, added and edge colours; the pill first (it drops at 400 px and below), then the approvals
 // button (pill right edge 18 to its glyph centre, then the 30 pitch), every vendor control on its place (bookmark, history
 // and new session on the 30 pitch, last glyph centre 6 inside); the waiting strip's glyph and spacing (now only the bypass words).
@@ -37,6 +37,7 @@ async function open(width, { diff = DIFF, notice = 'none', approvals = WATCHING 
   await browser.load(page);
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post({ type: 'init', state: { title: 'Fix parser crash' }, diff, controls: { addDir: 'enabled', newChat: 'enabled' } });
+  await page.post({ type: 'header.dir', dir: { parent: '~/Developer/vibeskoding/', name: 'familiar-vscode', full: '/home/u/Developer/vibeskoding/familiar-vscode' } });
   await page.post({ type: 'card.init', notice });
   if (approvals) await page.post(approvals);
   await page.frames();
@@ -47,19 +48,19 @@ const rect = (page, selector) => page.evaluate(`(() => { const n = document.quer
 const near = (actual, expected, tolerance, what) => assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual} is not within ${tolerance} of ${expected}`);
 
 for (const width of [320, 400, 600, 900, 1190]) {
-  test(`${width} px: title 14 / 600 on the column's left edge; the header, the composer and the cards share one column of at most 767; the header is 35 high`, { skip }, async () => {
+  test(`${width} px: the folder 14 / 600 on the column's left edge; the header, the composer and the cards share one column of at most 767; the header is 35 high`, { skip }, async () => {
     const page = await open(width);
     try {
-      const title = await page.evaluate("(() => { const s = getComputedStyle(document.getElementById('title')); return { size: s.fontSize, weight: s.fontWeight }; })()");
+      const title = await page.evaluate("(() => { const s = getComputedStyle(document.getElementById('dir')); const n = getComputedStyle(document.getElementById('dir-name')); return { size: s.fontSize, weight: n.fontWeight }; })()");
       assert.deepEqual(title, { size: '14px', weight: '600' });
       const expected = Math.min(767, width - 50);
       const header = await rect(page, '.header-inner');
       const composer = await rect(page, '#composer-region');
-      const titleBox = await rect(page, '#title');
+      const titleBox = await rect(page, '#dir');
       near(header.width, expected, 0.5, 'header column width');
       near(composer.width, expected, 0.5, 'composer column width');
       near(composer.left, header.left, 0.5, 'composer and header left edges');
-      near(titleBox.left, header.left, 0.5, 'title on the column left edge');
+      near(titleBox.left, header.left, 0.5, 'the folder on the column left edge');
       near(header.left + header.width / 2, width / 2, 3, 'column centred (LC-241)');
       const block = await rect(page, '.header');
       near(block.height, 35, 0.1, 'header block height (divider included)');
@@ -91,7 +92,7 @@ for (const width of [320, 400, 600, 900, 1190]) {
       near(menu.cx - newChat.cx, 30, 0.1, 'new session to session menu pitch');
       near(header.right - menu.cx, 6, 0.6, 'last glyph centre inside the column right edge');
       assert.equal(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth && document.getElementById('header').scrollWidth <= window.innerWidth"), true, 'the header does not overflow');
-      const title = await rect(page, '#title');
+      const title = await rect(page, '#dir');
       if (width <= 400) {
         assert.equal(pill.width, 0, 'the diff pill drops at 400 px and below (display none)');
         assert.ok(title.right <= approvals.left + 0.5 && title.width >= 0, 'the title gives way (it truncates) before any button does');
@@ -99,7 +100,7 @@ for (const width of [320, 400, 600, 900, 1190]) {
       }
       near(pill.height, 23, 0.1, 'pill height');
       near(approvals.cx - pill.right, 18, 0.6, 'pill right edge to the approvals centre');
-      assert.ok(title.right <= pill.left + 0.5 && pill.right <= approvals.left, 'order: title, pill, approvals');
+      assert.ok(title.right <= pill.left + 0.5 && pill.right <= approvals.left, 'order: folder, pill, approvals');
       const figures = await page.evaluate("(() => { const a = document.getElementById('pill-added'); const r = document.getElementById('pill-removed'); const p = getComputedStyle(document.getElementById('pill')); return { added: a.textContent, removed: r.textContent, minus: r.textContent.codePointAt(0), addedColour: getComputedStyle(a).color, edge: p.borderTopColor, radius: p.borderTopLeftRadius }; })()");
       assert.equal(figures.added, '+589');
       assert.equal(figures.minus, 0x2212, 'a true minus, not a hyphen');
@@ -129,7 +130,7 @@ for (const width of [320, 400, 600, 900]) {
   });
 }
 
-test('the focus order is pill, approvals, decisions, bookmark, history, new session, session menu; the pill showing moves no button', { skip }, async () => {
+test('the focus order is folder, pill, approvals, decisions, bookmark, history, new session, session menu; the pill showing moves no button', { skip }, async () => {
   const page = await open(600, { diff: null });
   try {
     const before = await rect(page, '#approvals');
@@ -139,7 +140,7 @@ test('the focus order is pill, approvals, decisions, bookmark, history, new sess
     await page.post({ type: 'digest.counts', v: 1, waiting: 2, decided: 5, scanning: false, enabled: true });
     await page.frames();
     const order = await page.evaluate("[...document.querySelectorAll('.header button')].filter((b) => !b.hidden && getComputedStyle(b).display !== 'none' && !b.closest('[hidden]')).map((b) => b.id)");
-    assert.deepEqual(order.slice(0, 7), ['pill', 'approvals', 'decisions', 'bookmark', 'history', 'new-chat', 'session-menu-button']);
+    assert.deepEqual(order.slice(0, 8), ['dir', 'pill', 'approvals', 'decisions', 'bookmark', 'history', 'new-chat', 'session-menu-button']);
     assert.equal(await page.evaluate("document.querySelectorAll('.header [tabindex]:not([tabindex=\\'-1\\'])').length"), 0, 'no positive tabindex reorders them');
   } finally {
     await page.close();

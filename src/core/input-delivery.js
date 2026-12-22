@@ -80,7 +80,7 @@ class DeliveryTracker {
       .map((i) => ({ clientId: i.clientId, text: i.text, sentAt: i.sentAt }));
   }
 
-  /** The CLI took the message back out of its queue: forget it without a state change (the panel puts its text in the box). */
+  /** Forget a message without a state change: a send that wrote nothing (the panel takes its bubble back). */
   take(clientId) {
     return this.items.delete(clientId);
   }

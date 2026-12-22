@@ -6,15 +6,17 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const host = require('../../src/core/host');
-const { PrLookup, parsePr } = require('../../src/core/pr-lookup');
+const { PrLookup, parsePr, TTL_MS, TIMEOUT_MS } = require('../../src/core/pr-lookup');
 const { tempDir, cleanup } = require('./helpers');
 
 test.after(cleanup);
 
-const GOOD = JSON.stringify({ number: 15, url: 'https://github.com/vibeskoding/familiar-vscode/pull/15', state: 'OPEN' });
+const GOOD = JSON.stringify({ number: 15, url: 'https://github.com/vibeskoding/familiar-vscode/pull/15', state: 'OPEN', isDraft: false });
 
 test('parsePr: the three states and the shape checks', () => {
-  assert.deepEqual(parsePr(GOOD), { number: 15, url: 'https://github.com/vibeskoding/familiar-vscode/pull/15', state: 'OPEN' });
+  assert.deepEqual(parsePr(GOOD), { number: 15, url: 'https://github.com/vibeskoding/familiar-vscode/pull/15', state: 'OPEN', draft: false });
+  assert.equal(parsePr(GOOD.replace('false', 'true')).draft, true, 'a draft');
+  assert.equal(parsePr(GOOD.replace(',"isDraft":false', '')).draft, false, 'no isDraft field: not a draft');
   assert.equal(parsePr(GOOD.replace('OPEN', 'MERGED')).state, 'MERGED');
   assert.equal(parsePr(GOOD.replace('OPEN', 'CLOSED')).state, 'CLOSED');
   const bad = ['', 'not json', 'null', '[]', '{}', GOOD.replace('OPEN', 'DRAFT'), GOOD.replace('15', '0'), GOOD.replace('15', '1.5'), GOOD.replace('"number":15', '"number":"15"'),
@@ -28,12 +30,12 @@ function clocked(run, options = {}) {
   return { lookup, clock };
 }
 
-test('lookup: asks `gh pr view --json number,url,state` in the folder and keeps the answer for the time to live', async () => {
+test('lookup: asks `gh pr view --json number,url,state,isDraft` in the folder and keeps the answer for the time to live', async () => {
   const calls = [];
   const { lookup, clock } = clocked(async (file, args, options) => { calls.push([file, args, options.cwd]); return GOOD; }, { ttlMs: 1000 });
   assert.equal(lookup.cached('/w', 'main'), undefined);
   assert.equal((await lookup.lookup('/w', 'main')).number, 15);
-  assert.deepEqual(calls[0].slice(0, 3), ['gh', ['pr', 'view', '--json', 'number,url,state'], '/w']);
+  assert.deepEqual(calls[0].slice(0, 3), ['gh', ['pr', 'view', '--json', 'number,url,state,isDraft'], '/w']);
   await lookup.lookup('/w', 'main');
   assert.equal(calls.length, 1, 'kept');
   assert.equal(lookup.cached('/w', 'main').number, 15);
@@ -92,4 +94,9 @@ test('real host.run: a fake gh that answers, one that fails, one that hangs (kil
   assert.ok(Date.now() - started < 5000, 'a hanging gh does not hold the lookup');
   assert.equal(await new PrLookup({ run: host.run, program: () => path.join(cwd, 'no-such-gh') }).lookup(cwd, 'main'), null);
   assert.equal(await new PrLookup({ run: host.run, program: () => ok.file }).lookup(path.join(cwd, 'gone'), 'main'), null, 'a folder that is gone');
+});
+
+test('the owner\'s limits: an answer is kept 60 s, a call is cut at 5 s', () => {
+  assert.equal(TTL_MS, 60 * 1000);
+  assert.equal(TIMEOUT_MS, 5000);
 });

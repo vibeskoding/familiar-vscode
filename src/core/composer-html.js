@@ -15,6 +15,7 @@ function button({ id, icon, label, cls = 'cmp-btn', extra = '', text = '' }) {
 /** The composer region as HTML. `t(key)` is the copy lookup. O(1): a fixed amount of markup. */
 function composerHtml(t) {
   return `<footer class="composer-region" id="composer-region">
+  <div class="qi-list" id="cmp-queue-items" role="list" aria-label="${esc(t('queue.aria'))}" hidden></div>
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
   <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
@@ -38,10 +39,6 @@ function composerHtml(t) {
       ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
-  </div>
-  <div class="cmp-status" id="cmp-status" role="group" aria-label="${esc(t('cmp.status.aria'))}" hidden>
-    ${button({ id: 'cmp-branch', icon: 'git-branch', label: t('cmp.git.aria'), cls: 'cmp-stat cmp-branch', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-branch-text"></span>' })}
-    ${button({ id: 'cmp-pr', icon: 'git-pull-request', label: t('cmp.pr.aria'), cls: 'cmp-stat cmp-pr', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-pr-text"></span>' })}
   </div>
 </footer>`;
 }

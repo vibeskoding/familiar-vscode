@@ -116,8 +116,8 @@ test('header order: the button sits after the title and before the pill, a 28 bo
       const box = (id) => document.getElementById(id).getBoundingClientRect();
       return { ids, todo: box('todo'), next: box('approvals').width ? box('approvals') : box('bookmark'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
     })())`));
-    assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('title') && m.ids.indexOf('todo') < m.ids.indexOf('actions'), `order ${m.ids}`);
-    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 5)'), ['title', 'hdr-ctx', 'todo', 'pill', 'approvals'], 'title, context text, task list, pill, approvals');
+    assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('hdr-ctx') && m.ids.indexOf('todo') < m.ids.indexOf('actions'), `order ${m.ids}`);
+    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 7)'), ['dir', 'gtags', 'title', 'hdr-ctx', 'todo', 'pill', 'approvals'], 'folder, git tags, title (the leftover room), context text, task list, pill, approvals');
     assert.equal(m.todo.width, 28);
     assert.equal(m.todo.height, 28);
     assert.equal(m.glyph, 16);

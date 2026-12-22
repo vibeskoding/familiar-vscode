@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-59 commands and 22 settings in total.
+59 commands and 23 settings in total.
 
 ### Added
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The status column of the session tree is even: a working session shows a ring of the size and weight of the dot and ring bullets with a turning arc in Familiar's amber (a light and a dark file in `media/`), instead of the larger, thinner blue spinner. The row's description and screen-reader label still say "Working"; the arc stops under reduced motion.
 
 ### Fixed
+- Clicking a session that is open in the Claude Code panel no longer ends in a notice: it opens in the Familiar panel to read, with a banner above the composer. For a chat tab of this window, Continue here (or just Send) closes the tab and continues the session in the background.
 - The chat panel feels instant when you press Send: the working line (verb and dots) and the Stop button show in the same frame as your message instead of up to 5 s later, and they follow the real turn (a listing of the CLI at each change of the transcript) instead of the views' 5 s poll. Typing a slash command or a shell line promises nothing.
 - Sending is faster: the first byte goes to the session about 250 ms after the press instead of 535 ms (the attach reports when the CLI has started, with the fixed 400 ms wait kept as the fallback), and a message turns Sent the moment its record is in the transcript instead of up to 100 ms later.
 - The transcript tail polls every 100 ms instead of 500 ms when the file watcher cannot be trusted (a remote or network file system, an exhausted watch limit).
@@ -46,8 +47,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Both settings above default to ON in the development line (owner order, 2026-12-22, who accepted the dogfood period the independent review asked for), so approvals work without a click: the first Familiar tab of a profile shows one information notice ("Familiar now watches approval requests of Claude Code sessions started in Visual Studio Code terminals. Turn off in settings.") instead of the earlier question; **Familiar: Stop Approval Cards in Terminals** and the settings still turn them off. The release preflight (`tools/release/key-route-approval.js`) fails a release while `familiar.cards.keyAnswers` has `"default": true` unless `docs/security/key-route-release-approval.md` records the owner's written approval (date, owner, the commit and the CLI range it covers, B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result) and names `familiar.cards.terminalSessions` while that one defaults to true.
 - The approval hook of terminal sessions waits for an answer only when a Familiar tab for the session shows the request: the panel acknowledges it within moments, and without an acknowledgement in 2 seconds the hook lets the terminal (or a `claude -p` run) decide, so scripts are not held up for ten minutes.
 - A session that waits in a terminal Familiar cannot answer (an external terminal, the Claude Code panel) shows a read-only card in its Familiar tab: the full request and the line "This request is waiting in the terminal where the session started". It has no button and writes nothing; it reads the CLI's own session file and the session's transcript.
+- When a message fails with "Prompt is too long" and the CLI does not compact by itself, Familiar sends `/compact` once and queues the failed message again as a visible item (setting `familiar.autoCompact`, on by default; it never repeats for the same error, and a failed compaction shows a Compact now retry).
+- A compaction is drawn as a wavy rule with "Compacted · 97% of 1M context · 14:32" ("Auto-compacted" when the CLI did it), the summary folded under it; while it runs the transcript shows a Compacting conversation row and the context ring turns.
+- In the context popover Compact now sits beside the figures and is never disabled by a running turn: it waits in the queue and runs when the turn ends.
 
-57 commands and 22 settings in total (5 commands and 9 settings added).
+57 commands and 23 settings in total (5 commands and 10 settings added).
 
 ### Fixed
 - Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).

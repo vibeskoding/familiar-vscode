@@ -23,6 +23,7 @@ const { Moving } = require('./moving');
 const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
+const { ClaudeHold } = require('./claude-hold');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
 const { stableRows } = require('./stable-rows');
@@ -485,6 +486,7 @@ function activate(context) {
     moveToFolder: (s, options) => moving.runToFolder(s, options),
     acquireLock: (sessionId) => lock.acquire(sessionId),
   });
+  panels.composer.claudeHold = new ClaudeHold({ handoff, agents, life });
   const tabs = new Tabs({ data, handoff, tick });
 
   // ---------- requests from other windows ----------

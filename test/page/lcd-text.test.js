@@ -54,6 +54,7 @@ async function open(dpr) {
   await page.evaluate(`(() => { const v = ${JSON.stringify(DARK)}; for (const k in v) document.documentElement.style.setProperty(k, v[k]); document.body.style.background = '#1f1f1f'; return true; })()`);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 1", { what: 'the items' });
   await page.waitFor('window.familiarComposer', { what: 'the composer' });
+  await page.post({ type: 'header.dir', dir: { parent: '~/Developer/', name: 'familiar-vscode', full: '/home/u/Developer/familiar-vscode' } });
   await page.evaluate('document.getElementById("tx-scroller").scrollTop = 1200, true');
   await page.waitFor('document.getAnimations().length === 0', { what: 'the enter animations to end' });
   await page.frames();
@@ -71,7 +72,7 @@ for (const dpr of [1, 2]) {
   test(`DPR ${dpr}: transcript body text and bubble text carry subpixel colour fringes, like the header`, { skip }, async () => {
     const page = await open(dpr);
     try {
-      const header = await share(page, '#title');
+      const header = await share(page, '#dir-name');
       const body = await share(page, '.tx-item:not(.user) p');
       const bubble = await share(page, '.tx-item.user .bubble-text');
       assert.ok(header.share >= MIN_SHARE * 0.5 && header.ink > 100, `the header is the reference: ${JSON.stringify(header)}`);

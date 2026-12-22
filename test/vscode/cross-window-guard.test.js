@@ -488,7 +488,7 @@ test('recorded shape, a registered window is recognised even though its process 
 const stale = (cwd, over = {}) => ({ kind: 'saved', sessionId: SESSION_ID, cwd, name: 'Chat', ...over });
 
 for (const [name, mark, focused] of [['another window', { inOtherWindow: true }, 'window'], ['this window\'s panel', { inPanel: true }, 'panel']]) {
-  for (const command of ['open', 'openInChatPanel']) {
+  for (const command of ['openInChatPanel']) {
     test(`L-8: ${command} on a stale row of a chat the latest listing shows open in ${name} starts nothing and shows that chat`, async () => {
       const t = setup(({ cwd }) => [live(cwd, mark)]);
       try {

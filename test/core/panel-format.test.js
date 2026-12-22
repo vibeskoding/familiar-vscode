@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { figure, duration, size, WHOLE_THOUSANDS_FROM, MILLIONS_FROM } = require('../../src/core/panel-format');
+const format = require('../../src/core/panel-format');
 const { formatCount } = require('../../src/core/diffstat');
 const { copy } = require('../../src/core/panel-copy');
 
@@ -51,4 +52,28 @@ test('tokens: the agent tally writes thousands with one decimal even above 10k (
   assert.equal(tokens(0, t), '0');
   assert.throws(() => tokens(-1, t), RangeError);
   assert.throws(() => tokens(1.5, t), RangeError);
+});
+
+test('localStamp: the local HH:mm, the full time with its offset and the same instant in UTC, across zones and midnight', () => {
+  const at = Date.UTC(2026, 11, 22, 7, 32, 59);
+  assert.deepEqual(format.localStamp(at, 420), { hm: '14:32', full: '2026-12-22 14:32 +07:00', utc: '2026-12-22 07:32Z' });
+  assert.deepEqual(format.localStamp(at, 0), { hm: '07:32', full: '2026-12-22 07:32 +00:00', utc: '2026-12-22 07:32Z' });
+  assert.deepEqual(format.localStamp(at, -210), { hm: '04:02', full: '2026-12-22 04:02 -03:30', utc: '2026-12-22 07:32Z' });
+  assert.deepEqual(format.localStamp(at, 345), { hm: '13:17', full: '2026-12-22 13:17 +05:45', utc: '2026-12-22 07:32Z' });
+  const late = Date.UTC(2026, 11, 31, 20, 5, 0);
+  assert.equal(format.localStamp(late, 420).full, '2027-01-01 03:05 +07:00', 'the date rolls over with the offset');
+  assert.equal(format.localStamp(Date.UTC(2028, 1, 29, 23, 59, 0), -720).full, '2028-02-29 11:59 -12:00');
+  for (const bad of [0, -5, NaN, undefined, null, '2026-12-22']) assert.equal(format.localStamp(bad, 0), undefined, String(bad));
+  assert.match(format.localStamp(at).full, /^2026-12-2[12] \d{2}:\d{2} [+-]\d{2}:\d{2}$/, 'no offset given: the machine zone');
+});
+
+test('windowFor: the session window, the large one when the figure does not fit, 200k when nothing is known', () => {
+  assert.equal(format.windowFor(150000, 200000), 200000);
+  assert.equal(format.windowFor(200000, 200000), 200000, 'exactly the window fits it');
+  assert.equal(format.windowFor(200001, 200000), 1000000);
+  assert.equal(format.windowFor(977000, 1000000), 1000000);
+  assert.equal(format.windowFor(1200000, 1000000), 1000000);
+  assert.equal(format.windowFor(90000, undefined), 200000);
+  assert.equal(format.windowFor(90000, 0), 200000);
+  assert.equal(format.windowFor(250000, NaN), 1000000);
 });

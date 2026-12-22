@@ -13,7 +13,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **What does the Claude Code CLI need?** Background sessions: `claude agents` and `claude --bg`.
 
-**Why does Open say "Open in the Claude Code panel, or close it there first"?** The Claude Code panel already runs that session, and a second process on one conversation would fork it, so Familiar opens nothing. Close the chat tab there, or turn on `familiar.officialPanel.enabled`: a click then focuses that tab.
+**Why does a banner say the chat is open in the Claude Code panel?** That panel already runs the session, and a second process on one conversation would fork it, so Familiar only reads it. **Continue here** (a tab of this window) closes the tab and continues the session in the background; for another window, close the chat there.
 
 **How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, whatever its folder, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory…** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
 

@@ -46,4 +46,41 @@ function size(bytes, t) {
   return t(key, { n: (Math.round((value / unit) * 10) / 10).toFixed(1) });
 }
 
-module.exports = { figure, tokens, duration, size, WHOLE_THOUSANDS_FROM, MILLIONS_FROM };
+const pad2 = (n) => String(n).padStart(2, '0');
+const MINUTES_PER_HOUR = 60;
+const MS_PER_MINUTE = 60000;
+
+/** `YYYY-MM-DD HH:mm` of `ms` shifted by `offsetMinutes` (the zone's offset from UTC), read from the UTC fields of the shifted time. */
+function dateTime(ms, offsetMinutes) {
+  const d = new Date(ms + offsetMinutes * MS_PER_MINUTE);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+}
+
+/**
+ * A moment for the compaction divider: `hm` is the local `HH:mm`, `full` is `YYYY-MM-DD HH:mm +07:00` and `utc` the same instant in UTC (`... Z`).
+ * `offsetMinutes` is the zone offset east of UTC; by default the machine's own at that moment (so a daylight-saving change is honoured). `ms` must be
+ * a positive finite number, else undefined. O(1).
+ */
+function localStamp(ms, offsetMinutes) {
+  if (!Number.isFinite(ms) || ms <= 0) return undefined;
+  const offset = Number.isInteger(offsetMinutes) ? offsetMinutes : -new Date(ms).getTimezoneOffset();
+  const sign = offset < 0 ? '-' : '+';
+  const abs = Math.abs(offset);
+  const local = dateTime(ms, offset);
+  return { hm: local.slice(11), full: `${local} ${sign}${pad2(Math.floor(abs / MINUTES_PER_HOUR))}:${pad2(abs % MINUTES_PER_HOUR)}`, utc: `${dateTime(ms, 0)}Z` };
+}
+
+const NORMAL_WINDOW = 200000;
+const LARGE_WINDOW = 1000000;
+
+/**
+ * The window a compaction of `before` tokens was a share of: the session's current window `current` (its context ring's limit), else 200k; a figure
+ * above it can only have fitted the large one (1M). The CLI states no window in the boundary record and the capability snapshot has none per model, so
+ * this follows the ring; the model of the moment is not in the record. O(1).
+ */
+function windowFor(before, current) {
+  const base = Number.isFinite(current) && current > 0 ? current : NORMAL_WINDOW;
+  return before > base ? Math.max(base, LARGE_WINDOW) : base;
+}
+
+module.exports = { windowFor, localStamp, figure, tokens, duration, size, WHOLE_THOUSANDS_FROM, MILLIONS_FROM };

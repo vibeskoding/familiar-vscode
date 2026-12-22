@@ -267,7 +267,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   t.text('after the large item');
   const { page, stand, done } = await open(t);
   try {
-    assert.deepEqual(await text(page, '.divider .label'), ['Conversation compacted \u00b7 168k \u2192 21k tokens \u00b7 auto']);
+    assert.match((await text(page, '.divider .label'))[0], /^Auto-compacted \u00b7 84% of 200k context \u00b7 \d{2}:\d{2}$/);
     assert.equal(await count(page, '.compact .summary'), 0, 'the summary starts closed');
     await click(page, '[data-act="compact"]');
     await page.frames();
@@ -497,7 +497,6 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
     await browser.load(page);
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', '[Image #1] berkali2 saya bilang'), window.familiarTranscript.setDelivery('c2', 'failed', 'plain'), true");
     assert.deepEqual(await text(page, '.pending .delivery'), ['', ''], 'no string yet: nothing is drawn, least of all a key');
-    assert.equal(await count(page, '.queue-bar'), 0);
     assert.deepEqual(await text(page, '.pending .bubble-text'), ['', ''], 'the text waits for the strings too: a chip label is a string');
     page.onMessage = handler;
     early.forEach(handler);
@@ -507,34 +506,9 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
     assert.equal(await count(page, '.pending .bubble-text .chip'), 1, 'the token is a chip without a thumbnail');
     assert.equal(await count(page, '.pending .bubble-text .thumb.has-img'), 0);
     assert.doesNotMatch((await text(page, '.pending .bubble-text'))[0], /\[Image #1\]/);
-    assert.equal(await count(page, '.queue-bar'), 1);
-    assert.equal(await page.evaluate("[...document.querySelectorAll('.pending, .queue-bar, .tx-tail')].map((e) => e.textContent).join(' ').match(/\\b(trn|tool|work|cmp)\\.[a-z]/g)"), null, 'no copy key on a waiting bubble or the queue bar');
+    assert.equal(await page.evaluate("[...document.querySelectorAll('.pending, .tx-tail')].map((e) => e.textContent).join(' ').match(/\\b(trn|tool|work|cmp)\\.[a-z]/g)"), null, 'no copy key on a waiting bubble');
   } finally {
     await page.close();
-  }
-});
-
-test('the queued entries list: bubbles stay in the order sent and grey, one bar offers Send now and Edit (take back), and the bar goes with the last queued entry', { skip }, async () => {
-  const { t } = sample();
-  const { page, done } = await open(t);
-  try {
-    await page.evaluate("window.__keys = []; for (const k of ['sendNow', 'takeBack']) window.addEventListener('familiar:' + k, () => window.__keys.push(k)), true");
-    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', 'first'), window.familiarTranscript.setDelivery('c2', 'queued', 'second'), true");
-    assert.deepEqual(await text(page, '.pending .bubble-text'), ['first', 'second']);
-    assert.equal(await count(page, '.queue-bar'), 1);
-    assert.equal(await page.evaluate("document.querySelector('.queue-bar').previousElementSibling.dataset.client"), 'c2', 'the bar follows the last queued bubble');
-    assert.deepEqual(await text(page, '.queue-bar button'), ['Send now', 'Edit']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.pending .bubble-text')).color === getComputedStyle(document.querySelector('.delivery')).color"), true, 'queued text is muted');
-    await click(page, '.queue-bar [data-act="sendNow"]');
-    await click(page, '.queue-bar [data-act="takeBack"]');
-    assert.deepEqual(await page.evaluate('window.__keys'), ['sendNow', 'takeBack']);
-    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
-    assert.equal(await count(page, '.queue-bar'), 1);
-    await page.evaluate("window.familiarTranscript.removeDelivery('c2'), true");
-    assert.equal(await count(page, '.queue-bar'), 0);
-    assert.deepEqual(await page.evaluate('window.__errors'), []);
-  } finally {
-    await done();
   }
 });
 
@@ -1504,6 +1478,74 @@ test('tool bodies draw: a multi-line command with the continuation glyph, stderr
     assert.equal(await count(page, '.group-head .mark.warn'), 1, 'a group with a blocked call leads with the amber mark');
     assert.deepEqual([await count(page, '.row[data-state="blocked"] .dot'), await count(page, '.badge.blocked')], [1, 1], 'a blocked row has its dot and the pill');
     assert.deepEqual(await text(page, '.path-line'), ['.env'], 'a read row puts its path on its own line');
+  } finally {
+    await done();
+  }
+});
+
+test('the compaction divider: a wavy rule on both sides, the label with the share of the window and the time, the full time and the UTC time in its tooltip, the summary folded', { skip }, async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.compact({ trigger: 'manual', pre: 977000, post: 15000 });
+  t.summary('A very long summary '.repeat(500));
+  t.compact({ trigger: 'auto', pre: 90000 });
+  const { page, stand, done } = await open(t);
+  try {
+    const first = await page.evaluate("(() => { const d = [...document.querySelectorAll('.divider.wavy')][0]; const l = d.querySelector('.label'); return { label: l.textContent, title: l.title, waves: d.querySelectorAll('.rule svg.wave').length, pattern: d.querySelectorAll('.rule pattern').length, stroke: getComputedStyle(d.querySelector('.rule svg path')).stroke, opacity: getComputedStyle(d.querySelector('.rule')).opacity, h: Math.round(d.querySelector('.rule').getBoundingClientRect().height), wide: Math.round(d.getBoundingClientRect().width) }; })()");
+    assert.match(first.label, /^Compacted · 98% of 1M context · \d{2}:\d{2}$/, '977k of the large window, rounded to a whole percent');
+    assert.match(first.title, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z\) · 977k tokens before, 15k after$/);
+    assert.deepEqual([first.waves, first.pattern, first.h], [2, 2, 6]);
+    assert.equal(first.opacity, '0.5');
+    assert.notEqual(first.stroke, 'none');
+    const second = await text(page, '.divider.wavy .label');
+    assert.match(second[1], /^Auto-compacted · 45% of 200k context · \d{2}:\d{2}$/);
+    assert.equal(await count(page, '.compact .summary'), 0, 'the summary is folded, never a bubble');
+    assert.equal(await count(page, '.tx-item.user'), 1, 'the summary record is not a user bubble');
+    assert.equal(await count(page, '.divider.wavy [data-act="compact"]'), 1, 'only the compaction with a summary has the chevron');
+  } finally {
+    await done();
+    assert.ok(stand);
+  }
+});
+
+test('the compacting row: a wavy line and the words replace the working line; its wave moves, and stands still under reduced motion', { skip }, async () => {
+  for (const reduced of [false, true]) {
+    const t = new Transcript();
+    t.user('a');
+    t.text('b');
+    const { page, done } = await open(t);
+    try {
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+      await page.evaluate('window.familiarTranscript.setCompacting(true), true');
+      await page.frames();
+      const row = await page.evaluate("(() => { const r = document.querySelector('.compacting-row'); const f = r && r.querySelector('.wave-fill'); return r ? { text: r.textContent, role: r.getAttribute('role'), anim: getComputedStyle(f).animationName, dur: getComputedStyle(f).animationDuration, working: document.querySelectorAll('.working').length } : null; })()");
+      assert.equal(row.text, 'Compacting conversation…');
+      assert.equal(row.role, 'status');
+      assert.equal(row.working, 0, 'the working line gives way to the compacting row');
+      assert.equal(row.anim, reduced ? 'none' : 'mo-wave-slide');
+      if (!reduced) assert.equal(row.dur, '1.6s');
+      await page.evaluate('window.familiarTranscript.setCompacting(false), true');
+      await page.frames();
+      assert.equal(await count(page, '.compacting-row'), 0);
+    } finally {
+      await done();
+    }
+  }
+});
+
+test('a boundary the host names as its own draws "Auto-compacted" though the record says manual, on a divider already on screen; other dividers stay "Compacted"', { skip }, async () => {
+  const t = new Transcript();
+  t.user('a');
+  const ours = t.compact({ trigger: 'manual', pre: 190000 });
+  t.compact({ trigger: 'manual', pre: 90000 });
+  const { page, done } = await open(t);
+  try {
+    assert.match((await text(page, '.divider.wavy .label'))[0], /^Compacted /);
+    await page.evaluate(`window.familiarTranscript.setOwnCompactions([${JSON.stringify(ours)}]), true`);
+    await page.frames();
+    const labels = await text(page, '.divider.wavy .label');
+    assert.match(labels[0], /^Auto-compacted · 95% of 200k context · \d{2}:\d{2}$/);
+    assert.match(labels[1], /^Compacted · 45% /);
   } finally {
     await done();
   }

@@ -1,5 +1,5 @@
 'use strict';
-// The modal behaviour of a centred popup of the chat panel, used by the Manage Directory dialog (the Agents popup has its own copy of the same rules,
+// The modal behaviour of a centred popup of the chat panel, shared by the Manage Directory dialog and the queue's edit popup (the Agents popup has its own copy of the same rules,
 // agents.js): the panel's other regions go `inert` while it is open, Tab wraps inside it, Esc closes from anywhere, a click on the backdrop
 // closes (a press that started inside the dialog and ended outside does not), and the focus returns to the control that opened it, or to
 // `fallback()` when that control left the page or is hidden. One document listener exists only while it is open. O(focusable controls) per Tab.

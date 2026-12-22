@@ -89,6 +89,10 @@
     "familiar.attachInTerminal.enabled": {
       "type": "boolean"
     },
+    "familiar.autoCompact": {
+      "type": "boolean",
+      "scope": "machine"
+    },
     "familiar.autoHandoff": {
       "type": "boolean"
     },

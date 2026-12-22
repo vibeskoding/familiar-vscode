@@ -169,7 +169,7 @@ test('when the tab closes and the session continues as a background job, the sam
   }
 });
 
-test('a click on a panel row focuses its tab and starts nothing', async () => {
+test('a click on a panel row opens the Familiar panel and starts nothing', async () => {
   const tab = { label: 'Panel 1', input: new FakeTabInputWebview('claudeVSCodePanel') };
   const t = window();
   try {
@@ -177,7 +177,7 @@ test('a click on a panel row focuses its tab and starts nothing', async () => {
     t.rows.push(panel(1));
     const { item } = (await shownRows(t))[0];
     await t.command(item.command.command, ...item.command.arguments);
-    assert.ok(t.run.fake.state.executed.some((e) => e[0] === 'workbench.action.openEditorAtIndex'), 'the tab is focused');
+    assert.equal(t.run.fake.state.panels.length, 1, 'the Familiar panel opens');
     assert.deepEqual(t.stub.jobCalls(), []);
     assert.deepEqual(t.stub.cdCalls(), []);
     assert.deepEqual(t.run.fake.state.terminals, []);

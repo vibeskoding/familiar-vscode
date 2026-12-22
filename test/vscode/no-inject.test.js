@@ -278,14 +278,14 @@ test('S3 nothing passes a prompt to the background arguments except the continue
 // ---------- inside the Familiar panel ----------
 
 /** An input channel that records every call: a send, an add-dir, a key, a stop. */
-function recordingInput() {
+function recordingInput(state = 'working') {
   const calls = [];
   const note = (name) => async (...args) => { calls.push([name, ...args]); return { status: 'sent' }; };
   return {
     calls,
     available: true,
     tracking: false,
-    agentRow: async () => ({ jobId: 'aa000001', cwd: DOCS, state: 'working', row: { id: 'aa000001', kind: 'background', pid: 7, state: 'working', status: 'busy', sessionId: panelSid(1), cwd: DOCS } }),
+    agentRow: async () => ({ jobId: 'aa000001', cwd: DOCS, state, row: { id: 'aa000001', kind: 'background', pid: 7, state, status: state === 'working' ? 'busy' : 'idle', sessionId: panelSid(1), cwd: DOCS } }),
     records: async () => [],
     commands: async () => ({ names: new Set(['compact', 'model']), terminal: new Set() }),
     send: note('send'),
@@ -319,7 +319,7 @@ test('F1 a Familiar panel tab closed while the session works and opened again se
 });
 
 test('F2 a typed message, a menu command and an add-dir path are sent exactly as the user gave them, once each', async () => {
-  const input = recordingInput();
+  const input = recordingInput('done');
   const t = panelSetup({ input });
   try {
     const panel = await t.open(1);

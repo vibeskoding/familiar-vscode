@@ -65,24 +65,28 @@ const within = (root, file) => {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
-/** The real paths of the folders that exist (the user's own folders, so each is trusted for itself). */
-async function realFolders(folders) {
-  const out = [];
-  for (const folder of new Set(folders.filter(Boolean))) {
-    // A folder that is gone holds nothing.
-    const real = await realpathNoShare(folder, [folder]).catch(() => undefined);
-    if (real) out.push(real);
-  }
-  return out;
+/** The real path of one of the user's own folders (each is trusted for itself), or undefined when there is none: a folder that is gone holds nothing. */
+const realFolder = async (folder) => (folder ? realpathNoShare(folder, [folder]).catch(() => undefined) : undefined);
+
+/**
+ * The real paths of the folders that count as the session's: the folder it works in now (`current`) and the job's (`job`). A filesystem
+ * root, a folder that is or holds the home folder, and a folder above the job's never count: after such a `cd` every picture below it
+ * would show without a click.
+ */
+async function sessionRoots({ current, job, home }) {
+  const [now, started, homeReal] = await Promise.all([current, job, home].map(realFolder));
+  const tooWide = (folder) => folder === path.parse(folder).root || folder === homeReal
+    || (homeReal !== undefined && within(folder, homeReal)) || (started !== undefined && within(folder, started));
+  return [...new Set([now, started])].filter((folder) => folder !== undefined && !tooWide(folder));
 }
 
 /**
  * The file `href` names, or undefined: `{ real, inside }`, `real` with every symlink followed and `inside` true when it lies in one of
- * `folders` (the session's folder, as real paths). `places` are the `{ cwd, home, fallback }` to resolve a written path against, the
+ * the session's folders (`session`, see `sessionRoots`). `places` are the `{ cwd, home, fallback }` to resolve a written path against, the
  * first that finds a file wins.
  */
-async function locate(href, places, folders) {
-  const roots = await realFolders(folders);
+async function locate(href, places, session) {
+  const roots = await sessionRoots(session);
   for (const written of pathsOf(href)) {
     for (const place of places) {
       const { abs } = resolveWritten(written, place);
@@ -96,15 +100,25 @@ async function locate(href, places, folders) {
   return undefined;
 }
 
-/** `{ mime, data }` (base64) of the picture at the real path `real`, or undefined: not a regular file, too large, or not a picture. */
+/** The first `length` bytes of an open file (fewer when it is shorter), leaving its read position at the start. */
+async function headOf(handle, length) {
+  const buf = Buffer.alloc(length);
+  const { bytesRead } = await handle.read(buf, 0, length, 0);
+  return buf.subarray(0, bytesRead);
+}
+
+/**
+ * `{ mime, data }` (base64) of the picture at the real path `real`, or undefined: not a regular file, too large, or not a picture. The
+ * type is read from the first bytes, so a file that is not a picture is never read whole.
+ */
 async function readPicture(real, maxBytes = MAX_FILE_BYTES) {
   let handle;
   try {
     handle = await openRegular(real);
-    if ((await handle.stat()).size > maxBytes) return undefined;
-    const bytes = await handle.readFile();
-    const mime = sniff(bytes);
-    return mime ? { mime, data: bytes.toString('base64') } : undefined;
+    const { size } = await handle.stat();
+    if (size > maxBytes) return undefined;
+    const mime = sniff(await headOf(handle, Math.min(size, SVG_PROLOG_CHARS)));
+    return mime ? { mime, data: (await handle.readFile()).toString('base64') } : undefined;
   } catch {
     return undefined;
   } finally {

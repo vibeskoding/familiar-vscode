@@ -72,7 +72,7 @@ test('panel-media: numbers in, bytes or a verdict out; a reply image outside the
   const posted = [];
   const handlers = {};
   const router = { on: (type, fn) => { handlers[type] = fn; return router; } };
-  new PanelMedia({ current: () => ({ session: s }), post: (_e, m) => posted.push(m), placeOf: () => ({ cwd: dir, home: dir }) }).register(router);
+  new PanelMedia({ current: () => ({ session: s }), post: (_e, m) => posted.push(m), placeOf: () => ({ cwd: dir, home: path.dirname(dir) }) }).register(router);
   const entry = { state: { cwd: dir } };
   const item = s.size - 1;
   const { refKey } = require('../../../../src/core/image-ref');
@@ -84,6 +84,11 @@ test('panel-media: numbers in, bytes or a verdict out; a reply image outside the
     return posted[0];
   };
   assert.equal((await ask('in.png')).state, 'shown');
+  // A current folder above the job's (`cd ..`) shows nothing more without a click.
+  new PanelMedia({ current: () => ({ session: s }), post: (_e, m) => posted.push(m), placeOf: () => ({ cwd: path.dirname(dir), home: path.dirname(dir) }) }).register(router);
+  assert.equal((await ask(outside)).state, 'ask');
+  assert.equal((await ask('in.png')).state, 'shown');
+  new PanelMedia({ current: () => ({ session: s }), post: (_e, m) => posted.push(m), placeOf: () => ({ cwd: dir, home: path.dirname(dir) }) }).register(router);
   const asked = await ask(outside);
   assert.equal(asked.state, 'ask');
   assert.equal(asked.data, undefined);

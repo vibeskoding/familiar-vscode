@@ -49,8 +49,8 @@ class PanelMedia {
     const answer = (state, extra = {}) => this.answer(entry, msg, 'render.replyImageData', { epoch, item, key, state, ...extra });
     const href = imageRefs((await tx.session.textOf(item)) || '').get(key);
     const place = this.host.placeOf(entry);
-    const own = entry.state.cwd;
-    const found = href && await locate(href, [place, { ...place, cwd: own }], [place.cwd, own]);
+    const job = entry.state.cwd;
+    const found = href && await locate(href, [place, { ...place, cwd: job }], { current: place.cwd, job, home: place.home });
     if (!found) return answer('none');
     const name = visibleLine(found.real);
     if (!found.inside && !msg.open) return answer('ask', { name });

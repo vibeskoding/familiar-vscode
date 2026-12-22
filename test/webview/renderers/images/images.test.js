@@ -69,7 +69,7 @@ test('locate: symlinks are resolved before inside or outside is decided; travers
   fs.symlinkSync(path.join(session, 'sub', 'in.png'), path.join(other, 'back.png'));
   const places = [{ cwd: session, home: base }];
   const inside = async (href) => {
-    const found = await locate(href, places, [session]);
+    const found = await locate(href, places, { current: session, job: session, home: base });
     return found && found.inside;
   };
   assert.equal(await inside('sub/in.png'), true);
@@ -106,7 +106,7 @@ test('locate: no form of a network address in a reply reaches the file system', 
     '//host/share/a.png', '\\\\host\\share\\a.png', '%2F%2Fhost%2Fshare%2Fa.png', '%5C%5Chost%5Cshare%5Ca.png', '~///host/share/a.png', '~%2F%2F%2Fhost%2Fshare%2Fa.png',
     'file://host/share/a.png', 'file:////host/share/a.png',
   ];
-  for (const href of forms) assert.equal(await locate(href, [{ cwd: session, home: session }], [session]), undefined, href);
+  for (const href of forms) assert.equal(await locate(href, [{ cwd: session, home: session }], { current: session, job: session, home: path.dirname(session) }), undefined, href);
   assert.deepEqual(asked.filter((file) => file !== session && /host/.test(file) && /^[\\/]{2}/.test(file)), []);
 });
 
@@ -124,9 +124,51 @@ test('locate: a link to a network share is read as a link and never followed the
       return real(file, ...rest);
     });
   }
-  for (const href of ['direct.png', 'chain.png', 'folder/a.png']) assert.equal(await locate(href, [{ cwd: session, home: session }], [session]), undefined, href);
+  for (const href of ['direct.png', 'chain.png', 'folder/a.png']) assert.equal(await locate(href, [{ cwd: session, home: session }], { current: session, job: session, home: path.dirname(session) }), undefined, href);
   assert.ok(asked.includes(path.join(session, 'direct.png')), 'the link itself was looked at');
   assert.deepEqual(asked.filter((file) => file.startsWith('//')), []);
+});
+
+test('locate: a root, the home folder, a folder that holds it and a folder above the job never count as the session folder', async () => {
+  const base = tempDir('render-media-wide-');
+  const home = path.join(base, 'users', 'me');
+  const job = path.join(base, 'work', 'team', 'repo');
+  const worktree = path.join(base, 'elsewhere');
+  for (const dir of [home, job, worktree, path.join(home, 'project')]) fs.mkdirSync(dir, { recursive: true });
+  const pictures = [path.join(home, 'private.png'), path.join(job, 'own.png'), path.join(worktree, 'tree.png'), path.join(home, 'project', 'p.png')];
+  for (const file of pictures) fs.writeFileSync(file, PNG);
+  fs.symlinkSync(home, path.join(base, 'home-link'));
+  const [secret, own, tree, project] = pictures;
+  const inside = async (file, current, started = job) => (await locate(file, [{ cwd: current, home }], { current, job: started, home })).inside;
+  for (const current of [path.parse(base).root, home, path.join(base, 'home-link'), path.join(base, 'users'), base, path.join(base, 'work'), path.join(base, 'work', 'team')]) {
+    assert.equal(await inside(secret, current), false, `cd ${current}`);
+    assert.equal(await inside(own, current), true, `the job folder still counts after cd ${current}`);
+  }
+  assert.equal(await inside(tree, worktree), true, 'a folder beside the job (a worktree) counts');
+  assert.equal(await inside(project, path.join(home, 'project'), path.join(home, 'project')), true, 'a project below the home folder counts');
+  assert.equal(await inside(secret, home, home), false, 'a job started in the home folder has no folder that counts');
+});
+
+test('readPicture: a file that is not a picture is never read whole', async (t) => {
+  const dir = tempDir('render-media-head-');
+  const other = path.join(dir, 'big.bin');
+  const picture = path.join(dir, 'p.png');
+  fs.writeFileSync(other, Buffer.alloc(1 << 20, 'a'));
+  fs.writeFileSync(picture, PNG);
+  const open = fs.promises.open;
+  const whole = [];
+  t.mock.method(fs.promises, 'open', async (file, ...rest) => {
+    const handle = await open(file, ...rest);
+    const readFile = handle.readFile.bind(handle);
+    handle.readFile = (...args) => {
+      whole.push(file);
+      return readFile(...args);
+    };
+    return handle;
+  });
+  assert.equal(await readPicture(other), undefined);
+  assert.equal((await readPicture(picture)).data, PNG.toString('base64'));
+  assert.deepEqual(whole, [picture]);
 });
 
 test('withNamespace: added once, only on the root', () => {

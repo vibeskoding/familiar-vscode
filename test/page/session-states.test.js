@@ -31,7 +31,7 @@ test.after(async () => {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SESSION = (extra = {}) => protocol.message('composer.session', {
   live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false,
-  model: 'opus-4', effort: 'high', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+  model: 'opus-4', effort: 'high', tokens: null, agents: 0, ringAt: 25, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
 });
 
 /** A page with the composer, `posted` collecting what it sends to the host, and a transcript of `status` with `n` rows. */

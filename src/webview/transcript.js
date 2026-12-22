@@ -149,15 +149,26 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // A composer.session that arrives before the copy (transcript.init) waits for it: a raw key must never reach the page.
   let earlySession;
 
-  function showPinned(item) {
+  /** `next` is how far below the view top the next prompt starts, when it is close: the bar then leaves as that prompt arrives. */
+  function showPinned(item, next) {
     if (!item) {
       el.pinned.hidden = true;
       el.pinned.replaceChildren();
+      el.pinned.style.removeProperty('--familiar-tx-pinned-next');
       return;
     }
+    if (next === undefined) el.pinned.style.removeProperty('--familiar-tx-pinned-next');
+    else el.pinned.style.setProperty('--familiar-tx-pinned-next', `${next}px`);
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
-    el.pinned.replaceChildren(h('div', { class: 'pinned-bar', role: 'note', 'aria-label': t('trn.pinned.aria'), text: item.text.replace(/\s+/g, ' ').slice(0, 300) }));
+    const text = item.text.replace(/\s+/g, ' ').slice(0, 300);
+    const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
+      h('span', { class: 'pinned-text', 'aria-hidden': 'true', text }));
+    bar.addEventListener('click', () => {
+      list.scrollToIndex(item.i);
+      el.scroller.focus({ preventScroll: true });
+    });
+    el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
   }
 
@@ -183,7 +194,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'verb' }),
       h('span', { class: 'elapsed' }),
-      h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: ` ${t('work.stopHint')}` })));
+      h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: t('work.stopHint') })));
     const verbText = line.querySelector('.verb');
     const elapsedText = line.querySelector('.elapsed');
     const paint = () => {
@@ -255,7 +266,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
     line.dataset.state = state;
-    bubble.dataset.state = state;
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {

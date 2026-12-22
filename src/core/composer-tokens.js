@@ -73,8 +73,10 @@ const SIZES = Object.freeze({
   // Left footer (LC-075 to LC-079, LC-087): add and commands pitch 28 so their centres sit at 19 and 47; the agents mark is two animated dots; model and effort 5 apart.
   'cmp-icon-btn': '28px',
   'cmp-chip-pad': '4px',
-  'cmp-agent-dot': '3px',
+  'cmp-agent-dot': '3.5px',
+  'cmp-agents-pull': '3px',
   'cmp-agent-dot-gap': '1.5px',
+  'cmp-agent-label-gap': '3px',
   'cmp-model-gap': '5px',
 });
 

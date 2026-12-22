@@ -73,8 +73,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
     const chips = Array.from({ length: item.images || 0 }, (_, n) => attachChip(n + 1));
     const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
-      actButton('rewind', t('trn.rewind'), 'discard'),
-      actButton('edit', t('trn.edit'), 'edit'),
+      h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit')),
       chips.length ? h('div', { class: 'chips' }, chips) : undefined,
       h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}`, text }),
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);

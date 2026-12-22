@@ -359,13 +359,13 @@ test('modelLabel: known ids and their claude- forms give a friendly name; unknow
   assert.equal(modelLabel(null), '');
 });
 
-test('left footer markup: commands is a square with a slash (not a terminal glyph); the agents mark is two dots, no icon or spinner', () => {
+test('left footer markup: commands is a square with a slash (not a terminal glyph); the agents mark is three dots, no icon or spinner', () => {
   const page = composerHtml((key) => panelCopy.copy(key));
   const cmds = /<button[^>]*id="cmp-cmds"[^>]*>(.*?)<\/button>/.exec(page)[1];
   assert.match(cmds, /#ci-slash-box/);
   assert.doesNotMatch(cmds, /terminal/);
   const agents = /<button[^>]*id="cmp-agents"[^>]*>(.*?)<\/button>/.exec(page)[1];
-  assert.equal((agents.match(/<i><\/i>/g) || []).length, 2);
+  assert.equal((agents.match(/<i><\/i>/g) || []).length, 3);
   assert.doesNotMatch(agents, /<svg|spinner/);
   assert.ok(icons.ICONS['slash-box']);
 });

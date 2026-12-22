@@ -563,9 +563,128 @@ test('the pinned prompt shows while its bubble is above the view and hides at th
   try {
     await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = 600; return true; })()");
     await page.waitFor("!document.getElementById('tx-pinned').hidden", { what: 'the pinned prompt' });
-    assert.match((await text(page, '#tx-pinned .pinned-bar'))[0], /^Pinned question about the parser$/);
+    assert.match((await text(page, '#tx-pinned .pinned-text'))[0], /^Pinned question about the parser$/);
     await page.evaluate("(() => { document.getElementById('tx-scroller').scrollTop = 0; return true; })()");
     await page.waitFor("document.getElementById('tx-pinned').hidden", { what: 'the pin hidden at the top' });
+  } finally {
+    await done();
+  }
+});
+
+/** Two long prompts with long replies: the first prompt is long enough to need more than two lines at 400 px. */
+function twoPrompts() {
+  const t = new Transcript();
+  const reply = (tag) => Array.from({ length: 30 }, (_, i) => `${tag} paragraph ${i} of a very long reply.`).join('\n\n');
+  t.user(`First question about the parser: ${'it keeps crashing on deeply nested lists and I cannot see why. '.repeat(6)}`);
+  t.text(reply('First'));
+  t.user('Second question about the lexer');
+  t.text(reply('Second'));
+  return t;
+}
+
+const SECOND_TOP = `(() => {
+  const s = document.getElementById('tx-scroller');
+  const u = [...document.querySelectorAll('.tx-item.user')].find((e) => /Second question/.test(e.textContent));
+  return u ? Math.round(u.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop) : null;
+})()`;
+const BAR = "document.querySelector('#tx-pinned .pinned-bar')";
+const PUSH = `new DOMMatrix(getComputedStyle(${BAR}.parentElement).transform).m42`;
+
+async function openTwoAt(width) {
+  const opened = await open(twoPrompts(), { width, height: 500 });
+  const { page } = opened;
+  await page.evaluate("(() => { const r = document.documentElement.style; r.setProperty('--vscode-editor-background', '#111'); r.setProperty('--vscode-editorWidget-background', '#222'); return true; })()");
+  await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = Math.floor(s.scrollHeight / 2); return true; })()");
+  await page.waitFor(`${SECOND_TOP} !== null`, { what: 'the second prompt drawn' });
+  return { ...opened, secondTop: await page.evaluate(SECOND_TOP) };
+}
+
+const scrollTo = (page, y) => page.evaluate(`(() => { document.getElementById('tx-scroller').scrollTop = ${y}; return true; })()`);
+
+test('the sticky prompt is one bubble: two lines at most, opaque, no border, and it takes no room', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(400);
+  try {
+    await scrollTo(page, secondTop - 300);
+    await page.waitFor(`${BAR} && /^First question/.test(${BAR}.textContent)`, { what: 'the first prompt pinned' });
+    const m = await page.evaluate(`(() => {
+      const bar = ${BAR};
+      const text = bar.querySelector('.pinned-text');
+      const line = parseFloat(getComputedStyle(text).lineHeight);
+      const s = getComputedStyle(bar);
+      return {
+        bars: document.querySelectorAll('.pinned-bar').length, tag: bar.tagName, lines: Math.round(text.getBoundingClientRect().height / line),
+        clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
+        top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
+        fade: getComputedStyle(bar.parentElement.querySelector('.pinned-mask'), '::after').backgroundImage,
+        cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top) }; })(),
+      };
+    })()`);
+    assert.equal(m.bars, 1, 'one sticky bubble');
+    assert.equal(m.tag, 'BUTTON');
+    assert.equal(m.lines, 2, 'clamped to two lines');
+    assert.equal(m.clipped, true, 'the overflow is cut');
+    assert.equal(m.border, '0px', 'no second border under the header divider');
+    assert.equal(m.anchor, 0, 'the anchor takes no room, so nothing shifts when it appears or leaves');
+    assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
+    assert.match(m.fade, /linear-gradient/, 'the text under it fades');
+    assert.ok(m.cover.above > 0 && m.cover.side > 0, `the mask reaches past the bar above and at the sides: ${JSON.stringify(m.cover)}`);
+    assert.equal(m.cover.top, 0, 'the mask starts at the view top, so nothing shows between the header and the bar');
+  } finally {
+    await done();
+  }
+});
+
+test('the next prompt pushes the sticky one out and then replaces it; only one is ever shown', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(600);
+  try {
+    await scrollTo(page, secondTop - 300);
+    await page.waitFor(`${BAR} && ${PUSH} === 0`, { what: 'the first prompt, not pushed' });
+    await scrollTo(page, secondTop);
+    await page.waitFor(`${BAR} && ${PUSH} < 0`, { what: 'the bar pushed up by the arriving prompt' });
+    const pushed = await page.evaluate(PUSH);
+    assert.ok(pushed < 0, `pushed up: ${pushed}`);
+    assert.equal(await count(page, '.pinned-bar'), 1);
+    await scrollTo(page, secondTop + 200);
+    await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
+    assert.equal(await count(page, '.pinned-bar'), 1);
+    assert.equal(await page.evaluate(PUSH), 0);
+  } finally {
+    await done();
+  }
+});
+
+test('a click on the sticky prompt scrolls to its message and no older prompt is left on top of it', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(600);
+  try {
+    await scrollTo(page, secondTop + 200);
+    await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
+    await page.evaluate(`${BAR}.click(), true`);
+    await page.waitFor(`Math.abs(document.getElementById('tx-scroller').scrollTop - ${secondTop}) <= 1`, { what: 'the view at the message' });
+    await page.waitFor(`!${BAR} || ${BAR}.getBoundingClientRect().bottom <= document.getElementById('tx-scroller').getBoundingClientRect().top`, { what: 'no bar over the message' });
+    assert.equal(await page.evaluate('document.activeElement.id'), 'tx-scroller', 'focus does not fall to the page');
+  } finally {
+    await done();
+  }
+});
+
+test('the sticky prompt stays inside the transcript: the header and its popovers draw above it', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(400);
+  try {
+    await scrollTo(page, secondTop + 200);
+    await page.waitFor(`${BAR}`, { what: 'the bar' });
+    const m = await page.evaluate(`(() => {
+      const bar = ${BAR}.getBoundingClientRect();
+      const head = document.querySelector('.header');
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;top:100%;left:0;right:0;height:80px';
+      head.append(probe);
+      const hit = document.elementFromPoint(bar.left + bar.width / 2, bar.top + 4);
+      const above = probe === hit;
+      probe.remove();
+      return { isolation: getComputedStyle(document.getElementById('transcript')).isolation, above };
+    })()`);
+    assert.equal(m.isolation, 'isolate');
+    assert.equal(m.above, true, 'something hanging from the header covers the bar');
   } finally {
     await done();
   }
@@ -1218,7 +1337,7 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
   try {
     const bubble = await box(page, '.bubble', 0);
     const icon = await box(page, '.rewind', 0);
-    assert.equal(await opacity(page, '.rewind', 0), '0');
+    assert.equal(await opacity(page, '.msg-acts', 0), '0');
     assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
     assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
@@ -1227,13 +1346,13 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await stand.idle();
     assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
-    await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
+    await page.waitFor("getComputedStyle(document.querySelector('.msg-acts')).opacity === '1'", { what: 'the rewind icon on hover' });
     const time = await box(page, '.tx-item.user > .msg-time', 0);
     assert.equal(Math.round(time.top - bubble.bottom), 9);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
-    await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.msg-acts')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
   } finally {
     await done();
   }

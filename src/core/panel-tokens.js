@@ -92,11 +92,11 @@ const SIZES = Object.freeze({
   'tx-table-radius': '9px',
   'tx-cell-pad-y': '4.5px',
   'tx-cell-pad-x': '11px',
-  'tx-chip-pad-x': '4px',
+  'tx-chip-pad-x': '6px',
+  'tx-chip-pad-y': '1px',
   'tx-chip-radius': '4px',
   // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
-  'tx-chip-height': '17px',
   'tx-th-pad-y': '3px',
   'tx-bubble-max': '85%',
   'tx-heading-xl': '1.4em',
@@ -150,12 +150,11 @@ const SIZES = Object.freeze({
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
   // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
-  // sits one icon pitch under the rewind icon, same column.
+  // shares the column of the rewind icon, under it.
   'tx-thumb-w': '25px',
   'tx-thumb-h': '18px',
   'tx-chip-row-height': '23px',
   'tx-chips-gap': '8px',
-  'tx-edit-top': '30px',
   // Chevron of a clamped message (LC-045): glyph 14, 18 from the bubble edge (the 25 wide button holds it centred, so 12.5 to the button edge),
   // centred on line 2 (5 from the bubble bottom); the clamped text keeps 22 clear at the end of its lines.
   'tx-chev-size': '14px',
@@ -167,6 +166,10 @@ const SIZES = Object.freeze({
   'tx-working-gap': '8px',
   'tx-working-elapsed-gap': '7px',
   'tx-working-lead': '3px',
+  'tx-working-after-actions': '12px',
+  'tx-working-elapsed-slot': '8ch',
+  'tx-working-dot': '4px',
+  'tx-working-dot-dim': '0.5',
   'tx-kbd-width': '26px',
   'tx-kbd-height': '17px',
   // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text, 10 above and below.
@@ -174,7 +177,10 @@ const SIZES = Object.freeze({
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  'tx-pinned-height': '28px',
+  // The pinned prompt (our design, no capture: Q-20): two lines at most as a bubble, 8 below the header, text fades over 10 under it.
+  'tx-pinned-lines': '2',
+  'tx-pinned-top': '8px',
+  'tx-pinned-fade': '10px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   'tx-todo-head': '28px',
   'tx-todo-row': '22px',
@@ -237,6 +243,12 @@ const COLOURS = Object.freeze({
   // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
   'timeline-rule': 'var(--vscode-editorGroup-border)',
   'code-bg': 'var(--vscode-textCodeBlock-background)',
+  // Inline code chip (owner request 2026-12-22, on top of the reference defaults): a fill, border and text that stand out in every theme. The
+  // fallbacks are the theme's own roles (default Light Modern: a 12 % black fill, a #6E7681 border, 4.6:1 on white; high contrast: a white border);
+  // FIXED has the dark values.
+  'inline-code-bg': 'var(--vscode-textPreformat-background)',
+  'inline-code-border': 'var(--vscode-editorLineNumber-foreground)',
+  'inline-code-text': 'var(--vscode-foreground)',
   link: 'var(--vscode-textLink-foreground)',
   'quote-border': 'var(--vscode-textBlockQuote-border)',
   'line-number': 'var(--vscode-editorLineNumber-foreground)',
@@ -260,7 +272,6 @@ const COLOURS = Object.freeze({
   'hl-constant': 'var(--vscode-symbolIcon-constantForeground)',
   'hl-meta': 'var(--vscode-symbolIcon-namespaceForeground)',
   'hl-comment': 'var(--vscode-descriptionForeground)',
-  'chip-bg': 'var(--vscode-textCodeBlock-background)',
   // History popover: the editor widget look, the list selection colours and the input colours of the theme.
   'widget-fg': 'var(--vscode-editorWidget-foreground)',
   shadow: 'var(--vscode-widget-shadow)',
@@ -288,7 +299,9 @@ const FIXED = Object.freeze({
     meta: '#989899', // F5: ref meta text of a tool row
     'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
     'table-fill': '#1C1D1E',
-    'chip-bg': '#28292A', // SR-07: inline code fill; textCodeBlock-background (the fallback) is dE 1.3 away
+    'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
+    'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
+    'inline-code-text': '#F2F2F2',
     'table-border': '#323334',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.

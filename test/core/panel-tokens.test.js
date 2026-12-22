@@ -85,7 +85,7 @@ test('E3 tokens: the contract values of the transcript are the token values (LC 
     'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 12, 'tx-turn-gap': 38, 'tx-para-gap': 9, 'tx-leadin-gap': 14, 'tx-list-gap': 4,
     'tx-block-pad-x': 11, 'tx-block-pad-y': 6, 'tx-block-radius': 5, 'tx-block-radius-lg': 6, 'tx-group-height': 29, 'tx-group-mark': 7, 'tx-group-text-start': 20,
     'tx-row-pitch': 31, 'tx-dot': 8, 'tx-dot-center': 22.6, 'tx-label-start': 36.3, 'tx-desc-gap': 7.5, 'tx-path-line': 20.2, 'tx-badge-height': 15.5, 'tx-scroll-button': 29,
-    'tx-scroll-gap': 9, 'tx-code-line': 16, 'tx-chip-height': 17, 'tx-th-pad-y': 3, 'tx-working-mark': 12.5, 'tx-working-gap': 8, 'tx-working-elapsed-gap': 7, 'tx-new-dot': 7, 'tx-new-dot-dx': 10.7, 'tx-new-dot-dy': 10,
+    'tx-scroll-gap': 9, 'tx-code-line': 16, 'tx-th-pad-y': 3, 'tx-working-mark': 12.5, 'tx-working-gap': 8, 'tx-working-elapsed-gap': 7, 'tx-new-dot': 7, 'tx-new-dot-dx': 10.7, 'tx-new-dot-dy': 10,
   };
   for (const [name, value] of Object.entries(expected)) assert.equal(px(name), value, name);
   // LC-231: the code line pitch is at most 0.80 of the body line pitch, and 15 to 17 px.
@@ -118,6 +118,6 @@ test('FIXED: the one table and toFixedCss the one emitter; the stylesheets still
   assert.ok(tokens.toCss().endsWith(out), 'the page carries the table after the :root rule');
   assert.equal(tokens.toCss().replace(out, '').includes('#'), false, 'the :root block holds no literal colour');
   assert.deepEqual(tokens.literalColours(css), []);
-  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'chip-bg': '#28292A', 'table-border': '#323334', 'scrollbar-thumb': '#737373', 'cmp-bypass-border': '#F75C66', 'cmp-bypass-ink': '#FFB1B0', 'cmp-bypass-fill': '#40282A', 'cmp-bypass-arrow': '#B64951', 'cmp-clock-ink': '#989899', 'cmp-placeholder': '#989899', 'hl-keyword': '#569CD6', 'hl-string': '#CE9178', 'hl-number': '#B5CEA8', 'hl-function': '#DCDCAA', 'hl-type': '#4EC9B0', 'hl-variable': '#9CDCFE', 'hl-property': '#9CDCFE', 'hl-meta': '#4EC9B0', 'hl-comment': '#6A9955' });
+  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'inline-code-bg': '#3A3D42', 'inline-code-border': '#6A6F78', 'inline-code-text': '#F2F2F2', 'table-border': '#323334', 'scrollbar-thumb': '#737373', 'cmp-bypass-border': '#F75C66', 'cmp-bypass-ink': '#FFB1B0', 'cmp-bypass-fill': '#40282A', 'cmp-bypass-arrow': '#B64951', 'cmp-clock-ink': '#989899', 'cmp-placeholder': '#989899', 'hl-keyword': '#569CD6', 'hl-string': '#CE9178', 'hl-number': '#B5CEA8', 'hl-function': '#DCDCAA', 'hl-type': '#4EC9B0', 'hl-variable': '#9CDCFE', 'hl-property': '#9CDCFE', 'hl-meta': '#4EC9B0', 'hl-comment': '#6A9955' });
   assert.deepEqual(Object.keys(kinds[1][1]), ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-type', 'hl-variable', 'hl-property', 'hl-meta', 'hl-comment']);
 });

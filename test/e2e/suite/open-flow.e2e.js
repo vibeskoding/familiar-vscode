@@ -29,7 +29,7 @@ const QUESTION = 'which is not open in this window';
 /** Everything Familiar could do besides drawing the tab: calls to the CLI, terminals, window requests, chat panel URIs. */
 function sideEffects() {
   return {
-    cliOtherThanListing: session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args),
+    cliOtherThanListing: session.actionCallsSinceReset().map((c) => c.args),
     terminals: vscode.window.terminals.map((t) => t.name),
     windowRequests: session.windowRequests(),
     panelRequests: session.panelRequests(),

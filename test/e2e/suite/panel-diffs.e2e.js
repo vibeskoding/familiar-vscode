@@ -73,36 +73,11 @@ describe('Chat panel: diffs of the edited files (E6)', needs('e2', 'e3', 'e6'), 
     assert.equal(diffTabs().length, 1, 'one diff');
   });
 
-  it('the Files edited button lists each edited file once; picking one opens its diff, Esc opens none (E6)', async () => {
+  it('the Files edited button is gone (D-18): the pill and the changes view replace it', async () => {
     seedEdits('b', 'c');
     page = await PanelPage.open(LOGIN);
     await page.wait('the transcript', (d) => d.getElementById('tx-rows').innerText.includes('Done.'));
-    assert.equal(await page.click('#edited-files'), true);
-    await waitFor('the list of files', async () => {
-      const rows = await session.quickRows();
-      return rows.some((r) => r.includes('b.js')) && rows.some((r) => r.includes('c.js')) ? rows : undefined;
-    });
-    const rows = await session.quickRows();
-    assert.equal(rows.filter((r) => r.includes('b.js')).length, 1, 'each file once');
-    await session.press('Escape');
-    assert.equal(diffTabs().length, 0, 'Esc opens nothing');
-    assert.equal(await page.click('#edited-files'), true);
-    await waitFor('the list again', async () => (await session.quickRows()).some((r) => r.includes('b.js')));
-    await session.choose('b.js', 'b.js');
-    const tab = await waitFor('the diff of the file picked', () => diffTabs()[0]);
-    assert.match(tab.label, TITLE);
-    assert.ok((await textOf(tab.input.modified)).includes('const b = 3;'));
-  });
-
-  it('with no edit in the session the button says so in one notice and opens nothing (E6)', async () => {
-    seed(LOGIN, (t) => {
-      t.user('Just talk');
-      t.text('Sure.');
-    });
-    page = await PanelPage.open(LOGIN);
-    await page.wait('the transcript', (d) => d.getElementById('tx-rows').innerText.includes('Sure.'));
-    assert.equal(await page.click('#edited-files'), true);
-    await waitFor('the notice', async () => (await session.ownNotices('No files edited in this session yet')).length === 1);
+    assert.equal(await page.inner((d) => d.getElementById('edited-files') === null), true, 'no #edited-files button');
     assert.equal(diffTabs().length, 0);
   });
 });

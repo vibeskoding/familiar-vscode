@@ -14,9 +14,9 @@ const orphans = new Set();
  * re-parents it. Resolves its pid; `killOrphans()` ends it.
  */
 function startOrphan() {
-  const launcher = `const c = require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(IDLE)}], { detached: true, stdio: 'ignore' }); c.unref(); process.stdout.write(String(c.pid));`;
+  const launcher = `const c = require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(IDLE)}], { detached: true, stdio: 'ignore', env: process.env }); c.unref(); process.stdout.write(String(c.pid));`;
   return new Promise((resolve, reject) => {
-    const parent = spawn(process.execPath, ['-e', launcher], { stdio: ['ignore', 'pipe', 'ignore'], timeout: SPAWN_BOUND_MS });
+    const parent = spawn(process.execPath, ['-e', launcher], { stdio: ['ignore', 'pipe', 'ignore'], timeout: SPAWN_BOUND_MS, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
     let out = '';
     parent.stdout.on('data', (chunk) => { out += chunk; });
     parent.once('error', reject);

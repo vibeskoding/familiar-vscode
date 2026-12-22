@@ -455,34 +455,21 @@
   padding: 0;
 }
 
-/* Context pie: a purple ring around a translucent wedge, clockwise from 12 o'clock, that is the share of the context in use. The wedge is a circle of
-   half the inner radius whose stroke is as wide as that radius (r 3.5, width 7, under the ring's inner edge), measured in percent (pathLength 100). */
-.cmp-ring-svg {
-  transform: rotate(-90deg);
-}
-
+/* Context pie: the outer arc and a translucent wedge, both clockwise from 12 o'clock to the share of the context in use, over a very faint track.
+   Purple at every level. The paths come from composer-logic.js piePaths. */
 .cmp-ring-track,
-.cmp-ring-fill {
+.cmp-ring-arc {
   stroke: var(--familiar-cmp-pie);
-}
-
-.cmp-ring-track {
   stroke-width: 2;
 }
 
+.cmp-ring-track {
+  stroke-opacity: 0.2;
+}
+
 .cmp-ring-fill {
-  stroke-width: 7;
-  stroke-opacity: 0.4;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-}
-
-.cmp-ring[data-tone="warning"] :is(.cmp-ring-track, .cmp-ring-fill) {
-  stroke: var(--familiar-cmp-warning);
-}
-
-.cmp-ring[data-tone="danger"] :is(.cmp-ring-track, .cmp-ring-fill) {
-  stroke: var(--familiar-cmp-error);
+  fill: var(--familiar-cmp-pie);
+  fill-opacity: 0.4;
 }
 
 /* Send, queue and stop: 26 square, radius 6 (LC-081 to LC-083). */
@@ -694,7 +681,7 @@
 }
 
 .cmp-row[data-tone="danger"] .cmp-row-label {
-  color: var(--familiar-cmp-danger);
+  color: var(--familiar-cmp-error);
 }
 
 .cmp-row-label {
@@ -728,35 +715,66 @@
   content: "";
 }
 
-/* A row with a one-line effect under its label (the mode picker). */
 .cmp-pop[data-kind="mode"] .cmp-list {
-  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(0, 1fr) calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
+  display: block;
+  scrollbar-gutter: auto;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row {
+/* A mode row: its icon, the name over one muted line, and the check of the current one at the right. */
+.cmp-mode-row {
+  grid-template-columns: var(--familiar-cmp-icon) minmax(0, 1fr) var(--familiar-cmp-icon);
   grid-template-rows: auto auto;
+  column-gap: var(--familiar-cmp-pad-x);
   height: auto;
   min-height: var(--familiar-cmp-row-height-tall);
   align-content: center;
+  padding: 0 var(--familiar-cmp-pop-gap);
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-hint {
-  white-space: normal;
+.cmp-mode-row::before,
+.cmp-mode-row::after {
+  content: none;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row > svg,
-.cmp-pop[data-kind="mode"] .cmp-row > span:first-child {
+.cmp-mode-row > svg,
+.cmp-mode-row > span:last-child {
   grid-row: 1 / 3;
-  grid-column: 2;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-label {
+.cmp-mode-row > svg:first-child {
+  grid-column: 1;
+}
+
+.cmp-mode-row > :last-child {
   grid-column: 3;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row::after {
-  grid-column: 4;
+.cmp-mode-title {
+  grid-column: 2;
   grid-row: 1;
+}
+
+.cmp-mode-line {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+/* A mode that cannot be picked is dim but its reason stays readable. */
+.cmp-mode-row[aria-disabled="true"] {
+  opacity: 1;
+}
+
+.cmp-mode-row[aria-disabled="true"] > svg,
+.cmp-mode-row[aria-disabled="true"] .cmp-mode-title {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.cmp-mode-row[data-tone="danger"] > svg:first-child,
+.cmp-mode-row[data-tone="danger"] .cmp-mode-title {
+  color: var(--familiar-cmp-error);
 }
 
 .cmp-pop[data-kind="mode"] .cmp-row[data-current="true"] {
@@ -1010,15 +1028,7 @@
 
 .cmp-bar-fill {
   height: 100%;
-  background: var(--familiar-muted);
-}
-
-.cmp-bar[data-tone="warning"] .cmp-bar-fill {
-  background: var(--familiar-cmp-warning);
-}
-
-.cmp-bar[data-tone="danger"] .cmp-bar-fill {
-  background: var(--familiar-cmp-error);
+  background: var(--familiar-cmp-pie);
 }
 
 .cmp-pop-button {

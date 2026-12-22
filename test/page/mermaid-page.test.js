@@ -63,13 +63,13 @@ for (const width of [320, 400, 600]) {
         const img = f.querySelector('img').getBoundingClientRect(); const act = f.querySelector('.diagram-actions').getBoundingClientRect();
         const parent = f.parentElement.getBoundingClientRect(); const root = document.getElementById('tx-scroller');
         return { pt: cs.paddingTop, pb: cs.paddingBottom, radius: cs.borderTopLeftRadius, fw: fr.width, pw: parent.width, overflow: root.scrollWidth - root.clientWidth,
-          imgCentre: (img.left + img.right) / 2 - (fr.left + fr.right) / 2, imgMax: img.width <= fr.width, actRight: fr.right - act.right, actTop: act.top - fr.top,
+          imgStart: img.left - fr.left - parseFloat(getComputedStyle(f.querySelector('img')).marginLeft), imgMax: img.width <= fr.width, actRight: fr.right - act.right, actTop: act.top - fr.top,
           names: [...f.querySelectorAll('.diagram-actions > *')].map((e) => e.textContent.trim() || e.getAttribute('aria-label')), elements: f.querySelectorAll('*').length };
       })()`);
       assert.deepEqual([m.pt, m.pb, m.radius], ['30px', '21px', '7px']);
       assert.ok(Math.abs(m.fw - m.pw) <= 1, `fills the column: ${m.fw} of ${m.pw}`);
       assert.ok(m.overflow <= 0, 'no horizontal scroll of the transcript');
-      assert.ok(Math.abs(m.imgCentre) <= 1.5, 'centred');
+      assert.ok(m.imgStart >= 0 && m.imgStart <= 2, `at the left of the box, not centred (${m.imgStart})`);
       assert.equal(m.imgMax, true);
       assert.ok(m.actRight >= 4 && m.actRight <= 7, `actions ${m.actRight} px from the right edge`);
       assert.ok(m.actTop >= 1 && m.actTop <= 4);

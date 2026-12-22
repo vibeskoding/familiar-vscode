@@ -21,6 +21,7 @@ const { TerminalCards } = require('./panel-terminal');
 const hookSettings = require('../core/hook-settings');
 const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
+const { planKey, feedbackMessage } = require('../core/plan-review');
 const copyTable = require('../core/card-copy');
 const approvals = require('../core/approvals');
 const { WaitingCards, jobRow } = require('./panel-waiting');
@@ -34,7 +35,7 @@ const STALE_FOLDER_MS = 14 * 24 * 60 * 60 * 1000;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const BYPASS = 'bypassPermissions';
 const PERMISSION_CHOICES = Object.freeze(['once', 'session', 'no', 'tell']);
-const PLAN_CHOICES = Object.freeze(['approve', 'revise']);
+const PLAN_CHOICES = Object.freeze(['approve', 'auto', 'revise', 'feedback']);
 const CLIENT = Object.freeze({ terminal: 'card.client.terminal', window: 'card.client.window' });
 
 /** One open tab's cards: its store, its mode and its timers. */
@@ -62,12 +63,12 @@ class PanelCards {
    * folders and settings files live (undefined: cards are off and `sessionSettings` throws). `hookDir` holds media/hook; its two programs are
    * copied into `<storage>/hook/bin` and run from there, so a running session keeps its hook when the extension updates. `keys` is the key
    * pair that signs decisions (`{ publicKey, privateKey }`, from the host's secret storage; `setKeys` supplies it later): without it the
-   * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown)`,
+   * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown, entry)` (the review tab),
    * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId),
    * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist. `configDir` (the CLI's config folder) lets the read-only
    * cards of sessions Familiar cannot answer exist (panel-terminal.js); `terminalFiles` replaces its reader in tests.
    */
-  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles }) {
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
@@ -92,6 +93,9 @@ class PanelCards {
     this.onWatchAll = undefined;
     this.onStopAll = undefined;
     this.subscription = undefined;
+    /** The comments of plans (core/plan-review.js `ReviewStore`), and a listener for a change of a session's plan card; the panel wires both. */
+    this.reviews = undefined;
+    this.onPlanChange = undefined;
     /** Called once the signing key is known and the spool listens (the terminal environment waits for it). */
     this.onKeys = undefined;
     /** Called when a tab of the panel attaches (the first-run question about the terminal cards hangs on it). */
@@ -192,6 +196,7 @@ class PanelCards {
       .on('card.retry', (entry, msg) => this.retry(entry, msg))
       .on('card.terminal', (entry, msg) => this.terminal(entry, msg))
       .on('card.open', (entry, msg) => this.open(entry, msg))
+      .on('plan.note', (entry, msg) => this.setNote(entry, msg))
       .on('approvals.turnOn', () => this.turnOn())
       .on('approvals.settings', () => this.openApprovalSettings())
       .on('approvals.watchAll', () => (this.onWatchAll ? this.onWatchAll() : undefined))
@@ -523,8 +528,51 @@ class PanelCards {
   // ---------- what the spool reports ----------
 
   push(rec, item) {
-    this.panels.post(rec.entry, panelProtocol.message('card.upsert', { card: card.present(item) }));
+    this.panels.post(rec.entry, panelProtocol.message('card.upsert', { card: this.presented(rec, item) }));
     this.syncApprovals(rec);
+    if (item.kind === 'plan' && this.onPlanChange) this.onPlanChange(rec.entry);
+  }
+
+  /** The card as the page draws it; a plan also carries what "Send feedback" would send (comments and note of the review). */
+  presented(rec, item) {
+    const shown = card.present(item);
+    if (item.kind === 'plan' && this.reviews) shown.review = this.reviews.summary(rec.sessionId, item.request.toolInput.plan);
+    return shown;
+  }
+
+  // ---------- plan review ----------
+
+  /** The plan card of `entry` that names `key` (any state), or without a key the newest one still open. O(cards of the session). */
+  planCard(entry, key) {
+    const rec = this.recOf(entry);
+    if (!rec) return undefined;
+    const plans = rec.store.all().filter((c) => c.kind === 'plan' && typeof c.request.toolInput.plan === 'string');
+    const found = key === undefined ? plans.filter((c) => card.PENDING_STATES.includes(c.state)) : plans.filter((c) => planKey(c.request.toolInput.plan) === key);
+    return found[found.length - 1];
+  }
+
+  /** The comments of a plan changed: its card shows the new count and message. */
+  redrawPlan(entry, key) {
+    const item = this.planCard(entry, key);
+    if (item && card.PENDING_STATES.includes(item.state)) this.push(this.recOf(entry), item);
+  }
+
+  /** The general note typed on a plan card is kept with the plan's comments, so the review tab shows the same one. */
+  setNote(entry, msg) {
+    const rec = this.recOf(entry);
+    const item = rec && rec.store.get(msg.id);
+    if (!item || item.kind !== 'plan' || !this.reviews) return;
+    this.reviews.setNote(rec.sessionId, planKey(item.request.toolInput.plan), msg.note);
+    if (this.onPlanChange) this.onPlanChange(entry);
+  }
+
+  /** The whole plan was on screen: a large plan's approval unlocks, as for "Open full text". */
+  markOpened(entry, id) {
+    const rec = this.recOf(entry);
+    const item = rec && rec.store.get(id);
+    if (!item || !item.large || item.opened) return;
+    item.opened = true;
+    if (item.state === 'pending') this.push(rec, item);
   }
 
   /** Ask the hook of request `id` to stop waiting (its terminal dialog stays). `own` is the record that asked, for its own `cancelled` set. */
@@ -663,17 +711,26 @@ class PanelCards {
   }
 
   /** The answer object for `item` from the page's message, or undefined when it does not fit the card. */
-  answerOf(item, msg) {
+  answerOf(item, msg, sessionId) {
     if (item.kind === 'permission') {
       const offered = (item.view.options || []).map((o) => o.key);
       return PERMISSION_CHOICES.includes(msg.choice) && offered.includes(msg.choice) ? { choice: msg.choice, note: msg.note } : undefined;
     }
-    if (item.kind === 'plan') return PLAN_CHOICES.includes(msg.choice) ? { choice: msg.choice, note: msg.note } : undefined;
+    if (item.kind === 'plan') return PLAN_CHOICES.includes(msg.choice) ? this.planAnswerOf(item, msg, sessionId) : undefined;
     if (msg.choice === 'skip') return { skip: true };
     if (msg.choice !== 'answer') return undefined;
     const parsed = card.parsePicks(msg.picks, msg.others);
     const answers = parsed && card.questionAnswers(item, parsed.picks, parsed.others);
     return answers ? { answers } : undefined;
+  }
+
+  /** "Send feedback" is composed here from the stored comments and note; the page never supplies the message. */
+  planAnswerOf(item, msg, sessionId) {
+    if (msg.choice !== 'feedback') return { choice: msg.choice, note: msg.note };
+    if (!this.reviews) return undefined;
+    const { comments, note } = this.reviews.read(sessionId, planKey(item.request.toolInput.plan));
+    const message = feedbackMessage(comments, note);
+    return message ? { choice: 'feedback', message } : undefined;
   }
 
   /** A choice from a card: build the decision from the stored request, write it once, and wait for the hook to take it. */
@@ -683,7 +740,7 @@ class PanelCards {
     if (waiting && waiting.source === 'waiting') return this.waiting.answer(rec, waiting, msg);
     const item = rec && this.spool && rec.store.get(msg.id);
     if (!item || item.state !== 'pending' || item.source === 'waiting' || item.source === 'terminal' || card.grantLocked(item, msg.choice)) return undefined;
-    const answer = this.answerOf(item, msg);
+    const answer = this.answerOf(item, msg, rec.sessionId);
     const decision = answer && hook.buildDecision(item.kind, item.request, answer);
     if (!decision) return undefined;
     item.pendingDecision = decision;
@@ -766,7 +823,7 @@ class PanelCards {
     if (!item) return undefined;
     const { toolName, toolInput } = item.request;
     let shown;
-    if (item.kind === 'plan' && typeof toolInput.plan === 'string') shown = this.openPlan(toolInput.plan);
+    if (item.kind === 'plan' && typeof toolInput.plan === 'string') shown = this.openPlan(toolInput.plan, entry);
     else if (item.kind === 'permission' && hook.EDIT_TOOLS.includes(toolName)) shown = this.openText(card.editDocument(toolName, toolInput));
     else if (item.kind === 'permission' && item.view.canOpen) shown = this.openText(card.requestDocument(toolName, toolInput));
     else return undefined;
@@ -778,16 +835,10 @@ class PanelCards {
   }
 }
 
-/** The plan as an untitled Markdown document in the editor (FC-CRD-04). The text is shown, never run; no path from the request is opened. */
-async function openPlanDocument(markdown) {
-  const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
-  await vscode.window.showTextDocument(doc, { preview: true });
-}
-
 /** The change of an edit request as an untitled plain text tab; its text is shown, never run. */
 async function openTextDocument(content) {
   const doc = await vscode.workspace.openTextDocument({ language: 'plaintext', content });
   await vscode.window.showTextDocument(doc, { preview: true });
 }
 
-module.exports = { PanelCards, openPlanDocument, SEND_TIMEOUT_MS, GONE_GRACE_MS };
+module.exports = { PanelCards, SEND_TIMEOUT_MS, GONE_GRACE_MS };

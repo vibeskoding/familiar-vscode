@@ -37,5 +37,6 @@ const SAMPLES = Object.freeze({
   railroadAbnf: "railroad-abnf-beta\n  number = [\"-\"] 1*DIGIT ;",
   railroadPeg: "railroad-peg-beta\n  number <- \"-\"? digit+ ;\n  digit <- \"0\" / \"1\" ;",
   info: "info",
+  sequenceNumbered: "sequenceDiagram\n  autonumber\n  actor U as User\n  participant P as Panel\n  participant H as Extension Host\n  participant C as CLI\n  U->>P: Enter\n  P->>H: composer.send\n  H->>H: cek dialog di layar\n  alt tidak ada dialog\n    H->>C: paste lalu Enter\n    loop tiap 200 ms\n      C-->>H: baris layar\n    end\n    H-->>P: preview balasan\n  else ada dialog\n    H-->>P: tampilkan kartu\n  end\n  Note over P,H: kartu dan balasan\n  activate H\n  H-->>U: selesai\n  deactivate H",
 });
 module.exports = { SAMPLES };

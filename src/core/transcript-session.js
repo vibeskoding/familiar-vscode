@@ -597,6 +597,22 @@ class TranscriptSession {
     });
   }
 
+  /**
+   * The newest plan the session submitted on its current branch: `{ text, outcome?, feedback? }`, or undefined. O(plan records) to find it,
+   * then one read of that record and the few after it that hold its result.
+   */
+  latestPlan() {
+    return this.locked(async () => {
+      const ix = this.index;
+      let at = -1;
+      for (const r of ix.planRecs) if (ix.chainPos[r] > at) at = ix.chainPos[r];
+      if (at < 0) return undefined;
+      const recs = ix.chain.slice(at, at + 1 + RESULT_LOOKAHEAD);
+      const docs = await this.readDocs(recs.filter((r) => !ix.big[r] || r === ix.chain[at]));
+      return items.planOf(recs.map((r) => docs.get(r)).filter(Boolean));
+    });
+  }
+
   /** The full result text of row `row` of the tools entry `i` (up to the cap), or undefined. */
   resultOf(i, row, part) {
     return this.locked(async () => {

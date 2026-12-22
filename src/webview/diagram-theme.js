@@ -174,7 +174,7 @@ function themeCss(read) {
   const border = pixels(read('dg-node-border-width'));
   const line = pixels(read('dg-line-width'));
   const rules = [];
-  if (radius !== undefined) rules.push(`.node rect, .node .label-container, .actor, .labelBox, .note { rx: ${radius}px; ry: ${radius}px; }`);
+  if (radius !== undefined) rules.push(`.node rect, .actor, .labelBox, .note { rx: ${radius}px; ry: ${radius}px; }`);
   if (border !== undefined) rules.push(`.node rect, .node polygon, .node circle, .node ellipse, .node path, .actor { stroke-width: ${border}px; }`);
   if (line !== undefined) rules.push(`.edgePath .path, .flowchart-link, .messageLine0, .messageLine1, .actor-line { stroke-width: ${line}px; }`);
   const bar = pixels(read('dg-bar-border-width'));
@@ -215,6 +215,9 @@ function themeCss(read) {
   return rules.join(' ');
 }
 
+/** The sequence settings each token fills. */
+const SEQUENCE_SPACING = Object.freeze([['actorMargin', 'dg-actor-gap'], ['noteMargin', 'dg-note-gap'], ['boxMargin', 'dg-frame-gap'], ['activationWidth', 'dg-activation-width']]);
+
 /** Spacing of the drawing from the tokens (nodes 36 high, 28 side by side, 37 apart, actor boxes 36 high and fitted to their text, no repeated actors at the bottom). */
 function diagramLayout(read) {
   const px = (name) => pixels(read(name));
@@ -235,10 +238,13 @@ function diagramLayout(read) {
   if (px('dg-gantt-left')) gantt.leftPadding = px('dg-gantt-left');
   if (px('dg-gantt-right')) gantt.rightPadding = px('dg-gantt-right');
   const sequence = { mirrorActors: false, width: 1 };
-  if (Number.isFinite(margin) && margin >= 0) Object.assign(sequence, { diagramMarginX: margin, diagramMarginY: px('dg-sequence-pad-y') ?? margin });
+  if (Number.isFinite(margin) && margin >= 0) Object.assign(sequence, { diagramMarginX: px('dg-sequence-pad-x') ?? margin, diagramMarginY: px('dg-sequence-pad-y') ?? margin });
   if (px('dg-message-gap')) sequence.messageMargin = px('dg-message-gap');
   if (px('dg-actor-height')) sequence.height = px('dg-actor-height');
   if (px('dg-actor-pad')) sequence.wrapPadding = px('dg-actor-pad');
+  for (const [key, token] of SEQUENCE_SPACING) if (px(token)) sequence[key] = px(token);
+  // The library writes messages in 16 px and names in 14 px unless told: every label is the drawing's one size.
+  if (px('dg-font-size')) for (const key of ['actorFontSize', 'messageFontSize', 'noteFontSize']) sequence[key] = px('dg-font-size');
   return { flowchart, sequence, gantt };
 }
 
@@ -252,7 +258,10 @@ function libraryOptions(read, dark, width) {
   // A gantt chart is drawn as wide as the box it sits in, so that it shows at scale 1 (bars, text and axis at their configured sizes) instead of being shrunk to fit.
   const side = pixels(read('dg-gantt-side')) || 0;
   if (Number.isFinite(width) && width > 2 * side) Object.assign(layout.gantt, { useWidth: Math.round((width - 2 * side) * 10) / 10, useMaxWidth: false });
+  // Top level too: without it the library gives a sequence diagram's messages, names and notes its own 16 px.
+  const fontSize = pixels(read('dg-font-size'));
   return {
+    ...(fontSize ? { fontSize } : {}),
     startOnLoad: false, securityLevel: 'strict', look: 'classic', htmlLabels: false, flowchart: { htmlLabels: false, ...layout.flowchart }, sequence: layout.sequence, gantt: layout.gantt,
     theme: 'base', themeVariables: variables, themeCSS: themeCss(read), fontFamily: variables.fontFamily, maxTextSize: Number.MAX_SAFE_INTEGER, maxEdges: Number.MAX_SAFE_INTEGER,
   };

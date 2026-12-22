@@ -311,7 +311,7 @@ test('mode: the host asks the user about every step and presses only after the a
     assert.ok(asked, 'the question names the step');
     assert.equal(asked.modal, true, 'a modal dialog of the host, not a notification (FC-CMP-16)');
     assert.equal(asked.level, 'warning');
-    assert.match(asked.detail, /Edits workspace files without asking/, 'and its effect, as the dialog detail');
+    assert.match(asked.detail, /Edits files without asking/, 'and its effect, as the dialog detail');
     assert.deepEqual(asked.items, ['Switch']);
     await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
     assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], [null, null]);

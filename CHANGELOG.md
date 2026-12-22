@@ -9,11 +9,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 63 commands and 26 settings in total.
 
 ### Added
+- Plan review: **Review plan** on a plan card (and on a plan in the chat, or `/plan` while the session plans) opens the whole plan in an editor tab. Select text, or move to a paragraph by keyboard, to comment on it; comments are kept per session and plan across reloads. **Send feedback** keeps planning and sends one message with each quoted excerpt, its comment and your general note, shown before and after sending. A plan is approved with the CLI's own choices (ask before edits, or auto mode). Where comments cannot be sent (no approval hook on the session), Familiar says so and offers the terminal.
 - Watch all sessions: one button in the approvals popover (or **Familiar: Watch All Sessions**, or the setting `familiar.cards.watchAll`, off by default) adds a hook to your user-level Claude Code settings after you confirm, so a permission request of any session on this computer can be answered in the chat panel while that session is open there. Your other settings and hooks stay, a copy of the file is saved first, and **Stop Watching All Sessions** removes exactly what was added. The hook does nothing when Familiar is not there. It is refused when the editor runs from an AppImage mount, a temporary folder or a place another user can write. Linux and macOS.
 - Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
 
 ### Changed
-- Chat panel: the context ring is now a pie, a purple ring with a translucent wedge for the share of the context in use (orange from 80 %, red from 95 %, as before).
+- Chat panel: the permission-mode menu has compact rows with an icon, a name and one line each, sits above its button, and marks the current mode. On Linux and macOS every mode of the session can be picked: Familiar reads the session's screen before and after each Shift+Tab, and stops when the screen does not confirm it. The question before a switch stays. While a turn runs, a switch that would pass through a looser mode is refused.
+- Chat panel: one popover is open at a time. It closes when focus moves (the message box included), when you type elsewhere, on Esc (without stopping the turn), on a press or scroll outside it and when the panel loses focus.
+- Chat panel: the context ring is now a pie, a purple arc and a translucent wedge for the share of the context in use, over a faint ring. It stays purple at every level, as does the popover bar; from 80 % and 95 % the tooltip and the popover say in words that the context is filling up.
 - The context ring shows at every level of use: `familiar.contextRing.threshold` now defaults to `0` (was `50`). A value you set yourself is kept.
 
 ### Security
@@ -27,6 +30,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Chat panel: tables, diagrams, data tables and display math start at the left edge with the text instead of being centred, and a table's copy button stands beside it without adding height.
+- Chat panel `/` menu: a command whose screen only the terminal shows (Rewind, MCP, Plugins, Hooks, Memory, Permissions, Sandbox, Usage, Status) now opens the terminal and says why. It used to report "could not be sent" and leave the screen open where nobody saw it. Behind a running turn the command is said to be queued, and the terminal opens when the turn ends.
+- Chat panel `/` menu: it no longer stays empty when opened before its rows arrived, "Mention file from this project" shows its file list again, "Slash commands" lists every command (no cap) without touching the draft, and a typed `/filter` no longer stays in the box after a row runs.
+- Typed `/model`, `/effort`, `/focus`, `/export` and `/tasks` open the panel's own control instead of a terminal screen.
+- `/clear` is typed once and no longer reported as failed, and the first message after Stop is no longer swallowed by a command the CLI put back into its input box (`/compact`).
 - Chat panel: what you chose or typed in a card, an unsent side question and an edit of a queued message survive switching away from the tab and back.
 - Chat panel: Escape that closes the selection toolbar no longer stops the running turn.
 - Chat panel: an open Agent row keeps its scroll position while the agent runs; the context popover, the Agents detail and the queue's Undo keep keyboard focus across updates.
@@ -44,14 +52,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A PDF or other file attached to a sent message shows as a chip with its name, not as an `@path` line: a click opens it, and a file that is gone says so.
 - Old pasted and dropped files are deleted only when no session's transcript can show them; the clean-up at start no longer depends on the session list having loaded.
 - Chat panel: short words such as `src/app` or `Q-D1` no longer carry wide gaps around them.
-- Chat panel: CSV and TSV tables of up to 200 rows wrap to the box instead of scrolling sideways; all are centred, with centred headers and columns aligned by their content.
-- Chat panel: a table wraps its long code, paths and addresses instead of scrolling sideways, and only scrolls when its columns cannot fit at all. It is centred in the message with centred headers; numbers and amounts are right aligned, short values such as status, ids and dates are centred, and text stays left, unless the Markdown sets an alignment. The copy button has its own strip above the table and no longer covers a header.
+- Chat panel: CSV and TSV tables of up to 200 rows wrap to the box instead of scrolling sideways; all have centred headers and columns aligned by their content.
+- Chat panel: a table wraps its long code, paths and addresses instead of scrolling sideways, and only scrolls when its columns cannot fit at all. It starts at the left with centred headers; numbers and amounts are right aligned, short values such as status, ids and dates are centred, and text stays left, unless the Markdown sets an alignment. The copy button no longer covers a header.
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned), with the text after them outside; copying still gives the `>`.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned: accent bar, soft tint, three lines then "Show more"), with the text after them outside; copying still gives the `>`.
 - After Reload Window, on New Session and on a slow or remote window the chat panel no longer flashes as a bare page (a large heading, plain buttons and a text box without style). Until its files are in, it shows one loading bar and one line and then appears once; if a file cannot be loaded it says so and offers Reload panel. A new session keeps saying "Starting the session…" until it is ready, and a tab whose new session was interrupted by a window reload offers Retry and keeps the messages typed for it.
 - Chat panel: a permission request of a background sub-agent now gets a card, with the agent's name and the whole command; before, a session waiting on one showed nothing. When the request cannot be proven to be the only open one, the card has no answer button, says why and offers Open terminal.
 - Chat panel: a sub-agent's waiting card is no longer removed when the main turn ends or another agent's tool finishes, and two agents asking for the same command each get a card.
+- Chat panel: sending, stopping or answering from the panel no longer changes the size of your own terminals. Familiar attaches at the size the session has at that moment and lets go when that size changes; its own attaches to one session end together. Linux and macOS; on Windows the attach cannot be sized.
 - Chat panel: a message no longer shows twice, briefly or for good: its waiting bubble is replaced by the message in the transcript in one step, and no longer depends on the delivery check seeing it.
 - Chat panel: a background task's notification no longer makes a waiting or unsent message count as delivered and disappear. A slash or `!` command is matched by its own record.
 - Chat panel: a turn that started during a second delivery attempt leaves the message Queued, not Sent.
@@ -69,6 +78,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel colours: inline code, local paths (dotted underline) and web addresses (solid underline and arrow) each have their own colour in dark, light and high contrast themes; code blocks are highlighted with the same palette and use the inline code size.
 - Chat panel Agents window: a modal in the middle of the panel, at most 560 wide and 70 % of its height, the list scrolling under a fixed header.
 - Chat panel Agents window: one compact line per row. The state is the colour of the mark alone (the sidebar's colours; the word is in the tooltip), a background command has a shell icon instead of the word "shell", and finished agents and tasks are folded behind their counts, so the headings count what runs.
+- Decisions popover: Undo and Seen are small icon buttons, a seen decision stays a normal row with a green check, "Show more" follows the ellipsis on the third line, and a search field finds by number, text or reason (case and accents ignored), highlights the words, opens a match hidden in the cut part and clears with Esc.
+- Decisions: an Explain button on every decision and waiting question sends one message asking for a plain explanation before you decide; the row says "Asked" until the reply.
 - Chat panel popovers: every text action (Undo, Seen, Show more and the others in Decisions, the task list, the side question and the Agents window) is a small button in the dialogs' style, and Show more sits under the text instead of over it.
 - Chat panel popovers: History, Decisions, the task list and approvals are equally wide (at most 520, at most the panel minus 16) and sit under their buttons, 8 px inside the panel. The prompt cache lifetime popover is one two-part control with the current choice marked, and says when the choice is being saved, is saved, or why it was not.
 

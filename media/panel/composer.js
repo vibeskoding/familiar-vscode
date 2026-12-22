@@ -9,14 +9,13 @@
   if (!shared || !logic) return;
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
-  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
+  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'ring-arc', 'model', 'model-name', 'model-effort',
     'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
   const SVG = 'http://www.w3.org/2000/svg';
   const NOTICE_MS = 6000;
-  const MAX_VISIBLE_COMMANDS = 60;
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
   const PICKER_KINDS = ['mode', 'model', 'ttl'];
@@ -77,12 +76,14 @@
   let arrowed = false;
   /** The commands the panel closes its tab for instead of typing them (src/core/input-commands.js DETACH). */
   const DETACH_COMMANDS = ['exit', 'quit'];
+  /** Commands the panel has its own control for (their CLI screen only shows in a terminal): typed alone they open that control. */
+  const PANEL_COMMANDS = ['model', 'effort', 'focus', 'export', 'tasks'];
   /** `text` is `/exit` or `/quit` alone: the panel closes its tab for it and never types it. */
   const isLeaveCommand = (text) => DETACH_COMMANDS.some((name) => text.trim() === `/${name}`);
   /** `text` is one whole command name (`/exit`) that the session lists or the panel handles itself. */
   const isCompleteCommand = (text) => {
     const found = /^\/([^\s/]+)$/.exec(text.trim());
-    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || commands.includes(found[1]));
+    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || PANEL_COMMANDS.includes(found[1]) || commands.includes(found[1]));
   };
   let noticeTimer;
   let mentionSeq = 0;
@@ -388,16 +389,18 @@
     el.ring.dataset.compacting = String(Boolean(session.compacting));
     el.ring.hidden = !(session.compacting && percent !== undefined) && !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
-    const tone = logic.ringTone(percent);
-    el.ring.dataset.tone = tone;
-    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
+    const label = session.compacting ? t('cmp.ctx.compacting') : withContextNote(t('cmp.ctx.aria', { pct: percent }), percent);
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
-    const share = logic.pieShare(percent);
-    el['ring-fill'].style.strokeDashoffset = String(100 - share);
-    // The browser's length of the circle is approximate, so at both ends the dash leaves a hairline at 12 o'clock: empty hides the wedge, full drops the dash.
-    el['ring-fill'].style.visibility = share === 0 ? 'hidden' : '';
-    el['ring-fill'].style.strokeDasharray = share === 100 ? 'none' : '';
+    const paths = logic.piePaths(percent);
+    el['ring-fill'].setAttribute('d', paths.wedge);
+    el['ring-arc'].setAttribute('d', paths.arc);
+  }
+
+  /** `words` with the warning of a filling context after them, when there is one. */
+  function withContextNote(words, percent) {
+    const note = logic.contextNote(percent);
+    return note ? `${words}. ${t(note)}` : words;
   }
 
   function renderFooterFacts() {
@@ -602,12 +605,16 @@
 
   // ---------- notices ----------
 
+  /** The reason the session waits as the host last said it (a command's screen in the terminal), shown instead of the general one while it waits. */
+  let waitText = '';
+
   /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
   function notice(text, tone, action) {
     clearTimeout(noticeTimer);
+    if (text && tone === 'wait') waitText = text;
     // While the session waits, the reason stays under the box (FC-SND-09) whenever no other note is shown.
     if (!text && session.waiting === true) {
-      text = t('cmp.note.waiting');
+      text = waitText || t('cmp.note.waiting');
       tone = 'wait';
       action = 'terminal';
     }
@@ -649,7 +656,19 @@
     (origin && origin.isConnected && !origin.hidden ? origin : el.text).focus();
   }
 
+  /** The popovers without a text field of their own. */
+  const PICKER_TYPING_CLOSES = Object.freeze(['mode', 'model', 'ctx', 'ttl', 'more']);
+
+  /** The button that opens each popover; typing drives the mention list and the slash menu, so the box belongs to those. */
+  const popAnchors = (kind) => ({ mode: [el.mode], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
+  const popup = {
+    isOpen: () => Boolean(popKind),
+    close: () => closePop(false),
+    contains: (node) => el.pop.contains(node) || popAnchors(popKind).some((anchor) => anchor && anchor.contains(node)) || (node === el.text && popKind === 'menu' && logic.isSlashStart(el.text.value)),
+  };
+
   function openPop(kind, small) {
+    shared.opened(popup);
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
     popKind = kind;
     el.pop.removeAttribute('style');
@@ -777,12 +796,24 @@
     draw();
   }
 
+  /** The rows of the menu for `filterText`: a filter that starts with `/` lists the session's commands only; the box typed `/` lists them below the menu. */
+  /** The host's rows or command names changed while the menu is open (it may have opened before they arrived): draw them, keeping the highlighted row. */
+  function redrawMenu() {
+    const filter = popKind === 'menu' && el.pop.querySelector('.cmp-filter');
+    if (!filter) return;
+    const keep = active;
+    filter.dispatchEvent(new Event('input'));
+    setActive(keep);
+  }
+
   function menuRows(filterText) {
     const out = [];
-    const q = filterText.trim();
+    const commandsOnly = filterText.startsWith('/');
+    const typed = logic.isSlashStart(el.text.value);
+    const q = filterText.replace(/^\//, '').trim();
     const ask = /^btw\s+(.+)$/i.exec(q);
     if (ask) out.push(row({ id: 'ask', iconName: 'comment', label: t('menu.btw.ask', { text: ask[1] }), run: () => runRow({ id: 'btw', local: '' }, ask[1]) }));
-    for (const section of menuSections) {
+    for (const section of commandsOnly ? [] : menuSections) {
       const rows = section.rows.filter((r) => logic.matches(q, `${r.label} ${r.hint} ${r.id === 'btw' ? 'btw' : ''}`));
       if (!rows.length) continue;
       if (out.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
@@ -792,9 +823,11 @@
           : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.id === 'focus' ? focusView : r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? levels().indexOf(shownEffort()) : undefined, onLevel: r.id === 'effort' ? chooseEffort : undefined, run: () => runRow(r) }));
       }
     }
-    if (q) {
-      const found = commands.filter((name) => logic.matches(q.replace(/^\//, ''), name)).slice(0, MAX_VISIBLE_COMMANDS);
-      if (found.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
+    if (q || commandsOnly || typed) {
+      const found = commands.filter((name) => logic.matches(q, name));
+      if (out.length && found.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
+      if (found.length) out.push(h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
+      else if (commandsOnly && !commands.length) out.push(h('li', { cls: 'cmp-note-row', text: t('menu.slash.loading'), attrs: { role: 'presentation' } }));
       for (const name of found) {
         const info = commandInfo.get(name);
         out.push(row({ id: `cmd-${name}`, iconName: 'terminal-cmd', label: `/${name}`, hint: info ? info.description : '', run: () => insertSlash(name) }));
@@ -805,9 +838,24 @@
     return out;
   }
 
+  /** The `/filter` typed to reach a row is not a message: it leaves the box when the row runs. */
+  function dropTypedFilter() {
+    if (!logic.isSlashStart(el.text.value)) return;
+    el.text.value = '';
+    renderAll();
+    saveDraft();
+  }
+
   function runRow(r, text) {
+    if (r.local !== 'slash') dropTypedFilter();
     if (r.local === 'attach') post('composer.attach');
-    else if (r.local === 'mention') insertAtCaret('@');
+    else if (r.local === 'mention') {
+      // The menu goes first: closing it later would throw away the file list the `@` asks for.
+      closePop(true);
+      const before = el.text.value.slice(0, el.text.selectionStart);
+      insertAtCaret(before && !/\s$/.test(before) ? ' @' : '@');
+      return;
+    }
     else if (r.local === 'shell') {
       // Only a click of the user puts the box in Shell state; nothing sends it.
       if (!isShell()) el.text.value = `!${el.text.value}`;
@@ -816,27 +864,51 @@
       return;
     }
     else if (r.local === 'bookmarks') {
-      // The header's own button opens the pane; it is pressed only when the pane is closed.
+      // The header's own button opens the pane; a pane that is open already takes the focus instead.
       const button = byId('bookmark');
       if (button && button.getAttribute('aria-pressed') !== 'true') button.click();
+      else if (byId('pane')) {
+        closePop(false);
+        const target = byId('pane').querySelector('button, input, [tabindex]');
+        if (target) target.focus();
+        return;
+      }
     } else if (r.local === 'focus') {
-      focusView = !focusView;
-      remember({ focusView });
-      applyFocus();
       closePop(true);
+      toggleFocusView();
       return;
     } else if (r.local === 'slash') {
-      el.text.value = '/';
-      onInput();
+      // The list of commands, in the menu's own filter: the draft in the box stays.
+      const filter = el.pop.querySelector('.cmp-filter');
+      filter.value = '/';
+      filter.focus();
+      filter.dispatchEvent(new Event('input'));
       return;
     } else if (r.local === 'model' || r.local === 'effort') {
-      openModelMenu('');
+      openPicker(r.local);
       return;
     } else if (r.local === 'drift') {
       showDrift();
       return;
     } else post('composer.command', text ? { id: r.id, text } : { id: r.id });
     closePop(true);
+  }
+
+  /** The model picker, with the keys in its list (also when the box opened it) and, for Effort, the slider highlighted. */
+  function openPicker(row) {
+    openModelMenu('');
+    const list = el.pop.querySelector('.cmp-list');
+    list.tabIndex = -1;
+    list.focus({ preventScroll: true });
+    const at = row === 'effort' ? options().findIndex((n) => n.id === 'cmp-opt-effort') : -1;
+    setActive(at >= 0 ? at : active);
+  }
+
+  function toggleFocusView() {
+    focusView = !focusView;
+    remember({ focusView });
+    applyFocus();
+    notice(t(focusView ? 'cmp.note.focus.on' : 'cmp.note.focus.off'), 'info');
   }
 
   /** Focus view (FC-TRN-10): the transcript collapses its tool calls and thoughts. The page attribute is what a transcript that starts later reads. */
@@ -855,8 +927,10 @@
     el.pop.querySelector('.cmp-list').replaceChildren(body, open);
   }
 
+  /** The chosen command in the box; a draft that is there stays, as the command's argument. */
   function insertSlash(name) {
-    el.text.value = `/${name} `;
+    const draft = logic.isSlashStart(el.text.value) ? '' : el.text.value;
+    el.text.value = `/${name} ${draft}`;
     closePop(true);
     onInput();
     el.text.setSelectionRange(el.text.value.length, el.text.value.length);
@@ -870,28 +944,53 @@
     onInput();
   }
 
-  /** Why a mode row is off: a step is pending, the mode is unknown, or it is not the one next step (modes change one step at a time). */
-  function modeRowHint(mode) {
-    if (mode === session.mode) return t(`mode.${mode}.hint`);
+  /** The codicon of each permission mode. */
+  const MODE_ICONS = Object.freeze({ default: 'question', acceptEdits: 'edit', plan: 'checklist', auto: 'play', bypassPermissions: 'shield-off' });
+  const BYPASS = 'bypassPermissions';
+
+  /** Why `mode` cannot be picked now, or ''. Where the host reads the screen (`modeAny`) every mode the session has can be picked; else only the next one. */
+  function modeBlocked(mode) {
+    if (mode === session.mode) return '';
+    if (!session.modes.includes(mode)) return t('cmp.mode.bypass.off');
+    if (session.waiting === true) return t('cmp.mode.waiting');
+    if (session.modeAny) return '';
     if (session.modePending) return t('mode.locked');
-    return !session.mode ? t('cmp.mode.unknown') : t('cmp.mode.step');
+    if (!session.mode) return t('cmp.mode.unknown');
+    return mode === session.modeNext ? '' : t('cmp.mode.step');
   }
 
-  /** The mode picker: a centred list of the session's modes, each with its one-line effect; the reason a mode cannot be picked now is its tooltip (modes change one step at a time). */
-  function openModeMenu() {
+  /** The one muted line of a mode: why it is off, else what it does (in a session with Bypass, plan mode no longer holds the tools back, and says so). */
+  function modeLine(mode, blocked) {
+    if (blocked) return blocked;
+    return t(mode === 'plan' && session.modes.includes(BYPASS) ? 'mode.plan.hint.bypass' : `mode.${mode}.hint`);
+  }
+
+  /** A row of the mode menu: the mode's icon, its name over one line, and a check at the right for the current one. */
+  function modeRow(mode) {
+    const current = mode === session.mode;
+    const blocked = modeBlocked(mode);
+    const node = h('li', { cls: 'cmp-row cmp-mode-row', attrs: { role: 'option', id: `cmp-opt-mode-${mode}`, 'aria-selected': 'false', 'aria-checked': String(current), 'aria-disabled': String(Boolean(blocked)), tabindex: '-1' } }, [
+      icon(MODE_ICONS[mode]), h('span', { cls: 'cmp-mode-title', text: t(`mode.${mode}`) }), h('span', { cls: 'cmp-mode-line', text: modeLine(mode, blocked) }),
+      current ? icon('check') : h('span'),
+    ]);
+    if (mode === BYPASS) node.dataset.tone = 'danger';
+    if (current) node.dataset.current = 'true';
+    node.run = blocked ? undefined : () => (current ? closePop(true) : stepMode(mode));
+    node.addEventListener('click', () => node.run && node.run());
+    return node;
+  }
+
+  /** The mode menu: every mode, above its footer button. Bypass is listed where the session has it, else it says why not. */
+  function openModeMenu(keep) {
+    const before = active;
     openPop('mode', true);
+    const all = session.modes.includes(BYPASS) ? session.modes : [...session.modes, BYPASS];
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
-    for (const mode of session.modes) {
-      const next = mode === session.modeNext && !session.modePending;
-      list.append(row({
-        id: `mode-${mode}`, iconName: mode === session.mode ? 'check' : '', label: t(`mode.${mode}`), hint: t(`mode.${mode}.hint`),
-        tone: mode === 'bypassPermissions' ? 'danger' : '', off: !next, current: mode === session.mode, reason: next || mode === session.mode ? '' : modeRowHint(mode),
-        run: () => stepMode(mode),
-      }));
-    }
+    list.append(...all.map(modeRow));
     el.pop.replaceChildren(list);
+    placeAbove(el.mode);
     focusList(list);
-    setActive(Math.max(0, session.modes.indexOf(session.mode)));
+    setActive(keep && before >= 0 ? before : Math.max(0, all.indexOf(session.mode)));
   }
 
   /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
@@ -1031,7 +1130,9 @@
     });
     const figures = h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
       h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
-    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill])];
+    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar' }, [fill])];
+    const note = logic.contextNote(percent);
+    if (note) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(note) }));
     if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
     el.pop.replaceChildren(...parts);
     if (takeFocus) button.focus();
@@ -1047,7 +1148,7 @@
       h('p', { cls: 'cmp-ttl-now', text: live ? t('cmp.ttl.now', { ttl: t(`cmp.ttl.${live}`) }) : t('cmp.ttl.unknown') })]);
     if (!session.ttlSupported || session.ttlLocked) {
       el.pop.replaceChildren(head, ttlNote(t(session.ttlSupported ? 'cmp.ttl.locked' : 'cmp.ttl.unsupported')));
-      placeTtl();
+      placeAbove(el.clock);
       return;
     }
     const chosenTtl = ttlSave && ttlSave.ok ? ttlSave.ttl : session.ttlSetting;
@@ -1063,7 +1164,7 @@
     el.pop.replaceChildren(...parts);
     // Filled after the region is in the page, so a screen reader announces the change.
     status.textContent = !ttlSave ? '' : ttlSave.pending ? t('cmp.ttl.saving') : ttlSave.error || t('cmp.ttl.saved');
-    placeTtl();
+    placeAbove(el.clock);
     focusList(list);
     setActive(keep);
   }
@@ -1081,16 +1182,21 @@
     return node;
   }
 
-  /** Right edge on the clock (the footer's right end when the clock is folded away), inside the composer. */
-  function placeTtl() {
+  /**
+   * The popover sits above its footer button, inside the composer: its right edge on the button's where the button is in the right half,
+   * else its left edge on the button's; the footer's right end when the button is folded away.
+   */
+  function placeAbove(anchor) {
     const host = el.pop.offsetParent;
     if (!host) return;
     const box = host.getBoundingClientRect();
-    const at = el.clock.getBoundingClientRect();
+    const at = anchor.getBoundingClientRect();
     const width = el.pop.offsetWidth;
-    const right = at.width ? at.right - box.left : box.width;
+    let left = box.width - width;
+    if (at.width) left = at.left + at.width / 2 > box.left + box.width / 2 ? at.right - box.left - width : at.left - box.left;
     el.pop.style.insetInline = 'auto';
-    el.pop.style.left = `${Math.max(0, Math.min(right, box.width) - width)}px`;
+    el.pop.style.margin = '0';
+    el.pop.style.left = `${Math.max(0, Math.min(left, box.width - width))}px`;
   }
 
   /** The host writes the CLI setting and answers; the footer follows the transcript once the next request shows the new lifetime. */
@@ -1128,6 +1234,12 @@
 
   /** Keys inside a popover: arrows move, Enter (or Space off a text field) runs, Tab and Escape leave. */
   function popKey(event) {
+    // Typing on a picker (not in a field of its own) means the person is writing: it closes, and the character goes to the box.
+    if (PICKER_TYPING_CLOSES.includes(popKind) && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      closePop(false);
+      el.text.focus();
+      return;
+    }
     if (event.key !== 'Escape') el.pop.dataset.keys = 'true';
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -1241,15 +1353,39 @@
     return { context: { key: context.key, file: Boolean(context.file) && !dropped.has('file'), selection: Boolean(context.selection) && !dropped.has('selection') } };
   }
 
+  /** A command whose terminal screen the panel has its own control for: typed alone it opens that control. Returns true when it did. */
+  function panelCommand(text) {
+    const found = /^\/([a-z]+)$/.exec(text.trim());
+    if (!found || !PANEL_COMMANDS.includes(found[1])) return false;
+    el.text.value = '';
+    saveDraft();
+    closePop(false);
+    renderAll();
+    if (found[1] === 'focus') toggleFocusView();
+    else if (found[1] === 'export') post('composer.command', { id: 'export' });
+    else if (found[1] === 'tasks') post('composer.command', { id: 'agents', text: 'tasks' });
+    else openPicker(found[1]);
+    return true;
+  }
+
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   /** `now` (Ctrl or Cmd+Enter): the message goes to the CLI at once, as a held item's Send now does, instead of waiting for the end of the turn. */
   function send({ now = false, queue = false } = {}) {
     const text = el.text.value;
     const shown = visibleChips();
+    if (!shown.length && panelCommand(text)) return;
     // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
     // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
+    // `/plan` alone while the session plans or waits opens the plan in its review tab and types nothing; otherwise it is the CLI's own command.
+    if (text.trim() === '/plan' && !shown.length && (session.waiting === true || session.mode === 'plan')) {
+      post('plan.review');
+      el.text.value = '';
+      renderAll();
+      saveDraft();
+      return true;
+    }
     if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
     if (shown.some((c) => c.gone)) {
       notice(t('cmp.note.chip.gone'), 'error');
@@ -1571,9 +1707,11 @@
       if (tx && tx.setCompacting) tx.setCompacting(session.compacting);
       if (tx && tx.setOwnCompactions) tx.setOwnCompactions(Array.isArray(session.ownCompactions) ? session.ownCompactions : []);
       // The check mark follows a switch made anywhere, the terminal included.
+      if (popKind === 'mode') openModeMenu(true);
       if (popKind === 'model') openModelMenu(modelStep, true);
       if (popKind === 'ctx') openCtxMenu();
       if (popKind === 'ttl') openTtlMenu();
+      if (waitChanged && msg.waiting !== true) waitText = '';
       if (waitChanged) notice('', 'info');
     },
     'composer.cacheTtlResult': showTtlResult,
@@ -1597,10 +1735,12 @@
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
       menuVersion = String(msg.version || '');
       menuVersionTitle = String(msg.versionTitle || '');
+      redrawMenu();
     },
     'composer.commands': (msg) => {
       if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');
       if (Array.isArray(msg.info)) commandInfo = new Map(msg.info.filter((c) => isObject(c) && typeof c.name === 'string').map((c) => [c.name, c]));
+      redrawMenu();
     },
     'composer.attachments': (msg) => {
       const known = new Map(chips.filter((c) => c.id).map((c) => [c.id, c]));
@@ -1785,13 +1925,14 @@
   el.pop.addEventListener('keydown', popKey);
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
-  document.addEventListener('pointerdown', (event) => {
-    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
-  });
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });
-  window.addEventListener('resize', () => renderAll());
+  window.addEventListener('resize', () => {
+    renderAll();
+    if (popKind === 'mode') placeAbove(el.mode);
+    else if (popKind === 'ttl') placeAbove(el.clock);
+  });
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 
   /** For the transcript: quote selected lines into the box (FC-CMP-13), the caret on the line below them, and focus it. */

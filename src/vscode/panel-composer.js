@@ -26,6 +26,7 @@ const menu = require('../core/composer-menu');
 const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
+const modeScreen = require('../core/mode-screen');
 const probes = require('../core/input-probe');
 const { HOLDER_POLL_MS, HOLDERS } = require('../core/session-state');
 const { copy } = require('../core/panel-copy');
@@ -72,6 +73,11 @@ const MODEL_ASK_SLACK_MS = 2000;
 const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write', changed: 'cmp.note.settings.changed' });
 /** A press that no prompt has answered for this long is forgotten (the session probably ended). */
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** The sessions seen in Bypass, newest last, so the picker keeps offering it after a switch away; the list is bounded. */
+const BYPASS_KEY = 'familiar.panel.bypassSessions';
+const MAX_BYPASS_SESSIONS = 200;
+/** The note for a switch that did not reach its mode, by the result of `walkTo`. */
+const WALK_NOTE = Object.freeze({ absent: 'cmp.note.mode.absent', stuck: 'cmp.note.mode', lost: 'cmp.note.mode.lost', noLive: 'cmp.note.noLive', failed: 'cmp.note.mode' });
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
 
 /** How long a closed chat tab's process is waited for before the held tabs are read again (the listing still decides). */
@@ -428,11 +434,12 @@ class PanelComposer {
     ]);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
-    let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
-    if (pressAt !== undefined && probes.modeSince(records, pressAt) !== undefined) {
+    let press = sessionId ? this.pressed(sessionId) : undefined;
+    if (press && probes.modeSince(records, press.at) !== undefined) {
       await this.setPress(sessionId, undefined);
-      pressAt = undefined;
+      press = undefined;
     }
+    if (sessionId && session.ranInBypass(records)) await this.rememberBypass(sessionId);
     const { agents, tasks } = await this.agentFacts(entry);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // When the job's process started: the Agents popup tells a background call of this process from one of an earlier process.
@@ -443,7 +450,7 @@ class PanelComposer {
     const snapshot = this.snapshot();
     const rawModel = probes.sessionInfo(records).model;
     const modelInfo = snapshot ? { key: capabilities.pickerOf(snapshot, rawModel).current.key, efforts: capabilities.effortsFor(snapshot, rawModel) } : {};
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover, modelInfo });
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: press && press.at, modeSeen: press && press.mode, bypassSeen: this.hadBypass(sessionId), screenModes: this.screenModes(), ringAt: this.ringAt(), holder, takeover: composer.takeover, modelInfo });
     composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd) });
     if (this.disposed || entry.disposed || !entry.ready) return;
     // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
@@ -699,11 +706,11 @@ class PanelComposer {
     return sessionId && typeof this.input.drawn === 'function' ? this.input.drawn(sessionId, items) : [];
   }
 
-  /** A terminal step began (the terminal is in front) or ended (back to the panel, which is shown again). */
-  onStep(sessionId, what) {
+  /** A terminal step began (the terminal is in front; `command` is the slash command whose screen it shows) or ended (back to the panel, which is shown again). */
+  onStep(sessionId, what, command) {
     const entry = this.panels.entries.get(sessionId);
     if (!entry) return;
-    if (what === 'shown') this.note(entry, 'cmp.note.step', 'info');
+    if (what === 'shown') this.note(entry, command ? 'cmp.note.step.command' : 'cmp.note.step', 'wait', { command }, 'terminal');
     else entry.panel.reveal(undefined, false);
   }
 
@@ -857,80 +864,156 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
-  /** When the last press was made for `sessionId` (kept in the editor's state, so a reload or a second window sees it), or undefined. */
-  pressedAt(sessionId) {
+  /** The last mode press of `sessionId` as `{ at, mode? }` (kept in the editor's state, so a reload or a second window sees it), or undefined; `mode` is what the screen said after it. */
+  pressed(sessionId) {
     const map = this.memento && this.memento.get(PRESS_KEY);
-    const at = map && map[sessionId];
-    return Number.isFinite(at) && this.clock() - at < PRESS_MAX_AGE_MS ? at : undefined;
+    const found = map && map[sessionId];
+    const press = typeof found === 'number' ? { at: found } : found;
+    return press && Number.isFinite(press.at) && this.clock() - press.at < PRESS_MAX_AGE_MS ? press : undefined;
   }
 
-  async setPress(sessionId, at) {
+  async setPress(sessionId, at, mode) {
     if (!this.memento) return;
     const map = { ...(this.memento.get(PRESS_KEY) || {}) };
     if (at === undefined) delete map[sessionId];
-    else map[sessionId] = at;
-    for (const [id, when] of Object.entries(map)) if (!(this.clock() - when < PRESS_MAX_AGE_MS)) delete map[id];
+    else map[sessionId] = mode ? { at, mode } : at;
+    for (const [id, press] of Object.entries(map)) if (!(this.clock() - (typeof press === 'number' ? press : press.at) < PRESS_MAX_AGE_MS)) delete map[id];
     await this.memento.update(PRESS_KEY, map);
+  }
+
+  hadBypass(sessionId) {
+    const list = this.memento && this.memento.get(BYPASS_KEY);
+    return Array.isArray(list) && list.includes(sessionId);
+  }
+
+  async rememberBypass(sessionId) {
+    if (!this.memento || this.hadBypass(sessionId)) return;
+    const list = this.memento.get(BYPASS_KEY);
+    await this.memento.update(BYPASS_KEY, [...(Array.isArray(list) ? list : []), sessionId].slice(-MAX_BYPASS_SESSIONS));
+  }
+
+  /** True when the screen of a session can be read, so any mode can be reached and verified. */
+  screenModes() {
+    return typeof this.input.modeScreenSupported === 'function' && this.input.modeScreenSupported();
   }
 
   /** What a step to `next` does, in the words of the question the host asks. */
   modeEffect(current, next) {
-    if (next === 'bypassPermissions') return copy('mode.bypassPermissions.hint');
+    if (next === 'bypassPermissions') return copy('cmp.mode.bypass.effect');
     return current === 'plan' ? copy('cmp.mode.confirm.text') : copy(`mode.${next}.hint`);
   }
 
+  /** The HOST's question (a modal dialog the page cannot answer; nothing the page sends can stand for the answer). */
+  confirmMode(mode, effect) {
+    return notify.confirm(copy('cmp.mode.modal', { mode: copy(`mode.${mode}`) }), effect, copy('cmp.mode.modal.button'), { life: this.life, modal: true });
+  }
+
   /**
-   * One step of Shift+Tab, only from a mode the transcript showed, only to the next mode, and only after the HOST asked the user (a modal dialog
-   * the page cannot answer; nothing the page sends can stand for the answer). A press cannot be confirmed (the transcript shows the mode with the
-   * next prompt), so the press is remembered in the editor's state and the mode is unknown until a prompt written after it shows the mode: no
-   * second press from another click, another tab, a reload or another window.
+   * A change of the permission mode, only after the HOST asked the user. Where the session's screen can be read, any mode: the screen says where
+   * Shift+Tab is before the first press and after each one (core/mode-screen.js). Elsewhere one step from the mode the transcript showed.
    */
   async setMode(entry, msg) {
     const sessionId = entry.state.sessionId;
     const composer = this.state(entry);
     const facts = composer.facts;
     if (!sessionId || !this.active || !facts || !facts.live) return this.note(entry, 'cmp.note.noLive');
-    if (composer.stepping || this.pressedAt(sessionId) !== undefined) return this.note(entry, 'cmp.note.mode.pending');
-    const step = session.modeStep({ modes: facts.modes, current: facts.mode, target: msg.mode, confirmed: true });
+    if (composer.stepping) return this.note(entry, 'cmp.note.mode.pending');
+    if (!this.screenModes()) return this.stepMode(entry, sessionId, facts, msg.mode);
+    composer.stepping = true;
+    let from;
+    try {
+      from = await this.input.screenMode(sessionId);
+      if (this.disposed || entry.disposed) return undefined;
+      if (from) return await this.switchMode(entry, sessionId, facts, from, msg.mode);
+    } finally {
+      composer.stepping = false;
+    }
+    return this.stepMode(entry, sessionId, facts, msg.mode);
+  }
+
+  async switchMode(entry, sessionId, facts, from, target) {
+    if (from === 'bypassPermissions') await this.rememberBypass(sessionId);
+    if (from === target) {
+      await this.setPress(sessionId, this.clock(), from);
+      return this.refresh(entry);
+    }
+    // While a turn runs, passing through a looser mode would let it run tools the user did not allow.
+    const refusal = (start) => (this.state(entry).facts.working ? modeScreen.looserOnTheWay(start, target) : undefined);
+    const noteWorking = (through) => this.note(entry, 'cmp.note.mode.working', 'info', { mode: copy(`mode.${through}`) });
+    if (refusal(from)) return noteWorking(refusal(from));
+    if (!(await this.confirmMode(target, this.modeEffect(from, target)))) return undefined;
+    if (this.disposed || entry.disposed) return undefined;
+    const read = () => this.input.screenMode(sessionId);
+    const press = () => this.input.pressMode(sessionId);
+    // The question may have stood for a while: the screen and the turn are looked at again.
+    const start = (await read()) || from;
+    if (refusal(start)) return noteWorking(refusal(start));
+    await this.setPress(sessionId, this.clock());
+    this.refresh(entry).catch(NOOP);
+    const { result, mode } = await modeScreen.walkTo({ from: start, target, read, press });
+    await this.setPress(sessionId, this.clock(), mode);
+    await this.refresh(entry);
+    if (result === 'done') return undefined;
+    if (result === 'waiting') {
+      this.note(entry, 'cmp.note.waiting', 'wait');
+      return this.offerTerminal(entry);
+    }
+    return this.note(entry, WALK_NOTE[result] || 'cmp.note.mode');
+  }
+
+  /**
+   * One step of Shift+Tab where the screen cannot be read: only from a mode the transcript showed, only to the next mode. The press cannot be
+   * confirmed (the transcript shows the mode with the next prompt), so it is remembered and the mode is unknown until a prompt written after it
+   * shows the mode: no second press from another click, tab, reload or window.
+   */
+  async stepMode(entry, sessionId, facts, target) {
+    const composer = this.state(entry);
+    if (this.pressed(sessionId) !== undefined) return this.note(entry, 'cmp.note.mode.pending');
+    const step = session.modeStep({ modes: facts.modes, current: facts.mode, target, confirmed: true });
     if (!step.ok) return this.note(entry, MODE_REFUSED_NOTE[step.reason]);
     composer.stepping = true;
     try {
-      const question = copy('cmp.mode.modal', { mode: copy(`mode.${step.next}`) });
-      if (!(await notify.confirm(question, this.modeEffect(facts.mode, step.next), copy('cmp.mode.modal.button'), { life: this.life, modal: true }))) return undefined;
-      if (this.disposed || entry.disposed || composer.facts !== facts) return this.note(entry, 'cmp.note.mode.unknown');
-      await this.setPress(sessionId, this.clock());
-      // The page shows "A mode change is in progress" and holds the picker from here, while the press is written.
-      this.refresh(entry).catch(NOOP);
-      const result = await this.input.pressMode(sessionId);
-      if (result !== 'sent') {
-        await this.setPress(sessionId, undefined);
-        this.refresh(entry).catch(NOOP);
-        if (result === 'waiting') {
-          this.note(entry, 'cmp.note.waiting', 'wait');
-          return this.offerTerminal(entry);
-        }
-        return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
-      }
-      this.note(entry, 'cmp.note.mode.sent', 'info');
-      return await this.refresh(entry);
+      return await this.pressOnce(entry, sessionId, facts, step.next);
     } finally {
       composer.stepping = false;
     }
   }
 
+  async pressOnce(entry, sessionId, facts, next) {
+    if (!(await this.confirmMode(next, this.modeEffect(facts.mode, next)))) return undefined;
+    if (this.disposed || entry.disposed || this.state(entry).facts !== facts) return this.note(entry, 'cmp.note.mode.unknown');
+    await this.setPress(sessionId, this.clock());
+    // The page shows "A mode change is in progress" and holds the picker from here, while the press is written.
+    this.refresh(entry).catch(NOOP);
+    const result = await this.input.pressMode(sessionId);
+    if (result !== 'sent') {
+      await this.setPress(sessionId, undefined);
+      this.refresh(entry).catch(NOOP);
+      if (result === 'waiting') {
+        this.note(entry, 'cmp.note.waiting', 'wait');
+        return this.offerTerminal(entry);
+      }
+      return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
+    }
+    this.note(entry, 'cmp.note.mode.sent', 'info');
+    return this.refresh(entry);
+  }
+
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
-  async runCommand(entry, line, failKey = 'cmp.note.failed') {
+  async runCommand(entry, line, failKey = 'cmp.note.command.failed') {
     const sessionId = entry.state.sessionId;
     if (!sessionId || !this.active) {
       this.note(entry, 'cmp.note.noLive');
       return;
     }
-    const result = await this.input.send(sessionId, `/${line}`);
+    const command = `/${line}`;
+    const result = await this.input.send(sessionId, command);
     if (result.status === 'refused' || result.status === 'failed') {
       const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
-      this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error');
-    }
-    else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+      this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error', { command });
+    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+    // A command behind a running turn leaves nothing to see until the turn ends: say so.
+    else if (result.status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command });
     this.refresh(entry).catch(NOOP);
   }
 
@@ -1057,6 +1140,8 @@ class PanelComposer {
     const on = flags.switchModelsOnFlag !== false;
     const result = await claudeSettings.write({ configDir: this.configDir, key: 'switchModelsOnFlag', value: !on });
     if (!result.ok) this.note(entry, SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write');
+    // The menu closes on the click, so the new state is said.
+    else this.note(entry, on ? 'cmp.note.fallback.off' : 'cmp.note.fallback.on', 'info');
     this.refresh(entry).catch(NOOP);
   }
 

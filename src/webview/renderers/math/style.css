@@ -25,8 +25,14 @@ span.math:not(.math-block) {
   margin-block: 0.6em;
   overflow-x: auto;
   overflow-y: hidden;
-  text-align: center;
+  text-align: start;
   counter-reset: tmlEqnNo;
+}
+
+/* A display formula is as wide as itself, at the left: MathML's own block layout would centre it. */
+.math-block math {
+  width: fit-content;
+  margin-inline: 0;
 }
 
 .math-block > .math-tex {

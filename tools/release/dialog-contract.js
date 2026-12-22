@@ -110,10 +110,11 @@ async function until(read, tries, ms) {
 
 /** The attach the panel types through (wide, attach-plan.js), on a pty whose input this test writes. */
 function typingAttach(bin, jobId, cwd, env) {
-  const { file, args } = attachLaunch({ file: bin, args: ['attach', jobId] });
+  const launch = attachLaunch({ file: bin, args: ['attach', jobId] }, { cols: 500, rows: 60 });
+  const { file, args } = launch;
   const command = [file, ...args].map(quote).join(' ');
   const argv = process.platform === 'darwin' ? ['-q', '/dev/null', '/bin/sh', '-c', command] : ['-qfec', command, '/dev/null'];
-  const child = cp.spawn('/usr/bin/script', argv, { cwd, env: { ...env, TERM: 'xterm-256color' }, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = cp.spawn('/usr/bin/script', argv, { cwd, env: { ...env, ...launch.env, TERM: 'xterm-256color' }, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
   child.stdout.resume();
   child.stdin.on('error', () => {});
   return {

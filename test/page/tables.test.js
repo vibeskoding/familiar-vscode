@@ -1,6 +1,6 @@
 'use strict';
 // Tables in the real page (owner, 2026-12-23): no sideways scroll while wrapping can avoid it, chips and paths wrap inside their rows,
-// the table is centred, columns are aligned by their content, and the copy button covers nothing. Skipped, with the reason, when no
+// the table starts at the left with the text, columns are aligned by their content, and the copy button covers nothing. Skipped, with the reason, when no
 // browser is found. FAMILIAR_SHOTS_DIR=<folder> also writes a screenshot per width.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -84,7 +84,7 @@ const MEASURE = `(() => {
   }
   const copy = wrapper.querySelector('.table-copy').getBoundingClientRect();
   return { scrollBy: box.scrollWidth - box.clientWidth, pageScrollBy: scroller.scrollWidth - scroller.clientWidth, squeeze: wrapper.classList.contains('squeeze'),
-    left: t.left - md.left, right: md.right - t.right, escaped, copyGap: t.top - copy.bottom, copyEnd: t.right - copy.right,
+    left: t.left - md.left, right: md.right - t.right, escaped, copyBeside: copy.left - t.right, copyTop: copy.top - t.top, above: t.top - wrapper.getBoundingClientRect().top,
     heads: [...table.tHead.rows[0].cells].map((c) => getComputedStyle(c).textAlign), aligns: [...table.tBodies[0].rows[0].cells].map((c) => getComputedStyle(c).textAlign),
     narrowest: Math.min(...[...table.rows[0].cells].map((c) => c.getBoundingClientRect().width)), numeric: getComputedStyle(table).fontVariantNumeric,
     idLines: (() => { const r = document.createRange(); r.selectNodeContents(table.tBodies[0].rows[0].cells[1]); return r.getClientRects().length; })() };
@@ -99,7 +99,7 @@ async function shot(page, name) {
 }
 
 for (const width of [320, 600, 900]) {
-  test(`the owner's session table fits the message at ${width} px, with its columns aligned and the copy button off the cells`, { skip }, async () => {
+  test(`the owner's session table fits the message at ${width} px, at the left, with its columns aligned and the copy button off the cells`, { skip }, async () => {
     const page = await open(width, OWNER);
     try {
       const m = await page.evaluate(MEASURE);
@@ -107,9 +107,11 @@ for (const width of [320, 600, 900]) {
       assert.ok(m.scrollBy <= 0, `no sideways scroll in the table box (${m.scrollBy})`);
       assert.ok(m.pageScrollBy <= 0, 'no sideways scroll in the transcript');
       assert.deepEqual(m.escaped, [], 'text and chips stay inside their cells');
-      assert.ok(Math.abs(m.left - m.right) <= 1.5, `centred (${m.left} and ${m.right})`);
-      assert.ok(m.copyGap >= 0, `the copy button is above the table (${m.copyGap})`);
-      assert.ok(Math.abs(m.copyEnd) <= 1.5, `and at its end (${m.copyEnd})`);
+      assert.ok(Math.abs(m.left) <= 1, `at the left edge of the message (${m.left})`);
+      assert.ok(m.copyBeside >= -0.5, `the copy button is beside the table, off its cells (${m.copyBeside})`);
+      assert.ok(m.right >= -0.5, 'and inside the message');
+      assert.ok(Math.abs(m.copyTop) <= 1.5, `at its top corner (${m.copyTop})`);
+      assert.ok(Math.abs(m.above) <= 0.5, `nothing above the table takes room (${m.above})`);
       assert.deepEqual(m.heads, Array(6).fill('center'));
       assert.deepEqual(m.aligns, ['end', 'center', 'start', 'start', 'center', 'center']);
       assert.equal(m.numeric, 'tabular-nums');
@@ -148,13 +150,14 @@ test('a no-break word in a cell carries no spacing of its own (it once took the 
   }
 });
 
-test('a small table is as wide as its content, centred, and amounts end aligned', { skip }, async () => {
+test('a small table is as wide as its content, at the left with the button next to it, and amounts end aligned', { skip }, async () => {
   const page = await open(900, SMALL);
   try {
     const m = await page.evaluate(MEASURE);
     await shot(page, 'small-900');
     assert.equal(m.squeeze, false);
-    assert.ok(m.left > 100 && Math.abs(m.left - m.right) <= 1.5, `centred with room on both sides (${m.left}, ${m.right})`);
+    assert.ok(Math.abs(m.left) <= 1 && m.right > 100, `at the left with room after it (${m.left}, ${m.right})`);
+    assert.ok(m.copyBeside >= -0.5 && m.copyBeside <= 8, `the button is next to the table, not at the far edge (${m.copyBeside})`);
     assert.deepEqual(m.aligns, ['start', 'end']);
   } finally {
     await page.close();

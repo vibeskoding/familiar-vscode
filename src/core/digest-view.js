@@ -5,6 +5,7 @@
 // port them. Rows are the host's ROW objects (docs/chat-panel/design/decision-digest.md, plan section 4); the page never builds sent text.
 
 const { UNSAFE_RE } = require('./digest-schema');
+const { fold, hasAll } = require('./chat-fold');
 
 const SECTIONS = Object.freeze(['waiting', 'decided', 'earlier']);
 /** Rows drawn per section until "Show more" adds a page: render cost only, nothing is dropped (spec 5.3). */
@@ -119,6 +120,16 @@ function draftOption(row) {
   return rec !== -1 ? rec : options.findIndex((o) => o.safe) === -1 ? undefined : options.findIndex((o) => o.safe);
 }
 
+/**
+ * True when `row` holds every word of `words` (folded, `chat-fold.words`) in its number or id, its text, its choice, its reason or its
+ * answer; case and accents are ignored. No word matches every row. O(words x length).
+ */
+function matchesRow(row, words) {
+  if (!words.length) return true;
+  const id = row.kind === 'decision' ? `#${row.n}` : row.id;
+  return hasAll(fold([id, row.text, row.choice, row.evidence, row.answer].filter(Boolean).join('\n')), words);
+}
+
 /** `rows` split by section, each in the host's order (newest first); a row of an unknown section is left out. O(n). */
 function bySection(rows) {
   const out = { waiting: [], decided: [], earlier: [] };
@@ -188,7 +199,7 @@ class DialogModel {
       }
       if (mine.frozen) continue;
       if (differs(mine, row)) {
-        Object.assign(mine, row, { section: mine.section });
+        Object.assign(mine, row, { section: mine.section, asked: row.asked === true });
         changed.push(mine);
       }
     }
@@ -215,12 +226,12 @@ class DialogModel {
   }
 }
 
-const COMPARED = ['state', 'answer', 'canSend', 'why', 'sends', 'undoText'];
+const COMPARED = ['state', 'answer', 'canSend', 'why', 'sends', 'undoText', 'asked'];
 const same = (a, b) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => v === b[i]) : a === b);
 /** True when a field the user can see or act on changed. O(fields). */
 const differs = (mine, row) => COMPARED.some((field) => !same(mine[field], row[field]));
 
 module.exports = {
   SECTIONS, SECTION_PAGE, OPTION_PAGE, SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS, NOW_BELOW_MS,
-  chipState, shouldAnnounce, splitHidden, spellHidden, isLongText, nameOf, isLong, draftOption, CLAMP_LINES, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
+  matchesRow, chipState, shouldAnnounce, splitHidden, spellHidden, isLongText, nameOf, isLong, draftOption, CLAMP_LINES, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
 };

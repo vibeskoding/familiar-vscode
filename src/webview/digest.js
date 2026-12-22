@@ -12,9 +12,12 @@ const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { createRowKit, newRowUi } = require('./digest-row');
 const view = require('../core/digest-view');
+const { words: queryWords, foldLoose } = require('../core/chat-fold');
 const { pluralKey } = require('../core/digest-copy');
 
 const AGE_TICK_MS = 30000;
+/** The CSS highlight of the searched words. */
+const HIT = 'familiar-dgs-hit';
 /** The polite announcement of a rising count waits this long and is sent at most once in this time. */
 const ANNOUNCE_MS = 1000;
 
@@ -36,7 +39,16 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
     sections: { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE }, wantFocus: false,
   };
   const model = new view.DialogModel();
-  const kit = createRowKit({ t, locale, ui, renderMarkdown });
+  let marking;
+  // Fits run one per row: the marks are made once after them.
+  const onFit = () => {
+    if (marking !== undefined || !ui.words.length) return;
+    marking = requestAnimationFrame(() => {
+      marking = undefined;
+      highlight();
+    });
+  };
+  const kit = createRowKit({ t, locale, ui, renderMarkdown, onFit });
   /** Entries by key: `{ item, ... }` from the row kit. */
   const entries = new Map();
   let dom;
@@ -111,17 +123,27 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
       parts[name] = { block, heading, list, more };
       return block;
     });
-    const scroll = h('div', { class: 'dgs-scroll' }, loading, empty, blocks);
-    const pop = h('div', { class: 'dgs-pop', id: 'digest-pop', role: 'dialog', 'aria-labelledby': 'digest-title', 'aria-describedby': 'digest-summary', tabindex: '-1', hidden: true }, head, scroll);
+    const query = h('input', { type: 'search', class: 'dgs-query', 'aria-label': t('digest.search'), placeholder: t('digest.search') });
+    const found = h('span', { class: 'dgs-found', role: 'status' });
+    const search = h('div', { class: 'dgs-search', hidden: true }, query, found);
+    const none = h('p', { class: 'dgs-empty', text: t('digest.search.none'), hidden: true });
+    const scroll = h('div', { class: 'dgs-scroll' }, loading, empty, none, blocks);
+    const pop = h('div', { class: 'dgs-pop', id: 'digest-pop', role: 'dialog', 'aria-labelledby': 'digest-title', 'aria-describedby': 'digest-summary', tabindex: '-1', hidden: true }, head, search, scroll);
     header.append(pop);
-    dom = { pop, summary, close, bar, empty, loading, scroll, parts };
+    dom = { pop, summary, close, bar, empty, loading, scroll, parts, search, query, found, none };
+    query.addEventListener('input', () => applySearch(query.value));
     if (button) button.setAttribute('aria-controls', 'digest-pop');
     // The row that takes the focus on open draws no ring until the keyboard is used (a ring after a click or on open is noise).
     pop.addEventListener('keydown', (event) => {
       pop.dataset.keys = '';
       if (event.key === 'Escape') {
         event.preventDefault();
-        closeDialog(true);
+        // The first press clears a search, the next closes.
+        if (query.value) {
+          query.value = '';
+          applySearch('');
+          query.focus();
+        } else closeDialog(true);
       }
     });
     pop.addEventListener('pointerdown', () => { delete pop.dataset.keys; });
@@ -135,7 +157,13 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
     });
     close.addEventListener('click', () => closeDialog(true));
     pop.addEventListener('click', onDialogClick);
-    kit.bind(scroll, { post, resolve, rerender: (row) => kit.patch(entries.get(row.key), row, Date.now()), onOther: closeToComposer });
+    kit.bind(scroll, {
+      post, resolve, onOther: closeToComposer,
+      rerender: (row) => {
+        kit.patch(entries.get(row.key), row, Date.now());
+        highlight();
+      },
+    });
   }
 
   // ---------- drawing ----------
@@ -168,7 +196,9 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
   /** Draw the shown rows: each section's first page of rows, reconciled by key (a row node is patched, never rebuilt when nothing changed). */
   function renderAll() {
     const now = Date.now();
-    const groups = view.bySection(model.shown);
+    // The search covers every row, drawn or not: it filters before the pages.
+    const rows = ui.words.length ? model.shown.filter((row) => view.matchesRow(row, ui.words)) : model.shown;
+    const groups = view.bySection(rows);
     const keep = new Set();
     for (const name of view.SECTIONS) {
       const part = dom.parts[name];
@@ -190,9 +220,49 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
       if (more > 0) part.more.textContent = t('digest.more.items', { n: Math.min(view.SECTION_PAGE, more) });
     }
     for (const key of [...entries.keys()]) if (!keep.has(key)) entries.delete(key);
+    renderSearch(rows.length);
     renderStatus();
     renderSummary();
     renderBar();
+  }
+
+  function renderSearch(matching) {
+    dom.search.hidden = model.shown.length === 0;
+    const text = ui.words.length ? t('digest.search.found', { n: matching, total: model.shown.length }) : '';
+    if (dom.found.textContent !== text) dom.found.textContent = text;
+    dom.none.hidden = !(ui.words.length && matching === 0);
+  }
+
+  /** Mark the searched words in the rows drawn (the CSS highlight API: no node is changed). O(text drawn x words). */
+  function highlight() {
+    if (!window.CSS || !CSS.highlights || typeof Highlight !== 'function') return;
+    CSS.highlights.delete(HIT);
+    if (!ui.open || !ui.words.length) return;
+    const ranges = [];
+    for (const part of dom.scroll.querySelectorAll('.dgs-id, .dgs-text, .dgs-line, .dgs-summary-text')) {
+      const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const folded = foldLoose(node.data);
+        for (const word of ui.words) {
+          for (let at = folded.indexOf(word); at >= 0; at = folded.indexOf(word, at + word.length)) {
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + word.length);
+            ranges.push(range);
+          }
+        }
+      }
+    }
+    if (ranges.length) CSS.highlights.set(HIT, new Highlight(...ranges));
+  }
+
+  function applySearch(value) {
+    ui.words = queryWords(value);
+    renderAll();
+    for (const entry of entries.values()) kit.fit(entry);
+    highlight();
+    if (ui.words.length) dom.scroll.scrollTop = 0;
   }
 
   /** "Reading the session" while the first scan runs and nothing is shown yet; the empty text only once the scan is over. */
@@ -210,6 +280,7 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
     }
     renderSummary();
     renderBar();
+    if (ui.words.length) highlight();
   }
 
   function startAges() {
@@ -274,6 +345,7 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
     const name = target.dataset.section;
     ui.sections[name] = view.nextLimit(ui.sections[name], view.SECTION_PAGE, model.shown.length);
     renderAll();
+    highlight();
   }
 
   /** "Something else..." and every put-in-the-composer: the dialog closes (it makes the composer inert) and the box takes the focus. */
@@ -305,6 +377,7 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
       ui.loaded = true;
       model.reset(msg.rows);
       renderAll();
+      highlight();
       if (ui.wantFocus) {
         ui.wantFocus = false;
         focusFirst();
@@ -354,12 +427,15 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
   function openDialog() {
     if (ui.open) return;
     if (!dom) build();
+    window.familiarPanel.opened(popup);
     ui.open = true;
     delete dom.pop.dataset.keys;
     ui.loaded = false;
     ui.wantFocus = true;
     ui.sections = { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE };
     ui.scanning = false;
+    ui.words = [];
+    dom.query.value = '';
     model.reset([]);
     renderAll();
     dom.pop.hidden = false;
@@ -373,11 +449,15 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
     post('digest.open', { open: true });
   }
 
+  const popup = { isOpen: () => ui.open, close: () => closeDialog(false), contains: (node) => dom.pop.contains(node) || Boolean(button && button.contains(node)) };
+
   /** Close the popover; the focus goes back to the button when `restoreFocus` (Esc, the close cross) and when it is still there. */
   function closeDialog(restoreFocus) {
     if (!ui.open) return;
     ui.open = false;
     dom.pop.hidden = true;
+    ui.words = [];
+    highlight();
     if (watcher) watcher.disconnect();
     watcher = undefined;
     stopAges();

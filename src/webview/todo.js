@@ -106,9 +106,12 @@ function createTodoHeader({ button, header, panel, t, nodesOf }) {
     event.preventDefault();
   }
 
+  const popup = { isOpen: () => isOpen, close: () => close(false), contains: (node) => pop.contains(node) || button.contains(node) };
+
   function open() {
     if (isOpen || !todos.length) return;
     if (!pop) build();
+    window.familiarPanel.opened(popup);
     isOpen = true;
     pop.hidden = false;
     button.setAttribute('aria-expanded', 'true');

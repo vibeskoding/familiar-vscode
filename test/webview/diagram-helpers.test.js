@@ -13,6 +13,7 @@ test('isDark: dark and high-contrast dark are dark, light and high-contrast ligh
   assert.equal(isDark(body('vscode-high-contrast')), true);
   assert.equal(isDark(body('vscode-light')), false);
   assert.equal(isDark(body('vscode-high-contrast-light')), false);
+  assert.equal(isDark(body('vscode-high-contrast', 'vscode-high-contrast-light')), false, 'the editor gives a light contrast theme both classes');
   assert.equal(isDark(body()), false);
 });
 

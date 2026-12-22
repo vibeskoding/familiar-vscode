@@ -17,6 +17,7 @@ const { resultImageSources } = require('./transcript-images');
 const { contentOf } = require('./queued-command');
 const { visibleText, visibleLine } = require('./visible-text');
 const { fromTodoWrite, STATE_OF } = require('./todo-list');
+const { isFeedback } = require('./plan-review');
 
 /** Characters of a command, an input value or a command's output sent with a row; the full text is a request. */
 const MAX_FIELD = 4000;
@@ -142,7 +143,7 @@ function toolRow(block, res, ctx) {
   }
   const parts = res ? resultParts(res.block) : { text: '', notes: [] };
   const text = parts.text;
-  if (parts.notes.length) row.notes = parts.notes.map((n) => ({ tag: n.tag, ...capped('text', n.text) }));
+  if (parts.notes.length) row.notes = parts.notes.map((n) => ({ tag: n.tag, text: n.text, cut: false }));
   const extra = res && isObject(res.extra) ? res.extra : {};
   if (res) {
     row.state = 'done';
@@ -212,6 +213,7 @@ function cleanRow(row) {
     if (body.reply !== undefined) body.reply = visibleLine(body.reply);
   } else if (body && body.t === 'plan') {
     body.md = visibleText(body.md);
+    if (row.feedback) row.feedback = visibleText(row.feedback);
   } else if (body && body.t === 'diff') {
     for (const r of body.rows) r.text = visibleLine(r.text);
   }
@@ -225,7 +227,29 @@ function cleanRow(row) {
 function planBody(row, input, res) {
   row.body = { t: 'plan', md: str(input.plan) };
   row.open = true;
-  if (res) row.outcome = res.block.is_error === true ? 'rejected' : 'approved';
+  if (res) Object.assign(row, planOutcome(res.block));
+}
+
+/** How the review ended: `approved`, or `rejected` with the user's feedback when the reason of the refusal is one Familiar sent. */
+function planOutcome(result) {
+  if (result.is_error !== true) return { outcome: 'approved' };
+  const reason = Array.isArray(result.content) ? result.content.map((b) => str(b && b.text)).join('\n') : str(result.content);
+  return { outcome: 'rejected', ...(isFeedback(reason) ? { feedback: reason } : {}) };
+}
+
+/** The newest ExitPlanMode call among `docs` (in order), as `{ text, outcome?, feedback? }`, or undefined. O(blocks). */
+function planOf(docs) {
+  let call;
+  let found;
+  for (const doc of docs) {
+    for (const block of blocksOf(doc)) {
+      if (block.type === 'tool_use' && block.name === 'ExitPlanMode' && isObject(block.input) && str(block.input.plan)) {
+        call = block.id;
+        found = { text: block.input.plan };
+      } else if (found && block.type === 'tool_result' && block.tool_use_id === call) Object.assign(found, planOutcome(block));
+    }
+  }
+  return found;
 }
 
 function failureRow(row, text) {
@@ -545,4 +569,4 @@ function fullCommand(docs) {
   return undefined;
 }
 
-module.exports = { describeFull, toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_FIELD };
+module.exports = { planOf, describeFull, toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_FIELD };

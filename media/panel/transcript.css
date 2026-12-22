@@ -62,6 +62,9 @@
   line-height: var(--familiar-tx-body-line);
   /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
   scrollbar-gutter: stable both-edges;
+  /* The list keeps the view in place itself (the height tree in list.js). The browser's own scroll anchoring would correct the same change
+     a second time when a row leaves or enters above the view, and the view would jump. */
+  overflow-anchor: none;
 }
 
 /* Thin scrollbar, no arrow buttons (LC-006, LC-247). */

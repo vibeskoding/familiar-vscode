@@ -308,11 +308,6 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       await vscode.commands.executeCommand('notifications.clearAll');
       return true;
     };
-    const configuration = () => vscode.workspace.getConfiguration('window');
-
-    // The host's modal is drawn in the page only with the custom dialog style (macOS defaults to native dialogs, which no test can read).
-    before(() => configuration().update('dialogStyle', 'custom', vscode.ConfigurationTarget.Global));
-    after(() => configuration().update('dialogStyle', undefined, vscode.ConfigurationTarget.Global));
 
     // A step that was pressed is remembered per session (in the editor's state, across tabs and reloads: FC-CMP-16), so each test has its own session.
     const readyPicker = async (row) => {

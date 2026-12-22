@@ -25,9 +25,11 @@ const INDENT = '  ';
 const TEST_TIMEOUT_MS = 120000;
 
 /** One report line per finished test, indented by its depth; a failure adds its message. */
-function line({ name, nesting, details }, failed) {
+function line(data, failed) {
+  const { name, nesting, details } = data;
   const cause = failed && details.error && (details.error.cause || details.error);
-  const head = `${INDENT.repeat(nesting)}${failed ? 'not ok' : 'ok'} ${name} (${Math.round(details.duration_ms)} ms)`;
+  const skipped = data.skip ? ` # SKIP ${data.skip === true ? '' : data.skip}` : '';
+  const head = `${INDENT.repeat(nesting)}${failed ? 'not ok' : 'ok'} ${name} (${Math.round(details.duration_ms)} ms)${skipped}`;
   return failed ? `${head}\n${INDENT.repeat(nesting + 1)}${cause && cause.message ? cause.message : cause}` : head;
 }
 

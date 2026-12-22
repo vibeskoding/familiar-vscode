@@ -302,6 +302,18 @@ const COLOURS = Object.freeze({
   'crd-accent': 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
+  // A blocked call (LC-204, LC-209): its dot, its pill text and the group's count; the pill fill. Measured values in FIXED (dark).
+  blocked: 'var(--vscode-editorWarning-foreground)',
+  'blocked-fill': 'var(--vscode-inputValidation-warningBackground)',
+  // The dot of a thinking row (LC-215).
+  'think-dot': 'var(--vscode-disabledForeground)',
+  // The cards of a tool row (LC-206 to LC-208, LC-212): the command card, the message and diff card, their edge and the hook band; measured values in FIXED (dark).
+  'card-bg': 'var(--vscode-textCodeBlock-background)',
+  'msg-bg': 'var(--vscode-editorWidget-background)',
+  'card-border': 'var(--vscode-editorWidget-border)',
+  'hook-bg': 'var(--vscode-editorWidget-background)',
+  // The marker of a removed line of a diff snippet (LC-213).
+  'diff-del-mark': 'var(--vscode-gitDecoration-deletedResourceForeground)',
   error: 'var(--vscode-errorForeground)',
   'widget-bg': 'var(--vscode-editorWidget-background)',
   // The sent bubble (LC-286) and a file mention in it (LC-272); in a dark theme the sampled values of FIXED replace these (the mention text is the link colour).
@@ -375,6 +387,18 @@ const FIXED = Object.freeze({
     'header-pill-border': '#252526', // LC-276
     'pill-added': '#86C69D', // LC-276: the added figure of the pill; gitDecoration #73C991 measured darker
     'table-fill': '#1C1D1E',
+    blocked: '#E1C08D', // LC-204, LC-209: the amber dot, the pill text and the "N blocked" count
+    'blocked-fill': '#352B1D', // LC-209: the pill fill
+    'think-dot': '#686869', // LC-215
+    'card-bg': '#1C1D1E', // LC-206: the command card
+    'msg-bg': '#1C1D1E', // LC-207, LC-212: the message card and the diff snippet
+    'card-border': '#323334',
+    'hook-bg': '#28292A', // LC-208: the hook band is lighter than its card
+    'line-number': '#989899', // LC-212
+    'diff-add': '#22362B', // LC-213
+    'diff-add-word': '#2B593D',
+    'diff-del': '#392827',
+    'diff-del-mark': '#E7A3A2', // LC-213: the marker of a removed line
     'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
     'inline-code-text': '#F2F2F2',

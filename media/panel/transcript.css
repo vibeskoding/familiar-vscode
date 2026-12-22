@@ -1078,7 +1078,7 @@ figure.code:focus-within .code-copy,
 
 .mark.warn,
 .dot[data-state="blocked"] {
-  background: var(--familiar-warning);
+  background: var(--familiar-blocked);
 }
 
 /* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
@@ -1129,7 +1129,7 @@ figure.code:focus-within .code-copy,
 }
 
 .blocked-count {
-  color: var(--familiar-warning);
+  color: var(--familiar-blocked);
 }
 
 .group-chev {
@@ -1145,6 +1145,19 @@ figure.code:focus-within .code-copy,
 .group-chev svg {
   width: var(--familiar-tx-group-chevron);
   height: var(--familiar-tx-group-chevron);
+}
+
+/* A group of thoughts only (LC-215): rests as a thinking row, a grey dot and muted text, no chevron until it is hovered, focused or open. */
+.group-head.think-only .sentence {
+  color: var(--familiar-muted);
+}
+
+.group-head.think-only .mark[data-state="done"] {
+  background: var(--familiar-think-dot);
+}
+
+.group-head.think-only[aria-expanded="false"]:not(:hover):not(:focus-visible) .group-chev {
+  display: none;
 }
 
 /* A finished open group: header centre to first row centre 31.0 (LC-201); a running one with agent rows gets 27.4 from the row pitch (LC-140). */
@@ -1209,6 +1222,10 @@ figure.code:focus-within .code-copy,
   white-space: nowrap;
 }
 
+.row[data-kind="agent"] .meta {
+  margin-inline-start: auto;
+}
+
 .row-line .file-link {
   flex: 0 1 auto;
   min-width: var(--familiar-target-min);
@@ -1229,9 +1246,12 @@ figure.code:focus-within .code-copy,
   background: var(--familiar-error);
 }
 
-.dot[data-state="think"],
 .dot[data-state="stopped"] {
   background: var(--familiar-muted);
+}
+
+.dot[data-state="think"] {
+  background: var(--familiar-think-dot);
 }
 
 .dot[data-state="stopped"] {
@@ -1315,8 +1335,9 @@ figure.code:focus-within .code-copy,
   padding-inline: var(--familiar-tx-badge-pad);
   text-align: center;
   border-radius: var(--familiar-tx-block-radius-lg);
-  background: color-mix(in srgb, var(--familiar-warning) 20%, transparent);
-  color: var(--familiar-warning);
+  background: var(--familiar-blocked-fill);
+  color: var(--familiar-blocked);
+  font-size: var(--familiar-tx-small-size);
   line-height: var(--familiar-tx-badge-height);
 }
 
@@ -1352,9 +1373,9 @@ figure.code:focus-within .code-copy,
   box-sizing: border-box;
   margin: 0 0 0 var(--familiar-tx-label-start);
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border: var(--familiar-divider-width) solid var(--familiar-card-border);
   border-radius: var(--familiar-tx-block-radius);
-  background: var(--familiar-code-bg);
+  background: var(--familiar-card-bg);
   overflow: hidden;
 }
 
@@ -1364,7 +1385,7 @@ figure.code:focus-within .code-copy,
 
 .block.msg,
 .block.diff {
-  background: var(--familiar-widget-bg);
+  background: var(--familiar-msg-bg);
 }
 
 .block.diff {
@@ -1404,13 +1425,13 @@ figure.code:focus-within .code-copy,
 .hook {
   margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
-  background: var(--familiar-widget-bg);
+  background: var(--familiar-hook-bg);
 }
 
 .msg-foot {
   margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
-  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-top: var(--familiar-divider-width) solid var(--familiar-card-border);
   background: var(--familiar-code-bg);
   overflow-wrap: anywhere;
 }
@@ -1429,7 +1450,7 @@ figure.code:focus-within .code-copy,
 
 .hook-box {
   padding: 0;
-  background: var(--familiar-widget-bg);
+  background: var(--familiar-hook-bg);
 }
 
 .hook-box .hook {
@@ -1490,6 +1511,10 @@ figure.code:focus-within .code-copy,
 
 .diff-row.del {
   background: var(--familiar-diff-del);
+}
+
+.diff-row.del .mk {
+  color: var(--familiar-diff-del-mark);
 }
 
 .diff-row .ln {

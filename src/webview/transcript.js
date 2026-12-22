@@ -175,6 +175,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const code = figure.querySelector('code');
       if (code) colourer.colour(code, figure.dataset.lang);
     }
+    // The code of a diff snippet keeps its syntax colours, the language from the file's extension.
+    for (const box of node.querySelectorAll('.block.diff[data-file]')) {
+      const ext = (box.dataset.file.match(/\.([A-Za-z0-9]+)$/) || [])[1];
+      if (ext) for (const code of box.querySelectorAll('.diff-row code')) colourer.colour(code, ext);
+    }
     for (const figure of node.querySelectorAll('figure.diagram')) {
       diagrams.enhance(figure, `${item.id || item.i}:${ordinal}`, ordinal);
       ordinal += 1;

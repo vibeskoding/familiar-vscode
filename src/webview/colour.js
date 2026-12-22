@@ -13,6 +13,35 @@ const MAX_CHARS = 2000;
 // The language files register themselves on this instance.
 globalThis.__familiarHljs = hljs;
 
+/**
+ * Wrap the character ranges `ranges` ([from, to) offsets in the text of `el`) of an already coloured element in `<mark class="word">`, so a changed
+ * word of a diff line keeps its highlight over the syntax colours. O(text nodes + ranges) per node.
+ */
+function markRanges(el, ranges) {
+  const walker = el.ownerDocument.createTreeWalker(el, 4);
+  const nodes = [];
+  for (let n = walker.nextNode(), at = 0; n; n = walker.nextNode()) {
+    nodes.push({ node: n, from: at });
+    at += n.data.length;
+  }
+  for (const { node, from } of nodes) {
+    const cuts = ranges.map(([a, b]) => [Math.max(a - from, 0), Math.min(b - from, node.data.length)]).filter(([a, b]) => b > a);
+    if (!cuts.length) continue;
+    const frag = el.ownerDocument.createDocumentFragment();
+    let pos = 0;
+    for (const [a, b] of cuts) {
+      if (a > pos) frag.append(node.data.slice(pos, a));
+      const mark = el.ownerDocument.createElement('mark');
+      mark.className = 'word';
+      mark.textContent = node.data.slice(a, b);
+      frag.append(mark);
+      pos = b;
+    }
+    if (pos < node.data.length) frag.append(node.data.slice(pos));
+    node.replaceWith(frag);
+  }
+}
+
 /** `{ colour(codeElement, word), clear() }`; `assets` is the folder URL of the bundled files, `nonce` the page's. */
 function createColourer({ assets, nonce, now = () => performance.now(), later = (fn) => setTimeout(fn, 0) }) {
   const jobs = [];
@@ -25,8 +54,10 @@ function createColourer({ assets, nonce, now = () => performance.now(), later = 
       const { el, language } = jobs.shift();
       if (!el.isConnected || el.dataset.coloured) continue;
       try {
+        const ranges = el.dataset.hl ? JSON.parse(el.dataset.hl) : undefined;
         el.innerHTML = hljs.highlight(el.textContent, { language, ignoreIllegals: true }).value;
         el.classList.add('hljs');
+        if (ranges) markRanges(el, ranges);
       } catch {
         // A block the highlighter cannot read stays plain text.
       }

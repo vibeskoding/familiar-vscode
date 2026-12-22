@@ -9,6 +9,7 @@ module.exports = {
   'agents-side': require('./agents-side'),
   'agents-tokens': require('./agents-tokens'),
   'attach-plan': require('./attach-plan'),
+  'attach-ready': require('./attach-ready'),
   'bookmark-reader': require('./bookmark-reader'),
   'bookmark-rows': require('./bookmark-rows'),
   bookmarks: require('./bookmarks'),

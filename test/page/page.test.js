@@ -485,6 +485,30 @@ test('a turn that lands right after a programmatic scroll to the end is followed
   }
 });
 
+test('the queued entries list: bubbles stay in the order sent and grey, one bar offers Send now and Edit (take back), and the bar goes with the last queued entry', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t);
+  try {
+    await page.evaluate("window.__keys = []; for (const k of ['sendNow', 'takeBack']) window.addEventListener('familiar:' + k, () => window.__keys.push(k)), true");
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', 'first'), window.familiarTranscript.setDelivery('c2', 'queued', 'second'), true");
+    assert.deepEqual(await text(page, '.pending .bubble-text'), ['first', 'second']);
+    assert.equal(await count(page, '.queue-bar'), 1);
+    assert.equal(await page.evaluate("document.querySelector('.queue-bar').previousElementSibling.dataset.client"), 'c2', 'the bar follows the last queued bubble');
+    assert.deepEqual(await text(page, '.queue-bar button'), ['Send now', 'Edit']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.pending .bubble-text')).color === getComputedStyle(document.querySelector('.delivery')).color"), true, 'queued text is muted');
+    await click(page, '.queue-bar [data-act="sendNow"]');
+    await click(page, '.queue-bar [data-act="takeBack"]');
+    assert.deepEqual(await page.evaluate('window.__keys'), ['sendNow', 'takeBack']);
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
+    assert.equal(await count(page, '.queue-bar'), 1);
+    await page.evaluate("window.familiarTranscript.removeDelivery('c2'), true");
+    assert.equal(await count(page, '.queue-bar'), 0);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
 test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent removes it', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t);
@@ -539,9 +563,128 @@ test('the pinned prompt shows while its bubble is above the view and hides at th
   try {
     await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = 600; return true; })()");
     await page.waitFor("!document.getElementById('tx-pinned').hidden", { what: 'the pinned prompt' });
-    assert.match((await text(page, '#tx-pinned .pinned-bar'))[0], /^Pinned question about the parser$/);
+    assert.match((await text(page, '#tx-pinned .pinned-text'))[0], /^Pinned question about the parser$/);
     await page.evaluate("(() => { document.getElementById('tx-scroller').scrollTop = 0; return true; })()");
     await page.waitFor("document.getElementById('tx-pinned').hidden", { what: 'the pin hidden at the top' });
+  } finally {
+    await done();
+  }
+});
+
+/** Two long prompts with long replies: the first prompt is long enough to need more than two lines at 400 px. */
+function twoPrompts() {
+  const t = new Transcript();
+  const reply = (tag) => Array.from({ length: 30 }, (_, i) => `${tag} paragraph ${i} of a very long reply.`).join('\n\n');
+  t.user(`First question about the parser: ${'it keeps crashing on deeply nested lists and I cannot see why. '.repeat(6)}`);
+  t.text(reply('First'));
+  t.user('Second question about the lexer');
+  t.text(reply('Second'));
+  return t;
+}
+
+const SECOND_TOP = `(() => {
+  const s = document.getElementById('tx-scroller');
+  const u = [...document.querySelectorAll('.tx-item.user')].find((e) => /Second question/.test(e.textContent));
+  return u ? Math.round(u.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop) : null;
+})()`;
+const BAR = "document.querySelector('#tx-pinned .pinned-bar')";
+const PUSH = `new DOMMatrix(getComputedStyle(${BAR}.parentElement).transform).m42`;
+
+async function openTwoAt(width) {
+  const opened = await open(twoPrompts(), { width, height: 500 });
+  const { page } = opened;
+  await page.evaluate("(() => { const r = document.documentElement.style; r.setProperty('--vscode-editor-background', '#111'); r.setProperty('--vscode-editorWidget-background', '#222'); return true; })()");
+  await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = Math.floor(s.scrollHeight / 2); return true; })()");
+  await page.waitFor(`${SECOND_TOP} !== null`, { what: 'the second prompt drawn' });
+  return { ...opened, secondTop: await page.evaluate(SECOND_TOP) };
+}
+
+const scrollTo = (page, y) => page.evaluate(`(() => { document.getElementById('tx-scroller').scrollTop = ${y}; return true; })()`);
+
+test('the sticky prompt is one bubble: two lines at most, opaque, no border, and it takes no room', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(400);
+  try {
+    await scrollTo(page, secondTop - 300);
+    await page.waitFor(`${BAR} && /^First question/.test(${BAR}.textContent)`, { what: 'the first prompt pinned' });
+    const m = await page.evaluate(`(() => {
+      const bar = ${BAR};
+      const text = bar.querySelector('.pinned-text');
+      const line = parseFloat(getComputedStyle(text).lineHeight);
+      const s = getComputedStyle(bar);
+      return {
+        bars: document.querySelectorAll('.pinned-bar').length, tag: bar.tagName, lines: Math.round(text.getBoundingClientRect().height / line),
+        clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
+        top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
+        fade: getComputedStyle(bar.parentElement.querySelector('.pinned-mask'), '::after').backgroundImage,
+        cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top) }; })(),
+      };
+    })()`);
+    assert.equal(m.bars, 1, 'one sticky bubble');
+    assert.equal(m.tag, 'BUTTON');
+    assert.equal(m.lines, 2, 'clamped to two lines');
+    assert.equal(m.clipped, true, 'the overflow is cut');
+    assert.equal(m.border, '0px', 'no second border under the header divider');
+    assert.equal(m.anchor, 0, 'the anchor takes no room, so nothing shifts when it appears or leaves');
+    assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
+    assert.match(m.fade, /linear-gradient/, 'the text under it fades');
+    assert.ok(m.cover.above > 0 && m.cover.side > 0, `the mask reaches past the bar above and at the sides: ${JSON.stringify(m.cover)}`);
+    assert.equal(m.cover.top, 0, 'the mask starts at the view top, so nothing shows between the header and the bar');
+  } finally {
+    await done();
+  }
+});
+
+test('the next prompt pushes the sticky one out and then replaces it; only one is ever shown', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(600);
+  try {
+    await scrollTo(page, secondTop - 300);
+    await page.waitFor(`${BAR} && ${PUSH} === 0`, { what: 'the first prompt, not pushed' });
+    await scrollTo(page, secondTop);
+    await page.waitFor(`${BAR} && ${PUSH} < 0`, { what: 'the bar pushed up by the arriving prompt' });
+    const pushed = await page.evaluate(PUSH);
+    assert.ok(pushed < 0, `pushed up: ${pushed}`);
+    assert.equal(await count(page, '.pinned-bar'), 1);
+    await scrollTo(page, secondTop + 200);
+    await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
+    assert.equal(await count(page, '.pinned-bar'), 1);
+    assert.equal(await page.evaluate(PUSH), 0);
+  } finally {
+    await done();
+  }
+});
+
+test('a click on the sticky prompt scrolls to its message and no older prompt is left on top of it', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(600);
+  try {
+    await scrollTo(page, secondTop + 200);
+    await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
+    await page.evaluate(`${BAR}.click(), true`);
+    await page.waitFor(`Math.abs(document.getElementById('tx-scroller').scrollTop - ${secondTop}) <= 1`, { what: 'the view at the message' });
+    await page.waitFor(`!${BAR} || ${BAR}.getBoundingClientRect().bottom <= document.getElementById('tx-scroller').getBoundingClientRect().top`, { what: 'no bar over the message' });
+    assert.equal(await page.evaluate('document.activeElement.id'), 'tx-scroller', 'focus does not fall to the page');
+  } finally {
+    await done();
+  }
+});
+
+test('the sticky prompt stays inside the transcript: the header and its popovers draw above it', { skip }, async () => {
+  const { page, done, secondTop } = await openTwoAt(400);
+  try {
+    await scrollTo(page, secondTop + 200);
+    await page.waitFor(`${BAR}`, { what: 'the bar' });
+    const m = await page.evaluate(`(() => {
+      const bar = ${BAR}.getBoundingClientRect();
+      const head = document.querySelector('.header');
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;top:100%;left:0;right:0;height:80px';
+      head.append(probe);
+      const hit = document.elementFromPoint(bar.left + bar.width / 2, bar.top + 4);
+      const above = probe === hit;
+      probe.remove();
+      return { isolation: getComputedStyle(document.getElementById('transcript')).isolation, above };
+    })()`);
+    assert.equal(m.isolation, 'isolate');
+    assert.equal(m.above, true, 'something hanging from the header covers the bar');
   } finally {
     await done();
   }
@@ -1054,13 +1197,13 @@ test('TOL-P1: a running mixed group: one sentence of verbs, " · N running", a r
     assert.equal(await page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'running');
     assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true', 'a running group is open');
     assert.equal(await page.evaluate("document.querySelector('.group-head').lastElementChild.classList.contains('group-chev')"), true, 'the chevron ends the header');
-    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Agent', 'Agent', 'Send message']);
+    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Send message'], 'an agent row shows its title only, no kind word (panel-spec-diff2, LC-142)');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.dataset.state)"), ['done', 'done', 'done', 'blocked', 'running', 'running', 'running', 'done']);
     assert.deepEqual(await text(page, '.row .badge'), ['Blocked']);
     assert.deepEqual(await text(page, '.row .figs'), ['+2−2']);
     assert.deepEqual(await text(page, '.row .tally'), [], 'a running agent shows no tally');
     assert.deepEqual(await text(page, '.row .meta .muted'), ['2 lines', 'Queued']);
-    assert.equal(await count(page, '.row .chev'), 5, 'edit, three commands and the message have a chevron; reads and agents do not');
+    assert.equal(await count(page, '.row .chev'), 7, 'edit, three commands, the message and the two agents (their own transcript) have a chevron; reads do not');
   } finally {
     await done();
   }
@@ -1122,6 +1265,25 @@ test('action row colours (F5): the glyphs and the time are #989899 in the dark k
   }
 });
 
+test('LC-240: scrolled to the end, the last reply\'s glyph centre is 61 above the composer top (53 clear)', { skip }, async () => {
+  const t = new Transcript({ start: Date.parse('2026-12-01T13:03:59.000Z') });
+  for (let n = 0; n < 12; n += 1) {
+    t.user(`question ${n}`);
+    t.text(`answer ${n}`);
+  }
+  const { page, done } = await open(t, { width: 600, height: 400 });
+  try {
+    await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); sc.scrollTop = sc.scrollHeight; return true; })()");
+    await page.frames();
+    await page.waitFor("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1; })()", { what: 'the end' });
+    const got = await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); const rows = document.querySelectorAll('.actions-row'); const g = rows[rows.length - 1].querySelector('svg').getBoundingClientRect(); const end = sc.getBoundingClientRect().bottom; return { centre: end - (g.top + g.bottom) / 2, clear: end - g.bottom }; })()");
+    assert.ok(Math.abs(got.centre - 61) < 0.6, `glyph centre ${got.centre} above the end`);
+    assert.ok(Math.abs(got.clear - 53) < 0.6, `clear ${got.clear}`);
+  } finally {
+    await done();
+  }
+});
+
 test('action row: always on the last reply, on an earlier one only with a pointer over it', { skip }, async () => {
   const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
   try {
@@ -1175,7 +1337,7 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
   try {
     const bubble = await box(page, '.bubble', 0);
     const icon = await box(page, '.rewind', 0);
-    assert.equal(await opacity(page, '.rewind', 0), '0');
+    assert.equal(await opacity(page, '.msg-acts', 0), '0');
     assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
     assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
@@ -1184,13 +1346,13 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await stand.idle();
     assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
-    await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
+    await page.waitFor("getComputedStyle(document.querySelector('.msg-acts')).opacity === '1'", { what: 'the rewind icon on hover' });
     const time = await box(page, '.tx-item.user > .msg-time', 0);
     assert.equal(Math.round(time.top - bubble.bottom), 9);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
-    await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.msg-acts')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
   } finally {
     await done();
   }
@@ -1277,6 +1439,43 @@ test('TOL-P4: a notification in the transcript ends the agent and gives its tall
     await page.waitFor("document.querySelector('.group-head .suffix').textContent.includes('2 running')", { what: 'the running count to fall' });
     assert.deepEqual(await text(page, '.row .tally'), ['74.7k tokens · 18 tools · 1m 8s']);
     assert.equal(await page.evaluate("document.querySelectorAll('.row')[5].dataset.state"), 'done');
+  } finally {
+    await done();
+  }
+});
+
+test('tool bodies draw: a multi-line command with the continuation glyph, stderr and the exit state, a result, a key and value body and the hook band of a blocked call', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  const b = t.tool('Bash', { command: 'npm test \\\n  --silent' });
+  t.result(b.id, 'Exit code 1\nok\nbad', { isError: true, extra: { toolUseResult: { stdout: 'ok', stderr: 'bad' } } });
+  const g = t.tool('Glob', { pattern: '*.js' });
+  t.result(g.id, 'a.js\nb.js');
+  const m = t.tool('mcp__db__query', { sql: 'select 1' });
+  t.result(m.id, 'rows: 1');
+  const sm = t.tool('SendMessage', { to: 'reviewer', summary: 'Hi', message: 'Please look' });
+  t.result(sm.id, 'queued for reviewer');
+  const r = t.tool('Read', { file_path: '/w/repo/.env' });
+  t.result(r.id, 'PreToolUse:Read hook blocking error from command: "guard.sh": no secrets', { isError: true });
+  const { page, done } = await open(t);
+  try {
+    await click(page, '.group-head');
+    await page.frames();
+    assert.equal(await count(page, '.hook-box .hook'), 1, 'a blocked row starts open with the hook text');
+    for (const index of [0, 1, 2]) {
+      await click(page, '.row .chev', index);
+      await page.frames();
+    }
+    assert.deepEqual(await text(page, '.cmd-line .prompt'), ['$', '↳']);
+    assert.deepEqual(await text(page, '.cmd .out'), ['ok', 'bad', 'a.js\nb.js']);
+    assert.deepEqual(await text(page, '.exit-state'), ['Exit code 1']);
+    assert.deepEqual(await text(page, '.kv dt'), ['sql']);
+    assert.deepEqual(await text(page, '.kv dd'), ['select 1']);
+    assert.match((await text(page, '.hook-box'))[0], /no secrets/);
+    assert.deepEqual([await text(page, '.msg-foot'), await text(page, '.msg-status')], [['queued for reviewer'], ['Done']], 'a message card has its reply strip and its status line');
+    assert.equal(await count(page, '.group-head .mark.warn'), 1, 'a group with a blocked call leads with the amber mark');
+    assert.deepEqual([await count(page, '.row[data-state="blocked"] .dot'), await count(page, '.badge.blocked')], [1, 1], 'a blocked row has its dot and the pill');
+    assert.deepEqual(await text(page, '.path-line'), ['.env'], 'a read row puts its path on its own line');
   } finally {
     await done();
   }

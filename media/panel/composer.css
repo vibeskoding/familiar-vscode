@@ -27,6 +27,25 @@
   color: var(--familiar-cmp-error);
 }
 
+/* The waiting strip (LC-245, FC-SND-10): one muted line, a 12 glyph 6 before the text, never the danger colour. */
+.cmp-notice[data-tone="wait"] {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  color: var(--familiar-muted);
+}
+
+.cmp-notice[data-tone="wait"] .icon {
+  flex: none;
+  width: var(--familiar-cmp-small-size);
+  height: var(--familiar-cmp-small-size);
+}
+
+.cmp-notice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* The box: input fill and border, radius 8; the border follows the mode while the box has focus (FC-CMP-10, LC-217). */
 .cmp-box {
   position: relative;
@@ -263,17 +282,34 @@
   margin-left: calc(-1 * var(--familiar-cmp-footer-gap));
 }
 
-.cmp-cmds[data-dot="true"]::after {
-  content: "";
-  position: absolute;
-  width: var(--familiar-cmp-dot);
-  height: var(--familiar-cmp-dot);
-  margin: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-footer-gap);
-  border-radius: 50%;
-  background: var(--familiar-cmp-info);
+/* Version drift (LC-193): a dot 6 across at the upper right of the commands button, or of the More options button when the commands button has moved into it, 2 inset. */
+.cmp-cmds,
+#cmp-more {
+  position: relative;
 }
 
-/* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. The motion is UNMEASURED: our own period and opacity range until the reference is recorded. */
+.cmp-cmds[data-dot="true"]::after,
+#cmp-more[data-dot="true"]::after {
+  content: "";
+  position: absolute;
+  top: var(--familiar-ses-drift-inset);
+  right: var(--familiar-ses-drift-inset);
+  width: var(--familiar-ses-drift-dot);
+  height: var(--familiar-ses-drift-dot);
+  border-radius: 50%;
+  background: var(--familiar-ses-info);
+}
+
+/* The Support row's glyph is the info colour; its opened text is indented to the label (28) and Open terminal is a 24 high button below it. */
+#cmp-opt-drift .icon {
+  color: var(--familiar-ses-info);
+}
+
+.cmp-note-row[data-drift] {
+  padding-inline-start: var(--familiar-ses-drift-indent);
+}
+
+/* Agents chip (LC-078): three pulsing dots in the activity colour, the label in the normal text colour; never a spinner. Its pulse is in motion.css. */
 .cmp-agents,
 .cmp-model {
   padding: 0 var(--familiar-cmp-chip-pad);
@@ -285,6 +321,16 @@
 .cmp-ring,
 .cmp-agents {
   margin-left: calc(-1 * var(--familiar-cmp-chip-pad));
+}
+
+/* Dots to label: tighter than the chips' own gap, so the model text keeps its place (LC-078). */
+.cmp-agents {
+  gap: var(--familiar-cmp-agent-label-gap);
+}
+
+/* The three dots are wider than the old pair: the chip pulls back by the extra, so the mark centre stays 75 from the box left (LC-078). */
+.cmp-agents {
+  margin-left: calc(-1 * var(--familiar-cmp-chip-pad) - var(--familiar-cmp-agents-pull));
 }
 
 .cmp-ring {
@@ -303,28 +349,6 @@
   height: var(--familiar-cmp-agent-dot);
   border-radius: 50%;
   background: var(--familiar-cmp-activity);
-  animation: cmp-pulse var(--familiar-cmp-agent-pulse) ease-in-out infinite;
-}
-
-.cmp-dots i:last-child {
-  animation-delay: calc(var(--familiar-cmp-agent-pulse) / 2);
-}
-
-@keyframes cmp-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.3;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cmp-dots i {
-    animation: none;
-  }
 }
 
 /* Model and effort (LC-079): the friendly name in the text colour, the effort muted, 5 apart. */
@@ -361,6 +385,11 @@
 
 .cmp-mode[data-mode="bypassPermissions"] {
   color: var(--familiar-cmp-bypass-ink);
+}
+
+/* Plan mode: the label takes the accent colour, so the mode that only describes is visible at rest. */
+.cmp-mode[data-mode="plan"] {
+  color: var(--familiar-accent);
 }
 
 /* The mode glyph is the shield, crossed in bypass; the label is the full name until the narrow footer shortens it. */
@@ -400,9 +429,9 @@
 }
 
 .cmp-ring-fill {
-  stroke: var(--familiar-muted);
-  stroke-dasharray: 37.7;
-  stroke-dashoffset: 37.7;
+  stroke: var(--familiar-cmp-activity);
+  stroke-dasharray: 47.12;
+  stroke-dashoffset: 47.12;
 }
 
 .cmp-ring[data-tone="warning"] .cmp-ring-fill {
@@ -437,6 +466,7 @@
   filter: brightness(var(--familiar-cmp-hover-brightness));
 }
 
+/* Queue comes before Stop in the markup: Stop keeps the place of Send at the right end whatever else shows (FC-CGP-03). */
 .cmp-queue {
   width: auto;
   padding: 0 var(--familiar-cmp-footer-gap);
@@ -447,8 +477,7 @@
   color: var(--familiar-cmp-bypass-arrow);
 }
 
-/* Popovers: one container, above the box, opened by a button or by typing / or @. The open motion (a short fade and rise) is our own value:
-   the reference's is unmeasured, so no parity is claimed for it; reduced motion turns it off. */
+/* Popovers: one container, above the box, opened by a button or by typing / or @. Its open motion is in motion.css. */
 .cmp-pop {
   position: absolute;
   inset-inline: 0;
@@ -463,20 +492,6 @@
   border-radius: var(--familiar-cmp-pop-radius);
   background: var(--familiar-cmp-pop-bg);
   box-shadow: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-pop-shadow);
-  animation: cmp-pop-in var(--familiar-cmp-pop-motion) ease-out;
-}
-
-@keyframes cmp-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--familiar-cmp-pop-rise));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cmp-pop {
-    animation: none;
-  }
 }
 
 /* Below 360 px of popover the hints go, so the labels keep their full text; the hint stays in the row's tooltip. */
@@ -541,6 +556,7 @@
   padding: 0;
   padding-inline: var(--familiar-cmp-row-inset);
   overflow-y: auto;
+  scroll-padding-block: var(--familiar-cmp-edge-fade);
   scrollbar-gutter: stable;
   list-style: none;
   display: grid;

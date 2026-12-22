@@ -173,6 +173,17 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "familiar.panel.focusComposer",
+        "title": "Focus the Message Box",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.panel.history",
+        "title": "Show History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
         "command": "familiar.bookmarks",
         "title": "Bookmarks",
         "category": "Familiar",
@@ -836,6 +847,14 @@
       ],
       "commandPalette": [
         {
+          "command": "familiar.panel.focusComposer",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.history",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
           "command": "familiar.expandAll.projects",
           "when": "false"
         },
@@ -1112,6 +1131,13 @@
             "Status, reversed"
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
+        },
+        "familiar.contextRing.threshold": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Share of the context window, in percent, from which the context ring shows in the session box. 0 always shows it."
         },
         "familiar.searchIndexMaxMB": {
           "type": "number",

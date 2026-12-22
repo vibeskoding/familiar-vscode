@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "function": "renameArgs",
+  "description": "argv (after `claude`) that renames a background session in place: `--resume <id> --bg -- \"/rename <name>\"`.",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"argv builders never let text become a flag\""
+  ],
+  "cases": [
+    {
+      "id": "cleans-the-name",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "  acme/billing:\n ap "
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename acme/billing: ap"
+        ]
+      }
+    },
+    {
+      "id": "dash-name-is-safe-after-separator",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "--dangerously-skip-permissions"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename --dangerously-skip-permissions"
+        ]
+      }
+    },
+    {
+      "id": "unicode-name",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "日本語 😀"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename 日本語 😀"
+        ]
+      }
+    },
+    {
+      "id": "bad-id-0",
+      "description": "session id \"u\"",
+      "input": [
+        "u",
+        "n"
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-1",
+      "description": "session id \"-p\"",
+      "input": [
+        "-p",
+        "n"
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-2",
+      "description": "session id \"../x\"",
+      "input": [
+        "../x",
+        "n"
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-3",
+      "description": "session id \"0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48 --x\"",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48 --x",
+        "n"
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-hex-in-dash-position",
+      "description": "36 characters, a hex digit where the first dash belongs",
+      "input": [
+        "0b3f1c52a8d4e-4a67-9c21-5e7a1d9f3b48",
+        "n"
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-dashes-shifted",
+      "description": "four dashes and 32 hex digits, but not in the 8-4-4-4-12 grouping",
+      "input": [
+        "0b3f1c5-28d4e-4a67-9c21-5e7a1d9f3b48",
+        "n"
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "null-id",
+      "input": [
+        null,
+        "n"
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "name-300-characters-is-passed-in-full",
+      "description": "the prompt is not cut",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+      }
+    },
+    {
+      "id": "name-with-equals-is-kept",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "a=b=c"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename a=b=c"
+        ]
+      }
+    },
+    {
+      "id": "name-control-and-bidi-are-still-cleaned",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "a‮b\u0000c"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename abc"
+        ]
+      }
+    },
+    {
+      "id": "empty-name-is-refused",
+      "description": "\"/rename \" with nothing after it is not a rename",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        ""
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "blank-name-is-refused",
+      "description": "spaces only",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "   "
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "whitespace-controls-name-is-refused",
+      "description": "tab and newline only",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "\t\n "
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "hidden-characters-only-name-is-refused",
+      "description": "only bidi and zero-width characters: empty once cleaned",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "‮​\u0000"
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "null-name-is-refused",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        null
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "bad-id-wins-over-empty-name",
+      "description": "the session id is checked first",
+      "input": [
+        "u",
+        ""
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    }
+  ]
+}

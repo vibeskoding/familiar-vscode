@@ -93,7 +93,7 @@ class GroupActions {
   kill(folder) {
     return this.apply(folder, {
       // Kill needs a process id: a job listed as working without one cannot be killed here, and is counted as skipped.
-      verb: 'Kill', past: 'Killed', eligible: (s) => hasProcess(s) && Boolean(s.pid), why: 'not running', guard: 'confirm',
+      verb: 'Kill', past: 'Killed', eligible: (s) => hasProcess(s) && model.hasPid(s), why: 'not running', guard: 'confirm',
       detail: 'SIGKILL: each process ends at once, mid-step. The conversations saved so far are kept.',
       each: (s) => host.killProcess(s.pid, s.startKey),
     });

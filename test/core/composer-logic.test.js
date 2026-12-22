@@ -143,3 +143,24 @@ test('picture tokens: the CLI form, the numbers in order, and insertion with a s
   assert.deepEqual(logic.insertToken('ab\ncd', 3, 3, 2), { text: 'ab\n[Image #2] cd', caret: 14 });
   assert.deepEqual(logic.insertToken('abcd', 1, 3, 1), { text: 'a [Image #1] d', caret: 13 }, 'a selection is replaced');
 });
+
+test('escapeAction: a popover closes first, then a running turn stops; a held key, composing, another overlay and a handled key do nothing', () => {
+  const base = { popOpen: false, working: true, canStop: true, repeat: false, composing: false, overlay: false, handled: false };
+  assert.equal(logic.escapeAction(base), 'stop');
+  assert.equal(logic.escapeAction({ ...base, popOpen: true }), 'close');
+  assert.equal(logic.escapeAction({ ...base, popOpen: true, working: false }), 'close');
+  assert.equal(logic.escapeAction({ ...base, working: false }), '');
+  assert.equal(logic.escapeAction({ ...base, canStop: false }), '');
+  for (const stop of ['repeat', 'composing', 'overlay', 'handled']) {
+    assert.equal(logic.escapeAction({ ...base, [stop]: true }), '', stop);
+    assert.equal(logic.escapeAction({ ...base, popOpen: true, [stop]: true }), '', `${stop} with a popover`);
+  }
+});
+
+test('isCommandChord: Ctrl+K or Cmd+K only, either case, no other modifier', () => {
+  assert.equal(logic.isCommandChord({ key: 'k', ctrlKey: true }), true);
+  assert.equal(logic.isCommandChord({ key: 'K', metaKey: true }), true);
+  for (const init of [{ key: 'k' }, { key: 'k', ctrlKey: true, metaKey: true }, { key: 'k', ctrlKey: true, shiftKey: true }, { key: 'k', metaKey: true, altKey: true }, { key: 'l', ctrlKey: true }]) {
+    assert.equal(logic.isCommandChord(init), false, JSON.stringify(init));
+  }
+});

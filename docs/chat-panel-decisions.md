@@ -304,3 +304,65 @@ The cards sit in their own region directly above the composer (with the Needs yo
 **Decision.** The pill is the sum, over the session's Edit, MultiEdit and Write calls, of the lines each call added and removed, read from the transcript with `core/diffrebuild.js` (`summary`, `listFiles`). It shows when the session has edits and hides when it has none. A click opens the multi-file changes view of those edits (`vscode.changes` over the virtual before and after documents of `panel-diffs.js`). Git is not used: `core/gitdiff.js`, the trust dash (D-3) and the "Files edited" button are removed. Orchestrator decision in auto mode, 2026-12-22, because the reference pill showed a count in a folder that is not a repository; the owner may undo it.
 
 **Why.** The first pill counted a git diff, which a session outside a repository, or in an ignored folder, never has. The count is per call (like the group header of the transcript), so an edit that is later undone still counts; the net before and after of a file can differ from it.
+
+## D-19. One motion layer, with tokens and reduced motion (2026-12-22)
+
+**Decision.** Every animation and transition of the panel is in `media/panel/motion.css`, loaded last, and uses only the `--familiar-mo-*` tokens of `src/core/motion-tokens.js`. All values are UNMEASURED conventional ones (100 to 200 ms, ease-out for what appears, ease-in-out for loops) until panel-spec-diff2 measures the reference; each is one line to change. Under `prefers-reduced-motion: reduce` the durations are `0s` and the loops are `animation: none`; the working dots stay as still dots, there is no spinner.
+
+| Motion | Mechanism |
+|---|---|
+| Hover fades (action row, rewind, table actions, diff button), card fold chevron | transition on opacity or `rotate` |
+| Working dots, agents chip pair, flash on a jumped-to message | looping or one-shot animation |
+| Popover, History list, jump-to-latest | enter animation when shown |
+| Bookmarks pane | enter slide, only when the user opens it (class `mo-slide` set by `panel.js`), so a restored pane does not move |
+| New transcript row | `mo-enter` set by the list for an item beyond the old end; a streaming item never replays it |
+| Tool group and tool body open, their chevrons | the list draws an item again on a toggle, so `refresh(index, fx)` leaves a hint and `src/webview/motion.js` marks the new chevron (turns from the old angle) and the new body (drops in) |
+
+**Not animated, on purpose.** Height (the list's heights are measured and kept in a Fenwick tree; a height animation would make every frame a measurement); anything that leaves (a closed popover, pane or body is `hidden` or removed at once, so focus and screen readers are not held behind an exit). Only opacity, `translate` and `rotate` move.
+
+**Decided by** the `ui-motion` agent; the owner may undo.
+## D-19. The side question (/btw) is answered by an unsaved fork of the session (2026-12-22)
+
+**Decision.** A typed `/btw`, the Side question menu row and the "Ask: text" row open a popup in the panel (contract FC-SQ-01 to 08, LC-160 to 168). The host answers with `claude -p --resume <session id> --fork-session --no-session-persistence --permission-mode dontAsk --output-format json "<instruction> <question>"` in the session's folder (`core/side-question.js`, `vscode/panel-sq.js`). The exchanges (20 per session) live in host memory for the life of the window host; nothing is written by Familiar. The session itself never receives the question, so a running turn is not interrupted and the transcript is unchanged.
+
+**Why (spike `spikes/btw`, CLI 2.1.348, own haiku sessions `famspike-btw-*`, all stopped and removed).**
+- The CLI answers `/btw` only on its screen, an overlay ("c to copy, f to fork, esc to close"). With `/btw` typed into an attached session the transcript kept its line count (50 to 50), and the marker text was found only in `~/.claude/history.jsonl` (the prompt history), in no session or thread file. There is nothing for the panel to read, so the panel cannot show the CLI's own answer. A second `/btw` typed during a running turn did not interrupt it and also left the transcript untouched, but its overlay answer could not be read back either.
+- A fork with `--no-session-persistence` created no file and left the original transcript unchanged (50 to 50 lines, file count 3 to 3). It answered in 5.8 s.
+- Cost: a variant that set its own tool list (`--tools ""`) and system prompt missed the prompt cache of the session (87,545 tokens written, 0.0175 USD on haiku). The variant that keeps the tool list and system prompt and puts the instruction in the question read 50,770 tokens from the cache and wrote 4,954 (0.0015 USD): 11 times cheaper. On a large session on a larger model the difference is the difference between a cent and dollars, so the instruction travels in the question.
+- Tools: `--permission-mode dontAsk` denies every tool that is not pre-approved, and the instruction says not to use any. The tool list is not removed (that would break the cache), so an allow rule in the user's settings could let a tool run; this is stated as open item O-SQ-1.
+
+**Open items.**
+| # | Item | Options | Recommendation |
+|---|---|---|---|
+| O-SQ-1 | A pre-approved tool in the user's settings is not blocked by `dontAsk` | (a) accept, as the user pre-approved it; (b) add `--disallowedTools` for the write tools (keeps the cache if the tool list is unchanged, to be measured); (c) `--tools ""` (11 times the cost) | (b) after one cache measurement; until then (a) |
+| O-SQ-2 | The user's own hooks (SessionStart and others) run in the `-p` fork | accept; or `--setting-sources` without user hooks (changes the prompt, cache miss) | accept |
+| O-SQ-3 | An answer is not seen by the session's later turns, and the CLI's own `/btw` thread (the last 20, visible to its model) is not shared | none needed: the contract says the popup is separate | none |
+| O-SQ-4 | Windows and macOS not run: the fork uses `host.run` with `group: true`, the same path as the other CLI calls | covered by the big test run | the E2E run |
+
+## D-W3-agents. Agents pane, inline agent transcripts and background output (wave 3, 2026-12-22)
+
+**Decision.** The agents chip and the Agents row of the Command menu open an Agents pane in the Bookmarks pane's slot (`#agents-pane`, same frame; opening one closes the other). It lists the main agent, every sub-agent (helpers indented under the agent that started them, running first) and, in a section, every background command, each with a status mark, tokens, tools, elapsed time and, on a second line, the last action. The selected row shows its prompt and tool calls (an agent) or its output (a command). An Agent row of the conversation expands to the agent's own transcript. The chip count is the running agents plus running commands (the main agent is not counted).
+
+| Part | Decision | Why |
+|---|---|---|
+| Sources | Read only: the main jsonl (`MainLedger`: the calls, launch results and `<task-notification>` records, read incrementally, O(new bytes)) and `<session id>/subagents/agent-<id>.jsonl` with its `.meta.json` (`SideFiles`, incremental, idempotent folds). Nothing is written and nothing is typed into a session. | The files are the only place the figures exist; a rewrite or shrink starts a ledger over. |
+| State | A call that ended (a result or a final notification) is done, failed or stopped; an unfinished one runs while the session lives (a call not sent to the background also needs the session to work), else reads stopped (stopping the process kills background work). An agent shown only by its own file (started by another agent) runs while its parent runs or its file grew within `NESTED_QUIET_MS` (120 s). **[UNVERIFIED]**: no record says when such an agent ended. | Matches what the CLI writes; the heuristic is isolated in one constant. |
+| Figures | Tokens, tools and time come from the final notification (`<usage>`: `subagent_tokens`, `tool_uses`, `duration_ms`, CLI 2.1.353), then the launch or foreground result, then, while running, the agent's file (context size of its last reply, number of tool calls). **[UNVERIFIED]**: the CLI's own token total could not be reproduced from the file, so a running figure is the context size, replaced by the CLI's figure when the agent ends. A figure that is absent is left out with its dot. | FC-TRN-07, P2-129, P2-380. |
+| Stop one agent | Not offered: `claude stop` ends the whole job and the CLI has no per-agent stop outside its terminal screen. The pane shows Stop agent disabled with the catalogue reason and a link that opens the terminal (`composer.terminal`). | FC-AGT-03 fallback (SPK-P4 not run). |
+| Command output | The path comes from the transcript (untrusted): only `<task id>.output` inside a folder named `tasks`, not a link, last 64 KiB first, "Show earlier output" x4 (32 MiB transport bound). Text is made visible (escapes, bidi). | The page never sends or receives a path. |
+| Caps kept | 200 rows then "Show earlier agents"; 50 tool calls then "Show N earlier calls" (the host sends the last 1,000); inline transcript pages of 100 items, a text item cut at 4,000 characters with Open transcript (the whole file as a read-only tab). Each is a display bound; everything stays reachable. | Owner rule: no artificial limits. |
+| Closed group (FC-CGP-01) | A group opens while it runs; when the user closes it the running Agent rows stay under the header and every other row hides until it is opened. | Q-23 of the spec diff. |
+| Fixed on the way | `hubot` in `panel-icons.js` held only the mouth path; it is now the whole codicon. `task-notes.js` also reads `subagent_tokens`. | Found while drawing the pane header. |
+
+## Session states: read-only holder poll (2026-12-22)
+
+**Decision.** While a session is read-only (held by an interactive process outside Familiar), the host reads the agent view every 5 seconds (`HOLDER_POLL_MS` in `src/core/session-state.js`); otherwise the composer footer keeps its 20 second rhythm. FC-SES-07 asks for the switch within about 5 seconds.
+**Why.** The agent view offers no push or watch; a poll at the stated rate is the only source. It runs only for a visible panel whose session is held, so the cost is one listing per 5 seconds there and nothing elsewhere. "Continue here" lifts the read-only line for as long as the holder stays; it does not start a process.
+
+## D-W3-inline-code. Inline code is deliberately more highlighted than the reference (wave 3, 2026-12-22)
+
+**Decision.** The inline code fill under a dark theme is `#3A3D42` (`inline-code-bg`), with border `#6A6F78` and text `#F2F2F2`, all in the single `FIXED` table of `src/core/panel-tokens.js`. Each role keeps its theme variable in `COLOURS` as the fallback for every other theme (`textPreformat-background`, `editorLineNumber-foreground`, `foreground`). The measured reference sample `#28292A` (SR-07) is not used.
+
+**Why.** The owner asked for inline code to stand out more ("block ini harus lebih terhighlight"): a deliberate deviation from the 1:1 default, decided by the orchestrator on 2026-12-22. Contrast: fill 1.5:1 and border 3.3:1 on the dark panel, text 9.7:1 on the fill. The code is the wrapping chip of `fix/inline-code` (a fixed chip height clipped list items).
+
+**Undo.** Set `inline-code-bg` back to `#28292A` in `FIXED` (one line) and drop the border role.

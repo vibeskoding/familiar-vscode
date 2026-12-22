@@ -1,0 +1,304 @@
+{
+  "schema": 1,
+  "function": "moveToBackgroundArgs",
+  "description": "argv (after `claude`) that continues a saved conversation as a background session under the same id: `--resume <id> --bg [--name <n>] [-- <prompt>]`.",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"argv builders\""
+  ],
+  "cases": [
+    {
+      "id": "with-name",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "n"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=n"
+        ]
+      }
+    },
+    {
+      "id": "wrong-type-name-is-absent",
+      "description": "a name that is not a string is absent: no --name, no error",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": 5
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg"
+        ]
+      }
+    },
+    {
+      "id": "with-prompt",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48"
+        },
+        "go"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "go"
+        ]
+      }
+    },
+    {
+      "id": "name-and-prompt",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": " n "
+        },
+        "go"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=n",
+          "--",
+          "go"
+        ]
+      }
+    },
+    {
+      "id": "no-name-no-prompt",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg"
+        ]
+      }
+    },
+    {
+      "id": "empty-prompt-is-omitted",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48"
+        },
+        ""
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg"
+        ]
+      }
+    },
+    {
+      "id": "uppercase-uuid-ok",
+      "input": [
+        {
+          "sessionId": "0B3F1C52-8D4E-4A67-9C21-5E7A1D9F3B48"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0B3F1C52-8D4E-4A67-9C21-5E7A1D9F3B48",
+          "--bg"
+        ]
+      }
+    },
+    {
+      "id": "bad-id-0",
+      "description": "session id \"u\"",
+      "input": [
+        {
+          "sessionId": "u"
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-1",
+      "description": "session id \"-p\"",
+      "input": [
+        {
+          "sessionId": "-p"
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-2",
+      "description": "session id \"../x\"",
+      "input": [
+        {
+          "sessionId": "../x"
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-3",
+      "description": "session id \"0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48 --x\"",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48 --x"
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-4",
+      "description": "session id \"\"",
+      "input": [
+        {
+          "sessionId": ""
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-5",
+      "description": "session id \"0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b480\"",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b480"
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "bad-id-6",
+      "description": "session id \"0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b4\"",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b4"
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "missing-id",
+      "input": [
+        {}
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "numeric-id",
+      "input": [
+        {
+          "sessionId": 5
+        }
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "name-dash-is-kept",
+      "description": "no refusal: --name=-x is one argument",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "-x"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=-x"
+        ]
+      }
+    },
+    {
+      "id": "name-with-equals-is-one-element",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "a=b=c"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=a=b=c"
+        ]
+      }
+    },
+    {
+      "id": "name-300-characters-is-passed-in-full",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+      }
+    },
+    {
+      "id": "name-control-and-bidi-are-still-cleaned",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "a‮b\u0000c"
+        },
+        "go"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=abc",
+          "--",
+          "go"
+        ]
+      }
+    }
+  ]
+}

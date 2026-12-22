@@ -1,0 +1,366 @@
+/* Familiar chat panel: the side question popup (layout contract LC-160 to LC-168). Our own design: no capture of the reference has one.
+   Only the custom properties of src/core/panel-tokens.js and src/core/sq-tokens.js are used: no literal colour, no literal measure
+   (a 0 and a 1-of-1 ratio aside). The answer is drawn with the transcript's `.md` styles. */
+
+/* The layer covers the chat area: beside the Bookmarks pane when it is open, over the whole area when the pane covers it (FC-CGP-05). */
+.sq {
+  position: absolute;
+  inset: 0;
+  z-index: var(--familiar-sq-layer);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.sq[hidden] {
+  display: none;
+}
+
+.panel[data-pane="open"] .sq {
+  inset-inline-end: var(--familiar-pane-width);
+}
+
+@container (max-width: 639px) {
+  .panel[data-pane="open"] .sq {
+    inset-inline-end: 0;
+  }
+}
+
+.sq-frame {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(var(--familiar-sq-width), calc(100% - var(--familiar-sq-margin)));
+  max-height: var(--familiar-sq-max-height);
+  overflow: hidden;
+  border: var(--familiar-sq-border-width) solid var(--familiar-sq-border);
+  border-radius: var(--familiar-sq-radius);
+  background: var(--familiar-sq-bg);
+  color: var(--familiar-sq-fg);
+  box-shadow: 0 2px 8px var(--familiar-sq-shadow);
+  font-size: var(--familiar-sq-text-size);
+  pointer-events: auto;
+}
+
+.sq-frame:focus {
+  outline: none;
+}
+
+.sq-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--familiar-sq-title-height);
+  padding-inline-start: var(--familiar-sq-title-pad);
+  padding-inline-end: var(--familiar-sq-button-inset);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-sq-border);
+}
+
+.sq-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--familiar-sq-title-size);
+  font-weight: var(--familiar-sq-title-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-head-actions {
+  display: flex;
+  flex: none;
+  gap: var(--familiar-sq-button-gap);
+}
+
+.sq-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-sq-button-size);
+  height: var(--familiar-sq-button-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-sq-row-radius);
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.sq-icon .icon {
+  width: var(--familiar-sq-icon-size);
+  height: var(--familiar-sq-icon-size);
+}
+
+.sq-icon:hover {
+  background: var(--familiar-hover);
+}
+
+.sq-icon[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+  background: transparent;
+}
+
+.sq-icon:focus-visible,
+.sq-link:focus-visible,
+.sq-earlier:focus-visible,
+.sq-example:focus-visible,
+.sq-ask:focus-visible,
+.sq-body:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* One scroller (LC-162), the scrollbar as everywhere else in the panel (LC-006). */
+.sq-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--familiar-sq-body-pad);
+}
+
+.sq-body::-webkit-scrollbar {
+  width: var(--familiar-sq-scrollbar-width);
+}
+
+.sq-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sq-body::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-sq-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.sq-question {
+  margin: 0;
+  font-weight: var(--familiar-sq-title-weight);
+  overflow-wrap: anywhere;
+}
+
+.sq-answer {
+  margin-top: var(--familiar-sq-answer-gap);
+  font-size: var(--familiar-sq-text-size);
+  line-height: var(--familiar-tx-body-line);
+}
+
+.sq-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--familiar-sq-note-gap);
+}
+
+.sq-note {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-sq-small-size);
+}
+
+.sq-older {
+  margin: 0 0 var(--familiar-sq-older-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-sq-small-size);
+  text-align: center;
+}
+
+.sq-earlier-list {
+  margin-bottom: var(--familiar-sq-exchange-gap);
+  opacity: var(--familiar-sq-earlier-opacity);
+}
+
+.sq-earlier {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--familiar-sq-earlier-height);
+  padding: 0 var(--familiar-sq-body-pad);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--familiar-sq-row-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--familiar-sq-title-weight);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sq-earlier:hover {
+  background: var(--familiar-sq-hover);
+}
+
+.sq-earlier-answer {
+  padding: var(--familiar-sq-answer-gap) var(--familiar-sq-body-pad);
+}
+
+.sq-asking {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-sq-asking-gap);
+  margin-top: var(--familiar-sq-answer-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-sq-small-size);
+}
+
+/* The three dots of the working line (LC-165) are the transcript's `.dots`; their motion lives in motion.css. */
+
+.sq-error {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-sq-asking-gap);
+  margin-top: var(--familiar-sq-answer-gap);
+  color: var(--familiar-sq-error);
+}
+
+.sq-error-glyph {
+  display: inline-flex;
+  flex: none;
+}
+
+.sq-error-glyph .icon {
+  width: var(--familiar-sq-error-glyph);
+  height: var(--familiar-sq-error-glyph);
+}
+
+.sq-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-sq-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sq-link[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.sq-empty {
+  margin: 0 0 var(--familiar-sq-body-pad);
+  color: var(--familiar-muted);
+}
+
+.sq-examples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-sq-example-gap);
+}
+
+.sq-example {
+  box-sizing: border-box;
+  min-height: var(--familiar-sq-example-height);
+  padding: 0 var(--familiar-sq-example-pad);
+  border: var(--familiar-sq-border-width) solid var(--familiar-sq-border);
+  border-radius: var(--familiar-sq-row-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sq-example:hover {
+  background: var(--familiar-sq-hover);
+}
+
+.sq-reason,
+.sq-limit {
+  flex: none;
+  box-sizing: border-box;
+  min-height: var(--familiar-sq-line-height);
+  margin: 0;
+  padding: 0 var(--familiar-sq-body-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-sq-small-size);
+  line-height: var(--familiar-sq-line-height);
+}
+
+.sq-limit {
+  color: var(--familiar-sq-error);
+}
+
+.sq-undo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  height: var(--familiar-sq-undo-height);
+  padding-inline: var(--familiar-sq-body-pad) var(--familiar-sq-undo-inset);
+  background: var(--familiar-sq-undo-bg);
+  font-size: var(--familiar-sq-small-size);
+}
+
+.sq-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--familiar-sq-field-gap);
+  box-sizing: border-box;
+  height: var(--familiar-sq-field-row);
+  padding: var(--familiar-sq-field-pad);
+  border-top: var(--familiar-divider-width) solid var(--familiar-sq-border);
+}
+
+.sq-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--familiar-sq-field-height);
+  padding: 0 var(--familiar-sq-field-pad);
+  border: var(--familiar-sq-border-width) solid var(--familiar-sq-input-border);
+  border-radius: var(--familiar-sq-row-radius);
+  background: var(--familiar-sq-input-bg);
+  color: var(--familiar-sq-input-fg);
+  font: inherit;
+}
+
+.sq-input::placeholder {
+  color: var(--familiar-sq-placeholder);
+}
+
+.sq-input:focus {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.sq-input:disabled {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.sq-ask {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-sq-ask-width);
+  height: var(--familiar-sq-field-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-sq-row-radius);
+  background: var(--familiar-sq-button-bg);
+  color: var(--familiar-sq-button-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sq-ask:hover {
+  background: var(--familiar-sq-button-hover);
+}
+
+.sq-ask[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+  background: var(--familiar-sq-button-bg);
+}

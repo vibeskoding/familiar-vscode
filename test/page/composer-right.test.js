@@ -111,6 +111,50 @@ test('another mode keeps the plain shield and its own full name', { skip }, asyn
   await page.close();
 });
 
+test('FC-CMP-17: a cold clock says "cold" and is named "Prompt cache expired"; a warm one shows minutes', { skip }, async () => {
+  const page = await open(900);
+  try {
+    await page.post(SESSION({ clock: { visible: true, state: 'cold', minutes: 0 } }));
+    await page.frames();
+    assert.equal(await q(page, "document.getElementById('cmp-clock-text').textContent"), 'cold');
+    assert.equal(await q(page, "document.getElementById('cmp-clock').getAttribute('aria-label')"), 'Prompt cache expired');
+    assert.equal(await visible(page, '#cmp-clock'), true);
+    await page.post(SESSION({ clock: { visible: true, state: 'warm', minutes: 4 } }));
+    await page.frames();
+    assert.equal(await q(page, "document.getElementById('cmp-clock').getAttribute('aria-label')"), 'Prompt cache: 4 minutes left');
+  } finally {
+    await page.close();
+  }
+});
+
+test('FC-CMP-07: the ring follows the threshold the host sends (default half) and the popover shows percent, figures and the compact action', { skip }, async () => {
+  const page = await open(900);
+  try {
+    await page.post(SESSION({ tokens: { used: 60000, limit: 200000 } }));
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-ring'), false, '30 % is below the default threshold');
+    await page.post(SESSION({ tokens: { used: 60000, limit: 200000 }, ringAt: 25 }));
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-ring'), true, '30 % passes a threshold of 25');
+    await page.post(SESSION({ tokens: { used: 60000, limit: 200000 }, ringAt: 31 }));
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-ring'), false, '30 % is below 31');
+    await page.post(SESSION({ tokens: { used: 1000, limit: 200000 }, ringAt: 0 }));
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-ring'), true, 'threshold 0 always shows it');
+    await page.post(SESSION({ tokens: { used: 1200000, limit: 1000000 }, ringAt: 0 }));
+    await page.frames();
+    await page.evaluate("document.getElementById('cmp-ring').click(), true");
+    await page.frames();
+    const pop = await q(page, "document.getElementById('cmp-pop').innerText");
+    assert.match(pop, /100% of context used/);
+    assert.match(pop, /1\.2M of 1M tokens/);
+    assert.match(pop, /Compact now/);
+  } finally {
+    await page.close();
+  }
+});
+
 test('working: the clock is hidden and Stop replaces Send as a filled square, tinted in bypass', { skip }, async () => {
   const page = await open(900);
   await page.post(SESSION({ working: true, clock: { visible: false, state: 'hidden', minutes: null } }));

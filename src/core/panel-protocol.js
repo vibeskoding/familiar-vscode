@@ -8,7 +8,9 @@ const ids = require('./ids');
 const text = require('./text');
 const { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND } = require('./panel-bookmarks-protocol');
 const composer = require('./composer-protocol');
+const agents = require('./agents-protocol');
 const card = require('./card-protocol');
+const sq = require('./sq-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -109,11 +111,13 @@ const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
 const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
 /** The cut fields of a row that can be asked for whole: a tool output, a command, a message to another agent, a hook's text, a description. */
-const PARTS = Object.freeze(['out', 'cmd', 'msg', 'hook', 'desc']);
+const PARTS = Object.freeze(['out', 'err', 'cmd', 'msg', 'hook', 'desc', 'plan']);
 const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
-/** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
-const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'missing', 'error']);
+/** The states of the transcript area: a list, nothing yet, loading, a new session starting, the session gone, or unreadable. */
+const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'missing', 'error']);
+/** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
+const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
 const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
 
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
@@ -135,6 +139,7 @@ const INBOUND = Object.freeze({
   'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   // A picture of a prompt, numbered from 1 (see message-images.js; the host answers a 0 with no bytes): read from the session file on demand, never part of an item.
   'transcript.image': { ...ITEM, n: { int: [0, MAX_INDEX] } },
+  'transcript.plan': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
   'transcript.rewind': ITEM,
@@ -144,9 +149,15 @@ const INBOUND = Object.freeze({
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
+  // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----
+  'session.tour': {},
+  'session.goSessions': {},
+  'session.takeover': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
+  ...agents.AGENTS_INBOUND,
   ...card.INBOUND,
+  ...sq.INBOUND,
 });
 
 /** Host to webview. */
@@ -163,6 +174,7 @@ const OUTBOUND = Object.freeze({
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
     from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: 'object', bookmarks: { array: { string: 64 }, max: MAX_INDEX },
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
+    todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
@@ -174,15 +186,20 @@ const OUTBOUND = Object.freeze({
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },
+  'transcript.todos': { todos: { array: { shape: TODO }, max: MAX_INDEX } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
   'transcript.reveal': { ...ITEM },
   history: {
     query: { string: MAX_TITLE_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
     rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_ROWS },
   },
+  // The keybinding of the History command: the page opens the popover, or closes it when it is open.
+  'history.toggle': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
+  ...agents.AGENTS_OUTBOUND,
   ...card.OUTBOUND,
+  ...sq.OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */

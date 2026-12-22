@@ -91,12 +91,12 @@ Background and Archived always show the state colour, whatever the folder: the f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 54 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 56 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
 | Open | Opens the session in the Familiar panel, whatever its folder. A session that the Claude Code panel holds is refused (`Open in the Claude Code panel, or close it there first`) unless `familiar.officialPanel.enabled` is on, which focuses it there instead |
-| Open in Familiar Panel | Opens the session in Familiar's own panel, a tab in the editor area with a header (title, the changes count `+n −m` of the session's edits, Bookmarks, History, Add folder, New session). Opening the same session again shows its tab. History is a popover under the title row: it lists the sessions of every folder, newest first, filters as you type (title, folder name and, for sessions already in the search index, the conversation), works by keyboard (Up and Down, Enter, Esc) and opens the choice in a tab. New session asks for a folder (this tab's folder first), opens a tab and starts a background session there that waits for its first message; after `/clear` the tab follows the session, and after `/cd` it follows the new folder. Early preview: the transcript and the prompt box arrive in later versions; the changes count is read only in a trusted workspace, for a folder open in this window |
+| Open in Familiar Panel | Opens the session in Familiar's own panel, a tab in the editor area with a header (title, the changes count `+n −m` of the session's edits, Bookmarks, History, Add folder, New session). Opening the same session again shows its tab. History is a popover under the title row: it lists the sessions of every folder, newest first, filters as you type (title, folder name and, for sessions already in the search index, the conversation), works by keyboard (Up and Down, Enter, Esc) and opens the choice in a tab (the commands Show History and Focus the Message Box have no default keybinding; bind them in Keyboard Shortcuts). New session asks for a folder (this tab's folder first), opens a tab and starts a background session there that waits for its first message; after `/clear` the tab follows the session, and after `/cd` it follows the new folder. Early preview: the transcript and the prompt box arrive in later versions; the changes count is read only in a trusted workspace, for a folder open in this window |
 | Bookmarks | Opens a list of the replies you bookmarked in every session, newest first, from the `…` menu of Projects or the Command Palette. Type to filter it; choosing a row opens that session in Familiar's panel and scrolls to the reply; the button at the end of a row removes the bookmark, with **Undo** for 8 seconds |
 | Retry in Chat Panel | Only with `familiar.officialPanel.enabled` on, and shown only after the Claude Code panel refused a session: tries that panel again |
 | Move to This Project | For a session of another folder: moves it into this window's folder with Claude Code's `/cd`; it does not open it (choose it in the Open question to move and open in one step) |
@@ -151,6 +151,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.move.addPreviousFolder` | `false` | true / false; user settings only | After a move, add the previous folder to `permissions.additionalDirectories` in the target's `.claude/settings.local.json` (applies to every session of that project) |
 | `familiar.background.groupBy` | `folder` | `folder`, `custom` | How Background (and Archived) group their sessions: by folder, or in your own groups |
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
+| `familiar.contextRing.threshold` | `50` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
 
 ## Privacy and data

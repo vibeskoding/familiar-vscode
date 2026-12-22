@@ -3,8 +3,8 @@
 const vscode = require('vscode');
 const notify = require('./notify');
 const { host, ids, model, sources, target: folderTarget, tasks, text } = require('../core');
-const { cfg, chatTabs, cwdFor, focusTab, folders, RECENT_LIST_MS, status } = require('./editor');
-const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
+const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
+const { cliMessage, isTrusted, requireTrust } = require('./cli');
 const switches = require('./switches');
 
 const EXIT_TIMEOUT_MS = 15000;
@@ -35,10 +35,10 @@ function panelRefused(unresolvable, s) {
   return Boolean(s && s.sessionId) && ((unresolvable || {})[s.sessionId] || 0) > (s.lastActivity || 0);
 }
 
-/** argv that continues session `s` as a background session under its id; the name is cleaned, the prompt follows `--`. */
+/** argv that continues session `s` as a background session under its id; the name is cleaned (never cut), the prompt follows `--`. */
 function backgroundArgs(s, name, prompt) {
   if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
-  return model.moveToBackgroundArgs({ sessionId: s.sessionId, name: cliName(name) }, prompt);
+  return model.moveToBackgroundArgs({ sessionId: s.sessionId, name: model.cleanName(name) }, prompt);
 }
 
 /**
@@ -103,7 +103,7 @@ class Handoff {
   }
 
   panelPids() {
-    return new Set(this.deps.data.sessions.filter((x) => x.inPanel && x.pid).map((x) => x.pid));
+    return new Set(this.deps.data.sessions.filter((x) => x.inPanel && model.hasPid(x)).map((x) => x.pid));
   }
 
   /**
@@ -123,7 +123,7 @@ class Handoff {
       await life.sleep(VERIFY_POLL_MS);
       if (chatTabs().some((t) => !beforeTabs.includes(t) && t.label === title)) return { ok: true };
       const now = await this.recentSessions().catch(() => []);
-      const fresh = now.filter((x) => x.inPanel && x.pid && !beforePids.has(x.pid));
+      const fresh = now.filter((x) => x.inPanel && model.hasPid(x) && !beforePids.has(x.pid));
       if (fresh.some((x) => x.sessionId === s.sessionId || x.name === title)) return { ok: true };
       strangers = fresh;
     }
@@ -133,10 +133,11 @@ class Handoff {
 
   /**
    * Open `sessionId` in the chat panel by its documented URL, with `prompt` pre-filled when given, and check the panel really
-   * resumed it: true, UNCONFIRMED (nothing showed it) or false. The check reads tabs and processes, not the URL.
+   * resumed it: true, UNCONFIRMED (nothing showed it) or false. The check reads tabs and processes, not the URL. With the hand-off
+   * switch off nothing is opened, so no caller (nor a stale one) can pre-fill a prompt in the Claude Code panel.
    */
   async panelOpen(s, prompt) {
-    if (!ids.isSessionId(s.sessionId)) return false;
+    if (!switches.isOfficialPanelOn() || !ids.isSessionId(s.sessionId)) return false;
     const beforePids = this.panelPids();
     const beforeTabs = chatTabs();
     const opened = await vscode.env.openExternal(vscode.Uri.parse(model.panelUri(vscode.env.uriScheme, s.sessionId, prompt)));
@@ -345,7 +346,7 @@ class Handoff {
     if (switches.refuseIfOff(switches.ATTACH)) return;
     if (!requireTrust('Opening a session in a terminal')) return;
     await this.claim(s);
-    if (s.kind === 'background' && s.empty && !s.pid) {
+    if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;
     }
@@ -557,7 +558,7 @@ class Handoff {
     await this.claim(s);
     if (await this.heldByClaudePanel(s)) return;
     if (await this.refuseUnidentified(s)) return;
-    if (s.kind === 'background' && s.empty && !s.pid) {
+    if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;
     }
@@ -580,6 +581,15 @@ class Handoff {
     } else {
       this.offerOtherFolder(s);
     }
+  }
+
+  /**
+   * Open for requests that did not come from a click on a row (another window, a "needs input" notice): a running
+   * background process is attached in a terminal, never stopped; everything else opens as usual.
+   */
+  async openWithoutStopping(s) {
+    if (s.kind === 'background' && model.hasPid(s)) await this.openInTerminal(s);
+    else await this.open(s);
   }
 
   /** Close a chat tab and continue its session in the background. */

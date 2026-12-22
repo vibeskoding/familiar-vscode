@@ -116,7 +116,7 @@ test('while the agent works Rewind to here and Edit and resend say why and do no
   }
 });
 
-test('a message that waits to be sent is grey and turns back to the text colour when it is sent', { skip }, async () => {
+test('a message that waits to be sent (Queued or Sending) is grey', { skip }, async () => {
   const { page, done } = await open(story());
   try {
     await q(page, "document.documentElement.style.setProperty('--vscode-foreground', 'rgb(204, 204, 204)'), document.documentElement.style.setProperty('--vscode-descriptionForeground', 'rgb(157, 157, 157)'), true");
@@ -124,8 +124,8 @@ test('a message that waits to be sent is grey and turns back to the text colour 
     const colour = () => q(page, "getComputedStyle(document.querySelector('.pending .bubble-text')).color");
     assert.equal(await colour(), 'rgb(157, 157, 157)');
     assert.equal(await q(page, "document.querySelector('.pending .delivery').textContent"), 'Queued');
-    await q(page, "window.familiarTranscript.setDelivery('c1', 'failed', 'later'), true");
-    assert.equal(await colour(), 'rgb(204, 204, 204)');
+    await q(page, "window.familiarTranscript.removeDelivery('c1'), window.familiarTranscript.setDelivery('c2', 'sending', 'now'), true");
+    assert.equal(await colour(), 'rgb(157, 157, 157)', 'Sending is grey too');
   } finally {
     await done();
   }
@@ -146,6 +146,37 @@ test('bubble: radius 12, text #D6D6D6 in a dark theme, chevron 14 wide and 18 fr
     assert.equal(Math.round((bubble.bottom - (glyph.top + glyph.bottom) / 2) * 2) / 2, 17.5, 'centred on the second line');
     assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).fontSize"), '12px');
     assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).color"), 'rgb(152, 152, 153)');
+  } finally {
+    await done();
+  }
+});
+
+const mouse = (page, type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+const key = async (page, type) => page.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+
+function oneBubble() {
+  const t = new Transcript();
+  t.user('INFORMASI penting bgt yg harus dibaca oleh semua orang di sini');
+  t.text('ok');
+  return t;
+}
+
+test('the icons are hidden and inert at rest, share one column without overlap on hover, and neither shift nor clip the bubble', { skip }, async () => {
+  const { page, done } = await open(oneBubble(), { width: 400, theme: 'vscode-dark' });
+  try {
+    const acts = "getComputedStyle(document.querySelector('.msg-acts'))";
+    const before = [await box(page, '.bubble'), await box(page, '.bubble-text')];
+    assert.equal(await q(page, `${acts}.opacity`), '0');
+    assert.equal(await q(page, `${acts}.pointerEvents`), 'none');
+    await mouse(page, 'mouseMoved', before[0].left + 40, before[0].top + 10);
+    await page.waitFor(`${acts}.opacity === '1'`, { what: 'the icons on hover' });
+    assert.equal(await q(page, `${acts}.pointerEvents`), 'auto');
+    const rewind = await box(page, '.msg-act.rewind');
+    const edit = await box(page, '.msg-act.edit');
+    assert.ok(edit.top >= rewind.bottom - 0.5, `edit ${edit.top} under rewind ${rewind.bottom}`);
+    assert.equal(Math.round(edit.left), Math.round(rewind.left), 'one column');
+    assert.deepEqual([await box(page, '.bubble'), await box(page, '.bubble-text')], before, 'the bubble and its text did not move');
+    assert.ok(rewind.right <= before[0].left, 'the icons sit left of the bubble, never over its text');
   } finally {
     await done();
   }
@@ -189,6 +220,36 @@ test('a message sent from the composer (text with tokens and an @path line) show
     assert.equal(await q(page, "document.querySelector('.bubble-text').textContent"), 'compare Image 1 with Image 2 please');
     assert.ok(!(await q(page, 'document.body.textContent')).includes('@/data/paste'), 'the @path lines are not shown');
     assert.equal(await q(page, "document.querySelector('.bubble-text .chip').parentElement === document.querySelector('.bubble-text')"), true, 'the chip is inside the text line');
+  } finally {
+    await done();
+  }
+});
+
+test('a mouse click leaves no focus ring and does not pin the icons; the keyboard shows the contract ring inside the button', { skip }, async () => {
+  const { page, done } = await open(oneBubble(), { width: 400, theme: 'vscode-dark' });
+  try {
+    await q(page, "window.familiarComposer = { beginEdit() {} }, document.documentElement.style.setProperty('--vscode-focusBorder', 'rgb(0, 127, 212)'), true");
+    const acts = "getComputedStyle(document.querySelector('.msg-acts'))";
+    const bubble = await box(page, '.bubble');
+    await mouse(page, 'mouseMoved', bubble.left + 40, bubble.top + 10);
+    await page.waitFor(`${acts}.opacity === '1'`, { what: 'the icons on hover' });
+    const edit = await box(page, '.msg-act.edit');
+    const x = (edit.left + edit.right) / 2;
+    const y = (edit.top + edit.bottom) / 2;
+    await mouse(page, 'mouseMoved', x, y);
+    await mouse(page, 'mousePressed', x, y);
+    await mouse(page, 'mouseReleased', x, y);
+    assert.equal(await q(page, "document.activeElement.classList.contains('edit')"), true, 'the button keeps focus after the click');
+    assert.equal(await q(page, "getComputedStyle(document.activeElement).outlineStyle"), 'none', 'no ring after a click');
+    await mouse(page, 'mouseMoved', 1, 1);
+    await page.waitFor(`${acts}.opacity === '0'`, { what: 'the icons gone after the pointer left' });
+    await q(page, "document.activeElement.blur(), true");
+    await key(page, 'rawKeyDown');
+    await key(page, 'keyUp');
+    await q(page, "document.querySelector('.msg-act.rewind').focus(), true");
+    await page.waitFor(`${acts}.opacity === '1'`, { what: 'the icons shown while one has keyboard focus' });
+    assert.equal(await q(page, "getComputedStyle(document.activeElement).outlineStyle"), 'solid');
+    assert.equal(await q(page, "getComputedStyle(document.activeElement).outlineOffset"), '-1px', 'drawn inside the button, never clipped');
   } finally {
     await done();
   }

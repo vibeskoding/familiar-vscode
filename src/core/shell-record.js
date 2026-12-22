@@ -12,15 +12,17 @@
 
 const INPUT = /^<bash-input>([\s\S]*)<\/bash-input>$/;
 const OUTPUT = /^<bash-stdout>([\s\S]*)<\/bash-stdout><bash-stderr>([\s\S]*)<\/bash-stderr>$/;
-const ANY_TAG = /<\/?bash-(?:input|stdout|stderr)>/;
+// A command may not hold an input tag, and a stream may not hold an output tag (it could not be told from two records); any other tag is text.
+const INPUT_TAG = /<\/?bash-input>/;
+const OUTPUT_TAG = /<\/?bash-(?:stdout|stderr)>/;
 
 /** `{ kind: 'input', command }`, `{ kind: 'output', stdout, stderr }`, or null. O(length). */
 function shellRecord(content) {
   if (typeof content !== 'string') return null;
   const input = INPUT.exec(content);
-  if (input) return ANY_TAG.test(input[1]) ? null : { kind: 'input', command: input[1] };
+  if (input) return INPUT_TAG.test(input[1]) ? null : { kind: 'input', command: input[1] };
   const output = OUTPUT.exec(content);
-  if (output) return ANY_TAG.test(output[1]) || ANY_TAG.test(output[2]) ? null : { kind: 'output', stdout: output[1], stderr: output[2] };
+  if (output) return OUTPUT_TAG.test(output[1]) || OUTPUT_TAG.test(output[2]) ? null : { kind: 'output', stdout: output[1], stderr: output[2] };
   return null;
 }
 

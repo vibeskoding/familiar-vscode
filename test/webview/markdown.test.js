@@ -8,8 +8,8 @@ const { copy } = require('../../src/core/panel-copy');
 
 const render = createRenderer((key, vars) => copy(key, vars));
 
-const ALLOWED_TAGS = new Set(['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path']);
-const ALLOWED_ATTRS = new Set(['class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd']);
+const ALLOWED_TAGS = new Set(['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
+const ALLOWED_ATTRS = new Set(['class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back']);
 
 /** Every tag of `html` with its attributes; a `<` that does not start a well-formed tag fails the test. */
 function tags(html) {
@@ -87,7 +87,7 @@ test('raw HTML is shown as literal text, never as markup', () => {
 
 test('an image is never loaded: its alt text is shown', () => {
   const html = render('![diagram of the flow](https://evil.test/p.png)');
-  assert.doesNotMatch(html, /<img|evil\.test/);
+  assert.doesNotMatch(html, /<img|src=/);
   assert.match(html, /diagram of the flow/);
 });
 
@@ -159,8 +159,48 @@ test('ordinary Markdown still works: lists, nested lists, emphasis, quotes, head
   assert.match(html, /<strong>c<\/strong> <em>d<\/em> <del>e<\/del>/);
   assert.match(html, /<blockquote>/);
   assert.match(html, /<ol>/);
-  assert.match(html, /\[x\] done/);
-  assert.match(html, /\[ \] todo/);
+  assert.match(html, /<li class="task"><input type="checkbox" class="task-box" disabled checked>done<\/li>/);
+  assert.match(html, /<li class="task"><input type="checkbox" class="task-box" disabled>todo<\/li>/);
+  assertClosedList(html);
+});
+
+test('an image is never loaded and never linked: remote, data: and javascript: addresses all give muted alt text only', () => {
+  for (const source of ['![x](https://evil.test/p.png)', '![x](data:image/png;base64,AAAA)', '![x](javascript:alert(1))', '![x](https://evil.test/p.png "t")', '![x][r]\n\n[r]: https://evil.test/p.png']) {
+    const html = render(source);
+    assert.match(html, /<span class="image-alt">x<\/span>/, source);
+    assert.doesNotMatch(html, /<img|<a |data-url|src=|evil\.test|data:image/, source);
+    assertClosedList(html);
+  }
+  assert.match(render('![](https://evil.test/p.png)'), /<span class="image-alt">https:\/\/evil\.test\/p\.png<\/span>/, 'no alt text: the address is shown as text, not loaded');
+});
+
+test('raw HTML image tags are shown as literal text, never as elements', () => {
+  for (const source of ['<img src="https://evil.test/p.png">', 'a <img src=x onerror=alert(1)> b', '<picture><source srcset="https://evil.test/p.png"></picture>']) {
+    const html = render(source);
+    assert.doesNotMatch(html, /<img|<picture|<source/i, source);
+    assert.match(html, /&lt;(img|picture)/, source);
+    assertClosedList(html);
+  }
+});
+
+test('footnotes: a reference with a note is a numbered link, notes follow in order of first use; one without a note stays text', () => {
+  const html = render('B[^b] then A[^a] and B again[^b] and lost[^zz].\n\n[^a]: Note **A**.\n[^b]: Note B\n    continued.\n');
+  assert.match(html, /B<sup class="fn-ref"><a class="link fn-link" href="#" role="link" data-fn="b" aria-label="Footnote 1" title="Footnote 1">1<\/a><\/sup>/);
+  assert.match(html, /A<sup class="fn-ref"><a [^>]*data-fn="a"[^>]*>2<\/a>/);
+  assert.equal((html.match(/data-fn="b"/g) || []).length, 2);
+  assert.match(html, /lost\[\^zz\]/);
+  assert.match(html, /<section class="footnotes"><ol><li data-fn-id="b" tabindex="-1">Note B\s*continued\.\s*<a class="link fn-back"[^>]*data-fn-back="b"[^>]*>/);
+  assert.ok(html.indexOf('data-fn-id="b"') < html.indexOf('data-fn-id="a"'));
+  assert.doesNotMatch(html, /\[\^a\]:/);
+  assertClosedList(html);
+  assert.doesNotMatch(render('plain text [^1]'), /footnotes|fn-ref/);
+});
+
+test('footnotes: state does not leak between renders, and hostile names stay escaped', () => {
+  render('x[^1]\n\n[^1]: one');
+  assert.doesNotMatch(render('no notes here'), /footnotes/);
+  const html = render('x[^"><img]\n\n[^"><img]: n');
+  assertClosedList(html);
 });
 
 test('empty and odd input never throws; Unicode passes through; escapeHtml covers the five characters', () => {

@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const vscode = require('vscode');
 const notify = require('./notify');
-const { cliversion, host, ids, model, text } = require('../core');
+const { cliversion, host, ids, text } = require('../core');
 
 const INSTALL_GUIDE_URL = 'https://code.claude.com/docs/en/setup';
 const MS_PER_SECOND = 1000;
@@ -12,15 +12,6 @@ const MISSING_TEXT = 'Claude Code CLI not found. Install Claude Code or set fami
 const OPEN_SETTINGS = 'Open Settings';
 const INSTALL_GUIDE = 'Install Guide';
 const MANAGE_TRUST = 'Manage Trust';
-
-/**
- * A session name safe to hand to the CLI: core's `cleanName` (one line, no control or bidi characters, at most 200
- * characters) without leading dashes, so it can never be read as an option; it is still only ever passed as the value
- * of `--name` or after `--`.
- */
-function cliName(name) {
-  return model.cleanName(name).replace(/^[-\s]+/, '');
-}
 
 /** Seconds `host.run` waits for the CLI before it gives up. */
 const cliTimeoutSeconds = () => Math.round(host.EXEC_TIMEOUT_MS / MS_PER_SECOND);
@@ -111,5 +102,5 @@ const requireTrust = (what) => isTrusted() || explainRestricted(what);
 
 module.exports = {
   INSTALL_GUIDE_URL, MISSING_TEXT, OPEN_SETTINGS, INSTALL_GUIDE,
-  cliName, cliMessage, failureText, programFromSetting, isMissing, isTimeout, globalCwd, jobCwd, CliHealth, isTrusted, requireTrust,
+  cliMessage, failureText, programFromSetting, isMissing, isTimeout, globalCwd, jobCwd, CliHealth, isTrusted, requireTrust,
 };

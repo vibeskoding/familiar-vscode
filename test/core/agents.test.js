@@ -1,0 +1,303 @@
+'use strict';
+// The agents data of the Agents pane (src/core/agents-*.js) from synthetic session files under .cache: the main transcript's calls,
+// results and notifications; the sidechain files; the rows built from both; the background command output reader.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { MainLedger, notificationsOf } = require('../../src/core/agents-ledger');
+const { SideFiles, sideDirOf, readDetail, readTranscript, readText } = require('../../src/core/agents-side');
+const { buildRows, runningCount, NESTED_QUIET_MS } = require('../../src/core/agents-model');
+const { readOutput, isOutputPath } = require('../../src/core/agents-output');
+const protocol = require('../../src/core/panel-protocol');
+const h = require('./helpers');
+
+test.after(h.cleanup);
+
+const SID = '0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48';
+const T0 = Date.parse('2026-12-22T06:00:00.000Z');
+const iso = (offsetS) => new Date(T0 + offsetS * 1000).toISOString();
+
+const agentCall = (id, { type = 'reviewer', description = 'Check it', prompt = 'Do the review', bg = false, at = 0 } = {}) => ({
+  type: 'assistant', timestamp: iso(at), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: type, description, prompt, run_in_background: bg } }] },
+});
+const bashCall = (id, command, description = '') => ({
+  type: 'assistant', timestamp: iso(1), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command, description, run_in_background: true } }] },
+});
+const result = (id, toolUseResult, extra = {}) => ({
+  type: 'user', timestamp: iso(5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'x', ...extra }] }, toolUseResult,
+});
+const note = (taskId, status, { use, usage = '', file = '/x/tasks/a.output' } = {}) => ({
+  type: 'queue-operation', operation: 'enqueue', timestamp: iso(60),
+  content: `<task-notification>\n<task-id>${taskId}</task-id>\n${use ? `<tool-use-id>${use}</tool-use-id>\n` : ''}<output-file>${file}</output-file>\n<status>${status}</status>\n<summary>s</summary>\n${usage}</task-notification>`,
+});
+const usage = (tokens, tools, ms) => `<usage><subagent_tokens>${tokens}</subagent_tokens><tool_uses>${tools}</tool_uses><duration_ms>${ms}</duration_ms></usage>\n`;
+
+/** A session folder under .cache: `<proj>/<SID>.jsonl` and `<proj>/<SID>/subagents/`. */
+function fixture() {
+  const root = h.tempDir('test-agents-');
+  const file = path.join(root, 'proj', `${SID}.jsonl`);
+  const dir = sideDirOf(file, SID);
+  fs.mkdirSync(dir, { recursive: true });
+  return { root, file, dir };
+}
+const writeMain = (file, lines) => fs.writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+const sideAssistant = (agentId, blocks, { at = 2, usage: u = { input_tokens: 5, output_tokens: 7, cache_creation_input_tokens: 100, cache_read_input_tokens: 200 }, mid = 'm' } = {}) => ({
+  type: 'assistant', isSidechain: true, agentId, timestamp: iso(at), message: { id: `${mid}${at}`, role: 'assistant', content: blocks, usage: u },
+});
+const sideUser = (agentId, content, extra = {}) => ({ type: 'user', isSidechain: true, agentId, timestamp: iso(1), message: { role: 'user', content }, ...extra });
+const writeSide = (dir, id, lines, meta) => {
+  fs.writeFileSync(path.join(dir, `agent-${id}.jsonl`), `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+  if (meta) fs.writeFileSync(path.join(dir, `agent-${id}.meta.json`), JSON.stringify(meta));
+};
+
+test('notificationsOf reads the task, the call, the status and the usage; a notification without an id or a status is skipped', () => {
+  const text = note('abc123', 'completed', { use: 'toolu_1', usage: usage(1500, 7, 9000) }).content;
+  assert.deepEqual(notificationsOf(text), [{ taskId: 'abc123', status: 'completed', toolUseId: 'toolu_1', outputFile: '/x/tasks/a.output', summary: 's', tokens: 1500, tools: 7, ms: 9000 }]);
+  assert.deepEqual(notificationsOf('<task-notification><status>completed</status></task-notification>'), []);
+  assert.deepEqual(notificationsOf('<task-notification><task-id>bad id!</task-id><status>completed</status></task-notification>'), []);
+  assert.deepEqual(notificationsOf('no notification here'), []);
+});
+
+test('the ledger joins a call, its launch result and its notification; a foreground agent ends with its result', async () => {
+  const { file } = fixture();
+  writeMain(file, [
+    agentCall('toolu_a', { bg: true }), result('toolu_a', { isAsync: true, status: 'async_launched', agentId: 'agentA1', outputFile: '/x/tasks/agentA1.output' }),
+    agentCall('toolu_b'), result('toolu_b', { agentId: 'agentB1', totalTokens: 4200, totalToolUseCount: 3, totalDurationMs: 12000 }),
+    bashCall('toolu_c', 'sleep 100', 'Sleep'), result('toolu_c', { backgroundTaskId: 'bgc1', backgroundOutputPath: '/x/tasks/bgc1.output' }),
+    note('agentA1', 'completed', { use: 'toolu_a', usage: usage(9000, 12, 61000) }),
+  ]);
+  const ledger = new MainLedger({ file });
+  assert.equal(await ledger.update(), true);
+  assert.equal(ledger.calls.size, 3);
+  const a = ledger.calls.get('toolu_a');
+  assert.deepEqual([a.bg, a.agentId, a.taskId, a.label, a.task], [true, 'agentA1', 'agentA1', 'reviewer', 'Check it']);
+  assert.equal(ledger.noteOf(a).tokens, 9000);
+  const b = ledger.calls.get('toolu_b');
+  assert.deepEqual([b.bg, b.ended > 0, b.tally], [false, true, { tokens: 4200, tools: 3, ms: 12000 }]);
+  const c = ledger.calls.get('toolu_c');
+  assert.deepEqual([c.kind, c.command, c.taskId, c.output], ['command', 'sleep 100', 'bgc1', '/x/tasks/bgc1.output']);
+});
+
+test('the ledger is incremental, idempotent on an unfinished last line, and starts over when the file shrinks or is rewritten', async () => {
+  const { file } = fixture();
+  writeMain(file, [agentCall('toolu_a', { bg: true })]);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  assert.equal(await ledger.update(), false, 'nothing new: no change');
+  // An unfinished last line (no line feed) is read, then read again once finished: same single call.
+  const line = JSON.stringify(result('toolu_a', { isAsync: true, agentId: 'agentA1' }));
+  fs.appendFileSync(file, line);
+  await ledger.update();
+  fs.appendFileSync(file, '\n');
+  await ledger.update();
+  assert.equal(ledger.calls.size, 1);
+  assert.equal(ledger.calls.get('toolu_a').taskId, 'agentA1');
+  // A shorter, different file: the ledger forgets the old calls.
+  writeMain(file, [agentCall('toolu_z')]);
+  await ledger.update();
+  assert.deepEqual([...ledger.calls.keys()], ['toolu_z']);
+});
+
+test('the ledger ignores sidechain records, huge or malformed lines, and a missing file', async () => {
+  const { file } = fixture();
+  const side = { ...agentCall('toolu_s'), isSidechain: true };
+  fs.writeFileSync(file, `${JSON.stringify(side)}\n{"name":"Agent" not json\n${JSON.stringify(agentCall('toolu_ok'))}\n`);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  assert.deepEqual([...ledger.calls.keys()], ['toolu_ok']);
+  const none = new MainLedger({ file: path.join(path.dirname(file), 'missing.jsonl') });
+  assert.equal(await none.update(), false);
+  assert.equal(none.calls.size, 0);
+});
+
+test('SideFiles summarises each agent file: tools, context size, times, last action, spawned calls, meta; only agent-<id>.jsonl names count', async () => {
+  const { dir } = fixture();
+  writeSide(dir, 'sideA1', [
+    sideUser('sideA1', 'Review the thing'),
+    sideAssistant('sideA1', [{ type: 'tool_use', id: 'tu1', name: 'Read', input: { file_path: '/p/a.js' } }], { at: 2 }),
+    sideAssistant('sideA1', [{ type: 'tool_use', id: 'tu2', name: 'Agent', input: { description: 'nested' } }], { at: 4 }),
+    sideAssistant('sideA1', [{ type: 'text', text: 'All good\nmore' }], { at: 9 }),
+  ], { agentType: 'reviewer', description: 'Check it', toolUseId: 'toolu_a' });
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  fs.writeFileSync(path.join(dir, 'agent-bad name.jsonl'), '{}');
+  const side = new SideFiles({ dir });
+  const agents = await side.update();
+  assert.deepEqual([...agents.keys()], ['sideA1']);
+  const a = agents.get('sideA1');
+  assert.equal(a.tools.size, 2);
+  assert.equal(a.ctx, 5 + 7 + 100 + 200);
+  assert.deepEqual([a.firstAt, a.lastAt], [T0 + 1000, T0 + 9000]);
+  assert.deepEqual(a.last, { kind: 'text', text: 'All good' });
+  assert.deepEqual([...a.spawned], ['tu2']);
+  assert.equal(a.meta.toolUseId, 'toolu_a');
+  // Reading again changes nothing; a missing folder is an empty list.
+  await side.update();
+  assert.equal(side.agents.get('sideA1').tools.size, 2);
+  assert.equal((await new SideFiles({ dir: path.join(dir, 'nope') }).update()).size, 0);
+});
+
+test('readDetail gives the prompt and the last tool calls, readTranscript pages the items, readText gives the whole thing', async () => {
+  const { dir } = fixture();
+  const blocks = (n) => [{ type: 'tool_use', id: `tu${n}`, name: 'Bash', input: { command: `echo ${n}` } }];
+  writeSide(dir, 'sideB2', [
+    sideUser('sideB2', 'The prompt'),
+    sideUser('sideB2', [{ type: 'text', text: 'meta' }], { isMeta: true }),
+    ...[1, 2, 3, 4, 5].flatMap((n) => [sideAssistant('sideB2', blocks(n), { at: n + 1, mid: `x${n}` }), sideUser('sideB2', [{ type: 'tool_result', tool_use_id: `tu${n}`, content: 'ok', ...(n === 3 ? { is_error: true } : {}) }])]),
+    sideAssistant('sideB2', [{ type: 'text', text: 'Done' }], { at: 20 }),
+  ]);
+  const file = path.join(dir, 'agent-sideB2.jsonl');
+  const detail = await readDetail(file, { max: 3 });
+  assert.equal(detail.prompt, 'The prompt');
+  assert.equal(detail.total, 5);
+  assert.deepEqual(detail.calls.map((c) => c.target), ['echo 3', 'echo 4', 'echo 5']);
+  const last = await readTranscript(file, { count: 3 });
+  assert.deepEqual([last.total, last.from], [7, 4], 'prompt, five calls, one text');
+  assert.deepEqual(last.items.map((i) => [i.k, i.state || '']), [['call', 'done'], ['call', 'done'], ['text', '']]);
+  const early = await readTranscript(file, { from: 0, count: 4 });
+  assert.deepEqual(early.items.map((i) => [i.k, i.state || '']), [['user', ''], ['call', 'done'], ['call', 'done'], ['call', 'failed']]);
+  const text = await readText(file);
+  assert.match(text, /^Prompt:\nThe prompt\n\n> run: echo 1/);
+  assert.match(text, /Done\n$/);
+});
+
+test('text from a file is made visible: an escape character and a bidirectional override never reach a row', async () => {
+  const { dir } = fixture();
+  writeSide(dir, 'sideC3', [sideUser('sideC3', 'a\u001b[31mred‮txt'), sideAssistant('sideC3', [{ type: 'text', text: 'x‮y' }])]);
+  const file = path.join(dir, 'agent-sideC3.jsonl');
+  const detail = await readDetail(file, { max: 5 });
+  assert.ok(!/[\u001b‮]/.test(detail.prompt), detail.prompt);
+  assert.match(detail.prompt, /<U\+001B>/);
+  const side = await new SideFiles({ dir }).update();
+  assert.ok(!/[‮]/.test(side.get('sideC3').last.text));
+});
+
+/** `buildRows` on a fixture: a running background agent with a file, a finished foreground agent, a nested agent, a command. */
+async function sample({ live = true, working = true, now = T0 + 30000 } = {}) {
+  const { file, dir } = fixture();
+  writeMain(file, [
+    agentCall('toolu_a', { bg: true, at: 0 }), result('toolu_a', { isAsync: true, agentId: 'agentA1', outputFile: '/x/tasks/agentA1.output' }),
+    agentCall('toolu_b', { type: 'explorer', description: 'Look around', at: 1 }), result('toolu_b', { agentId: 'agentB1', totalTokens: 4200, totalToolUseCount: 3, totalDurationMs: 12000 }),
+    bashCall('toolu_c', 'npm run watch', 'Watch'), result('toolu_c', { backgroundTaskId: 'bgc1', backgroundOutputPath: '/x/tasks/bgc1.output' }),
+  ]);
+  writeSide(dir, 'agentA1', [sideAssistant('agentA1', [{ type: 'tool_use', id: 'p1', name: 'Agent', input: {} }], { at: 20 })], { agentType: 'reviewer', toolUseId: 'toolu_a' });
+  writeSide(dir, 'agentN1', [sideAssistant('agentN1', [{ type: 'text', text: 'working' }], { at: 28 })], { agentType: 'helper', description: 'Nested', toolUseId: 'p1' });
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  const side = await new SideFiles({ dir }).update();
+  return buildRows({ ledger, side, now, live, working, main: { last: 'Edit a.js' } });
+}
+
+test('buildRows: main first, agents as a tree with helpers indented, then commands; states from the files and the live facts', async () => {
+  const rows = await sample();
+  assert.deepEqual(rows.map((r) => [r.kind, r.depth, r.state, r.label]), [
+    ['main', 0, 'working', ''], ['agent', 1, 'running', 'reviewer'], ['agent', 2, 'running', 'helper'], ['agent', 1, 'done', 'explorer'], ['command', 0, 'running', 'Watch'],
+  ]);
+  const b = rows.find((r) => r.label === 'explorer');
+  assert.deepEqual([b.tokens, b.tools, b.ms], [4200, 3, 12000], 'a finished agent shows its result figures');
+  const a = rows.find((r) => r.label === 'reviewer');
+  assert.equal(a.ms, 30000, 'a running agent counts from its call to now');
+  assert.equal(a.tools, 1);
+  assert.equal(rows[0].last, 'Edit a.js');
+  assert.equal(runningCount(rows), 3, 'two agents and a command; the main agent is not counted');
+});
+
+test('buildRows: in a session that is gone, unfinished background work reads stopped; an idle session keeps background work running', async () => {
+  const gone = await sample({ live: false, working: false });
+  assert.deepEqual(gone.filter((r) => r.kind !== 'main').map((r) => r.state).sort(), ['done', 'stopped', 'stopped', 'stopped']);
+  assert.equal(runningCount(gone), 0);
+  const idle = await sample({ live: true, working: false });
+  assert.equal(runningCount(idle), 3, 'a background call outlives its turn');
+  assert.equal(idle[0].state, 'idle');
+});
+
+test('buildRows: a final notification decides the state and the figures; a foreground call without a result needs the session to work', async () => {
+  const { file } = fixture();
+  writeMain(file, [
+    agentCall('toolu_a', { bg: true }), result('toolu_a', { isAsync: true, agentId: 'agentA1' }), note('agentA1', 'killed', { use: 'toolu_a', usage: usage(777, 4, 5000) }),
+    agentCall('toolu_f', { description: 'fg' }),
+    agentCall('toolu_e', { description: 'bad' }), result('toolu_e', { agentId: 'agentE1' }, { is_error: true }),
+  ]);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  const run = (working) => buildRows({ ledger, side: new Map(), now: T0 + 1000, live: true, working });
+  const working = run(true);
+  assert.deepEqual(working.filter((r) => r.kind === 'agent').map((r) => [r.task || r.label, r.state]).sort(), [['Check it', 'stopped'], ['bad', 'failed'], ['fg', 'running']]);
+  assert.equal(working.find((r) => r.state === 'stopped').tokens, 777);
+  assert.equal(run(false).find((r) => r.task === 'fg').state, 'stopped');
+});
+
+test('buildRows: a nested agent is done once its file is quiet and its parent has ended; a cycle of parents never loops', async () => {
+  const { file, dir } = fixture();
+  writeMain(file, [agentCall('toolu_a', { at: 0 }), result('toolu_a', { agentId: 'agentA1' })]);
+  writeSide(dir, 'agentA1', [sideAssistant('agentA1', [{ type: 'tool_use', id: 'p1', name: 'Agent', input: {} }], { at: 5 })], { toolUseId: 'toolu_a' });
+  writeSide(dir, 'agentN1', [sideAssistant('agentN1', [{ type: 'tool_use', id: 'p2', name: 'Agent', input: {} }], { at: 6 })], { toolUseId: 'p1' });
+  writeSide(dir, 'agentN2', [sideAssistant('agentN2', [{ type: 'tool_use', id: 'p3', name: 'Agent', input: {} }], { at: 7 })], { toolUseId: 'p3' });
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  const side = await new SideFiles({ dir }).update();
+  const rows = buildRows({ ledger, side, now: T0 + 7000 + NESTED_QUIET_MS + 1, live: true, working: false });
+  const nested = rows.find((r) => r.key === 'side:agentN1');
+  assert.deepEqual([nested.depth, nested.state], [2, 'done']);
+  assert.ok(rows.some((r) => r.key === 'side:agentN2'), 'an agent that names itself as parent is still listed');
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length, 'no row twice');
+});
+
+test('readOutput reads only <task id>.output inside a tasks folder, the tail of it, never a link', async () => {
+  const root = h.tempDir('test-agents-out-');
+  const tasks = path.join(root, 'tasks');
+  fs.mkdirSync(tasks);
+  const file = path.join(tasks, 'bgc1.output');
+  fs.writeFileSync(file, `${Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n')}\n`);
+  assert.ok(isOutputPath(file, 'bgc1'));
+  assert.ok(!isOutputPath(file, 'other'));
+  assert.ok(!isOutputPath(path.join(root, 'bgc1.output'), 'bgc1'), 'not inside tasks');
+  assert.ok(!isOutputPath('tasks/bgc1.output', 'bgc1'), 'not absolute');
+  const whole = await readOutput(file, 'bgc1', 1 << 20);
+  assert.deepEqual([whole.state, whole.more, whole.text.split('\n').length], ['ok', false, 101]);
+  const tail = await readOutput(file, 'bgc1', 50);
+  assert.deepEqual([tail.more, tail.text.startsWith('line ')], [true, true]);
+  assert.ok(tail.text.endsWith('line 99\n'), 'the end of the file');
+  assert.ok(!tail.text.startsWith('ine'), 'no half line');
+  assert.equal((await readOutput(path.join(tasks, 'gone.output'), 'gone')).state, 'gone');
+  fs.writeFileSync(path.join(tasks, 'empty.output'), '');
+  assert.equal((await readOutput(path.join(tasks, 'empty.output'), 'empty')).state, 'none');
+  fs.symlinkSync(file, path.join(tasks, 'link1.output'));
+  assert.equal((await readOutput(path.join(tasks, 'link1.output'), 'link1')).state, 'gone', 'a link is refused');
+  fs.writeFileSync(path.join(tasks, 'esc.output'), 'a\u001b]0;title\u0007b‮c\n');
+  const esc = await readOutput(path.join(tasks, 'esc.output'), 'esc');
+  assert.ok(!/[\u001b‮]/.test(esc.text), 'escapes are shown as tokens');
+});
+
+test('every agents message has a schema: a well-formed one passes, a wrong one is refused, the page never sends a path', () => {
+  const ok = (type, payload) => protocol.parseInbound({ v: protocol.PROTOCOL_VERSION, type, ...payload });
+  assert.equal(ok('agents.open', { open: true }).ok, true);
+  assert.equal(ok('agents.detail', { ref: 'a3' }).ok, true);
+  assert.equal(ok('agents.sub', { id: 'toolu_01H2KA7nvA4DiECnFRNPBscL', before: 100 }).ok, true);
+  assert.equal(ok('agents.output', { ref: 'a1', bytes: 4096 }).ok, true);
+  assert.equal(ok('agents.detail', {}).ok, false);
+  assert.equal(ok('agents.sub', { id: 'x'.repeat(81) }).ok, false);
+  assert.equal(ok('agents.output', { ref: 'a1', bytes: 0 }).ok, false);
+  assert.deepEqual(ok('agents.detail', { ref: 'a1', path: '/etc/passwd' }).msg, { v: protocol.PROTOCOL_VERSION, type: 'agents.detail', ref: 'a1' }, 'an unknown key is dropped');
+  const msg = protocol.message('agents.rows', { rev: 1, running: 1, rows: [{ ref: 'a1', kind: 'agent', depth: 1, label: 'l', task: 't', state: 'running', tokens: 5, ms: 1 }] });
+  assert.equal(msg.type, 'agents.rows');
+  assert.throws(() => protocol.message('agents.rows', { rev: 1, running: 1, rows: [{ ref: 'a1', kind: 'nope' }] }));
+});
+
+test('agents.css uses only tokens that exist and no literal colour; every agt. string the page asks for exists and reaches the transcript page', () => {
+  const tokens = require('../../src/core/panel-tokens');
+  const copy = require('../../src/core/panel-copy');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'panel', 'agents.css'), 'utf8');
+  assert.deepEqual(tokens.literalColours(css), []);
+  const used = new Set([...css.matchAll(/var\((--familiar-[a-z0-9-]+)/g)].map((m) => m[1]));
+  const known = new Set(Object.keys(tokens.ALL).map(tokens.prop));
+  assert.deepEqual([...used].filter((name) => !known.has(name)), [], 'every custom property of the stylesheet is a token');
+  assert.ok(!/\b\d+(\.\d+)?px\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), 'no literal length');
+  const pages = ['agents.js', 'agent-sub.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'webview', f), 'utf8')).join('\n');
+  const asked = new Set([...pages.matchAll(/\bt\(\s*[`']((?:agt)\.[a-z.]+)/g)].map((m) => m[1]));
+  for (const name of pages.matchAll(/`(agt\.[a-z.]+)\.\$\{/g)) asked.add(`${name[1]}.`);
+  const { strings } = copy.transcriptCopy();
+  for (const key of [...asked].filter((k) => !k.endsWith('.'))) assert.ok(key in strings, key);
+  for (const key of ['agt.main.working', 'agt.main.idle', 'agt.state.running', 'agt.state.done', 'agt.state.failed', 'agt.state.stopped', 'agt.cmd.state.running', 'agt.cmd.state.failed', 'agt.sub.call.done', 'agt.sub.call.pending', 'agt.sub.call.failed']) assert.ok(key in strings, key);
+  for (const key of Object.keys(strings).filter((k) => k.startsWith('agt.'))) assert.ok(!/claude|anthropic/i.test(strings[key]), `${key}: no trademark in the strings`);
+});

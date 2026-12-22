@@ -165,6 +165,20 @@
     return found ? { name: found[1], rest: found[2] || '' } : undefined;
   }
 
+  /**
+   * What Escape does at the page level, so a second press is never harmful: `'close'` when a popover of the box is open (it goes first), `'stop'`
+   * when the turn runs and can be stopped, else `''`. Nothing happens for a held key (`repeat`), while an input method is composing, when
+   * another overlay (a card, the Bookmarks pane, a dialog) holds the key, or when the key was already handled. O(1).
+   */
+  function escapeAction({ popOpen, working, canStop, repeat, composing, overlay, handled }) {
+    if (repeat || composing || overlay || handled) return '';
+    if (popOpen) return 'close';
+    return working && canStop ? 'stop' : '';
+  }
+
+  /** The Command menu chord: Ctrl+K, or Cmd+K on a Mac, with no other modifier (so Ctrl+Shift+K and Alt+K stay with the editor). */
+  const isCommandChord = (event) => (event.key === 'k' || event.key === 'K') && (event.ctrlKey !== event.metaKey) && !event.shiftKey && !event.altKey;
+
   const SNAPSHOT_DATE = /-\d{8}$/;
   const VERSION_PART = /^\d+(\.\d+)*$/;
 
@@ -201,6 +215,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts, modelLabel,
+    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, modelLabel,
   });
 }));

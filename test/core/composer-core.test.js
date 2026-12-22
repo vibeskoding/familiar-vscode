@@ -53,7 +53,7 @@ test('no inbound composer schema uses the opaque object spec, and none can carry
 
 test('outbound: session, menu, notice and delivery payloads validate; a bad payload is a programming error', () => {
   const clock = { visible: true, state: 'warm', minutes: 5 };
-  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, agents: 0, clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
+  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
   assert.equal(protocol.message('composer.session', body).live, true);
   assert.throws(() => protocol.message('composer.session', { ...body, mode: 7 }), /does not fit/);
   assert.throws(() => protocol.message('input.delivery', { clientId: 'c', state: 'lost' }), /does not fit/);
@@ -150,7 +150,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
     live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
-    tokens: { used: 150050, limit: 200000 }, agents: 0, clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
+    tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
 });
@@ -359,13 +359,13 @@ test('modelLabel: known ids and their claude- forms give a friendly name; unknow
   assert.equal(modelLabel(null), '');
 });
 
-test('left footer markup: commands is a square with a slash (not a terminal glyph); the agents mark is two dots, no icon or spinner', () => {
+test('left footer markup: commands is a square with a slash (not a terminal glyph); the agents mark is three dots, no icon or spinner', () => {
   const page = composerHtml((key) => panelCopy.copy(key));
   const cmds = /<button[^>]*id="cmp-cmds"[^>]*>(.*?)<\/button>/.exec(page)[1];
   assert.match(cmds, /#ci-slash-box/);
   assert.doesNotMatch(cmds, /terminal/);
   const agents = /<button[^>]*id="cmp-agents"[^>]*>(.*?)<\/button>/.exec(page)[1];
-  assert.equal((agents.match(/<i><\/i>/g) || []).length, 2);
+  assert.equal((agents.match(/<i><\/i>/g) || []).length, 3);
   assert.doesNotMatch(agents, /<svg|spinner/);
   assert.ok(icons.ICONS['slash-box']);
 });
@@ -379,4 +379,14 @@ test('menu switches are tri-state: a state that was read is true or false, anyth
   assert.equal(find(unknown, 'focus').state, 'enabled', 'Focus view with no known state runs /focus, so no "Coming soon"');
   assert.equal(find(unknown, 'workflows').state, 'disabled', 'a switch with no command and no handler stays "Coming soon"');
   assert.equal(find(menu.build({ facts: {} }), 'attach').switch, undefined, 'a plain row has no switch');
+});
+
+test('ringThreshold: a whole percent from 0 to 100, else the default of 50 (FC-CMP-07)', () => {
+  assert.equal(sessionInfo.ringThreshold(undefined), 50);
+  assert.equal(sessionInfo.ringThreshold('30'), 50);
+  assert.equal(sessionInfo.ringThreshold(NaN), 50);
+  assert.equal(sessionInfo.ringThreshold(0), 0);
+  assert.equal(sessionInfo.ringThreshold(99.6), 100);
+  assert.equal(sessionInfo.ringThreshold(101), 100);
+  assert.equal(sessionInfo.ringThreshold(-5), 0);
 });

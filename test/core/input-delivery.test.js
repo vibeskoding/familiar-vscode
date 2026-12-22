@@ -80,3 +80,20 @@ test('no cap on the number of tracked messages and no age limit on a queued one:
   assert.equal(changes.filter((c) => c[0] === 'm0' && c[1] === 'failed').length, 0, 'a queued message never times out');
   assert.equal(changes.filter((c) => c[0] === 'm1' && c[1] === 'failed').length, 1, 'a Sending one still does after 15 s');
 });
+
+test('queuedOf lists the Queued messages of one session oldest first; take forgets one without a state change', () => {
+  const seen = [];
+  let t = 1000;
+  const tracker = new DeliveryTracker((id, state) => seen.push([id, state]), { now: () => (t += 10) });
+  tracker.start('a', { text: 'one', queued: true, sessionId: 's1' });
+  tracker.start('b', { text: 'idle', queued: false, sessionId: 's1' });
+  tracker.start('c', { text: 'other', queued: true, sessionId: 's2' });
+  tracker.start('d', { text: 'two', queued: true, sessionId: 's1' });
+  assert.deepEqual(tracker.queuedOf('s1').map((q) => [q.clientId, q.text]), [['a', 'one'], ['d', 'two']]);
+  assert.deepEqual(tracker.queuedOf('none'), []);
+  const before = seen.length;
+  assert.equal(tracker.take('a'), true);
+  assert.equal(tracker.take('a'), false);
+  assert.equal(seen.length, before, 'no state change is reported');
+  assert.deepEqual(tracker.queuedOf('s1').map((q) => q.clientId), ['d']);
+});

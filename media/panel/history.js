@@ -104,7 +104,9 @@
 
   window.addEventListener('message', (event) => {
     const msg = event.data;
-    if (isObject(msg) && msg.v === bridge.protocol && msg.type === 'history') show(msg);
+    if (!isObject(msg) || msg.v !== bridge.protocol) return;
+    if (msg.type === 'history') show(msg);
+    else if (msg.type === 'history.toggle') (isOpen ? close(true) : open());
   });
 
   el.button.addEventListener('click', () => (isOpen ? close(true) : open()));

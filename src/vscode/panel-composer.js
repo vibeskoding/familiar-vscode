@@ -14,6 +14,7 @@ const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
 const probes = require('../core/input-probe');
+const { HOLDER_POLL_MS } = require('../core/session-state');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
@@ -51,7 +52,13 @@ class ComposerState {
     this.lastMenu = '';
     this.lastCommands = '';
     this.facts = undefined;
+    /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
+    this.takeover = false;
+    /** The footer is read at the holder poll rate while the session is read-only (FC-SES-07). */
+    this.fast = false;
     this.timer = undefined;
+    /** The hidden-panel notification of this wait was raised (G-12: once per wait). */
+    this.waitNotified = false;
     this.commandsAt = 0;
     this.loadingCommands = false;
     this.registry = undefined;
@@ -68,15 +75,17 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], clock = Date.now, memento, life }) {
+  constructor({ panels, input, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
     this.panels = panels;
     this.memento = memento;
     this.life = life;
     this.input = input;
+    this.agentsCount = agentsCount;
     this.cli = cli;
     this.extensionVersion = extensionVersion;
     this.storageDir = storageDir;
     this.folders = folders;
+    this.ringAt = ringAt;
     this.clock = clock;
     this.handled = new Set();
     this.indexes = new Map();
@@ -92,9 +101,11 @@ class PanelComposer {
   /** Register the handlers of every `composer.*` message on `router`. */
   register(router) {
     router
-      .on('composer.send', (e, m) => this.send(e, m))
+      .on('composer.send', (e, m) => this.trackSend(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
+      .on('composer.sendNow', (e) => this.sendNow(e))
+      .on('composer.takeBack', (e) => this.takeBack(e))
       .on('composer.mode', (e, m) => this.setMode(e, m))
       .on('composer.model', (e, m) => this.runCommand(e, `model ${m.model}`, 'cmp.note.model'))
       .on('composer.effort', (e, m) => this.runCommand(e, `effort ${m.effort}`, 'cmp.note.model'))
@@ -107,6 +118,7 @@ class PanelComposer {
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.terminal', (e) => this.terminal(e))
+      .on('session.takeover', (e) => this.takeover(e))
       .on('transcript.rewind', (e) => this.rewind(e));
     return this;
   }
@@ -122,7 +134,7 @@ class PanelComposer {
   }
 
   note(entry, key, tone = 'error', vars) {
-    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone }));
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(tone === 'wait' ? { action: 'terminal' } : {}) }));
   }
 
   // ---------- keeping the footer current ----------
@@ -147,7 +159,23 @@ class PanelComposer {
     const composer = this.state(entry);
     this.stopTimer(entry);
     if (this.disposed || entry.disposed) return;
-    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: REFRESH_MS * 3 }).catch(NOOP), REFRESH_MS);
+    const every = composer.fast ? HOLDER_POLL_MS : REFRESH_MS;
+    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3 }).catch(NOOP), every);
+  }
+
+  /** Read-only sessions are read at the holder poll rate, others at the slow one; the timer restarts only when that changes. */
+  pace(entry, fast) {
+    const composer = this.state(entry);
+    if (composer.fast === fast) return;
+    composer.fast = fast;
+    if (composer.timer !== undefined) this.startTimer(entry);
+  }
+
+  /** Continue here on the read-only line: the box comes back for as long as the holder stays (the user's own choice). */
+  async takeover(entry) {
+    const composer = this.state(entry);
+    composer.takeover = true;
+    await this.refresh(entry);
   }
 
   stopTimer(entry) {
@@ -158,8 +186,10 @@ class PanelComposer {
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
   onVisible(entry, visible) {
-    if (visible) this.startTimer(entry);
-    else this.stopTimer(entry);
+    if (visible) {
+      this.state(entry).waitNotified = false;
+      this.startTimer(entry);
+    } else this.stopTimer(entry);
   }
 
   /**
@@ -180,10 +210,12 @@ class PanelComposer {
     const sessionId = entry.state.sessionId;
     let row;
     let records = [];
+    let holder = null;
     if (sessionId && typeof this.input.agentRow === 'function') {
       row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => undefined);
       records = await this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []);
     }
+    if (sessionId && typeof this.input.holder === 'function') holder = await this.input.holder(sessionId, { maxAgeMs }).catch(() => null);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
     let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
@@ -191,7 +223,11 @@ class PanelComposer {
       await this.setPress(sessionId, undefined);
       pressAt = undefined;
     }
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: pressAt });
+    const agents = await this.agentsCount(entry).catch(() => 0);
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover });
+    if (!holder) composer.takeover = false;
+    this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
     payload.working = payload.working && payload.live;
     composer.facts = payload;
@@ -286,7 +322,7 @@ class PanelComposer {
    */
   report(entry, clientId, result) {
     const refusal = result.status === 'refused' || result.status === 'noLive';
-    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed');
+    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
     else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result.status === 'failed') this.note(entry, 'cmp.note.failed');
     else return;
@@ -294,8 +330,14 @@ class PanelComposer {
     if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
   }
 
-  /** The session waits for an answer: say so, and offer the terminal step. */
+  /**
+   * The session waits for an answer. The panel's own strip says so and offers the terminal step (FC-SND-10); a host notification is raised only
+   * when the panel is hidden, so the user is told, and at most once per wait (cleared when the panel is shown again).
+   */
   offerTerminal(entry) {
+    const composer = this.state(entry);
+    if (entry.panel.visible || composer.waitNotified) return;
+    composer.waitNotified = true;
     notify.choose(copy('cmp.note.waiting'), [copy('cmp.note.waiting.open')], { severity: 'info', life: this.life })
       .then((choice) => (choice === copy('cmp.note.waiting.open') && !entry.disposed ? this.terminal(entry) : undefined)).catch(NOOP);
   }
@@ -336,6 +378,49 @@ class PanelComposer {
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);
+  }
+
+  /** `send`, with the run kept: the page posts a send and then send now in that order, and the second must reach the channel after the first. */
+  trackSend(entry, msg) {
+    const run = this.send(entry, msg);
+    this.state(entry).sending = run.catch(NOOP);
+    return run;
+  }
+
+  /** The queue's two keys share one route: wait for a send in flight, ask the channel, and say only what went wrong. Resolves the channel's result, or undefined. */
+  async queueKey(entry, method, failedNote) {
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !this.active) return undefined;
+    await this.state(entry).sending;
+    const result = await this.input[method](sessionId);
+    if (result.status === 'refused') {
+      this.note(entry, REFUSED_NOTE[result.reason] || failedNote);
+      if (result.reason === 'waiting') this.offerTerminal(entry);
+    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+    else if (result.status === 'failed') this.note(entry, failedNote);
+    this.track();
+    return result;
+  }
+
+  /** Send what is queued now (Ctrl+X Ctrl+S in the session). The entries turn Sent when the transcript shows them. */
+  async sendNow(entry) {
+    await this.queueKey(entry, 'sendNow', 'cmp.note.sendNow');
+  }
+
+  /** Take the queued messages back: their bubbles go, their text and attachments go back into the page's box. */
+  async takeBack(entry) {
+    const result = await this.queueKey(entry, 'takeBack', 'cmp.note.takeBack');
+    if (!result || result.status !== 'taken') return;
+    const composer = this.state(entry);
+    const items = [];
+    for (const { clientId, text } of result.items) {
+      const record = composer.pending.get(clientId);
+      composer.pending.delete(clientId);
+      for (const file of (record && record.files) || []) composer.attachments.add(file.path, { kind: file.kind, name: file.name, own: file.own });
+      items.push({ clientId, text: (record ? record.text : text).slice(0, protocol.MAX_SEND_CHARS) });
+    }
+    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.panels.post(entry, panelProtocol.message('composer.takenBack', { items }));
   }
 
   async retry(entry, msg) {
@@ -400,7 +485,7 @@ class PanelComposer {
       if (result !== 'sent') {
         await this.setPress(sessionId, undefined);
         if (result === 'waiting') {
-          this.note(entry, 'cmp.note.waiting');
+          this.note(entry, 'cmp.note.waiting', 'wait');
           return this.offerTerminal(entry);
         }
         return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
@@ -420,7 +505,10 @@ class PanelComposer {
       return;
     }
     const result = await this.input.send(sessionId, `/${line}`);
-    if (result.status === 'refused' || result.status === 'failed') this.note(entry, result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey);
+    if (result.status === 'refused' || result.status === 'failed') {
+      const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
+      this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error');
+    }
     else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     this.refresh(entry).catch(NOOP);
   }
@@ -446,7 +534,7 @@ class PanelComposer {
     const result = await this.input.rewind(sessionId);
     if (result === 'busy') this.note(entry, 'cmp.note.rewind.busy');
     else if (result === 'waiting') {
-      this.note(entry, 'cmp.note.waiting');
+      this.note(entry, 'cmp.note.waiting', 'wait');
       this.offerTerminal(entry);
     } else if (result === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result !== 'shown') this.note(entry, 'cmp.note.rewind.failed');

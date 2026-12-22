@@ -10,13 +10,16 @@
 
 .transcript {
   position: relative;
+  /* Keeps the pinned prompt's z-index inside the transcript: the header, its history popover and the panes always draw above it. */
+  isolation: isolate;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
 }
 
-.sr-only {
+.sr-only,
+.todo-live {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -27,12 +30,19 @@
 
 .tx-status {
   position: absolute;
-  inset-inline: 0;
-  top: var(--familiar-tx-status-pad);
+  inset: var(--familiar-tx-status-pad) var(--familiar-column-margin);
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   color: var(--familiar-muted);
   pointer-events: none;
+}
+
+.tx-status[hidden] {
+  display: none;
 }
 
 .status-title {
@@ -77,6 +87,24 @@
   background: var(--familiar-scrollbar-thumb-active);
 }
 
+.code-body::-webkit-scrollbar {
+  height: var(--familiar-scrollbar-width);
+}
+
+.code-body::-webkit-scrollbar-button,
+.code-body::-webkit-scrollbar-corner {
+  display: none;
+}
+
+.code-body::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.code-body::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
 .tx-scroller:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
@@ -102,7 +130,10 @@
   top: 0;
 }
 
-/* Pinned last prompt (FC-TRN-16): a zero-height sticky anchor whose bar hangs below it. */
+/* Pinned last prompt (FC-TRN-16, LC-243): a zero-height sticky anchor, so showing or hiding it never moves the rows. The wrap hangs
+   below it: an opaque mask over the whole strip (the top gap, the bar and its side margins, so no text shows around the rounded
+   corners) with a fading edge below, and the bar itself as an opaque two-line bubble without a border (the header already has the
+   divider). The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
   top: 0;
@@ -110,25 +141,64 @@
   height: 0;
 }
 
-.pinned-bar {
+.pinned-wrap {
+  position: relative;
   box-sizing: border-box;
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
-  height: var(--familiar-tx-pinned-height);
   margin-inline: auto;
-  padding-inline: var(--familiar-tx-bubble-pad-x);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  line-height: var(--familiar-tx-pinned-height);
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-bubble-radius);
-  /* Opaque panel fill, and a mask below the bar so no transcript text touches its lower edge (LC-243). */
+  padding-top: var(--familiar-tx-pinned-top);
+  transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100% - var(--familiar-tx-pinned-clear))));
+}
+
+.pinned-mask {
+  position: absolute;
+  inset: 0;
+  inset-inline: calc(-1 * var(--familiar-column-margin));
   background: var(--familiar-bg);
-  box-shadow: 0 var(--familiar-tx-pinned-clear) 0 var(--familiar-bg);
+  pointer-events: none;
+}
+
+.pinned-mask::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: calc(var(--familiar-tx-pinned-clear) + var(--familiar-tx-pinned-fade));
+  background: linear-gradient(var(--familiar-bg) var(--familiar-tx-pinned-clear), transparent);
+}
+
+.pinned-bar {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
+  border: 0;
+  border-radius: var(--familiar-tx-bubble-radius);
+  /* The bubble fill laid over the panel fill, so a translucent theme colour never lets the text below show through. */
+  background: linear-gradient(var(--familiar-widget-bg), var(--familiar-widget-bg)), var(--familiar-bg);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pinned-bar:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.pinned-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--familiar-tx-pinned-lines);
 }
 
 .tx-item {
   box-sizing: border-box;
+  /* A block of its own: a margin of the last child stays inside the item, so the height the list measures is the height the item takes. */
+  display: flow-root;
 }
 
 .tx-item.placeholder {
@@ -229,12 +299,6 @@
   margin-inline: 1px;
 }
 
-/* A message that waits (Sending or Queued) is grey until it is Sent (FC-TRN-21). */
-.tx-item.pending[data-state="sending"] .bubble-text,
-.tx-item.pending[data-state="queued"] .bubble-text {
-  color: var(--familiar-muted);
-}
-
 .msg-time {
   display: block;
   margin-top: var(--familiar-tx-time-gap);
@@ -273,6 +337,21 @@
 
 .delivery[data-state="failed"] {
   color: var(--familiar-error);
+}
+
+/* A message the agent has not started on yet shows grey (docs: "Sent and queued messages show in gray until Claude starts responding"). */
+.tx-item.user.pending .bubble-text {
+  color: var(--familiar-muted);
+}
+
+/* The queued entries list's one bar: Send now and Edit, under the last queued bubble, at the bubble side. */
+.queue-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-chip-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-tiny-size);
 }
 
 /* ----- reply text (LC-030 to LC-032, LC-047) ----- */
@@ -367,9 +446,91 @@
   color: var(--familiar-muted);
 }
 
+.md ol ol {
+  list-style-type: lower-alpha;
+}
+
+.md ol ol ol {
+  list-style-type: lower-roman;
+}
+
+/* A loose list puts its text in paragraphs: they keep the list's own gap, not the paragraph gap. */
+.md li > p {
+  margin-block: 0;
+}
+
+.md li > p + p {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
+.md li > pre,
+.md li > figure,
+.md li > .table {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
+/* Task list: the box replaces the bullet and hangs in the marker column. */
+.md li.task {
+  list-style: none;
+}
+
+.task-box {
+  box-sizing: border-box;
+  width: var(--familiar-tx-small-size);
+  height: var(--familiar-tx-small-size);
+  margin: 0 var(--familiar-tx-chip-pad-x) 0 calc(-1 * (var(--familiar-tx-small-size) + var(--familiar-tx-chip-pad-x)));
+  vertical-align: baseline;
+  accent-color: var(--familiar-link);
+}
+
+.md blockquote > :first-child {
+  margin-block-start: 0;
+}
+
+.md blockquote blockquote {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
 .md hr {
+  margin-block: var(--familiar-tx-leadin-gap) 0;
   border: 0;
   border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+}
+
+.image-alt {
+  color: var(--familiar-muted);
+  font-style: italic;
+}
+
+/* Footnotes: a raised number, and the notes under the reply in the small size. */
+.fn-ref {
+  line-height: 0;
+  font-size: var(--familiar-tx-small-size);
+}
+
+.fn-ref .link {
+  text-decoration: none;
+}
+
+.md .footnotes {
+  margin-block-start: var(--familiar-tx-leadin-gap);
+  padding-block-start: var(--familiar-tx-para-gap);
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.footnotes ol {
+  margin: 0;
+  padding-inline-start: var(--familiar-tx-list-indent);
+}
+
+.footnotes li:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.footnotes li p {
+  display: inline;
 }
 
 .link,
@@ -411,23 +572,35 @@
 .md code,
 .md pre,
 .diff-row code,
+.kvbox .out,
 .cmd .out {
   font-family: var(--familiar-code-font);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
 
-/* The chip is 17 high inside the 21 line whatever the monospace font (LC-040). */
+/* No fixed height, and capped at the column: a long path or URL wraps inside its own box instead of running past the column. An inline box
+   would strand its padding at a line end and overhang by up to its padding. Fill, border and text are the owner-requested stronger chip. */
 .md code.inline {
   display: inline-block;
   box-sizing: border-box;
-  height: var(--familiar-tx-chip-height);
-  padding: 0 var(--familiar-tx-chip-pad-x);
+  max-width: 100%;
+  padding: var(--familiar-tx-chip-pad-y) var(--familiar-tx-chip-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-inline-code-border);
   border-radius: var(--familiar-tx-chip-radius);
-  background: var(--familiar-code-bg);
-  color: var(--familiar-code-text);
-  line-height: var(--familiar-tx-chip-height);
+  background: var(--familiar-inline-code-bg);
+  color: var(--familiar-inline-code-text);
+  overflow-wrap: anywhere;
   vertical-align: baseline;
+}
+
+/* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
+.md li,
+.md blockquote,
+.md td,
+.md th {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .md pre {
@@ -458,6 +631,29 @@ figure.diagram {
 .code-body {
   padding: 0 var(--familiar-tx-bubble-pad-x) var(--familiar-tx-bubble-pad-x);
   overflow-x: auto;
+  tab-size: 4;
+}
+
+.code-body:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The copy button of a code block shows on hover or focus (LC-044); where there is no hover it stays shown. */
+.code-copy {
+  opacity: 0;
+}
+
+figure.code:hover .code-copy,
+figure.code:focus-within .code-copy,
+.code-copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .code-copy {
+    opacity: 1;
+  }
 }
 
 .icon-button {
@@ -540,7 +736,7 @@ figure.diagram {
 .hljs-comment,
 .hljs-quote,
 .hljs-deletion {
-  color: var(--familiar-muted);
+  color: var(--familiar-hl-comment);
   font-style: italic;
 }
 
@@ -625,7 +821,6 @@ figure.diagram {
   margin-top: var(--familiar-tx-action-gap);
   margin-inline-start: calc((var(--familiar-tx-action-glyph) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
-  transition: opacity var(--familiar-tx-fade);
 }
 
 .actions-row .icon-button,
@@ -641,45 +836,50 @@ figure.diagram {
 }
 
 /* A row that shows only on hover is an overlay too: at rest it takes no height, so the turn gap stays 38 (LC-038). The last reply's row is in the flow. */
+.tx-item.reply:has(> .actions-row.always) {
+  padding-bottom: var(--familiar-tx-action-end-extra);
+}
+
 .actions-row:not(.always) {
   position: absolute;
   inset-inline: 0;
   top: 100%;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .actions-row,
-  .msg-act {
-    transition: none;
-  }
-}
-
 /* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11, FC-TRN-20) ----- */
 
-.msg-act {
+.msg-acts {
   position: absolute;
   inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
   top: var(--familiar-tx-rewind-top);
+  display: flex;
+  flex-direction: column;
   opacity: 0;
-  transition: opacity var(--familiar-tx-fade);
+  pointer-events: none;
 }
 
-/* Edit and resend (ours, FC-TRN-20) sits under the rewind icon, in its column. */
-.msg-act.edit {
-  top: var(--familiar-tx-edit-top);
-}
-
-.tx-item:hover .msg-act,
-.msg-act:focus-visible {
+/* The two icons share one column, so they can never overlap; they show on hover of the message or while one of them has keyboard focus (:has(:focus-visible), not :focus-within: a mouse click leaves focus on the button and must not pin the icons), and
+   at rest they take no clicks. Edit and resend (ours, FC-TRN-20) sits under Rewind to here. */
+.tx-item:hover .msg-acts,
+.msg-acts:has(:focus-visible) {
   opacity: 1;
+  pointer-events: auto;
+}
+
+/* The ring is the contract's focus style, drawn inside the button, and only for the keyboard (:focus-visible); a mouse click leaves none. */
+.msg-act:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.msg-act:focus-visible {
+  outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
 .msg-act:hover {
   color: var(--familiar-fg);
 }
 
-.tx-item:hover .msg-act[aria-disabled="true"],
-.msg-act[aria-disabled="true"]:focus-visible {
+.msg-act[aria-disabled="true"] {
   cursor: default;
   opacity: var(--familiar-disabled-opacity);
 }
@@ -738,7 +938,7 @@ figure.diagram {
   width: var(--familiar-tx-group-mark);
   height: var(--familiar-tx-group-mark);
   margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
-  background: var(--familiar-muted);
+  background: var(--familiar-green);
 }
 
 .mark.warn,
@@ -767,10 +967,15 @@ figure.diagram {
   text-overflow: ellipsis;
 }
 
-.figs,
-.suffix {
+.figs {
   flex: none;
   white-space: nowrap;
+}
+
+/* The counts carry their own " · " lead; a preserved space keeps it at the start of the box (a collapsed one reads "agent· 1 running"). */
+.suffix {
+  flex: none;
+  white-space: pre;
 }
 
 .figs {
@@ -829,13 +1034,13 @@ figure.diagram {
 }
 
 /* A running agent or background command: a disc with a lighter halo, 12 across, on a tighter pitch, 25.6 (LC-142). */
-.row[data-state="running"][data-kind="agent"] .row-line,
+.row[data-kind="agent"] .row-line,
 .row[data-state="running"][data-bg] .row-line {
   min-height: var(--familiar-tx-agent-pitch);
   padding-block: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
 }
 
-.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-kind="agent"] .dot,
 .row[data-state="running"][data-bg] .dot {
   top: calc(var(--familiar-tx-agent-pitch) / 2 - var(--familiar-tx-dot) / 2);
 }
@@ -857,6 +1062,24 @@ figure.diagram {
 
 .row-line[data-act] {
   cursor: pointer;
+}
+
+/* One line at every width: the text parts give way with an ellipsis, the trailing items (link, count, figures, chevron) keep their size and never wrap. */
+.row-line .link-button,
+.row-line .icon-button,
+.row-line .meta,
+.row-line .figs,
+.row-line .tally {
+  flex: none;
+  white-space: nowrap;
+}
+
+.row-line .file-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .row .dot {
@@ -910,6 +1133,11 @@ figure.diagram {
   text-overflow: ellipsis;
 }
 
+.path-line {
+  margin-inline-start: var(--familiar-tx-label-start);
+  line-height: var(--familiar-tx-path-line);
+}
+
 .meta {
   display: inline-flex;
   color: var(--familiar-meta);
@@ -958,7 +1186,17 @@ figure.diagram {
 }
 
 .collapse {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chevron-gap);
   margin-inline-start: var(--familiar-tx-group-text-start);
+  color: var(--familiar-muted);
+}
+
+.collapse svg {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+  transform: rotate(180deg);
 }
 
 /* ----- bodies of rows (LC-206 to LC-214) ----- */
@@ -1020,6 +1258,78 @@ figure.diagram {
   margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
   background: var(--familiar-widget-bg);
+}
+
+.msg-foot {
+  margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  background: var(--familiar-code-bg);
+  overflow-wrap: anywhere;
+}
+
+.msg-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--familiar-tx-block-gap) var(--familiar-tx-label-start);
+}
+
+.msg-glyph svg {
+  width: var(--familiar-tx-action-glyph);
+  height: var(--familiar-tx-action-glyph);
+}
+
+.hook-box {
+  padding: 0;
+  background: var(--familiar-widget-bg);
+}
+
+.hook-box .hook {
+  margin: 0;
+}
+
+.cmd .out.err {
+  color: var(--familiar-error);
+}
+
+.cmd .shell-label {
+  margin-top: var(--familiar-tx-chip-pad-x);
+}
+
+.exit-state {
+  margin-top: var(--familiar-tx-chip-pad-x);
+  color: var(--familiar-error);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.block.result,
+.block.kvbox {
+  background: var(--familiar-widget-bg);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 var(--familiar-tx-block-pad-x);
+  margin: 0;
+}
+
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.kvbox .out {
+  margin: var(--familiar-tx-chip-pad-x) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kvbox .out.clipped {
+  max-height: calc(12 * var(--familiar-tx-code-line));
+  overflow: hidden;
 }
 
 .diff-row {
@@ -1212,13 +1522,27 @@ figure.diagram {
   padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
 }
 
-.working .verb {
-  margin-inline-start: var(--familiar-tx-working-gap);
+/* The last reply's action row sits right above the line: the line keeps its own distance from the icons. */
+.tx-spacer:has(.actions-row.always) ~ .tx-tail .working {
+  padding-block-start: var(--familiar-tx-working-after-actions);
 }
 
+.working .verb {
+  min-width: 0;
+  margin-inline-start: var(--familiar-tx-working-gap);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The seconds tick in a slot of fixed width with equal-width digits, so nothing beside it moves. */
 .working .elapsed {
+  flex: none;
+  min-width: var(--familiar-tx-working-elapsed-slot);
   margin-inline-start: var(--familiar-tx-working-elapsed-gap);
   color: var(--familiar-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .dots {
@@ -1229,54 +1553,35 @@ figure.diagram {
 }
 
 .dots i {
-  /* Period, delay and range are our own: the reference motion is unmeasured. */
-  width: 3px;
-  height: 3px;
+  /* The pulse is in motion.css. */
+  width: var(--familiar-tx-working-dot);
+  height: var(--familiar-tx-working-dot);
   border-radius: 50%;
   background: var(--familiar-activity);
-  animation: familiar-pulse 1.2s infinite ease-in-out;
-}
-
-.dots i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.dots i:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-@keyframes familiar-pulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.3;
-  }
-
-  40% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dots i {
-    animation: none;
-  }
 }
 
 .stop-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--familiar-tx-working-elapsed-gap);
   margin-inline-start: auto;
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
+  line-height: var(--familiar-tx-kbd-height);
+  white-space: nowrap;
 }
 
 .stop-hint kbd {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   width: var(--familiar-tx-kbd-width);
   padding-inline: 0;
   height: var(--familiar-tx-kbd-height);
-  text-align: center;
-  line-height: calc(var(--familiar-tx-kbd-height) - 2 * var(--familiar-divider-width));
+  font-size: var(--familiar-tx-small-size);
+  line-height: 1;
 }
 
 kbd {
@@ -1286,20 +1591,6 @@ kbd {
   background: var(--familiar-kbd-bg);
   color: var(--familiar-kbd-fg);
   font: inherit;
-}
-
-.tx-flash {
-  animation: familiar-flash 1.5s ease-out;
-}
-
-@keyframes familiar-flash {
-  0% {
-    background: var(--familiar-hover);
-  }
-
-  100% {
-    background: transparent;
-  }
 }
 
 .md-fallback {
@@ -1378,7 +1669,7 @@ kbd {
 .tx-latest {
   position: absolute;
   left: var(--familiar-tx-column-centre, 50%);
-  bottom: var(--familiar-tx-scroll-gap);
+  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-tx-todo-height, 0px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1483,9 +1774,290 @@ figure.diagram .diagram-source {
   overflow-x: auto;
 }
 
-/* Narrow panels: the column keeps its margins; long rows give way to their meta, never the other way round (LC-142). */
-@container (max-width: 400px) {
-  .row-line {
-    flex-wrap: wrap;
+/* ----- plan block (FC-CRD-04): the plan the model submitted, drawn like the plan review card (same surface, radius and padding) ----- */
+.plan-block {
+  box-sizing: border-box;
+  margin-block: var(--familiar-tx-block-gap);
+  padding: var(--familiar-crd-pad);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.plan-block[data-outcome="waiting"] {
+  border-color: var(--familiar-crd-border);
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  margin-block-end: var(--familiar-crd-gap);
+}
+
+.plan-title {
+  font-weight: 600;
+}
+
+.plan-outcome {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.plan-block[data-outcome="approved"] .plan-outcome {
+  color: var(--familiar-crd-added);
+}
+
+.plan-open {
+  flex: none;
+}
+
+.plan-text {
+  overflow-wrap: anywhere;
+}
+
+/* Task list: the dock under the list and the list a task-list row opens (ours). The column edges match the transcript column. */
+.tx-todo {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--familiar-column-max);
+  margin-inline: auto;
+  padding-inline: var(--familiar-column-margin);
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  background: var(--familiar-bg);
+  font-family: var(--familiar-chat-font-family);
+  font-size: var(--familiar-chat-font-size);
+}
+
+.todo-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-working-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--familiar-tx-todo-head);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.todo-head .glyph {
+  display: inline-flex;
+  flex: none;
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+  color: var(--familiar-icon);
+}
+
+.todo-head:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.todo-title {
+  font-weight: 600;
+}
+
+.todo-count,
+.todo-current {
+  color: var(--familiar-muted);
+}
+
+.todo-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-body {
+  max-height: var(--familiar-tx-todo-max);
+  padding-bottom: var(--familiar-tx-working-gap);
+  overflow-y: auto;
+}
+
+.todo-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--familiar-tx-working-gap);
+  min-height: var(--familiar-tx-todo-row);
+}
+
+.todo-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--familiar-tx-todo-mark);
+  height: var(--familiar-tx-todo-mark);
+  margin-top: calc((var(--familiar-tx-todo-row) - var(--familiar-tx-todo-mark)) / 2);
+  border: var(--familiar-tx-todo-ring) solid var(--familiar-muted);
+  border-radius: 50%;
+}
+
+.todo-item[data-state="active"] .todo-mark {
+  border-color: var(--familiar-activity);
+}
+
+.todo-item[data-state="done"] .todo-mark {
+  border-color: var(--familiar-green);
+  color: var(--familiar-green);
+}
+
+.todo-mark .glyph {
+  display: inline-flex;
+  width: 100%;
+  height: 100%;
+}
+
+.todo-text {
+  min-width: 0;
+  line-height: var(--familiar-tx-todo-row);
+  overflow-wrap: anywhere;
+}
+
+.todo-item[data-state="done"] .todo-text {
+  color: var(--familiar-muted);
+  text-decoration: line-through;
+}
+
+.todo-block {
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-block-radius);
+  background: var(--familiar-widget-bg);
+}
+
+/* Session-level states (src/webview/session-states.js): the welcome, the starting and loading lines, the deleted state, and the slot above
+   the composer (read-only line, live-switch line, deleted box; LC-189, LC-190). Colours and measures come from session-tokens.js only. */
+.tx-status .status-title,
+.tx-status .status-body {
+  font-size: var(--familiar-ses-text-size);
+}
+
+.tx-status .ses-art {
+  margin-bottom: var(--familiar-ses-art-gap);
+  color: var(--familiar-ses-muted);
+  stroke-width: var(--familiar-ses-art-stroke);
+}
+
+.tx-status .status-body {
+  margin-top: var(--familiar-ses-text-gap);
+}
+
+.ses-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-ses-spinner-gap);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-spinner {
+  flex: none;
+  stroke-width: 2.5;
+}
+
+.tx-status .ses-glyph {
+  margin-bottom: var(--familiar-ses-glyph-gap);
+}
+
+.ses-sentence {
+  margin-bottom: var(--familiar-ses-button-gap);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-button {
+  box-sizing: border-box;
+  height: var(--familiar-ses-button-height);
+  padding: 0 var(--familiar-ses-button-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-ses-border);
+  border-radius: var(--familiar-ses-button-radius);
+  background: transparent;
+  color: var(--familiar-ses-fg);
+  font-family: inherit;
+  font-size: var(--familiar-ses-small-size);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ses-button:hover {
+  background: var(--familiar-ses-button-hover);
+}
+
+.ses-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-ses-focus);
+  outline-offset: var(--familiar-focus-width);
+}
+
+.ses-link {
+  margin-top: var(--familiar-ses-link-gap);
+  padding: 0;
+  border: 0;
+  color: var(--familiar-ses-link);
+  text-decoration: underline;
+}
+
+.ses-link:hover {
+  background: transparent;
+}
+
+.composer-region[data-slot]:not([data-slot="composer"]) .cmp-box {
+  display: none;
+}
+
+.ses-slot {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--familiar-ses-slot-gap);
+  min-height: var(--familiar-ses-slot-height);
+  padding: calc(var(--familiar-ses-slot-pad) / 2) var(--familiar-ses-slot-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-ses-border);
+  border-radius: var(--familiar-ses-slot-radius);
+  color: var(--familiar-ses-muted);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-slot[hidden] {
+  display: none;
+}
+
+.ses-slot .ses-glyph {
+  flex: none;
+}
+
+.ses-slot-text {
+  display: flex;
+  flex: 1 1 12em;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ses-slot-note {
+  font-size: var(--familiar-ses-small-size);
+}
+
+.ses-slot .ses-button {
+  margin-inline-start: auto;
+}
+
+@media (forced-colors: active) {
+  .ses-slot,
+  .ses-button {
+    border-color: ButtonText;
   }
 }

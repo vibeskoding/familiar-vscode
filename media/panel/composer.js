@@ -22,8 +22,8 @@
   const PICKER_KINDS = ['mode', 'model'];
   const MODEL_ALIASES = ['default', 'sonnet', 'opus', 'haiku'];
   const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
-  /** Circumference of the ring (radius 6): the dash that draws it. */
-  const RING_LENGTH = 37.7;
+  /** Circumference of the ring (radius 7.5): the dash that draws it. */
+  const RING_LENGTH = 47.12;
   const GLYPH = 16;
   /** Thumbnail size in pixels: twice the chip's 24 x 21, for sharp edges on a dense screen. */
   const THUMB_W = 48;
@@ -33,7 +33,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -55,6 +55,8 @@
   let mentionState;
   let counter = 0;
   const pending = new Map();
+  /** The ids of this panel's messages that are Queued (the agent has not started on them): the page's own copy of the host's queue. */
+  const queued = new Set();
   const widths = {};
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -261,7 +263,7 @@
 
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    el.ring.hidden = !logic.ringVisible(percent);
+    el.ring.hidden = !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const tone = logic.ringTone(percent);
     el.ring.dataset.tone = tone;
@@ -281,8 +283,9 @@
     const clock = session.clock;
     el.clock.hidden = !clock.visible;
     el.clock.dataset.state = clock.state;
-    el['clock-text'].textContent = clock.state === 'cold' ? '' : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
-    el.clock.setAttribute('aria-label', clock.state === 'cold' ? t('cmp.clock.cold') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
+    const cold = clock.state === 'cold';
+    el['clock-text'].textContent = cold ? t('cmp.clock.cold') : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
+    el.clock.setAttribute('aria-label', cold ? t('cmp.clock.cold.aria') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
     el.clock.title = el.clock.getAttribute('aria-label');
     // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
@@ -294,6 +297,7 @@
     el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
     el.box.dataset.mode = session.mode || '';
     el.cmds.dataset.dot = String(session.drift);
+    el.more.dataset.dot = String(session.drift && (el.more.dataset.moved || '').split(' ').includes('commands'));
   }
 
   /** A text that starts with ! runs as a shell command (the CLI's shell mode): the box says so, in monospace, and says when it runs. */
@@ -333,6 +337,7 @@
     for (const [name, node] of Object.entries(movable)) node.style.display = moved.includes(name) ? 'none' : '';
     el.more.hidden = moved.length === 0;
     el.more.dataset.moved = moved.join(' ');
+    el.more.dataset.dot = String(session.drift && moved.includes('commands'));
   }
 
   function renderAll() {
@@ -349,11 +354,16 @@
 
   // ---------- notices ----------
 
-  function notice(text, tone) {
+  /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
+  function notice(text, tone, action) {
     clearTimeout(noticeTimer);
     el.notice.hidden = !text;
-    el.notice.textContent = text;
     el.notice.dataset.tone = tone || 'info';
+    if (tone === 'wait' && text) {
+      const open = h('button', { cls: 'link-button', text: t('cmp.note.waiting.open'), attrs: { type: 'button' } });
+      open.addEventListener('click', () => post('composer.terminal'));
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
+    } else el.notice.textContent = text;
     if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
 
@@ -504,7 +514,7 @@
   }
 
   function showDrift() {
-    const body = h('p', { cls: 'cmp-note-row', text: t('menu.drift.text', { agentVersion: session.agentVersion || '', testedVersion: session.testedVersion }) });
+    const body = h('p', { cls: 'cmp-note-row', attrs: { 'data-drift': '' }, text: t('menu.drift.text', { agentVersion: session.agentVersion || '', testedVersion: session.testedVersion }) });
     const open = h('button', { cls: 'cmp-pop-button', text: t('menu.drift.terminal'), attrs: { type: 'button' } });
     open.addEventListener('click', () => {
       post('composer.terminal');
@@ -614,12 +624,12 @@
     setActive(0);
   }
 
-  /** Keys inside a popover: arrows move, Enter runs, Tab and Escape leave. */
+  /** Keys inside a popover: arrows move, Enter (or Space off a text field) runs, Tab and Escape leave. */
   function popKey(event) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement))) {
       const node = options()[active];
       if (node && node.run) {
         event.preventDefault();
@@ -726,6 +736,7 @@
     const bubble = !(side && side.name === 'btw');
     if (bubble) {
       pending.set(clientId, text);
+      if (session.working) queued.add(clientId);
       if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text);
     }
     // The pictures go in the order of their tokens, then the other files; a chip whose token left the text is not sent and the host drops it.
@@ -744,7 +755,53 @@
     renderAll();
     saveDraft();
     el.text.focus();
+    return true;
   }
+
+  /** Overlays that own Escape themselves: a dialog (history, side question), an approval card, the Bookmarks pane. */
+  const OVERLAY = '[role="dialog"], .crd-card, #pane';
+
+  /** Ctrl or Cmd+K toggles the Command menu from anywhere on the page; Escape anywhere on the page closes the box's popover first, then stops the turn (FC-SND-05). */
+  function onPageKey(event) {
+    if (logic.isCommandChord(event)) {
+      event.preventDefault();
+      if (popKind === 'menu') closePop(true);
+      else openMenu();
+      return;
+    }
+    if (event.key !== 'Escape' || event.target === el.text) return;
+    const action = logic.escapeAction({
+      popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: event.repeat,
+      composing: event.isComposing, overlay: Boolean(event.target && event.target.closest && event.target.closest(OVERLAY)), handled: event.defaultPrevented,
+    });
+    if (!action) return;
+    event.preventDefault();
+    if (action === 'close') closePop(true);
+    else post('composer.stop');
+  }
+
+  /** Send what is queued now; the host holds this until a send in flight reached the channel. */
+  function flushQueue() {
+    if (queued.size && session.working) post('composer.sendNow');
+  }
+
+  /**
+   * Ctrl or Cmd+Enter: the typed text is queued first, then the queue goes out at once. Idle, or in Shell state, the key is a plain send (the CLI
+   * only queues a command there).
+   */
+  function sendNowKey() {
+    const shell = isShell();
+    send();
+    if (!shell) flushQueue();
+  }
+
+  /** Take the queued messages back into the box (Up from the first line, or the button of the queue). */
+  function takeBack() {
+    if (queued.size && session.working) post('composer.takeBack');
+  }
+
+  /** Text the panel puts into the box by itself never starts a shell command: one space goes before a leading exclamation mark (FC-SHL-06). */
+  const plain = (text) => (text.trimStart().startsWith('!') ? ` ${text}` : text);
 
   function onKeydown(event) {
     if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
@@ -761,7 +818,14 @@
         }
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+      event.preventDefault();
+      sendNowKey();
+    } else if (event.key === 'ArrowUp' && !event.shiftKey && !event.isComposing && queued.size && el.text.selectionStart === 0 && el.text.selectionEnd === 0) {
+      // Up from the first line, as in the CLI: a box with its caret on the first row has nowhere to go, so the key takes the queue back.
+      event.preventDefault();
+      takeBack();
+    } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       send();
     } else if (event.key === 'Escape' && !session.working && isShell()) {
@@ -771,7 +835,7 @@
       onInput();
     } else if (event.key === 'Escape' && session.working) {
       event.preventDefault();
-      post('composer.stop');
+      if (!event.repeat && !event.isComposing) post('composer.stop');
     } else if (event.key === 'Tab' && event.shiftKey && session.modeNext && !session.modePending) {
       // Only when one step is possible: otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
@@ -888,6 +952,8 @@
   /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
   function showDelivery(clientId, state, text) {
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
+    if (state === 'queued') queued.add(clientId);
+    else queued.delete(clientId);
     if (state === 'sent') {
       pending.delete(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
@@ -966,7 +1032,7 @@
         // A picture the host refused never gets a name: its chip and token go.
         for (const chip of chips.filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
       }
-      notice(String(msg.text || ''), msg.tone);
+      notice(String(msg.text || ''), msg.tone, msg.action);
     },
     'composer.focus': () => el.text.focus(),
     'input.delivery': (msg) => {
@@ -991,11 +1057,29 @@
       }
       saveDraft();
     },
+    // The CLI gave the queued entries back: their bubbles go and their text goes into the box ahead of what is typed there, one entry per line.
+    'composer.takenBack': (msg) => {
+      const items = Array.isArray(msg.items) ? msg.items.filter((i) => isObject(i) && typeof i.clientId === 'string' && typeof i.text === 'string') : [];
+      if (!items.length) return;
+      for (const item of items) {
+        pending.delete(item.clientId);
+        queued.delete(item.clientId);
+        unsent = unsent.filter((u) => u.clientId !== item.clientId);
+        if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(item.clientId);
+      }
+      const back = plain(items.map((i) => i.text).join('\n'));
+      el.text.value = el.text.value ? `${back}\n${el.text.value}` : back;
+      el.text.setSelectionRange(back.length, back.length);
+      renderAll();
+      saveDraft();
+      el.text.focus();
+    },
     // Nothing was written (a refusal): the bubble goes and the text returns to the box.
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
       pending.delete(msg.clientId);
+      queued.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
       el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
@@ -1046,12 +1130,15 @@
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.pop.addEventListener('keydown', popKey);
+  document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
     if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
   });
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });
+  window.addEventListener('familiar:sendNow', () => flushQueue());
+  window.addEventListener('familiar:takeBack', () => takeBack());
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 

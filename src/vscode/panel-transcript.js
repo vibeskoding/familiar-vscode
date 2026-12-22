@@ -16,6 +16,7 @@ const { Bookmarks } = require('../core/bookmarks');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
+const { openPlanDocument } = require('./panel-cards');
 
 const SAVED_MS = 3000;
 const ITEM_SCHEME = 'familiar-item';
@@ -66,7 +67,7 @@ class Transcripts {
     this.onGrow = onGrow;
     this.content = new ItemContent();
     this.open = {
-      file: openFile, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      file: openFile, plan: openPlanDocument, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
     };
   }
@@ -91,6 +92,7 @@ class Transcripts {
       .on('transcript.rows', guarded((entry, msg) => this.onRows(entry, msg)))
       .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
       .on('transcript.image', (entry, msg) => this.onImage(entry, msg))
+      .on('transcript.plan', guarded((entry, msg) => this.onPlan(entry, msg)))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
       .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
       .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
@@ -113,7 +115,7 @@ class Transcripts {
     const { sessionId, cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
-    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false };
+    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [] };
     tx.tail = new Tail({
       session,
       resolve: () => resolveTranscript(sessionId, { configDir: this.configDir, hint: session.file }),
@@ -123,7 +125,7 @@ class Transcripts {
       },
       onMissing: () => {
         tx.missing = true;
-        if (tx.inited) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
+        if (tx.inited && !entry.live) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
       },
       onError: () => this.fail(entry),
     });
@@ -134,7 +136,8 @@ class Transcripts {
   /** The page is ready: read the file, then give it the transcript (a window around its saved position, or the last screen). */
   async onReady(entry) {
     if (!entry.state.sessionId) {
-      this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'empty')));
+      // A draft (a New session tab) waits for its job to be listed: it says so until the session attaches (FC-HDR-11, st.loading.starting).
+      this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, entry.state.draftId ? 'starting' : 'empty')));
       return;
     }
     const tx = this.runtime(entry);
@@ -163,9 +166,11 @@ class Transcripts {
     tx.epoch = body.epoch;
     tx.working = this.workingOf(entry, tx);
     tx.live = Boolean(entry.live);
-    const status = body.n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
+    tx.todos = await session.todoList();
+    // A session that is running has no file for a moment after it starts: that is empty, not gone (FC-SES-08 is for a session that is neither).
+    const status = body.n > 0 ? 'ready' : tx.missing && !entry.live ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
-      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live,
+      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
     }));
     this.onInit(entry);
   }
@@ -183,6 +188,7 @@ class Transcripts {
     tx.seq = body.seq;
     this.post(entry, panelProtocol.message('transcript.append', body));
     this.syncWorking(entry);
+    await this.syncTodos(entry, tx);
     this.onGrow(entry);
   }
 
@@ -205,6 +211,14 @@ class Transcripts {
     tx.working = working;
     tx.live = live;
     this.post(entry, panelProtocol.message('transcript.working', { working, live }));
+  }
+
+  /** Send the pinned task list when it changed (the whole list each time: an update replaces the older one). */
+  async syncTodos(entry, tx) {
+    const todos = await tx.session.todoList();
+    if (entry.disposed || !tx.inited || JSON.stringify(todos) === JSON.stringify(tx.todos)) return;
+    tx.todos = todos;
+    this.post(entry, panelProtocol.message('transcript.todos', { todos }));
   }
 
   /** A hidden panel stops reading at once; it reads again when its page says `ready`. */
@@ -272,6 +286,13 @@ class Transcripts {
     const found = await tx.session.imageOf(msg.item, msg.n).catch(() => undefined);
     if (entry.disposed || msg.epoch !== tx.session.epoch) return;
     this.post(entry, panelProtocol.message('transcript.imageData', { epoch: msg.epoch, item: msg.item, n: msg.n, ...(found ? { mime: found.mime, data: found.data } : {}) }));
+  }
+
+  /** "Open in editor" on a plan: the whole plan text of the row as an untitled Markdown document (FC-CRD-04). */
+  async onPlan(entry, msg) {
+    const tx = this.current(entry, msg);
+    const text = tx ? await tx.session.resultOf(msg.item, msg.row, 'plan') : undefined;
+    if (text) await this.open.plan(text);
   }
 
   async onCopy(entry, msg) {

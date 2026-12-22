@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "function": "attachIdFrom",
+  "description": "The short attach id printed by `claude --bg` (\"claude attach <6-64 lowercase hex>\"), or null.",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"attachIdFrom reads the short id printed by claude --bg\""
+  ],
+  "cases": [
+    {
+      "id": "typical-output",
+      "input": [
+        "note: woke session\n  claude attach 99ee0aa8    open in this terminal"
+      ],
+      "expect": {
+        "ok": "99ee0aa8"
+      }
+    },
+    {
+      "id": "no-id",
+      "input": [
+        "claude attach"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "null-input",
+      "input": [
+        null
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "empty",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "six-digits-min",
+      "input": [
+        "claude attach abcdef"
+      ],
+      "expect": {
+        "ok": "abcdef"
+      }
+    },
+    {
+      "id": "five-digits-too-short",
+      "input": [
+        "claude attach abcde"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "sixty-four-max",
+      "input": [
+        "claude attach a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      ],
+      "expect": {
+        "ok": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      }
+    },
+    {
+      "id": "sixty-five-too-long",
+      "input": [
+        "claude attach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "uppercase-rejected",
+      "input": [
+        "claude attach ABCDEF12"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "non-hex-rejected",
+      "input": [
+        "claude attach ghijklmn"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "first-of-two",
+      "input": [
+        "claude attach aaaaaaaa then claude attach bbbbbbbb"
+      ],
+      "expect": {
+        "ok": "aaaaaaaa"
+      }
+    },
+    {
+      "id": "trailing-punctuation",
+      "input": [
+        "claude attach 99ee0aa8."
+      ],
+      "expect": {
+        "ok": "99ee0aa8"
+      }
+    },
+    {
+      "id": "embedded-in-longer-word-rejected",
+      "input": [
+        "claude attach 99ee0aa8zzz"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "non-ascii-letter-after-id-ends-it",
+      "description": "the word boundary is ASCII (JavaScript \\w): an accented letter after the id is not part of it; a Unicode-aware \\b would reject the id",
+      "input": [
+        "claude attach 99ee0aa8é"
+      ],
+      "expect": {
+        "ok": "99ee0aa8"
+      }
+    }
+  ]
+}

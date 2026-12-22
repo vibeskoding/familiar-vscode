@@ -49,3 +49,24 @@ test('N-10: Rename of a running job that does stop still renames it', async () =
     t.cleanup();
   }
 });
+
+test('Rename passes a name longer than 200 characters whole to the CLI (the CLI keeps its own first 200) and starting with a dash', async () => {
+  const { host } = require('../../src/core');
+  const waitForExit = host.waitForExit;
+  const t = window({ tabLabel: TITLE });
+  try {
+    const dir = t.dir('proj-a');
+    t.write(dir, sid(1));
+    const row = job(1, { cwd: dir, name: TITLE, pid: DEAD_PID, state: 'blocked', status: 'idle' });
+    t.rows.push(row);
+    host.waitForExit = async () => true;
+    const name = `-${'n'.repeat(299)}`;
+    t.run.fake.state.input = name;
+    await t.command('familiar.rename', { session: row });
+    assert.ok(t.stub.calls.some((a) => a.includes('--resume') && a.includes(`/rename ${name}`)), 'the whole 300-character name reached the CLI');
+    assert.deepEqual(t.messages('error'), []);
+  } finally {
+    host.waitForExit = waitForExit;
+    t.cleanup();
+  }
+});

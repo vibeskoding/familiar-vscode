@@ -7,6 +7,7 @@
 // Complexity: n items, k drawn: O(k log n) per frame, O(k) DOM nodes, 6 bytes per item beside the tree; payload cache bounded (800).
 const { h } = require('./dom');
 const { Fenwick } = require('./fenwick');
+const { play } = require('./motion');
 
 const OVERSCAN_PX = 1200;
 const STICK_PX = 8;
@@ -88,8 +89,14 @@ class VirtualList {
     const measured = new Uint8Array(n);
     measured.set(this.measured.subarray(0, Math.min(from, n)));
     this.measured = measured;
+    const before = this.n;
     this.n = n;
     this.setItems(from, items, false);
+    // An item beyond the old end is new: it enters with a short fade. An item that only changed (a streaming reply) never replays it.
+    for (let i = Math.max(from, before); i < n; i += 1) {
+      const fresh = this.cache.get(i);
+      if (fresh) fresh.enter = true;
+    }
     this.spacer.style.height = `${this.fen.total}px`;
     this.syncNow();
     if (wasStuck) this.scrollToEnd();
@@ -189,6 +196,10 @@ class VirtualList {
           el = this.render(entry.item);
           el.__rev = entry.rev;
           el.dataset.filled = '1';
+          if (entry.enter) el.classList.add('mo-enter');
+          if (entry.fx) play(el, entry.fx);
+          entry.enter = false;
+          entry.fx = undefined;
         }
       } else {
         if (!el) el = placeholder(i, this.fen.heights[i]);
@@ -221,7 +232,7 @@ class VirtualList {
 
   /** One batched read of the drawn items' heights, then the tree is updated and the scroll position corrected by what changed above the view. */
   measure(order, first, firstVisible) {
-    const heights = order.map((el) => (el.dataset.filled ? el.offsetHeight : 0));
+    const heights = order.map((el) => (el.dataset.filled ? el.getBoundingClientRect().height : 0));
     let shiftAbove = 0;
     order.forEach((el, k) => {
       const i = first + k;
@@ -250,18 +261,41 @@ class VirtualList {
     this.want(from, to);
   }
 
-  /** The prompt to pin at the top while its bubble is above the view (FC-TRN-16): the nearest user item at or above the first visible one. */
+  /**
+   * The prompt to pin at the top while its bubble is above the view (FC-TRN-16): the nearest user item at or above the first visible one.
+   * `onPin(item, next)`: `next` is the distance from the view top to the following prompt when that one starts inside the view, so the pin
+   * can give way to it. Scans only the drawn items below the pin, so the cost is the number of items in view.
+   */
   pin(firstVisible) {
     const top = this.scroller.scrollTop;
+    let next;
     for (let i = firstVisible; i >= 0 && i > firstVisible - PIN_SEARCH; i -= 1) {
       const entry = this.cache.get(i);
       // An item that has not arrived may be the prompt itself: the pin stays as it was until it does (never an older prompt).
       if (!entry) return;
       if (entry.item.k !== 'user') continue;
-      this.onPin(this.fen.prefix(i) + this.fen.heights[i] <= top ? entry.item : undefined);
+      if (this.fen.prefix(i) + this.fen.heights[i] > top) {
+        // This prompt is still on screen: the one before it stays pinned until this one has taken its place.
+        next ??= this.fen.prefix(i) - top;
+        continue;
+      }
+      this.onPin(entry.item, next ?? this.nextPromptDistance(i, top));
       return;
     }
     this.onPin(undefined);
+  }
+
+  /** Distance from the view top to the first user item after `index`, or undefined when it is not in the view. */
+  nextPromptDistance(index, top) {
+    const bottom = top + this.scroller.clientHeight;
+    for (let j = index + 1; j < this.n; j += 1) {
+      const start = this.fen.prefix(j);
+      if (start >= bottom) return undefined;
+      const entry = this.cache.get(j);
+      if (!entry) return undefined;
+      if (entry.item.k === 'user') return start - top;
+    }
+    return undefined;
   }
 
   /** The cached item of `index`, if it is loaded. */
@@ -275,10 +309,11 @@ class VirtualList {
     return this.drawn.get(index);
   }
 
-  /** Draw item `index` again (its local state changed: a group opened). */
-  refresh(index) {
+  /** Draw item `index` again (its local state changed: a group opened). `fx` says what toggled, for the motion layer (see motion.js). */
+  refresh(index, fx) {
     const entry = this.cache.get(index);
     if (!entry) return;
+    entry.fx = fx;
     this.revision += 1;
     entry.rev = this.revision;
     this.schedule();

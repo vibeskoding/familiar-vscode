@@ -1,0 +1,249 @@
+/* Familiar chat panel: the one motion layer. Every animation and transition of the panel is here, loaded after the other stylesheets, and uses
+   only the tokens of src/core/motion-tokens.js (UNMEASURED conventional values until panel-spec-diff2 measures the reference). Reduced motion:
+   the tokens' durations are 0s under `prefers-reduced-motion: reduce` (src/core/motion-tokens.js), which ends every transition and every enter at once;
+   the loops are switched off in the block at the end, because an infinite animation of zero length is not defined to hold still.
+   Only opacity, `translate` and `rotate` move: no layout property is animated, so the transcript list's measured heights stay true.
+   Things that leave (a closed popover, a closed pane, a collapsed body) go at once: they carry the `hidden` attribute or are removed, and
+   holding them for an exit would delay focus and screen reader updates. */
+
+/* ---- hover fades ---- */
+.actions-row,
+.msg-acts,
+.table-actions,
+.code-copy,
+.row-diff {
+  transition: opacity var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
+/* Hover fills of header buttons, menu rows, list rows and chips, and the border of the composer box (UNMEASURED; at most 150 ms). */
+.icon-button,
+.pill,
+.cmp-btn,
+.cmp-chip,
+.cmp-row,
+.cmp-action,
+.history-option,
+.bm-row,
+.bm-seg {
+  transition: background-color var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
+.cmp-box {
+  transition: border-color var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
+/* ---- enter: a new transcript row, a new card, an opened tool group or tool body ---- */
+@keyframes mo-rise-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--familiar-mo-rise);
+  }
+}
+
+@keyframes mo-drop-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--familiar-mo-rise));
+  }
+}
+
+@keyframes mo-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.mo-enter {
+  animation: mo-rise-in var(--familiar-mo-dur-enter) var(--familiar-mo-ease-out);
+}
+
+.mo-expand {
+  animation: mo-drop-in var(--familiar-mo-dur-toggle) var(--familiar-mo-ease-out);
+}
+
+/* ---- chevrons: the glyph is swapped when a group or a body opens, so the new one starts turned and comes to rest ---- */
+@keyframes mo-chev-open {
+  from {
+    rotate: calc(-1 * var(--familiar-mo-chev-turn));
+  }
+}
+
+@keyframes mo-chev-close {
+  from {
+    rotate: var(--familiar-mo-chev-turn);
+  }
+}
+
+.mo-chev-open {
+  animation: mo-chev-open var(--familiar-mo-dur-toggle) var(--familiar-mo-ease-out);
+}
+
+.mo-chev-close {
+  animation: mo-chev-close var(--familiar-mo-dur-toggle) var(--familiar-mo-ease-out);
+}
+
+/* A card's fold button keeps its glyph and turns it. */
+.crd-fold-glyph {
+  transition: rotate var(--familiar-mo-dur-toggle) var(--familiar-mo-ease-out);
+}
+
+/* ---- popovers and the pane ---- */
+.cmp-pop {
+  animation: mo-rise-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
+}
+
+.history:not([hidden]) {
+  animation: mo-fade-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
+}
+
+@keyframes mo-slide-in {
+  from {
+    opacity: 0;
+    translate: var(--familiar-mo-pane-shift) 0;
+  }
+}
+
+@keyframes mo-slide-in-rtl {
+  from {
+    opacity: 0;
+    translate: calc(-1 * var(--familiar-mo-pane-shift)) 0;
+  }
+}
+
+/* The pane starts a little beyond its edge, so the body clips sideways overflow while it slides (found by the 320 px Bookmarks page test). */
+.body {
+  overflow-x: clip;
+}
+
+/* `mo-slide` is set by panel.js only when the user opens the pane, so a pane restored on load does not move. */
+.pane.mo-slide:not([hidden]) {
+  animation: mo-slide-in var(--familiar-mo-dur-pane) var(--familiar-mo-ease-out);
+}
+
+.pane.mo-slide:not([hidden]):dir(rtl) {
+  animation-name: mo-slide-in-rtl;
+}
+
+/* ---- scroll to latest ---- */
+.tx-latest:not([hidden]) {
+  animation: mo-rise-in var(--familiar-mo-dur-enter) var(--familiar-mo-ease-out);
+}
+
+/* ---- the highlight of a message that was jumped to ---- */
+@keyframes mo-flash {
+  from {
+    background: var(--familiar-hover);
+  }
+
+  to {
+    background: transparent;
+  }
+}
+
+.tx-flash {
+  animation: mo-flash var(--familiar-mo-dur-flash) var(--familiar-mo-ease-out);
+}
+
+/* ---- working: three dots in the transcript, a pair on the agents chip; never a spinner ---- */
+@keyframes mo-pulse-work {
+  0%,
+  80%,
+  100% {
+    opacity: var(--familiar-mo-pulse-low);
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes cmp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: var(--familiar-mo-pulse-low);
+  }
+}
+
+.dots i {
+  animation: mo-pulse-work var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: var(--familiar-mo-pulse-step);
+}
+
+.dots i:nth-child(3) {
+  animation-delay: calc(2 * var(--familiar-mo-pulse-step));
+}
+
+.cmp-dots i {
+  animation: cmp-pulse var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
+}
+
+.cmp-dots i:nth-child(2) {
+  animation-delay: var(--familiar-mo-pulse-step);
+}
+
+.cmp-dots i:nth-child(3) {
+  animation-delay: calc(2 * var(--familiar-mo-pulse-step));
+}
+
+/* The running ring of a group and the disc of a running agent or background command pulse like the dots (UNMEASURED). */
+.mark[data-state="running"],
+.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  animation: cmp-pulse var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
+}
+
+/* The side-question popup's working dots: the same pulse as the transcript's. */
+
+
+
+/* The agents list mark: a slow, soft pulse. */
+@keyframes mo-pulse-soft {
+  50% {
+    opacity: var(--familiar-mo-pulse-soft);
+  }
+}
+
+.agt-mark[data-state="running"],
+.agt-mark[data-state="working"] {
+  animation: mo-pulse-soft var(--familiar-mo-dur-pulse-slow) var(--familiar-mo-ease-loop) infinite;
+}
+
+/* The loading spinner of the status line keeps turning under reduced motion (icon map): a loading cue, not decoration. */
+@keyframes mo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ses-spinner {
+  animation: mo-spin var(--familiar-mo-spin-turn) linear infinite;
+}
+
+/* Reduced motion: the dots stay on, still and full; nothing else moves (durations are 0s by token). */
+@media (prefers-reduced-motion: reduce) {
+  .dots i,
+  .cmp-dots i,
+  .agt-mark[data-state="running"],
+  .agt-mark[data-state="working"],
+  .mark[data-state="running"],
+  .row[data-state="running"][data-kind="agent"] .dot,
+  .row[data-state="running"][data-bg] .dot,
+  .tx-flash,
+  .mo-enter,
+  .mo-expand,
+  .mo-chev-open,
+  .mo-chev-close,
+  .cmp-pop,
+  .history:not([hidden]),
+  .pane.mo-slide:not([hidden]),
+  .tx-latest:not([hidden]) {
+    animation: none;
+  }
+}

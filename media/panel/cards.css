@@ -11,9 +11,12 @@
 
 .crd-notice {
   margin: 0;
-  padding: 0 var(--familiar-crd-pad);
+  /* The text starts where the composer's own text starts: its pad inside its border. */
+  padding: var(--familiar-crd-notice-pad-y) calc(var(--familiar-cmp-pad-x) + var(--familiar-divider-width));
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
+  line-height: var(--familiar-crd-notice-line);
+  overflow-wrap: anywhere;
 }
 
 .crd-list::-webkit-scrollbar,
@@ -105,7 +108,6 @@
 .crd-fold-glyph {
   width: var(--familiar-crd-fold-glyph-size);
   height: var(--familiar-crd-fold-glyph-size);
-  transition: none;
 }
 
 .crd-fold[aria-expanded="false"] .crd-fold-glyph {

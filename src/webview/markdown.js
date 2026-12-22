@@ -8,6 +8,7 @@
 const { Marked } = require('marked');
 const { safeUrl } = require('../core/panel-links');
 const { svg } = require('../core/panel-icons');
+const { footnotes } = require('./footnotes');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -42,16 +43,22 @@ function createRenderer(t, { parse } = {}) {
     const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : '<span class="code-lang"></span>';
     return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}><figcaption class="code-head">${label}`
       + `<button type="button" class="icon-button code-copy" data-act="code-copy" aria-label="${escapeHtml(t('code.copy'))}" title="${escapeHtml(t('code.copy'))}">${copyIcon}</button></figcaption>`
-      + `<pre class="code-body"><code>${escapeHtml(text)}</code></pre></figure>\n`;
+      + `<pre class="code-body" tabindex="0"><code>${escapeHtml(text)}</code></pre></figure>\n`;
   };
   const marked = new Marked({
     gfm: true,
     breaks: false,
     async: false,
+    ...footnotes(t, escapeHtml),
     renderer: {
       html: ({ text }) => escapeHtml(text),
-      image: ({ text, href }) => escapeHtml(text || href || ''),
-      checkbox: ({ checked }) => (checked ? '[x] ' : '[ ] '),
+      // An image is never loaded and never linked: a remote picture would tell its host that the reply was read, and a link the reader did not
+      // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
+      image: ({ text, href }) => `<span class="image-alt">${escapeHtml(text || href || '')}</span>`,
+      checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,
+      listitem(item) {
+        return `<li${item.task ? ' class="task"' : ''}>${this.parser.parse(item.tokens)}</li>\n`;
+      },
       // A paragraph that is one bold phrase is a lead-in line: the stylesheet gives it the larger gap above (LC-031).
       paragraph(token) {
         const inner = this.parser.parseInline(token.tokens);

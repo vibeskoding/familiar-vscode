@@ -50,6 +50,8 @@ const SIZES = Object.freeze({
   'cmp-filter-height': '36px',
   'cmp-section-height': '26px',
   'cmp-row-inset': '6px',
+  // Rows within this distance of a list's scroll edge fade (LC-262): a focused row is scrolled clear of it.
+  'cmp-edge-fade': '20px',
   'cmp-hint-column': '143px',
   'cmp-value-inset': '19px',
   'cmp-sep-before': '6px',
@@ -66,18 +68,15 @@ const SIZES = Object.freeze({
   'cmp-slider-height': '18px',
   'cmp-slider-thumb': '16px',
   'cmp-slider-dot': '4px',
-  // The open motion is unmeasured (panel-spec-diff, 2026-12-22): an interim value of ours, no parity claimed.
-  'cmp-pop-motion': '120ms',
-  'cmp-pop-rise': '4px',
   'cmp-bar-height': '4px',
   'cmp-dot': '6px',
   // Left footer (LC-075 to LC-079, LC-087): add and commands pitch 28 so their centres sit at 19 and 47; the agents mark is two animated dots; model and effort 5 apart.
   'cmp-icon-btn': '28px',
   'cmp-chip-pad': '4px',
-  'cmp-agent-dot': '3px',
+  'cmp-agent-dot': '3.5px',
+  'cmp-agents-pull': '3px',
   'cmp-agent-dot-gap': '1.5px',
-  // UNMEASURED (spec-diff v0, 2026-12-22): the pulse period, easing and offset are our own values until a recording of the reference arrives; no parity is claimed.
-  'cmp-agent-pulse': '1.2s',
+  'cmp-agent-label-gap': '3px',
   'cmp-model-gap': '5px',
 });
 

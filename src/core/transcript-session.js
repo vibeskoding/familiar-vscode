@@ -7,6 +7,7 @@ const path = require('path');
 const ids = require('./ids');
 const { openRegular } = require('./util');
 const { TranscriptIndex, K, E, RENDER_CAP } = require('./transcript-index');
+const { foldTodos } = require('./todo-list');
 const items = require('./transcript-items');
 const images = require('./transcript-images');
 
@@ -324,14 +325,14 @@ class TranscriptSession {
   resultOf(i, row, part) {
     return this.locked(async () => {
       const entry = this.index.entries[i];
-      if (!entry) return undefined;
+      if (!entry || (part === 'plan' && entry.kind !== E.TOOLS)) return undefined;
       if (entry.kind === E.SHELL) return items.fullShell(await this.docsOf(i), row);
       if (entry.kind === E.USER || entry.kind === E.ASSISTANT) return items.fullText(entry.kind, await this.docsOf(i));
       if (entry.kind !== E.TOOLS) return undefined;
       const docs = await this.blockDocs(i, row);
       if (part === 'cmd') return items.fullCommand(docs);
-      if (part === 'msg' || part === 'hook' || part === 'desc') return items.fullPart(docs, part);
-      return items.fullResult(docs, 0, { cwd: this.cwd });
+      if (part === 'msg' || part === 'hook' || part === 'desc' || part === 'plan') return items.fullPart(docs, part);
+      return items.fullResult(docs, 0, { cwd: this.cwd }, part);
     });
   }
 
@@ -368,6 +369,28 @@ class TranscriptSession {
   isLarge(i) {
     const ix = this.index;
     return i >= 0 && i < ix.size && ix.recordsOf(i).some((r) => ix.big[r] === 1);
+  }
+
+  /**
+   * The task list of the active chain (todo-list.js): the records that write it, from the newest `TodoWrite` on, folded in chain order.
+   * Cached while the same records are on the chain. Resolves `[{ id, text, active, state }]`. O(todo records on the chain).
+   */
+  todoList() {
+    return this.locked(async () => {
+      const ix = this.index;
+      const recs = ix.todoRecs.filter((r) => ix.chainPos[r] >= 0 && !ix.big[r]).sort((a, b) => ix.chainPos[a] - ix.chainPos[b]);
+      const key = `${ix.epoch}:${recs.length}:${recs.length ? recs[recs.length - 1] : -1}`;
+      if (this.todoCache && this.todoCache.key === key) return this.todoCache.list;
+      let from = 0;
+      recs.forEach((r, n) => {
+        const meta = ix.toolMeta.get(r);
+        if (meta && meta.name === 'TodoWrite') from = n;
+      });
+      const docs = await this.readDocs(recs.slice(from));
+      const list = foldTodos(recs.slice(from).map((r) => docs.get(r) || null));
+      this.todoCache = { key, list };
+      return list;
+    });
   }
 
   /** The newest user prompt's time (ms), whether the last record is one the CLI is still answering, and what it is doing; for the working line. */

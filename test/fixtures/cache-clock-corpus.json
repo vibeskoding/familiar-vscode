@@ -1,0 +1,3162 @@
+{
+  "schema": 1,
+  "function": "cacheClock",
+  "description": "The prompt-cache clock of a session: hidden, warm, cooling or cold, with the TTL and the whole minutes left. Input: the parsed lines of the main transcript, now as an ISO UTC timestamp, and an optional context {sessionState, hostOffsetMs}.",
+  "source": [
+    "familiar-vscode (MIT) spike SPK-cache, 2026-12-22: REPORT.md section 1 and reference/corpus.json version 1 (cases c01-c28, ids kept; values invented)",
+    "cache and TTL behaviour observed on Claude Code 2.1.348 by that spike (REPORT.md sections 3 and 4)"
+  ],
+  "cases": [
+    {
+      "id": "c01",
+      "description": "5m write, just now",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 50000,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 50000,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 5
+        }
+      }
+    },
+    {
+      "id": "c02",
+      "description": "5m write, 2m30s ago",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 1000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:02:30.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 3
+        }
+      }
+    },
+    {
+      "id": "c03",
+      "description": "5m, 4m00s elapsed: 60 s left is cooling (<=20%)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:04:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cooling",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 1
+        }
+      }
+    },
+    {
+      "id": "c04",
+      "description": "5m, 4m59.999s elapsed",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:04:59.999Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cooling",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 1
+        }
+      }
+    },
+    {
+      "id": "c05",
+      "description": "5m, exactly 5m00s elapsed: cold",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:05:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cold",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 0
+        }
+      }
+    },
+    {
+      "id": "c06",
+      "description": "5m, 7m27s elapsed (observed live: read=0 after this gap)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 50803,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 50803,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:07:27.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cold",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 0
+        }
+      }
+    },
+    {
+      "id": "c07",
+      "description": "1h write, 6m idle (no refresh while idle)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 36817,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 36817
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:06:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 54
+        }
+      }
+    },
+    {
+      "id": "c08",
+      "description": "1h, 9m57s idle (observed live: read=50706 after this gap)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 36817,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 36817
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:09:57.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 51
+        }
+      }
+    },
+    {
+      "id": "c09",
+      "description": "1h, 48m01s elapsed: 11m59s left (<=20% of 1h)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:48:01.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cooling",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 12
+        }
+      }
+    },
+    {
+      "id": "c10",
+      "description": "1h, 47m00s elapsed: 13m left is still warm (>20%)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:47:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 13
+        }
+      }
+    },
+    {
+      "id": "c11",
+      "description": "1h, 3600s elapsed: cold",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T11:00:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cold",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 0
+        }
+      }
+    },
+    {
+      "id": "c12",
+      "description": "read-only turn, promptCacheRequested 1h",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:40.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 50000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "promptCacheRequested": "1h"
+          }
+        ],
+        "2026-12-22T10:02:40.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 59
+        }
+      }
+    },
+    {
+      "id": "c13",
+      "description": "read-only turn, no pcr, previous write 5m",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:40.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 50000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:04:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 3
+        }
+      }
+    },
+    {
+      "id": "c14",
+      "description": "read-only turn, no pcr, previous write 1h",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:40.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 50000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:04:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 58
+        }
+      }
+    },
+    {
+      "id": "c15",
+      "description": "read-only turn, no pcr, no earlier write: default 5m",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 50000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:40.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "c16",
+      "description": "TTL switches between turns: latest wins (1h then 5m)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 300,
+                "cache_read_input_tokens": 500,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 300,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:03:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 3
+        }
+      }
+    },
+    {
+      "id": "c17",
+      "description": "TTL switches between turns: latest wins (5m then 1h)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 300,
+                "cache_read_input_tokens": 500,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 300
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:06:40.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 55
+        }
+      }
+    },
+    {
+      "id": "c18",
+      "description": "aggregate creation is 0 but the split has 1h tokens (60 such records seen): use the split",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 915
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 60
+        }
+      }
+    },
+    {
+      "id": "c19",
+      "description": "5m and 1h written in one request: conservative 5m",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 200,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 100,
+                  "ephemeral_1h_input_tokens": 100
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:40.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "c20",
+      "description": "latest real response reported no cache tokens",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:10.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "no_cache_tokens",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "c21",
+      "description": "no records yet",
+      "input": [
+        [],
+        "2026-12-22T10:00:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "no_usage",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "c22",
+      "description": "failed turn (synthetic, zero usage) is skipped; earlier entry still counts",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:40.000Z",
+            "message": {
+              "model": "<synthetic>",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "isApiErrorMessage": true
+          }
+        ],
+        "2026-12-22T10:03:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 57
+        }
+      }
+    },
+    {
+      "id": "c23",
+      "description": "only a failed turn so far",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "<synthetic>",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "isApiErrorMessage": true
+          }
+        ],
+        "2026-12-22T10:00:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "no_usage",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "c24",
+      "description": "subagent (sidechain) record never refreshes the main clock",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": true,
+            "timestamp": "2026-12-22T10:16:40.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:18:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 42
+        }
+      }
+    },
+    {
+      "id": "c25",
+      "description": "compaction after the last response: hidden",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "timestamp": "2026-12-22T10:01:00.000Z"
+          }
+        ],
+        "2026-12-22T10:01:30.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "compacted",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "c26",
+      "description": "first response after compaction restarts the clock",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "timestamp": "2026-12-22T10:01:00.000Z"
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:10.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 40000,
+                "cache_read_input_tokens": 18000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 40000
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:02:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 59
+        }
+      }
+    },
+    {
+      "id": "c27",
+      "description": "record timestamp 30 s ahead of now (clock skew): clamp, never above TTL",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:30.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 5
+        }
+      }
+    },
+    {
+      "id": "c28",
+      "description": "aborted mid-stream record with usage counts like any other",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:02:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 3
+        }
+      }
+    },
+    {
+      "id": "skew-future-1h-record-clamps-to-ttl",
+      "description": "a 1h record 10 minutes ahead of now",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:10:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 60
+        }
+      }
+    },
+    {
+      "id": "skew-a-day-ahead-clamps-to-ttl",
+      "description": "a record a day ahead",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-23T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 5
+        }
+      }
+    },
+    {
+      "id": "host-offset-moves-now-forward",
+      "description": "the host clock is 4 minutes ahead of the caller",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:00.000Z",
+        {
+          "hostOffsetMs": 240000
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "cooling",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 1
+        }
+      }
+    },
+    {
+      "id": "host-offset-negative-clamps-at-zero",
+      "description": "the host clock is 3 minutes behind the caller: elapsed is 0, not negative",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:03:00.000Z",
+        {
+          "hostOffsetMs": -180000
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 5
+        }
+      }
+    },
+    {
+      "id": "host-offset-can-make-the-cache-cold",
+      "description": "the host clock is 5 minutes ahead of the caller",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:02:00.000Z",
+        {
+          "hostOffsetMs": 300000
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "cold",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 0
+        }
+      }
+    },
+    {
+      "id": "wrong-type-host-offset-is-absent",
+      "description": "hostOffsetMs counts only as an integer: a string is 0",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:00.000Z",
+        {
+          "hostOffsetMs": "240000"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 5
+        }
+      }
+    },
+    {
+      "id": "wrong-type-host-offset-fraction-is-absent",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:00.000Z",
+        {
+          "hostOffsetMs": 1.5
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 5
+        }
+      }
+    },
+    {
+      "id": "tie-same-timestamp-later-record-wins",
+      "description": "a 5m then a 1h write in the same millisecond",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:30:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 30
+        }
+      }
+    },
+    {
+      "id": "tie-same-timestamp-reversed-later-record-wins",
+      "description": "a 1h then a 5m write in the same millisecond",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:02:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 3
+        }
+      }
+    },
+    {
+      "id": "tie-with-failed-turn-keeps-the-good-record",
+      "description": "a failed turn in the same millisecond is skipped",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "<synthetic>",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "isApiErrorMessage": true
+          }
+        ],
+        "2026-12-22T10:30:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 30
+        }
+      }
+    },
+    {
+      "id": "switch-5m-to-1h-after-old-ttl-ran-out",
+      "description": "the 5m entry expired at 10:05; the 1h write at 10:06:40 restarts the clock",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:06:40.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:08:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 59
+        }
+      }
+    },
+    {
+      "id": "switch-1h-to-5m-is-cold-while-the-old-hour-is-alive",
+      "description": "the latest write is 5m and 6 minutes old",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:10:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:16:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cold",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 0
+        }
+      }
+    },
+    {
+      "id": "read-only-turn-after-5m-to-1h-switch-inherits-1h",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:02:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 50000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:03:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 59
+        }
+      }
+    },
+    {
+      "id": "unknown-prompt-cache-requested-is-ignored",
+      "description": "a requested TTL that is neither 5m nor 1h falls back to the earlier write",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 50000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "promptCacheRequested": "2h"
+          }
+        ],
+        "2026-12-22T10:02:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 59
+        }
+      }
+    },
+    {
+      "id": "wrong-type-prompt-cache-requested-is-ignored",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 50000,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "promptCacheRequested": 5
+          }
+        ],
+        "2026-12-22T10:02:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 59
+        }
+      }
+    },
+    {
+      "id": "error-flag-with-real-model-is-skipped",
+      "description": "isApiErrorMessage alone marks a failed turn, even with tokens",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:40.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "isApiErrorMessage": true
+          }
+        ],
+        "2026-12-22T10:03:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 57
+        }
+      }
+    },
+    {
+      "id": "synthetic-model-without-error-flag-is-skipped",
+      "description": "the <synthetic> model alone marks a failed turn",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:40.000Z",
+            "message": {
+              "model": "<synthetic>",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:03:20.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 57
+        }
+      }
+    },
+    {
+      "id": "failed-turn-after-compaction-stays-hidden",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "timestamp": "2026-12-22T10:01:00.000Z"
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:30.000Z",
+            "message": {
+              "model": "<synthetic>",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "isApiErrorMessage": true
+          }
+        ],
+        "2026-12-22T10:02:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "compacted",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "failed-turn-between-good-turns-changes-nothing",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "<synthetic>",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "isApiErrorMessage": true
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:02:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:03:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "busy-session-is-hidden",
+      "description": "sessionState working: a request is in flight and the transcript has no record of it yet",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:10.000Z",
+        {
+          "sessionState": "working"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "busy",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "busy-beats-no-usage",
+      "input": [
+        [],
+        "2026-12-22T10:00:10.000Z",
+        {
+          "sessionState": "working"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "busy",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "busy-beats-compaction",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "timestamp": "2026-12-22T10:01:00.000Z"
+          }
+        ],
+        "2026-12-22T10:01:10.000Z",
+        {
+          "sessionState": "working"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "busy",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "waiting-session-keeps-the-clock",
+      "description": "only working hides it",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z",
+        {
+          "sessionState": "waiting"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "saved-session-keeps-the-clock",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z",
+        {
+          "sessionState": "saved"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "wrong-type-session-state-is-absent",
+      "description": "sessionState is compared exactly: Working is not working",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z",
+        {
+          "sessionState": "Working"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "five-minute-just-above-cooling-is-warm",
+      "description": "60.001 s left of 300 s",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:03:59.999Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 2
+        }
+      }
+    },
+    {
+      "id": "one-hour-cooling-starts-at-twelve-minutes-left",
+      "description": "exactly 720 s left of 3600 s",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:48:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cooling",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 12
+        }
+      }
+    },
+    {
+      "id": "one-hour-just-above-cooling-is-warm",
+      "description": "720.001 s left",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:47:59.999Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 13
+        }
+      }
+    },
+    {
+      "id": "one-hour-last-millisecond-is-cooling",
+      "description": "1 ms left",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:59:59.999Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cooling",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 1
+        }
+      }
+    },
+    {
+      "id": "timestamp-without-fraction-is-valid",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "timestamp-fraction-is-truncated-to-milliseconds",
+      "description": ".0009 is .000, not .001: exactly 300 s elapsed is cold",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.0009Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:05:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "cold",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 0
+        }
+      }
+    },
+    {
+      "id": "timestamp-with-offset-is-skipped",
+      "description": "only the Z form is a timestamp; the earlier record sets the clock",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T17:00:00.000+07:00",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:30:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 30
+        }
+      }
+    },
+    {
+      "id": "impossible-date-is-skipped",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-02-30T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:30:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 30
+        }
+      }
+    },
+    {
+      "id": "numeric-timestamp-is-skipped",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": 1797933600000,
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:30:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 30
+        }
+      }
+    },
+    {
+      "id": "only-unusable-timestamps-is-no-usage",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "yesterday",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "no_usage",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "wrong-type-sidechain-flag-is-absent",
+      "description": "isSidechain counts only as true",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": 1,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:02:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "wrong-type-error-flag-is-absent",
+      "description": "isApiErrorMessage counts only as true",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 0,
+                  "ephemeral_1h_input_tokens": 500
+                }
+              }
+            }
+          },
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            },
+            "isApiErrorMessage": "true"
+          }
+        ],
+        "2026-12-22T10:02:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "wrong-type-token-counts-are-zero",
+      "description": "a count is a non-negative integer, else 0",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "cache_read_input_tokens": "5",
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": true,
+                  "ephemeral_1h_input_tokens": -1
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "no_cache_tokens",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "legacy-aggregate-without-split-counts-as-5m",
+      "description": "no cache_creation object: the aggregate is a write of unknown TTL, so 5m",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "non-object-records-are-ignored",
+      "input": [
+        [
+          null,
+          1,
+          "x",
+          [],
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "other-system-records-do-not-hide",
+      "description": "only subtype compact_boundary hides",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "system",
+            "subtype": "turn_duration",
+            "timestamp": "2026-12-22T10:00:30.000Z"
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "compact-boundary-needs-system-type",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          },
+          {
+            "type": "user",
+            "subtype": "compact_boundary",
+            "timestamp": "2026-12-22T10:00:30.000Z"
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "compaction-without-any-response-is-hidden",
+      "input": [
+        [
+          {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "timestamp": "2026-12-22T10:00:00.000Z"
+          }
+        ],
+        "2026-12-22T10:00:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "compacted",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "sidechain-only-is-no-usage",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": true,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 4,
+                "cache_creation": {
+                  "ephemeral_5m_input_tokens": 500,
+                  "ephemeral_1h_input_tokens": 0
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:00:10.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "no_usage",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "split-object-with-only-unknown-keys-ignores-the-aggregate",
+      "description": "cache_creation has a key, but neither ephemeral_5m_input_tokens nor ephemeral_1h_input_tokens: the aggregate is not a 5m write (cache_clock.py)",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "cache_creation": {
+                  "ephemeral_15m_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "hidden",
+          "reason": "no_cache_tokens",
+          "ttl": null,
+          "minutes": null
+        }
+      }
+    },
+    {
+      "id": "split-object-with-only-unknown-keys-and-reads-is-read-only",
+      "description": "the reads count, the unknown bucket does not: a read-only record with no requested TTL and no earlier write takes the 5m default",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 1000,
+                "cache_creation": {
+                  "ephemeral_15m_input_tokens": 500
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "empty-split-object-uses-the-aggregate",
+      "description": "an empty cache_creation object is the older shape: the aggregate is a 5m write",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "cache_creation_input_tokens": 500,
+                "cache_read_input_tokens": 0,
+                "cache_creation": {}
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "5m",
+          "minutes": 4
+        }
+      }
+    },
+    {
+      "id": "known-split-key-ignores-the-aggregate",
+      "description": "one known key makes it the split: 1h written 300, the aggregate 900 is ignored",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "isSidechain": false,
+            "timestamp": "2026-12-22T10:00:00.000Z",
+            "message": {
+              "model": "claude-haiku-5-5",
+              "usage": {
+                "cache_creation_input_tokens": 900,
+                "cache_read_input_tokens": 0,
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 300
+                }
+              }
+            }
+          }
+        ],
+        "2026-12-22T10:01:00.000Z"
+      ],
+      "expect": {
+        "ok": {
+          "state": "warm",
+          "reason": null,
+          "ttl": "1h",
+          "minutes": 59
+        }
+      }
+    }
+  ]
+}

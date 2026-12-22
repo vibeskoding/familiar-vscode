@@ -397,7 +397,8 @@ class PanelCards {
     this.recs.delete(entry.key);
     rec.disposed = true;
     for (const item of rec.store.pending()) {
-      if (item.source !== 'waiting' && (item.state === 'pending' || item.state === 'notSent')) this.unclaimed.set(item.id, { id: item.id, request: item.request, digest: item.digest, stamp: item.stamp });
+      // Only a request of a hook is kept: a card of the key route or the read-only terminal card has no request file and no digest, and as a kept request it would come back as a card with answer buttons (review F-9).
+      if (item.source !== 'waiting' && item.source !== 'terminal' && item.digest && (item.state === 'pending' || item.state === 'notSent')) this.unclaimed.set(item.id, { id: item.id, request: item.request, digest: item.digest, stamp: item.stamp });
     }
     for (const timer of rec.timers.values()) this.life.clearTimeout(timer);
     rec.timers.clear();
@@ -455,6 +456,11 @@ class PanelCards {
 
   deliver(rec, found) {
     const { request } = found;
+    if (!found.digest) {
+      // No bytes were read for this request, so no decision could be bound to it: no card with buttons.
+      this.cancel(rec, found.id);
+      return;
+    }
     if (request.mode) rec.mode = request.mode;
     const item = card.build({ id: found.id, request, folders: this.foldersOf(rec, request) });
     item.digest = found.digest;
@@ -467,6 +473,8 @@ class PanelCards {
     }
     rec.store.add(item);
     this.push(rec, item);
+    // This window shows the card, so a hook that waits for a sign of life (the terminal plugin) may keep waiting for the answer.
+    if (this.spool) this.spool.acknowledge(found.id, found.digest).catch(() => undefined);
     this.syncNotice(rec);
     this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.cardPending, { sessionId: request.sessionId, id: found.id }));
   }

@@ -178,6 +178,7 @@ module.exports = {
   util: require('./util'),
   'visible-text': require('./visible-text'),
   'waiting-hint': require('./waiting-hint'),
+  'waiting-plan': require('./waiting-plan'),
   'waiting-request': require('./waiting-request'),
   windows: require('./windows'),
 };

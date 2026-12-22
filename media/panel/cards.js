@@ -381,7 +381,8 @@
     // With no Allow here, the terminal is the other way to answer.
     if (!keys.includes('once')) buttons.push(terminalAction(card));
     out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
-    if (card.kind === 'plan') out.push(h('p', { cls: 'crd-hint crd-nofeedback', text: t('card.plan.nofeedback') }), button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card)));
+    // "Review plan" sits with the plan rows above; a card with no key says in its own line why.
+    if (card.kind === 'plan' && keys.length) out.push(h('p', { cls: 'crd-hint crd-nofeedback', text: t('card.plan.nofeedback') }));
     node.addEventListener('keydown', (event) => {
       const deny = keys.find((key) => key !== 'once');
       if (event.key === 'Escape' && deny && idle(node, busy)) choose(card, node, deny);

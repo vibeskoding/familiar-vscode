@@ -64,6 +64,9 @@ const CONFIRMABLE = Object.freeze({
 });
 const NEEDS = new RegExp(`^approve (${Object.values(CONFIRMABLE).map((c) => c.label).join('|')}): (.+)$`, 's');
 
+/** The `needs` line of a plan approval: it names no request, so it says only THAT a plan waits. */
+const PLAN_LINE = 'approve plan';
+
 /** The CLI versions whose lines were observed: from 2.1.348 up to, not including, 2.2.0. Any other version, or none known, confirms nothing. */
 const OBSERVED_FROM = Object.freeze([2, 1, 348]);
 const OBSERVED_BELOW = Object.freeze([2, 2, 0]);
@@ -118,4 +121,4 @@ function signatureConfirms(signature, call) {
   return signature.tool === call.name && expected !== '' && signature.request === expected;
 }
 
-module.exports = { OBSERVED_FROM, OBSERVED_BELOW, SITUATIONS, CONFIRMABLE, SIGNED, oneLine, classify, agrees, parseNeeds, needsConfirms, shapesObserved, signatureConfirms };
+module.exports = { PLAN_LINE, OBSERVED_FROM, OBSERVED_BELOW, SITUATIONS, CONFIRMABLE, SIGNED, oneLine, classify, agrees, parseNeeds, needsConfirms, shapesObserved, signatureConfirms };

@@ -14,6 +14,7 @@ const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
 const { modeReader } = require('../core/mode-screen');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
+const { waitingPlan } = require('../core/waiting-plan');
 const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
 const { sessionSize } = require('../core/session-size');
@@ -137,7 +138,7 @@ class PanelInput {
       readable: screen.supported,
       open: this.openCalls,
     });
-    this.answers = { gateway: this.gateway, records, enabled: () => this.keyAnswers(), open: this.openCalls, needs: (sessionId) => this.needs(sessionId) };
+    this.answers = { gateway: this.gateway, records, enabled: () => this.keyAnswers(), open: this.openCalls, needs: (sessionId) => this.needs(sessionId), plan: async (sessionId) => waitingPlan(await records(sessionId), this.configDir) };
   }
 
   /** The setting `familiar.cards.keyAnswers` (a user setting only: its scope is `machine`, so a workspace cannot turn it on). */

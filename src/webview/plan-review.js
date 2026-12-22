@@ -80,7 +80,7 @@ function syncFooter() {
   const { status: standing, route, busy, outcome, feedback, review } = state.data;
   const pending = standing === 'pending';
   const hook = pending && route === 'hook';
-  const answerable = pending && route !== 'terminal';
+  const answerable = pending && route !== 'terminal' && route !== 'read';
   note.hidden = !hook;
   preview.hidden = !hook || !hasFeedback();
   message.textContent = messageOf();
@@ -91,11 +91,11 @@ function syncFooter() {
   approve.hidden = !hook;
   auto.hidden = !hook;
   approve.disabled = auto.disabled = Boolean(busy);
-  terminal.hidden = !(pending && route === 'waiting');
+  terminal.hidden = !(pending && (route === 'waiting' || route === 'read'));
   sent.hidden = !feedback;
   sentText.textContent = feedback || '';
   if (hook) status.textContent = t(busy ? 'pln.sending' : 'pln.waiting');
-  else if (pending) status.textContent = t(route === 'waiting' ? 'pln.route.waiting' : 'pln.route.terminal');
+  else if (pending) status.textContent = t(`pln.route.${route}`);
   else status.textContent = standing === 'done' ? outcome : t('pln.route.none');
 }
 

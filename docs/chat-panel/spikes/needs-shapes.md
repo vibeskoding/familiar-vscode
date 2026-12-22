@@ -34,6 +34,8 @@ positively before it writes a key, and which cannot.
 
 Row for every kind above: `state: blocked`, `status: waiting`, `waitingFor: permission prompt` (`input needed` for the question); the job file says `state: working`, `tempo: blocked`.
 
+Added 2026-12-23 (CLI 2.1.348, `--permission-mode plan`, own haiku sessions): a plan asked for in the first turn is in the transcript while its dialog is open (`ExitPlanMode` with `plan` and `planFilePath`). A plan asked for in the turn that follows a background agent's report is **not**: the line says `approve plan`, the row `permission prompt`, and there is no unresolved call for as long as the dialog is open. The plan is then in `plans/<slug>.md`; Familiar shows it for review only, with no key (`src/core/waiting-plan.js`).
+
 ## 3. What follows for the key route
 
 | Finding | Consequence |

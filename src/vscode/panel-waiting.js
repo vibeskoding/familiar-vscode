@@ -7,7 +7,7 @@
 // of the session is open. The page sends a choice from `keys` only. No `vscode` import: the caller injects the gateway and the readers.
 // Complexity: per row refresh while the session waits, one read of the open calls (one stat per sub-agent file, a tail read of the changed ones); none otherwise.
 const card = require('../core/card-model');
-const { openCalls, hasResult } = require('../core/pending-call');
+const { openCalls, hasResult, fingerprint } = require('../core/pending-call');
 const hint = require('../core/waiting-hint');
 const waitingRequest = require('../core/waiting-request');
 
@@ -32,11 +32,13 @@ function jobRow(rows) {
 class WaitingCards {
   /**
    * `gateway` is the AnswerGateway; `records(sessionId)` resolves the parsed transcript tail; `enabled()` is the setting; `push(rec, item)` posts a
-   * card to the page; `foldersOf(rec, request)` the folders for the risk hints; `life` has `setTimeout` and `clearTimeout`.
+   * card to the page; `foldersOf(rec, request)` the folders for the risk hints; `life` has `setTimeout` and `clearTimeout`; `plan(sessionId)`
+   * reads the session's plan file (src/core/waiting-plan.js).
    */
-  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, open, now = Date.now }) {
+  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, plan = async () => undefined, open, now = Date.now }) {
     this.gateway = gateway;
     this.needs = needs;
+    this.plan = plan;
     /** Reads every open call of a session, its sub-agents' included (src/core/open-calls.js); by default only the session's own transcript. */
     this.open = open || {
       list: async (sessionId) => ({ calls: openCalls(await records(sessionId)), complete: true }),
@@ -90,8 +92,12 @@ class WaitingCards {
       const { calls, complete } = await this.open.list(sessionId, { since });
       const needs = await this.needs(sessionId).catch(() => undefined);
       const found = waitingRequest.pick({ situation, calls, complete, needs });
-      const why = this.enabled() ? found.why || (this.gateway.readable && !this.gateway.readable() ? 'screen' : undefined) : 'off';
-      const signature = JSON.stringify([why, found.call && found.call.id, found.calls.map((c) => [c.id, c.fingerprint])]);
+      // A plan approval the transcript does not hold yet is shown from the plan file, for review only.
+      const unrecorded = situation === 'permission' && complete && !found.calls.length && String(needs).trim() === hint.PLAN_LINE;
+      const plan = unrecorded ? await this.plan(sessionId).catch(() => undefined) : undefined;
+      let why = this.enabled() ? found.why || (this.gateway.readable && !this.gateway.readable() ? 'screen' : undefined) : 'off';
+      if (plan) why = 'planfile';
+      const signature = JSON.stringify([why, found.call && found.call.id, found.calls.map((c) => [c.id, c.fingerprint]), plan && fingerprint('ExitPlanMode', { plan })]);
       const [shown] = this.openOf(rec);
       if (rec.disposed || rec.store.pending().some((c) => c.source !== 'waiting')) return;
       if (shown && shown.signature === signature) {
@@ -109,7 +115,7 @@ class WaitingCards {
       // A click may still be on its way for a card with keys, so another request never takes over its id.
       const reuse = shown && (!shown.keys.length || (call && shown.callId === call.id));
       if (shown && !reuse) await this.retire(rec, shown);
-      const item = this.cardOf(rec, sessionId, found, reuse ? shown.id : `${BigInt(this.now()) * 1000000n}-k${++this.seq}`);
+      const item = this.cardOf(rec, sessionId, { ...found, plan }, reuse ? shown.id : `${BigInt(this.now()) * 1000000n}-k${++this.seq}`);
       const keys = why ? [] : call.kind === 'permission' ? DENY_ONLY : KEYS[call.kind];
       Object.assign(item, { since, source: 'waiting', signature, why, keys, hadKeys: keys.length > 0, unverified: !why && call.kind === 'permission', state: why ? 'pending' : 'checking' });
       rec.store.add(item);
@@ -121,10 +127,12 @@ class WaitingCards {
   }
 
   /** The card of the call that was picked, else the notice that lists what is open. */
-  cardOf(rec, sessionId, { call, calls }, id) {
-    if (!call) return card.notice({ id, sessionId, calls });
-    const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call.name, toolInput: call.input };
+  cardOf(rec, sessionId, { call, calls, plan }, id) {
+    if (!call && !plan) return card.notice({ id, sessionId, calls });
+    const request = { sessionId, cwd: rec.entry.state.cwd, toolName: call ? call.name : 'ExitPlanMode', toolInput: call ? call.input : { plan } };
     const item = card.build({ id, request, folders: this.foldersOf(rec, request) });
+    // A plan from the file has no call: it can be read and commented, never answered from here.
+    if (!call) return Object.assign(item, { dialog: 'plan' });
     return Object.assign(item, { dialog: call.kind, callId: call.id, fingerprint: call.fingerprint, agent: call.agent });
   }
 

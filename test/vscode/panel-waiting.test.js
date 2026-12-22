@@ -20,7 +20,7 @@ const IDLE = { kind: 'background', pid: 5, status: 'idle', state: 'blocked' };
 const use = (id, name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
 const result = (id) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
 
-function setup({ records = [use('t1', 'Bash', BASH)], enabled = true, check, answer } = {}) {
+function setup({ records = [use('t1', 'Bash', BASH)], enabled = true, check, answer, needs, plan } = {}) {
   const world = { records: [...records], enabled, checks: [], answers: [], identified: true };
   const pushed = [];
   const timers = [];
@@ -36,7 +36,7 @@ function setup({ records = [use('t1', 'Bash', BASH)], enabled = true, check, ans
     },
   };
   const waiting = new WaitingCards({
-    gateway, records: async () => world.records, enabled: () => world.enabled,
+    gateway, needs: async () => needs, plan, records: async () => world.records, enabled: () => world.enabled,
     life: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => undefined },
     push: (r, item) => pushed.push({ id: item.id, state: item.state }),
     foldersOf: () => ['/w'], now: () => Date.parse('2026-12-22T10:00:00Z'),
@@ -484,4 +484,31 @@ test('where the screen cannot be read at all, the card is drawn with no button f
   await settle();
   const [item] = only(rec);
   assert.deepEqual([item.why, item.keys, world.checks.length], ['screen', [], 0]);
+});
+
+test('a plan that waits without its request in the transcript is shown from the plan file for review, and no key exists for it', async () => {
+  const PLAN = '# Plan\n\n1. Create hello.txt';
+  const { rec, waiting, world, settle } = setup({ records: [], needs: 'approve plan', plan: async () => PLAN });
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  const [item] = only(rec);
+  assert.equal(item.kind, 'plan');
+  assert.equal(item.request.toolInput.plan, PLAN);
+  assert.deepEqual([item.keys, item.why, item.callId, item.state], [[], 'planfile', undefined, 'pending']);
+  assert.match(card.present(item).srcLine, /plan file/);
+  for (const choice of ['revise', 'once', 'no', 'approve']) await waiting.answer(rec, item, { choice });
+  assert.deepEqual([world.checks, world.answers], [[], []], 'the gateway is never asked');
+});
+
+test('the plan file is not read for any other prompt: another line, a question, an open call', async () => {
+  const cases = [['approve Bash: ls', WAITING, []], [undefined, WAITING, []], ['approve plan', QUESTION_ROW, []], ['approve plan', WAITING, [use('t1', 'Bash', BASH)]]];
+  for (const [needs, row, records] of cases) {
+    let reads = 0;
+    const { rec, waiting, settle } = setup({ records, needs, plan: async () => { reads += 1; return '# Plan'; } });
+    waiting.consider(rec, [row]);
+    await settle();
+    assert.equal(reads, 0, `${needs} ${row.waitingFor} ${records.length}`);
+  }
 });

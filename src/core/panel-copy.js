@@ -364,6 +364,7 @@ const COPY = Object.freeze({
   'pln.sending': 'Sending your answer',
   'pln.waiting': 'The plan waits for your answer.',
   'pln.route.waiting': 'Comments cannot be sent from this session here. Keep planning, or open the terminal to approve or to type your feedback.',
+  'pln.route.read': 'This plan waits in the session and cannot be answered from here. Open the terminal to answer it or to type your feedback.',
   'pln.route.terminal': 'This plan waits in another terminal. Answer it there; comments cannot be sent from here.',
   'pln.route.none': 'This plan is not waiting for an answer here.',
   'pln.sent': 'Feedback sent',

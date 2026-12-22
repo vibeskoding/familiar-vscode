@@ -102,6 +102,7 @@ const COPY = Object.freeze({
   'card.asker': 'Asked by the {name} agent', // ours
   'card.wait.title': 'The session is waiting for you', // ours
   'card.why.several': 'No button: more than one call of this session has no result yet, so Familiar cannot tell which one the CLI is asking about', // ours
+  'card.why.planfile': 'No button: the CLI has not written this request down yet, so the plan is read from the session\'s plan file and is for review only', // ours
   'card.why.unreadable': 'No button: the session is waiting, but Familiar cannot read which request is open', // ours
   'card.why.dialog': 'No button: this is a dialog that a card cannot answer (sandbox, trust or another prompt)', // ours
   'card.why.screen': 'No button: Familiar cannot match this request with the dialog on the session\'s screen, so it sends no key', // ours

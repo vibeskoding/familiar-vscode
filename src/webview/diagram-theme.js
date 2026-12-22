@@ -81,11 +81,27 @@ function themeCss(read) {
   if (radius !== undefined) rules.push(`.node rect, .node .label-container, .actor, .labelBox, .note { rx: ${radius}px; ry: ${radius}px; }`);
   if (border !== undefined) rules.push(`.node rect, .node polygon, .node circle, .node ellipse, .node path, .actor { stroke-width: ${border}px; }`);
   if (line !== undefined) rules.push(`.edgePath .path, .flowchart-link, .messageLine0, .messageLine1, .actor-line { stroke-width: ${line}px; }`);
+  const bg = (read('dg-bg') || '').trim();
+  // The label of an edge sits on the box fill and masks the line under it (the library draws it half transparent).
+  if (bg && /^[#\w(),.\s%-]+$/.test(bg)) rules.push(`.edgeLabel rect, .labelBkg { fill: ${bg}; opacity: 1; } .edgeLabel { background-color: ${bg}; }`);
   rules.push('.node, .node rect, .node polygon, .actor, .label-container { filter: none !important; }');
   return rules.join(' ');
+}
+
+/** Spacing of the drawing from the tokens (nodes 36 high, 28 side by side, 37 apart, actor boxes 36 high and fitted to their text, no repeated actors at the bottom). */
+function diagramLayout(read) {
+  const px = (name) => pixels(read(name));
+  const flowchart = {};
+  if (px('dg-node-pad')) flowchart.padding = px('dg-node-pad');
+  if (px('dg-node-gap')) flowchart.nodeSpacing = px('dg-node-gap');
+  if (px('dg-rank-gap')) flowchart.rankSpacing = px('dg-rank-gap');
+  const sequence = { mirrorActors: false, width: 1 };
+  if (px('dg-actor-height')) sequence.height = px('dg-actor-height');
+  if (px('dg-actor-pad')) sequence.wrapPadding = px('dg-actor-pad');
+  return { flowchart, sequence };
 }
 
 /** The reader of the page's tokens: `read('dg-line')` is the computed value of `--familiar-dg-line` on `body`. */
 const tokenReader = (body, win = window) => (name) => win.getComputedStyle(body).getPropertyValue(`--familiar-${name}`);
 
-module.exports = { themeVariables, themeCss, fontFamily, tokenReader, COLOUR_VARIABLES };
+module.exports = { themeVariables, themeCss, diagramLayout, fontFamily, tokenReader, COLOUR_VARIABLES };

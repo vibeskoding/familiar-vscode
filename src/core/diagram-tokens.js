@@ -13,9 +13,9 @@ const SIZES = Object.freeze({
   // Actions: centres 14 below the top; "Show source" 12 px underlined, its right edge 63 from the box edge; glyph boxes 13, centres 17 (copy)
   // and 43 (expand) from it, so the buttons (24 for the target size) sit 5 from the edge, 2 apart, and the link 8 before the first glyph.
   'dg-action-top': '2px',
-  'dg-action-right': '5px',
+  'dg-action-right': '3px',
   'dg-action-gap': '2px',
-  'dg-link-gap': '8px',
+  'dg-link-gap': '5px',
   'dg-link-size': '12px',
   'dg-icon-size': '13px',
   'dg-underline-offset': '3px',
@@ -23,6 +23,13 @@ const SIZES = Object.freeze({
   'dg-font-size': '14px',
   'dg-node-radius': '4px',
   'dg-node-border-width': '1px',
+  // Layout (LC-281): the reference pads text 20.6 sideways and 8 above and below, nodes 36 high, 28 side by side, 36.7 apart, actor boxes 64 x 36 fitted to the text.
+  // The library has one padding for both axes and a minimum node width: 10 keeps the height (36) and leaves the width wider than the reference (known gap).
+  'dg-node-pad': '10px',
+  'dg-actor-pad': '20px',
+  'dg-node-gap': '28px',
+  'dg-rank-gap': '37px',
+  'dg-actor-height': '36px',
   'dg-line-width': '1.5px',
   // The one line above a box that holds the source or an error: the box's own side padding (ours).
   'dg-side-pad': '12px',

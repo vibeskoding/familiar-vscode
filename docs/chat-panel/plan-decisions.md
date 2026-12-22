@@ -248,3 +248,7 @@ Tests: `test/core/digest-parse.test.js` (a million spaces or tabs then U+2028 or
 | The same number twice in a "Decided for you" list | The last line wins (the list is prose, there is no ambiguity to reject) | `parse.json`: "heuristic repeated number last wins" |
 
 The rule "a duplicate key rejects the whole block" is not what this code does; if the mobile corpus expects it for any of the cases above, that expectation differs from the shared cases and needs the owner's decision.
+
+### 12.8 Known difference between the host and the page (review L9, kept)
+
+U+2028 and U+2029 end a line for the host scanner (`digest-parse.js`) but not for the page's Markdown renderer. A fence whose closing line is set off only by such a character is closed for the host (its items reach the chip and the dialog) and unclosed for the page (no inline card, the block stays plain code). It fails closed: nothing becomes clickable that the host does not hold. Kept as is; the mobile corpus pins the host rule (`parse.json`, "U+2028 ends a line").

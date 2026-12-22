@@ -1594,6 +1594,4 @@
   restoreDraft((api.getState() || {}).composer);
   applyFocus();
   renderAll();
-  // The box is ready for typing from the first paint; a focus the user put elsewhere is never taken.
-  if (document.activeElement === document.body) el.text.focus({ preventScroll: true });
 }());

@@ -80,6 +80,8 @@ class Entry {
     this.tx = undefined;
     /** Why the session of this draft tab did not start (one sentence, shown with Retry), else empty. */
     this.startError = '';
+    /** The user just opened this tab: its first page focuses the message box (a restored or reshown tab keeps the focus where it is). */
+    this.focusBox = false;
     this.picking = false;
     this.history = undefined;
     this.unnamed = false;
@@ -374,7 +376,9 @@ class ChatPanels {
     let panel;
     try {
       panel = vscode.window.createWebviewPanel(VIEW_TYPE, state.title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
-      return this.attach(panel, state);
+      const entry = this.attach(panel, state);
+      entry.focusBox = true;
+      return entry;
     } catch (e) {
       if (panel) panel.dispose();
       console.error('Familiar panel: a tab could not load:', e && e.message);
@@ -479,6 +483,8 @@ class ChatPanels {
     this.composer.onReady(entry).catch(NOOP);
     this.digest.onReady(entry);
     this.cards.onReady(entry).catch(NOOP);
+    if (entry.focusBox) this.post(entry, panelProtocol.message('composer.focus'));
+    entry.focusBox = false;
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */

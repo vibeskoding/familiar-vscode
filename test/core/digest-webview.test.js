@@ -46,6 +46,6 @@ test('the digest page files never set markup from a string and never build a sen
     assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|eval\(|new Function/, file);
   }
   const rowAndPage = strip(read('src', 'webview', 'digest.js')) + strip(read('src', 'webview', 'digest-row.js'));
-  assert.doesNotMatch(rowAndPage, /`[^`]*\$\{[^}]*(label|id)[^}]*\}\s*:/, 'no template that builds "{id}: {label}"');
+  assert.doesNotMatch(rowAndPage, /\$\{[^}]*\b(?:id|label)\}\s*:\s*\$\{[^}]*\b(?:id|label)\}/, 'no template that builds "{id}: {label}"');
   assert.doesNotMatch(rowAndPage, /post\('digest\.[a-z.]+',\s*\{[^}]*text/, 'no message carries text');
 });

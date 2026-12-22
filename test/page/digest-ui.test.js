@@ -712,3 +712,42 @@ test('with the digest off the chip is hidden and an open dialog closes; the coun
     await done();
   }
 });
+
+test('a stale row says "This changed. Review it again." under its options and stays clickable (host flag stale)', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await openDialog(page, [question('O-4', { stale: true })]);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-stale').textContent"), 'This changed. Review it again.');
+    await click(page, '[data-act=opt][data-i="0"]');
+    assert.equal(sent.filter((m) => m.type === 'digest.answer').length, 1);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('no limit on length: a 5,000-character key and id, a very long label and a very long answer are clamped with Show more, never cut (R4)', { skip }, async () => {
+  const { page, sent, done } = await open(320, 700);
+  try {
+    const id = `ID${'x'.repeat(5000)}`;
+    const label = 'L'.repeat(4000);
+    const long = question(id, { options: [{ label, rec: false, safe: true }, { label: 'no', rec: false, safe: true }], sends: [`${id}: ${label}`, `${id}: no`] });
+    const answer = 'A'.repeat(20000);
+    const done1 = question('O-9', { state: 'answered', section: 'earlier', answer, canSend: false });
+    await openDialog(page, [long, done1]);
+    const state = await page.evaluate(`(() => { const item = document.querySelector('.dgs-item'); return { key: item.dataset.key.length, clampLabel: !!item.querySelector('.dgs-label.dgs-clamp'), toggle: !!item.querySelector('[data-act=labels-toggle]'), scroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth, id: item.querySelector('.dgs-id').textContent.length }; })()`);
+    assert.deepEqual([state.key > 5000, state.clampLabel, state.toggle, state.scroll, state.id > 5000], [true, true, true, true, true]);
+    await click(page, '[data-act=labels-toggle]');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-label').textContent.length"), 4000, 'the whole label is there');
+    assert.equal(await page.evaluate("!!document.querySelector('.dgs-label.dgs-clamp')"), false);
+    await click(page, '[data-key="q:O-9"] .dgs-summary');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-answer').classList.contains('dgs-clamp')"), true);
+    await click(page, '[data-act=answer-toggle]');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-answer').textContent.length"), 20000, 'the whole answer');
+    await click(page, '[data-act=opt][data-i="0"]');
+    assert.equal(sent.filter((m) => m.type === 'digest.answer').pop().key.length > 5000, true);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});

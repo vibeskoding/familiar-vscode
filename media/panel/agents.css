@@ -746,3 +746,19 @@ body.vscode-high-contrast .dgs-rec {
 body.vscode-high-contrast .dgs-card {
   border-color: var(--familiar-dgs-contrast-border);
 }
+
+/* A summary line is one line (the expanded row shows the whole answer); a very long id or label is clamped until Show more. */
+.dgs-summary-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dgs-label.dgs-clamp,
+.dgs-id.dgs-clamp,
+.dgs-answer.dgs-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--familiar-dgs-line-clamp);
+}

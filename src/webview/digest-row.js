@@ -71,6 +71,8 @@ function createRowKit(env) {
     const limit = ui.limits.get(row.key) || view.OPTION_PAGE;
     const { shown, more } = view.optionsPage(row, limit);
     const picked = ui.picks.get(row.key);
+    const longLabel = shown.some((o) => view.isLong(o.label));
+    const clampLabels = longLabel && !ui.expanded.has(`${row.key}:labels`);
     // One tab stop for the whole set (roving): the option last used, else the first clickable one, else "Something else...".
     const firstSafe = shown.findIndex((o) => o.safe);
     const rove = ui.rove.has(row.key) && ui.rove.get(row.key) <= shown.length ? ui.rove.get(row.key) : firstSafe === -1 ? shown.length : firstSafe;
@@ -84,12 +86,13 @@ function createRowKit(env) {
       if (option.rec && !sending) button.setAttribute('aria-label', t('digest.option.aria', { label: option.label }));
       if (sending) button.append(t('digest.state.sending'));
       else {
-        button.append(fill(h('span', { class: 'dgs-label' }), option.label));
+        button.append(fill(h('span', { class: `dgs-label${clampLabels ? ' dgs-clamp' : ''}` }), option.label));
         if (option.rec) button.append(h('span', { class: 'dgs-tag' }, t('digest.rec')));
       }
       return button;
     });
     const group = h('div', { class: 'dgs-options', role: 'group', 'aria-label': t('digest.options.aria', { id: idOf(row) }) }, nodes);
+    if (longLabel) group.append(h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'labels-toggle', 'data-fid': 'labels-toggle', 'aria-expanded': String(!clampLabels), text: clampLabels ? t('digest.text.more') : t('digest.text.less') }));
     if (more > 0) group.append(h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'more-options', 'data-fid': 'more', text: t('digest.more', { n: Math.min(view.OPTION_PAGE, more) }) }));
     // "Something else..." (or "Reply..." when the question has no options) is the way out when no option fits.
     group.append(h('button', {
@@ -144,8 +147,18 @@ function createRowKit(env) {
     return [text, toggle];
   }
 
+  /** The whole answer of an answered row (the summary line is one line; nothing is cut, a long answer is clamped with Show more). */
+  function answerBlock(row) {
+    if (!row.answer) return [];
+    const open = ui.expanded.has(`${row.key}:answer`);
+    const long = view.isLong(row.answer);
+    const kids = [textEl('p', `dgs-line dgs-answer${long && !open ? ' dgs-clamp' : ''}`, row.answer)];
+    if (long) kids.push(h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'answer-toggle', 'data-fid': 'answer-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
+    return kids;
+  }
+
   function full(row, entry) {
-    const head = h('div', { class: 'dgs-head', id: entry.headId }, h('span', { class: 'dgs-id' }, fill(h('span'), idOf(row))), ...questionText(row));
+    const head = h('div', { class: 'dgs-head', id: entry.headId }, h('span', { class: `dgs-id${view.isLong(idOf(row)) && !ui.expanded.has(`${row.key}:labels`) ? ' dgs-clamp' : ''}` }, fill(h('span'), idOf(row))), ...questionText(row));
     const kids = [head];
     const active = WITH_OPTIONS.has(row.state) || row.state === 'failed' || row.state === 'queued';
     if (row.kind === 'decision') {
@@ -160,6 +173,7 @@ function createRowKit(env) {
         kids.push(optionButtons(row, entry, disabled));
         kids.push(h('p', { class: 'dgs-sends', id: entry.sendsId, 'aria-live': 'off' }));
         if (disabled && row.state === 'open') kids.push(...reasonBlock(row, entry));
+        if (row.stale && row.state === 'open') kids.push(h('p', { class: 'dgs-state dgs-stale', text: t('digest.stale') }));
       }
       const status = statusLine(row);
       if (status) kids.push(status);
@@ -179,7 +193,7 @@ function createRowKit(env) {
 
   const signature = (row, collapsed, expanded) => JSON.stringify([
     row.state, row.canSend, row.why, row.answer, row.text, row.choice, row.evidence, row.tag, row.undoable, row.undoText, row.n, row.id, row.at,
-    row.options, ui.picks.get(row.key), ui.limits.get(row.key), ui.rove.get(row.key), collapsed, expanded, ui.expanded.has(`${row.key}:text`),
+    row.options, row.stale, ui.expanded.has(`${row.key}:labels`), ui.expanded.has(`${row.key}:answer`), ui.picks.get(row.key), ui.limits.get(row.key), ui.rove.get(row.key), collapsed, expanded, ui.expanded.has(`${row.key}:text`),
   ]);
 
   /** Where the focus is inside `item` (its `data-fid`), so a rebuild can put it back. */
@@ -214,7 +228,7 @@ function createRowKit(env) {
       entry.age = ageEl(row, now);
       line.append(entry.age);
       entry.item.append(line);
-      if (expanded) entry.item.append(h('div', { class: 'dgs-expanded' }, ...full(row, entry)));
+      if (expanded) entry.item.append(h('div', { class: 'dgs-expanded' }, ...full(row, entry), ...answerBlock(row)));
       entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(summaryText(row)) }));
     } else {
       const body = full(row, entry);
@@ -271,7 +285,7 @@ function createRowKit(env) {
       const { row } = resolve(target);
       if (!row) return;
       if (act === 'expand') toggle(ui.expanded, row.key);
-      else if (act === 'text-toggle') toggle(ui.expanded, `${row.key}:text`);
+      else if (['text-toggle', 'labels-toggle', 'answer-toggle'].includes(act)) toggle(ui.expanded, `${row.key}:${act.split('-')[0]}`);
       else if (act === 'more-options') ui.limits.set(row.key, (ui.limits.get(row.key) || view.OPTION_PAGE) + view.OPTION_PAGE);
       else if (row.frozen) return;
       else if (act === 'opt') {

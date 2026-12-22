@@ -58,6 +58,14 @@ class TranscriptSession {
     this.file = file;
     this.cwd = cwd;
     this.index = new TranscriptIndex();
+    this.queue = Promise.resolve();
+  }
+
+  /** Run `fn` after every earlier locked call ended: a refresh never changes the index while a window is being read. */
+  locked(fn) {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
   }
 
   get epoch() {
@@ -77,7 +85,7 @@ class TranscriptSession {
 
   /** Read what was appended: see `TranscriptIndex.update`. Rejects when the file cannot be read. */
   refresh() {
-    return this.index.update(this.file);
+    return this.locked(() => this.index.update(this.file));
   }
 
   /** Height estimates of every entry from `from` (an array of whole numbers). O(entries). */
@@ -94,7 +102,11 @@ class TranscriptSession {
    * Items for entries [from, to), at most MAX_WINDOW and WINDOW_BYTES of records, fewer when the budget ends first. Resolves
    * `{ from, items }`. Reads each span of nearby records once. O(bytes of the records read).
    */
-  async window(from, to) {
+  window(from, to) {
+    return this.locked(() => this.windowNow(from, to));
+  }
+
+  async windowNow(from, to) {
     const ix = this.index;
     const start = Math.max(0, Math.min(from, ix.size));
     let end = Math.max(start, Math.min(to, ix.size, start + MAX_WINDOW));
@@ -174,45 +186,49 @@ class TranscriptSession {
   }
 
   /** The whole text of the user message or reply at entry `i` (for Copy), or undefined. */
-  async textOf(i) {
-    const entry = this.index.entries[i];
-    if (!entry || (entry.kind !== E.USER && entry.kind !== E.ASSISTANT)) return undefined;
-    return items.fullText(entry.kind, await this.docsOf(i));
+  textOf(i) {
+    return this.locked(async () => {
+      const entry = this.index.entries[i];
+      if (!entry || (entry.kind !== E.USER && entry.kind !== E.ASSISTANT)) return undefined;
+      return items.fullText(entry.kind, await this.docsOf(i));
+    });
   }
 
   /** The full result text of row `row` of the tools entry `i` (up to the cap), or undefined. */
-  async resultOf(i, row) {
-    const entry = this.index.entries[i];
-    if (!entry || entry.kind !== E.TOOLS) return undefined;
-    return items.fullResult(await this.docsOf(i), row, { cwd: this.cwd });
+  resultOf(i, row) {
+    return this.locked(async () => {
+      const entry = this.index.entries[i];
+      if (!entry || entry.kind !== E.TOOLS) return undefined;
+      return items.fullResult(await this.docsOf(i), row, { cwd: this.cwd });
+    });
   }
 
   /** The file of row `row` of the tools entry `i` (a path the transcript named) and the first line of its range, or undefined. */
-  async fileOf(i, row) {
-    const entry = this.index.entries[i];
-    if (!entry || entry.kind !== E.TOOLS) return undefined;
-    const list = (await this.windowRows(i))[row];
-    return list && list.file ? { path: list.file.path, line: list.range ? list.range.from : undefined } : undefined;
-  }
-
-  async windowRows(i) {
-    const { items: got } = await this.window(i, i + 1);
-    return got[0] && got[0].rows ? got[0].rows : [];
+  fileOf(i, row) {
+    return this.locked(async () => {
+      const entry = this.index.entries[i];
+      if (!entry || entry.kind !== E.TOOLS) return undefined;
+      const { items: got } = await this.windowNow(i, i + 1);
+      const target = got[0] && got[0].rows ? got[0].rows[row] : undefined;
+      return target && target.file ? { path: target.file.path, line: target.range ? target.range.from : undefined } : undefined;
+    });
   }
 
   /** The raw text of record(s) of entry `i`, for the large-item Open action: the first record, whole, read from the file. */
-  async rawOf(i) {
-    const ix = this.index;
-    if (i < 0 || i >= ix.size) return undefined;
-    const r = ix.recordsOf(i)[0];
-    const handle = await openRegular(this.file);
-    try {
-      const buf = Buffer.alloc(ix.len[r]);
-      const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
-      return buf.toString('utf8', 0, bytesRead);
-    } finally {
-      await handle.close().catch(() => undefined);
-    }
+  rawOf(i) {
+    return this.locked(async () => {
+      const ix = this.index;
+      if (i < 0 || i >= ix.size) return undefined;
+      const r = ix.recordsOf(i)[0];
+      const handle = await openRegular(this.file);
+      try {
+        const buf = Buffer.alloc(ix.len[r]);
+        const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
+        return buf.toString('utf8', 0, bytesRead);
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
+    });
   }
 
   /** True when entry `i` is a large item (over the render cap). */
@@ -221,7 +237,7 @@ class TranscriptSession {
     return i >= 0 && i < ix.size && ix.recordsOf(i).some((r) => ix.big[r] === 1);
   }
 
-  /** The newest user prompt's time (ms) and whether the last record is one the CLI is still answering; for the working line. */
+  /** The newest user prompt's time (ms), whether the last record is one the CLI is still answering, and what it is doing; for the working line. */
   turnState() {
     const ix = this.index;
     let lastUser = -1;
@@ -232,7 +248,8 @@ class TranscriptSession {
       }
     }
     const lastKind = ix.chain.length ? ix.kind[ix.chain[ix.chain.length - 1]] : K.SKIP;
-    return { since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SKIP && ix.size > 0 };
+    const phase = lastKind === K.TOOLUSE || lastKind === K.TOOLRESULT ? 'run' : 'think';
+    return { since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SKIP && ix.size > 0, phase };
   }
 }
 

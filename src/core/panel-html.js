@@ -74,10 +74,11 @@ function iconButton({ id, icon, label, extra = '' }) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
-  for (const value of [scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
+  for (const value of [scriptUri, styleUri, ...extraUris]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -102,7 +103,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webvie
 <style nonce="${nonce}">
 ${toCss()}</style>
 <link rel="stylesheet" href="${styleUri}">
-</head>
+${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <div class="panel" id="panel" data-pane="closed">
   <header class="header">
@@ -118,7 +119,8 @@ ${toCss()}</style>
     </div>
   </header>
   <div class="body">
-    <main class="column" id="column"></main>
+    <main class="column" id="column">
+${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
     <aside class="pane" id="pane" aria-labelledby="pane-title" hidden>
       <div class="pane-header">
         ${svg('bookmark')}
@@ -133,9 +135,26 @@ ${toCss()}</style>
   </div>
 </div>
 <script nonce="${nonce}" src="${scriptUri}"></script>
-</body>
+${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;
 }
 
-module.exports = { buildHtml, escapeHtml, policy };
+/**
+ * The mount of the transcript (epic E3): a status line, the scrolling list (a `log` region: new turns are announced politely), the
+ * jump-to-latest button and the working line. The page script fills the rows; every string reaches the page as text. `assetBase`
+ * is the folder of the bundled language and diagram files.
+ */
+function transcriptMarkup(transcript, copy) {
+  return `      <div class="transcript" id="transcript" data-assets="${transcript.assetBase}">
+        <div class="tx-status" id="tx-status" role="status" aria-live="polite" hidden></div>
+        <div class="tx-scroller" id="tx-scroller" tabindex="0" role="log" aria-live="off" aria-relevant="additions" aria-label="${escapeHtml(copy['trn.list.aria'] || '')}">
+          <div class="tx-pinned" id="tx-pinned" hidden></div>
+          <div class="tx-spacer" id="tx-spacer"><div class="tx-rows" id="tx-rows"></div></div>
+        </div>
+        <button type="button" class="tx-latest" id="tx-latest" hidden aria-label="${escapeHtml(copy['trn.scrollEnd'] || '')}" title="${escapeHtml(copy['trn.scrollEnd'] || '')}">${svg('arrow-down')}<span class="tx-dot" id="tx-dot" hidden></span></button>
+      </div>
+`;
+}
+
+module.exports = { buildHtml, escapeHtml, policy, transcriptMarkup };

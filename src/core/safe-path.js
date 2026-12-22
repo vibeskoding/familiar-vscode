@@ -68,4 +68,13 @@ async function realpathNoShare(abs, trusted, { fsApi = fs, p = path } = {}) {
   return fsApi.promises.realpath(done);
 }
 
-module.exports = { mayReach, realpathNoShare };
+/**
+ * The files of `files` that exist and may be read: a project's own settings files come with the repository, and they, or the `.claude` folder, can
+ * be a link to a share. A file that is missing or cannot be followed to its end is left out. O(files x components).
+ */
+async function filesWithin(files, trusted, options) {
+  const reached = await Promise.all(files.map((file) => realpathNoShare(file, trusted, options).then(Boolean, () => false)));
+  return files.filter((_, i) => reached[i]);
+}
+
+module.exports = { mayReach, realpathNoShare, filesWithin };

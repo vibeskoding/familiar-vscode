@@ -203,6 +203,7 @@ function activate(context) {
     rowOf: (entry) => [...data.visible(), ...data.projects].find((s) => s.sessionId === entry.sessionId) || { sessionId: entry.sessionId, cwd: entry.cwd, name: entry.label },
     open: (entry) => panels.open({ sessionId: entry.sessionId, name: entry.label, cwd: entry.cwd }),
     run: (command, row) => vscode.commands.executeCommand(command, { session: row }),
+    iconOf: (row) => data.statusIcon(model.iconNameOf(row, { folders: folders(), archived: row.kind === 'background' && data.archived(row, store.get()) })),
   });
   const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
   const providers = {

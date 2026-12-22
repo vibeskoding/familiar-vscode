@@ -219,7 +219,7 @@ const COPY = Object.freeze({
   'menu.terminal': 'Open Claude in Terminal',
   'menu.extSettings': 'Extension settings',
   'menu.focus': 'Focus view',
-  'menu.focus.hint': 'Hide tool calls',
+  'menu.focus.hint': 'Collapse tool calls',
   'menu.usage': 'Usage',
   'menu.signin.note': 'Sign-in is managed by the command line tool on your computer',
   'menu.status': 'Status',

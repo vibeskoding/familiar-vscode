@@ -19,6 +19,7 @@ function setup(rows = {}) {
     rowOf: (e) => rows[e.sessionId] || { sessionId: e.sessionId, cwd: e.cwd, name: e.label },
     open: async (e) => { calls.open.push(e.sessionId); },
     run: async (command, row) => { calls.run.push([command, row.sessionId]); list = list.slice(1); },
+    iconOf: (row) => `bullet:${row.sessionId}`,
   });
   return { fake, hook, picker, calls, setList: (next) => { list = next; } };
 }
@@ -35,6 +36,7 @@ test('rows are the sessions, newest first, with the folder and the time; a title
     assert.equal(pick.shown, true);
     assert.equal(pick.title, 'Switch Session');
     assert.deepEqual(pick.items.map((i) => [i.label, i.description]), [['Fix \\$(bug) now', 'p1 · 1m'], ['Session 2', 'p2 · 2m']]);
+    assert.deepEqual(pick.items.map((i) => i.iconPath), [`bullet:${entry(1).sessionId}`, `bullet:${entry(2).sessionId}`], 'the sidebar\'s status bullet on every row');
     pick.hide();
     await shown;
     assert.equal(pick.disposed, true);

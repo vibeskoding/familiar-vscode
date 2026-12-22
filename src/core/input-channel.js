@@ -514,8 +514,18 @@ class InputChannel {
     for (const record of fresh) {
       const says = probes.matchKey(probes.userText(record));
       const at = says ? left.findIndex((w) => probes.matchKey(w.text) === says) : -1;
-      if (at >= 0) this.delivery.seen(left.splice(at, 1)[0].clientId);
-      else unmatched.push(record);
+      if (at >= 0) {
+        this.delivery.seen(left.splice(at, 1)[0].clientId);
+        continue;
+      }
+      // The CLI writes several queued messages as ONE prompt record: every waiting message whose text it holds is delivered.
+      const at2 = Date.parse(record.timestamp);
+      const inside = says ? left.filter((w) => w.sentAt <= at2 && probes.matchKey(w.text) && says.includes(probes.matchKey(w.text))) : [];
+      if (!inside.length) unmatched.push(record);
+      for (const w of inside) {
+        left.splice(left.indexOf(w), 1);
+        this.delivery.seen(w.clientId);
+      }
     }
     for (const record of unmatched) {
       if (!left.length) break;

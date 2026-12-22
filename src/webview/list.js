@@ -496,6 +496,12 @@ class VirtualList {
     this.schedule();
   }
 
+  /** Draw every item again (a setting of the whole list changed). A view at the end stays there; else the first visible item stays put. O(n log n) in the items held. */
+  refreshAll() {
+    for (const index of [...this.cache.keys()].sort((a, b) => a - b)) this.refresh(index);
+    if (this.stick) this.hold = undefined;
+  }
+
   dispose() {
     this.disposed = true;
     if (this.observer) this.observer.disconnect();

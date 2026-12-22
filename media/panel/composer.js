@@ -752,9 +752,10 @@
     closePop(true);
   }
 
-  /** Focus view (FC-TRN-10): the transcript folds its tool-call groups; a page attribute does it, the stylesheet hides them. */
+  /** Focus view (FC-TRN-10): the transcript collapses its tool calls and thoughts. The page attribute is what a transcript that starts later reads. */
   function applyFocus() {
     document.body.dataset.focus = String(focusView);
+    if (window.familiarTranscript && window.familiarTranscript.setFocus) window.familiarTranscript.setFocus(focusView);
   }
 
   function showDrift() {

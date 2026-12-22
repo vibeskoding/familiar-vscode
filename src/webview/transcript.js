@@ -76,7 +76,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -114,6 +114,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let epoch = 0;
   let seq = 0;
   let list;
+  /** What was open before focus view was turned on; undefined while it is off, or when the page started with it on. */
+  let beforeFocus;
   let colourer;
   let diagrams;
   let digestCards;
@@ -522,10 +524,50 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     requestAnimationFrame(flash);
   }
 
-  /** `shift` older items now stand before the ones on screen: the drawn pictures and the groups the reader opened keep their item. O(entries held). */
+  /** `shift` older items now stand before the ones on screen: the drawn pictures and what the reader opened keep their item. O(entries held). */
   function shiftItemState(shift) {
-    ui.pics = new Map([...ui.pics].map(([key, value]) => [key.replace(/^\d+/, (i) => String(Number(i) + shift)), value]));
-    for (const name of ['openGroups', 'closedGroups']) ui[name] = new Set([...ui[name]].map((i) => i + shift));
+    // A key is an item index, or text whose first number is one (`3:0` a row, `n3` a notice).
+    const moved = (key) => (typeof key === 'number' ? key + shift : key.replace(/\d+/, (i) => String(Number(i) + shift)));
+    ui.pics = new Map([...ui.pics].map(([key, value]) => [moved(key), value]));
+    for (const state of [ui, beforeFocus]) {
+      if (!state) continue;
+      for (const name of ['openGroups', 'closedGroups']) refill(state[name], [...state[name]].map(moved));
+      refill(state.openRows, [...state.openRows].map(([key, value]) => [moved(key), value]));
+    }
+  }
+
+  /** Put `entries` in place of the content of a Set or Map, which the Agents pane may hold a reference to. */
+  function refill(held, entries) {
+    held.clear();
+    for (const entry of entries) {
+      if (held instanceof Map) held.set(...entry);
+      else held.add(entry);
+    }
+  }
+
+  /**
+   * Focus view (FC-TRN-10): every tool-call group and row closes, each stays as its header line and opens on request. What was open or
+   * closed before is kept aside and comes back when it is turned off. Groups and rows are keyed by item index; the other keys of
+   * `openGroups` (notices, shell output, compaction summaries, system notes) are not tool calls and stay as they are. O(entries held).
+   */
+  function setFocus(on) {
+    if (on === ui.focus) return;
+    ui.focus = on;
+    const groups = [...ui.openGroups];
+    const others = groups.filter((key) => typeof key !== 'number');
+    if (on) {
+      beforeFocus = { openGroups: new Set(groups), closedGroups: new Set(ui.closedGroups), openRows: new Map(ui.openRows) };
+      refill(ui.openGroups, others);
+      ui.closedGroups.clear();
+      ui.openRows.clear();
+    } else {
+      const earlier = beforeFocus || { openGroups: new Set(), closedGroups: new Set(), openRows: new Map() };
+      refill(ui.openGroups, [...others, ...[...earlier.openGroups].filter((key) => typeof key === 'number')]);
+      refill(ui.closedGroups, earlier.closedGroups);
+      refill(ui.openRows, earlier.openRows);
+      beforeFocus = undefined;
+    }
+    list.refreshAll();
   }
 
   // ---------- messages from the host ----------
@@ -694,7 +736,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const found = item && item.rows ? [...ui.groupRows(item).drawable].find((r) => (r.ri !== undefined ? r.ri : -1) === row) : undefined;
     if (!found) return;
     const key = `${index}:${row}`;
-    const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true;
+    const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true && !ui.focus;
     ui.openRows.set(key, !open);
     list.refresh(index, { kind: 'row', row, open: !open });
   }
@@ -981,7 +1023,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     colourer.clear();
   });
 
-  window.familiarTranscript = Object.freeze({ setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
+  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
@@ -992,7 +1034,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     // The agent's own tool calls are drawn by the transcript's group renderer, as one synthetic item with an index no list item has.
     renderTools: (rows, index) => {
       ui.openGroups.add(index);
-      return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
+      return itemRenderer.render({ i: index, k: 'tools', aside: true, rows, parsed: rows.length, recs: rows.length });
     },
   });
   // The session menu of the header and the Manage Directory dialog.

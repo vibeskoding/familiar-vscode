@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 59 commands and 23 settings in total.
 
+### Security
+- A file or folder whose path reads as a second `@` mention (whitespace followed by `@`, for example a crafted folder name in a cloned repository) is no longer attached, named or offered in the `@` menu, so a message cannot pull in another file of yours.
+- Long or crafted text no longer freezes the extension host or the chat panel: the approval card's risk hints, the path links and the first line of a bookmark are read in linear time.
+- A side question (`/btw`) runs only for a session whose folder lies inside a trusted workspace folder; elsewhere the popup says why and starts nothing.
+- A read-only session is refused by the extension itself, not only by the chat page.
+
+### Fixed
+- Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
+
 ### Changed
 - Chat panel Agents window: one compact line per row. The state is the colour of the mark alone (the sidebar's colours; the word is in the tooltip), a background command has a shell icon instead of the word "shell", and finished agents and tasks are folded behind their counts, so the headings count what runs.
 - Chat panel popovers: every text action (Undo, Seen, Show more and the others in Decisions, the task list, the side question and the Agents window) is a small button in the dialogs' style, and Show more sits under the text instead of over it.

@@ -15,13 +15,14 @@ const plain = (text) => text.replace(LABEL_ESCAPE, '\\$(');
 class SessionPicker {
   /**
    * `list()` resolves the entries of `panel-history.historyEntries`, `rowOf(entry)` the model row behind an entry (a synthetic one when the host
-   * holds none), `open(entry)` opens or reveals its tab, `run(command, row)` runs a session command on a row.
+   * holds none), `open(entry)` opens or reveals its tab, `run(command, row)` runs a session command on a row, `iconOf(row)` gives the row's status bullet.
    */
-  constructor({ list, rowOf, open, run }) {
+  constructor({ list, rowOf, open, run, iconOf = () => undefined }) {
     this.list = list;
     this.rowOf = rowOf;
     this.open = open;
     this.run = run;
+    this.iconOf = iconOf;
     this.current = undefined;
   }
 
@@ -65,7 +66,7 @@ class SessionPicker {
     this.list().then((entries) => {
       pick.items = entries.map((entry) => {
         const row = this.rowOf(entry);
-        return { label: plain(entry.label), description: plain([entry.cwd ? path.basename(entry.cwd) : '', entry.time].filter(Boolean).join(' · ')), entry, row, buttons: SessionPicker.buttons(row) };
+        return { label: plain(entry.label), iconPath: this.iconOf(row), description: plain([entry.cwd ? path.basename(entry.cwd) : '', entry.time].filter(Boolean).join(' · ')), entry, row, buttons: SessionPicker.buttons(row) };
       });
       pick.busy = false;
     }).catch(() => {

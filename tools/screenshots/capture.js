@@ -12,6 +12,7 @@ const { downloadAndUnzipVSCode, runTests } = require('@vscode/test-electron');
 const { buildFixture } = require('../../test/e2e/fixtures/build');
 const { launchArgs, windowEnv, freePort, abortWindow, CHAT_PANEL_STUB, REPO } = require('../../test/e2e/run');
 const { bounded } = require('../../test/e2e/lib/wait');
+const { guardInstance } = require('../../test/support/instance-guard');
 const { PINNED_VSCODE } = require('../../test/e2e/version');
 
 const SCRATCH = path.join(REPO, '.cache', 'screenshots');
@@ -83,6 +84,7 @@ async function main() {
     await abortWindow(root, port, why);
     if (!(await portClosed(port, WINDOW_GONE_WAIT_MS))) console.error(`the VS Code window still answers on port ${port}: stop it by hand (kept ${root})`);
   };
+  const guard = guardInstance(fixture.userData, { keepOnExit: true });
   await runWindowBounded(runTests({
     vscodeExecutablePath,
     extensionDevelopmentPath: [REPO, CHAT_PANEL_STUB],
@@ -94,6 +96,7 @@ async function main() {
       FAMILIAR_SCREENSHOTS_OUT: out,
     },
   }), { what: `the capture did not finish within ${RUN_WATCHDOG_MS / 1000} s`, watchdogMs: RUN_WATCHDOG_MS, stopWindow });
+  await guard.release();
   fs.rmSync(root, { recursive: true, force: true });
   console.log(`Screenshots written to ${path.relative(REPO, out)}`);
 }

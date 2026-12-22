@@ -28,9 +28,8 @@ test('page: the bubble, the snap, the working line and Stop are all there in the
   const result = await pageBench.run({ runs: 3 });
   const load = os.loadavg()[0];
   for (const scenario of ['idle', 'queued']) {
-    // A message sent while the session works is held by the host and drawn as a queue item above the box, not as a bubble: only Stop is the page's to show.
-    const stages = scenario === 'queued' ? ['stop'] : ['bubble', 'snapped', 'stop'];
-    if (scenario === 'queued') assert.equal(result.queued.bubble.frame_max, -1, 'queued: no bubble from the page, the host holds the message');
+    // Enter writes at once also while the session works, so both cases draw their own bubble (only the Queue button holds a message).
+    const stages = ['bubble', 'snapped', 'stop'];
     for (const stage of stages) {
       assert.equal(result[scenario][stage].never, 0, `${scenario}: ${stage} shown`);
       assert.equal(result[scenario][stage].frame_max, 0, `${scenario}: ${stage} in the same task as the press (load ${load.toFixed(1)})`);

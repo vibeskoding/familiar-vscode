@@ -185,6 +185,16 @@ Harness notes learned on the way (all test-side):
 - The panel's context ring runs `claude -p /context` (read-only, `--no-session-persistence`): side-effect checks use `session.actionCallsSinceReset()`, which leaves it out.
 - `FAMILIAR_E2E_ONLY` takes a comma list (`panel-sessions,panel-smoke`); the whole suite now takes longer than the old 5 minute watchdog, so set `FAMILIAR_E2E_SUITE_WATCHDOG_MS=1000000` for a full run.
 
+## No window outlives its run
+
+Every browser and VS Code window a test or tool starts is guarded by `test/support/instance-guard.js`: a small reaper process,
+joined to the launcher by a pipe, ends every process that names the instance's profile folder (and their children) and removes the
+folder when the launcher releases it or ends by any means, SIGKILL included. Under `node --test` it also watches the runner. A run
+that ends itself (failure, watchdog) keeps its `user-data` for the logs; a killed run does not. A new launcher calls
+`guardInstance(profile)` before it starts the instance. Proof: `test/tools/instance-guard.test.js`.
+
+From a terminal inside VS Code, unset `ELECTRON_RUN_AS_NODE` before `node test/e2e/run.js`, or VS Code starts as plain Node.
+
 ## Runner choice
 
 Need: start a pinned VS Code with Familiar loaded and run our tests in its extension host, on Node 22 (the version CI uses),

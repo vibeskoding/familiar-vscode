@@ -103,8 +103,10 @@ test('new session: the session starts with its own approval hook settings file, 
     assert.match(draftId, /^n[a-z0-9]+$/, 'named after the draft');
     assert.ok(path.resolve(args[1]).startsWith(path.resolve(t.context.globalStorageUri.fsPath)), 'under the extension\'s own storage');
     const tab = t.panels.entries.get(sid(501));
-    await waitFor(() => fs.existsSync(path.join(t.panels.cards.bindRoot, sid(501))), 'the link file');
-    assert.equal(fs.readFileSync(path.join(t.panels.cards.bindRoot, sid(501)), 'utf8'), draftId, 'the session is linked to the folder made for it');
+    // The file exists before its text is written, so the wait is for the text.
+    const link = path.join(t.panels.cards.bindRoot, sid(501));
+    await waitFor(() => fs.existsSync(link) && fs.readFileSync(link, 'utf8') !== '', 'the link file');
+    assert.equal(fs.readFileSync(link, 'utf8'), draftId, 'the session is linked to the folder made for it');
     assert.equal(await t.panels.cards.hasSettingsFile(tab), true, 'a reload still knows the session has the hook');
     assert.ok(t.panels.cards.recs.has(sid(501)) && !t.panels.cards.recs.has(draftId), 'the record follows the tab\'s new key');
   } finally {

@@ -30,7 +30,7 @@ test.after(async () => {
 
 const LABELS = ['Open in Terminal', 'Rename Session', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Delete Session'];
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
-const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled' };
+const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled' };
 
 async function open(width, controls = CONTROLS) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
@@ -60,7 +60,7 @@ const shot = async (page, name) => {
   fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
 };
 
-test('the menu has exactly the asked items in order with two separators, menu roles, and Delete in the error colour', { skip }, async () => {
+test('the menu has exactly the asked items in order with three separators, menu roles, and Delete in the error colour', { skip }, async () => {
   const { page } = await open(600);
   try {
     assert.equal(await hidden(page, 'session-menu'), true);

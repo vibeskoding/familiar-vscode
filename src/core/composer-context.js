@@ -5,12 +5,13 @@
 const crypto = require('crypto');
 const path = require('path');
 const mentions = require('./composer-mentions');
+const logic = require('./composer-logic');
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const KEY_CHARS = 16;
 const ALL = Object.freeze({ file: true, selection: true });
 
-const validPath = (editor) => Boolean(editor) && typeof editor.path === 'string' && path.isAbsolute(editor.path) && !CONTROL.test(editor.path);
+const validPath = (editor) => Boolean(editor) && typeof editor.path === 'string' && path.isAbsolute(editor.path) && !CONTROL.test(editor.path) && !logic.carriesMention(editor.path);
 const hasRange = (editor) => Number.isInteger(editor.start) && Number.isInteger(editor.end) && editor.start >= 1 && editor.end >= editor.start;
 
 /** The key of a context: it changes with the file and the line range, so a chip the user dropped stays dropped until the context changes. */
@@ -35,6 +36,7 @@ function mentionsFor(editor, cwd, keep, allowed = ALL) {
   const shown = describe(editor, allowed);
   if (!shown || !keep || keep.key !== shown.key) return [];
   const rel = mentions.mentionPath(cwd, editor.path);
+  if (logic.carriesMention(rel)) return [];
   if (keep.selection && shown.selection) return [`${rel}#L${editor.start}${editor.end > editor.start ? `-${editor.end}` : ''}`];
   return keep.file && shown.file ? [rel] : [];
 }

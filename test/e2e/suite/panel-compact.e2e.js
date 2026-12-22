@@ -82,6 +82,8 @@ describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
     await page.wait('the compacting row', (d) => d.querySelector('.compacting-row'));
     await page.wait('the divider', (d) => d.querySelector('.divider.wavy .label'));
     assert.equal(compactFrames().length, 1);
+    // The divider comes with the transcript and the end of the row with the next state of the session: two messages.
+    await page.wait('the row ends with the boundary', (d) => !d.querySelector('.compacting-row'));
     const after = await state(page);
     assert.match(after.dividers[0], /^Compacted · /, 'a compaction the user asked for is not called automatic');
     assert.equal(after.compactingRow, 0, 'the row ends with the boundary');

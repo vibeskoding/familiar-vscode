@@ -276,7 +276,7 @@ test('the commands menu: the version line is the CLI version at the bottom right
     assert.ok(['end', 'right'].includes(align));
     assert.equal(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Switch model')).querySelector('.cmp-row-value').textContent"), 'Sonnet 5.6');
     assert.equal(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].some((r) => r.textContent.startsWith('Workflow runs'))"), false, 'the placeholder row is gone');
-    // Focus view: a page switch that hides the tool-call groups and is remembered.
+    // Focus view: a page switch that collapses the tool-call groups and is remembered.
     assert.equal(await page.evaluate("document.body.dataset.focus"), 'false');
     await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Focus view')).click(), true");
     assert.equal(await page.evaluate("document.body.dataset.focus"), 'true');

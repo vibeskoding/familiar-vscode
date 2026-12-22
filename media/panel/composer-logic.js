@@ -29,12 +29,18 @@
   /**
    * How a path is named in a message: `@path`; a path with a space, an @ or a double quote is `@"path"`, which the CLI reads as one mention (checked on
    * the real CLI 2.1.348: `@"my docs/a b.txt"` attached the file, `@my docs/a b.txt` did not); a path that holds a double quote itself has no quoting,
-   * so it is sent as the plain absolute path and the model still gets it. Never refused.
+   * so it is sent as the plain path and the model still gets it. A path that `carriesMention` never gets here.
    */
   function mentionToken(path) {
     if (!/[@\s"]/.test(path)) return `@${path}`;
     return path.includes('"') ? path : `@"${path}"`;
   }
+
+  /**
+   * Whether `path` would read as a second mention once it is in a message: whitespace followed by `@`, or a path that starts with `@` and holds a
+   * double quote (such a path is sent unquoted, see `mentionToken`). The CLI would attach another file of the user's, so it is never mentioned. O(length).
+   */
+  const carriesMention = (path) => /\s@/.test(path) || (path.startsWith('@') && path.includes('"'));
 
   /** The token that stands for picture `n` of a message in its text: the CLI's own form. */
   const imageToken = (n) => `[Image #${n}]`;
@@ -270,6 +276,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
+    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
   });
 }));

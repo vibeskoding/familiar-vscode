@@ -739,3 +739,11 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 ## D-agents-modal. The Agents window is centred and bounded (2026-12-23, owner, `fix/agents-modal`)
 
 **Decision.** Replaces the top-anchored frame of the measured reference (8.3 under the header, growing to the bottom). The dialog is centred horizontally and vertically in the panel, `min(560px, panel - 32px)` wide (the agent's transcript view stays 1000) and at most 70 % of the panel's height; the header and footer stay, the list scrolls.
+
+## D-decisions-compact. The Decisions popover: icon actions, inline Show more, search and Explain (2026-12-23, owner, `fix/decisions-compact`)
+
+**Decision.** Replaces the text buttons of `fix/popovers` and the dim one-line "Seen" row. Undo, Explain and Seen are 24 px icon buttons in the meta line, always shown; Seen is final and turns the check the status green. A text over 3 lines is cut by measuring so that "…" and a small "Show more" end the third line (`webview/inline-clamp.js`; CSS line clamping cannot place a control there). The search covers every row, drawn or not.
+
+**Explain** is a message of the user's own, built by the host (`digest-text.js`): the item's number, a title of at most 80 characters (left out when it is text the composer would have to show first) and a fixed request that asks for the reply in the user's language and to change nothing. Unlike Undo, which only fills the composer, it is sent at once through the composer's path (queued while the agent works). With `familiar.digest.answerMode` = `draft`, or a session that takes no message, it goes into the composer. It marks nothing; the transcript never reads it as an answer or an undo. "Asked" ends with the first reply after the prompt.
+
+**Mobile parity.** `digest-view.matchesRow` and `digest-text.explainText` are pure and can be ported as they are.

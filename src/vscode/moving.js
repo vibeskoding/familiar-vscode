@@ -28,7 +28,7 @@ const BROWSE = '$(folder-opened) Browse…';
 function blockReason(rows, title) {
   if (rows.some((r) => r.inPanel)) return `"${title}" is open in a chat panel of this window. Close it there first, then move it.`;
   if (rows.some((r) => r.inOtherWindow)) return `"${title}" is open in a chat panel of another window. Close it there first, then move it.`;
-  const terminal = rows.find((r) => r.pid && r.kind !== 'background');
+  const terminal = rows.find((r) => model.hasPid(r) && r.kind !== 'background');
   return terminal ? `"${title}" is running in a terminal (pid ${terminal.pid}). Close it first, then move it.` : undefined;
 }
 
@@ -138,7 +138,7 @@ class Moving {
    */
   async isRunning(sessionId) {
     const { agents, life } = this.deps;
-    const running = async () => (await agents.list()).some((r) => r.sessionId === sessionId && ((r.pid && host.alive(r.pid)) || model.isLiveJob(r)));
+    const running = async () => (await agents.list()).some((r) => r.sessionId === sessionId && ((model.hasPid(r) && host.alive(r.pid)) || model.isLiveJob(r)));
     if (!await running()) return false;
     await life.sleep(POLL_MS);
     return running();

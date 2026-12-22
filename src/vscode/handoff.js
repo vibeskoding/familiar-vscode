@@ -102,7 +102,7 @@ class Handoff {
   }
 
   panelPids() {
-    return new Set(this.deps.data.sessions.filter((x) => x.inPanel && x.pid).map((x) => x.pid));
+    return new Set(this.deps.data.sessions.filter((x) => x.inPanel && model.hasPid(x)).map((x) => x.pid));
   }
 
   /**
@@ -122,7 +122,7 @@ class Handoff {
       await life.sleep(VERIFY_POLL_MS);
       if (chatTabs().some((t) => !beforeTabs.includes(t) && t.label === title)) return { ok: true };
       const now = await this.recentSessions().catch(() => []);
-      const fresh = now.filter((x) => x.inPanel && x.pid && !beforePids.has(x.pid));
+      const fresh = now.filter((x) => x.inPanel && model.hasPid(x) && !beforePids.has(x.pid));
       if (fresh.some((x) => x.sessionId === s.sessionId || x.name === title)) return { ok: true };
       strangers = fresh;
     }
@@ -340,7 +340,7 @@ class Handoff {
   async openInTerminal(s) {
     if (!requireTrust('Opening a session in a terminal')) return;
     await this.claim(s);
-    if (s.kind === 'background' && s.empty && !s.pid) {
+    if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;
     }
@@ -525,7 +525,7 @@ class Handoff {
     await this.claim(s);
     if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
-    if (s.kind === 'background' && s.empty && !s.pid) {
+    if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;
     }
@@ -573,7 +573,7 @@ class Handoff {
    * background process is attached in a terminal, never stopped; everything else opens as usual.
    */
   async openWithoutStopping(s) {
-    if (s.kind === 'background' && s.pid) await this.openInTerminal(s);
+    if (s.kind === 'background' && model.hasPid(s)) await this.openInTerminal(s);
     else await this.open(s);
   }
 

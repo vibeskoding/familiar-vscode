@@ -135,7 +135,7 @@ function activate(context) {
     // shown grey ("continued") in Projects. Known only once Projects has listed the transcripts.
     background: () => {
       const superseded = new Set(data.projects.filter((p) => p.continued).map((p) => p.sessionId));
-      return data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)
+      return data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !model.hasPid(s)) && !removals.hides(s)
         && !(superseded.has(s.sessionId) && !model.isRunningJob(s)));
     },
     // Every process of a chat panel, here or in another window. Background lists the ones that are chats (model.isOpenChat), view
@@ -244,7 +244,7 @@ function activate(context) {
       dropClearedArchiveMarks();
       rememberPanel();
       // After the notice, so the count it reports is the one read before the move, and after the store snapshot of announceWaiting().
-      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && s.pid));
+      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && model.hasPid(s)));
       first = false;
     } catch (e) {
       health.observe(e);
@@ -653,7 +653,7 @@ function activate(context) {
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
   const renameBlock = (s) => {
     if (s.inOtherWindow) return `"${model.labelOf(s)}" is open in a chat panel of another window; rename it there.`;
-    if (s.kind !== 'background' && s.pid && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
+    if (s.kind !== 'background' && model.hasPid(s) && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
     return undefined;
   };
 
@@ -716,7 +716,7 @@ function activate(context) {
    * Restart act without a question). The process is checked against its start key so a reused pid is never hit.
    */
   const kill = async (arg) => {
-    const s = await pick(arg, (x) => bg(x) && x.pid);
+    const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
     if (!s) return;
     try {
       await host.killProcess(s.pid, s.startKey);
@@ -800,13 +800,13 @@ function activate(context) {
     },
     // Stop, Kill and Restart of one session act at once: choosing them is the decision (the conversation is kept).
     'familiar.stop': async (arg) => {
-      const s = await pick(arg, (x) => bg(x) && x.pid);
+      const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
       if (s) await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
     },
     'familiar.kill': kill,
     'familiar.respawn': async (arg) => {
       if (!requireTrust('Restart')) return;
-      const s = await pick(arg, (x) => bg(x) && x.pid);
+      const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
       if (s) await claim(s);
       if (s) await actOnJob('respawn', s, `restarted "${model.labelOf(s)}"`);
     },

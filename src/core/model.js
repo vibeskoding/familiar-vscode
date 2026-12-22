@@ -46,15 +46,22 @@ function endStateKey(endState) {
 // Shared corpus rule (FORMAT.md "Wrong types"): a field of the wrong type counts as absent; JavaScript truthiness does not apply.
 /** True for a non-empty string (`waitingFor`, `rewoundTo`). */
 const isNonEmptyString = (value) => typeof value === 'string' && value !== '';
-/** True when the row has a process: `pid` is a non-zero integer (a string, a fraction, a boolean and 0 are no process). */
-const hasPid = (s) => Number.isInteger(s.pid) && s.pid !== 0;
+/** True for JSON `true` only (`inPanel`, `inOtherWindow`, `continued`): the number 1 and a string are not set. */
+const isFlag = (value) => value === true;
+/** True when the row is open in a chat panel of this or another window. */
+const inAPanel = (s) => isFlag(s.inPanel) || isFlag(s.inOtherWindow);
+/**
+ * True when the row has a process: `pid` is a positive safe integer, the rule of every process check (`host.js`,
+ * `sources.js`). The corpus (FORMAT.md) says "non-zero integer"; it has no negative or huge pid, so the stricter rule agrees with every case.
+ */
+const hasPid = (s) => Number.isSafeInteger(s.pid) && s.pid > 0;
 
 /** State key of a session: open in a chat panel, a background state, or how a saved conversation ended. */
 function stateOf(s) {
   if (!s) return 'saved';
-  if (s.inPanel === true || s.inOtherWindow === true) return 'panel';
+  if (inAPanel(s)) return 'panel';
   // Continued in a newer session after a compaction: the old row is superseded, its stopped job record too (continuation.js).
-  const superseded = s.continued === true && isNonEmptyString(s.rewoundTo) && !hasPid(s);
+  const superseded = isFlag(s.continued) && isNonEmptyString(s.rewoundTo) && !hasPid(s);
   if (s.kind !== 'background') return isNonEmptyString(s.rewoundTo) ? 'rewound' : endStateKey(s.endState);
   const state = backgroundStateOf(s);
   return superseded && state !== 'working' && state !== 'waiting' ? 'rewound' : state;
@@ -143,7 +150,7 @@ function endStateOf(text) {
  * opens); they are listed by `claude agents` but are not chats, so Familiar shows them nowhere. O(1).
  */
 function isOpenChat(s) {
-  return Boolean(s && (s.inPanel || s.inOtherWindow) && s.sessionId && !s.empty);
+  return Boolean(s && inAPanel(s) && s.sessionId && !s.empty);
 }
 
 /** Stable key of a conversation across renames, moves and restarts. */
@@ -227,7 +234,7 @@ function clip(value, max) {
 function stateTextOf(s) {
   const state = stateOf(s);
   if (state !== 'rewound') return STATES[state].label;
-  const how = s.continued === true ? 'Continued in a newer chat after compaction' : 'Rewound or forked into a newer chat';
+  const how = isFlag(s.continued) ? 'Continued in a newer chat after compaction' : 'Rewound or forked into a newer chat';
   return `${how} (${String(s.rewoundTo).slice(0, SHORT_ID_CHARS)})`;
 }
 
@@ -239,7 +246,7 @@ function stateTextOf(s) {
 function tooltipRows(s, now = Date.now()) {
   const last = lastActive(s, now);
   const started = Number.isFinite(s.startedAt) ? localStamp(s.startedAt) : '';
-  const process = hasPid(s) ? `pid ${s.pid}${s.inOtherWindow ? ' (another VS Code window)' : ''}` : 'not running';
+  const process = hasPid(s) ? `pid ${s.pid}${isFlag(s.inOtherWindow) ? ' (another VS Code window)' : ''}` : 'not running';
   const rows = [
     ['State', stateTextOf(s)], ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
     ['Process', process], ['Last active', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''], ['Started', started],
@@ -256,7 +263,7 @@ const STATE_WORDS = { waiting: 'needs input', interrupted: 'interrupted', rewoun
 /** The state word shown in a row's description for the states that colour alone must not carry (needs input, failed, interrupted, rewound), else ''. */
 function stateWord(s) {
   const state = stateOf(s);
-  if (state === 'rewound' && s.continued) return 'continued';
+  if (state === 'rewound' && isFlag(s.continued)) return 'continued';
   if (STATE_WORDS[state]) return STATE_WORDS[state];
   return state === 'stopped' && (s.state === 'failed' || s.endState === 'failed') ? 'failed' : '';
 }
@@ -326,7 +333,7 @@ function runsElsewhere(row, pid) {
 
 /** The row of a chat open in a chat panel (this or another window) under title `label` that is not session `sessionId`, if any. */
 function panelChatWithLabel(rows, label, sessionId) {
-  return rows.find((x) => (x.inPanel || x.inOtherWindow) && x.sessionId !== sessionId && x.name === label);
+  return rows.find((x) => inAPanel(x) && x.sessionId !== sessionId && x.name === label);
 }
 
 /**
@@ -350,7 +357,7 @@ function backgroundIds(sessions) {
 
 /** Rows of `sessions` now open in a chat panel (this or another window) whose session id was a background row in `before`. O(n). */
 function movedToPanel(before, sessions) {
-  return sessions.filter((s) => (s.inPanel || s.inOtherWindow) && s.sessionId && before.has(s.sessionId));
+  return sessions.filter((s) => inAPanel(s) && s.sessionId && before.has(s.sessionId));
 }
 
 /**
@@ -462,7 +469,7 @@ function isExtensionHost(cmdline) {
  * would start a second process on one conversation (a fork). O(1).
  */
 function runsInUnknownPlace(s) {
-  return Boolean(s) && s.kind !== 'background' && Boolean(s.sessionId) && Number.isSafeInteger(s.pid) && s.pid > 0 && !s.inPanel && !s.inOtherWindow;
+  return Boolean(s) && s.kind !== 'background' && Boolean(s.sessionId) && hasPid(s) && !inAPanel(s);
 }
 
 /** Claude Code's project folder name for a working directory. */
@@ -506,8 +513,10 @@ function cwdForProjectDir(dirName, cwds, fold = false) {
 const MAX_JSON_DEPTH = 256;
 const CHAR_QUOTE = 0x22;
 const CHAR_BACKSLASH = 0x5c;
-const CHAR_OPEN = new Set([0x5b, 0x7b]); // [ {
-const CHAR_CLOSE = new Set([0x5d, 0x7d]); // ] }
+const CHAR_OPEN_ARRAY = 0x5b;
+const CHAR_OPEN_OBJECT = 0x7b;
+const CHAR_CLOSE_ARRAY = 0x5d;
+const CHAR_CLOSE_OBJECT = 0x7d;
 
 /**
  * True when `json` nests more than `limit` arrays and objects at once. Counted on the text, outside strings (a string
@@ -524,17 +533,17 @@ function exceedsNesting(json, limit = MAX_JSON_DEPTH) {
       else if (c === CHAR_QUOTE) inString = false;
     } else if (c === CHAR_QUOTE) {
       inString = true;
-    } else if (CHAR_OPEN.has(c)) {
+    } else if (c === CHAR_OPEN_ARRAY || c === CHAR_OPEN_OBJECT) {
       depth += 1;
       if (depth > limit) return true;
-    } else if (CHAR_CLOSE.has(c) && depth > 0) {
+    } else if ((c === CHAR_CLOSE_ARRAY || c === CHAR_CLOSE_OBJECT) && depth > 0) {
       depth -= 1;
     }
   }
   return false;
 }
 
-/** Parse `claude agents --json` output as strict JSON (RFC 8259, nesting at most 256); anything but an array is an error. O(n). */
+/** Parse `claude agents --json` output as strict JSON (RFC 8259, nesting at most 256); text that is not JSON, or nests deeper, is `did not return valid JSON`; anything but an array is an error. O(n). */
 function parseAgents(stdout) {
   const invalid = () => new Error('claude agents --json did not return valid JSON');
   const text = String(stdout);
@@ -678,6 +687,6 @@ function countSessions(node) {
 module.exports = {
   STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
-  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, exceedsNesting, MAX_JSON_DEPTH,
+  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, isFlag, inAPanel, exceedsNesting, MAX_JSON_DEPTH,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

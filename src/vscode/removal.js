@@ -296,7 +296,8 @@ class Removals {
     const row = rows.find((r) => r.kind === 'background');
     if (!row) return { jobs: [] };
     // A process that simply ended since (no pid now) is safe to remove; only another live process or job means "in use again".
-    if (row.id !== entry.jobs[0] || (row.pid && (row.pid !== entry.pid || row.startKey !== entry.startKey))) {
+    // Fails closed: a pid that is present but unreadable (not a positive integer) is not "ended", so the row stays.
+    if (row.id !== entry.jobs[0] || (row.pid && (!model.hasPid(row) || row.pid !== entry.pid || row.startKey !== entry.startKey))) {
       return { skip: `"${entry.title}" is in use again, so it stays in Background` };
     }
     const present = new Set([row.id, ...(row.hiddenJobs || [])]);

@@ -1,6 +1,6 @@
 'use strict';
 // Rules of the shared conformance corpus (FORMAT.md) that deserve a named unit test of their own: the nesting limit of
-// parseAgents and "a field of the wrong type is absent". Each test failed before the fix that made it pass.
+// parseAgents and "a field of the wrong type is absent".
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const m = require('../../src/core/model');
@@ -34,7 +34,7 @@ test('exceedsNesting: unbalanced closers never hide a deep value', () => {
 });
 
 test('parseAgents: nesting of 256 is JSON, 257 is invalid-json, whatever the value discards', () => {
-  assert.deepEqual(m.parseAgents(nested(256, '')).length, 0);
+  assert.equal(m.parseAgents(nested(256, '')).length, 0);
   assert.throws(() => m.parseAgents(nested(257)), /valid JSON/);
   const hidden = (depth) => `[{"a":${nested(depth)},"a":1}]`;
   // The outer array and the row object are two levels; the discarded value adds the rest.
@@ -73,7 +73,9 @@ test('stateOf: pid counts only as a non-zero integer', () => {
   const job = { kind: 'background' };
   for (const bad of ['123', 1.5, true, 0, null, {}]) assert.equal(m.stateOf({ ...job, pid: bad }), 'stopped', JSON.stringify(bad));
   assert.equal(m.stateOf({ ...job, pid: 123 }), 'working');
-  assert.equal(m.stateOf({ ...job, pid: -1 }), 'working');
+  // The corpus has no negative or huge pid; the rule is the positive safe integer of host.js and sources.js.
+  assert.equal(m.stateOf({ ...job, pid: -1 }), 'stopped');
+  assert.equal(m.stateOf({ ...job, pid: 2 ** 60 }), 'stopped');
 });
 
 test('stateOf: a wrong-typed pid does not keep a continued job from being superseded', () => {
@@ -98,8 +100,8 @@ test('cwdForProjectDir: only JSON true folds case', () => {
   assert.equal(m.cwdForProjectDir('-W-Repo', cwds), '/W/Repo');
 });
 
-test('hasPid: only a non-zero integer is a process', () => {
-  for (const bad of ['123', 1.5, true, 0, null, undefined, {}, [], NaN]) assert.equal(m.hasPid({ pid: bad }), false, String(bad));
+test('hasPid: only a positive safe integer is a process', () => {
+  for (const bad of ['123', 1.5, true, 0, -1, 2 ** 60, null, undefined, {}, [], NaN]) assert.equal(m.hasPid({ pid: bad }), false, String(bad));
   assert.equal(m.hasPid({}), false);
   assert.equal(m.hasPid({ pid: 123 }), true);
 });
@@ -118,4 +120,25 @@ test('a string pid gives state stopped, the ring icon and no running process, co
   assert.equal(m.stateIconOf(real).icon, 'loading~spin');
   assert.equal(m.isRunningJob(real), true);
   assert.deepEqual(m.tooltipRows(real).rows.find(([k]) => k === 'Process'), ['Process', 'pid 123']);
+});
+
+test('a flag of the wrong type is unset in every model predicate, as in stateOf', () => {
+  const wrong = { kind: 'interactive', sessionId: SESSION, name: 'Chat', endState: 'done', pid: 4242 };
+  for (const flag of [1, 'true', {}]) {
+    const row = { ...wrong, inPanel: flag, inOtherWindow: flag };
+    assert.equal(m.stateOf(row), 'done');
+    assert.equal(m.isOpenChat(row), false);
+    assert.equal(m.panelChatWithLabel([row], 'Chat', 'other'), undefined);
+    assert.deepEqual(m.movedToPanel(new Set([SESSION]), [row]), []);
+    assert.equal(m.runsInUnknownPlace(row), true, 'not in a panel, so a terminal process of unknown place');
+    assert.match(m.tooltipRows({ ...row, kind: 'background', state: 'working' }).rows.find(([k]) => k === 'Process')[1], /^pid 4242$/);
+  }
+  const panel = { ...wrong, inPanel: true };
+  assert.equal(m.isOpenChat(panel), true);
+  assert.equal(m.panelChatWithLabel([panel], 'Chat', 'other'), panel);
+  assert.deepEqual(m.movedToPanel(new Set([SESSION]), [panel]), [panel]);
+  assert.equal(m.runsInUnknownPlace(panel), false);
+  const old = { kind: 'background', state: 'done', rewoundTo: 'next' };
+  assert.equal(m.stateWord({ ...old, continued: 1 }), m.stateWord({ ...old, continued: undefined }));
+  assert.equal(m.stateWord({ ...old, continued: true, pid: undefined }), 'continued');
 });

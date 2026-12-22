@@ -16,6 +16,11 @@ const KEY_SEPARATOR = '\u0000';
 /** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
 const newEpoch = () => crypto.randomBytes(EPOCH_BYTES).toString('base64url');
 
+// `inPanel`, `inOtherWindow` and `continued` are written only as the boolean `true` by our own code (`core/sources.js`,
+// `core/projects.js`), so the `src/vscode` files test them by truthiness; the strict rule (`model.isFlag`) governs the
+// model, where a row from `claude agents --json` could carry any type. `pid` is different: it comes from the CLI, so every
+// liveness decision in `src/vscode` uses `model.hasPid` (or `model.isRunningJob`, which adds the listed working state).
+
 /** The tooltip row that says which window a chat-panel session is open in: for the Chat Panel group and for panel rows of Background. */
 function windowRow(session, section) {
   const shown = section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow));

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { tempDir, cleanup } = require('../core/helpers');
 const { guardInstance } = require('../support/instance-guard');
-const { marker, instanceOf, processes } = require('../support/reaper');
+const { marker, instanceOf, parseCimLines, programOf, processes } = require('../support/reaper');
 const browser = require('../page/browser');
 
 const RUNNER = path.join(__dirname, 'fixtures', 'guarded-runner.js');
@@ -91,4 +91,25 @@ test('the instance is the marked processes and their descendants, not their pare
   const entry = (pid, ppid, command = 'x') => ({ pid, ppid, command });
   const list = [entry(10, 1), entry(11, 10, 'c --user-data-dir=/r/.cache/p'), entry(12, 11), entry(13, 12), entry(14, 10)];
   assert.deepEqual([...instanceOf(list, marker('/r/.cache/p')).keys()].sort(), [11, 12, 13]);
+});
+
+// Windows keeps a dead parent's id and reuses it: the runner's console host was ended with a browser that got that id (CI run 51398317390).
+test('a process older than the one that now has its parent id is not part of the instance', () => {
+  const entry = (pid, ppid, created, command = 'x') => ({ pid, ppid, created, command });
+  const list = [entry(11, 1, 500, 'c --user-data-dir=/r/.cache/p'), entry(12, 11, 600), entry(13, 12, 700), entry(20, 11, 100, 'conhost.exe'), entry(21, 20, 200),
+    entry(22, 12, 599), entry(30, 11, 500), entry(31, 11, 0)];
+  const strangers = [];
+  assert.deepEqual([...instanceOf(list, marker('/r/.cache/p'), (e, parent) => strangers.push([e.pid, parent.pid])).keys()].sort(), [11, 12, 13, 30, 31]);
+  assert.deepEqual(strangers, [[20, 11], [22, 12]]);
+});
+
+test('the Windows listing is read with its start times, a process without a command line or a start time included', () => {
+  const out = '0 0 0 \r\n4 0 639019 \r\n12 4 639020 "C:\\Program Files\\x\\chrome.exe" --user-data-dir=D:\\a\r\n  continued line\r\n';
+  assert.deepEqual(parseCimLines(out), [{ pid: 0, ppid: 0, created: 0, command: '' }, { pid: 4, ppid: 0, created: 639019, command: '' },
+    { pid: 12, ppid: 4, created: 639020, command: '"C:\\Program Files\\x\\chrome.exe" --user-data-dir=D:\\a' }]);
+});
+
+test('the reaper log names a program without its folder or arguments', () => {
+  assert.deepEqual(['"C:\\Program Files\\x\\chrome.exe" --a=b', '\\??\\C:\\Windows\\system32\\conhost.exe 0x4', '/usr/bin/node -e secret', ''].map(programOf),
+    ['chrome.exe', 'conhost.exe', 'node', '?']);
 });

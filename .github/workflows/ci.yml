@@ -74,6 +74,14 @@ jobs:
           FAMILIAR_REQUIRE_BROWSER: '1'
         run: npm test
 
+      # Windows diagnostics: what the test reaper left alone (a reused parent id), and after a failure the processes still running
+      # (a child that cannot start, 0xC0000142, is a lost console or too many processes).
+      - name: Show the Windows test processes
+        if: always() && runner.os == 'Windows'
+        run: |
+          cat .cache/reaper.log 2>/dev/null || echo 'reaper: nothing left alone'
+          powershell -NoProfile -Command 'Get-Process | Group-Object ProcessName | Sort-Object Count -Descending | Select-Object -First 15 Count,Name | Format-Table -AutoSize'
+
       # The README badges, images, disclaimer and display name, checked once against the live Marketplace and badge
       # services (docs: CONTRIBUTING.md, "Releasing").
       - name: Release preflight
@@ -171,6 +179,10 @@ jobs:
         env:
           FAMILIAR_E2E_VSCODE: ${{ steps.vscode.outputs.version }}
         run: npm run test:e2e
+
+      - name: Show the processes the reaper left alone
+        if: always() && runner.os == 'Windows'
+        run: cat .cache/reaper.log 2>/dev/null || echo 'reaper: nothing left alone'
 
       # A failed run keeps its folder under .cache/e2e/run-*: result list, one screenshot per failed test, the VS Code
       # logs (suite window and reload-check window) and the calls the fake CLI and the chat panel stand-in received. Only

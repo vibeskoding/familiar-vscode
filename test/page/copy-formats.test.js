@@ -158,6 +158,38 @@ test('a table Copy gives a real table and TSV, the menu Markdown or CSV; a cell 
   }
 });
 
+/** Cells a spreadsheet would run, however they start, and plain numbers that must stay numbers. A code span keeps a leading blank in its cell. */
+const RISKY = [
+  '| start | cell |', '|---|---|',
+  '| -2+3+cmd | +1+1 |', '| @SUM(A1) | `\t=1+1` |', '| -+SUM(A1) | ` =2` |', '| "=3" | - 5 |',
+  '| -5 | -1,200 |', '| +3.5 | -12% |', '| -1.200,50 | 2026-12-23 |',
+].join('\n');
+const NEUTRALISED = [
+  ['start', 'cell'], ["'-2+3+cmd", "'+1+1"], ["'@SUM(A1)", "'=1+1"], ["'-+SUM(A1)", "'=2"], ["'\"=3\"", "'-5"], ['-5', '-1,200'], ['+3.5', '-12%'], ['-1.200,50', '2026-12-23'],
+];
+const squeezed = (rows) => rows.map((row) => row.map((cell) => cell.replace(/\s/g, '')));
+const htmlCells = (page, html) => page.evaluate(`[...new DOMParser().parseFromString(${JSON.stringify(html)}, 'text/html').querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.textContent))`);
+
+for (const [what, button] of [['table', '.table [data-act="table-copy"]'], ['reply', REPLY_COPY]]) {
+  test(`${what} Copy: every cell that starts like a formula is made text, in the HTML and in the plain text, once; plain numbers stay`, { skip }, async () => {
+    const { page, done } = await open(`x\n\n${RISKY}`);
+    try {
+      await press(page, button);
+      await ok(page, button);
+      const rich = await clipboard(page);
+      assert.deepEqual(squeezed(await htmlCells(page, rich['text/html'])), NEUTRALISED, 'the HTML table');
+      if (what === 'table') assert.deepEqual(squeezed(rich['text/plain'].split('\n').map((line) => line.split('\t'))), NEUTRALISED, 'TSV');
+      else {
+        await choose(page, REPLY_MORE, 'Copy plain text');
+        await clipboardText(page, "v.startsWith('x')");
+        assert.deepEqual(squeezed((await clipboard(page))['text/plain'].split('\n').slice(2).map((line) => line.split('\t'))), NEUTRALISED, 'plain text');
+      }
+    } finally {
+      await done();
+    }
+  });
+}
+
 test('the copy menu works by keyboard: it opens on its first item, arrows move, Escape closes and the focus returns', { skip }, async () => {
   const { page, done } = await open(REPLY);
   try {

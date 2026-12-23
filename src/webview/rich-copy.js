@@ -14,8 +14,14 @@ const STYLES = Object.freeze({
   PRE: 'white-space: pre-wrap; font-family: monospace', CODE: 'font-family: monospace',
 });
 const ALIGN = /\balign-(center|right)\b/;
-/** A spreadsheet runs a cell that starts like this as a formula: it is made text with a leading apostrophe. A negative number stays a number. */
-const FORMULA = /^(?:[=@]|[+-](?=[\p{L}(=@]))/u;
+const CELLS = new Set(['TH', 'TD']);
+/**
+ * A spreadsheet may run a pasted cell as a formula when, after any blank or quote, it starts with = + - or @: such a cell is made text with a
+ * leading apostrophe, unless all of it is a plain number. Both patterns are linear.
+ */
+const FORMULA = /^[\s"]*[=+\-@]/;
+const PLAIN_NUMBER = /^\s*[+-]?\d+(?:[.,]\d+)*%?\s*$/;
+const isFormula = (text) => FORMULA.test(text) && !PLAIN_NUMBER.test(text);
 
 /** The markup of `box` for the clipboard, as clipboard.js writes a message: serialised, so every text is escaped. */
 const htmlOf = (box) => new XMLSerializer().serializeToString(box);
@@ -64,14 +70,15 @@ function append(target, source) {
     } else if (KEPT.has(node.tagName)) {
       const el = kept(node);
       append(el, node);
+      // Here, once: the HTML, TSV, CSV and readable text are all made from this cell.
+      if (CELLS.has(el.tagName) && isFormula(el.textContent)) el.prepend("'");
       target.append(el);
     } else append(target, node);
   }
 }
 
 const cellText = (cell) => cell.textContent.replace(/\s+/g, ' ').trim();
-const safeCell = (text) => (FORMULA.test(text) ? `'${text}` : text);
-const rowsOf = (table) => [...table.querySelectorAll('tr')].map((row) => [...row.children].map((cell) => safeCell(cellText(cell))));
+const rowsOf = (table) => [...table.querySelectorAll('tr')].map((row) => [...row.children].map(cellText));
 const tsvOf = (table) => rowsOf(table).map((row) => row.join('\t')).join('\n');
 const csvCell = (text) => (/[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
 const csvOf = (table) => rowsOf(table).map((row) => row.map(csvCell).join(',')).join('\n');

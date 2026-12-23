@@ -98,7 +98,9 @@ module.exports = {
 | Reply | Markdown | formatted HTML, the Markdown as plain text | Markdown, plain text |
 
 `text` is a card only when it is prose; unlabeled content only when it opens with a `Subject:` line or a greeting. When unsure it stays a code box.
-A document inside a document stays a code box. A TSV or CSV cell that a spreadsheet would run as a formula starts with an apostrophe.
+A document inside a document stays a code box. In every formatted, TSV, CSV and plain-text copy, a table cell that starts with `=`, `+`, `-` or `@`
+(also after blanks or quotes) and is not a plain number starts with an apostrophe, so a spreadsheet keeps it as text. Markdown and source copies
+are the text as written.
 Formatted text is built from a closed list of tags (`webview/rich-copy.js`). A Copy button shows a check mark once the clipboard holds the text,
 and "Copy failed" when it does not.
 

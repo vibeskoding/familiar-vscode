@@ -39,6 +39,7 @@ module.exports = {
   'program-safety': require('./program-safety'),
   'cli-capabilities': require('./cli-capabilities'),
   'cli-screens': require('./cli-screens'),
+  'clip-answer': require('./clip-answer'),
   cliversion: require('./cliversion'),
   'command-data': require('./command-data'),
   'command-routes': require('./command-routes'),

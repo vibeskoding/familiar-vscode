@@ -45,7 +45,7 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
   describe('the mode picker (FC-CMP-16)', () => {
     /** Waits for the press at the fake attach; a failure names what the attach did see and what the user was told. */
     const pressed = () => waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS }).catch(async (err) => {
-      const attached = session.attachLog().map((e) => `${e.at} ${e.kind} ${e.frame || ''} ${e.pid || ''}`);
+      const attached = session.attachLog().map((e) => `${e.at} ${e.kind} ${e.frame || ''} ${e.pid || ''} ${e.text === undefined ? '' : JSON.stringify(e.text)}`);
       const calls = session.cliCalls().filter((c) => c.args[0] === 'attach').map((c) => c.at);
       const told = await page.inner((d) => d.getElementById('composer-region').innerText);
       throw new Error(`${err.message}\nattach calls: ${JSON.stringify(calls)}\nattach log: ${JSON.stringify(attached)}\ncomposer: ${JSON.stringify(told)}`);

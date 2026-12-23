@@ -48,7 +48,7 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
   const slot = h('div', { class: 'ses-slot', id: 'ses-slot', role: 'status', hidden: true });
   box.before(slot);
   const view = { status: 'ready', count: 0, note: '' };
-  const held = { readOnly: false, holder: null, takeover: false, live: false, claudePanel: null };
+  const held = { readOnly: false, holder: null, takeover: false, live: false, claudePanel: null, blocked: null, canTakeOver: true };
   let lineTimer;
   let liveTimer;
   let stuckTimer;
@@ -110,7 +110,7 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
   }
 
   function paintSlot() {
-    const state = slotState({ deleted: view.status === 'missing' && view.count > 0, readOnly: held.readOnly, liveSwitch: held.live, claudePanel: held.claudePanel });
+    const state = slotState({ deleted: view.status === 'missing' && view.count > 0, readOnly: held.readOnly, liveSwitch: held.live, claudePanel: held.claudePanel, blocked: held.blocked });
     region.dataset.slot = state;
     slot.dataset.state = state;
     slot.hidden = state === 'composer';
@@ -118,6 +118,8 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
     if (state === 'deleted') slot.append(goneGlyph(16), h('span', { class: 'ses-slot-text', text: t('st.deleted') }), button('st.deleted.go', goSessions));
     else if (state === 'live') slot.append(h('span', { class: 'ses-slot-text', text: t('st.live') }));
     else if (state === 'held') paintHeld();
+    else if (state === 'blocked') slot.append(goneGlyph(16), h('span', { class: 'ses-slot-text', text: t(`st.blocked.${held.blocked}`) }), button(`st.blocked.${held.blocked}.fix`, () => post('session.fix')));
+    else if (state === 'readonly' && !held.canTakeOver) slot.append(eyeGlyph(16), h('span', { class: 'ses-slot-text', text: t('st.readonly.exit', { client: held.holder || t('st.readonly.unknown') }) }));
     else if (state === 'readonly') {
       const unknown = !held.holder;
       const client = held.holder || t('st.readonly.unknown');
@@ -174,6 +176,8 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
       held.claudePanel = msg.claudePanel || null;
       held.readOnly = readOnly;
       held.holder = typeof msg.holder === 'string' ? msg.holder : null;
+      held.blocked = typeof msg.blocked === 'string' ? msg.blocked : null;
+      held.canTakeOver = msg.canTakeOver !== false;
       if (!held.holder) held.takeover = false;
       if (letGo) {
         held.live = true;
@@ -181,7 +185,7 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
         liveTimer = setTimeout(endLive, LIVE_LINE_MS);
       }
       // Repainted only on a change: a repaint per poll would drop the keyboard focus from the banner's buttons.
-      const painted = JSON.stringify([held.readOnly, held.holder, held.claudePanel, held.live]);
+      const painted = JSON.stringify([held.readOnly, held.holder, held.claudePanel, held.live, held.blocked, held.canTakeOver]);
       if (painted !== lastPainted) paintSlot();
       lastPainted = painted;
     },

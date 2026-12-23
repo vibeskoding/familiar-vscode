@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
-const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
+const { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -348,5 +348,29 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       });
       assert.deepEqual(attachActivity(), [], 'leaving the state writes nothing');
     });
+  });
+
+  /** Opens an old session (no job runs it), sends `text`, and checks that it was continued once under its own id and then got the text. */
+  async function continuesOnSend(row, text) {
+    seed(row, basicConversation);
+    page = await PanelPage.open(row);
+    await page.wait('the transcript', (d) => d.getElementById('cmp-text') && d.body.textContent.includes('SameSite'));
+    await page.setText(text);
+    await waitFor('Send to be enabled', async () => sendEnabled(await composer(page)));
+    assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === '--resume'), [], 'opening continues nothing');
+    await page.key('Enter');
+    await waitFor('the paste at the fake attach', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
+    assert.deepEqual(frames().map((f) => [f.frame, f.text, f.submitted]), [['paste', text, true]]);
+    assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === '--resume').map((c) => c.args.slice(0, 3)), [['--resume', row.sessionId, '--bg']]);
+  }
+
+  it('sends to a stopped job: Send is enabled, continues the same session once, then writes the message', async () => {
+    session.setAgent(NOTES.id, { resumesIdle: true });
+    await continuesOnSend(NOTES, 'Carry on with the notes');
+  });
+
+  it('sends to a saved session that claude agents does not list: continued under its own id, then written', async () => {
+    session.changeSessions((all) => all.filter((r) => r.id !== BILLING.id));
+    await continuesOnSend(BILLING, 'Pick this up again');
   });
 });

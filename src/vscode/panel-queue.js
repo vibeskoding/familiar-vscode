@@ -391,6 +391,8 @@ class PanelQueue {
     const facts = this.composer.state(entry).facts;
     const item = held.queue.list().find((i) => i.id === id);
     if (!item || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
+    // The user's own Send now is a send: a session that is not running is continued first.
+    if (!(await this.composer.continueIfStopped(entry))) return;
     await this.dispatch(entry, id, { again: item.unconfirmed === true });
   }
 

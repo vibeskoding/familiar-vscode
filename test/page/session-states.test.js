@@ -123,6 +123,57 @@ test('deleted session without a transcript: centred glyph, sentence and Go to se
   }
 });
 
+const sendState = (page) => page.evaluate(`(() => {
+  const box = document.getElementById('cmp-text');
+  box.value = 'go on';
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  return document.getElementById('cmp-send').getAttribute('aria-disabled');
+})()`);
+
+test('an old session that Send continues has an enabled Send and no line', { skip }, async () => {
+  const { page } = await open('ready', 1);
+  try {
+    await page.post(SESSION({ live: false, sendContinues: true, blocked: null }));
+    assert.equal(await sendState(page), 'false');
+    assert.equal(await shown(page, '#ses-slot'), false);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a session Send cannot continue: one sentence above the box, one button, Send off; the line goes when it can send again', { skip }, async () => {
+  const { page, posted } = await open('ready', 1);
+  try {
+    for (const blocked of ['cli', 'noConversation', 'noFolder', 'untrusted']) {
+      await page.post(SESSION({ live: false, sendContinues: false, blocked }));
+      assert.equal(await sendState(page), 'true', blocked);
+      assert.equal(await shown(page, '#cmp-box'), true, 'the box stays, with its draft');
+      assert.equal(await text(page, '#ses-slot .ses-slot-text'), panelCopy.copy(`st.blocked.${blocked}`));
+      assert.equal(await text(page, '#ses-slot .ses-button'), panelCopy.copy(`st.blocked.${blocked}.fix`));
+    }
+    await shoot(page, 'blocked-900.png');
+    await page.evaluate('document.querySelector("#ses-slot .ses-button").click(), true');
+    await wait(50);
+    assert.ok(posted.includes('session.fix'));
+    await page.post(SESSION({ live: true, blocked: null }));
+    assert.equal(await shown(page, '#ses-slot'), false);
+    assert.equal(await sendState(page), 'false');
+  } finally {
+    await page.close();
+  }
+});
+
+test('held by a terminal with nothing to take over: the line says what to do and offers no button', { skip }, async () => {
+  const { page } = await open('ready', 1);
+  try {
+    await page.post(SESSION({ live: false, readOnly: true, holder: 'a terminal', canTakeOver: false }));
+    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'Open in a terminal. You can read it here. To send, exit it there first.');
+    assert.equal(await page.evaluate('document.querySelectorAll("#ses-slot button").length'), 0);
+  } finally {
+    await page.close();
+  }
+});
+
 test('read-only: the line names the holder, Continue here brings the box back and asks the host; no live line follows a takeover', { skip }, async () => {
   const { page, posted } = await open('ready', 1);
   try {

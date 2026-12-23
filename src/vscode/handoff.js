@@ -13,6 +13,8 @@ const SUPPRESS_MS = 15000;
 const VERIFY_TIMEOUT_MS = 8000;
 const VERIFY_POLL_MS = 500;
 const TERMINAL_PID_WAIT_MS = 500;
+/** The line `--resume <id> --bg` prints when it could not continue in place (https://code.claude.com/docs/en/agent-view, read 2026-12-23). */
+const COPY_NOTE = /^\s*note:/im;
 const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
@@ -493,6 +495,8 @@ class Handoff {
    * The session's cross-process lock is taken first and held until the launch settles: a second extension host that
    * reacted to the same close finds it held and does nothing, and one that comes later finds the job in a fresh listing.
    * `explicit` (the user's Continue here) runs with the hand-off switch off and never sends a continuation prompt.
+   * Resolves why it did not simply continue: `tab` (a chat tab of that name is open and no process says whose), `copy` (the CLI printed a
+   * `note:` line, which it does when it starts a copy under a new id instead of continuing in place), else undefined.
    */
   async toBackground(s, label, wasBusy, { explicit = false } = {}) {
     const { life, runClaude, tick } = this.deps;
@@ -512,10 +516,12 @@ class Handoff {
       const now = await this.deps.agents.list();
       // A tab with this title only means "reopened" when no other chat open in the panel carries that title.
       const reopened = chatTabs().some((t) => t.label === label) && !model.panelChatWithLabel(now, label, s.sessionId);
-      if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid)) || reopened) return;
+      if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid))) return;
+      if (reopened) return 'tab';
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
       const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
-      await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
+      const out = await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
+      if (COPY_NOTE.test(String(out || ''))) return 'copy';
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
       notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);

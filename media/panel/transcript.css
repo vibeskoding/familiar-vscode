@@ -2406,7 +2406,7 @@ button.shell-label:focus-visible {
   background: transparent;
 }
 
-.composer-region[data-slot]:not([data-slot="composer"]):not([data-slot="held"]) .cmp-box {
+.composer-region[data-slot]:not([data-slot="composer"]):not([data-slot="held"]):not([data-slot="blocked"]) .cmp-box {
   display: none;
 }
 

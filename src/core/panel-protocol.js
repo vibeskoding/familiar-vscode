@@ -229,6 +229,8 @@ const INBOUND = Object.freeze({
   // Reload panel on the page that could not load its files (panel-boot.js).
   'panel.reload': {},
   'session.takeover': {},
+  // The button of the line that says why Send cannot continue this session; the host knows the reason and runs its action.
+  'session.fix': {},
   'session.showTab': {},
   // ---- Report Issue ----
   'report.ready': {},

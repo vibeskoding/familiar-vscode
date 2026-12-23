@@ -42,6 +42,8 @@ const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
 const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
 const PR_STATES = STATUSES;
 const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
+/** Why Send cannot continue a session that is not running (session-state.js `resumeBlock`). */
+const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untrusted']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({
@@ -100,6 +102,7 @@ const OUTBOUND = Object.freeze({
   'command.open': { target: { enum: ['model', 'effort', 'history', 'focus', 'context', 'mode'] } },
   'composer.session': {
     claudePanel: { optional: { nullable: { shape: { where: { enum: ['here', 'other'] }, tab: 'boolean' } } } }, sendContinues: { optional: 'boolean' },
+    blocked: { optional: { nullable: { enum: RESUME_BLOCKS } } }, canTakeOver: { optional: 'boolean' },
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } }, draft: { optional: 'boolean' },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeAny: { optional: 'boolean' }, modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',

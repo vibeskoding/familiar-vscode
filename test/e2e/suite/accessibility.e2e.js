@@ -240,7 +240,7 @@ describe('Accessibility of the views', () => {
       await waitFor('Projects rows', async () => ((await rowsOf(cdp, 'Projects')) || []).length > 3);
       for (const [theme, bodyClass] of Object.entries(THEMES)) {
         await setUser('workbench', 'colorTheme', theme);
-        const measured = await waitFor(`the ${theme} theme`, () => cdp.evaluate((cls) => {
+        const measure = () => cdp.evaluate((cls) => {
           const classes = ['vs', 'vs-dark', 'hc-black', 'hc-light'].filter((c) => document.querySelector('.monaco-workbench').classList.contains(c));
           if (classes.length !== 1 || classes[0] !== cls) return undefined;
           const sidebar = getComputedStyle(document.querySelector('.part.sidebar')).backgroundColor;
@@ -250,7 +250,14 @@ describe('Accessibility of the views', () => {
             return image ? { text: r.innerText.replace(/\s+/g, ' ').trim(), name: image[1], variant: image[2] } : null;
           }).filter(Boolean);
           return bullets.length ? { sidebar, bullets } : undefined;
-        }, bodyClass));
+        }, bodyClass);
+        await waitFor(`the ${theme} theme`, measure);
+        // A theme can change which image a bullet shows, and the views redraw a moment after the window takes the theme.
+        await waitFor(`the bullets of the ${theme} theme`, async () => {
+          const now = await measure();
+          return Boolean(now) && now.bullets.every(({ name, variant }) => contrast(cssRgb(PALETTE[variant][name.split('-').pop()]), now.sidebar) >= MIN_NON_TEXT_CONTRAST);
+        }).catch(() => undefined);
+        const measured = await measure();
         for (const { text, name, variant } of measured.bullets) {
           // A bullet is an image: its colour is the one of the status that ends its file name.
           const color = cssRgb(PALETTE[variant][name.split('-').pop()]);

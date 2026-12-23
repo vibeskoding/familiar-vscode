@@ -48,3 +48,18 @@ test('in the light high-contrast theme both images of a row are the light one (V
     assert.deepEqual(names(), ['root-done-light.svg', 'root-done-dark.svg']);
   });
 });
+
+test('a change to the light high-contrast theme redraws the drawn rows', async () => {
+  const hook = installFake(createFake());
+  try {
+    const vscode = require('vscode');
+    const { highContrastLight } = require('../../src/vscode/status-icons');
+    vscode.ColorThemeKind = { HighContrast: 3, HighContrastLight: 4 };
+    vscode.window.activeColorTheme = { kind: 3 };
+    assert.equal(highContrastLight(), false);
+    vscode.window.activeColorTheme = { kind: 4 };
+    assert.equal(highContrastLight(), true);
+  } finally {
+    hook.uninstall();
+  }
+});

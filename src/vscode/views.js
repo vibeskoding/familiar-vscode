@@ -251,7 +251,7 @@ class BaseProvider {
     const d = this.data;
     const state = typeof d.stateKey === 'function' ? d.stateKey() : JSON.stringify([d.store && d.store(), d.folders]);
     return [state, refId(d.sessions), refId(d.projects), d.agentsLoaded, d.projectsLoading, this.expandMode, this.generation, this.error, this.notice,
-      Math.floor(Date.now() / MS_PER_MINUTE), this.extraKey()].join(KEY_SEPARATOR);
+      Math.floor(Date.now() / MS_PER_MINUTE), statusIcons.highContrastLight(), this.extraKey()].join(KEY_SEPARATOR);
   }
 
   /**

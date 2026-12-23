@@ -30,4 +30,4 @@ function createStatusIcons(extensionPath = '') {
 /** For a row built without the extension's folder (tests). */
 const fallback = createStatusIcons();
 
-module.exports = { createStatusIcons, fallback };
+module.exports = { createStatusIcons, fallback, highContrastLight };

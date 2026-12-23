@@ -60,8 +60,9 @@ line are the same problem. A change of the rule raises `v`.
 secret rules (before `base64-run`), so hiding a word can never remove the name a secret rule needs.
 
 Matching is on a folded form: default-ignorable code points removed, then Unicode NFKC (of the text and of `context`).
-Every class runs over every form: the text as it is, the folded form with terminal sequences, controls and ignorables
-removed, and the folded form with each of them as a space. `short-token` and `wrapped-token` run by themselves, the
+Every class runs over every form: the text as it is, and the folded form with terminal sequences, controls and
+ignorables each removed or turned into a space, in all eight combinations. Every rule is also tried
+at each place where something was removed, as if the text started there. `short-token` and `wrapped-token` run by themselves, the
 others as one chain in order; whatever any run takes out is taken out, so a normalisation can only add redaction. A look-alike keeps its own character when its NFKC form would add a space.
 When no rule takes anything out, the text keeps its own characters (emoji joiners, typography); terminal sequences and
 controls always go.

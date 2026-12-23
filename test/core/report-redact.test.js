@@ -68,8 +68,24 @@ test('normalisation only adds redaction: with controls and width forms put anywh
   }
 });
 
+test('noise at the start of a token and inside it, of any kinds: the token is still taken out', () => {
+  const kinds = ['\x1b[0m', '\x1b[32m', '\x1b]0;t\x07', '\0', '\f', '\x85', '​', '⁣', '️'];
+  const tokens = ['AKIAZQ7LEAK7ABCDEFGH', 'ghp_Zq7leakAbCdEf12', 'tskey-auth-Zq7leak13'];
+  let state = 1;
+  const next = (n) => (state = (state * 48271) % 2147483647) % n;
+  for (let round = 0; round < 1500; round += 1) {
+    // Noise goes between two characters of the token, never inside another sequence.
+    const parts = [...tokens[next(tokens.length)]];
+    for (let i = next(3); i >= 0; i -= 1) parts[next(parts.length - 1)] += kinds[next(kinds.length)];
+    const token = parts.join('');
+    const word = next(2) ? 'see' : 'log';
+    const text = `${word}${kinds[next(kinds.length)]}${token}`;
+    assert.equal(redactReport(text, vectors.context), `${word}[redacted]`, JSON.stringify(text));
+  }
+});
+
 test('every hostile 64k text is redacted quickly', () => {
-  const units = ['\x1b[', '\x1b]', '\x1b]8;', 'ghp_ ', 'ghp_a1b2 ', 'sk-ant- a1b2\n', 'eyJaaaa.', 'eyJaaaa \n', 'eyJ', 'pw ', 'tskey-', '\uFDFA', '\u200b', ' \n', 'a1b2 '];
+  const units = ['\x1b[', '\x1b]', '\x1b]8;', 'ghp_ ', 'ghp_a1b2 ', 'sk-ant- a1b2\n', 'eyJaaaa.', 'eyJaaaa \n', 'eyJ', 'pw ', 'tskey-', '\uFDFA', '\u200b', ' \n', 'a1b2 ', 'a\0b\x1b[0mc​d ', 'ghp_\0a1\x1b[0mb2​', 'a\x1b[0m', 'eyJ\x1b[0m', 'password=\x1b[0m', 'SG.\0', '1\0', 'a\0', 'A1/\0'];
   for (const unit of units) {
     for (const head of ['', 'ghp_', 'eyJaaaa']) {
       const text = head + unit.repeat(Math.ceil(65536 / unit.length));

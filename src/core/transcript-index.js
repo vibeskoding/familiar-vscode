@@ -74,8 +74,10 @@ const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
 const TODO_RESULT = Buffer.from('"task":{"id"');
 const LAUNCH_TAGS = [Buffer.from('"backgroundTaskId"'), Buffer.from('"async_launched"'), Buffer.from('"isAsync":true')];
 
-/** A content that says nothing: an empty list, a blank string, or one blank text block. Sticky: tried at the message's own content only. */
-const BLANK_CONTENT_RE = /"content":(?:\[\]|"(?:\\[nrt]| )*"|\[\{"type":"text","text":"(?:\\[nrt]| )*"\}\])[,}]/y;
+/** A content that says nothing: an empty list, a blank string, or only blank text blocks. Sticky: tried at the message's own content only. */
+const BLANK_CONTENT_RE = /"content":(?:\[\]|"(?:\\[nrt]| )*"|\[(?:\{"type":"text","text":"(?:\\[nrt]| )*"\},?)+\])[,}]/y;
+/** The mark of a mid-turn message's attachment; the record's own type (`attachment`) may be written before or after it. */
+const QUEUED_TYPE = '"type":"queued_command"';
 const OUTPUT_RE = /"output_tokens":(\d{1,12})/;
 const MESSAGE_ID_RE = /"id":"(msg_[A-Za-z0-9_-]{1,80})"/;
 
@@ -87,13 +89,20 @@ function outputOf(view) {
   return { id: id ? id[1] : undefined, n: Number(out[1]) };
 }
 
-/** Whether the line `view` is a person's mid-turn message; a line that does not parse is not. */
+/** Whether the line `view` is a person's mid-turn message with something in it; a line that does not parse is not. */
 function isMidTurnLine(view) {
   try {
-    return isMidTurnMessage(JSON.parse(view.toString('utf8')));
+    const record = JSON.parse(view.toString('utf8'));
+    return isMidTurnMessage(record) && !isBlank(record.attachment.prompt);
   } catch {
     return false;
   }
+}
+
+/** A content with nothing in it to read: a blank string, or a list of blank text blocks only (also the empty list). O(length). */
+function isBlank(content) {
+  const blank = (text) => typeof text === 'string' && text.trim() === '';
+  return Array.isArray(content) ? content.every((block) => block !== null && typeof block === 'object' && block.type === 'text' && blank(block.text)) : blank(content);
 }
 
 /**
@@ -124,7 +133,7 @@ function classify(head, view, big) {
   const time = TIME_RE.exec(text);
   const out = { kind: K.SKIP, type: name, big, uuid: uuid ? uuid[1] : undefined, parent: parent ? parent[1] : undefined, time: time ? Date.parse(time[1]) : undefined };
   const flags = view || head;
-  if (name === 'queued_command') {
+  if (name === 'queued_command' || (name === 'attachment' && flags.includes(QUEUED_TYPE))) {
     // A message delivered mid-turn (queued-command.js). It draws like a prompt and is never a rewind branch. A line over the cap holds pictures.
     out.kind = !view || isMidTurnLine(view) ? K.MIDTURN : K.SKIP;
     if (out.kind === K.MIDTURN && (out.uuid === undefined || out.time === undefined)) fillIdentity(out, doc, view);
@@ -148,12 +157,12 @@ function classify(head, view, big) {
 }
 
 /**
- * What a user record with no tool result is: a notice or nothing for system-injected content (notice.js), else a prompt. A record that
+ * What a user record with no tool result is: a notice or nothing for system-injected content (notice.js), nothing for a blank one, else a prompt. A record that
  * starts with a hidden block (a system reminder) is still a prompt when text the user can read follows it; the page cuts the block out.
  */
 function injectedKind(text, doc, view) {
   const tag = OUTER_TAG_RE.exec(text);
-  if (!tag) return K.USER;
+  if (!tag) return saysNothing(text) ? K.SKIP : K.USER;
   if (notice.isHidden(tag[1])) return view && hasReadableText(doc, view) ? K.USER : K.SKIP;
   return notice.variantOf(tag[1]) ? K.NOTICE : K.USER;
 }
@@ -203,7 +212,7 @@ function shellKind(text, doc, view) {
 
 const kindOfShell = (record) => (record === null ? K.USER : record.kind === 'input' ? K.SHELLIN : K.SHELLOUT);
 
-/** Whether the head of an assistant record shows a blank content: the first `content` key is the message's, one inside a tool's input comes later. */
+/** Whether the head of a user or assistant record shows a blank content: the first `content` key is the message's, one inside a tool's input comes later. */
 function saysNothing(text) {
   BLANK_CONTENT_RE.lastIndex = Math.max(0, text.indexOf('"content":'));
   return BLANK_CONTENT_RE.test(text);

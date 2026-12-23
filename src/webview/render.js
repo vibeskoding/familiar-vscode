@@ -178,7 +178,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
       shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
-    return h('div', { class: `tx-item user${item.afterActions ? ' after-actions' : ''}` }, bubble);
+    return h('div', { class: `tx-item user${item.afterActions ? ' after-actions' : ''}` }, bubble,
+      item.unread ? h('div', { class: 'user-unread' }, icon('info'), h('span', { class: 'note-text', text: unsupportedText(item.unread) })) : undefined);
   }
 
   function actions(item) {
@@ -526,6 +527,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return wrap;
   }
 
+  /** The words of an unsupported row, the type cut for the line. */
+  const unsupportedText = (type) => t('trn.unsupported', { kind: String(type || '?').slice(0, 40) + (String(type || '').length > 40 ? '\u2026' : '') });
+
   function note(cls, glyph, text, action, ...more) {
     return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action, ...more);
   }
@@ -561,10 +565,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
     else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button', 'data-act': 'compact-now', text: t('trn.compactNow') }) : undefined,
       h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));
-    else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'));
+    else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'), item.unread ? h('span', { class: 'note-text', text: unsupportedText(item.unread) }) : undefined);
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }), ...largeBody(item, item.rec, item.size));
-    } else el = note('unsupported', 'info', t('trn.unsupported', { kind: String(item.type || '?').slice(0, 40) + (String(item.type || '').length > 40 ? '\u2026' : '') }));
+    } else el = note('unsupported', 'info', unsupportedText(item.type));
     el.dataset.i = String(item.i);
     el.dataset.k = item.k;
     return el;

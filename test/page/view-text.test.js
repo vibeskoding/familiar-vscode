@@ -45,3 +45,20 @@ test('a mention that stays in the text is drawn: the paths are not taken out of 
   assert.match(bubble, /hosts/);
   await page.close();
 });
+
+test('a document sent with text keeps the bubble and says under it that one item is not shown', { skip }, async () => {
+  const t = new Transcript();
+  t.user([{ type: 'document', source: {} }, { type: 'text', text: 'see the file' }]);
+  t.text('seen');
+  const file = path.join(tempDir('test-view-text-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const stand = new StandIn({ file });
+  const page = await browser.openPage(chrome, server, { width: 600, height: 500 });
+  page.onMessage = stand.attach(page);
+  await browser.load(page);
+  await page.waitFor("document.querySelectorAll('.tx-item.user[data-filled]').length > 0", { what: 'the message' });
+  await page.frames();
+  const drawn = await page.evaluate("JSON.stringify([document.querySelector('.tx-item.user .bubble').textContent, document.querySelector('.tx-item.user .user-unread').textContent])");
+  assert.deepEqual(JSON.parse(drawn), ['see the file', 'Unsupported item: document']);
+  await page.close();
+});

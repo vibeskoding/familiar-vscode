@@ -5,15 +5,16 @@ Byte-exact copy of the shared Familiar conformance corpus (data format: `conform
 | | |
 |---|---|
 | Source | `vibeskoding/familiar-mobile`, folder `conformance/` |
-| Commit | `6c4d89c3faac3538ca567e1eddcb3ba07f22f52d` (`main`, 6c4d89c, merge of PR #16). Final: it replaces every earlier pin (`60cfab7` / `577362ac...`, and the provisional `45f90ba` / `475db32a...`) |
-| `corpusSha256` | `31353f27a290d72dec5611f372d137a3eabf027c32617b697324fdf87deaa355` |
-| Content | 915 cases in 15 suites (`cases/`): the 11 earlier suites, `cacheClock` among them, unchanged; `digestBlock` 140, `digestParse` 198, `digestRows` 112; `workingClock` 84), one fixture (`fixtures/agents/rows-8.json`), `MANIFEST.json` |
+| Commit | `db93eb9d3149f241953ef4c69f06e3bed4f6f62e` (`main`, db93eb9, merge of PR #27). It replaces the pin of `6c4d89c` / `31353f27...` |
+| `corpusSha256` | `c6ac563d318987c59d740802304c3921af9728a8d9386ea3246f851f5be56628` |
+| Content | 1211 cases in 17 suites (`cases/`): the 15 earlier suites unchanged, plus `renderDetect` 199 and `transcriptView` 97, one fixture (`fixtures/agents/rows-8.json`), `MANIFEST.json` |
 | Licence | MIT, copyright Vibeskoding (same owner and licence as this repository) |
 
 Only the data and the manifest are copied here. The node runner and the reference implementation stay in the source
 repository. The loader and runner under `test/core/conformance*.js` are our own small code, adapted from that runner
 (MIT, Vibeskoding).
 
+- Where we deliberately differ from a case, `DIFFERENCES` in `test/core/conformance.test.js` records our result and why.
 - `.gitattributes` marks this folder `-text`: the manifest hashes raw bytes, so a newline conversion would break it.
 - `test/core/conformance-pin.test.js` recomputes `corpusSha256` as `FORMAT.md` defines it (SHA-256 over the sorted
   `<sha256>  <path>` lines of `cases/` and `fixtures/`) and fails on a mismatch with the value pinned there.

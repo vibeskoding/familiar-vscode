@@ -104,6 +104,18 @@ test('the focus of a new tab waits for the page to have the focus, and never tak
   }
 });
 
+test('the focus of a new tab that comes late never takes it from a control the user pressed, so its menu stays', { skip }, async () => {
+  const used = await open();
+  try {
+    await used.page.evaluate('(() => { document.activeElement.blur(); document.body.click(); return true; })()');
+    await used.page.post(protocol.message('composer.focus', { onOpen: true }));
+    await wait(100);
+    assert.equal(await used.page.evaluate('document.activeElement === document.body'), true);
+  } finally {
+    await used.page.close();
+  }
+});
+
 test('a load that ends within 150 ms never shows the bar (and a slower one does)', { skip }, async () => {
   const fast = await open({ early: true });
   try {

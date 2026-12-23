@@ -1700,24 +1700,24 @@
   }
 
   /**
-   * The message box takes the focus of a tab that was just opened. The page may be ready after the user went on (a quick pick, the command palette):
-   * focusing then would close it, so without the focus it waits for the page to get it back, and takes it only if nothing else in the page has it.
+   * The message box takes the focus of a tab that was just opened, and only while the user has done nothing in it. The host asks when the page
+   * is ready, which may be after the user pressed something here (a box focused then closes the menu or popover just opened) or went on to a
+   * quick pick or the command palette (focusing then would close it): without the focus it waits for the page to get it back.
    */
+  let touched = false;
+  for (const own of ['pointerdown', 'keydown', 'click']) document.addEventListener(own, () => { touched = true; }, true);
+  document.addEventListener('focusin', (event) => { if (event.target !== el.text) touched = true; }, true);
+
   function focusOnOpen() {
+    if (touched) return;
     if (document.hasFocus()) {
       el.text.focus();
       return;
     }
-    // The user's own press or a control that takes the focus comes first: a box focused then would close the menu or popover just opened.
-    const waiting = new AbortController();
-    const options = { capture: true, signal: waiting.signal };
-    for (const own of ['pointerdown', 'keydown', 'click']) document.addEventListener(own, () => waiting.abort(), options);
-    document.addEventListener('focusin', (event) => { if (event.target !== el.text) waiting.abort(); }, options);
     // After the task of the focus: an element that brought the focus with it has it by then.
     window.addEventListener('focus', () => setTimeout(() => {
-      if (!waiting.signal.aborted && (!document.activeElement || document.activeElement === document.body)) el.text.focus();
-      waiting.abort();
-    }), { signal: waiting.signal });
+      if (!touched && (!document.activeElement || document.activeElement === document.body)) el.text.focus();
+    }), { once: true });
   }
 
   const handlers = {

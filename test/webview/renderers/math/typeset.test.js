@@ -82,3 +82,21 @@ test('typeset: macros with parameters or \\edef, which grow without bound, are r
   // The hash symbol is no parameter, and a parameter without a definition is Temml's own error.
   assert.match(draw('\\def\\R{\\mathbb{R}} \\# \\R'), /ℝ/);
 });
+
+test('typeset: macros are read as Temml lexes them, so `\\\\#1` and aliases of a definer are caught', () => {
+  // `\\` is one control symbol (a line break), so the `#1` after it is a parameter: 1,216 characters drew 641,224 before this.
+  const names = 'abcdef';
+  let escaped = '';
+  for (let i = 0; i < 6; i++) escaped += `\\newcommand{\\zz${names[i]}}[1]{${i < 5 ? `\\zz${names[i + 1]}{\\\\#1\\\\#1}` : '\\\\#1\\\\#1'}}`;
+  escaped += `\\zza{${'x'.repeat(1000)}}`;
+  const aliased = `\\let\\zd\\def\\zd\\zz#1{\\\\#1\\\\#1\\\\#1\\\\#1}\\zz{${'x'.repeat(2000)}}`;
+  const aliasedEdef = '\\def\\za{xx}\\let\\ze\\edef\\ze\\zb{\\za\\za}\\ze\\zc{\\zb\\zb}\\zc';
+  const starred = '\\newcommand*{\\zf}[1]{\\\\#1\\\\#1}\\zf{x}';
+  for (const tex of [escaped, aliased, aliasedEdef, starred]) {
+    const { error, ms } = timed(() => draw(tex));
+    assert.match(String(error), /macros with parameters or \\edef are not drawn/, tex.slice(0, 40));
+    assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
+  }
+  // A line break, the hash symbol and a plain macro together are still drawn.
+  assert.match(draw('\\def\\R{\\mathbb{R}} a \\\\ b \\# \\R'), /ℝ/);
+});

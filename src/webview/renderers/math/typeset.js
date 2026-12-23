@@ -33,12 +33,43 @@ const MAX_CELLS = 10000;
 /** Tokens the formula's own macros may expand to: each expansion copies a body as long as the formula at most (`\def\a{…}\a\a…`). */
 const MAX_EXPANDED = 100000;
 const MAX_EXPAND = 1000;
-/** The commands that define a macro (Temml's `\def` family, `\newcommand` family and `\let`). */
-const DEFINES = /\\(?:[gex]?def|let|futurelet|global|long|(?:new|renew|provide)command)(?![A-Za-z])/;
+/** The control words that define a macro (Temml's `\def` family, `\newcommand` family, and `\let`/`\futurelet`, which alias any of them). */
+const DEFINERS = new Set(['def', 'gdef', 'edef', 'xdef', 'let', 'futurelet', 'global', 'long', 'newcommand', 'renewcommand', 'providecommand']);
+/** Definers whose body is an expansion: the stored macro can be longer than the formula. */
+const EXPANDING = new Set(['edef', 'xdef']);
+const isWordChar = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '@';
+
+/**
+ * `{ defines, grows }` of `tex`, read as Temml's lexer reads it: `\` and a run of letters (or `@`) is one control word, `\` and any other
+ * character is one control symbol (`\\`, `\#`, `\%`), so `\\#1` is a line break and then a parameter. `defines`: a DEFINERS word is used.
+ * `grows`: a bare `#` (a macro parameter) or an EXPANDING word is. Temml bounds how many expansions run, not what they produce: a parameter
+ * used twice doubles its argument at each step (`\def\a#1{\b{#1#1}}…`: 1,100 characters made 640,000), and `\edef` stores an expansion as a
+ * new body. Anything else Temml reads as `#` comes from a `#` here; a `#` this counts that Temml would not (in a comment, in `\verb`) only
+ * refuses more. O(length).
+ */
+function scanMacros(tex) {
+  let defines = false;
+  let grows = false;
+  for (let at = 0; at < tex.length; at++) {
+    if (tex[at] === '#') grows = true;
+    if (tex[at] !== '\\') continue;
+    let end = at + 1;
+    while (end < tex.length && isWordChar(tex[end])) end++;
+    if (end === at + 1) {
+      at++;
+      continue;
+    }
+    const word = tex.slice(at + 1, end);
+    if (DEFINERS.has(word)) defines = true;
+    if (EXPANDING.has(word)) grows = true;
+    at = end - 1;
+  }
+  return { defines, grows };
+}
 
 /** Temml's options for `tex`: a formula that defines macros may expand them only as often as keeps its output near MAX_EXPANDED tokens. */
 function optionsFor(tex, display) {
-  const maxExpand = DEFINES.test(tex) ? Math.min(MAX_EXPAND, Math.max(1, Math.floor(MAX_EXPANDED / Math.max(tex.length, 1)))) : MAX_EXPAND;
+  const maxExpand = scanMacros(tex).defines ? Math.min(MAX_EXPAND, Math.max(1, Math.floor(MAX_EXPANDED / Math.max(tex.length, 1)))) : MAX_EXPAND;
   return { displayMode: display, throwOnError: true, trust: false, maxSize: MAX_SIZE, maxExpand };
 }
 
@@ -62,18 +93,12 @@ function tableCells(tree) {
 }
 
 /**
- * A macro parameter (`#1`, not the symbol `\#`) or `\edef`/`\xdef`. Temml bounds how many expansions run, not what they produce: a
- * parameter used twice doubles its argument at each step (`\def\a#1{\b{#1#1}}…`, 1,100 characters made 640,000), and `\edef` stores an
- * expansion as a new body. A formula that defines macros with either is not drawn; plain macros (`\def\R{\mathbb{R}}`) are.
- */
-const GROWS = /(?:^|[^\\])#|\\[ex]def(?![A-Za-z])/;
-
-/**
- * Throws when `tex` defines macros that could grow (GROWS), or when its tables would make more cells than MAX_CELLS and than `tex` has
+ * Throws when `tex` defines macros that could grow (scanMacros), or when its tables would make more cells than MAX_CELLS and than `tex` has
  * characters. Parsing is linear; padding is not.
  */
 function checkSize(lib, tex, options) {
-  if (DEFINES.test(tex) && GROWS.test(tex)) throw new Error('macros with parameters or \\edef are not drawn: they can grow without bound');
+  const macros = scanMacros(tex);
+  if (macros.defines && macros.grows) throw new Error('macros with parameters or \\edef are not drawn: they can grow without bound');
   const cells = tableCells(lib.__parse(tex, options));
   if (cells > Math.max(MAX_CELLS, tex.length)) throw new Error(`the formula's tables make ${cells} cells, too many to draw`);
 }
@@ -89,4 +114,4 @@ function toMath(tex, display) {
   return clean(out);
 }
 
-module.exports = { toMath, clean, loaded, optionsFor, checkSize, tableCells, TAGS, MATHML, MAX_CELLS };
+module.exports = { toMath, clean, loaded, optionsFor, checkSize, tableCells, scanMacros, TAGS, MATHML, MAX_CELLS };

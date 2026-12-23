@@ -163,7 +163,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   }
 
   function user(item) {
-    const text = viewText(messageImages.splitImageMentions(item.text).text);
+    // The host took the attached paths out already (`images`, `files`): splitting again would drop a mention that now ends the text, with no chip.
+    const text = viewText(item.text);
     const used = placedImages(text, item.images || 0);
     const parts = promptParts(text, item);
     const shown = text.trim() !== '';

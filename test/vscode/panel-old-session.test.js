@@ -84,6 +84,79 @@ for (const [name, options] of [['finished or stopped job with no process', {}], 
   });
 }
 
+/** Holds the listing read of the next look at the session until the returned function is called: a slow first resume check. */
+function slowNextLook(w) {
+  const input = w.t.panels.composer.input;
+  const real = input.agentRow;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  input.agentRow = async (...args) => {
+    input.agentRow = real;
+    await held;
+    return real(...args);
+  };
+  return release;
+}
+
+test('the order of two messages is the order they were sent in, even when the first resume check is slow: one resume, each written once', async () => {
+  const w = await open();
+  try {
+    const release = slowNextLook(w);
+    w.send('first', 'c1');
+    w.send('second', 'c2');
+    await settle();
+    assert.deepEqual(w.world.sent, [], 'the second waits for the first');
+    release();
+    await waitFor(() => w.world.sent.length === 2, 'both messages');
+    await settle();
+    assert.deepEqual(w.world.sent, [['first', 'c1'], ['second', 'c2']]);
+    assert.equal(w.world.continued.length, 1);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('the resume fails: the messages waiting behind go back too, with no second attempt, and the next one tries again', async () => {
+  const w = await open({ outcome: { ok: false, reason: 'failed' } });
+  try {
+    const release = slowNextLook(w);
+    w.send('first', 'c1');
+    w.send('second', 'c2');
+    await settle();
+    release();
+    await waitFor(() => w.panel.got('input.refused').length === 2, 'both texts back');
+    assert.deepEqual(w.panel.got('input.refused').map((m) => m.clientId), ['c1', 'c2']);
+    assert.deepEqual([w.world.sent, w.world.continued.length], [[], 1]);
+    w.world.outcome = { ok: true };
+    w.send('third', 'c3');
+    await waitFor(() => w.world.sent.length === 1, 'sent');
+    assert.deepEqual([w.world.sent, w.world.continued.length], [[['third', 'c3']], 2]);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('Retry and then a new message: the retried one is written first', async () => {
+  const w = await open();
+  try {
+    const order = [];
+    const input = w.t.panels.composer.input;
+    const { send, retry } = input;
+    input.send = (...args) => { order.push(args[2].clientId); return send(...args); };
+    input.retry = (clientId) => { order.push(clientId); return retry(clientId); };
+    const release = slowNextLook(w);
+    w.panel.send({ v: 1, type: 'composer.retry', clientId: 'c1' });
+    w.send('second', 'c2');
+    await settle();
+    release();
+    await waitFor(() => order.length === 2, 'both');
+    assert.deepEqual(order, ['c1', 'c2']);
+    assert.equal(w.world.continued.length, 1);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
 test('a message sent after the job is listed but before the hand-over returned does not overtake the first', async () => {
   const w = await open();
   try {

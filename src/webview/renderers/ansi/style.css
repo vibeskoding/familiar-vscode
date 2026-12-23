@@ -24,7 +24,8 @@
   padding: 0 var(--familiar-dg-side-pad);
   overflow-x: auto;
   text-align: start;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .ansi-fg-black { color: var(--familiar-ansi-black); }

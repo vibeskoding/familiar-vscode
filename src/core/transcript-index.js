@@ -74,6 +74,8 @@ const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
 const TODO_RESULT = Buffer.from('"task":{"id"');
 const LAUNCH_TAGS = [Buffer.from('"backgroundTaskId"'), Buffer.from('"async_launched"'), Buffer.from('"isAsync":true')];
 
+/** A content that says nothing: an empty list, a blank string, or one blank text block. Sticky: tried at the message's own content only. */
+const BLANK_CONTENT_RE = /"content":(?:\[\]|"(?:\\[nrt]| )*"|\[\{"type":"text","text":"(?:\\[nrt]| )*"\}\])[,}]/y;
 const OUTPUT_RE = /"output_tokens":(\d{1,12})/;
 const MESSAGE_ID_RE = /"id":"(msg_[A-Za-z0-9_-]{1,80})"/;
 
@@ -201,8 +203,15 @@ function shellKind(text, doc, view) {
 
 const kindOfShell = (record) => (record === null ? K.USER : record.kind === 'input' ? K.SHELLIN : K.SHELLOUT);
 
+/** Whether the head of an assistant record shows a blank content: the first `content` key is the message's, one inside a tool's input comes later. */
+function saysNothing(text) {
+  BLANK_CONTENT_RE.lastIndex = Math.max(0, text.indexOf('"content":'));
+  return BLANK_CONTENT_RE.test(text);
+}
+
 /** The kind of an assistant record from its first content block (one record per block is what the CLI writes); parse when the head does not show it. */
 function assistantKind(text, doc, view) {
+  if (saysNothing(text)) return K.SKIP;
   let block = FIRST_BLOCK_RE.exec(text);
   let first = block && block[1];
   if (!first && view) {
@@ -210,8 +219,10 @@ function assistantKind(text, doc, view) {
       const content = (doc || JSON.parse(view.toString('utf8'))).message.content;
       first = typeof content === 'string' ? 'text' : content[0].type;
     } catch {
-      return K.SKIP;
+      first = undefined;
     }
+    // A record whose content cannot be read is drawn as an unsupported item (FC-TRN-24), not left out.
+    if (!first) return K.UNSUPPORTED;
   }
   block = first;
   if (block === 'text') return K.ASSISTANT;

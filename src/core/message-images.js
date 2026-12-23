@@ -19,8 +19,27 @@ const WRAPPER_LINE = /^<\/?pasted_content\b[^>]*>$/;
 
 /** The two lines the CLI's paste wrapper adds around a long paste, anywhere in a message, and the blank lines around it: not shown. */
 const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/gm;
-const EDGE_BLANKS = /^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
-const viewText = (text) => text.replace(PASTE_TAG_LINE, '').replace(EDGE_BLANKS, '');
+const LEADING_BLANKS = /^(?:[ \t]*\r?\n)+/;
+
+/**
+ * `text` without the line breaks and blank lines at its end; blanks on the last line with words stay. A walk from the end: a pattern anchored
+ * at the end only would restart at every line break of the text (quadratic). O(length of the blank end).
+ */
+function dropTrailingBlanks(text) {
+  let end = text.length;
+  for (let at = end; at > 0;) {
+    const char = text[at - 1];
+    if (char === ' ' || char === '\t') at -= 1;
+    else if (char === '\n') {
+      at -= text[at - 2] === '\r' ? 2 : 1;
+      end = at;
+    } else break;
+  }
+  return text.slice(0, end);
+}
+
+/** `text` as shown: no paste wrapper lines, no blank lines at its ends. O(length). */
+const viewText = (text) => dropTrailingBlanks(text.replace(PASTE_TAG_LINE, '').replace(LEADING_BLANKS, ''));
 
 /** True when `name` has the shape of a file Familiar wrote. */
 const isOwnFile = (name) => OWN_FILE.test(name);

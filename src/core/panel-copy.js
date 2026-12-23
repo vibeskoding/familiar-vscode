@@ -286,8 +286,6 @@ const COPY = Object.freeze({
   'code.copy': 'Copy code',
   'code.wrap': 'Wrap lines',
   'code.open': 'Open in editor',
-  'code.more': 'Show more',
-  'code.less': 'Show less',
   'code.mermaid.showSource': 'Show source',
   'code.mermaid.showDiagram': 'Show diagram',
   'code.mermaid.expand': 'Open the diagram in a separate panel',

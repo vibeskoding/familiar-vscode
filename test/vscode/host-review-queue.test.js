@@ -32,6 +32,7 @@ function makeWindow(PanelQueue, { memento, claimsDir }) {
     report: () => undefined, track: () => undefined, sendPendingPictures: async () => undefined, recordOwners: async () => undefined, removeFiles: () => undefined,
     // The job of these windows runs, so Send now has nothing to continue (panel-old-session.test.js covers the other case).
     continueIfStopped: async () => true,
+    takeTurn: () => ({ before: Promise.resolve(), done: () => undefined }),
   };
   const queue = new PanelQueue({ composer, memento, timers: { set: () => ({}), clear: () => undefined } });
   const entry = { state: { sessionId: sid(1) }, disposed: false };

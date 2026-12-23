@@ -277,6 +277,21 @@ test('scans do not overlap and miss nothing: a request written while a scan runs
   assert.equal(seen.requests.length, 2, 'each reported once');
 });
 
+test('scan: the events are read only after a removed request is dealt with, so the hook\'s end event cannot overtake it', async () => {
+  const order = [];
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  const { spool, paths } = await open({ onResolved: () => slow.then(() => order.push('resolved')), onEvent: () => order.push('event') });
+  fs.writeFileSync(paths.req(ID(1)), body(), { mode: 0o600 });
+  await spool.scan();
+  fs.unlinkSync(paths.req(ID(1)));
+  fs.appendFileSync(paths.events, eventLine({ what: 'end', id: ID(1), ev: 'PermissionRequest', reason: 'decided' }));
+  const scanned = spool.scan();
+  setTimeout(release, 50);
+  await scanned;
+  assert.deepEqual(order, ['resolved', 'event']);
+});
+
 test('LATENCY: a request written by the hook reaches onRequest within 50 ms (p95 of 40), through the directory watcher and no timer', { skip: process.platform !== 'linux' }, async () => {
   const dir = path.join(h.tempDir('test-spool-'), 'spool');
   const marks = new Map();

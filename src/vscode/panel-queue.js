@@ -326,7 +326,7 @@ class PanelQueue {
   // ---------- sending an item ----------
 
   /** Take `id` out of the queue and write it through the normal send path; an item that was refused goes back where it was. */
-  async dispatch(entry, id, { again = false } = {}) {
+  async dispatch(entry, id, { again = false, written } = {}) {
     const held = this.of(entry);
     if (held.dispatching.has(id) || !held.queue.has(id)) return;
     held.dispatching.add(id);
@@ -341,13 +341,13 @@ class PanelQueue {
         this.post(entry);
         return;
       }
-      await this.write(entry, id);
+      await this.write(entry, id, written);
     } finally {
       held.dispatching.delete(id);
     }
   }
 
-  async write(entry, id) {
+  async write(entry, id, written = () => undefined) {
     const { composer } = this;
     const held = this.of(entry);
     const sessionId = entry.state.sessionId;
@@ -365,6 +365,7 @@ class PanelQueue {
     composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'sending', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
     composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
     const sending = composer.input.send(sessionId, full, { clientId: item.id });
+    written();
     composer.track();
     const result = await sending;
     if (result.status === 'refused' || result.status === 'noLive' || result.status === 'detach') {
@@ -391,9 +392,14 @@ class PanelQueue {
     const facts = this.composer.state(entry).facts;
     const item = held.queue.list().find((i) => i.id === id);
     if (!item || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
-    // The user's own Send now is a send: a session that is not running is continued first.
-    if (!(await this.composer.continueIfStopped(entry))) return;
-    await this.dispatch(entry, id, { again: item.unconfirmed === true });
+    // The user's own Send now is a send: it takes its place among the messages, and a session that is not running is continued first.
+    const turn = this.composer.takeTurn(entry);
+    try {
+      await turn.before;
+      if (await this.composer.continueIfStopped(entry)) await this.dispatch(entry, id, { again: item.unconfirmed === true, written: turn.done });
+    } finally {
+      turn.done();
+    }
   }
 
   edit(entry, id, text) {

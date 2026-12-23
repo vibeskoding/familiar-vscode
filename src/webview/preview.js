@@ -2,7 +2,8 @@
 // The script of the preview panel (page of `core/preview-viewer.js`). The host sends `{ type: 'show', id, lang, name, source, file, title }`
 // for a block of a reply or a file, again each time the source changes, and `{ type: 'gone' }` when the file is removed. The format is found
 // by the chat page's own detect() and drawn by its own renderer (renderers/registry.js): a picture (`data:image/` only) in an <img>, or a
-// node the format built from text nodes. Show source and Copy are always there; Copy sends no text (the host holds the source).
+// node the format built from text nodes. Show source and Copy are always there; Copy sends no text (the host holds the source). Wrap (on by
+// default) is there on the source view only: a preview always follows the width of the tab.
 const { h } = require('./dom');
 const { createZoomStage } = require('./zoom-stage');
 const { formatFor, createPage } = require('./renderers/registry');
@@ -31,7 +32,7 @@ const button = (name, onClick) => {
 
 const state = { data: undefined, choice: 'preview', failed: false, drawn: false, seq: 0 };
 const stage = h('div', { class: 'dgv-stage', tabindex: '0', role: 'group', 'aria-label': t('prv.stage') });
-const pre = h('pre', { class: 'dgv-source', tabindex: '0' });
+const pre = h('pre', { class: 'dgv-source wrap', tabindex: '0' });
 const colourer = createColourer({ assets, nonce, done: decorateSource });
 const level = h('span', { class: 'dgv-level', role: 'status' });
 const note = h('div', { class: 'dgv-note', role: 'status' });
@@ -46,10 +47,12 @@ const toggle = button('render.showSource', () => {
   if (state.choice === 'preview' && !state.drawn) draw(false);
 });
 const edit = button('prv.edit', () => api.postMessage({ type: 'edit' }));
+const wrapButton = button('code.wrap', () => wrapButton.setAttribute('aria-pressed', String(pre.classList.toggle('wrap'))));
+wrapButton.setAttribute('aria-pressed', 'true');
 const copyButton = button('render.copy', () => copySource());
 const bar = h('div', { class: 'dgv-bar' },
   zoomGroup,
-  h('div', { class: 'dgv-group' }, edit, toggle, copyButton));
+  h('div', { class: 'dgv-group' }, edit, wrapButton, toggle, copyButton));
 root.append(bar, note, stage, pre);
 
 function copySource() {
@@ -83,6 +86,7 @@ function apply() {
   const unhidden = stage.hidden && !source;
   stage.hidden = source;
   pre.hidden = !source;
+  wrapButton.hidden = !source;
   const preview = state.kind === 'json' ? 'prv.showTree' : 'render.showPreview';
   toggle.textContent = t(source ? preview : 'render.showSource');
   // Zoom is for pictures only.

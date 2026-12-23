@@ -8,6 +8,7 @@
 // after MAX_SCAN_LINES lines. Space is O(one line).
 const { openRegular } = require('./util');
 const { splitImageMentions } = require('./message-images');
+const { stripHidden } = require('./notice');
 const { contentOf } = require('./queued-command');
 
 /** The media types the page can draw (and the host protocol accepts). */
@@ -133,7 +134,9 @@ async function pictureOf(file, off, len, n, fromPath = () => undefined) {
     const inline = imageBlocks(doc).length;
     if (n <= inline) return inlinePicture(doc, n);
     const content = contentOf(doc);
-    const text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'text').map((b) => String(b.text)).join('\n\n') : '';
+    // The same text the bubble is made of (hidden blocks cut), so the `@path` lines number the same way.
+    const texts = typeof content === 'string' ? [content] : Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'text').map((b) => String(b.text)) : [];
+    const text = texts.map(stripHidden).filter(Boolean).join('\n\n');
     const k = n - inline - 1;
     const name = splitImageMentions(text).names[k];
     if (name === undefined) return undefined;

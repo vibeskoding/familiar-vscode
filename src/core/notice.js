@@ -22,6 +22,7 @@ const VARIANT_OF_TAG = Object.freeze({
 const MAX_SUMMARY = 200;
 const MAX_DETAIL = 4000;
 const INNER_OPENER_RE = /<([a-z][a-z_-]{0,40})>/g;
+const CLOSER_RE = /<\/([a-z][a-z_-]{0,40})>/g;
 const OUTER_RE = /^\s*<([a-z][a-z_-]{0,40})>/;
 /** Inner tags of a task notification that carry nothing the user reads. */
 const QUIET_TAGS = new Set(['tool-use-id', 'summary', 'status']);
@@ -32,23 +33,20 @@ const RESULT_WRAP_RE = /<\/?(?:tool_use_error|persisted-output)>/g;
 
 /**
  * Calls `visit(tag, inner, start, end)` for each complete `<tag>...</tag>` block whose opener matches `openerRe` (group 1 is the tag), in
- * order; the blocks inside a block are not visited. An opener with no closer after it is not a block, and the search for a closer of that tag
- * is made once. O(length): one pass finds the openers, a closer is looked for only after its opener, and the next opener is looked for
- * after the closer. (A lazy pattern with a back-reference would scan to the end for every unclosed opener: O(openers x length), and text
- * that quotes a tag thousands of times is common in tool output.)
+ * order; the blocks inside a block are not visited. An opener with no closer after it is not a block. O(length): one pass notes the last closer
+ * of each tag, so a closer is searched for only when it is there, and the next opener is looked for after it. (A search, or a lazy pattern
+ * with a back-reference, for every unclosed opener would scan to the end each time: O(openers x length), and text that quotes a tag thousands
+ * of times, or thousands of different tags, is common in tool output.)
  */
 function eachBlock(text, openerRe, visit) {
-  const unclosed = new Set();
+  const lastCloser = new Map();
+  for (const m of text.matchAll(CLOSER_RE)) lastCloser.set(m[1], m.index);
   const re = new RegExp(openerRe.source, 'g');
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const tag = m[1];
-    if (unclosed.has(tag)) continue;
+    if (!(lastCloser.get(tag) >= re.lastIndex)) continue;
     const close = `</${tag}>`;
     const end = text.indexOf(close, re.lastIndex);
-    if (end < 0) {
-      unclosed.add(tag);
-      continue;
-    }
     visit(tag, text.slice(re.lastIndex, end), m.index, end + close.length);
     re.lastIndex = end + close.length;
   }

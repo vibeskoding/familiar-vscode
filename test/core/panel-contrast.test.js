@@ -125,3 +125,17 @@ test('the code block syntax and link colours reach 4.5:1 in every theme kind, an
     for (const name of SYNTAX) assert.ok(![values['path-ink'], values['url-ink']].includes(values[name]), `${kind} ${name}`);
   }
 });
+
+/** HSL saturation of a #RRGGBB colour: a grey is near 0. */
+const saturation = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((at) => channel(hex, at));
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return max === min ? 0 : (max - min) / (1 - Math.abs(max + min - 1));
+};
+
+test('every code token colour but the comment is a visible colour, not a grey, in every theme kind', () => {
+  for (const [kind, [values]] of Object.entries(KINDS)) {
+    for (const name of SYNTAX.filter((n) => n !== 'hl-comment')) assert.ok(saturation(values[name]) >= 0.55, `${kind} ${name} ${values[name]}: saturation ${saturation(values[name]).toFixed(2)}`);
+  }
+});

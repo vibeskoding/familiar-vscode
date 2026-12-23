@@ -11,6 +11,7 @@ const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { watchTables } = require('./table-fit');
+const { liveTail } = require('./live-tail');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { createLinkGesture } = require('./link-gesture');
@@ -465,26 +466,37 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     list.refresh(index, undefined, { host: true });
   }
 
+  /** The view follows the end after the preview changed, unless the reader scrolled up. */
+  function followPreview() {
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
+  }
+
+  /** The drawing of the preview on screen (live-tail.js). */
+  let drawing;
+
   /**
-   * The reply being written, as plain text above the held messages and the working line. It is drawn from the session's screen until the
-   * transcript holds it; an empty text removes it. A growing text is appended, so a selection in it stays.
+   * The reply being written, above the held messages and the working line. It is drawn from the session's screen until the transcript
+   * holds it; an empty text removes it.
    */
   function setPreview(text) {
     let node = tail.querySelector('.tx-live');
+    if (drawing && (!text || drawing.box !== node)) {
+      drawing.dispose();
+      drawing = undefined;
+    }
     if (!text) {
       if (!node) return;
       node.remove();
     } else {
       if (!node) {
-        node = h('div', { class: 'tx-live', role: 'group', 'aria-label': t('trn.live') }, document.createTextNode(''));
+        node = h('div', { class: 'tx-live', role: 'group', 'aria-label': t('trn.live') });
         tail.prepend(node);
       }
-      const written = node.firstChild;
-      if (text.startsWith(written.data)) written.appendData(text.slice(written.data.length));
-      else written.data = text;
+      drawing = drawing || liveTail(node, followPreview);
+      drawing.show(text);
     }
-    list.syncNow();
-    if (list.stick) list.scrollToEnd();
+    followPreview();
   }
 
   /** The pending removal of each bubble that is Sent and waits for its transcript message. */
@@ -1196,6 +1208,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
+    if (drawing) drawing.dispose();
     filesAbort.abort();
     themeWatcher.disconnect();
     unwatchTables();

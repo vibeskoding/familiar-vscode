@@ -47,7 +47,7 @@ async function ensureFolder(dir, fs = nodeFs) {
 class HookSpool {
   /**
    * `dir` is the spool folder. Callbacks: `onRequest({ id, request } | { id, invalid })` once per request file, `onResolved(id)` when a
-   * request file is gone, `onEvent(event)` per events line. `signer` (`{ sign(id, text) }`, see spool-auth.js) signs every decision: the hook
+   * request file is gone (a promise it returns is awaited before the events are read), `onEvent(event)` per events line. `signer` (`{ sign(id, text) }`, see spool-auth.js) signs every decision: the hook
    * prints only a signed one. `windowId` names this window's lease file (`lease/<windowId>`): a spool may be listened to by several windows.
    * Test seams: `fs`, `now`, `scanMs`, `renewMs`, `leaseSeconds`.
    */
@@ -226,12 +226,16 @@ class HookSpool {
       }
     }
     for (const found of await Promise.all(fresh.map((id) => this.readRequest(id)))) if (this.running) this.on.request(found);
+    const resolving = [];
     for (const id of [...this.known]) {
       if (present.has(id)) continue;
       this.known.delete(id);
-      this.on.resolved(id);
+      resolving.push(this.on.resolved(id));
       this.written.delete(id);
     }
+    // The events are read only after this: a callback that still looks at the files must not be overtaken by the hook's own end event, which
+    // would find the decision no longer marked as ours and call it answered elsewhere. A callback that fails does not stop the scan.
+    await Promise.allSettled(resolving);
   }
 
   /**

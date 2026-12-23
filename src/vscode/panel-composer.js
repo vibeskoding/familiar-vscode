@@ -136,6 +136,10 @@ class ComposerState {
     this.resumeCwd = undefined;
     /** The running Continue here, shared by the button and every Send that arrives meanwhile. */
     this.continuing = null;
+    /** The place of the last message that has not been written or given up yet (`takeTurn`), else undefined. */
+    this.writing = undefined;
+    /** How many hand-overs of this tab succeeded: a message that waited behind one looks at the session instead of asking for another. */
+    this.handOvers = 0;
     /** The footer is read at the holder poll rate while the session is read-only (FC-SES-07). */
     this.fast = false;
     this.timer = undefined;
@@ -330,6 +334,10 @@ class PanelComposer {
       const session = { sessionId, cwd: composer.resumeCwd || cwd, name: rows.map((r) => r.name).find(Boolean) };
       composer.continuing = this.claudeHold.continueHere(session)
         .catch(() => ({ ok: false, reason: 'failed' }))
+        .then((outcome) => {
+          if (outcome.ok) composer.handOvers += 1;
+          return outcome;
+        })
         .finally(() => {
           composer.continuing = null;
           this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
@@ -853,7 +861,32 @@ class PanelComposer {
     entry.panel.dispose();
   }
 
+  /**
+   * A message's place among those sent to this tab, taken the moment it arrives: `before` resolves once every earlier one has been written or
+   * given up, with why when the one just ahead could not reach the session. `done(failed)` gives the place up; a second call does nothing.
+   * A quicker look at the session therefore never puts a later message ahead of an earlier one. O(1).
+   */
+  takeTurn(entry) {
+    const composer = this.state(entry);
+    const before = composer.writing || Promise.resolve(undefined);
+    let done;
+    const own = new Promise((resolve) => { done = resolve; });
+    const turn = before.then(() => own);
+    composer.writing = turn;
+    turn.then(() => { if (composer.writing === turn) composer.writing = undefined; });
+    return { before, done };
+  }
+
   async send(entry, msg) {
+    const turn = this.takeTurn(entry);
+    try {
+      await this.sendInTurn(entry, msg, turn);
+    } finally {
+      turn.done();
+    }
+  }
+
+  async sendInTurn(entry, msg, turn) {
     const sessionId = entry.state.sessionId;
     if (!this.active || (!sessionId && !entry.state.draftId)) {
       this.report(entry, msg.clientId, { status: 'noLive' });
@@ -869,11 +902,13 @@ class PanelComposer {
     // A command the panel answers itself is never typed and never queued: its bubble goes.
     if (side && this.commands && !(msg.attachments || []).length && route(side.name, side.rest)) {
       this.panels.post(entry, panelProtocol.message('input.dropped', { clientId: msg.clientId }));
+      turn.done();
       await this.commands.run(entry, side.name);
       return;
     }
     const composer = this.state(entry);
-    let continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
+    const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
+    const since = composer.handOvers;
     // Leaving closes the tab and writes nothing: a starting session does not hold it (a held `/exit` would never go out).
     if ((continues || !sessionId) && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
     // The host holds read-only itself: a page with a stale state would fork a conversation that is open elsewhere. Continuing it here is not that.
@@ -885,29 +920,20 @@ class PanelComposer {
     // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
     // "Send now" skips the queue, except while a new session is still starting: there is nothing to write to yet.
     if ((msg.now !== true || !sessionId) && await this.holdInOrder(entry, msg, text, named)) return;
-    // A session of the Claude Code panel goes through its own hand-over; any other one is looked at now, whatever the footer last said.
-    if (!(composer.facts && composer.facts.claudePanel) && !composer.fromPanel) {
-      const found = await this.continuationFor(entry);
-      if (found.blocked || found.held) {
-        this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: found.held ? 'readonly' : found.blocked.slice(0, 20) }));
-        this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
-        return;
-      }
-      continues = Boolean(found.continues);
-    }
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const files = (msg.attachments || []).map((id) => composer.attachments.items.get(id)).filter(Boolean).map(({ kind, name, path: file, own }) => ({ kind, name, path: file, own: own === true }));
     const record = { text: msg.text, state: 'sending', files };
     composer.pending.set(msg.clientId, record);
-    if (continues) {
-      // Nothing is written until the job is there; on any other outcome the page gets its text back.
-      const outcome = await this.continueHere(entry);
-      if (!outcome.ok) {
-        composer.pending.delete(msg.clientId);
-        this.noteHeld(entry, outcome.reason);
-        this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: outcome.reason.slice(0, 20) }));
-        return;
-      }
+    // What was sent earlier goes first. A message that waited behind one that could not reach the session goes back with it: no second attempt.
+    const failed = await turn.before || await this.reach(entry, continues, since);
+    if (failed) {
+      // Nothing was written: the page gets its text back.
+      turn.done(failed);
+      composer.pending.delete(msg.clientId);
+      if (failed.handOver) this.noteHeld(entry, failed.reason);
+      else this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
+      this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: failed.reason.slice(0, 20) }));
+      return;
     }
     // Kept in saved state until the transcript shows it; a command leaves no prompt record to match, so it is not kept.
     if (!/^\s*[/!]/.test(text)) {
@@ -915,6 +941,8 @@ class PanelComposer {
     }
     const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
     const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
+    // The channel writes in the order it is called, so the next message may go now.
+    turn.done();
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
     this.track();
     const result = await sending;
@@ -955,9 +983,35 @@ class PanelComposer {
     return turn;
   }
 
+  /**
+   * Bring the session within reach of one message: looked at now, whatever the footer last said, and continued when it is not running.
+   * Resolves undefined when it can be written to, else `{ reason, handOver }`; `handOver` says the hand-over itself failed, which is worth a note.
+   * `continues` is what the footer said, for a session of the Claude Code panel, which goes through its own hand-over; `since` is the count of
+   * hand-overs when the message arrived.
+   */
+  async reach(entry, continues, since) {
+    const composer = this.state(entry);
+    let found = { continues };
+    const ofPanel = Boolean(composer.facts && composer.facts.claudePanel) || composer.fromPanel;
+    if (!ofPanel || composer.handOvers !== since) found = await this.continuationFor(entry);
+    if (found.blocked || found.held) return { reason: found.held ? 'readonly' : found.blocked, handOver: false };
+    if (!found.continues) return undefined;
+    const outcome = await this.continueHere(entry);
+    return outcome.ok ? undefined : { reason: outcome.reason, handOver: true };
+  }
+
   async retry(entry, msg) {
-    if (!this.active || !(await this.continueIfStopped(entry))) return;
-    const result = await this.input.retry(msg.clientId);
+    if (!this.active) return;
+    const turn = this.takeTurn(entry);
+    let sending;
+    try {
+      await turn.before;
+      if (!(await this.continueIfStopped(entry))) return;
+      sending = this.input.retry(msg.clientId);
+    } finally {
+      turn.done();
+    }
+    const result = await sending;
     if (result.status === 'unknown') this.note(entry, 'cmp.note.noLive');
     else this.report(entry, undefined, result);
     this.track();

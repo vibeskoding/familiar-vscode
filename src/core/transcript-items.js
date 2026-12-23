@@ -416,14 +416,28 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   const first = docs[0] || {};
   if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0), rec: docs.find((d) => d.big).rec, ...(entry.kind === E.USER ? { prompt: true, ts: first.time } : {}) };
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
-  if (entry.kind === E.USER) return interruptItem(base, first) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
-  if (entry.kind === E.ASSISTANT || entry.kind === E.LARGE) return { ...base, k: 'assistant', ts: first.time, last: entry.last, md: assistantText(first.doc) };
+  if (entry.kind === E.USER) return interruptItem(base, first) || promptItem(base, first);
+  if (entry.kind === E.ASSISTANT || entry.kind === E.LARGE) return replyItem(base, entry, first);
   if (entry.kind === E.NOTICE) return noticeItem(base, first);
   if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
   if (entry.kind === E.COMPACT) return { ...base, k: 'compact', ...compaction(docs) };
-  if (entry.kind === E.SHELL) return shellItem(base, docs) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
+  if (entry.kind === E.SHELL) return shellItem(base, docs) || promptItem(base, first);
   if (entry.kind === E.TOOLS) return { ...base, k: 'tools', ts: first.time, ...groupRows(docs, ctx) };
   return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
+}
+
+/** A prompt, or an unsupported item (FC-TRN-24) when its record holds no words, picture or file to draw: never an empty bubble. */
+function promptItem(base, first) {
+  const prompt = userText(first.doc);
+  if (prompt.text.trim() || prompt.images || prompt.files) return { ...base, k: 'user', ts: first.time, ...prompt };
+  const unknown = blocksOf(first.doc).find((b) => typeof b.type === 'string' && b.type !== 'text');
+  return { ...base, k: 'unsupported', type: unknown ? visibleLine(unknown.type) : 'user' };
+}
+
+/** A reply, or an unsupported item when its record holds no text at all (a blank text is not indexed, see transcript-index.js). */
+function replyItem(base, entry, first) {
+  if (!blocksOf(first.doc).some((b) => b.type === 'text' && typeof b.text === 'string')) return { ...base, k: 'unsupported', type: 'assistant' };
+  return { ...base, k: 'assistant', ts: first.time, last: entry.last, md: assistantText(first.doc) };
 }
 
 /** Rows of a group: full rows for the parsed records, then stubs for the calls the index saw but the host did not parse (`ctx.stubs`). */

@@ -1,6 +1,6 @@
 'use strict';
-// Code blocks in a real browser (owner request 2026-12-22): header with language or file name and Copy, Wrap, Open in editor; long blocks collapse
-// and the header stays in view; syntax colours in every language and theme kind; paths and addresses inside are links that leave the text untouched.
+// Code blocks in a real browser (owner request 2026-12-22): header with language or file name and Copy, Wrap, Open in editor; a long block shows
+// every line (owner, 2026-12-23: no fold) and its header stays in view; syntax colours in every language and theme kind; paths and addresses inside are links that leave the text untouched.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -9,8 +9,6 @@ const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const protocol = require('../../src/core/panel-protocol');
 const { LANGUAGES } = require('../../src/webview/languages');
-const { CODE_LINES } = require('../../src/webview/renderers/code');
-const { SIZES } = require('../../src/core/panel-tokens');
 const browser = require('./browser');
 const { StandIn } = require('./stand-in');
 const { DARK } = require('./dark-theme');
@@ -70,7 +68,7 @@ const press = async (page, selector) => {
 };
 
 for (const width of [320, 900]) {
-  test(`${width} px: header with file name and three buttons; wrapped by default, wrap, show more and open in editor work; the page never scrolls sideways`, { skip }, async () => {
+  test(`${width} px: header with file name and three buttons; wrapped by default, wrap and open in editor work; every line shows; the page never scrolls sideways`, { skip }, async () => {
     const { page, stand, done } = await open(`\`\`\`js:src/core/model.js\n${CODE}\n\`\`\``, { width });
     try {
       await page.waitFor("document.querySelector('figure.code a.code-url') && document.querySelector('.code-body .fpath[data-linked]')", { what: 'the links' });
@@ -80,18 +78,12 @@ for (const width of [320, 900]) {
       assert.equal(rest.name, 'src/core/model.js');
       assert.deepEqual([rest.inside, rest.pageSideways, rest.sideways, rest.weight], [true, false, false, '400'], 'wrapped by default');
       assert.ok(rest.size < rest.text, `${rest.size} under ${rest.text}`);
-      assert.ok(rest.full > rest.body && rest.body === CODE_LINES * parseFloat(SIZES['tx-code-line']) + 2 * parseFloat(SIZES['tx-bubble-pad-x']), `collapsed: ${rest.body} of ${rest.full}`);
+      assert.ok(rest.body >= rest.full - 1, `every line shows: ${rest.body} of ${rest.full}`);
+      assert.equal(await page.evaluate("document.querySelector('figure.code [data-code=\"more\"]')"), null, 'no Show more');
       await press(page, '.code-wrap');
       assert.equal((await page.evaluate(state)).sideways, true, 'wrap switched off');
       assert.equal(await page.evaluate("document.querySelector('.code-wrap').getAttribute('aria-pressed')"), 'false');
       await press(page, '.code-wrap');
-      await press(page, '.code-more');
-      const opened = await page.evaluate(state);
-      assert.ok(opened.body >= opened.full - 1, 'all shown');
-      assert.equal(await page.evaluate("document.querySelector('.code-more').textContent"), 'Show less');
-      // The header stays in view while the long block scrolls.
-      const stuck = await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); const f = document.querySelector('figure.code'); s.scrollTop += f.getBoundingClientRect().top - s.getBoundingClientRect().top + 300; return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { const head = f.querySelector('.code-head').getBoundingClientRect(); const hit = document.elementFromPoint(head.right - 10, head.top + head.height / 2); done({ head: head.top, fig: f.getBoundingClientRect().top, view: s.getBoundingClientRect().top, onTop: Boolean(hit && hit.closest('.code-head')) }); }))); })()");
-      assert.ok(stuck.fig < stuck.head && stuck.head >= stuck.view && stuck.onTop, JSON.stringify(stuck));
       await press(page, '.code-open');
       const [message] = sent(stand, 'code.open');
       assert.deepEqual([message.language, message.text], ['js', CODE]);
@@ -182,63 +174,70 @@ test('a path in a block is underlined only under the pointer, with keyboard focu
   }
 });
 
-/** The drawn text of a folded block against the fold: how many whole lines show and whether any line is cut by the edge. */
-const FOLD = (selector) => `(() => { const f = document.querySelector('${selector}'); const code = f.querySelector('pre > code'); const edge = code.getBoundingClientRect();
-  const range = document.createRange(); range.selectNodeContents(code); const rects = [...range.getClientRects()].filter((r) => r.height > 0);
-  const lines = (list) => new Set(list.map((r) => Math.round((r.top + r.bottom) / 2 / 8))).size;
-  const more = f.querySelector(':scope > [data-code="more"]');
-  return { height: edge.height, line: parseFloat(getComputedStyle(code).lineHeight), cut: rects.filter((r) => r.top < edge.bottom - 1 && r.bottom > edge.bottom + 0.5).length,
-    shown: lines(rects.filter((r) => r.bottom <= edge.bottom + 0.5)), more: more.checkVisibility() }; })()`;
+/** How much of the text of `selector`'s `pre > code` is on screen at full height: every drawn line, none cut, no fold button. */
+const WHOLE = (selector) => `(() => { const f = document.querySelector('${selector}'); const code = f.querySelector('pre > code'); const range = document.createRange(); range.selectNodeContents(code);
+  const rects = [...range.getClientRects()].filter((r) => r.height > 0); const last = Math.max(...rects.map((r) => r.bottom)); const box = code.closest('pre').getBoundingClientRect();
+  return { all: last <= box.bottom + 0.5, lines: new Set(rects.map((r) => Math.round(r.top))).size, more: Boolean(f.querySelector('[data-code="more"]')) }; })()`;
 const MIXED = ['short', `words ${'wide '.repeat(80)}`, 'emoji \u{1F600}✅ and 中文 ไทย fallback fonts', ...Array.from({ length: 30 }, (_, n) => `line ${n} \u{1F680} 中`)].join('\n');
 
-for (const [width, size] of [[320, '11.75px'], [520, '13px'], [900, '10.5px']]) {
-  test(`${width} px at ${size}: a folded block shows ten whole drawn lines, wrapped or not, and Show more shows all`, { skip }, async () => {
-    const { page, done } = await open(`\`\`\`\n${MIXED}\n\`\`\``, { width, height: 900, states: {} });
+for (const width of [320, 900]) {
+  test(`${width} px: a long block shows every line, wrapped or not, with no Show more, and its header stays in view`, { skip }, async () => {
+    const filler = 'Filler paragraph.\n\n';
+    const { page, done } = await open(`${filler.repeat(10)}\`\`\`\n${MIXED}\n\`\`\`\n\n${filler.repeat(30)}`, { width, height: 420, states: {} });
     try {
-      await page.evaluate(`(() => { document.documentElement.style.setProperty('--familiar-tx-code-size', '${size}'); return true; })()`);
-      await page.waitFor("document.querySelector('figure.code .code-more').checkVisibility()", { what: 'the fold' });
       for (const wrapped of [true, false]) {
-        const m = await page.evaluate(FOLD('figure.code'));
-        assert.deepEqual([m.height, m.cut, m.shown, m.more], [CODE_LINES * m.line, 0, CODE_LINES, true], `wrapped ${wrapped}: ${JSON.stringify(m)}`);
+        await page.frames();
+        const m = await page.evaluate(WHOLE('figure.code'));
+        assert.deepEqual([m.all, m.more, m.lines >= MIXED.split('\n').length], [true, false, true], `wrapped ${wrapped}: ${JSON.stringify(m)}`);
         await press(page, '.code-wrap');
       }
-      await press(page, '.code-more');
-      const all = await page.evaluate(FOLD('figure.code'));
-      assert.ok(all.height > CODE_LINES * all.line && all.cut === 0, JSON.stringify(all));
+      // Scrolled into the middle of the block: the header, with Copy and Wrap, is still in the view, under the pinned prompt.
+      await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop += document.querySelector('figure.code').getBoundingClientRect().top - s.getBoundingClientRect().top + 200; return true; })()");
+      await page.frames();
+      const head = await page.evaluate("(() => { const h = document.querySelector('.code-head').getBoundingClientRect(); const s = document.getElementById('tx-scroller').getBoundingClientRect(); return { inView: h.top >= s.top - 0.5 && h.bottom <= s.bottom + 0.5 }; })()");
+      assert.equal(head.inView, true, 'the header sticks while the block scrolls past');
     } finally {
       await done();
     }
   });
 }
 
-test('one long source line folds once it wraps past ten drawn lines, and not when wrap is off; ten lines do not fold', { skip }, async () => {
-  const ten = Array.from({ length: CODE_LINES }, (_, n) => `v${n}`).join('\n');
-  const { page, done } = await open(`\`\`\`\n${'word '.repeat(200)}\n\`\`\`\n\n\`\`\`\n${ten}\n\`\`\``, { width: 320, states: {} });
+test('a drawn format has Wrap only on its source view (on by default); the source shows every line; the preview has none and follows the width', { skip }, async () => {
+  const rows = ['a,b', ...Array.from({ length: 40 }, (_, n) => `${n},${'long '.repeat(n === 3 ? 60 : 1)}`)].join('\n');
+  const { page, done } = await open(`\`\`\`csv\n${rows}\n\`\`\``, { width: 420, height: 900, states: {}, block: 'figure.rnd' });
   try {
-    await page.waitFor("document.querySelector('figure.code .code-more').checkVisibility()", { what: 'the fold' });
-    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('figure.code .code-more')].map((e) => e.checkVisibility())"), [true, false]);
-    await press(page, '.code-wrap');
-    await page.waitFor("!document.querySelector('figure.code .code-more').checkVisibility()", { what: 'no fold for one unwrapped line' });
+    await page.waitFor("document.querySelector('figure.rnd[data-view=\"preview\"] .rnd-box').childElementCount > 0", { what: 'the table' });
+    const wrap = "document.querySelector('figure.rnd [data-code=\"wrap\"]')";
+    const fits = "(() => { const f = document.querySelector('figure.rnd'); const e = f.querySelector(f.dataset.view === 'source' ? '.rnd-source' : '.rnd-box'); return { wide: e.scrollWidth > e.clientWidth + 1, inside: e.getBoundingClientRect().right <= f.getBoundingClientRect().right + 0.5 }; })()";
+    assert.deepEqual([await page.evaluate(`Boolean(${wrap}) && ${wrap}.checkVisibility()`), (await page.evaluate(fits)).inside], [false, true], 'no Wrap on the preview');
+    await press(page, '.rnd-toggle');
+    await page.frames();
+    assert.deepEqual([await page.evaluate(`${wrap}.checkVisibility()`), await page.evaluate(`${wrap}.getAttribute('aria-pressed')`), await page.evaluate(`${wrap}.getAttribute('aria-label')`)], [true, 'true', 'Wrap lines']);
+    const source = await page.evaluate(WHOLE('figure.rnd'));
+    assert.deepEqual([source.all, source.more], [true, false], JSON.stringify(source));
+    assert.equal((await page.evaluate(fits)).wide, false, 'wrapped by default');
+    await press(page, 'figure.rnd [data-code="wrap"]');
+    await page.frames();
+    assert.deepEqual([await page.evaluate(`${wrap}.getAttribute('aria-pressed')`), (await page.evaluate(fits)).wide], ['false', true], 'wrap off scrolls sideways inside the box');
+    await press(page, '.rnd-toggle');
+    assert.equal(await page.evaluate(`${wrap}.checkVisibility()`), false, 'hidden again on the preview');
+    await press(page, '.rnd-toggle');
+    assert.equal(await page.evaluate(`${wrap}.getAttribute('aria-pressed')`), 'false', 'the choice is kept');
   } finally {
     await done();
   }
 });
 
-test('a drawn format folds only while it shows its source', { skip }, async () => {
-  const rows = ['a,b', ...Array.from({ length: 40 }, (_, n) => `${n},${n}`)].join('\n');
-  const { page, done } = await open(`\`\`\`csv\n${rows}\n\`\`\``, { height: 900, states: {}, block: 'figure.rnd' });
+test('shell commands, flags, strings, variables, literals and builtins are each drawn in a colour of their own, in dark and light', { skip }, async () => {
+  const { page, done } = await open('```bash\ngrep -rn "x" "$HOME" # find\nexport A=true\n```\n\n```js\nconst a = f(true, 1, "s");\n```', { states: {} });
   try {
-    await page.waitFor("document.querySelector('figure.rnd[data-view=\"preview\"] .rnd-box').childElementCount > 0", { what: 'the table' });
-    await page.frames();
-    assert.equal(await page.evaluate("Boolean(document.querySelector('figure.rnd > .code-more'))"), false, 'the drawn table keeps its own size');
-    await press(page, '.rnd-toggle');
-    await page.waitFor("document.querySelector('figure.rnd > .code-more').checkVisibility()", { what: 'the fold of the source' });
-    const m = await page.evaluate(FOLD('figure.rnd'));
-    assert.deepEqual([m.height, m.cut, m.shown], [CODE_LINES * m.line, 0, CODE_LINES], JSON.stringify(m));
-    await press(page, 'figure.rnd > .code-more');
-    assert.ok((await page.evaluate(FOLD('figure.rnd'))).height > CODE_LINES * m.line);
-    await press(page, '.rnd-toggle');
-    assert.equal(await page.evaluate("document.querySelector('figure.rnd > .code-more').checkVisibility()"), false, 'no button on the drawn view');
+    await page.waitFor("document.querySelectorAll('.code-body .hljs-built_in').length && document.querySelector('.code-body .hljs-literal')", { what: 'the colours' });
+    for (const kind of ['vscode-dark', 'vscode-light']) {
+      const colours = await page.evaluate(`(() => { document.body.className = '${kind}'; const c = (s) => getComputedStyle(document.querySelector(s)).color;
+        return { plain: c('.code-body code'), builtin: c('.code-body .hljs-built_in'), flag: c('.code-body .hljs-attr'), string: c('.code-body .hljs-string'), variable: c('.code-body .hljs-variable'), literal: c('.code-body .hljs-literal'), comment: c('.code-body .hljs-comment'), keyword: c('.code-body .hljs-keyword') }; })()`);
+      const distinct = ['plain', 'builtin', 'flag', 'string', 'variable', 'literal', 'comment', 'keyword'].map((k) => colours[k]);
+      assert.equal(new Set(distinct).size, distinct.length, `${kind}: ${JSON.stringify(colours)}`);
+    }
   } finally {
     await done();
   }
@@ -281,9 +280,6 @@ for (const size of [2000, 20000, 200000]) {
       // Buffered: the long tasks of the load and the first draw count too.
       await page.evaluate(`(() => { window.__long = []; window.__drawn = performance.now(); new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push([Math.round(e.duration), e.startTime > window.__drawn ? 'colouring' : 'load']); }).observe({ type: 'longtask', buffered: true }); return true; })()`);
       const started = Date.now();
-      // A folded block draws ten lines: the reader opens it to see the rest.
-      await page.waitFor("document.querySelector('figure.code .code-more').checkVisibility()", { what: 'the fold' });
-      await press(page, '.code-more');
       // A block over 40,000 characters is laid out in chunks (renderers/code), each coloured when it comes near the view; a smaller one is one
       // element. So the reader goes to what is still plain.
       await page.waitFor("(() => { const c = document.querySelector('.code-body code'); const chunks = c.querySelectorAll(':scope > .code-chunk'); const done = (e) => e.classList.contains('hljs') && (e.querySelector('.hl-piece') ? [...e.childNodes].every((n) => n.nodeType === 1) : Boolean(e.querySelector('.hljs-keyword'))); const left = [...(chunks.length ? chunks : [c])].find((e) => !done(e)); if (left) left.scrollIntoView({ block: 'center' }); return !left; })()", { what: 'all coloured', ms: 60000 });

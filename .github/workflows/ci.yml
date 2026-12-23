@@ -182,7 +182,8 @@ jobs:
 
       - name: Show the processes the reaper left alone
         if: always() && runner.os == 'Windows'
-        run: cat .cache/reaper.log 2>/dev/null || echo 'reaper: nothing left alone'
+        run: |
+          cat .cache/reaper.log 2>/dev/null || echo 'reaper: nothing left alone'
 
       # A failed run keeps its folder under .cache/e2e/run-*: result list, one screenshot per failed test, the VS Code
       # logs (suite window and reload-check window) and the calls the fake CLI and the chat panel stand-in received. Only

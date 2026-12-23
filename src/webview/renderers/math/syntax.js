@@ -58,9 +58,10 @@ function bodyOf(raw) {
 /**
  * A `$`, or a place marked's plain text stops at or after (its GFM text rule: `\ < ! [ ` * ~ _`, a web address, `www.`, an email or
  * `mailto:` before its `@` or colon, two spaces before a line break). Every one is a stop: without `_`, `@` and the addresses, a reply
- * such as `_a_a…` was searched to its end once per piece of text, quadratic (64,000 characters took 2 s).
+ * such as `_a_a…` was searched to its end once per piece of text, quadratic (64,000 characters took 2 s). The line-break stop is tried
+ * only where a run of spaces starts: tried at every space of a long run that ends in no line break, it was quadratic too (64,000: 3.8 s).
  */
-const DOLLAR_OR_STOP = /[$\\<![`*~_@]|(?<![a-zA-Z])(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|(?<![^\s*_~(])www\.|(?:mailto|xmpp):| {2,}\n/g;
+const DOLLAR_OR_STOP = /[$\\<![`*~_@]|(?<![a-zA-Z])(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|(?<![^\s*_~(])www\.|(?:mailto|xmpp):|(?<! ) {2,}\n/g;
 
 /**
  * Where marked must cut its plain text so the inline tokenizer gets a turn: a `$` that could open math (`\(` needs no cut, marked stops

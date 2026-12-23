@@ -1,23 +1,27 @@
 'use strict';
-// The size guard in front of Temml (appsec, 2026-12-23): a matrix whose rows Temml pads to the widest one, or macros that copy a long body,
-// made millions of nodes from a few kilobytes (4,000 characters: 6 s; 8,000: out of memory). Checked with the same Temml build the page
-// loads (dist/webview/temml.js is node_modules/temml/dist/temml.min.js), the way toMath calls it.
+// The size guards in front of Temml (appsec, 2026-12-23): a matrix whose rows Temml pads to the widest one made millions of cells from a few
+// kilobytes (4,000 characters: 6 s; 8,000: out of memory), and macros produced 600,000 characters of output from one kilobyte in every way
+// the text tests of earlier commits missed (`\\#1`, `\verb`, `\tag`). Checked with the same Temml build the page loads
+// (dist/webview/temml.js is node_modules/temml/dist/temml.min.js), the way toMath calls it, budget (budget.js) included.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const vm = require('vm');
-const { optionsFor, checkSize, tableCells, MAX_CELLS } = require('../../../../src/webview/renderers/math/typeset');
+const { optionsFor, checkSize, tableCells, producedLimit, MAX_CELLS } = require('../../../../src/webview/renderers/math/typeset');
+const { install, withBudget, produced } = require('../../../../src/webview/renderers/math/budget');
 
 const sandbox = {};
 vm.runInNewContext(fs.readFileSync(require.resolve('temml/dist/temml.min.js'), 'utf8'), sandbox);
 const temml = sandbox.temml;
 const FACTOR = Number(process.env.FAMILIAR_BUDGET_FACTOR) || 1;
 
-/** What toMath does, as a string: the guard, then Temml. */
+install(temml);
+
+/** What toMath does, as a string: the table check, then Temml under the budget. */
 function draw(tex) {
-  const options = optionsFor(tex, true);
+  const options = optionsFor(true);
   checkSize(temml, tex, options);
-  return temml.renderToString(tex, options);
+  return withBudget(producedLimit(tex), () => temml.renderToString(tex, options));
 }
 const timed = (fn) => {
   const start = process.hrtime.bigint();
@@ -34,6 +38,9 @@ const matrix = (body) => `\\begin{matrix}${body}\\end{matrix}`;
 test('typeset: the page build of Temml has the parser the guard reads', () => {
   assert.equal(typeof temml.__parse, 'function');
   assert.equal(tableCells(temml.__parse(matrix('a&b\\\\c&d&e'), {})), 6);
+  // The budget's hooks sit on the expander of this very build: installing twice is a no-op, and another shape of Temml is refused.
+  install(temml);
+  assert.throws(() => install({ __parse: () => [] }), /no macro expander to budget/);
 });
 
 test('typeset: a padded matrix is refused at once, a full one is drawn', () => {
@@ -55,65 +62,59 @@ test('typeset: the cell limit, its boundary and nested tables', () => {
   assert.equal(tableCells(temml.__parse(matrix(`${inner}&${inner}`), {})), 2 + 4 + 4);
 });
 
-test('typeset: macros that copy a long body are stopped early; ordinary macros work', () => {
-  const bomb = timed(() => draw(`\\def\\a{${'x'.repeat(4000)}}${'\\a'.repeat(1000)}`));
-  assert.match(String(bomb.error), /Too many expansions/);
-  assert.ok(bomb.ms < 300 * FACTOR, `${bomb.ms.toFixed(0)} ms`);
-  assert.match(draw('\\def\\R{\\mathbb{R}} \\R^n \\times \\R^m'), /ℝ/);
-  assert.match(draw('\\newcommand{\\half}{\\frac12} \\half + \\half'), /<mfrac/);
-  // No macro of its own: Temml's default limit, so a long ordinary formula is unaffected.
-  assert.equal(optionsFor('x+'.repeat(20000), false).maxExpand, 1000);
-  assert.equal(optionsFor(`\\def\\a{x}${'x'.repeat(20000)}`, false).maxExpand, 4);
+const REFUSED = /the formula's macros make more than \d+ tokens, too many to draw/;
+const chain = (define, prefix = '') => {
+  let tex = '';
+  for (let i = 0; i < 6; i++) tex += `${prefix}${define('abcdef'[i], i < 5 ? `\\zz${'abcdef'[i + 1]}{#1#1}` : '#1#1')}`;
+  return `${tex}\\zza{${'x'.repeat(1000)}}`;
+};
+
+test('typeset: every macro blow-up found so far is stopped by the budget, at once', () => {
+  const attacks = {
+    // A long body copied a thousand times.
+    'copied body': `\\def\\a{${'x'.repeat(4000)}}${'\\a'.repeat(1000)}`,
+    // A parameter used twice at each of six levels (1,100 characters drew 640,000).
+    'doubling #1': chain((n, body) => `\\def\\zz${n}#1{${body}}`),
+    'one body, 500 copies': `\\def\\b#1{${'#1'.repeat(500)}}\\b{${'x'.repeat(2000)}}`,
+    // `\\` is one control symbol, so `\\#1` is a line break and a parameter (1,216 characters drew 641,224).
+    '\\\\#1 in \\newcommand': chain((n, body) => `\\newcommand{\\zz${n}}[1]{${body.replace(/#1/g, '\\\\#1')}}`),
+    '\\let alias of \\def': `\\let\\zd\\def\\zd\\zz#1{${'#1'.repeat(200)}}\\zz{${'x'.repeat(2000)}}`,
+    '\\edef doubling': `\\def\\za{xx}\\let\\ze\\edef${Array.from({ length: 20 }, (_, i) => `\\ze\\zy${'abcdefghijklmnopqrst'[i]}{${i ? `\\zy${'abcdefghijklmnopqrst'[i - 1]}` : '\\za'}${i ? `\\zy${'abcdefghijklmnopqrst'[i - 1]}` : '\\za'}}`).join('')}\\zyt`,
+    // Temml ends `\verb\a\` at the second backslash, so `\def` follows (1,180 characters drew 640,330).
+    '\\verb then \\def': chain((n, body) => `\\verb\\a\\\\def\\zz${n}#1{${body}}`),
+    '\\verb* then \\def': chain((n, body) => `\\verb*\\a\\\\def\\zz${n}#1{${body}}`),
+    // `\tag` defines `\df@tag` with no definer word in the text (4,113 characters drew 609,418).
+    '\\tag then \\df@tag': `\\tag{${'x'.repeat(2000)}}${'\\df@tag'.repeat(300)}`,
+    '\\tag* then \\df@tag': `\\tag*{${'y'.repeat(2000)}}${'\\df@tag '.repeat(500)}`,
+  };
+  for (const [name, tex] of Object.entries(attacks)) {
+    const { error, ms } = timed(() => draw(tex));
+    assert.match(String(error), new RegExp(`${REFUSED.source}|Too many expansions`), name);
+    assert.ok(ms < 300 * FACTOR, `${name}: ${ms.toFixed(0)} ms`);
+  }
 });
 
-test('typeset: macros with parameters or \\edef, which grow without bound, are refused at once', () => {
-  const names = 'abcdef';
-  let doubling = '';
-  for (let i = 0; i < 6; i++) doubling += `\\def\\${names[i]}#1{${i < 5 ? `\\${names[i + 1]}{#1#1}` : '#1#1'}}`;
-  doubling += `\\a{${'x'.repeat(1000)}}`;
-  const copies = `\\def\\b#1{${'#1'.repeat(500)}}\\b{${'x'.repeat(2000)}}`;
-  const edef = '\\def\\a{xx}\\edef\\b{\\a\\a}\\edef\\c{\\b\\b}\\c';
-  const newcommand = '\\newcommand{\\f}[1]{#1#1}\\f{x}';
-  for (const tex of [doubling, copies, edef, newcommand]) {
-    const { error, ms } = timed(() => draw(tex));
-    assert.match(String(error), /macros with parameters or \\edef are not drawn/, tex.slice(0, 40));
-    assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
-  }
-  // Fails closed: with a definer, even the hash symbol `\\#` is refused (rare; the source stays); without one it is drawn.
-  assert.throws(() => draw('\\def\\R{\\mathbb{R}} \\# \\R'), /not drawn/);
-  assert.match(draw('\\mathbb{R} \\# x'), /ℝ/);
-});
-
-test('typeset: macros are read as Temml lexes them, so `\\\\#1` and aliases of a definer are caught', () => {
-  // `\\` is one control symbol (a line break), so the `#1` after it is a parameter: 1,216 characters drew 641,224 before this.
-  const names = 'abcdef';
-  let escaped = '';
-  for (let i = 0; i < 6; i++) escaped += `\\newcommand{\\zz${names[i]}}[1]{${i < 5 ? `\\zz${names[i + 1]}{\\\\#1\\\\#1}` : '\\\\#1\\\\#1'}}`;
-  escaped += `\\zza{${'x'.repeat(1000)}}`;
-  const aliased = `\\let\\zd\\def\\zd\\zz#1{\\\\#1\\\\#1\\\\#1\\\\#1}\\zz{${'x'.repeat(2000)}}`;
-  const aliasedEdef = '\\def\\za{xx}\\let\\ze\\edef\\ze\\zb{\\za\\za}\\ze\\zc{\\zb\\zb}\\zc';
-  const starred = '\\newcommand*{\\zf}[1]{\\\\#1\\\\#1}\\zf{x}';
-  for (const tex of [escaped, aliased, aliasedEdef, starred]) {
-    const { error, ms } = timed(() => draw(tex));
-    assert.match(String(error), /macros with parameters or \\edef are not drawn/, tex.slice(0, 40));
-    assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
-  }
-  // A line break and a plain macro together are still drawn.
-  assert.match(draw('\\def\\R{\\mathbb{R}} a \\\\ b \\R'), /ℝ/);
-});
-
-test('typeset: a definer hidden behind \\verb or \\verb* is refused all the same (substring tests, no lexer imitation)', () => {
-  // Temml ends `\verb\a\` at the second backslash, so `\def` follows: 1,180 characters drew 640,330 before this.
-  const names = 'abcdef';
-  for (const verb of ['\\verb', '\\verb*']) {
-    let tex = '';
-    for (let i = 0; i < 6; i++) tex += `${verb}\\a\\\\def\\zz${names[i]}#1{${i < 5 ? `\\zz${names[i + 1]}{#1#1}` : '#1#1'}}`;
-    tex += `\\zza{${'x'.repeat(1000)}}`;
-    const { error, ms } = timed(() => draw(tex));
-    assert.match(String(error), /macros with parameters or \\edef are not drawn/, verb);
-    assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
-  }
-  // Failing closed: a `\let` with a definer is refused even without a parameter; a definer alone with plain macros is drawn.
-  assert.throws(() => draw('\\def\\za{x}\\let\\zb\\za \\zb'), /not drawn/);
+test('typeset: ordinary macros, parameters, \\edef and the hash symbol draw again', () => {
+  assert.match(draw('\\def\\R{\\mathbb{R}} \\R^n \\times \\R^m \\# x'), /ℝ/);
   assert.match(draw('\\newcommand{\\half}{\\frac12} \\half \\\\ \\half'), /<mfrac/);
+  assert.match(draw('\\newcommand{\\f}[1]{#1#1}\\f{x}'), /<mi>x<\/mi><mi>x<\/mi>/);
+  assert.match(draw('\\newcommand{\\zf}[1]{\\\\#1\\\\#1}\\zf{x}'), /x/);
+  assert.match(draw('\\def\\a{xx}\\edef\\b{\\a\\a}\\edef\\c{\\b\\b}\\c'), /x/);
+  assert.match(draw('\\def\\za{x}\\let\\zb\\za \\zb'), /x/);
+  assert.match(draw('x = 1 \\tag{a} '), /a/);
+  // Built-in macros up to Temml's own count of expansions (1,000) stay inside the budget.
+  assert.match(draw('a \\ne b \\le c \\iff '.repeat(50)), /≠/);
+});
+
+test('typeset: the budget counts a body and each pasted argument, before Temml copies them', () => {
+  const tok = (text) => ({ text });
+  // `\def\a#1{x#1#1}` is stored reversed: 1 # 1 # x.
+  const expansion = { tokens: ['1', '#', '1', '#', 'x'].map(tok), numArgs: 1 };
+  assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), 1 + 3 + 3);
+  assert.equal(produced({ tokens: ['#', '#', 'x'].map(tok), numArgs: 0 }, []), 2);
+  assert.equal(produced({ tokens: [], numArgs: 0 }, []), 0);
+  // At the limit and one past it.
+  const at = (n) => withBudget(n, () => temml.__parse(`\\def\\a{${'x'.repeat(10)}}\\a`, {}));
+  assert.doesNotThrow(() => at(10));
+  assert.throws(() => at(9), REFUSED);
 });

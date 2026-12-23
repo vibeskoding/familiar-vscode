@@ -85,7 +85,7 @@ test('noise at the start of a token and inside it, of any kinds: the token is st
 });
 
 test('this machine\'s names and an IPv4 are taken out where noise is their only boundary, at either end', () => {
-  const kinds = ['\x1b[0m', '\x1b[32m', '\x1b]0;t\x07', '\0', '\f', '\x85', '​', '⁣', '️'];
+  const kinds = ['\x1b[0m', '\x1b[32m', '\x1b]0;t\x07', '\0', '\f', '\x85', '​', '⁣', '️', '%00', '%1B', '%7f', '%C2%85'];
   const known = [['ada', '[user]', ''], ['workbench', '[host]', ''], ['workbench.example.net', '[host]', ''], ['10.20.30.40', '[ip]', ''], ['10.20.30.40', '[ip]', '.22']];
   let state = 1;
   const next = (n) => (state = (state * 48271) % 2147483647) % n;
@@ -96,13 +96,14 @@ test('this machine\'s names and an IPv4 are taken out where noise is their only 
     for (let i = next(3); i >= 0; i -= 1) parts[next(parts.length - 1)] += noise();
     const text = `see${noise()}${parts.join('')}${port}${noise()}more`;
     // Noise can make four of the five dotted parts an address too; then the port goes with it.
-    const out = redactReport(text, vectors.context);
+    // An encoded control byte beside the name is ordinary text and stays.
+    const out = redactReport(text, vectors.context).replace(/%(?:00|1B|7f|C2%85)/g, '');
     assert.ok([`see${mark}${port}more`, `see${mark}more`].includes(out), `${JSON.stringify(text)} gave ${JSON.stringify(out)}`);
   }
 });
 
 test('every hostile 64k text is redacted quickly', () => {
-  const units = ['\x1b[', '\x1b]', '\x1b]8;', 'ghp_ ', 'ghp_a1b2 ', 'sk-ant- a1b2\n', 'eyJaaaa.', 'eyJaaaa \n', 'eyJ', 'pw ', 'tskey-', '\uFDFA', '\u200b', ' \n', 'a1b2 ', 'a\0b\x1b[0mc​d ', 'ghp_\0a1\x1b[0mb2​', 'a\x1b[0m', 'eyJ\x1b[0m', 'password=\x1b[0m', 'SG.\0', '1\0', 'a\0', 'A1/\0', 'ada\0', 'workbench\x1b[0m', '10.20.30.40\0', '1.2.3.4.5\x1b[0m'];
+  const units = ['\x1b[', '\x1b]', '\x1b]8;', 'ghp_ ', 'ghp_a1b2 ', 'sk-ant- a1b2\n', 'eyJaaaa.', 'eyJaaaa \n', 'eyJ', 'pw ', 'tskey-', '\uFDFA', '\u200b', ' \n', 'a1b2 ', 'a\0b\x1b[0mc​d ', 'ghp_\0a1\x1b[0mb2​', 'a\x1b[0m', 'eyJ\x1b[0m', 'password=\x1b[0m', 'SG.\0', '1\0', 'a\0', 'A1/\0', 'ada\0', 'workbench\x1b[0m', '10.20.30.40\0', '1.2.3.4.5\x1b[0m', '%00', 'ada%00', 'a\0b\x1b[0mc\u200b%00d ', '1.\0\x1b[0m\u200b%00', 'ver.10.20.30.40 '];
   for (const unit of units) {
     for (const head of ['', 'ghp_', 'eyJaaaa']) {
       const text = head + unit.repeat(Math.ceil(65536 / unit.length));

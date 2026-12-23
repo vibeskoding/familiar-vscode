@@ -61,10 +61,12 @@ secret rules (before `base64-run`), so hiding a word can never remove the name a
 
 Matching is on a folded form: default-ignorable code points removed, then Unicode NFKC (of the text and of `context`).
 Every class runs over every form: the text as it is, and the folded form with terminal sequences, controls and
-ignorables each removed or turned into a space, in all eight combinations. Every rule is also tried
+ignorables each removed or turned into a space, in all eight combinations. A text with percent-encoded
+control bytes (`%00`, `%1B`, `%C2%85`; not tab or newline) is read eight more times with those treated as controls; they
+stay in the text that is shown. Every rule is also tried
 at each place where something was removed, as if the text started there. In every form the user and host
 names and IPv4 addresses are also read with such a place as a boundary at either end, and an address may carry a port
-after a dot (`10.20.30.40.22` becomes `[ip].22`). `short-token` and `wrapped-token` run by themselves, the
+after a dot (`10.20.30.40.22` becomes `[ip].22`). An address after a word and a dot (`ver.10.20.30.40`) is taken out too. `short-token` and `wrapped-token` run by themselves, the
 others as one chain in order; whatever any run takes out is taken out, so a normalisation can only add redaction. A look-alike keeps its own character when its NFKC form would add a space.
 When no rule takes anything out, the text keeps its own characters (emoji joiners, typography); terminal sequences and
 controls always go.

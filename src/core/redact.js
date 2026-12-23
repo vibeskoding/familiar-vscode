@@ -165,6 +165,9 @@ const CLASSES = Object.freeze([
 const SEQUENCES = /(?:\x1B\]|\x9D)[^\x07\x1B\x9C\n]{0,4096}(?:\x07|\x1B\\|\x9C)?|(?:\x1B\[|\x9B)[0-?]{0,64}[ -/]{0,8}[@-~]|\x1B(?:[()][A-Za-z0-9]|[=>78])/g;
 /** C0 and C1 controls but tab and newline. */
 const CONTROLS = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
+/** The same controls percent-encoded (`%00`, `%C2%85`): matched as noise, never removed from the text that is shown. */
+const PERCENT_CONTROLS = /%(?:0[0-8BbCcEeFf]|1[0-9A-Fa-f]|7[Ff]|[Cc]2%[89][0-9A-Fa-f])/g;
+const ANY_CONTROLS = new RegExp(`${CONTROLS.source}|${PERCENT_CONTROLS.source}`, 'g');
 /** A look-alike is made plain (NFKC), unless that would put a space into a value and end it early. */
 const plainForm = (run) => {
   const plain = run.normalize('NFKC');
@@ -311,7 +314,8 @@ function atEdges(doc, { host, user }, hidden) {
   }
   const ends = (end) => seam(end) || !/^\.?\d/.test(text.slice(end, end + 2)) || DOT_PORT.test(text.slice(end, end + 8));
   for (const { index, 1: found } of text.matchAll(EVERY_IPV4)) {
-    if (!seam(index) && /[\d.]/.test(text[index - 1])) continue;
+    // Not inside a number; a dot that ends a word (`ver.`, `v.`) is no part of one.
+    if (!seam(index) && /\d\.?$/.test(text.slice(Math.max(0, index - 2), index))) continue;
     // The last part may be shorter than it reads, when a seam is inside its digits.
     const longest = index + found.length;
     for (let end = longest; end > longest - 3 && text[end - 1] !== '.'; end -= 1) {
@@ -364,7 +368,8 @@ function masked(doc, hidden) {
  * the machine; `extra` is more classes, which run after the secret rules and before the generic runs, names and paths.
  * Every class runs over every form of the text and everything any of them takes out is taken out, so a normalisation can
  * only add redaction. The forms: the text as it is, and its plain form with terminal sequences, controls and invisible
- * characters each removed or turned into a space, in every combination. A text with nothing to take out keeps its own characters.
+ * characters each removed or turned into a space, in every combination; percent-encoded controls are read both as written
+ * (the form shown) and as controls. A text with nothing to take out keeps its own characters.
  * Anything but a string is ''. O(patterns x length).
  */
 function redactReport(text, context = {}, extra = []) {
@@ -377,12 +382,14 @@ function redactReport(text, context = {}, extra = []) {
   const raw = documentOf(text);
   const lines = normalised(raw, [[/\r\n?/g, '\n']]);
   // Terminal sequences, controls and invisible characters: each kind joins or separates, in every combination (eight forms).
-  const noise = [SEQUENCES, CONTROLS, IGNORABLES[0]];
-  const gaps = noise.reduce((list) => list.flatMap((chosen) => [[...chosen, ''], [...chosen, ' ']]), [[]]);
-  const [joined, ...others] = gaps.map((chosen) => normalised(lines, noise.map((pattern, i) => [pattern, chosen[i]])));
+  // A text with percent-encoded controls is read eight more times, with those treated as controls; the first eight keep them.
   const fold = (doc) => apply([plain], normalised(apply([plain], doc, own), [IGNORABLES, LOOK_ALIKES]), own);
-  const main = fold(joined);
-  const forms = [[apply([plain], raw, context), context], [main, own], ...others.map((doc) => [fold(doc), own])];
+  const gaps = [0, 1, 2].reduce((list) => list.flatMap((chosen) => [[...chosen, ''], [...chosen, ' ']]), [[]]);
+  const controls = lines.text.search(PERCENT_CONTROLS) < 0 ? [CONTROLS] : [CONTROLS, ANY_CONTROLS];
+  const [main, ...others] = controls.flatMap((each) => gaps.map((gap) => fold(normalised(lines, [SEQUENCES, each, IGNORABLES[0]].map((pattern, i) => [pattern, gap[i]])))));
+  // The forms where everything is joined: with the encoded bytes (shown), and without them.
+  const joinedForms = controls.length > 1 ? [main, others[gaps.length - 1]] : [main];
+  const forms = [[apply([plain], raw, context), context], ...[main, ...others].map((doc) => [doc, own])];
   const hidden = [];
   const read = new Set();
   for (const [doc, names] of forms) {
@@ -392,7 +399,7 @@ function redactReport(text, context = {}, extra = []) {
     for (const each of chains) apply(each, doc, names, hidden);
     atEdges(doc, names, hidden);
   }
-  atSeams(chains.flat(), main, own, hidden);
+  for (const doc of joinedForms) atSeams(chains.flat(), doc, own, hidden);
   // With nothing to take out, invisible characters stay (an emoji joiner is one).
   return hidden.length ? masked(main, hidden) : apply([plain], normalised(lines, [[SEQUENCES, ''], [CONTROLS, '']]), own).text;
 }

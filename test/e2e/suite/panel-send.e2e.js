@@ -36,6 +36,21 @@ const composer = (page) => page.inner((d) => {
 });
 const sendEnabled = (c) => !c.send.hidden && c.send.disabled === 'false';
 
+/** Windows ends a terminal's process without a signal, so no `detach` is logged there: every attach process being gone says the same. */
+function killed() {
+  if (process.platform !== 'win32') return false;
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const attaches = session.attachLog().filter((e) => e.kind === 'attach');
+  return attaches.length > 0 && attaches.every((e) => !alive(e.pid));
+}
+
 describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'), () => {
   let page;
   before(() => session.open());
@@ -90,7 +105,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await sendText('First message');
     await waitFor('the first paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     const bytesAt = () => Date.parse(session.attachLog().find((e) => e.kind === 'bytes').at);
-    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()), { timeoutMs: SEND_BOUND_MS });
+    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()) || killed(), { timeoutMs: SEND_BOUND_MS });
     const attachAt = Date.parse(session.attachLog().find((e) => e.kind === 'attach').at);
     const detachAt = Date.parse(session.attachLog().find((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()).at);
     assert.ok(attachAt < bytesAt() && bytesAt() < detachAt, 'attach, then the bytes, then the end');

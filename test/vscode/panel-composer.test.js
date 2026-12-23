@@ -50,8 +50,10 @@ async function open(options = {}) {
   const input = options.input || makeInput();
   const t = setup({ input, ...options.setup });
   const panel = await t.open(1);
-  await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
-  return { t, input, panel, entry: t.panels.entries.get(sid(1)) };
+  const entry = t.panels.entries.get(sid(1));
+  // A read slower than 100 ms posts a state without the facts first (audit N1): the facts are there once the composer holds them.
+  await waitFor(() => panel.got('composer.session').length > 0 && entry.composer.facts, 'the footer facts');
+  return { t, input, panel, entry };
 }
 
 // ---------- the footer ----------
@@ -429,8 +431,8 @@ test('mode: the lock is kept in the editor state, so a closed and reopened tab, 
     assert.ok(Number.isFinite(t.context.globalState.get(PRESS)[sid(1)]));
     panel.dispose();
     const again = await t.open(1);
-    await waitFor(() => again.got('composer.session').length > 0, 'facts');
-    assert.equal(again.got('composer.session').at(-1).modePending, true, 'the new tab reads the lock: the mode is unknown');
+    // Waited for by value: a state without the facts may come first.
+    await waitFor(() => again.got('composer.session').at(-1)?.modePending === true, 'the new tab reads the lock: the mode is unknown');
     mode(t, again, 'acceptEdits');
     await waitFor(() => notices(again).length === 1, 'a refusal');
     assert.equal(input.calls.press.length, 1);

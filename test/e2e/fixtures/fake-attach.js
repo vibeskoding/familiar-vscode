@@ -237,7 +237,7 @@ class FakeAttach {
   /** Runs until stdin ends or the process is told to stop; resolves then. */
   run(stdin = process.stdin) {
     return new Promise((resolve) => {
-      this.log({ kind: 'attach', tty: Boolean(stdin.isTTY) });
+      this.log({ kind: 'attach', tty: Boolean(stdin.isTTY), pid: process.pid });
       if (stdin.isTTY) stdin.setRawMode(true);
       stdin.setEncoding('utf8');
       stdin.on('data', (chunk) => this.feed(chunk));

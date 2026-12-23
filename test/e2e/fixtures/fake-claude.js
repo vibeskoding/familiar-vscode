@@ -21,7 +21,8 @@ function fail(message) {
 
 if (!stateFile) fail('FAKE_CLAUDE_STATE is not set, refusing to run');
 // The fake's own helper process (fake-attach.js `work`) is no call of Familiar's and is not logged.
-const isWork = args[0] === require('./fake-attach').WORK_VERB;
+// The verb is written out: `attach` sets raw mode before it loads anything, and a module loaded up here would delay that.
+const isWork = args[0] === 'fake-session-work';
 if (logFile && !isWork) fs.appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), args })}\n`);
 
 const read = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));

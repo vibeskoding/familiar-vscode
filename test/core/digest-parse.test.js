@@ -129,8 +129,10 @@ test('runs of digits, dots, markers, hashes, backticks, tildes and white space b
 test('a huge reply of many hostile numbered lines is read in linear total time', () => {
   const line = `3.${' '.repeat(2000)}\u2028`;
   const text = HEAD + line.repeat(1000);
-  const small = ms(() => parseMessage(HEAD + line.repeat(250)));
-  const big = ms(() => parseMessage(text));
+  // The fastest of five: one collection pause inside a 2 ms measurement is not the parser's cost (a Windows runner read 39 ms once against 1.8 ms).
+  const fastest = (input) => Math.min(...Array.from({ length: 5 }, () => ms(() => parseMessage(input))));
+  const small = fastest(HEAD + line.repeat(250));
+  const big = fastest(text);
   assert.ok(big < 1000, `${big} ms for ${text.length} characters`);
   assert.ok(big < Math.max(small, 1) * 12, `4 times the lines took ${big} ms against ${small} ms`);
 });

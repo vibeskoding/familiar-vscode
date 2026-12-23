@@ -11,7 +11,8 @@ const RUNNER_POLL_MS = 500;
 const ROUND_MS = 200;
 const TERM_ROUNDS = 15;
 const MAX_ROUNDS = 50;
-const LIST_TIMEOUT_MS = 10000;
+// On Windows the listing starts PowerShell, which alone can take more than 10 s on a loaded machine.
+const LIST_TIMEOUT_MS = process.platform === 'win32' ? 30000 : 10000;
 const LIST_MAX_BYTES = 32 * 1024 * 1024;
 
 /** Matches a command line with a `--flag=` argument that is `folder` or lies below it (profile, crash database, logs). */

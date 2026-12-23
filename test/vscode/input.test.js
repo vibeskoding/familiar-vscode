@@ -15,8 +15,12 @@ test.after(cleanup);
 const SID = '00000000-0000-4000-8000-000000000001';
 const JOB = 'aa000001';
 const PROGRAM = process.execPath;
+const { SCRIPT_BIN } = require('../../src/core/attach-plan');
 
 function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')], platform = 'linux', sizeOf = async () => ({ cols: 160, rows: 45 }), sizeWatchMs = 5 } = {}) {
+  // The cases play a POSIX editor, whose attach goes through `script`: a Windows host has none, so it is said to be there.
+  const realExists = fs.existsSync;
+  if (process.platform === 'win32') fs.existsSync = (file) => file === SCRIPT_BIN || realExists(file);
   const fake = createFake({ trusted });
   const hook = installFake(fake);
   const created = [];
@@ -34,7 +38,7 @@ function setup({ trusted = true, rows = [], runner, folders = [path.resolve('wor
   const calls = { list: 0 };
   const agents = { list: async () => { calls.list += 1; return rows; } };
   const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, folders: () => folders, onDelivery() {}, onStep() {}, runner, platform, sizeOf, sizeWatchMs });
-  return { fake, input, created, closeListeners, configDir, calls, rows, cleanup() { input.dispose(); life.dispose(); hook.uninstall(); } };
+  return { fake, input, created, closeListeners, configDir, calls, rows, cleanup() { input.dispose(); life.dispose(); hook.uninstall(); fs.existsSync = realExists; } };
 }
 
 const row = (extra = {}) => ({ id: JOB, kind: 'background', sessionId: SID, cwd: path.resolve('work-docs'), pid: 4242, state: 'done', status: 'idle', ...extra });

@@ -14,7 +14,11 @@ const LONG_TEXT = 200005;
 
 test.after(cleanup);
 
-async function sessionOf(t, cwd = '/w/repo') {
+/** The session folder and a path below it, as this platform writes them (`shown` is relative to the folder). */
+const REPO = path.resolve('/w/repo');
+const inRepo = (...parts) => path.join(REPO, ...parts);
+
+async function sessionOf(t, cwd = REPO) {
   const dir = tempDir('transcript-');
   const file = path.join(dir, `${SESSION}.jsonl`);
   fs.writeFileSync(file, t.text_());
@@ -51,11 +55,11 @@ test('a long text is sent whole, and Copy gets all of it (no cut, owner rule)', 
 test('tools: rows by kind with file, range, counts, body and state (read, edit with patch, write, command, search, fetch, agent, message)', async () => {
   const t = new Transcript();
   t.user('go');
-  const r = t.tool('Read', { file_path: '/w/repo/src/a.js', offset: 10, limit: 5 });
+  const r = t.tool('Read', { file_path: inRepo('src', 'a.js'), offset: 10, limit: 5 });
   t.result(r.id, 'x');
-  const e = t.tool('Edit', { file_path: '/w/repo/src/a.js', old_string: 'a', new_string: 'b' });
+  const e = t.tool('Edit', { file_path: inRepo('src', 'a.js'), old_string: 'a', new_string: 'b' });
   t.result(e.id, 'ok', { extra: { toolUseResult: { structuredPatch: [{ oldStart: 4, newStart: 4, lines: [' c', '-a', '+b', ' d'] }] } } });
-  const w = t.tool('Write', { file_path: '/w/repo/n.txt', content: 'l1\nl2\n' });
+  const w = t.tool('Write', { file_path: inRepo('n.txt'), content: 'l1\nl2\n' });
   t.result(w.id, 'ok');
   const b = t.tool('Bash', { command: 'npm test', description: 'Run tests' });
   t.result(b.id, 'ok\n1 passing\n');
@@ -70,7 +74,7 @@ test('tools: rows by kind with file, range, counts, body and state (read, edit w
   const { s } = await sessionOf(t);
   const rows = (await all(s))[1].rows;
   assert.deepEqual(rows.map((x) => x.kind), ['read', 'edit', 'write', 'run', 'search', 'fetch', 'agent', 'message']);
-  assert.deepEqual(rows[0].file, { name: 'a.js', path: '/w/repo/src/a.js', shown: 'src/a.js' });
+  assert.deepEqual(rows[0].file, { name: 'a.js', path: inRepo('src', 'a.js'), shown: path.join('src', 'a.js') });
   assert.deepEqual(rows[0].range, { from: 10, to: 14 });
   assert.equal(rows[0].body, undefined, 'a read row has no body');
   assert.deepEqual([rows[1].add, rows[1].del, rows[1].open, rows[1].body.rows[1].n], [1, 1, true, 5]);
@@ -309,21 +313,21 @@ test('a user message that only looks like shell mode (extra text, a tag inside) 
 test('appsec F-6: file names, paths, descriptions, commands, output, hook text and diff lines show bidi and control characters as tokens; the real path still opens', async () => {
   const t = new Transcript();
   t.user('go');
-  const r = t.tool('Read', { file_path: '/w/repo/report\u202Efdp.exe' });
+  const r = t.tool('Read', { file_path: inRepo('report\u202Efdp.exe') });
   t.result(r.id, 'x');
   const b = t.tool('Bash', { command: 'echo \u202e\u2066hi\u001b[1m', description: 'say \u200bhi' });
   t.result(b.id, 'out \u001b[31mred\u202e');
-  const e = t.tool('Edit', { file_path: '/w/repo/a.js', old_string: 'a\u202eb', new_string: 'c' });
+  const e = t.tool('Edit', { file_path: inRepo('a.js'), old_string: 'a\u202eb', new_string: 'c' });
   t.result(e.id, 'ok');
   const { s } = await sessionOf(t);
   const rows = (await all(s))[1].rows;
-  assert.deepEqual([rows[0].file.name, rows[0].file.path, rows[0].file.shown], ['report<U+202E>fdp.exe', '/w/repo/report<U+202E>fdp.exe', 'report<U+202E>fdp.exe']);
+  assert.deepEqual([rows[0].file.name, rows[0].file.path, rows[0].file.shown], ['report<U+202E>fdp.exe', inRepo('report<U+202E>fdp.exe'), 'report<U+202E>fdp.exe']);
   assert.equal(rows[1].desc, 'say <U+200B>hi');
   assert.equal(rows[1].body.cmd, 'echo <U+202E><U+2066>hi<U+001B>[1m');
   assert.equal(rows[1].body.out, 'out <U+001B>[31mred<U+202E>');
   assert.equal(rows[2].body.rows[0].text, 'a<U+202E>b');
   assert.doesNotMatch(JSON.stringify(rows), /[\u202e\u2066\u200b\u001b]/);
-  assert.deepEqual(await s.fileOf(1, 0), { path: '/w/repo/report\u202Efdp.exe', line: undefined }, 'the click opens the real file; the real path never goes to the page');
+  assert.deepEqual(await s.fileOf(1, 0), { path: inRepo('report\u202Efdp.exe'), line: undefined }, 'the click opens the real file; the real path never goes to the page');
   assert.equal(JSON.stringify(rows[0].file).includes('raw'), false);
 });
 

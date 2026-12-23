@@ -66,7 +66,9 @@ test('panel-media: numbers in, bytes or a verdict out; a reply image outside the
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpcOwAAAABJRU5ErkJggg==', 'base64');
   const outside = path.join(tempDir('outside-'), 'o.png');
   fs.writeFileSync(outside, png);
-  const reply = `![in](in.png) ![out](${outside}) ![web](https://e.test/a.png)`;
+  // Forward slashes in the reply: in Markdown a backslash before a dot is an escape, on Windows too.
+  const written = outside.split(path.sep).join('/');
+  const reply = `![in](in.png) ![out](${written}) ![web](https://e.test/a.png)`;
   const { s, dir } = await session((t) => t.text(reply));
   fs.writeFileSync(path.join(dir, 'in.png'), png);
   const posted = [];
@@ -86,10 +88,10 @@ test('panel-media: numbers in, bytes or a verdict out; a reply image outside the
   assert.equal((await ask('in.png')).state, 'shown');
   // A current folder above the job's (`cd ..`) shows nothing more without a click.
   new PanelMedia({ current: () => ({ session: s }), post: (_e, m) => posted.push(m), placeOf: () => ({ cwd: path.dirname(dir), home: path.dirname(dir) }) }).register(router);
-  assert.equal((await ask(outside)).state, 'ask');
+  assert.equal((await ask(written)).state, 'ask');
   assert.equal((await ask('in.png')).state, 'shown');
   new PanelMedia({ current: () => ({ session: s }), post: (_e, m) => posted.push(m), placeOf: () => ({ cwd: dir, home: path.dirname(dir) }) }).register(router);
-  const asked = await ask(outside);
+  const asked = await ask(written);
   assert.equal(asked.state, 'ask');
   assert.equal(asked.data, undefined);
   assert.equal(asked.name, fs.realpathSync(outside));

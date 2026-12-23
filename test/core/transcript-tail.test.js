@@ -59,7 +59,9 @@ test('start reads the file once, then the poll picks up appended turns without a
   t.lines = [];
   t.text('two');
   fs.appendFileSync(file, t.text_());
-  await until(() => session.size === 2);
+  // The index holds the new turn a moment before the update is announced.
+  await until(() => seen.length === 2);
+  assert.equal(session.size, 2);
   assert.equal(seen[seen.length - 1].from, 1);
   tail.dispose();
 });
@@ -195,14 +197,16 @@ test('dispose stops every timer: nothing runs after it', async () => {
 
 test('a watcher that never fires is found out: after two polls that find growth alone the tail polls fast, and one event brings it back', async () => {
   const { watch, made } = fakeWatch();
-  const { tail, session, file, t } = setup({ watch, pollMs: 15 });
+  const { tail, session, file, t, seen } = setup({ watch, pollMs: 15 });
   await tail.start();
   assert.equal(tail.blind, false, 'a watcher is open and nothing is missed yet');
+  // The index holds a new turn before the tail has counted the read: wait for the update it announces after counting.
+  const read = (size) => until(() => session.size === size && seen.length === size);
   const grow = async (text, size) => {
     t.lines = [];
     t.text(text);
     fs.appendFileSync(file, t.text_());
-    await until(() => session.size === size);
+    await read(size);
   };
   await grow('two', 2);
   assert.equal(tail.blind, false, 'one poll-only growth is not enough');
@@ -212,7 +216,7 @@ test('a watcher that never fires is found out: after two polls that find growth 
   t.text('four');
   fs.appendFileSync(file, t.text_());
   made[0].listener('change');
-  await until(() => session.size === 4);
+  await read(4);
   assert.equal(tail.blind, false, 'an event that announced growth ends it');
   tail.dispose();
 });

@@ -8,8 +8,8 @@ const { model } = require('../../src/core');
 const { PALETTE, SHAPES } = require('../../tools/status-icons/generate');
 
 const DOC = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'status-icons.md'), 'utf8');
-const FOLDER = path.join(path.sep, 'w', 'repo');
-const CWD = { root: FOLDER, inside: path.join(FOLDER, 'sub'), outside: path.join(path.sep, 'elsewhere') };
+const FOLDER = path.resolve(path.sep, 'w', 'repo');
+const CWD = { root: FOLDER, inside: path.join(FOLDER, 'sub'), outside: path.resolve(path.sep, 'elsewhere') };
 const job = (extra) => ({ kind: 'background', sessionId: 's', ...extra });
 // One session per column of the table, in its order.
 const STATE_ROWS = {

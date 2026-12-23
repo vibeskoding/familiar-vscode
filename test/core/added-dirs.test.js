@@ -13,12 +13,14 @@ const record = (text) => JSON.stringify({ type: 'user', rowSource: 'local', mess
 const added = (dir) => record(`Added \u001b[1m${dir}\u001b[22m as a working directory for this session \u001b[2m· /permissions to manage\u001b[22m`);
 const removed = (dir) => record(`Removed directory \u001b[1m${dir}\u001b[22m from workspace`);
 
-const ODD = '/work/b dir ünï (x)';
+/** A folder as this platform writes it: Windows paths carry a drive, without which they are refused. */
+const abs = (p) => path.resolve(p);
+const ODD = abs('/work/b dir ünï (x)');
 
 test('a record of /add-dir or of a removal names the folder, colour codes, spaces and Unicode kept', () => {
   assert.deepEqual(dirs.changeOfLine(added(ODD)), { path: ODD, present: true });
   assert.deepEqual(dirs.changeOfLine(removed(ODD)), { path: ODD, present: false });
-  assert.deepEqual(dirs.changeOfLine(record('Added /a as a working directory and saved to local settings')), { path: '/a', present: true });
+  assert.deepEqual(dirs.changeOfLine(record(`Added ${abs('/a')} as a working directory and saved to local settings`)), { path: abs('/a'), present: true });
 });
 
 test('text that only looks like a record counts for nothing', () => {
@@ -37,7 +39,7 @@ test('text that only looks like a record counts for nothing', () => {
 });
 
 test('the job flags give the launch folders, several per flag and the = form; other values are not taken', () => {
-  assert.deepEqual(dirs.flagDirs(['--name', 'x', '--add-dir', '/a', '/b c', '--model', 'm', '--add-dir=/d', '--add-dir', 'rel', 7]), ['/a', '/b c', '/d']);
+  assert.deepEqual(dirs.flagDirs(['--name', 'x', '--add-dir', abs('/a'), abs('/b c'), '--model', 'm', `--add-dir=${abs('/d')}`, '--add-dir', 'rel', 7]), [abs('/a'), abs('/b c'), abs('/d')]);
   assert.deepEqual(dirs.flagDirs(undefined), []);
   assert.deepEqual(dirs.flagDirs([]), []);
 });
@@ -45,17 +47,17 @@ test('the job flags give the launch folders, several per flag and the = form; ot
 test('the log reads incrementally: a half-written line waits, a shorter or another file starts over', async () => {
   const dir = tempDir('added-dirs-');
   const file = path.join(dir, 's.jsonl');
-  const half = added('/two');
-  fs.writeFileSync(file, `${added('/one')}\n${half.slice(0, 40)}`);
+  const half = added(abs('/two'));
+  fs.writeFileSync(file, `${added(abs('/one'))}\n${half.slice(0, 40)}`);
   const log = new dirs.DirLog();
-  assert.deepEqual([...await log.read(file)], [['/one', true]]);
-  fs.appendFileSync(file, `${half.slice(40)}\n${'x'.repeat(200000)}\n${removed('/one')}\n`);
-  assert.deepEqual([...await log.read(file)], [['/two', true], ['/one', false]]);
-  fs.writeFileSync(file, `${added('/three')}\n`);
-  assert.deepEqual([...await log.read(file)], [['/three', true]], 'truncated: read again');
+  assert.deepEqual([...await log.read(file)], [[abs('/one'), true]]);
+  fs.appendFileSync(file, `${half.slice(40)}\n${'x'.repeat(200000)}\n${removed(abs('/one'))}\n`);
+  assert.deepEqual([...await log.read(file)], [[abs('/two'), true], [abs('/one'), false]]);
+  fs.writeFileSync(file, `${added(abs('/three'))}\n`);
+  assert.deepEqual([...await log.read(file)], [[abs('/three'), true]], 'truncated: read again');
   const moved = path.join(dir, 'moved.jsonl');
-  fs.writeFileSync(moved, `${added('/four')}\n`);
-  assert.deepEqual([...await log.read(moved)], [['/four', true]], 'another file (a /cd): read again');
+  fs.writeFileSync(moved, `${added(abs('/four'))}\n`);
+  assert.deepEqual([...await log.read(moved)], [[abs('/four'), true]], 'another file (a /cd): read again');
 });
 
 test('the list: flags and records, a removed folder is gone, settings add their own rows, the primary folder is left out', async () => {
@@ -64,13 +66,13 @@ test('the list: flags and records, a removed folder is gone, settings add their 
   const cwd = path.join(root, 'pro ject');
   fs.mkdirSync(path.join(configDir, 'jobs', 'abcd1234'), { recursive: true });
   fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(configDir, 'jobs', 'abcd1234', 'state.json'), JSON.stringify({ respawnFlags: ['--add-dir', '/gone', '/kept'] }));
-  fs.writeFileSync(path.join(cwd, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['../shared', '/kept', cwd] } }));
+  fs.writeFileSync(path.join(configDir, 'jobs', 'abcd1234', 'state.json'), JSON.stringify({ respawnFlags: ['--add-dir', abs('/gone'), abs('/kept')] }));
+  fs.writeFileSync(path.join(cwd, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['../shared', abs('/kept'), cwd] } }));
   fs.writeFileSync(path.join(cwd, '.claude', 'settings.json'), '{not json');
   const file = path.join(root, 's.jsonl');
-  fs.writeFileSync(file, `${added('/new')}\n${removed('/gone')}\n`);
+  fs.writeFileSync(file, `${added(abs('/new'))}\n${removed(abs('/gone'))}\n`);
   const rows = await dirs.listDirs({ log: new dirs.DirLog(), file, cwd, jobId: 'abcd1234', configDir });
-  assert.deepEqual(rows, [{ path: '/kept', source: 'session' }, { path: '/new', source: 'session' }, { path: path.join(root, 'shared'), source: 'settings' }]);
+  assert.deepEqual(rows, [{ path: abs('/kept'), source: 'session' }, { path: abs('/new'), source: 'session' }, { path: path.join(root, 'shared'), source: 'settings' }]);
 });
 
 test('no job, no file and no settings: an empty list, not an error', async () => {

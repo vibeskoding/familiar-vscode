@@ -224,7 +224,7 @@ test('disposing the extension clears the removal timer: no rm runs, and the remo
     await t.command('familiar.remove', await firstRow(t));
     assert.equal(removalKeys(t).length, 1);
     t.run.dispose();
-    assert.equal(timers.live.size, 0, 'no timer is left armed');
+    assert.equal(timers.live.size, 0, 'no timer is left armed ' + [...timers.live].map((h) => h.where).join('\n'));
     await delay(AFTER_MS);
     assert.deepEqual(rmCalls(t), []);
     assert.equal(removalKeys(t).length, 1, 'still persisted');

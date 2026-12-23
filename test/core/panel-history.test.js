@@ -1,12 +1,16 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('path');
 const { historyEntries, labelOf, tabTitle, relativeTime, isNamed } = require('../../src/core/panel-history');
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MIN = 60000;
 const sid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const project = (n, title, ageMin, extra = {}) => ({ sessionId: sid(n), title, lastActivity: NOW - ageMin * MIN, cwd: `/work/p${n}`, ...extra });
+
+/** A folder as this platform writes it: Windows paths carry a drive, without which they are refused. */
+const abs = (p) => path.resolve(p);
 
 test('relativeTime: now under a minute, minutes, hours and days, each at its edge (limit - 1, limit)', () => {
   const at = (ms) => relativeTime(NOW - ms, NOW);
@@ -85,24 +89,24 @@ test('isNamed: a row with a name or a title is named, one with only a folder is 
 });
 
 test('tabTitle: the label alone for this project and a folder below it; the folder name after it for a parent or an unrelated folder', () => {
-  const open = ['/work/app'];
+  const open = [abs('/work/app')];
   const row = (cwd, extra = {}) => [{ sessionId: sid(1), name: 'Fix login', cwd, ...extra }];
-  assert.equal(tabTitle(row('/work/app'), open), 'Fix login', 'this project');
-  assert.equal(tabTitle(row('/work/app/packages/web'), open), 'Fix login', 'a nested project');
-  assert.equal(tabTitle(row('/work/other'), open), 'Fix login · other', 'a folder outside every open folder');
-  assert.equal(tabTitle(row('/work'), open), 'Fix login · work', 'a parent of an open folder');
-  assert.equal(tabTitle(row('/work/app-old'), open), 'Fix login · app-old', 'a sibling that shares a prefix is outside');
+  assert.equal(tabTitle(row(abs('/work/app')), open), 'Fix login', 'this project');
+  assert.equal(tabTitle(row(abs('/work/app/packages/web')), open), 'Fix login', 'a nested project');
+  assert.equal(tabTitle(row(abs('/work/other')), open), 'Fix login · other', 'a folder outside every open folder');
+  assert.equal(tabTitle(row(abs('/work')), open), 'Fix login · work', 'a parent of an open folder');
+  assert.equal(tabTitle(row(abs('/work/app-old')), open), 'Fix login · app-old', 'a sibling that shares a prefix is outside');
 });
 
 test('tabTitle: no tag without an open folder, without a usable folder, or when the label already is the folder name', () => {
-  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix login', cwd: '/work/other' }], []), 'Fix login', 'no folder open: nothing is outside');
-  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix login' }], ['/work/app']), 'Fix login', 'a session without a folder');
-  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix login', cwd: 'relative/dir' }], ['/work/app']), 'Fix login', 'a relative path is not a folder');
-  assert.equal(tabTitle([{ sessionId: sid(1), cwd: '/work/other' }], ['/work/app']), 'other', 'the label is the folder name already');
-  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix\nlogin', cwd: '/work/ot\u0007her' }], ['/work/app']), 'Fix login · other', 'control characters are cleaned');
+  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix login', cwd: abs('/work/other') }], []), 'Fix login', 'no folder open: nothing is outside');
+  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix login' }], [abs('/work/app')]), 'Fix login', 'a session without a folder');
+  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix login', cwd: 'relative/dir' }], [abs('/work/app')]), 'Fix login', 'a relative path is not a folder');
+  assert.equal(tabTitle([{ sessionId: sid(1), cwd: abs('/work/other') }], [abs('/work/app')]), 'other', 'the label is the folder name already');
+  assert.equal(tabTitle([{ sessionId: sid(1), name: 'Fix\nlogin', cwd: abs('/work/ot\u0007her') }], [abs('/work/app')]), 'Fix login · other', 'control characters are cleaned');
 });
 
 test('tabTitle: the first folder found among the rows decides, so a Projects row and a listing row of one session agree', () => {
-  const rows = [{ sessionId: sid(1), name: 'Fix login' }, { sessionId: sid(1), cwd: '/work/other' }];
-  assert.equal(tabTitle(rows, ['/work/app']), 'Fix login · other');
+  const rows = [{ sessionId: sid(1), name: 'Fix login' }, { sessionId: sid(1), cwd: abs('/work/other') }];
+  assert.equal(tabTitle(rows, [abs('/work/app')]), 'Fix login · other');
 });

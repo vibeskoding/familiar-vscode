@@ -8,9 +8,18 @@ const path = require('path');
 const h = require('../core/helpers');
 const { TerminalEnv, STATES } = require('../../src/vscode/terminal-env');
 const plugin = require('../../src/core/approval-plugin');
+const pluginEnv = require('../../src/core/plugin-env');
 const spoolAuth = require('../../src/core/spool-auth');
 
 test.after(h.cleanup);
+
+// These cases play a POSIX editor. On a Windows host the storage folder carries a drive, which a POSIX path list cannot hold, so the value is
+// built with the delimiter alone here; `pluginValue` itself is covered for both platforms in test/core/plugin-env.test.js.
+if (process.platform === 'win32') {
+  const real = pluginEnv.pluginValue;
+  pluginEnv.pluginValue = (dir, platform) => `${dir}${pluginEnv.delimiterOf(platform)}`;
+  test.after(() => { pluginEnv.pluginValue = real; });
+}
 
 const KEY = spoolAuth.generateKeys().publicKey;
 

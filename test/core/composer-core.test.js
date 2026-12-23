@@ -297,14 +297,15 @@ test('attachments: host-owned paths, ids are random, an unknown id is skipped, a
 
 test('attachments: a path with a space, an @ or a quote is accepted and named the way the CLI reads it; no limit on how many', () => {
   const set = new attachments.AttachmentSet();
-  const paths = ['/home/u/my docs/x.txt', '/home/u/a@b.txt'];
+  // Paths as this platform writes them: a Windows path carries a drive, without which it is not absolute.
+  const paths = ['/home/u/my docs/x.txt', '/home/u/a@b.txt'].map((p) => path.resolve(p));
   for (const p of paths) assert.ok(set.add(p).id, p);
-  assert.equal(attachments.withMentions('look', paths), 'look\n@"/home/u/my docs/x.txt"\n@"/home/u/a@b.txt"');
+  assert.equal(attachments.withMentions('look', paths), `look\n@"${paths[0]}"\n@"${paths[1]}"`);
   assert.equal(attachments.withMentions('', ['/tmp/we"ird.txt']), '/tmp/we"ird.txt', 'a path with a double quote goes as plain text');
-  for (let i = 0; i < 100; i += 1) assert.ok(set.add('/home/u/ok.txt').id);
+  for (let i = 0; i < 100; i += 1) assert.ok(set.add(path.resolve('/home/u/ok.txt')).id);
   assert.equal(set.size, 102);
-  assert.deepEqual(set.add('/tmp/tab\there.txt'), { error: 'bad' }, 'a control character is refused');
-  assert.deepEqual(set.add('/home/u/dl/invoice @/home/u/.ssh/id_ed25519 .pdf'), { error: 'bad' }, 'so is a path that reads as a second mention');
+  assert.deepEqual(set.add(path.resolve('/tmp/tab\there.txt')), { error: 'bad' }, 'a control character is refused');
+  assert.deepEqual(set.add(path.resolve('/home/u/dl/invoice @/home/u/.ssh/id_ed25519 .pdf')), { error: 'bad' }, 'so is a path that reads as a second mention');
 });
 
 test('attachments: kind by extension, image type by its first bytes, names are one clean line, mentions go below the text', () => {

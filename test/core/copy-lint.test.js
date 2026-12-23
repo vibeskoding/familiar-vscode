@@ -39,7 +39,7 @@ test('the exception stays exactly one key with exactly its text, and only the re
   const root = path.resolve(__dirname, '..', '..');
   for (const dir of ['src', 'media/panel']) {
     for (const file of fs.readdirSync(path.join(root, dir), { recursive: true }).map(String).filter((f) => f.endsWith('.js'))) {
-      if (fs.readFileSync(path.join(root, dir, file), 'utf8').includes('card.terminal.waiting')) users.push(`${dir}/${file}`);
+      if (fs.readFileSync(path.join(root, dir, file), 'utf8').includes('card.terminal.waiting')) users.push(`${dir}/${file.split(path.sep).join('/')}`);
     }
   }
   assert.deepEqual(users.sort(), ['media/panel/cards.js', 'src/core/card-copy.js', 'src/core/card-model.js']);

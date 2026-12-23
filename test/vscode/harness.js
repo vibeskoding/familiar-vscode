@@ -104,12 +104,12 @@ function spyOnTimers() {
   const live = new Set();
   globalThis.setTimeout = (fn, ms, ...args) => {
     const handle = original.setTimeout((...a) => { live.delete(handle); fn(...a); }, ms, ...args);
-    live.add(handle);
+    live.add(handle); handle.where = String(ms) + ' ' + new Error().stack;
     return handle;
   };
   globalThis.setInterval = (fn, ms, ...args) => {
     const handle = original.setInterval(fn, ms, ...args);
-    live.add(handle);
+    live.add(handle); handle.where = String(ms) + ' ' + new Error().stack;
     return handle;
   };
   globalThis.clearTimeout = (handle) => { live.delete(handle); original.clearTimeout(handle); };

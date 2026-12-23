@@ -923,7 +923,7 @@ test('attach: any regular file, of any size and any number; a folder and a missi
     const ids = panel.got('composer.attached').slice(0, 2).map((m) => m.id);
     panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'a1', attachments: ids });
     await waitFor(() => input.calls.send.length === 1, 'the send');
-    assert.match(input.calls.send[0][1], new RegExp(`^look\\n@"${dir.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}/big\\.bin"\\n@"`));
+    assert.ok(input.calls.send[0][1].startsWith(`look\n@"${path.join(dir, 'big.bin')}"\n@"`), input.calls.send[0][1]);
   } finally {
     fs.rmSync(path.join(DOCS, 'attach name@x'), { recursive: true, force: true });
     t.cleanup();

@@ -113,9 +113,10 @@ test('locate: no form of a network address in a reply reaches the file system', 
 test('locate: a link to a network share is read as a link and never followed there', async (t) => {
   const session = tempDir('render-media-share-');
   // On this platform `//host/share` is written like a share; the link only has to name it.
-  fs.symlinkSync('//host/share/a.png', path.join(session, 'direct.png'));
-  fs.symlinkSync('direct.png', path.join(session, 'chain.png'));
-  fs.symlinkSync('//host/share', path.join(session, 'folder'));
+  // The link type is named: without it Windows looks at the target (the share) to choose one.
+  fs.symlinkSync('//host/share/a.png', path.join(session, 'direct.png'), 'file');
+  fs.symlinkSync('direct.png', path.join(session, 'chain.png'), 'file');
+  fs.symlinkSync('//host/share', path.join(session, 'folder'), 'dir');
   const asked = [];
   for (const name of ['realpath', 'stat', 'lstat', 'open']) {
     const real = fs.promises[name];
@@ -126,7 +127,7 @@ test('locate: a link to a network share is read as a link and never followed the
   }
   for (const href of ['direct.png', 'chain.png', 'folder/a.png']) assert.equal(await locate(href, [{ cwd: session, home: session }], { current: session, job: session, home: path.dirname(session) }), undefined, href);
   assert.ok(asked.includes(path.join(session, 'direct.png')), 'the link itself was looked at');
-  assert.deepEqual(asked.filter((file) => file.startsWith('//')), []);
+  assert.deepEqual(asked.filter((file) => /^[\\/]{2}/.test(file)), []);
 });
 
 test('locate: a root, the home folder, a folder that holds it and a folder above the job never count as the session folder', async () => {

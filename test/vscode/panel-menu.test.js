@@ -184,8 +184,10 @@ test('manage directory: the list has the primary folder, follows the session fil
   const config = tempDir('menu-dirs-');
   const file = path.join(config, 'projects', 'p', `${sid(1)}.jsonl`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  // A folder as this platform writes it (a Windows path carries a drive, without which it is refused).
+  const added = path.resolve('/x y');
   const say = (text) => `${JSON.stringify({ type: 'user', rowSource: 'local', message: { content: `<local-command-stdout>${text}</local-command-stdout>` } })}\n`;
-  fs.writeFileSync(file, say('Added /x y as a working directory for this session'));
+  fs.writeFileSync(file, say(`Added ${added} as a working directory for this session`));
   const t = setup({ rows: { sessions: [job(1)] }, configDir: config });
   try {
     const panel = await t.open(1);
@@ -193,8 +195,8 @@ test('manage directory: the list has the primary folder, follows the session fil
     panel.send({ v: 1, type: 'dirs.open' });
     await waitFor(() => panel.got('dirs').length === 1, 'the list');
     assert.equal(panel.got('dirs')[0].primary, DOCS);
-    assert.deepEqual(panel.got('dirs')[0].rows, [{ path: '/x y', short: '/x y', source: 'session' }]);
-    fs.appendFileSync(file, say('Removed directory /x y from workspace'));
+    assert.deepEqual(panel.got('dirs')[0].rows, [{ path: added, short: added, source: 'session' }]);
+    fs.appendFileSync(file, say(`Removed directory ${added} from workspace`));
     await t.panels.menu.refreshDirs(entry);
     await waitFor(() => panel.got('dirs').some((m) => m.rows.length === 0), 'the update');
     const sent = panel.got('dirs').length;

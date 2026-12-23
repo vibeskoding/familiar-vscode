@@ -86,12 +86,14 @@ test('terminalSessions default on must be named in the approval file (L-8): a pr
   assert.deepEqual(run(manifest(false, false), true, undefined), { problems: [], warnings: [] });
 });
 
-test('the real checkout: the approval file is absent, so the development manifest passes in CI and fails a release', () => {
-  const dev = checkKeyRouteApproval(MANIFEST, { release: false });
-  const release = checkKeyRouteApproval(MANIFEST, { release: true });
-  assert.deepEqual(dev.problems, []);
-  assert.ok(dev.warnings.some((w) => /key-route-release-approval\.md does not exist/.test(w)));
-  assert.equal(release.problems.length, 2, 'keyAnswers and terminalSessions are both unapproved');
+test('the real checkout: the owner\'s approval file is complete and names the default-on settings', () => {
+  // The commit it names is checked against git by the preflight of the release job (full history); CI's checkout is shallow.
+  for (const release of [true, false]) {
+    const found = checkKeyRouteApproval(MANIFEST, { release, git: okGit });
+    assert.deepEqual(found.problems, []);
+    assert.equal(found.warnings.length, 1, 'only the note that terminal sessions are watched by default');
+    assert.match(found.warnings[0], /familiar\.cards\.terminalSessions defaults to true.*named in/);
+  }
 });
 
 test('the preflight runs this check on every push and fails the release on its problems', () => {

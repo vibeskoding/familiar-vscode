@@ -159,7 +159,10 @@ test('installed hooks fail open: programs gone (uninstalled), editor program gon
 
 test('the guarded hook runs: with a window it writes the request and gives up without an acknowledgement; a log hook appends its line', { skip: !POSIX }, async () => {
   const w = world();
-  const commands = Object.fromEntries(commandsOf(w.hooks));
+  // The guarded hook refuses a program everyone can write, and a CI image may install Node that way: it runs a private launcher of it.
+  const editor = path.join(w.root, 'editor');
+  fs.writeFileSync(editor, `#!/bin/sh\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 });
+  const commands = Object.fromEntries(commandsOf(watch.buildHooks({ spoolDir: w.spoolDir, hookDir: w.hookDir, publicKey: KEYS.publicKey, execPath: editor })));
   const started = Date.now();
   const waiting = run(commands.PermissionRequest, payload());
   await until(() => fs.readdirSync(path.join(w.spoolDir, 'req')).some((n) => n.endsWith('.json')), 'the request file');

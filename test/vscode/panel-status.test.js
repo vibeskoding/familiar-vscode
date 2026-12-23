@@ -232,8 +232,9 @@ test('a folder that arrives after the panel opened (the session rows name it lat
     t.panels.update(entry, { cwd: root });
     await waitFor(() => panel.got('header.dir').some((m) => m.dir && m.dir.full === root), 'the new folder');
     await waitFor(() => panel.got('header.git').some((m) => m.branch && m.branch.name === 'main'), 'the new folder\'s branch');
+    // The watch is set up after the facts are posted: wait for it.
+    await waitFor(() => t.fake.state.watchers.at(-1)?.pattern.base.fsPath === path.join(root, '.git'), 'the watcher follows the new repository');
     const watcher = t.fake.state.watchers.at(-1);
-    assert.equal(watcher.pattern.base.fsPath, path.join(root, '.git'), 'the watcher follows the new repository');
     fs.writeFileSync(path.join(root, '.git', 'HEAD'), 'ref: refs/heads/after-cd\n');
     watcher.changed.fire();
     await waitFor(() => panel.got('header.git').some((m) => m.branch && m.branch.name === 'after-cd'), 'a switch after the move');

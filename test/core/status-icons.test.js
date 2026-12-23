@@ -10,7 +10,8 @@ const { PALETTE, images } = require('../../tools/status-icons/generate');
 
 const ROOT = path.join(__dirname, '..', '..');
 const STATUS_DIR = path.join(ROOT, 'media', 'status');
-const folder = (p) => p.split('/').join(path.sep);
+// A folder as this platform writes it (Windows paths carry a drive, without which they are not absolute).
+const folder = (p) => path.resolve(p);
 const FOLDERS = [folder('/w/repo'), folder('/w/other')];
 const PARENT = '00000000-0000-4000-8000-000000000001';
 
@@ -72,7 +73,7 @@ test('status: what each kind of session data shows', () => {
 
 test('location and fork: the folder itself, below it, unrelated, a parent, none; marks that are not session ids do not count', () => {
   const at = (cwd, folders = FOLDERS) => model.locationOf({ cwd }, folders);
-  assert.equal(at(folder('/w/repo/')), 'root');
+  assert.equal(at(`${folder('/w/repo')}${path.sep}`), 'root');
   assert.equal(at(folder('/w/repo/x')), 'inside');
   assert.equal(at(folder('/w/repo-x')), 'outside');
   assert.equal(at(folder('/w')), 'outside', 'a parent of an open folder is not inside it');

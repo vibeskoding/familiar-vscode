@@ -128,6 +128,8 @@ test('the reply Copy gives formatted text (headings, bold, links, code, tables) 
     for (const part of [/<h2>Result<\/h2>/, /<strong>fix<\/strong>/, /<a href="https:\/\/example\.test\/g">the guide<\/a>/, /<pre[^>]*><code[^>]*>const a = 1;\n?<\/code><\/pre>/, /<table[^>]*>.*<th[^>]*>Plan<\/th>/s, /<td[^>]*>Free<\/td>/]) assert.match(rich['text/html'], part);
     assert.equal(rich['text/plain'], REPLY);
     assert.equal(stand.calls.copies.length, 0, 'the page wrote it');
+    assert.match(rich['text/html'], /<td[^>]* style="border: 1px solid/, 'the table keeps its lines when pasted');
+    assert.deepEqual(await page.evaluate('window.__csp'), [], 'building the clipboard stays inside the style policy');
     await choose(page, REPLY_MORE, 'Copy plain text');
     await clipboardText(page, "v.startsWith('Result')");
     assert.match((await clipboard(page))['text/plain'], /^Result\n\nThe fix is in the guide\.\n\nconst a = 1;\n\nPlan\tPrice\nFree\t0\n/);
@@ -163,9 +165,12 @@ const RISKY = [
   '| start | cell |', '|---|---|',
   '| -2+3+cmd | +1+1 |', '| @SUM(A1) | `\t=1+1` |', '| -+SUM(A1) | ` =2` |', '| "=3" | - 5 |',
   '| -5 | -1,200 |', '| +3.5 | -12% |', '| -1.200,50 | 2026-12-23 |',
+  '| - | + |', '| = | `\t@ ` |', '| -- | =+ |',
 ].join('\n');
 const NEUTRALISED = [
   ['start', 'cell'], ["'-2+3+cmd", "'+1+1"], ["'@SUM(A1)", "'=1+1"], ["'-+SUM(A1)", "'=2"], ["'\"=3\"", "'-5"], ['-5', '-1,200'], ['+3.5', '-12%'], ['-1.200,50', '2026-12-23'],
+  // A sign with nothing else runs nothing.
+  ['-', '+'], ['=', '@'], ["'--", "'=+"],
 ];
 const squeezed = (rows) => rows.map((row) => row.map((cell) => cell.replace(/\s/g, '')));
 const htmlCells = (page, html) => page.evaluate(`[...new DOMParser().parseFromString(${JSON.stringify(html)}, 'text/html').querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.textContent))`);

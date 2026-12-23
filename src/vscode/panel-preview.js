@@ -14,7 +14,7 @@ const { answerInOrder } = require('../core/clip-answer');
 const { renderCsp } = require('../core/render-csp');
 const { viewerHtml } = require('../core/diagram-viewer');
 const { isSourceOnly, restoredState, blockTitle } = require('../core/preview-viewer');
-const { cleanTitle } = require('../core/panel-protocol');
+const { cleanTitle, MAX_CLIP_CHARS } = require('../core/panel-protocol');
 const { isSessionId } = require('../core/ids');
 const { realpathNoShare } = require('../core/safe-path');
 const { pagesOf } = require('../webview/renderers/drawio/source');
@@ -210,7 +210,9 @@ class PreviewPanel {
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.extensionPath, ...dir, file))).toString();
     return viewerHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), title, copy: panelCopy.previewCopy(), csp: renderCsp(),
-      scriptUri: uri(WEBVIEW_DIR, 'preview.js'), styleUri: uri(MEDIA_DIR, 'diagram-viewer.css'), extraStyleUris: [uri(WEBVIEW_DIR, 'renderers.css')],
+      scriptUri: uri(WEBVIEW_DIR, 'preview.js'), styleUri: uri(MEDIA_DIR, 'diagram-viewer.css'),
+      // The Markdown cells of a notebook are styled as in the chat.
+      extraStyleUris: [uri(WEBVIEW_DIR, 'renderers.css'), uri(MEDIA_DIR, 'transcript.css')],
       assetBase: uri(WEBVIEW_DIR, ''),
     });
   }
@@ -233,19 +235,24 @@ class PreviewPanel {
     if (this.current && this.current.session === sessionId) this.dispose();
   }
 
-  /** `ready` from the page, `copy` and `edit`; anything else is dropped. */
+  /** `ready` from the page, `copy`, `clip` (the text of a button inside a drawn notebook) and `edit`; anything else is dropped. */
   onMessage(msg) {
     if (!msg || typeof msg !== 'object' || !this.current) return;
     if (msg.type === 'ready') {
       this.ready = true;
       this.send();
     } else if (msg.type === 'copy') {
-      // The page is told whether the clipboard holds the source: its button shows it.
-      const { source } = this.current;
-      answerInOrder(this, () => this.copy(source), (ok) => this.post({ type: 'clipped', ok }));
+      this.clip(this.current.source);
+    } else if (msg.type === 'clip' && typeof msg.text === 'string' && msg.text.length <= MAX_CLIP_CHARS) {
+      this.clip(msg.text);
     } else if (msg.type === 'edit' && this.current.file) {
       Promise.resolve(this.openEditor(this.current.file)).catch(NOOP);
     }
+  }
+
+  /** Write the clipboard and tell the page whether it holds the text: its button shows it. Never rejects. */
+  clip(text) {
+    return answerInOrder(this, () => this.copy(text), (ok) => this.post({ type: 'clipped', ok }));
   }
 
   send() {

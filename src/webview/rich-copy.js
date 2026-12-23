@@ -10,29 +10,34 @@ const CONTAINERS = new Set(['DIV', 'UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TR', 
 const SKIPPED = 'button, svg, figcaption, .table-actions, .table-tools, [data-fn-back]';
 /** What keeps a table and code readable in a mail or a document; no colour, so the target's own applies. */
 const STYLES = Object.freeze({
-  TABLE: 'border-collapse: collapse', TH: 'border: 1px solid; padding: 4px 8px; text-align: left', TD: 'border: 1px solid; padding: 4px 8px',
-  PRE: 'white-space: pre-wrap; font-family: monospace', CODE: 'font-family: monospace',
+  table: 'border-collapse: collapse', th: 'border: 1px solid; padding: 4px 8px', td: 'border: 1px solid; padding: 4px 8px',
+  pre: 'white-space: pre-wrap; font-family: monospace', code: 'font-family: monospace',
 });
+const STYLED_TAG = /<(table|th|td|pre|code)(?=[ />])/g;
 const ALIGN = /\balign-(center|right)\b/;
 const CELLS = new Set(['TH', 'TD']);
 /**
  * A spreadsheet may run a pasted cell as a formula when, after any blank or quote, it starts with = + - or @: such a cell is made text with a
- * leading apostrophe, unless all of it is a plain number. Both patterns are linear.
+ * leading apostrophe, unless all of it is a plain number or one sign with nothing else (a placeholder runs nothing). The patterns are linear.
  */
 const FORMULA = /^[\s"]*[=+\-@]/;
 const PLAIN_NUMBER = /^\s*[+-]?\d+(?:[.,]\d+)*%?\s*$/;
-const isFormula = (text) => FORMULA.test(text) && !PLAIN_NUMBER.test(text);
+const LONE_SIGN = /^\s*[=+\-@]\s*$/;
+const isFormula = (text) => FORMULA.test(text) && !PLAIN_NUMBER.test(text) && !LONE_SIGN.test(text);
 
-/** The markup of `box` for the clipboard, as clipboard.js writes a message: serialised, so every text is escaped. */
-const htmlOf = (box) => new XMLSerializer().serializeToString(box);
+/**
+ * The markup of `box` for the clipboard, serialised so that every text is escaped. The styles are written into that text: a `style` attribute set
+ * on an element is refused by the page's style policy. In serialised markup only a real tag starts with `<`. O(length).
+ */
+const htmlOf = (box) => new XMLSerializer().serializeToString(box).replace(STYLED_TAG, (tag, name) => `${tag} style="${STYLES[name]}"`);
 
-const codeBlock = (text) => h('pre', { style: STYLES.PRE }, h('code', { style: STYLES.CODE, text }));
+const codeBlock = (text) => h('pre', {}, h('code', { text }));
 
-/** A kept element of the clipboard, with its style and the column alignment of a cell. */
+/** A kept element of the clipboard, with the column alignment of a cell (a header reads from the left unless its column says otherwise). */
 function kept(source) {
   const align = ALIGN.exec(source.className);
-  const style = [STYLES[source.tagName], align && `text-align: ${align[1]}`].filter(Boolean).join('; ');
-  return h(source.tagName.toLowerCase(), style ? { style } : {});
+  const side = align ? align[1] : source.tagName === 'TH' && 'left';
+  return h(source.tagName.toLowerCase(), side ? { align: side } : {});
 }
 
 /** The rows a long table keeps as text until "Show all" is pressed (table-rows.js), drawn into a detached body. */

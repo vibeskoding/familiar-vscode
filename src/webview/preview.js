@@ -14,6 +14,10 @@ const { loadScript } = require('./assets');
 const { createColourer } = require('./colour');
 const { prepareSource, decorateSource, numberLines, sourceWord } = require('./source-view');
 const { createCopier } = require('./copy-feedback');
+const { createCopyMenu } = require('./copy-menu');
+const { createBlockCopy } = require('./block-copy');
+const { createCodeBlocks } = require('./code-block');
+const { createRenderer } = require('./markdown');
 
 const IMAGE_DATA = /^data:image\//;
 
@@ -56,8 +60,8 @@ const bar = h('div', { class: 'dgv-bar' },
   h('div', { class: 'dgv-group' }, edit, wrapButton, toggle, copyButton));
 root.append(bar, note, stage, pre);
 
-// Copy sends no text (the host holds the source); its answer is shown on the button.
-const copier = createCopier({ t });
+// The bar's Copy sends no text (the host holds the source); a button inside a drawn notebook sends its own. Each answer is shown on its button.
+const copier = createCopier({ t, clip: (text) => api.postMessage({ type: 'clip', text }) });
 const copySource = () => copier.request(copyButton, () => api.postMessage({ type: 'copy' }));
 
 const env = {
@@ -77,6 +81,12 @@ const env = {
 env.fullView = createFullView(env);
 // The delegated actions and host messages of the formats, so a drawn node's own buttons work here as in the chat.
 const formats = createPage(env);
+// The Markdown cells of a notebook hold the chat's code blocks, tables and document cards: their buttons work here as in the chat.
+// The renderer is made when a copy first needs it.
+let renderer;
+const blockCopy = createBlockCopy({ t, copier, menu: createCopyMenu(), renderMarkdown: (source) => (renderer ||= createRenderer(t))(source) });
+const actions = { ...formats.actions, ...blockCopy.actions };
+createCodeBlocks({ post: env.post, t }).listen(new AbortController().signal);
 
 const view = () => (state.failed ? 'source' : state.choice);
 
@@ -198,7 +208,7 @@ window.addEventListener('message', (event) => {
 stage.addEventListener('click', (event) => {
   const target = event.target.closest && event.target.closest('[data-act]');
   if (!target) return;
-  const action = formats.actions[target.dataset.act];
+  const action = actions[target.dataset.act];
   if (action) action(target, event);
 });
 

@@ -174,7 +174,8 @@ describe('fake claude attach', () => {
     child.stdin.write(whole.slice(-1));
     await waitFor('the frame', () => frames().length === 1, { timeoutMs: WAIT_MS });
     assert.equal(frames()[0].text, 'split text');
-    assert.equal(added().length, 1);
+    // The frame is logged before its record is appended, in another process.
+    await waitFor('the record', () => added().length === 1, { timeoutMs: WAIT_MS });
   });
 
   it('Unicode and a multi-line paste arrive whole', async () => {

@@ -501,6 +501,8 @@ hookTest('the turn stopped or was interrupted: every open card expires and its w
     const term = await sim.request('Bash', { command: 'x'.repeat(400 * 1024) });
     await sim.event(ev);
     assert.deepEqual([a, b, term].map((id) => sim.last(id).state), ['expired', 'expired', 'expired'], ev);
+    // The cancel files are written behind the card's state: wait for them.
+    for (const end = Date.now() + 5000; !(sim.cancelled(a) && sim.cancelled(b)) && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.ok(sim.cancelled(a) && sim.cancelled(b));
     assert.equal(sim.last(a).outcome, 'Expired');
     sim.dispose();

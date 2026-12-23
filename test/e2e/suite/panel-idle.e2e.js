@@ -47,6 +47,9 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     seed(BILLING, basicConversation);
     cliIdle(BILLING);
     if (patch) session.setAgent(BILLING.id, patch);
+    // Familiar still holds the listing of reset(), where this session works: a tab opened on it starts the read-only attach that shows the
+    // reply being written, and "no attach at all" then fails for a session the test believes is idle.
+    await session.settle();
     page = await PanelPage.open(BILLING);
     await page.wait('the composer', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
   }

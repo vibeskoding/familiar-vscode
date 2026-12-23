@@ -25,6 +25,7 @@ const sessionExport = require('../core/session-export');
 const editorContext = require('../core/composer-context');
 const logic = require('../core/composer-logic');
 const menu = require('../core/composer-menu');
+const { route } = require('../core/command-routes');
 const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
@@ -808,6 +809,12 @@ class PanelComposer {
       if (!this.handled.has('sideQuestion')) this.note(entry, 'cmp.note.btw', 'info');
       return;
     }
+    // A command the panel answers itself is never typed and never queued: its bubble goes.
+    if (sessionId && side && this.commands && !(msg.attachments || []).length && route(side.name, side.rest)) {
+      this.panels.post(entry, panelProtocol.message('input.dropped', { clientId: msg.clientId }));
+      await this.commands.run(entry, side.name);
+      return;
+    }
     const composer = this.state(entry);
     const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
     // Leaving closes the tab and writes nothing: a starting session does not hold it (a held `/exit` would never go out).
@@ -1271,7 +1278,7 @@ class PanelComposer {
     const { action } = row;
     if (action.command) {
       if (row.id === 'compact') await this.compact(entry);
-      else await this.runCommand(entry, action.command);
+      else if (!this.commands || !await this.commands.run(entry, action.command)) await this.runCommand(entry, action.command);
     } else if (action.host) await this.hostAction(entry, action.host);
     else if (action.event && row.unknownCommand && !this.switchKnown(entry, row.id)) await this.runCommand(entry, row.unknownCommand);
     else if (action.event) this.eventAction(entry, row, action.event, msg.text);

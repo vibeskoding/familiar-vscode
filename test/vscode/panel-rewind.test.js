@@ -110,3 +110,20 @@ test('rewind that fails says why and changes nothing; code only keeps the conver
     }
   }
 });
+
+test('typed /rewind lists the messages, newest first; a pick asks the same confirmation and drives nothing yet', async () => {
+  const input = fakeInput();
+  const { t, panel, epoch } = await open(input, [{ type: 'text', text: 'first' }]);
+  try {
+    panel.send({ v: 1, type: 'command.run', name: 'rewind' });
+    await waitFor(() => panel.got('command.view').length, 'the list');
+    const [view] = panel.got('command.view');
+    assert.deepEqual(view.sections[0].rows.map((r) => r.label), ['second', 'first']);
+    panel.send({ v: 1, type: 'command.act', seq: view.seq, id: view.sections[0].rows[1].action });
+    await waitFor(() => panel.got('transcript.rewindAsk').length, 'the question');
+    assert.deepEqual([panel.got('transcript.rewindAsk')[0].epoch, panel.got('transcript.rewindAsk')[0].text], [epoch, 'first']);
+    assert.equal(input.calls.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});

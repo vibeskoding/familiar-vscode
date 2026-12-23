@@ -78,12 +78,19 @@
   const DETACH_COMMANDS = ['exit', 'quit'];
   /** Commands the panel has its own control for (their CLI screen only shows in a terminal): typed alone they open that control. */
   const PANEL_COMMANDS = ['model', 'effort', 'focus', 'export', 'tasks'];
+  /** Commands the host answers with a control or a view of the panel (src/core/command-routes.js ROUTED): typed alone they are never sent. */
+  const HOST_COMMANDS = ['rewind', 'checkpoint', 'undo', 'autocompact', 'fast', 'resume', 'continue', 'agents', 'bashes', 'context', 'diff', 'add-dir',
+    'usage', 'cost', 'stats', 'status', 'help', 'permissions', 'allowed-tools', 'memory', 'mcp', 'hooks', 'config', 'settings', 'copy',
+    'login', 'logout', 'upgrade', 'passes', 'usage-credits', 'privacy-settings', 'rate-limit-options',
+    'ide', 'install-github-app', 'install-slack-app', 'terminal-setup', 'chrome', 'desktop', 'app', 'mobile', 'ios', 'android', 'web-setup', 'setup-bedrock', 'setup-vertex',
+    'theme', 'color', 'tui', 'scroll-speed', 'vim', 'voice', 'keybindings',
+    'plugin', 'plugins', 'skills', 'sandbox', 'goal', 'workflows', 'artifacts', 'access', 'changelog', 'release-notes', 'powerup', 'remote-env', 'teleport', 'tp', 'import', 'feedback', 'bug', 'radio', 'tags', 'project', 'buddy'];
   /** `text` is `/exit` or `/quit` alone: the panel closes its tab for it and never types it. */
   const isLeaveCommand = (text) => DETACH_COMMANDS.some((name) => text.trim() === `/${name}`);
   /** `text` is one whole command name (`/exit`) that the session lists or the panel handles itself. */
   const isCompleteCommand = (text) => {
     const found = /^\/([^\s/]+)$/.exec(text.trim());
-    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || PANEL_COMMANDS.includes(found[1]) || commands.includes(found[1]));
+    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || PANEL_COMMANDS.includes(found[1]) || HOST_COMMANDS.includes(found[1]) || commands.includes(found[1]));
   };
   let noticeTimer;
   let mentionSeq = 0;
@@ -1368,10 +1375,20 @@
     return { context: { key: context.key, file: Boolean(context.file) && !dropped.has('file'), selection: Boolean(context.selection) && !dropped.has('selection') } };
   }
 
+  /** Open the control of the page that `target` names (`command.open`). */
+  function openControl(target) {
+    if (target === 'model' || target === 'effort') openPicker(target);
+    else if (target === 'focus') toggleFocusView();
+    else if (target === 'context') openCtxMenu();
+    else if (target === 'mode') openModeMenu();
+    // After this click's own handlers: History closes itself on an outside click.
+    else if (target === 'history') setTimeout(() => byId('history').click(), 0);
+  }
+
   /** A command whose terminal screen the panel has its own control for: typed alone it opens that control. Returns true when it did. */
   function panelCommand(text) {
-    const found = /^\/([a-z]+)$/.exec(text.trim());
-    if (!found || !PANEL_COMMANDS.includes(found[1])) return false;
+    const found = /^\/([a-z][a-z-]*)$/.exec(text.trim());
+    if (!found || !(PANEL_COMMANDS.includes(found[1]) || (session.draft !== true && HOST_COMMANDS.includes(found[1])))) return false;
     el.text.value = '';
     saveDraft();
     closePop(false);
@@ -1379,6 +1396,7 @@
     if (found[1] === 'focus') toggleFocusView();
     else if (found[1] === 'export') post('composer.command', { id: 'export' });
     else if (found[1] === 'tasks') post('composer.command', { id: 'agents', text: 'tasks' });
+    else if (HOST_COMMANDS.includes(found[1])) post('command.run', { name: found[1] });
     else openPicker(found[1]);
     return true;
   }
@@ -1846,6 +1864,8 @@
       }
     },
     'composer.focus': (msg) => (msg.onOpen ? focusOnOpen() : el.text.focus()),
+    // A slash command the host answers with one of the page's own controls.
+    'command.open': (msg) => openControl(msg.target),
     'composer.focusView': (msg) => {
       if (typeof msg.on === 'boolean' && msg.on !== focusView) setFocusView(msg.on);
     },

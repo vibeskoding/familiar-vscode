@@ -33,6 +33,7 @@ const { PanelCards } = require('./panel-cards');
 const { loadKeysBounded } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelRewind } = require('./panel-rewind');
+const { PanelCommands } = require('./panel-commands');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
@@ -255,7 +256,12 @@ class ChatPanels {
       memento: context.globalState, life,
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
-    new PanelRewind({ transcripts: this.transcripts, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
+    const rewind = new PanelRewind({ transcripts: this.transcripts, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
+    // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
+    this.composer.commands = new PanelCommands({
+      post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,
+      pickFolder: (entry) => this.pickFolder(entry), openChanges: (entry) => this.onDiffClick(entry),
+    }).register(this.router);
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({

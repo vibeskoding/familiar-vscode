@@ -10,8 +10,9 @@ const menu = require('../../src/core/composer-menu');
 
 test.after(cleanup);
 
-/** Rows that type a command into the session. */
-const COMMANDS = { rewind: '/rewind', compact: '/compact', fast: '/fast', mcp: '/mcp', plugins: '/plugin', hooks: '/hooks', instr: '/memory', memory: '/memory', styles: '/output-style', perms: '/permissions', sandbox: '/sandbox', usage: '/usage', status: '/status' };
+/** Rows that type a command into the session, and rows whose command the panel answers with its own view (nothing is typed). */
+const COMMANDS = { compact: '/compact', styles: '/output-style' };
+const VIEWS = { rewind: '/rewind', fast: '/fast', mcp: '/mcp', plugins: '/plugin', hooks: '/hooks', instr: '/memory', memory: '/memory', perms: '/permissions', sandbox: '/sandbox', usage: '/usage', status: '/status' };
 
 function makeInput(result = { status: 'sent' }) {
   const sent = [];
@@ -47,11 +48,26 @@ for (const [id, command] of Object.entries(COMMANDS)) {
   });
 }
 
+for (const [id, command] of Object.entries(VIEWS)) {
+  test(`row ${id} opens the view of ${command} and types nothing`, async () => {
+    const input = makeInput();
+    const { t, panel } = await open(input);
+    try {
+      run(panel, id);
+      await waitFor(() => panel.got('command.view').length > 0, command);
+      assert.equal(panel.got('command.view')[0].title, command);
+      assert.deepEqual(input.sent, []);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
 test('a command queued behind a turn, or not confirmed by the session, is said, never silent', async () => {
-  for (const [result, text] of [[{ status: 'queued' }, /^\/usage is queued until this turn ends/], [{ status: 'failed' }, /^\/usage was not confirmed by the session/], [{ status: 'noLive' }, /./]]) {
+  for (const [result, text] of [[{ status: 'queued' }, /^\/output-style is queued until this turn ends/], [{ status: 'failed' }, /^\/output-style was not confirmed by the session/], [{ status: 'noLive' }, /./]]) {
     const { t, panel } = await open(makeInput(result));
     try {
-      run(panel, 'usage');
+      run(panel, 'styles');
       await waitFor(() => notes(panel).length > 0, `a note for ${result.status}`);
       assert.match(notes(panel)[0], text);
     } finally {
@@ -104,5 +120,5 @@ test('the fallback switch says its new state', async () => {
 test('every row of the table is covered here or acts in the page', () => {
   const page = ['attach', 'mention', 'shell', 'bookmarks', 'model', 'effort', 'slash', 'focus', 'signin'];
   const host = ['export', 'clear', 'agents', 'digest', 'btw', 'workflows', 'fallback', 'terminal', 'extSettings', 'help', 'report'];
-  assert.deepEqual(Object.values(menu.ROWS).flat().map((r) => r.id).sort(), [...page, ...host, ...Object.keys(COMMANDS)].sort());
+  assert.deepEqual(Object.values(menu.ROWS).flat().map((r) => r.id).sort(), [...page, ...host, ...new Set([...Object.keys(COMMANDS), ...Object.keys(VIEWS)])].sort());
 });

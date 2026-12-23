@@ -1,0 +1,168 @@
+'use strict';
+// What the read-only views of /permissions, /hooks, /mcp, /config, /autocompact and /memory show (no `vscode` import). Reads only; nothing
+// is ever written. Nothing that can hold a secret leaves this module: no `env` or header value, no token, no command line, no URL path or
+// query. A permission rule, a matcher and a name go through the report's redaction. Project files are read only for a trusted folder and
+// never through a link that leaves it (claude-settings.js, safe-path.js). O(files + entries), every file bounded.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const settings = require('./claude-settings');
+const { filesWithin } = require('./safe-path');
+const { redactReport } = require('./redact');
+
+/** The CLI's state file holds every project it saw, so it is far larger than a settings file. */
+const STATE_MAX_BYTES = 32 * 1024 * 1024;
+const RULE_KINDS = Object.freeze(['allow', 'ask', 'deny']);
+const PROGRAM = /^[A-Za-z0-9_.@-]{1,64}$/;
+/** Settings whose value is a plain switch, size or name; every other key is shown by name only. */
+const SHOWN_KEYS = new Set([
+  'model', 'effortLevel', 'theme', 'outputStyle', 'language', 'autoCompactWindow', 'autoCompactEnabled', 'autoMemoryEnabled', 'alwaysThinkingEnabled',
+  'verbose', 'cleanupPeriodDays', 'includeCoAuthoredBy', 'fastMode', 'ultracode', 'promptCacheTtl', 'switchModelsOnFlag', 'editorMode', 'tui', 'autoUpdatesChannel',
+]);
+/** How many folders above the session's own are searched for a CLAUDE.md, as the CLI walks up. */
+const MAX_PARENTS = 40;
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const clean = (value) => redactReport(String(value));
+
+async function readObject(file, maxBytes) {
+  try {
+    const value = JSON.parse(await settings.boundedText(file, maxBytes ? { maxBytes } : {}));
+    return isObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const exists = (file) => fs.promises.stat(file).then((st) => st.isFile(), () => false);
+
+/** The files of `cwd` that may be read: inside a trusted folder, and not a link out of it. */
+const projectFiles = async (cwd, trusted, names) => (cwd && trusted === true ? filesWithin(names.map((n) => path.join(cwd, n)), [cwd, os.homedir()]) : []);
+
+/**
+ * The settings files that exist, in the CLI's order (user, project, local): `[{ scope, file, json }]`; `json` is undefined for a file that
+ * cannot be read as an object. `trusted` allows the project's two.
+ */
+async function settingsFiles({ configDir, cwd, trusted = false }) {
+  const user = await settings.targetOf(path.join(configDir, 'settings.json'), configDir);
+  const found = [];
+  if (user && await exists(user)) found.push({ scope: 'user', file: user });
+  const own = [['project', path.join('.claude', 'settings.json')], ['local', path.join('.claude', 'settings.local.json')]];
+  const reachable = new Set(await projectFiles(cwd, trusted, own.map(([, name]) => name)));
+  for (const [scope, name] of own) {
+    const file = cwd ? path.join(cwd, name) : '';
+    // The user's own file is not the project's when the session runs in the home folder.
+    if (reachable.has(file) && await exists(file) && file !== user) found.push({ scope, file });
+  }
+  return Promise.all(found.map(async (f) => ({ ...f, json: await readObject(f.file) })));
+}
+
+/** `[{ kind, scope, rule }]` of the allow, ask and deny lists, and the default mode each file sets. */
+function permissionsOf(files) {
+  const rules = [];
+  const modes = [];
+  for (const { scope, json } of files) {
+    const p = json && isObject(json.permissions) ? json.permissions : {};
+    for (const kind of RULE_KINDS) for (const rule of Array.isArray(p[kind]) ? p[kind] : []) if (typeof rule === 'string') rules.push({ kind, scope, rule: clean(rule) });
+    if (typeof p.defaultMode === 'string') modes.push({ scope, mode: clean(p.defaultMode) });
+  }
+  return { rules, modes };
+}
+
+/** `[{ event, matcher, types, scope }]`: which hooks run, never what they run. */
+function hooksOf(files) {
+  const out = [];
+  for (const { scope, json } of files) {
+    const hooks = json && isObject(json.hooks) ? json.hooks : {};
+    for (const [event, groups] of Object.entries(hooks)) {
+      for (const group of Array.isArray(groups) ? groups : []) {
+        if (!isObject(group)) continue;
+        const types = (Array.isArray(group.hooks) ? group.hooks : []).map((h) => (isObject(h) && typeof h.type === 'string' && PROGRAM.test(h.type) ? h.type : 'other'));
+        out.push({ scope, event: clean(event), matcher: typeof group.matcher === 'string' ? clean(group.matcher) : '', types });
+      }
+    }
+  }
+  return out;
+}
+
+/** Where a server runs, without anything that can carry a secret: the program's file name, or the host of its address. */
+function serverOf(name, raw, scope) {
+  const entry = isObject(raw) ? raw : {};
+  const transport = typeof entry.type === 'string' && PROGRAM.test(entry.type) ? entry.type : typeof entry.url === 'string' ? 'http' : 'stdio';
+  let target = '';
+  if (typeof entry.url === 'string') {
+    try {
+      target = new URL(entry.url).hostname;
+    } catch {
+      target = '';
+    }
+  } else if (typeof entry.command === 'string') {
+    const program = path.basename(entry.command.trim());
+    target = PROGRAM.test(program) ? program : '';
+  }
+  return { name: clean(name), scope, transport, target: target ? clean(target) : '' };
+}
+
+/** The CLI keeps its state file beside the default config folder, and inside one that was moved. */
+const stateFile = (configDir, home = os.homedir()) => (path.resolve(configDir) === path.join(home, '.claude') ? path.join(home, '.claude.json') : path.join(configDir, '.claude.json'));
+
+/** The MCP servers the settings name for this folder: user, local (state file) and project (.mcp.json, trusted only). */
+async function mcpServers({ configDir, cwd, trusted = false, home }) {
+  const state = await readObject(stateFile(configDir, home), STATE_MAX_BYTES);
+  const project = state && isObject(state.projects) && cwd && isObject(state.projects[cwd]) ? state.projects[cwd] : {};
+  const [shared] = await projectFiles(cwd, trusted, ['.mcp.json']);
+  const sources = [['user', state && state.mcpServers], ['local', project.mcpServers], ['project', shared && ((await readObject(shared)) || {}).mcpServers]];
+  return sources.flatMap(([scope, servers]) => (isObject(servers) ? Object.entries(servers).map(([name, raw]) => serverOf(name, raw, scope)) : []));
+}
+
+/** `[{ scope, file, keys: [{ key, value }] }]`: `value` is null for a setting that is only named. */
+function configOf(files) {
+  const shown = (key, value) => {
+    if (typeof value === 'boolean') return String(value);
+    if (!SHOWN_KEYS.has(key)) return null;
+    if (typeof value === 'number') return String(value);
+    return typeof value === 'string' && value.length <= 80 ? clean(value) : null;
+  };
+  return files.map(({ scope, file, json }) => ({ scope, file, keys: json ? Object.keys(json).map((key) => ({ key: clean(key), value: shown(key, json[key]) })) : undefined }));
+}
+
+const windowOf = (value) => (Number.isInteger(value) && value > 0 ? value : undefined);
+
+/**
+ * The auto-compact window the settings hold for `model`: the last file that sets it for this model, else the last that sets one for every
+ * model (`{ model?, all? }`, tokens). The environment of the session is not read.
+ */
+function autocompactOf(files, model) {
+  const out = {};
+  for (const { json } of files) {
+    if (!json) continue;
+    const own = isObject(json.modelSettings) && model && isObject(json.modelSettings[model]) ? windowOf(json.modelSettings[model].autoCompactWindow) : undefined;
+    if (own !== undefined) out.model = own;
+    if (windowOf(json.autoCompactWindow) !== undefined) out.all = json.autoCompactWindow;
+  }
+  return out;
+}
+
+/** The CLI's folder name for a project path. */
+const projectSlug = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
+
+/** The memory files that exist: `[{ kind, file }]`, the user's first, then each CLAUDE.md from the outermost folder down, then auto memory. */
+async function memoryFiles({ configDir, cwd, trusted = false }) {
+  const candidates = [{ kind: 'user', file: path.join(configDir, 'CLAUDE.md') }];
+  if (cwd && trusted === true) {
+    const folders = [];
+    for (let dir = cwd; folders.length < MAX_PARENTS; dir = path.dirname(dir)) {
+      folders.unshift(dir);
+      if (path.dirname(dir) === dir) break;
+    }
+    for (const dir of folders) {
+      for (const name of ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md']) candidates.push({ kind: dir === cwd ? 'project' : 'parent', file: path.join(dir, name) });
+    }
+  }
+  if (cwd) candidates.push({ kind: 'auto', file: path.join(configDir, 'projects', projectSlug(cwd), 'memory', 'MEMORY.md') });
+  const there = await Promise.all(candidates.map((c) => exists(c.file)));
+  const seen = new Set();
+  return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
+}
+
+module.exports = { settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, autocompactOf, memoryFiles, stateFile, projectSlug };

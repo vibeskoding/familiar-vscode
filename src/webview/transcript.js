@@ -46,6 +46,7 @@ const { MORE_ROWS } = require('./render');
 const { createSessionStates } = require('./session-states');
 const { writeMessage } = require('./clipboard');
 const { mountRewind } = require('./rewind-dialog');
+const { mountCommandView } = require('./command-view');
 /** Records of a long group asked for in one page (about 100 calls). */
 const ROWS_PAGE_RECORDS = 200;
 
@@ -882,6 +883,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.rewindAsk'(msg) {
       if (msg.epoch === epoch) rewindDialog.ask(msg);
     },
+    'command.view'(msg) {
+      commandView.show(msg);
+    },
     'transcript.rewindResult'(msg) {
       rewindDialog.result(msg);
     },
@@ -893,6 +897,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (button) copyFeedback(button, ok);
   }
 
+  const commandView = mountCommandView({ root: document.getElementById('panel'), post, t });
   const rewindDialog = mountRewind({ root: document.getElementById('panel'), post, t, announce: (text) => { live.textContent = text; } });
 
   window.addEventListener('message', (event) => {

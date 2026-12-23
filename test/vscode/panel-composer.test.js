@@ -547,9 +547,9 @@ test('compact: sent when the footer allows it; while a turn works it is queued a
 test('menu rows: a command row sends its command; a handled event raises its event; host rows act; an unknown id does nothing', async () => {
   const { t, panel, input } = await open();
   try {
-    panel.send({ v: 1, type: 'composer.command', id: 'mcp' });
+    panel.send({ v: 1, type: 'composer.command', id: 'styles' });
     await waitFor(() => input.calls.send.length === 1, 'the command');
-    assert.equal(input.calls.send[0][1], '/mcp');
+    assert.equal(input.calls.send[0][1], '/output-style');
     panel.send({ v: 1, type: 'composer.command', id: 'agents' });
     await waitFor(() => t.events.some((e) => e.type === 'composer.menuAction'), 'the event');
     assert.deepEqual(t.events.find((e) => e.type === 'composer.menuAction'), { type: 'composer.menuAction', sessionId: sid(1), row: 'agents', event: 'agents', text: '' });

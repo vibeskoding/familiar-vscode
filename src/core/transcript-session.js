@@ -623,6 +623,17 @@ class TranscriptSession {
     return { uuid: ix.uuid[ix.recordsOf(i)[0]], raw, later, sameLater, edits };
   }
 
+  /** The user's prompts of the current branch, newest first: `[{ item, text }]`, for the /rewind list. O(bytes of the prompts). */
+  async prompts() {
+    const out = [];
+    for (let i = this.index.size - 1; i >= 0; i -= 1) {
+      if (this.index.entries[i].kind !== E.USER) continue;
+      const text = await this.textOf(i);
+      if (text !== undefined) out.push({ item: i, text });
+    }
+    return out;
+  }
+
   /** The CLI rewound to before the record `uuid` (see `TranscriptIndex.cutBefore`). */
   cutBefore(uuid) {
     return this.locked(() => this.index.cutBefore(uuid));

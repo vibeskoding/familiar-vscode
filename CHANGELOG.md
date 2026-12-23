@@ -22,6 +22,7 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 
 ### Added
 
+- Slash commands in the chat panel open its own controls and views instead of a screen only a terminal shows: `/rewind` lists your messages, `/autocompact` shows and saves the window, `/permissions`, `/mcp`, `/hooks` and `/config` are read only (nothing that can hold a secret is shown), and a command that only the CLI can run says why before **Open terminal**. A screen that is open anyway has **Close screen**, which sends Esc only after the screen was read.
 - Familiar chat panel: a tab per session with the transcript, a message box, Send, Stop and the send queue. It reads the session from Claude Code's files and writes into it only what you type or pick.
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
 - Manage Directory: the primary and added directories of a session, updating live; the sidebar's session menu has Add Directory and Manage Directory for a session with a running process.

@@ -78,6 +78,9 @@ const INBOUND = Object.freeze({
   'composer.terminal': {},
   // Close the screen a slash command left open; the host reads the screen before it sends Esc.
   'composer.closeScreen': {},
+  // A bare slash command the panel answers itself (command-routes.js), and a click on a row or button of the view it opened, by its number.
+  'command.run': { name: { string: 100 } },
+  'command.act': { seq: { int: [0, 1e9] }, id: { int: [0, MAX_LIST] } },
   // Focus view was switched in this tab; the host keeps it for every tab.
   'composer.focusView': { on: 'boolean' },
   // The page starts with Focus view on from its own saved state.
@@ -91,6 +94,10 @@ const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
 
 /** Host to webview. The `object` entries are built by the host from its own tables. */
 const OUTBOUND = Object.freeze({
+  // The view of a command: `rows` of a section and `buttons` carry `action`, the number the page posts back; the host owns what it does.
+  'command.view': { seq: { int: [0, 1e9] }, title: { string: 200 }, note: { optional: { string: 2000 } }, sections: { array: 'object', max: MAX_MENU_SECTIONS }, buttons: { array: 'object', max: MAX_MENU_SECTIONS } },
+  // Open one of the page's own controls (the pickers, History, the context card).
+  'command.open': { target: { enum: ['model', 'effort', 'history', 'focus', 'context', 'mode'] } },
   'composer.session': {
     claudePanel: { optional: { nullable: { shape: { where: { enum: ['here', 'other'] }, tab: 'boolean' } } } }, sendContinues: { optional: 'boolean' },
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } }, draft: { optional: 'boolean' },

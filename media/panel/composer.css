@@ -1500,3 +1500,74 @@
 .rw-choice.off {
   opacity: var(--familiar-disabled-opacity);
 }
+
+/* ----- the view of a slash command (command-view.js): rows of the panel's popup, long ones wrap, the dialog scrolls ----- */
+
+.cv-dialog {
+  max-height: calc(100% - 2 * var(--familiar-column-margin));
+}
+
+.cv-heading {
+  margin: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+  font-weight: normal;
+}
+
+.cv-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--familiar-qi-gap);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--familiar-cmp-footer-pad) var(--familiar-cmp-chip-pad);
+  border-radius: var(--familiar-cmp-chip-radius);
+  text-align: start;
+}
+
+.cv-pick {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cv-pick:hover {
+  background: var(--familiar-cmp-chip-bg);
+}
+
+.cv-pick:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.cv-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cv-hint,
+.cv-value {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+}
+
+.cv-value {
+  flex: none;
+  max-width: 50%;
+  overflow-wrap: anywhere;
+}
+
+.cv-buttons {
+  flex-wrap: wrap;
+}

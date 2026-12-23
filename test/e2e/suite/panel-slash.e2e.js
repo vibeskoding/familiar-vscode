@@ -53,25 +53,40 @@ describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {
   async function closeScreen(command, row) {
     await waitFor('the screen to open', () => screenOpen(row), { timeoutMs: SEND_BOUND_MS });
     await waitFor('the terminal in front', () => vscode.window.activeTerminal && vscode.window.activeTerminal.name === TERMINAL, { timeoutMs: SEND_BOUND_MS });
-    await waitFor('the reason', async () => (await notice(page)).startsWith(`${command} opens a screen`), { timeoutMs: SEND_BOUND_MS });
+    await waitFor('the reason', async () => (await notice(page)).startsWith(`${command} opened a screen`), { timeoutMs: SEND_BOUND_MS });
     inputTerminal().sendText(ESC, false);
     await waitFor('the screen to close', () => !screenOpen(row), { timeoutMs: SEND_BOUND_MS });
   }
 
-  it('a row whose screen is in the terminal types its command once, shows the terminal and says why', async () => {
+  /** A terminal-only command: the panel says why and types it only on the click. */
+  async function askForTerminal(id, command) {
+    await choose(page, id);
+    await page.wait('the view of the command', (d, w, title) => !d.querySelector('.cv-layer').hidden && d.getElementById('cv-title').textContent === title, command);
+    assert.equal(pasted(command).length, 0, 'nothing is typed before the click');
+    await page.click('.cv-layer .cv-buttons .dgs-rec');
+  }
+
+  it('a command only the terminal has a screen for says why, and on the click types it once and shows the terminal', async () => {
     await openSession(BILLING);
-    await choose(page, 'mcp');
-    await closeScreen('/mcp', BILLING);
-    assert.equal(pasted('/mcp').length, 1);
+    await askForTerminal('plugins', '/plugin');
+    await closeScreen('/plugin', BILLING);
+    assert.equal(pasted('/plugin').length, 1);
   });
 
   it('while a turn runs the command is said to be queued, and its screen is shown when the turn ends', async () => {
     await openSession(LOGIN, { working: true });
-    await choose(page, 'usage');
-    await waitFor('the queued note', async () => (await notice(page)).startsWith('/usage is queued'), { timeoutMs: SEND_BOUND_MS });
+    await askForTerminal('plugins', '/plugin');
+    await waitFor('the queued note', async () => (await notice(page)).startsWith('/plugin is queued'), { timeoutMs: SEND_BOUND_MS });
     makeIdle(LOGIN);
-    await closeScreen('/usage', LOGIN);
-    assert.equal(pasted('/usage').length, 1);
+    await closeScreen('/plugin', LOGIN);
+    assert.equal(pasted('/plugin').length, 1);
+  });
+
+  it('a command the panel has a view for opens it and types nothing', async () => {
+    await openSession(BILLING);
+    await choose(page, 'mcp');
+    await page.wait('the view', (d) => !d.querySelector('.cv-layer').hidden && d.getElementById('cv-title').textContent === '/mcp');
+    assert.equal(frames().length, 0);
   });
 
   it('typed /model opens the panel\'s own picker and types nothing', async () => {

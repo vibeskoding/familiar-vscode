@@ -1543,3 +1543,21 @@ test('a poll that is still reading is not joined by a second one, and only messa
   assert.equal(channel.tracking, false);
   channel.dispose();
 });
+
+test('a long message is waited for while the editor is still writing it (VS Code 1.94 feeds a terminal 50 characters at a time): one write, no Ctrl+U, Sent', async () => {
+  const { channel, log, world, clock } = setup();
+  const text = 'x'.repeat(100000);
+  world.accept = () => false;
+  // The transcript shows it when the last piece is out: 100,000 characters at 10 a millisecond.
+  let shownAt;
+  const sleep = channel.sleep;
+  channel.sleep = async (ms) => {
+    await sleep(ms);
+    if (shownAt === undefined && log.writes.length) shownAt = log.at[0] + 10000;
+    if (shownAt !== undefined && clock.t >= shownAt && !world.records.length) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: text } });
+  };
+  assert.equal((await channel.send(SID, text, { clientId: 'm1' })).status, 'sent');
+  assert.equal(log.writes.join(''), paste(text));
+  assert.deepEqual(log.deliveries, [['m1', 'sending'], ['m1', 'sent']]);
+  channel.dispose();
+});

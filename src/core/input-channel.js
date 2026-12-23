@@ -26,7 +26,7 @@ const logic = require('./composer-logic');
 const ids = require('./ids');
 const probes = require('./input-probe');
 const { isAnswerFrame } = require('./answer-keys');
-const { DeliveryTracker, STATES } = require('./input-delivery');
+const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
 const { Claims, fromRecord, fromItem } = require('./delivery-match');
 
 /**
@@ -483,7 +483,7 @@ class InputChannel {
         if (sent.step === 'open') terminal = got.entry;
       }
       return sent;
-    }, SEND_MAX_MS);
+    }, SEND_MAX_MS + 2 * drainMs(text));
     return this.using(sessionId, async () => {
       const result = await this.serial(sessionId, run);
       // The user may take minutes over a dialog: the step is outside the send's time limit and outside the session's chain.
@@ -549,7 +549,7 @@ class InputChannel {
     };
     if (queued) {
       // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
-      await this.until(taken, CONFIRM_MS, POLL_MS, sessionId);
+      await this.until(taken, CONFIRM_MS + drainMs(text), POLL_MS, sessionId);
       // Some commands run at once while a turn works (/mcp); the others run when it ends, and their dialog is shown then.
       if (how === 'dialog') return sent();
       entry.expectWorking = true;
@@ -559,7 +559,7 @@ class InputChannel {
     // A dialog command is written once: a second paste would type into the dialog that is still opening, and its Enter would choose there.
     const attempts = dialog ? 1 : 2;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (await this.until(taken, dialog ? DIALOG_WAIT_MS : CONFIRM_MS, POLL_MS, sessionId)) return sent();
+      if (await this.until(taken, (dialog ? DIALOG_WAIT_MS : CONFIRM_MS) + drainMs(text), POLL_MS, sessionId)) return sent();
       if (attempt === 0) {
         // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
         const row = await this.row(sessionId, BEFORE_WRITE);

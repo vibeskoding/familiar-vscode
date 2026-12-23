@@ -41,10 +41,32 @@ const SIZE_WATCH_MS = 1000;
 /** A job without a process has no client to disturb: its attach wakes it at this size. */
 const SLEEPING_SIZE = Object.freeze({ cols: 120, rows: 40 });
 
+/** The longest piece Visual Studio Code 1.94 hands to the pty as it is; it cuts a longer input itself, even between the two halves of one character. */
+const PIECE_CHARS = 50;
+/** A character outside the Basic Multilingual Plane (an emoji): two UTF-16 units that must reach the terminal together. */
+const SURROGATE = /[\ud800-\udbff]/;
+
+/**
+ * Write `bytes` to `terminal`. Visual Studio Code 1.94, the oldest supported, cuts an input into 50 units and encodes each on its own, so an emoji
+ * on a cut arrives as two replacement characters: text that holds one is handed over in pieces that never split it. O(length).
+ */
+function writeWhole(terminal, bytes) {
+  if (bytes.length <= PIECE_CHARS || !SURROGATE.test(bytes)) {
+    terminal.sendText(bytes, false);
+    return;
+  }
+  for (let at = 0; at < bytes.length;) {
+    let end = Math.min(bytes.length, at + PIECE_CHARS);
+    if (end < bytes.length && SURROGATE.test(bytes[end - 1])) end -= 1;
+    terminal.sendText(bytes.slice(at, end), false);
+    at = end;
+  }
+}
+
 /** A VS Code terminal as the channel's `{ write, show, hide, dispose, isClosed }`; `signal` (core/attach-ready.js) gives it `ready`, the CLI's own sign that it started. */
 function wrap(terminal, closed, signal) {
   return {
-    write: (bytes) => terminal.sendText(bytes, false),
+    write: (bytes) => writeWhole(terminal, bytes),
     show: () => terminal.show(false),
     hide: () => terminal.hide(),
     ready: signal ? signal.ready : undefined,

@@ -6,6 +6,15 @@
 const STATES = Object.freeze({ SENDING: 'sending', QUEUED: 'queued', SENT: 'sent', FAILED: 'failed' });
 /** A message still Sending after this long without showing in the transcript becomes Not sent. */
 const SENDING_TIMEOUT_MS = 15000;
+/**
+ * Visual Studio Code 1.94, the oldest supported, hands a terminal's input to the process in pieces of 50 characters, 5 ms apart, so a long
+ * message is still being written long after `sendText` returned (measured: 33,000 characters in 3 s). Every wait that judges a written
+ * message gets this much longer; 8 characters a millisecond leaves a margin. A message short enough to be out within the waits' own slack
+ * gets nothing.
+ */
+const DRAIN_CHARS_PER_MS = 8;
+const DRAIN_FREE_CHARS = 4000;
+const drainMs = (text) => (text.length > DRAIN_FREE_CHARS ? Math.ceil(text.length / DRAIN_CHARS_PER_MS) : 0);
 
 class DeliveryTracker {
   /** `onChange(clientId, state)`; `now` is a test seam. */
@@ -68,7 +77,7 @@ class DeliveryTracker {
   tick() {
     const now = this.now();
     for (const item of this.items.values()) {
-      if (item.state === STATES.SENDING && now - item.sentAt >= SENDING_TIMEOUT_MS) this.set(item, STATES.FAILED);
+      if (item.state === STATES.SENDING && now - item.sentAt >= SENDING_TIMEOUT_MS + 2 * drainMs(item.text || '')) this.set(item, STATES.FAILED);
     }
   }
 
@@ -91,4 +100,4 @@ class DeliveryTracker {
   }
 }
 
-module.exports = { STATES, SENDING_TIMEOUT_MS, DeliveryTracker };
+module.exports = { STATES, SENDING_TIMEOUT_MS, drainMs, DeliveryTracker };

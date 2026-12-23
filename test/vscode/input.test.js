@@ -397,3 +397,21 @@ test('security: a listing in flight from before a permission prompt is not trust
     t.cleanup();
   }
 });
+
+test('a long input with emoji goes to the terminal in pieces that never split a character (VS Code 1.94 cuts at 50 units); other input stays one write', async () => {
+  const t = setup({ rows: [row()] });
+  try {
+    const terminal = await t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+    const sent = t.created[0].sent;
+    const plain = 'a'.repeat(500);
+    terminal.write(plain);
+    assert.deepEqual(sent, [[plain, false]]);
+    sent.length = 0;
+    const text = `${'x'.repeat(49)}\u{1F600}`.repeat(10);
+    terminal.write(text);
+    assert.equal(sent.map(([piece]) => piece).join(''), text);
+    assert.ok(sent.every(([piece, newline]) => newline === false && piece.length <= 50 && !/^[\udc00-\udfff]|[\ud800-\udbff]$/.test(piece)));
+  } finally {
+    t.cleanup();
+  }
+});

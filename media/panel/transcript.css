@@ -591,11 +591,22 @@
   padding-top: var(--familiar-tx-reply-gap);
 }
 
-/* The reply being written: the screen's text as it is, set like the reply that replaces it. */
+/* The reply being written: the screen's text as it is, set like the reply that replaces it; its tables are drawn as tables (live-tail.js). */
 .tx-live {
   padding-top: var(--familiar-tx-reply-gap);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A table inside it wraps like one of a reply, not like the screen's text. */
+.tx-live > .md {
+  margin-block: var(--familiar-tx-para-gap);
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+.tx-live > .md:first-child {
+  margin-top: 0;
 }
 
 .md > :first-child {

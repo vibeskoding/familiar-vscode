@@ -108,11 +108,14 @@ class Cdp {
     return this.send('Input.insertText', { text });
   }
 
-  /** Presses and releases one key (a `key` such as `Enter` or `ArrowDown`, with its Windows virtual key code). */
+  /**
+   * Presses and releases one key (a `key` such as `Enter` or `ArrowDown`, with its Windows virtual key code). Both events are sent before
+   * either is answered, so the key-up goes where the key-down went: Enter in a quick pick can move the focus into a webview, and DevTools
+   * never answers a key event whose webview is hidden before it has handled it (CI 2026-12-23, "Input.dispatchKeyEvent timed out").
+   */
   async press(key, code) {
     const base = { key, code: key, windowsVirtualKeyCode: code };
-    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await Promise.all(['rawKeyDown', 'keyUp'].map((type) => this.send('Input.dispatchKeyEvent', { type, ...base })));
   }
 
   /** One left click at viewport point (`x`, `y`), as a mouse does: move, press, release. */

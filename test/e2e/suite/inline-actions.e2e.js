@@ -158,8 +158,11 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
       assert.deepEqual(calls(), [], 'nothing is stopped before the answer');
       assert.ok(await session.clickNoticeButton(text, 'Stop and Delete'));
       await waitFor('the session to leave Background', async () => !((await session.rows('Background')) || []).some((r) => r.text.includes(LIVE.name)));
+      // The row leaves Background as soon as the job is stopped and removed; the files move after that. The notice marks the end of the delete.
+      const done = await questionWith(`Deleted "${LIVE.name}"`);
+      assert.deepEqual(done.buttons.map((b) => b.label), ['Restore']);
       assert.deepEqual(calls(), [['stop', LIVE.id], ['rm', LIVE.id]]);
-      assert.ok(inTrash(LIVE.sessionId));
+      assert.ok(inTrash(LIVE.sessionId), 'the conversation is in Familiar\'s trash');
     });
   });
 });

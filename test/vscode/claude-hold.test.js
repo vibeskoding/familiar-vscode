@@ -160,15 +160,20 @@ test('Continue here: another window is refused; a session already let go is cont
   }
 });
 
-for (const [name, output, expected] of [
-  ['printed a note: line and lists no job under the id', 'note: started a copy under a new id\nbackgrounded', 'forked'],
-  ['printed nothing and lists no job', '', 'failed'],
+// The stdout of CLI 2.1.348 when it starts a copy (checked 2026-12-23): the `note:` line that says so goes to stderr, which is not read, so the
+// copy is known by the job the output names: the listing has it under another session id.
+const BACKGROUNDED = 'backgrounded · cccfa59c (idle — send a prompt to start)\n  claude attach cccfa59c    open in this terminal\n';
+for (const [name, output, copy, expected] of [
+  ['names a job that holds another session id', BACKGROUNDED, true, 'forked'],
+  ['names a job the listing does not show', BACKGROUNDED, false, 'failed'],
+  ['printed nothing and lists no job', '', false, 'failed'],
 ]) {
   test(`Continue here of a session nobody runs, when the CLI ${name}: ${expected}`, async () => {
     const w = world();
     try {
       w.handoff.deps.runClaude = async (args) => {
         w.started.push(args);
+        if (copy) w.rows.push({ kind: 'background', id: 'cccfa59c', sessionId: 'cccfa59c-0000-4000-8000-000000000000', pid: process.pid, state: 'blocked' });
         return output;
       };
       assert.deepEqual(await w.hold.continueHere(w.session), { ok: false, reason: expected });

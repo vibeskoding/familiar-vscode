@@ -13,8 +13,6 @@ const SUPPRESS_MS = 15000;
 const VERIFY_TIMEOUT_MS = 8000;
 const VERIFY_POLL_MS = 500;
 const TERMINAL_PID_WAIT_MS = 500;
-/** The line `--resume <id> --bg` prints when it could not continue in place (https://code.claude.com/docs/en/agent-view, read 2026-12-23). */
-const COPY_NOTE = /^\s*note:/im;
 const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
@@ -491,12 +489,22 @@ class Handoff {
   }
 
   /**
+   * True when job `id`, the one `--resume <sessionId> --bg` named, holds another session: the CLI could not continue in place and started a
+   * copy. It says so on stderr (CLI 2.1.348, checked 2026-12-23), which is not read here, so the listing decides. One listing, O(rows).
+   */
+  async isCopy(id, sessionId) {
+    if (!id) return false;
+    const rows = await this.deps.agents.list();
+    return rows.some((r) => r.id === id && r.sessionId && r.sessionId !== sessionId);
+  }
+
+  /**
    * Chat panel -> background, after its process ended: same id, the interrupted step continues when it was working.
    * The session's cross-process lock is taken first and held until the launch settles: a second extension host that
    * reacted to the same close finds it held and does nothing, and one that comes later finds the job in a fresh listing.
    * `explicit` (the user's Continue here) runs with the hand-off switch off and never sends a continuation prompt.
-   * Resolves why it did not simply continue: `tab` (a chat tab of that name is open and no process says whose), `copy` (the CLI printed a
-   * `note:` line, which it does when it starts a copy under a new id instead of continuing in place), else undefined.
+   * Resolves why it did not simply continue: `tab` (a chat tab of that name is open and no process says whose), `copy` (the CLI started a
+   * job of its own, which it does when it starts a copy under a new id instead of continuing in place), else undefined.
    */
   async toBackground(s, label, wasBusy, { explicit = false } = {}) {
     const { life, runClaude, tick } = this.deps;
@@ -521,7 +529,7 @@ class Handoff {
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
       const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
       const out = await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
-      if (COPY_NOTE.test(String(out || ''))) return 'copy';
+      if (await this.isCopy(model.attachIdFrom(out), s.sessionId)) return 'copy';
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
       notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);

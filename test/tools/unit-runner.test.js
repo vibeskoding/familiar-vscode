@@ -8,12 +8,12 @@ const { plan } = require('../../tools/test/unit');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
-// `test/page/` is `npm run test:page`; `test/security/` is in neither npm script (run by hand).
+// `test/page/` is `npm run test:page`; every other test file, `test/security/` included, is in the unit run.
 test('every unit test file is in one of the two passes, once', () => {
   const { shared, alone } = plan();
   const all = fs.readdirSync(path.join(ROOT, 'test'), { recursive: true })
     .map((file) => `test/${file.split(path.sep).join('/')}`)
-    .filter((file) => file.endsWith('.test.js') && !/^test\/(page|security)\//.test(file));
+    .filter((file) => file.endsWith('.test.js') && !/^test\/page\//.test(file));
   assert.deepEqual([...shared, ...alone].sort(), all.sort());
 });
 

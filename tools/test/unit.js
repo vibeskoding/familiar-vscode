@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PATTERNS = Object.freeze(['test/core/*.test.js', 'test/vscode/*.test.js', 'test/webview/*.test.js', 'test/webview/renderers/**/*.test.js',
-  'test/release/*.test.js', 'test/tools/*.test.js', 'test/smoke/*.test.js', 'test/e2e/*.test.js']);
+  'test/release/*.test.js', 'test/tools/*.test.js', 'test/smoke/*.test.js', 'test/e2e/*.test.js', 'test/security/*.test.js']);
 const CLOCK = /performance\.now\(|process\.hrtime|process\.cpuUsage\(|Date\.now\(\) - \w/;
 /** A hang guard for one pass, not a target. */
 const PASS_TIMEOUT_MS = 20 * 60 * 1000;

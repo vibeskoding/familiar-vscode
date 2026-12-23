@@ -54,7 +54,8 @@ test('page picker, Show source and full view', { skip }, async () => {
     assert.equal(await page.evaluate("document.querySelector('.rnd-pages').getAttribute('aria-label')"), 'Page');
     assert.match(await source(page), /Read database/);
     await page.evaluate("document.querySelector('.rnd-pages').focus(), true");
-    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+    // Type-ahead picks the second page on every platform; on macOS an arrow key opens the system's list instead of moving the choice.
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Ü', text: type === 'keyDown' ? 'Ü' : undefined });
     await page.waitFor("decodeURIComponent(document.querySelector('.rnd-paged img').src).includes('retries')", { what: 'the second page' });
     await page.evaluate("document.querySelector('figure[data-format=drawio] [aria-label=\"Open full view\"]').click(), true");
     await page.waitFor('true');

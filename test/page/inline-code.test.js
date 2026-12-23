@@ -264,12 +264,13 @@ test('inline code and file chips keep the normal weight inside bold text, headin
 });
 
 // The owner's strings (screenshot of 2026-12-23): a long path must not stand as one block with the rest of the sentence pushed under it.
+// Twice in one chip below, so it wraps at the widest panel in the narrowest monospace font too.
 const LONG = 'd/action_proposal/2026/11/21_ai_watchtower/output/action_proposal_20261121_ai_watchtower_aichan';
 for (const width of [320, 480, 900]) {
   test(`${width} px: inline code flows as text, the sentence goes on after its last line, each line has its own fill`, { skip }, async () => {
     const t = new Transcript();
     t.user('x');
-    t.text(`- TXT, MD, PDF: \`${LONG}_*_v1.16.*\`; salinan di laptop \`~/Downloads/ap_submit_20261221/\``);
+    t.text(`- TXT, MD, PDF: \`${LONG}_${LONG}_*_v1.16.*\`; salinan di laptop \`~/Downloads/ap_submit_20261221/\``);
     const file = path.join(tempDir('test-inline-flow-'), 's.jsonl');
     fs.writeFileSync(file, t.text_());
     const stand = new StandIn({ file });

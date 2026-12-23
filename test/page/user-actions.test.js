@@ -133,7 +133,10 @@ test('a message that is one picture puts the picture itself on the clipboard', {
       await stand.idle();
       await page.post({ type: 'transcript.clipboard', epoch: epochOf(stand), item: 0, text: '', pictures: [{ n: 1, mime: 'image/png', data: PNG }] });
       await page.waitFor("document.querySelector('.user-tools [data-act=\"copy\"]').dataset.state === 'ok'", { what: 'the check' });
-      const types = await page.evaluate('navigator.clipboard.read().then((items) => items.flatMap((i) => i.types))');
+      // The press is answered by the host too, so the check can show before this picture is written: the clipboard is read until it holds it.
+      const held = () => page.evaluate('navigator.clipboard.read().then((items) => items.flatMap((i) => i.types))');
+      let types = await held();
+      for (const end = Date.now() + 10000; !types.includes('image/png') && Date.now() < end; types = await held()) await new Promise((resolve) => setTimeout(resolve, 20));
       assert.deepEqual(types, ['image/png']);
     });
   } finally {

@@ -15,12 +15,14 @@ const { waitFor } = require('../lib/wait');
 const MINUS = '\u2212';
 const LIVE_APPEND_BOUND_MS = 5000;
 const APPEND_EVERY_MS = 400;
-// FC-CODE-01 and CODE-A: the x-height of code text against body text; CODE-B: a diff row is 16 high, 15 to 17; line pitch at most 0.80.
+// FC-CODE-01 and CODE-A: the x-height of code text against body text; CODE-B: a diff row is 16 high, 15 to 17; line pitch at most 0.80, except a fenced
+// block in a message, which has its own pitch of 19 px (tx-fence-line).
 // Inline code: 0.85 to 0.90. Code blocks, diff and shell rows: 0.85 to 0.925, because they are designed at 0.92 (BLOCK_X_SHARE of
 // src/webview/code-size.js, owner 2026-12-22). Linux stayed under 0.90 only because it snaps an x-height to whole pixels; macOS does not.
 const X_RATIO = [0.85, 0.9];
 const BLOCK_X_RATIO = [0.85, 0.925];
 const PITCH_MAX = 0.8;
+const FENCE_PITCH_PX = 19;
 const DIFF_ROW_PX = [15, 17];
 
 describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
@@ -150,7 +152,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
     });
   });
 
-  it('draws code text smaller than body text on every surface: x-height 0.85 to 0.90 inline and 0.85 to 0.925 in blocks, line pitch at most 0.80, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
+  it('draws code text smaller than body text on every surface: x-height 0.85 to 0.90 inline and 0.85 to 0.925 in blocks, line pitch 19 px in a fenced block and at most 0.80 elsewhere, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
     seed(LOGIN, (t) => {
       const cwd = cwdOf(LOGIN);
       t.user('Show me the fix');
@@ -183,7 +185,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
       for (const [name, el] of Object.entries(surfaces)) {
         if (!el) { out.surfaces[name] = null; continue; }
         const cs = w.getComputedStyle(el);
-        out.surfaces[name] = { ratio: xHeight(cs) / out.body.x, pitchRatio: pitch(cs) / out.body.pitch, family: cs.fontFamily };
+        out.surfaces[name] = { ratio: xHeight(cs) / out.body.x, pitchRatio: pitch(cs) / out.body.pitch, pitchPx: pitch(cs), family: cs.fontFamily };
       }
       out.diffRowHeights = [...d.querySelectorAll('.diff-row')].map((r) => Math.round(r.getBoundingClientRect().height * 10) / 10);
       return out;
@@ -193,7 +195,8 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
     for (const [name, s] of Object.entries(measured.surfaces)) {
       const [low, high] = name === 'inline code' ? X_RATIO : BLOCK_X_RATIO;
       assert.ok(s.ratio >= low && s.ratio <= high, `${name}: x-height ratio ${s.ratio.toFixed(3)} (font ${s.family}; body ${measured.body.family}) outside ${[low, high]}`);
-      if (name !== 'inline code') assert.ok(s.pitchRatio <= PITCH_MAX, `${name}: line pitch ratio ${s.pitchRatio.toFixed(3)} above ${PITCH_MAX}`);
+      if (name === 'code block in a message') assert.equal(s.pitchPx, FENCE_PITCH_PX, `${name}: line pitch`);
+      else if (name !== 'inline code') assert.ok(s.pitchRatio <= PITCH_MAX, `${name}: line pitch ratio ${s.pitchRatio.toFixed(3)} above ${PITCH_MAX}`);
     }
     const offenders = measured.diffRowHeights.filter((h) => h < DIFF_ROW_PX[0] || h > DIFF_ROW_PX[1]);
     assert.deepEqual(offenders, [], `diff rows must be ${DIFF_ROW_PX[0]} to ${DIFF_ROW_PX[1]} px high; all rows: ${JSON.stringify(measured.diffRowHeights)}`);

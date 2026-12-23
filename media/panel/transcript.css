@@ -835,7 +835,7 @@
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-/* ----- code surfaces (size from --familiar-tx-code-size, pitch fixed at 16) ----- */
+/* ----- code surfaces (size from --familiar-tx-code-size, pitch fixed at 16; a fenced block has its own, --familiar-tx-fence-line) ----- */
 
 .code-text,
 .md code,

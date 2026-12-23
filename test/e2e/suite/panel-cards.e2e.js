@@ -61,6 +61,8 @@ describe('Chat panel: approval cards (E5)', options, () => {
     fs.writeFileSync(file, 'const a = 2;\n');
     // A session the panel starts: New session in `alpha` (the fake `claude --bg` lists it), whose tab becomes that session.
     const opened = await PanelPage.open(LOGIN);
+    // A click before the session is known to be live does nothing: wait for the button.
+    await opened.wait('the New session button to be enabled', (d) => d.getElementById('new-chat').getAttribute('aria-disabled') === 'false');
     await opened.click('#new-chat');
     await session.choose('alpha', 'alpha', { prompt: PICK_FOLDER });
     opened.close();

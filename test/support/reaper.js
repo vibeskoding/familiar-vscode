@@ -16,7 +16,7 @@ const MAX_ROUNDS = 50;
 // On Windows the listing starts PowerShell, which alone can take more than 10 s on a loaded machine.
 const LIST_TIMEOUT_MS = process.platform === 'win32' ? 30000 : 10000;
 const LIST_MAX_BYTES = 32 * 1024 * 1024;
-/** Read by the CI step "Show the processes the reaper left alone". */
+/** Printed by ci.yml on Windows. */
 const LOG_FILE = path.resolve(__dirname, '..', '..', '.cache', 'reaper.log');
 
 /** Matches a command line with a `--flag=` argument that is `folder` or lies below it (profile, crash database, logs). */
@@ -93,16 +93,21 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** The program's file name only: a whole command line can carry what a log must not. */
 const programOf = (command) => (/^\s*(?:"([^"]*)"|(\S+))/.exec(command) || []).slice(1).join('').split(/[/\\]/).pop() || '?';
 
+/** A line of the CI diagnostic; the cleanup goes on without it when it cannot be written. */
+function note(line) {
+  try {
+    fs.appendFileSync(LOG_FILE, `${line}\n`);
+  } catch {
+    // Nothing to do: it is only a diagnostic.
+  }
+}
+
 /** One line for each stranger of a run, so a failing CI run shows what a parent id alone would have ended. */
 function reportStrangers(told) {
   return (stranger, parent) => {
     if (told.has(stranger.pid)) return;
     told.add(stranger.pid);
-    try {
-      fs.appendFileSync(LOG_FILE, `left alone: ${programOf(stranger.command)} (pid ${stranger.pid}) is older than ${programOf(parent.command)} (pid ${parent.pid}), which has its parent id\n`);
-    } catch {
-      // The log is a diagnostic; the cleanup goes on without it.
-    }
+    note(`left alone: ${programOf(stranger.command)} (pid ${stranger.pid}) is older than ${programOf(parent.command)} (pid ${parent.pid}), which has its parent id`);
   };
 }
 
@@ -112,7 +117,11 @@ async function endInstance(mark) {
   const onStranger = reportStrangers(new Set());
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const list = processes();
-    for (const [pid, entry] of instanceOf(list, mark, onStranger)) known.set(pid, entry.command);
+    for (const [pid, entry] of instanceOf(list, mark, onStranger)) {
+      // Windows: what is ended only for its parent id is named too, so a lost console or runner process can be traced to here.
+      if (process.platform === 'win32' && !known.has(pid) && !mark.test(entry.command)) note(`ends a descendant: ${programOf(entry.command)} (pid ${pid}, parent ${entry.ppid})`);
+      known.set(pid, entry.command);
+    }
     const left = list.filter((entry) => known.get(entry.pid) === entry.command);
     if (!left.length) return;
     for (const { pid } of left) {

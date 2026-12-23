@@ -135,20 +135,6 @@ function wait(buffer) {
   const dec = path.join(spool, 'dec', id);
   const ack = path.join(spool, 'ack', id);
   const cancel = path.join(spool, 'cancel', id);
-  try {
-    for (const sub of ['req', 'dec', 'cancel']) fs.mkdirSync(path.join(spool, sub), { recursive: true });
-    digest = crypto.createHash('sha256').update(buffer).digest('hex');
-    fs.writeFileSync(tmp, buffer, { mode: 0o600, flag: 'wx' });
-    fs.renameSync(tmp, req);
-  } catch {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-      // Nothing to clean.
-    }
-    quit();
-  }
-  log('request');
   let ended = false;
   let timer;
   const end = (reason, output) => {
@@ -166,7 +152,22 @@ function wait(buffer) {
     if (output) process.stdout.write(`${output}\n`, quit);
     else quit();
   };
+  // Listen before the request can be seen: a signal that came right after it would otherwise kill the hook and leave the request behind.
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => end('term'));
+  try {
+    for (const sub of ['req', 'dec', 'cancel']) fs.mkdirSync(path.join(spool, sub), { recursive: true });
+    digest = crypto.createHash('sha256').update(buffer).digest('hex');
+    fs.writeFileSync(tmp, buffer, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, req);
+  } catch {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // Nothing to clean.
+    }
+    quit();
+  }
+  log('request');
   const deadline = Date.now() + waitS * 1000;
   let ticks = 0;
   let leaseLostAt;

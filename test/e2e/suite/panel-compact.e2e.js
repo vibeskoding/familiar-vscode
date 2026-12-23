@@ -41,6 +41,8 @@ const clickMenuCompact = async (page) => {
   return page.click('#session-menu [data-item="compact"]');
 };
 const compactFrames = () => frames().filter((f) => f.frame === 'paste' && f.text === '/compact');
+/** Every frame the fake attach took, with its time: what a failed count is explained by. */
+const written = () => frames().map((f) => `${f.at} ${f.frame} ${(f.text || '').slice(0, 40)}`).join('\n');
 
 describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
   let page;
@@ -83,7 +85,7 @@ describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
     await waitFor('/compact at the fake attach', () => compactFrames().length === 1, { timeoutMs: SEND_BOUND_MS });
     await page.wait('the compacting row', (d) => d.querySelector('.compacting-row'));
     await page.wait('the divider', (d) => d.querySelector('.divider.wavy .label'));
-    assert.equal(compactFrames().length, 1);
+    assert.equal(compactFrames().length, 1, written());
     // The divider comes with the transcript and the end of the row with the next state of the session: two messages.
     await page.wait('the row ends with the boundary', (d) => !d.querySelector('.compacting-row'));
     const after = await state(page);

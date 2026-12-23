@@ -1383,6 +1383,27 @@ test('a dialog command that shows nothing is never typed a second time: a second
   channel.dispose();
 });
 
+test('a command the terminal takes only after its window is never typed a second time: /compact must not run twice', async () => {
+  const { channel, log, world } = setup({ registry: new Set(['compact']) });
+  world.accept = () => false;
+  assert.equal((await channel.send(SID, '/compact')).status, 'failed');
+  assert.deepEqual(log.writes, [paste('/compact')]);
+  channel.dispose();
+});
+
+test('a message that shows while the box is cleared is not written again', async () => {
+  const { channel, log, world, clock } = setup();
+  world.accept = () => false;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => {
+    if (log.writes.at(-1) === frames.KEYS.clearLine && !world.records.length) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: 'hello' } });
+    return original(...args);
+  };
+  assert.equal((await channel.send(SID, 'hello', { clientId: 'm1' })).status, 'sent');
+  assert.deepEqual(log.writes, [paste('hello'), frames.KEYS.clearLine]);
+  channel.dispose();
+});
+
 test('/clear moves the job to a new session id: it is accepted and not typed again', async () => {
   const { channel, log, world } = setup({ registry: new Set(['clear']) });
   world.accept = () => false;

@@ -1,7 +1,7 @@
 'use strict';
 // The input channel of the Familiar chat panel (no `vscode` import; epic E4). It types into a background session through a terminal
 // that runs `claude attach <job id>`, following the rules of spikes/io/REPORT.md section 5 (2026-12-22):
-//   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, or, when the terminal gives a readiness signal, READY_FLOOR_MS and the signal; confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more;
+//   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, or, when the terminal gives a readiness signal, READY_FLOOR_MS and the signal; confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more (a command is never written a second time);
 //   2 one write per message: bracketed paste, sanitised text, end of paste, CR;
 //   3 Stop is Esc, never Ctrl+C; confirm it, and send Esc once more after 1 s;
 //   4 Ctrl+U before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
@@ -556,10 +556,13 @@ class InputChannel {
       if (command) entry.command = { clientId, looks: 0 };
       return { status: 'queued' };
     }
-    // A dialog command is written once: a second paste would type into the dialog that is still opening, and its Enter would choose there.
-    const attempts = dialog ? 1 : 2;
+    // A command is written once, whatever it does: one that only looks lost (a slow attach takes the bytes after the window) would run a second time
+    // (/compact ran twice on the macOS and VS Code 1.94 runners), and a second paste would type into a dialog that is still opening. It gets the two
+    // windows of a message to show itself, and is Not sent otherwise, with Retry.
+    const attempts = command ? 1 : 2;
+    const windowMs = dialog ? DIALOG_WAIT_MS : CONFIRM_MS * (command ? 2 : 1);
     for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (await this.until(taken, (dialog ? DIALOG_WAIT_MS : CONFIRM_MS) + drainMs(text), POLL_MS, sessionId)) return sent();
+      if (await this.until(taken, windowMs + drainMs(text), POLL_MS, sessionId)) return sent();
       if (attempt === 0) {
         // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
         const row = await this.row(sessionId, BEFORE_WRITE);
@@ -576,8 +579,10 @@ class InputChannel {
           entry.expectWorking = true;
           return { status: 'queued' };
         }
-        if (dialog) break;
+        if (command) break;
         if (!await this.clearBox(sessionId, put)) break;
+        // The first write may have been taken while the box was cleared.
+        if (await this.arrived(sessionId, sentAt)) return sent();
         sentAt = this.now();
         for (const part of parts) put(part);
       }

@@ -86,10 +86,29 @@ function setup({ storage = true, sessionId = SID, draftId, keys = KEYS } = {}) {
   cards.register(router);
   const entry = { key: sessionId || `draft:${draftId}`, state: { sessionId, draftId, cwd: CWD }, disposed: false };
   entries.set(entry.key, entry);
+  // The host starts a cancel file and does not wait for it, so `sim.scan` waits for the ones its scan started (a slow disk loses the race).
+  const cancelling = [];
+  let tracked;
+  const track = () => {
+    if (tracked === cards.spool) return;
+    tracked = cards.spool;
+    const cancel = tracked.cancel.bind(tracked);
+    tracked.cancel = (id) => {
+      const done = cancel(id);
+      cancelling.push(done.catch(() => {}));
+      return done;
+    };
+  };
   const sim = {
     cards, router, entry, life, posted, events, calls, storageDir, listeners,
     key: sessionId || draftId,
     ready: () => cards.ready,
+    /** One spool scan, and the cancel files it asked for written. */
+    async scan() {
+      track();
+      await cards.spool.scan();
+      await Promise.all(cancelling);
+    },
     /** Make the settings `sessionSettings` makes, and open the tab. */
     async start() {
       await cards.ready;
@@ -103,19 +122,19 @@ function setup({ storage = true, sessionId = SID, draftId, keys = KEYS } = {}) {
     async request(toolName, toolInput, extra = {}) {
       const id = extra.id || nextId();
       fs.writeFileSync(sim.paths.req(id), JSON.stringify({ session_id: extra.session || SID, cwd: CWD, permission_mode: 'default', tool_name: toolName, tool_input: toolInput }), { mode: 0o600 });
-      await cards.spool.scan();
+      await sim.scan();
       return id;
     },
     /** The hook takes the decision (if any), removes the request and logs how it ended. */
     async consume(id, reason = 'decided') {
       for (const file of [sim.paths.req(id), reason === 'decided' ? sim.paths.dec(id) : '']) if (file) fs.rmSync(file, { force: true });
       fs.appendFileSync(sim.paths.events, `${JSON.stringify({ v: 1, t: 1766000000000000000, id, pid: 1, ev: 'PermissionRequest', what: 'end', reason })}\n`);
-      await cards.spool.scan();
+      await sim.scan();
       await settle();
     },
     async event(ev, extra = {}) {
       fs.appendFileSync(sim.paths.events, `${JSON.stringify({ v: 1, t: Date.now() * 1e6 + 999999, id: '-', pid: 1, ev, what: 'state', session: SID, ...extra })}\n`);
-      await cards.spool.scan();
+      await sim.scan();
     },
     send(type, payload) {
       return router.dispatch(entry, { v: 1, type, ...payload });

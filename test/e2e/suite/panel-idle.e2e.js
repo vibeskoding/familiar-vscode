@@ -125,7 +125,7 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
       await waitFor(`tab ${i + 1} to close`, () => panelTabs().length === 0);
       page.close();
       page = undefined;
-      assert.deepEqual(attachActivity(), [], `try ${i + 1}: /exit is never typed into the session`);
+      assert.deepEqual(attachActivity(), [], `try ${i + 1}: /exit is never typed into the session: ${JSON.stringify(attachActivity())}`);
       await session.reset();
     }
     assert.deepEqual(endingCalls(), []);

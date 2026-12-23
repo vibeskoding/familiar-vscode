@@ -11,13 +11,21 @@ const MS_PER_SECOND = 1000;
 const FAKE_POLL_SECONDS = 2;
 
 /**
- * The program `familiar.claudePath` points to. POSIX: the fake CLI itself (a script with a shebang). Windows cannot run
- * a script, so the fake is copied next to an npm-style `claude.cmd` shim; Familiar runs such a shim as `node <entry>`
- * (see `planShim` in src/core/host.js), which is the path a real npm-installed `claude.cmd` takes too.
+ * The program `familiar.claudePath` points to. POSIX: a shell launcher that sets the terminal of `attach` raw and then
+ * runs the fake CLI. Node can take hundreds of milliseconds to start on a loaded runner, and bytes written before raw
+ * mode are changed by the terminal (CR becomes LF, so a paste is never submitted); the real CLI reads its input raw
+ * within about 45 ms. Windows cannot run a script, so the fake is copied next to an npm-style `claude.cmd` shim;
+ * Familiar runs such a shim as `node <entry>` (see `planShim` in src/core/host.js), as for a real npm-installed one.
  */
 function installFakeCli(root) {
-  if (process.platform !== 'win32') return FAKE_CLAUDE;
   const bin = folderOf(root, 'bin');
+  if (process.platform !== 'win32') {
+    const launcher = path.join(bin, 'claude');
+    const entry = `'${FAKE_CLAUDE.replace(/'/g, "'\\''")}'`;
+    const lines = ['#!/bin/sh', 'if [ "$1" = attach ] && [ -t 0 ]; then stty raw -echo; fi', `exec node ${entry} "$@"`, ''];
+    fs.writeFileSync(launcher, lines.join('\n'), { mode: 0o755 });
+    return launcher;
+  }
   fs.copyFileSync(FAKE_CLAUDE, path.join(bin, 'fake-claude.js'));
   fs.copyFileSync(path.join(__dirname, 'fake-attach.js'), path.join(bin, 'fake-attach.js'));
   const shim = path.join(bin, 'claude.cmd');

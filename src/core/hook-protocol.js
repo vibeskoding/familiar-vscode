@@ -142,14 +142,17 @@ function cleanNote(value, fallback) {
 }
 
 const ACCEPT_EDITS = Object.freeze([{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
-const AUTO_MODE = Object.freeze([{ type: 'setMode', mode: 'auto', destination: 'session' }]);
+/** "Ask before edits": named, because a bare allow leaves a session that already ran in a looser mode there. */
+const ASK_FIRST = Object.freeze([{ type: 'setMode', mode: 'default', destination: 'session' }]);
+/** What the CLI's first plan option switches to: auto mode; accept edits where auto is not available; bypass where bypass was on. */
+const AUTO_CHOICE_MODES = Object.freeze(['auto', 'acceptEdits', 'bypassPermissions']);
 
 /**
  * The decision JSON for an answer, built only from the stored request (never from the page):
  *   permission: `{ choice: 'once' | 'session' | 'no' | 'tell', note? }` ('session' = edit freely for this session; edit tools only)
  *   question:   `{ answers: { [question text]: label(s) joined by ", " } }`, or `{ skip: true }`
  *   plan:       `{ choice: 'approve' | 'auto' | 'revise', note? }` or `{ choice: 'feedback', message }`, the CLI's own dialog choices: `approve`
- *               (manually approve edits), `auto` (use auto mode), `revise` and `feedback` (keep planning; the message reaches the session)
+ *               (manually approve edits: mode `default`), `auto` (the first option: `mode` of AUTO_CHOICE_MODES, default `auto`), `revise` and `feedback` (keep planning; the message reaches the session)
  * Returns undefined for an answer that does not fit the kind.
  */
 function buildDecision(kind, request, answer) {
@@ -183,10 +186,10 @@ const refusal = (message) => wrap({ behavior: 'deny', message });
 /** True when a "keep planning" with `message` is a decision file the hook prints (the whole file within DECISION_BYTES). */
 const fitsDecision = (message) => isDecision(refusal(message));
 
-function planDecision(request, { choice, note, message }) {
+function planDecision(request, { choice, note, message, mode = 'auto' }) {
   const allow = (extra) => wrap({ behavior: 'allow', updatedInput: { ...request.toolInput }, ...extra });
-  if (choice === 'approve') return allow();
-  if (choice === 'auto') return allow({ updatedPermissions: AUTO_MODE });
+  if (choice === 'approve') return allow({ updatedPermissions: ASK_FIRST });
+  if (choice === 'auto') return AUTO_CHOICE_MODES.includes(mode) ? allow({ updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }] }) : undefined;
   // Never cut: a message that does not fit is refused, and the card says so.
   if (choice === 'feedback') return message && fitsDecision(message) ? refusal(message) : undefined;
   if (choice === 'revise') return wrap({ behavior: 'deny', message: cleanNote(note, 'The user wants the plan revised. Keep planning.') });

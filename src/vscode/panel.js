@@ -284,6 +284,8 @@ class ChatPanels {
         return entry ? this.composer.terminal(entry) : undefined;
       },
       openPlan: (text, entry) => this.planReview.show(entry, text),
+      planAuto: (entry) => this.composer.planAuto(entry),
+      confirm: (question, effect, button) => this.composer.confirmModal(question, effect, button),
     }).register(this.router);
     // The plan review tab: comments on a plan and the answers of its card (the plan card's own gates).
     this.cards.reviews = new ReviewStore({ memento: context.globalState });

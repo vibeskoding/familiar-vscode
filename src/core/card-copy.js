@@ -26,6 +26,10 @@ const COPY = Object.freeze({
   'card.field.label': 'Also sent:', // ours
   'card.plan.approve': 'Approve, ask before edits',
   'card.plan.auto': 'Approve, use auto mode',
+  'card.plan.autoEdits': 'Approve, edit freely', // ours
+  'card.plan.autoBypass': 'Approve, bypass permissions', // ours
+  'card.plan.confirm': 'Approve the plan and switch this session to {mode}?', // ours
+  'card.plan.confirm.button': 'Approve', // ours
   'card.plan.revise': 'Keep planning',
   'card.plan.feedback': 'Send feedback',
   'card.plan.note': 'General note (optional)',
@@ -48,6 +52,8 @@ const COPY = Object.freeze({
   'card.state.plan.ok': 'Plan approved',
   'card.state.plan.revise': 'Kept planning',
   'card.state.plan.auto': 'Plan approved, auto mode',
+  'card.state.plan.autoEdits': 'Plan approved, edit freely', // ours
+  'card.state.plan.autoBypass': 'Plan approved, bypass permissions', // ours
   'card.state.plan.feedback': 'Feedback sent; kept planning',
   'card.state.elsewhere': 'Answered on {client}',
   'card.state.expired': 'Expired',
@@ -121,7 +127,7 @@ const COPY = Object.freeze({
 const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
-  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.auto', 'card.plan.revise', 'card.plan.feedback', 'card.plan.note', 'card.plan.comments', 'card.plan.preview', 'card.plan.toolong', 'card.plan.nofeedback', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.large.title', 'card.large.open',
+  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.auto', 'card.plan.autoEdits', 'card.plan.autoBypass', 'card.plan.revise', 'card.plan.feedback', 'card.plan.note', 'card.plan.comments', 'card.plan.preview', 'card.plan.toolong', 'card.plan.nofeedback', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.large.title', 'card.large.open',
   'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.r.elsewhereNoKeys', 'card.appr.r.terminalsOff',
   'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.r.nokey', 'card.appr.r.nospool', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',
   'card.appr.all.on', 'card.appr.all.editor', 'card.appr.all.familiar', 'card.appr.all.stale', 'card.appr.all.disabled', 'card.appr.all.blocked', 'card.appr.all.unsafe', 'card.appr.all.what', 'card.appr.watchAll', 'card.appr.renewAll', 'card.appr.stopAll',

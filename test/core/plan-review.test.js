@@ -64,11 +64,25 @@ test('the summary marks a message that cannot be delivered, and it is refused, n
 });
 
 test('the plan answers are the dialog choices: manual edits, auto mode, keep planning with or without feedback', () => {
-  assert.deepEqual(decisionOf({ choice: 'approve' }), { behavior: 'allow', updatedInput: request.toolInput });
+  assert.deepEqual(decisionOf({ choice: 'approve' }), { behavior: 'allow', updatedInput: request.toolInput, updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }] });
   assert.deepEqual(decisionOf({ choice: 'auto' }).updatedPermissions, [{ type: 'setMode', mode: 'auto', destination: 'session' }]);
   assert.equal(decisionOf({ choice: 'feedback', message: 'm' }).behavior, 'deny');
   assert.equal(decisionOf({ choice: 'feedback', message: '' }), undefined);
   assert.equal(decisionOf({ choice: 'session' }), undefined);
+});
+
+test('"ask before edits" leaves a looser mode: approve sets default whatever the session ran in', () => {
+  for (const mode of ['auto', 'acceptEdits', 'bypassPermissions']) {
+    const out = JSON.parse(hook.buildDecision('plan', { ...request, mode }, { choice: 'approve' })).hookSpecificOutput.decision;
+    assert.deepEqual(out.updatedPermissions, [{ type: 'setMode', mode: 'default', destination: 'session' }], mode);
+  }
+});
+
+test('the first approval sends the mode the CLI would offer: auto, accept edits without auto, bypass when bypass was on', () => {
+  for (const mode of ['auto', 'acceptEdits', 'bypassPermissions']) {
+    assert.equal(decisionOf({ choice: 'auto', mode }).updatedPermissions[0].mode, mode);
+  }
+  assert.equal(decisionOf({ choice: 'auto', mode: 'plan' }), undefined);
 });
 
 test('the transcript shows a refusal reason as feedback only when Familiar sent it, and finds the newest plan', () => {
@@ -80,4 +94,14 @@ test('the transcript shows a refusal reason as feedback only when Familiar sent 
   assert.deepEqual(items.planOf([use('t1', 'p'), done('t1', [{ type: 'text', text: 'The user does not want to proceed' }], true)]), { text: 'p', outcome: 'rejected' });
   assert.deepEqual(items.planOf([use('t1', 'p'), done('t1', 'User has approved your plan.')]), { text: 'p', outcome: 'approved' });
   assert.equal(items.planOf([done('t1', 'x')]), undefined);
+});
+
+test('auto mode reads as unavailable only when the capability snapshot shows it for exactly this model', () => {
+  const { autoUnavailable } = require('../../src/core/cli-capabilities');
+  const snapshot = { models: [{ id: 'claude-a-2', value: 'a', autoMode: true }, { id: 'claude-b-1', value: 'b', autoMode: false }] };
+  assert.equal(autoUnavailable(snapshot, 'claude-b-1'), true);
+  assert.equal(autoUnavailable(snapshot, 'claude-b-1[1m]'), true);
+  for (const raw of ['claude-a-2', 'claude-b-0', undefined]) assert.equal(autoUnavailable(snapshot, raw), false, String(raw));
+  assert.equal(autoUnavailable(undefined, 'claude-b-1'), false);
+  assert.equal(autoUnavailable({ models: [{ id: 'claude-b-1', autoMode: false }] }, 'claude-b-1'), false, 'a CLI that reports no auto mode says nothing');
 });

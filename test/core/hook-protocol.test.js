@@ -117,7 +117,7 @@ test('buildDecision question: the answers go into updatedInput next to the origi
 
 test('buildDecision plan: approve echoes the input, keep planning is a deny with the feedback', () => {
   const req = { toolName: 'ExitPlanMode', toolInput: { plan: '1. do it' } };
-  assert.deepEqual(parse(hook.buildDecision('plan', req, { choice: 'approve' })).decision, { behavior: 'allow', updatedInput: { plan: '1. do it' } });
+  assert.deepEqual(parse(hook.buildDecision('plan', req, { choice: 'approve' })).decision, { behavior: 'allow', updatedInput: { plan: '1. do it' }, updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }] });
   assert.equal(parse(hook.buildDecision('plan', req, { choice: 'revise', note: 'smaller steps' })).decision.message, 'smaller steps');
   assert.match(parse(hook.buildDecision('plan', req, { choice: 'revise' })).decision.message, /Keep planning/);
   assert.equal(hook.buildDecision('plan', req, { choice: 'once' }), undefined);

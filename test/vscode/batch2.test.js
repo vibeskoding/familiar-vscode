@@ -1013,6 +1013,8 @@ test('only the mode step of the chat panel asks for a modal dialog (decision #25
   const offenders = files.filter((f) => MODAL_TRUE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(REPO, f).split(path.sep).join('/'));
   assert.deepEqual(offenders.filter((f) => !MODAL_ALLOWED.includes(f)), []);
   assert.equal(fs.readFileSync(path.join(REPO, 'src/vscode/panel-composer.js'), 'utf8').match(/modal\s*:\s*true/g).length, 1, 'one call asks for a modal');
+  // A plan approval that loosens the mode is a mode step too: the cards ask through that same call.
+  assert.match(fs.readFileSync(path.join(REPO, 'src/vscode/panel.js'), 'utf8'), /confirm: \(question, effect, button\) => this\.composer\.confirmModal\(question, effect, button\)/);
 });
 
 

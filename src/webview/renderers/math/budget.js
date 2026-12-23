@@ -12,7 +12,7 @@
 
 const PROBE = '\\familiarBudgetProbe';
 const patched = new WeakSet();
-/** The expansion `_getExpansion` returned last, per expander, until `consumeArgs` takes its arguments. */
+/** `{ expansion, fixed }` of the expansion `_getExpansion` returned last, per expander, until `consumeArgs` takes its arguments. */
 const pending = new WeakMap();
 /** `{ left }` while a budgeted call runs; undefined otherwise (nothing is counted). */
 let active;
@@ -24,20 +24,38 @@ const size = (token) => Math.max(1, token.text.length);
 const sizeOf = (tokens) => tokens.reduce((n, token) => n + size(token), 0);
 
 /**
- * What one expansion costs, never less than the work it causes or the output it makes: the whole body as written (every `#` and digit
- * included, so placeholders filled with empty arguments still cost their scan), plus each pasted argument's characters (`#1` written
- * n times adds argument 1 n times), and at least 1 for an empty body. A simple over-estimate on purpose: mirroring Temml's branches
- * undercharged twice. O(body + arguments).
+ * What one expansion costs: (the body as written + each pasted argument's characters per placeholder) x (1 + the `#` tokens of the body),
+ * at least 1. The first factor bounds the output; the second the work, since Temml fills each placeholder in place (a splice that moves
+ * the rest of the body). One exempt kind (`fixed`): a Temml built-in whose definition is a fixed string (`\iff`, `\;`, `\implies`, `\pmod`):
+ * its body is short and the same every time, so it is charged only what it pastes from the formula, once per copy. Everything else pays the
+ * full rule: the formula's macros, aliases made with `\let`, and Temml's function macros (`\@firstoftwo`, `\TextOrMath`, `\@ifnextchar`),
+ * whose body is taken from the formula and could otherwise be nested for free. A plain over-estimate on purpose: mirroring Temml's branches
+ * undercharged three times. O(body + arguments).
  */
-function produced(expansion, args) {
+function produced(expansion, args, fixed = false) {
   const { tokens } = expansion;
   const argChars = args.map((arg) => (Array.isArray(arg) ? sizeOf(arg) : 0));
-  let total = sizeOf(tokens);
-  for (let i = tokens.length - 1; i > 0; i--) {
-    if (tokens[i].text === '#' && /^[1-9]$/.test(tokens[i - 1].text)) total += argChars[+tokens[i - 1].text - 1] || 0;
+  let pasted = 0;
+  let hashes = 0;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    if (tokens[i].text !== '#') continue;
+    hashes += 1;
+    if (i > 0 && /^[1-9]$/.test(tokens[i - 1].text)) pasted += argChars[+tokens[i - 1].text - 1] || 0;
   }
-  return Math.max(1, total);
+  return fixed ? pasted : Math.max(1, (sizeOf(tokens) + pasted) * (1 + hashes));
 }
+
+/**
+ * True when `name` is a Temml built-in with a fixed string definition: not in the namespace's `current` layer (the formula's macros, the
+ * options' macros, `\let` aliases), and a string in its `builtins` layer.
+ */
+function isFixed(expander, name) {
+  const { current, builtins } = expander.macros;
+  return !Object.prototype.hasOwnProperty.call(current, name) && typeof builtins[name] === 'string';
+}
+
+/** True when the expander's macro namespace has the two layers isFixed reads. */
+const hasLayers = (expander) => Boolean(expander.macros && expander.macros.current && expander.macros.builtins);
 
 function charge(count) {
   active.left -= count;
@@ -48,8 +66,17 @@ function charge(count) {
 function install(lib) {
   if (patched.has(lib)) return;
   let proto;
-  lib.__parse(PROBE, { macros: { [PROBE]: (context) => { proto = Object.getPrototypeOf(context); return ''; } } });
-  if (!proto || typeof proto._getExpansion !== 'function' || typeof proto.consumeArgs !== 'function') {
+  let layers = false;
+  lib.__parse(PROBE, {
+    macros: {
+      [PROBE]: (context) => {
+        proto = Object.getPrototypeOf(context);
+        layers = hasLayers(context);
+        return '';
+      },
+    },
+  });
+  if (!proto || typeof proto._getExpansion !== 'function' || typeof proto.consumeArgs !== 'function' || !layers) {
     throw new Error('this Temml has no macro expander to budget: formulas are not drawn');
   }
   const getExpansion = proto._getExpansion;
@@ -57,15 +84,15 @@ function install(lib) {
   proto._getExpansion = function budgetedExpansion(name) {
     pending.delete(this);
     const expansion = getExpansion.call(this, name);
-    if (active && expansion && Array.isArray(expansion.tokens)) pending.set(this, expansion);
+    if (active && expansion && Array.isArray(expansion.tokens)) pending.set(this, { expansion, fixed: isFixed(this, name) });
     return expansion;
   };
   proto.consumeArgs = function budgetedArgs(...rest) {
     const args = consumeArgs.apply(this, rest);
-    const expansion = pending.get(this);
-    if (active && expansion) {
+    const found = pending.get(this);
+    if (active && found) {
       pending.delete(this);
-      charge(produced(expansion, args));
+      charge(produced(found.expansion, args, found.fixed));
     }
     return args;
   };

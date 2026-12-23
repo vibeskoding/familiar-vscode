@@ -32,9 +32,14 @@ const loaded = () => (typeof temml === 'undefined' ? undefined : temml); // esli
  * of `&` and `\\` make millions of cells (4,000 characters took 6 s; 8,000 ran out of memory). A full table has fewer cells than characters.
  */
 const MAX_CELLS = 10000;
-/** Characters Temml's macros may produce for a formula (budget.js): a fixed allowance plus twice its length, so output stays linear in input. */
-const MAX_PRODUCED = 100000;
-const producedLimit = (tex) => MAX_PRODUCED + 2 * tex.length;
+/**
+ * Characters Temml's macros may produce for a formula (budget.js): a fixed allowance plus its length, so output stays linear in input. Just
+ * under it the slowest formula found drew in about 100 ms (Node, string output); at 100,000 plus twice the length it was 366 ms.
+ */
+const MAX_PRODUCED = 20000;
+const producedLimit = (tex) => MAX_PRODUCED + tex.length;
+/** The longest formula drawn: a 64,000-character one took about a second with its macros. Real formulas are far shorter; a longer one keeps its source. */
+const MAX_FORMULA = 32000;
 
 /** Temml's options for one formula (a new object each time: Temml keeps `\gdef` macros in the options it is given). */
 const optionsFor = (display) => ({ displayMode: display, throwOnError: true, trust: false, maxSize: MAX_SIZE });
@@ -69,6 +74,7 @@ function checkSize(lib, tex, options) {
  * formula is too large (its tables, or what its macros produce). The library must be loaded.
  */
 function toMath(tex, display) {
+  if (tex.length > MAX_FORMULA) throw new Error(`the formula has ${tex.length} characters, more than the ${MAX_FORMULA} drawn`);
   const lib = loaded();
   install(lib);
   const options = optionsFor(display);
@@ -79,4 +85,4 @@ function toMath(tex, display) {
   return clean(out);
 }
 
-module.exports = { toMath, clean, loaded, optionsFor, checkSize, tableCells, producedLimit, TAGS, MATHML, MAX_CELLS, MAX_PRODUCED };
+module.exports = { toMath, clean, loaded, optionsFor, checkSize, tableCells, producedLimit, TAGS, MATHML, MAX_CELLS, MAX_PRODUCED, MAX_FORMULA };

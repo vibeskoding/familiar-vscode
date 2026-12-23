@@ -510,7 +510,7 @@ function transcriptCopy() {
 
 /** The strings of the preview panel: the zoom strings, its own, and every format's (`render.`, `code.`). The tab title is read by the host only. */
 function previewCopy() {
-  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'trn.copy'].some((p) => key.startsWith(p)) && key !== 'prv.title');
+  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy'].some((p) => key.startsWith(p)) && key !== 'prv.title');
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 

@@ -45,3 +45,35 @@ test('codeSizesFor: a font that cannot be measured, or no body size, gives undef
   assert.equal(codeSizesFor({ bodyFamily: 'body', bodySize: 0, codeFamily: 'mono', canvas: CANVAS }), undefined);
   assert.equal(codeSizesFor({ bodyFamily: 'body', bodySize: Number.NaN, codeFamily: 'mono', canvas: CANVAS }), undefined);
 });
+
+/** A canvas that snaps an x-height to whole pixels as a Windows screen does: `table` gives the x-height in em, `snap` the rounding of a drawn size. */
+function snappingCanvas(table, snap) {
+  let font = '10px sans-serif';
+  const ctx = {
+    get font() { return font; },
+    set font(value) { if (value.replace(/^[\d.]+px /, '') in table) font = value; },
+    measureText() {
+      const size = Number.parseFloat(font);
+      const height = table[font.replace(/^[\d.]+px /, '')] * size;
+      return { actualBoundingBoxAscent: size === 200 ? height : snap(height), actualBoundingBoxDescent: 0 };
+    },
+  };
+  return { getContext: () => ctx };
+}
+
+test('codeSizesFor: a screen that snaps the x-height to whole pixels gets a size whose DRAWN x-height is in the band, never above the body text', () => {
+  const table = { 'sans-serif': 0.5, arial: 0.519, consolas: 0.49 };
+  for (const snap of [Math.round, Math.floor, Math.ceil]) {
+    for (let bodySize = 12; bodySize <= 18; bodySize += 1) {
+      const canvas = snappingCanvas(table, snap);
+      const sizes = codeSizesFor({ bodyFamily: 'arial', bodySize, codeFamily: 'consolas', canvas });
+      const bodyX = snap(0.519 * bodySize);
+      for (const [px, high] of [[sizes.block, 0.925], [sizes.inline * bodySize, 0.9]]) {
+        assert.ok(px <= bodySize, `${px}px code against ${bodySize}px text`);
+        const reachable = Array.from({ length: bodySize * 4 + 1 }, (_, i) => snap(0.49 * (i / 4)) / bodyX).some((r) => r >= 0.85 && r <= high);
+        const ratio = snap(0.49 * px + 1e-9) / bodyX;
+        if (reachable) assert.ok(ratio >= 0.85 && ratio <= high, `${snap.name} body ${bodySize}: ${ratio.toFixed(3)} at ${px}px`);
+      }
+    }
+  }
+});

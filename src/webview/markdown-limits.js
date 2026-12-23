@@ -15,7 +15,19 @@ const TABLE_CELLS = 100000;
 const PUNCT = new Set(['?', '!', '.', ',', ':', ';', '*', '_', "'", '"', '~', ')']);
 /** Characters that end a plain run (its `[^?!.,:;*_'"~()&]+`). */
 const SPECIAL = new Set([...PUNCT, '(', '&']);
-const ENTITY_TAIL = /&[a-zA-Z0-9]+;$/;
+const isAlnum = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+
+/**
+ * Where the `&` of an entity that ends `url` at `end` (`&name;`, marked's `&[a-zA-Z0-9]+;$`) is, else -1. Reads back over the name only, and
+ * only when the address ends in `;` after a letter or digit: a run of `;` costs O(1) a step, and the name is read once (the step that
+ * reaches it either cuts at the `&` or ends the trim).
+ */
+function entityStart(url, end) {
+  if (url[end - 1] !== ';' || !isAlnum(url[end - 2])) return -1;
+  let at = end - 2;
+  while (at > 0 && isAlnum(url[at - 1])) at--;
+  return url[at - 1] === '&' ? at - 1 : -1;
+}
 
 /**
  * The address marked keeps of the candidate `url` (what its loop `do t = backpedal(t) while it changes` ends with), in O(length). The
@@ -46,14 +58,12 @@ function trimUrl(url) {
   }
   let end = at;
   for (;;) {
-    // A tail `&name;` is never matched: the address ends before its `&` (searched only when the address ends in `;`).
-    if (url[end - 1] === ';') {
-      const tail = ENTITY_TAIL.exec(url.slice(url.lastIndexOf('&', end - 1), end));
-      if (tail) {
-        end -= tail[0].length;
-        while (runs.length && runs[runs.length - 1].start >= end) runs.pop();
-        continue;
-      }
+    // A tail `&name;` is never matched: the address ends before its `&`.
+    const amp = entityStart(url, end);
+    if (amp >= 0) {
+      end = amp;
+      while (runs.length && runs[runs.length - 1].start >= end) runs.pop();
+      continue;
     }
     const last = runs[runs.length - 1];
     if (!last || !last.punct) break;
@@ -102,9 +112,13 @@ function trimBreaks(text) {
   return text.slice(0, end);
 }
 
+/** The padding cells (cells beyond the characters written) of the tables drawn so far, per lexer: one lexer reads one reply. */
+const padded = new WeakMap();
+
 /**
  * marked's `table` tokenizer, except for a table that would make more cells than TABLE_CELLS and than it has characters (padding, not
- * content): that one becomes a `wideTable` token `{ raw, columns, rows }`, shown as its source. Whether the text is a table at all, and its
+ * content), or whose padding would take the reply's padding past TABLE_CELLS (many tables just under the limit): that one becomes a
+ * `wideTable` token `{ raw, columns, rows }`, shown as its source. Whether the text is a table at all, and its
  * width, are marked's own answer for the header and delimiter lines alone. Returns false to leave the rest to marked. O(length of the table).
  */
 function table(src) {
@@ -112,9 +126,17 @@ function table(src) {
   if (!found || !found[3]) return false;
   const rows = lineCount(found[3].trim());
   const limit = Math.max(TABLE_CELLS, found[0].length);
-  if (headerCells(found[1]) * rows <= limit) return false;
+  // No padding possible: nothing to count (every `|` counted, so this is an upper bound).
+  if (headerCells(found[1]) * rows <= found[0].length) return false;
   const head = Tokenizer.prototype.table.call(this, `${found[1]}\n${found[2]}`);
-  if (!head || head.header.length * rows <= limit) return false;
+  if (!head) return false;
+  const cells = head.header.length * rows;
+  const padding = cells - found[0].length;
+  const spent = padded.get(this.lexer) || 0;
+  if (cells <= limit && (padding <= 0 || spent + padding <= TABLE_CELLS)) {
+    if (padding > 0) padded.set(this.lexer, spent + padding);
+    return false;
+  }
   return { type: 'wideTable', raw: trimBreaks(found[0]), columns: head.header.length, rows };
 }
 

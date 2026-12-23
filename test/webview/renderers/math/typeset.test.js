@@ -65,3 +65,20 @@ test('typeset: macros that copy a long body are stopped early; ordinary macros w
   assert.equal(optionsFor('x+'.repeat(20000), false).maxExpand, 1000);
   assert.equal(optionsFor(`\\def\\a{x}${'x'.repeat(20000)}`, false).maxExpand, 4);
 });
+
+test('typeset: macros with parameters or \\edef, which grow without bound, are refused at once', () => {
+  const names = 'abcdef';
+  let doubling = '';
+  for (let i = 0; i < 6; i++) doubling += `\\def\\${names[i]}#1{${i < 5 ? `\\${names[i + 1]}{#1#1}` : '#1#1'}}`;
+  doubling += `\\a{${'x'.repeat(1000)}}`;
+  const copies = `\\def\\b#1{${'#1'.repeat(500)}}\\b{${'x'.repeat(2000)}}`;
+  const edef = '\\def\\a{xx}\\edef\\b{\\a\\a}\\edef\\c{\\b\\b}\\c';
+  const newcommand = '\\newcommand{\\f}[1]{#1#1}\\f{x}';
+  for (const tex of [doubling, copies, edef, newcommand]) {
+    const { error, ms } = timed(() => draw(tex));
+    assert.match(String(error), /macros with parameters or \\edef are not drawn/, tex.slice(0, 40));
+    assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
+  }
+  // The hash symbol is no parameter, and a parameter without a definition is Temml's own error.
+  assert.match(draw('\\def\\R{\\mathbb{R}} \\# \\R'), /ℝ/);
+});

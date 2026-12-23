@@ -30,6 +30,9 @@ const FILE_MODE = 0o600;
  * hook waits for the answer as long as WAIT_SECONDS.
  */
 const TERMINAL_ACK_MS = 2000;
+/** Two windows of one profile write the same folder: an attempt the other one disturbed (a removal under it; on Windows a refused rename) is made again. */
+const WRITE_ATTEMPTS = 5;
+const WRITE_RETRY_MS = 25;
 
 /** The folder of the plugin inside the extension's storage folder. */
 const pluginDirOf = (storageDir) => path.join(storageDir, FOLDER_NAME);
@@ -141,6 +144,18 @@ async function write(root, dir, files) {
   if (!ids.isAbsolutePath(root) || !ids.isAbsolutePath(dir) || path.resolve(dir) === path.resolve(root) || !ids.isInside(dir, root)) {
     throw new Error('the plugin folder must be inside the extension storage');
   }
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await writeOnce(root, dir, files);
+    } catch (e) {
+      if (attempt >= WRITE_ATTEMPTS) throw e;
+      await new Promise((resolve) => setTimeout(resolve, WRITE_RETRY_MS * attempt));
+    }
+  }
+}
+
+/** One attempt of `write`. */
+async function writeOnce(root, dir, files) {
   const before = await inspect(dir, files);
   if (before.state === 'ok') return digestOf(files);
   if (before.state === 'drift') await remove(dir);

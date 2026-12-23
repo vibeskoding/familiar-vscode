@@ -328,8 +328,23 @@ const isDefaultBackground = (rows) => {
 };
 
 /**
+ * Moves the keyboard focus out of the sidebar. A VS Code tree view takes the focus back when a redraw ends while it still counts as
+ * focused (TreeView.doRefresh), and it learns of a blur only through a zero-delay timer: a redraw that ends just as a quick input or
+ * input box opens closes that box ("the focus is on DIV.monaco-list, the quick input shows ''", CI 2026-12-23).
+ */
+async function leaveSidebar() {
+  await waitFor('the focus to leave the sidebar', () => cdp.evaluate(() => {
+    // A DOM blur, not a focus command: "Focus Active Editor Group" can leave the focus where it is when the group has no editor to take it.
+    const inSidebar = () => Boolean(document.activeElement && document.activeElement.closest('.part.sidebar'));
+    if (inSidebar()) document.activeElement.blur();
+    // Answered after the page's zero-delay timers, so the view has heard of the blur, or a redraw has taken the focus back.
+    return new Promise((resolve) => setTimeout(() => resolve(!inSidebar()), 0));
+  }));
+}
+
+/**
  * Gives a test the starting state: fixture sessions, default settings, no search, no open quick input, no notice, and
- * a refresh that has reached the screen.
+ * a refresh that has reached the screen, with the focus outside the sidebar (leaveSidebar).
  */
 async function reset() {
   await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
@@ -358,10 +373,11 @@ async function reset() {
     if (isDefaultBackground(rows) && JSON.stringify(sections) === JSON.stringify(DEFAULT_SECTIONS)) return true;
     throw new Error(`sections ${JSON.stringify(sections)}, Background rows ${JSON.stringify(rows.map((r) => r.text))}`);
   });
+  await leaveSidebar();
 }
 
 module.exports = {
-  attachLog, setAgent, fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, actionCallsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
+  leaveSidebar, attachLog, setAgent, fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, actionCallsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
   cdp: () => cdp,
   rows: (title) => workbench.paneRows(cdp, title),
   titles,

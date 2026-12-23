@@ -14,6 +14,7 @@ const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
 const { modeReader } = require('../core/mode-screen');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
+const { closableScreen } = require('../core/cli-screens');
 const { waitingPlan } = require('../core/waiting-plan');
 const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
@@ -357,6 +358,11 @@ class PanelInput {
 
   reveal(sessionId) {
     return this.channel.reveal(sessionId);
+  }
+
+  /** Close the screen a command left open (input-channel.js `closeScreen`). Where no screen can be read, nothing is written. */
+  closeScreen(sessionId) {
+    return this.channel.closeScreen(sessionId, async () => await this.rewinder.look(sessionId, closableScreen) !== undefined);
   }
 
   poll() {

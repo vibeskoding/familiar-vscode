@@ -1640,3 +1640,53 @@ test('a process that never starts is bounded by the open timeout, and the termin
   assert.ok(log.disposed >= 1);
   channel.dispose();
 });
+
+// ---------- closing a screen ----------
+
+const openScreen = (world) => { world.row.waitingFor = 'dialog open'; };
+/** Each Esc closes one level; the screen goes after `levels` of them. */
+const levelled = (world, levels) => { let left = levels; world.onEsc = () => { left -= 1; if (!left) world.row.waitingFor = undefined; }; };
+
+test('close screen: Esc only while the screen is verified, once per level', async () => {
+  for (const levels of [1, 2]) {
+    const { channel, world, log } = setup();
+    openScreen(world);
+    levelled(world, levels);
+    assert.equal(await channel.closeScreen(SID, async () => true), 'closed');
+    assert.deepEqual(log.writes, Array(levels).fill(ESC));
+    channel.dispose();
+  }
+});
+
+test('close screen: nothing is written for a prompt, a working turn, an approval or a screen that is not read', async () => {
+  const cases = [
+    ['unverified', { waitingFor: 'permission prompt' }],
+    ['unverified', { waitingFor: 'input needed' }],
+    ['busy', { waitingFor: 'dialog open', state: 'working' }],
+    ['unverified', { waitingFor: 'dialog open', needs: 'approve Bash: rm -r x' }],
+    ['unverified', { waitingFor: 'dialog open', seen: false }],
+    ['none', {}],
+  ];
+  for (const [want, { seen = true, needs, ...row }] of cases) {
+    const { channel, world, log } = setup();
+    Object.assign(world.row, row);
+    world.needs = needs;
+    assert.equal(await channel.closeScreen(SID, async () => seen), want, JSON.stringify(row));
+    assert.deepEqual(log.writes, []);
+    channel.dispose();
+  }
+});
+
+test('close screen: a screen that stays gets at most three keys; a job file that cannot be read gets none', async () => {
+  const stays = setup();
+  openScreen(stays.world);
+  assert.equal(await stays.channel.closeScreen(SID, async () => true), 'unconfirmed');
+  assert.deepEqual(stays.log.writes, [ESC, ESC, ESC]);
+  stays.channel.dispose();
+  const unreadable = setup();
+  openScreen(unreadable.world);
+  unreadable.world.needs = new Error('gone');
+  assert.equal(await unreadable.channel.closeScreen(SID, async () => true), 'failed');
+  assert.deepEqual(unreadable.log.writes, []);
+  unreadable.channel.dispose();
+});

@@ -380,6 +380,7 @@
       return item;
     });
     // With no Allow here, the terminal is the other way to answer.
+    if (card.screen === true) buttons.push(button(t('card.screen.close'), 'crd-btn crd-primary', () => post('composer.closeScreen', {})));
     if (!keys.includes('once')) buttons.push(terminalAction(card));
     out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
     // "Review plan" sits with the plan rows above; a card with no key says in its own line why.

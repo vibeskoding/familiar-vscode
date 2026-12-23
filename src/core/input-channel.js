@@ -65,6 +65,8 @@ const STEP_POLL_MS = 500;
 /** The bound of a terminal step: the user may take this long over a dialog. */
 const STEP_MAX_MS = 10 * 60 * 1000;
 const STOP_RETRY_MS = 1000;
+/** Closing a screen: /config needs two Esc (the first leaves its search box), one more covers a lost key. */
+const CLOSE_ATTEMPTS = 3;
 /** After an answer key is written: how long to wait for the call's result or for the row to leave the prompt. Past it the answer is `unconfirmed` and nothing is written again. */
 const ANSWER_CONFIRM_MS = 3000;
 /** The whole answer: row 3 s, open 5 s, settle 0.4 s, row and transcript 3 s each, confirm 3 s, with room to spare. */
@@ -838,6 +840,38 @@ class InputChannel {
       started = true;
       this.write(got.entry, bytes);
     });
+  }
+
+  // ---------- closing a screen ----------
+
+  /**
+   * Close the screen a slash command left open, on a click of the user. Before each Esc the row must say exactly "dialog open", no turn may run,
+   * the job must not ask for an approval, and `screen()`, looked at last, must still find a screen that Esc only closes (cli-screens.js).
+   * Resolves `closed`, `none` (nothing is open), `unverified` (something else waits, or the screen is not one that is read), `busy`, `noLive`,
+   * `unconfirmed` or `failed`. At most CLOSE_ATTEMPTS keys.
+   */
+  closeScreen(sessionId, screen) {
+    return this.using(sessionId, () => this.serial(sessionId, () => this.closeHeld(sessionId, screen).catch(() => 'failed')));
+  }
+
+  async closeHeld(sessionId, screen) {
+    const got = await this.ensure(sessionId);
+    if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+    const isOpen = (row) => Boolean(row) && row.waitingFor === 'dialog open';
+    for (let pressed = 0; ; pressed += 1) {
+      const row = await this.row(sessionId, BEFORE_WRITE);
+      if (!row) return 'noLive';
+      if (!isOpen(row)) {
+        if (isWaiting(row)) return 'unverified';
+        return pressed ? 'closed' : 'none';
+      }
+      if (row.state === 'working') return 'busy';
+      if (pressed === CLOSE_ATTEMPTS) return 'unconfirmed';
+      const needs = await this.within(this.deps.jobNeeds(row.jobId), ROW_MS);
+      if (String(needs || '').startsWith('approve ') || !await screen()) return 'unverified';
+      this.write(got.entry, frames.KEYS.escape);
+      await this.until(async () => !isOpen(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), STOP_RETRY_MS, DIALOG_POLL_MS);
+    }
   }
 
   // ---------- dialogs and folders ----------

@@ -65,7 +65,7 @@ test('a terminal step names the command whose screen it shows', async () => {
   try {
     t.panels.composer.onStep(sid(1), 'shown', '/mcp');
     await waitFor(() => notes(panel).length > 0, 'the note');
-    assert.equal(notes(panel)[0], '/mcp opens a screen only the terminal shows. Close it there with Esc to come back');
+    assert.equal(notes(panel)[0], '/mcp opened a screen that only the terminal shows. Close it here, or press Esc there');
   } finally {
     t.cleanup();
   }

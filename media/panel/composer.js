@@ -627,7 +627,13 @@
     if (tone === 'wait' && text) {
       const open = h('button', { cls: 'link-button', text: t('cmp.note.waiting.open'), attrs: { type: 'button' } });
       open.addEventListener('click', () => post('composer.terminal'));
-      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
+      const buttons = action === 'terminal' || action === 'close' ? [open] : [];
+      if (action === 'close') {
+        const shut = h('button', { cls: 'link-button', text: t('cmp.note.screen.close'), attrs: { type: 'button' } });
+        shut.addEventListener('click', () => post('composer.closeScreen'));
+        buttons.unshift(shut);
+      }
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...buttons);
     } else if (action === 'compact' && text) {
       // A failed compaction stays until it is answered: Compact now tries again (the host queues it behind a running turn).
       const retry = h('button', { cls: 'link-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button' } });

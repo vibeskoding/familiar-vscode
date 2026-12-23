@@ -61,6 +61,7 @@ const COPY = Object.freeze({
   'card.state.show': 'Show this request',
   'card.error.retry': 'Retry',
   'act.openTerminal': 'Open terminal',
+  'card.screen.close': 'Close screen',
   'need.bar': 'Needs you',
   'need.bar.n': 'Needs you · {n} waiting',
   'need.review': 'Review', // ours
@@ -126,7 +127,7 @@ const COPY = Object.freeze({
 /** The keys the page needs. The titles, option labels and outcome lines come from the host already filled in. */
 const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
-  'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
+  'act.openTerminal', 'card.screen.close', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
   'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.auto', 'card.plan.autoEdits', 'card.plan.autoBypass', 'card.plan.revise', 'card.plan.feedback', 'card.plan.note', 'card.plan.comments', 'card.plan.preview', 'card.plan.toolong', 'card.plan.nofeedback', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.large.title', 'card.large.open',
   'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.r.elsewhereNoKeys', 'card.appr.r.terminalsOff',
   'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.r.nokey', 'card.appr.r.nospool', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',

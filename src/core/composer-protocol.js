@@ -76,6 +76,8 @@ const INBOUND = Object.freeze({
   'composer.compact': {},
   'composer.cacheTtl': { ttl: { enum: ['5m', '1h'] } },
   'composer.terminal': {},
+  // Close the screen a slash command left open; the host reads the screen before it sends Esc.
+  'composer.closeScreen': {},
   // Focus view was switched in this tab; the host keeps it for every tab.
   'composer.focusView': { on: 'boolean' },
   // The page starts with Focus view on from its own saved state.
@@ -119,7 +121,7 @@ const OUTBOUND = Object.freeze({
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
   // The outcome of one `composer.cacheTtl`: the lifetime asked for and whether the settings file holds it now; the reason of a failure is the notice that came before.
   'composer.cacheTtlResult': { ttl: { enum: ['5m', '1h'] }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
-  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact'] } } },
+  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.
   'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST }, unconfirmed: { optional: 'boolean' } } }, max: MAX_LIST } },

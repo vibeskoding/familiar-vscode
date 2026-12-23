@@ -66,6 +66,14 @@ const DROP_DIR = /^drop-[0-9a-f]{16}$/;
 const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
 /** The copy key that says why a send was refused, by the reason the input channel gives. */
 /** The note for a mode step that was not taken, by the reason of `modeStep`. */
+/** What a click on Close screen came to: the note, its tone and the button beside it. */
+const CLOSE_NOTE = Object.freeze({
+  closed: ['cmp.note.screen.closed', 'info'],
+  none: ['cmp.note.screen.none', 'info'],
+  busy: ['cmp.note.screen.busy', 'info'],
+  noLive: ['cmp.note.noLive', 'error'],
+  unverified: ['cmp.note.screen.unverified', 'wait', 'terminal'],
+});
 const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far: 'cmp.note.mode.step', same: 'cmp.note.mode.same' });
 const PRESS_KEY = 'familiar.panel.modePress';
 /** How long a model request waits for the CLI's answer in the transcript, and how much earlier than the click a record may be stamped (clocks of two processes). */
@@ -209,6 +217,7 @@ class PanelComposer {
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
+      .on('composer.closeScreen', (e) => this.closeScreen(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
       .on('composer.focusSaved', () => this.adoptFocusView())
       .on('session.takeover', (e) => this.takeover(e))
@@ -734,7 +743,7 @@ class PanelComposer {
   onStep(sessionId, what, command) {
     const entry = this.panels.entries.get(sessionId);
     if (!entry) return;
-    if (what === 'shown') this.note(entry, command ? 'cmp.note.step.command' : 'cmp.note.step', 'wait', { command }, 'terminal');
+    if (what === 'shown') this.note(entry, command ? 'cmp.note.step.command' : 'cmp.note.step', 'wait', { command }, 'close');
     else entry.panel.reveal(undefined, false);
   }
 
@@ -1235,6 +1244,16 @@ class PanelComposer {
     if (!sessionId || !this.active) return;
     const result = await this.input.reveal(sessionId);
     if (result !== 'shown') this.note(entry, 'cmp.note.noLive');
+  }
+
+  /** The Close screen button: the host checks what is on the screen before it sends Esc. */
+  async closeScreen(entry) {
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !this.active || typeof this.input.closeScreen !== 'function') return;
+    const result = await this.input.closeScreen(sessionId);
+    const [key, tone, action] = CLOSE_NOTE[result] || CLOSE_NOTE.unverified;
+    if (!entry.disposed) this.note(entry, key, tone, undefined, action);
+    this.refresh(entry).catch(NOOP);
   }
 
   /** The note after the add-folder button sent its command (FC-ADD-02): queued behind a turn, or added. */

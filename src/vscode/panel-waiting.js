@@ -118,7 +118,7 @@ class WaitingCards {
       if (shown && !reuse) await this.retire(rec, shown);
       const item = this.cardOf(rec, sessionId, { ...found, plan }, reuse ? shown.id : `${BigInt(this.now()) * 1000000n}-k${++this.seq}`);
       const keys = why ? [] : call.kind === 'permission' ? DENY_ONLY : KEYS[call.kind];
-      Object.assign(item, { since, prompt: !card.NO_REQUEST.includes(situation), source: 'waiting', signature, why, keys, hadKeys: keys.length > 0, unverified: !why && call.kind === 'permission', state: why ? 'pending' : 'checking' });
+      Object.assign(item, { since, prompt: !card.NO_REQUEST.includes(situation), screen: situation === 'dialog', source: 'waiting', signature, why, keys, hadKeys: keys.length > 0, unverified: !why && call.kind === 'permission', state: why ? 'pending' : 'checking' });
       rec.store.add(item);
       this.push(rec, item);
       if (!why) await this.settle(rec, item, 0);

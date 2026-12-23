@@ -111,7 +111,9 @@ test('typeset: the budget counts a body and each pasted argument, before Temml c
   // `\def\a#1{x#1#1}` is stored reversed: 1 # 1 # x.
   const expansion = { tokens: ['1', '#', '1', '#', 'x'].map(tok), numArgs: 1 };
   assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), 1 + 3 + 3);
-  assert.equal(produced({ tokens: ['#', '#', 'x'].map(tok), numArgs: 0 }, []), 2);
+  // `##x` with an argument list: `##` is one `#`, so 2 characters; with no arguments Temml pushes all three tokens.
+  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 1 }, [[tok('a')]]), 2);
+  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 0 }, []), 3);
   assert.equal(produced({ tokens: [], numArgs: 0 }, []), 0);
   // At the limit and one past it.
   const at = (n) => withBudget(n, () => temml.__parse(`\\def\\a{${'x'.repeat(10)}}\\a`, {}));
@@ -147,4 +149,21 @@ test('typeset: the budget is in characters: a long token in a body or an argumen
   assert.equal(produced({ tokens: [long, tok('x')], numArgs: 0 }, []), 17 + 1);
   // `#1#1` with an argument of one 17-character token and one letter: twice 18.
   assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), 36);
+});
+
+test('typeset: `#` tokens in a body that takes no argument (\\edef) are charged as written, and every expandOnce branch is covered', () => {
+  const tok = (text) => ({ text });
+  // No arguments: `#1#1` is four literal tokens (it was charged as two missing arguments, 0).
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 0 }, []), 4);
+  // With arguments: `#2` when only one argument came is its two literal tokens; `#` before a letter (Temml throws) is one character.
+  assert.equal(produced({ tokens: ['2', '#', '1', '#'].map(tok), numArgs: 1 }, [[tok('abc')]]), 3 + 2);
+  assert.equal(produced({ tokens: ['a', '#'].map(tok), numArgs: 1 }, [[tok('b')]]), 2);
+  // A delimited argument is a token list like any other.
+  assert.equal(produced({ tokens: ['1', '#'].map(tok), numArgs: 1 }, [[tok('x'), tok('\\verb|yy|')]]), 1 + 9);
+  // Through Temml: an \edef body of 600 copies of a macro made of 1,500 `#1`, which was charged 0 and ran for half a second.
+  const tex = `\\def\\za{${'#1'.repeat(1500)}}\\edef\\zb{${'\\za'.repeat(600)}}\\zb`;
+  const start = process.hrtime.bigint();
+  assert.throws(() => withBudget(producedLimit(tex), () => temml.__parse(tex, optionsFor(true))), REFUSED);
+  const ms = Number(process.hrtime.bigint() - start) / 1e6;
+  assert.ok(ms < 100 * FACTOR, `${ms.toFixed(0)} ms`);
 });

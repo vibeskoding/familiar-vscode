@@ -24,12 +24,17 @@ const size = (token) => Math.max(1, token.text.length);
 const sizeOf = (tokens) => tokens.reduce((n, token) => n + size(token), 0);
 
 /**
- * Characters the expansion `expansion` (`{ tokens, numArgs }`, tokens reversed) makes with `args`: its body, each `#n` replaced by its
- * argument. Each argument is measured once. O(body + arguments).
+ * Characters Temml's expandOnce pushes for `expansion` (`{ tokens, numArgs }`, tokens reversed) with `args`, branch by branch, never less:
+ *   - no arguments (`numArgs` 0, as an `\edef` body or a plain `\def`): the tokens as they are, every `#` and digit included;
+ *   - with arguments, read from the end of the reversed list (the start of the body), as Temml does: `##` becomes one `#`; `#n` becomes
+ *     argument n (each argument measured once), or stays its two literal tokens when there is no argument n (Temml then throws);
+ *     any other token, a `#` that Temml rejects included, its own length.
+ * `\noexpand` and an unexpandable name never get here: Temml pushes back the token it popped, nothing new. O(body + arguments).
  */
 function produced(expansion, args) {
-  const { tokens } = expansion;
-  const argChars = args.map((arg) => (Array.isArray(arg) ? sizeOf(arg) : 0));
+  const { tokens, numArgs } = expansion;
+  if (!numArgs) return sizeOf(tokens);
+  const argChars = args.map((arg) => (Array.isArray(arg) ? sizeOf(arg) : undefined));
   let total = 0;
   for (let i = tokens.length - 1; i >= 0; i--) {
     const next = i > 0 ? tokens[i - 1].text : undefined;
@@ -37,7 +42,8 @@ function produced(expansion, args) {
       total += 1;
       i--;
     } else if (tokens[i].text === '#' && /^[1-9]$/.test(next || '')) {
-      total += argChars[+next - 1] || 0;
+      const chars = argChars[+next - 1];
+      total += chars === undefined ? 1 + size(tokens[i - 1]) : chars;
       i--;
     } else {
       total += size(tokens[i]);

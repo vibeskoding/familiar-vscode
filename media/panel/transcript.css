@@ -128,11 +128,12 @@
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
+/* The scroller keeps a scrollbar's width free on both sides, so the column takes that much less margin: its edges are the header's and the composer's. */
 .tx-spacer,
 .tx-tail {
   position: relative;
   box-sizing: border-box;
-  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  width: min(var(--familiar-column-max), calc(100% - 2 * (var(--familiar-column-margin) - var(--familiar-scrollbar-width))));
   margin-inline: auto;
 }
 
@@ -162,7 +163,7 @@
 .pinned-wrap {
   position: relative;
   box-sizing: border-box;
-  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  width: min(var(--familiar-column-max), calc(100% - 2 * (var(--familiar-column-margin) - var(--familiar-scrollbar-width))));
   margin-inline: auto;
   padding-top: var(--familiar-tx-pinned-top);
   transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100%)));
@@ -171,7 +172,7 @@
 .pinned-mask {
   position: absolute;
   inset: 0;
-  inset-inline: calc(-1 * var(--familiar-column-margin));
+  inset-inline: calc(var(--familiar-scrollbar-width) - var(--familiar-column-margin));
   background: var(--familiar-bg);
   pointer-events: none;
 }
@@ -647,10 +648,15 @@
 .md h4,
 .md h5,
 .md h6 {
-  margin-block: var(--familiar-tx-leadin-gap) 0;
+  margin-block: var(--familiar-tx-heading-gap) 0;
   font-size: inherit;
   font-weight: 600;
   line-height: var(--familiar-tx-heading-line);
+}
+
+/* A heading belongs to what follows it. */
+.md :is(h1, h2, h3, h4, h5, h6) + :is(p, ul, ol, blockquote, .table, figure) {
+  margin-block-start: var(--familiar-tx-after-heading);
 }
 
 /* Heading scale in em of the body size: it follows the chat font size and never drops below the body. */
@@ -689,7 +695,9 @@
   margin-top: var(--familiar-tx-list-gap);
 }
 
+/* The quote's bar sits on the column edge (the browser's own blockquote margin indented it 40). */
 .md blockquote {
+  margin-inline: 0;
   padding-inline-start: var(--familiar-tx-bubble-pad-x);
   border-inline-start: 3px solid var(--familiar-quote-border);
   color: var(--familiar-muted);
@@ -1262,8 +1270,9 @@ figure.code.wrap .code-body code {
 
 /* ----- tool-call group (LC-140 to LC-144, LC-200 to LC-206) ----- */
 
+/* A group sits close to what it follows: its own row is 29 high around one quiet line. */
 .tx-item.group {
-  padding-top: var(--familiar-tx-leadin-gap);
+  padding-top: var(--familiar-tx-group-gap);
 }
 
 .group-head {
@@ -1276,10 +1285,22 @@ figure.code.wrap .code-body code {
   border: 0;
   border-radius: var(--familiar-tx-block-radius);
   background: none;
-  color: var(--familiar-fg);
+  color: var(--familiar-muted);
   font: inherit;
+  font-size: var(--familiar-tx-quiet-size);
   text-align: start;
   cursor: pointer;
+}
+
+/* The work of a turn is quiet and the answer is loud: the header of a group lifts to the text colour only when it is pointed at, focused or open. */
+.group-head:hover,
+.group-head:focus-visible,
+.group-head[aria-expanded="true"] {
+  color: var(--familiar-fg);
+}
+
+.group-rows {
+  font-size: var(--familiar-tx-quiet-size);
 }
 
 .mark,
@@ -2327,6 +2348,12 @@ button.shell-label:focus-visible {
 .tx-status .status-title,
 .tx-status .status-body {
   font-size: var(--familiar-ses-text-size);
+}
+
+/* The title of an empty or failed state is the one strong line of an empty page. */
+.tx-status .status-title {
+  color: var(--familiar-text-strong);
+  font-size: var(--familiar-status-title-size);
 }
 
 .tx-status .ses-art {

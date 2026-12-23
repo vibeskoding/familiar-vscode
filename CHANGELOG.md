@@ -58,6 +58,7 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 
 ### Changed
 
+- Chat panel layout: header, messages and message box share one 720 px reading column with the same edges; tool activity is small and muted so the answer stands out; headings, lists and paragraphs have more room; the header's git tags and change figures have no edges; on a narrow panel the folder name stays whole.
 - The session menu labels: Attach to Terminal is now Open in Terminal (on by default; a setting you turned off stays off), Move to Folder is Change Directory, Restart on Current Version is Restart, Rename is Rename Session, Delete is Delete Session, Dismiss is Dismiss Background. Open in Familiar Panel is gone from the menu: Open (and a click on a row) does it.
 - The add-folder button of the chat panel header is gone; Add Directory is in the session menu.
 - Mermaid diagrams of every type the bundled library draws (gantt, pie, journey, timeline, git graph, quadrant, xy chart, state, class, ER and more) use one palette in dark, light and high-contrast themes: steel-blue fills, a bright blue border, neutral greys and a coral for today and critical items.

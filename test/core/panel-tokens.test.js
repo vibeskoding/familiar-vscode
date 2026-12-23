@@ -16,7 +16,7 @@ test('the measured values of the layout contract (LC rows) are the token values'
   const expected = {
     'header-height': 35, 'header-pill-height': 23, 'header-pill-radius': 4, 'header-pill-size': 12, 'header-figure-gap': 8,
     'header-pill-gap': 4, 'header-pill-gap-before': 2, 'header-button-size': 28, 'header-button-pitch': 30, 'header-icon-size': 16, 'header-title-size': 14,
-    'column-max': 767, 'column-margin': 25, 'pane-width': 362, 'pane-header-height': 30,
+    'column-max': 720, 'column-margin': 25, 'pane-width': 362, 'pane-header-height': 30,
     'header-glyph-inset-column': 6, 'header-glyph-inset-wide': 28, 'header-title-inset-wide': 11,
   };
   for (const [name, value] of Object.entries(expected)) assert.equal(px(name), value, name);
@@ -86,7 +86,7 @@ test('no spark, star or asterisk shape and no reference palette anywhere in the 
 
 test('E3 tokens: the contract values of the transcript are the token values (LC rows), code text keeps its fixed pitch and a starting size', () => {
   const expected = {
-    'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 12, 'tx-turn-gap': 38, 'tx-para-gap': 9, 'tx-leadin-gap': 14, 'tx-list-gap': 4,
+    'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 12, 'tx-turn-gap': 38, 'tx-para-gap': 12, 'tx-leadin-gap': 16, 'tx-list-gap': 6,
     'tx-block-pad-x': 11, 'tx-block-pad-y': 6, 'tx-block-radius': 5, 'tx-block-radius-lg': 6, 'tx-group-height': 29, 'tx-group-mark': 7, 'tx-group-text-start': 20,
     'tx-row-pitch': 31, 'tx-dot': 8, 'tx-dot-center': 22.6, 'tx-label-start': 36.3, 'tx-desc-gap': 7.5, 'tx-path-line': 20.2, 'tx-badge-height': 15.5, 'tx-scroll-button': 29,
     'tx-scroll-gap': 9, 'tx-code-line': 16, 'tx-th-pad-y': 3.4, 'tx-working-mark': 12.5, 'tx-working-gap': 8, 'tx-working-elapsed-gap': 7, 'tx-new-dot': 7, 'tx-new-dot-dx': 10.7, 'tx-new-dot-dy': 10,

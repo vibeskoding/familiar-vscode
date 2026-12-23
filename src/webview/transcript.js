@@ -324,9 +324,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else el.pinned.style.setProperty('--familiar-tx-pinned-next', `${next}px`);
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
-    const text = item.text.slice(0, PINNED_CHARS * 4).replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
+    // A picture's token reads as its label, as in the bubble's chip: the bar never shows `[Image #1]`.
+    const words = item.text.slice(0, PINNED_CHARS * 4).replace(/\[Image #(\d+)\]/g, (_, n) => t('trn.attach.n', { n }));
+    const text = words.replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
     const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
-      h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, flatQuoteNodes(item.text.slice(0, PINNED_CHARS))));
+      h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, flatQuoteNodes(words.slice(0, PINNED_CHARS))));
     bar.addEventListener('click', () => {
       list.scrollToIndex(item.i);
       el.scroller.focus({ preventScroll: true });

@@ -1209,7 +1209,7 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
     const bubble = await box(page, '.bubble', 0);
     const answer = await box(page, '.tx-item.reply .md', 0);
     const nextBubble = await box(page, '.bubble', 1);
-    assert.equal(Math.round(answer.top - bubble.bottom), 30, 'user bubble to the next block: the row of the message (20) and the reply\'s own 10');
+    assert.equal(Math.round(answer.top - bubble.bottom), 32, 'user bubble to the next block: the row of the message (20) and the reply\'s own 12');
     assert.equal(Math.round(nextBubble.top - answer.bottom), 38, 'a block to the next user bubble');
   } finally {
     await done();
@@ -1358,7 +1358,7 @@ test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, 
     await page.evaluate("document.documentElement.style.setProperty('--vscode-descriptionForeground', 'rgb(157, 157, 157)'), document.documentElement.style.setProperty('--vscode-foreground', 'rgb(204, 204, 204)'), true");
     const geo = await page.evaluate(`(() => { const g = document.querySelector('.tx-item.group').getBoundingClientRect(); const b = document.querySelector('.badge').getBoundingClientRect(); const rows = [...document.querySelectorAll('.row')]; const edit = rows[1]; const blk = edit.querySelector('.block').getBoundingClientRect(); const next = rows[2].getBoundingClientRect(); return { w: b.width, right: b.right - g.left, ghost: getComputedStyle(document.querySelector('.chev.ghost')).opacity, meta: getComputedStyle(rows[2].querySelector('.meta')).color, gap: (next.top + next.height / 2) - blk.bottom }; })()`);
     assert.equal(geo.w, 58);
-    assert.equal(geo.right, 767);
+    assert.equal(geo.right, 720);
     assert.equal(geo.ghost, '0');
     assert.equal(geo.meta, 'rgb(157, 157, 157)');
     assert.ok(Math.abs(geo.gap - 25.5) < 0.6, `block bottom to next row centre ${geo.gap}`);

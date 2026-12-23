@@ -28,8 +28,9 @@ const SIZES = Object.freeze({
   'target-min': '24px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
-  // Transcript column (LC-002, LC-004, LC-275): capped at 767 (the reference column measured 1.01 times narrower than the old 775), the area minus about 25 on each side below the cap.
-  'column-max': '767px',
+  // The one reading column of header, transcript and composer (owner, 2026-12-23, UI overhaul): capped at 720, about 100 characters of the 14 px body; below
+  // the cap the panel minus 25 on each side, with the same left and right edge for all three.
+  'column-max': '720px',
   'column-margin': '25px',
   // Header (LC-010 to LC-023, LC-025).
   // LC-276: the header block is 34.4 in the reference against 35.6 measured for our 36; LC-274: title 14, weight 600.
@@ -53,9 +54,10 @@ const SIZES = Object.freeze({
   'header-gtag-radius': '5px',
   'header-gtag-lead': '8px',
   'header-gtag-max': '40cqw',
-  // The faint tint and edge of a header tag from its own glyph colour; the header when every button is shown on a phone-narrow panel.
+  // A header tag has no edge (UI overhaul): a faint tint of its glyph colour is its whole surface. A draft pull request keeps a dashed edge, this strong a mix of that colour.
   'header-tag-tint': '10%',
-  'header-tag-edge': '30%',
+  'header-tag-edge': '45%',
+  // The header when every button is shown on a phone-narrow panel.
   'header-tight-margin': '8px',
   'header-tight-button': '26px',
   'header-dir-min': '48px',
@@ -113,10 +115,16 @@ const SIZES = Object.freeze({
   'tx-quote-radius': '6px',
   'tx-quote-gap': '6px',
   'tx-tiny-size': '11px',
-  'tx-para-gap': '9px',
-  'tx-leadin-gap': '14px',
-  'tx-list-gap': '4px',
-  'tx-list-indent': '25px',
+  // Tool activity reads a step under the reply (UI overhaul): the answer first, the work quiet.
+  'tx-quiet-size': '13px',
+  // The vertical scale of a reply (UI overhaul): 6 between list items, 12 between blocks, 16 before a bold lead-in line, 20 before a heading and 8 after it.
+  'tx-para-gap': '12px',
+  'tx-leadin-gap': '16px',
+  'tx-heading-gap': '20px',
+  'tx-after-heading': '8px',
+  'tx-list-gap': '6px',
+  // A list's text starts where a tool row's text does, so markers and status dots share one gutter.
+  'tx-list-indent': '20px',
   'tx-bubble-pad-x': '12px',
   'tx-bubble-pad-y': '7px',
   'tx-bubble-radius': '12px',
@@ -124,7 +132,8 @@ const SIZES = Object.freeze({
   'tx-slash-weight': '600',
   // Inline code and file chips keep the normal weight inside bold text, headings and table heads (owner, 2026-12-22).
   'tx-inline-code-weight': '400',
-  'tx-reply-gap': '10px',
+  'tx-reply-gap': '12px',
+  'tx-group-gap': '8px',
   'tx-turn-gap': '38px',
   // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
   // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
@@ -176,9 +185,10 @@ const SIZES = Object.freeze({
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-th-pad-y': '3.4px',
   'tx-bubble-max': '85%',
-  'tx-heading-xl': '1.4em',
-  'tx-heading-lg': '1.25em',
-  'tx-heading-md': '1.1em',
+  // 20, 17 and 15 on the 14 px body (UI overhaul).
+  'tx-heading-xl': '1.43em',
+  'tx-heading-lg': '1.22em',
+  'tx-heading-md': '1.08em',
   'tx-heading-line': '1.4',
   'tx-underline-offset': '2px',
   // Clear space under the last item (LC-043, LC-240: 45 at least), first line centre 22.6 under a table (LC-242: 12 clear), the opaque mask under
@@ -295,6 +305,10 @@ const SIZES = Object.freeze({
   'history-radius': '9px',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
+  // A row of the session menu: 6 above and below its line, a comfortable 30 high.
+  'menu-row-pad-y': '6px',
+  // The empty and failed states of the transcript: their title a step above the body.
+  'status-title-size': '16px',
   // The approvals button of the header (ours): the status dot on its glyph (8 for a waiting request, 6 for the others, so the dot's size differs as well as its colour),
   // its ring in the header's colour, and the popover (the History popover's surface, 320 wide at most, 12 px text).
   'appr-dot-size': '6px',

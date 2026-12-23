@@ -102,6 +102,22 @@ class SendQueue {
 /** True when an item was written, or tried, by some window. */
 const written = (item) => item.sentAt !== undefined || item.unconfirmed === true;
 
+/** True when the record of removals `{ id: time }` takes `item` out; a removal older than its undo does not. */
+const isRemoved = (removed, item) => Object.prototype.hasOwnProperty.call(removed, item.id) && !(item.restored >= removed[item.id]);
+
+/**
+ * What is saved, when a read of the saved state may be older than this window's last write: `read` (the read) and `own` (what this window
+ * last wrote), by id, less what was removed. The read's copy of an item wins, unless only `own` knows it was written. O(items).
+ */
+function savedView(read, own, removed) {
+  const byId = new Map(read.filter(isObject).map((i) => [i.id, i]));
+  for (const item of own) {
+    const other = byId.get(item.id);
+    if (!other || (written(item) && !written(other))) byId.set(item.id, item);
+  }
+  return [...byId.values()].filter((i) => !isRemoved(removed, i));
+}
+
 /**
  * One window's save of a session's held queue over what is stored, which other windows write too. `base` is what this window last stored
  * (`Map id -> written`), `theirs` what is stored now, `mine` what this window holds, `removed` the record of removals (`{ id: time }`).
@@ -115,16 +131,15 @@ function mergeSaved(base, theirs, mine, removed = {}) {
   const kept = [];
   const lost = [];
   const held = new Set();
-  const isRemoved = (item) => Object.prototype.hasOwnProperty.call(removed, item.id) && !(item.restored >= removed[item.id]);
   for (const item of mine) {
     held.add(item.id);
     const other = stored.get(item.id);
-    if ((base.has(item.id) && isRemoved(item)) || (other && written(other) && !written(item) && !base.get(item.id))) lost.push(item.id);
+    if ((base.has(item.id) && isRemoved(removed, item)) || (other && written(other) && !written(item) && !base.get(item.id))) lost.push(item.id);
     else kept.push(item);
   }
   const gone = new Set(lost);
-  const others = [...stored.values()].filter((i) => (held.has(i.id) ? gone.has(i.id) : !base.has(i.id) && !isRemoved(i)));
+  const others = [...stored.values()].filter((i) => (held.has(i.id) ? gone.has(i.id) : !base.has(i.id) && !isRemoved(removed, i)));
   return { items: [...kept, ...others], lost, base: new Map(kept.map((i) => [i.id, written(i)])) };
 }
 
-module.exports = { SendQueue, cleanItem, mergeSaved, MAX_ITEMS };
+module.exports = { SendQueue, cleanItem, mergeSaved, savedView, MAX_ITEMS };

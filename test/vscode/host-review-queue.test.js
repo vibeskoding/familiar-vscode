@@ -171,3 +171,26 @@ test('a message removed and put back is not removed again by an older record of 
   await flush();
   assert.deepEqual(one.ids(), ['a']);
 }));
+
+test('a removed message does not come back, and no other session loses its items, when the saved state reads back older', () => withQueue(async (PanelQueue) => {
+  const memento = sharedMemento();
+  const one = makeWindow(PanelQueue, { memento, claimsDir: tempDir('test-queue-claims-') });
+  const other = { state: { sessionId: sid(2) }, disposed: false };
+  const add = (entry, id) => { one.queue.of(entry).queue.add(item(id, { manual: true })); one.queue.changed(entry); };
+  add(other, 'z');
+  add(one.entry, 'a');
+  add(one.entry, 'b');
+  const before = memento.get('familiar.sendQueue');
+  one.queue.remove(one.entry, 'a');
+  // The older value comes back: it still has `a`, has no record of the removal, and lacks the other session.
+  await memento.update('familiar.sendQueue', { [sid(1)]: before[sid(1)] });
+  await memento.update('familiar.sendQueue.removed', {});
+  add(one.entry, 'c');
+  await flush();
+  assert.deepEqual(one.stored(), ['b', 'c']);
+  assert.deepEqual(memento.get('familiar.sendQueue')[sid(2)].map((i) => i.id), ['z']);
+  await memento.update('familiar.sendQueue', { [sid(1)]: before[sid(1)] });
+  one.queue.entries = new WeakMap();
+  one.queue.onReady(one.entry);
+  assert.deepEqual(one.ids().sort(), ['b', 'c'], 'a reload neither brings `a` back nor loses `c`');
+}));

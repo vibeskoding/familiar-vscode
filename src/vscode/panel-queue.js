@@ -10,7 +10,7 @@ const path = require('path');
 const { createClaims } = require('../core/auto-compact-claims');
 const panelProtocol = require('../core/panel-protocol');
 const protocol = require('../core/composer-protocol');
-const { SendQueue, mergeSaved } = require('../core/send-queue');
+const { SendQueue, mergeSaved, savedView } = require('../core/send-queue');
 const { isWaiting } = require('../core/input-channel');
 const { NOOP } = require('./lifecycle');
 
@@ -49,6 +49,9 @@ class PanelQueue {
     this.timers = timers;
     this.entries = new WeakMap();
     this.live = new Set();
+    /** What this window last wrote and what left a queue here, by session: the editor can read a window an older value than it wrote. */
+    this.own = new Map();
+    this.gone = new Map();
     /** One claim per item written, shared by every window, so an item two windows hold is written once. */
     this.claims = createClaims(composer.claimsDir ? path.join(composer.claimsDir, 'queue') : undefined);
     /** A tab with no session yet (a new session that is starting, or that failed to start) is not ready: messages sent then are held and go out, in order, once it is (the poll sends them). */
@@ -88,8 +91,8 @@ class PanelQueue {
     const key = this.keyOf(entry);
     if (!held.loaded && key && this.memento) {
       held.loaded = true;
-      const saved = (this.memento.get(QUEUE_KEY) || {})[key];
-      if (Array.isArray(saved)) {
+      const saved = this.savedOf(key);
+      if (saved.length) {
         const list = new SendQueue(saved).list();
         held.base = new Map(list.map((i) => [i.id, i.sentAt !== undefined || i.unconfirmed === true]));
         held.baseKey = key;
@@ -107,37 +110,60 @@ class PanelQueue {
 
   /** How many items are kept for session `sessionId`. O(1). */
   countOf(sessionId) {
-    const saved = this.memento && (this.memento.get(QUEUE_KEY) || {})[sessionId];
-    return Array.isArray(saved) ? saved.length : 0;
+    return this.memento ? this.savedOf(sessionId).length : 0;
+  }
+
+  /** The record of what left the queue of `key`. O(record). */
+  removedOf(key) {
+    return { ...(this.memento.get(REMOVED_KEY) || {})[key], ...this.gone.get(key) };
+  }
+
+  /** What is saved for `key` (savedView). O(items). */
+  savedOf(key) {
+    const read = (this.memento.get(QUEUE_KEY) || {})[key];
+    return savedView(Array.isArray(read) ? read : [], this.own.get(key) || [], this.removedOf(key));
+  }
+
+  /** Store `items` under `key`, with every other session this window wrote as it should be, not as an older read has it. O(items). */
+  store(key, items, drop) {
+    const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
+    this.own.set(key, items);
+    for (const [other, kept] of this.own) {
+      const now = other === key ? kept : this.savedOf(other);
+      if (now.length) map[other] = now;
+      else delete map[other];
+    }
+    if (drop) {
+      delete map[drop];
+      this.own.delete(drop);
+    }
+    return this.memento.update(QUEUE_KEY, map);
   }
 
   /** The session was deleted or dismissed: what was held for it is dropped, with the files the queue made for it. O(items). */
   discard(sessionId) {
-    const map = this.memento && this.memento.get(QUEUE_KEY);
-    if (!map || !map[sessionId]) return;
-    const { [sessionId]: items, ...rest } = map;
+    if (!this.memento) return;
+    const items = this.savedOf(sessionId);
+    if (!items.length) return;
     this.composer.removeFiles(items.flatMap((i) => i.files || []));
-    this.memento.update(QUEUE_KEY, rest).then(NOOP, NOOP);
+    this.recordRemoved(sessionId, items.map((i) => i.id));
+    this.store(sessionId, []).then(NOOP, NOOP);
   }
 
   async save(entry) {
     const key = this.keyOf(entry);
     if (!this.memento || !key) return;
-    const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
     const held = this.of(entry);
     // The base describes what is stored under one key: a draft that became a session starts from none, or its items would count as lost.
     const known = held.baseKey === key ? held.base : new Map();
     const mine = [...held.queue.toJSON(), ...held.outbox.values()];
     const here = new Set(mine.map((i) => i.id));
     const removed = this.recordRemoved(key, [...known.keys()].filter((id) => !here.has(id)));
-    const { items, lost, base } = mergeSaved(known, Array.isArray(map[key]) ? map[key] : [], mine, removed);
+    const { items, lost, base } = mergeSaved(known, this.savedOf(key), mine, removed);
     held.base = base;
     held.baseKey = key;
-    if (items.length) map[key] = items;
-    else delete map[key];
     // Once the draft is a session, what was kept for the draft is dropped.
-    if (entry.state.sessionId && entry.draftKey) delete map[entry.draftKey];
-    const stored = this.memento.update(QUEUE_KEY, map);
+    const stored = this.store(key, items, entry.state.sessionId ? entry.draftKey : undefined);
     if (lost.length) {
       for (const id of lost) {
         held.queue.remove(id);
@@ -150,12 +176,12 @@ class PanelQueue {
 
   /** Add `ids` to the record of what left the queue of `key`, drop what is too old, and resolve the record. O(record). */
   recordRemoved(key, ids) {
-    const all = this.memento.get(REMOVED_KEY) || {};
-    if (!ids.length) return all[key] || {};
+    if (!ids.length) return this.removedOf(key);
     const now = this.clock();
-    const kept = Object.entries(all[key] || {}).filter(([id, at]) => now - at < REMOVED_KEEP_MS && !ids.includes(id));
+    const kept = Object.entries(this.removedOf(key)).filter(([id, at]) => now - at < REMOVED_KEEP_MS && !ids.includes(id));
     const record = Object.fromEntries([...kept, ...ids.map((id) => [id, now])].slice(-REMOVED_KEEP));
-    this.memento.update(REMOVED_KEY, { ...all, [key]: record }).then(NOOP, NOOP);
+    this.gone.set(key, record);
+    this.memento.update(REMOVED_KEY, { ...this.memento.get(REMOVED_KEY), ...Object.fromEntries(this.gone) }).then(NOOP, NOOP);
     return record;
   }
 
@@ -176,12 +202,9 @@ class PanelQueue {
   moved(entry, from) {
     const held = this.of(entry);
     if (this.memento && from) {
-      const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
+      const before = this.savedOf(from);
       this.recordRemoved(from, [...held.base.keys()]);
-      const { items } = mergeSaved(held.base, map[from] || [], []);
-      if (items.length) map[from] = items;
-      else delete map[from];
-      this.memento.update(QUEUE_KEY, map).then(NOOP, NOOP);
+      this.store(from, mergeSaved(held.base, before, []).items).then(NOOP, NOOP);
     }
     held.base = new Map();
     this.changed(entry);

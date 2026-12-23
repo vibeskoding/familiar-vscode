@@ -1,6 +1,6 @@
 'use strict';
 // The popovers of the composer in the real page against layout-contract.md LC-090 to LC-100 and FC-CMP-04: the command menu (filter pinned
-// on top, rows 28, headers 26, one hint column, the version line at the bottom right), the @ list, the centred mode picker with an effect
+// on top, rows 32, headers 26, one hint column, the version line at the bottom right), the @ list, the centred mode picker with an effect
 // on every row, and the model picker with its switches. Geometry is read from the layout; a screenshot of each is saved for design review
 // in `.cache/20261222_polish/menus-*.png` (the folder is git-ignored). Skipped, with the reason, when no browser is found.
 const test = require('node:test');
@@ -68,7 +68,7 @@ async function shot(page, name) {
   fs.writeFileSync(path.join(SHOTS, `menus-${name}.png`), Buffer.from(data, 'base64'));
 }
 
-test('LC-090 to LC-100: the command menu is a popover above the box with the filter on top, rows 28, headers 26, one hint column and the version line at the bottom right', { skip }, async () => {
+test('LC-090 to LC-100: the command menu is a popover above the box with the filter on top, rows 32, headers 26, one hint column and the version line at the bottom right', { skip }, async () => {
   const page = await open();
   try {
     await page.evaluate("document.getElementById('cmp-cmds').click(), true");
@@ -80,7 +80,7 @@ test('LC-090 to LC-100: the command menu is a popover above the box with the fil
     const filter = await rect(page, '.cmp-filter');
     near(filter.height, 36, 'filter height');
     near(filter.top - pop.top, 1, 'the filter is pinned at the top');
-    near((await rect(page, '.cmp-row')).height, 28, 'row height');
+    near((await rect(page, '.cmp-row')).height, 32, 'row height');
     near((await rect(page, '.cmp-section')).height, 26, 'header height');
     const hints = await page.evaluate("[...document.querySelectorAll('.cmp-row .cmp-row-hint')].filter((h) => h.textContent).map((h) => Math.round(h.getBoundingClientRect().left - document.getElementById('cmp-pop').getBoundingClientRect().left))");
     assert.ok(hints.length >= 10, 'rows with a hint');

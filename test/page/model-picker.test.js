@@ -416,7 +416,7 @@ test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb;
   }
 });
 
-test('N-96: the off switch knob is #989899, 10.6 across, 3.9 from the left end, also when the state is unknown; N-97: the hint column starts at 142.8 and a long label never touches its hint; N-98: the footer line is only the CLI version with Familiar in its tooltip', { skip }, async () => {
+test('N-96: the off switch knob is #989899, 10.6 across, 3.9 from the left end, also when the state is unknown; N-97: the hint column starts at 142.8 or past the longest label, which is whole and never touches its hint; N-98: the footer line is only the CLI version with Familiar in its tooltip', { skip }, async () => {
   const page = await open();
   try {
     await page.evaluate("document.body.classList.add('vscode-dark'), true");
@@ -431,7 +431,8 @@ test('N-96: the off switch knob is #989899, 10.6 across, 3.9 from the left end, 
     }
     assert.ok(knob.some((x) => x.on === 'unknown') && knob.some((x) => x.on === 'false'), 'both states are drawn');
     const columns = await page.evaluate("(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect(); const row = [...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Compact conversation')); const label = row.querySelector('.cmp-row-label'); const hint = row.querySelector('.cmp-row-hint'); const other = [...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Shell command')).querySelector('.cmp-row-hint'); const lr = label.getBoundingClientRect(); return { hintX: other.getBoundingClientRect().left - pop.left, gap: parseFloat(getComputedStyle(label).paddingRight) + (hint.getBoundingClientRect().left - lr.right), cut: label.scrollWidth > label.clientWidth, ellipsis: getComputedStyle(label).textOverflow }; })()");
-    assert.ok(Math.abs(columns.hintX - 142.8) <= 1, `the hint column starts at ${columns.hintX} (reference 142.8)`);
+    assert.ok(columns.hintX >= 142.8 - 1, `the hint column starts at ${columns.hintX}: 142.8, or further so the longest label is whole (UI overhaul)`);
+    assert.equal(columns.cut, false, 'the longest label is not cut');
     assert.ok(columns.gap >= 11.5, `at least 12 between a label and its hint: ${columns.gap}`);
     assert.equal(columns.ellipsis, 'ellipsis');
     const version = await page.evaluate("(() => { const v = document.querySelector('#cmp-pop .cmp-version'); return [v.textContent, v.title, getComputedStyle(v).textAlign]; })()");
@@ -443,7 +444,7 @@ test('N-96: the off switch knob is #989899, 10.6 across, 3.9 from the left end, 
   }
 });
 
-test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in Terminal with a 12.2 glyph at the right; Connected tools; 26.4 from a header to its first row; every row a 28 pitch, the toggle rows too', { skip }, async () => {
+test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in Terminal with a 12.2 glyph at the right; Connected tools; a header to its first row; every row a 32 pitch, the toggle rows too', { skip }, async () => {
   const page = await open();
   try {
     await page.evaluate("document.body.classList.add('vscode-dark'), true");
@@ -473,10 +474,10 @@ test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in 
     assert.notEqual(info.levelColor, info.labelColor);
     assert.ok(Math.abs(info.glyphW - 12.2) < 0.3 && Math.abs(info.glyphRight - 17.2) <= 1.5, `glyph ${info.glyphW} wide, ${info.glyphRight} from the edge`);
     assert.deepEqual([info.hint, info.memory], ['Connected tools', 'What Claude remembers']);
-    // Box centres: header 26 high (centre 13) + the 2.4 N-105 adds + half a 28 row = 29.4. spec-diff3 measured text centres, 24 before and 26.4 after the 2.4.
-    assert.ok(Math.abs(info.headerToFirst - 29.4) <= 0.6, `header to first row ${info.headerToFirst}`);
-    for (const [label, pitch] of info.pitches) assert.ok(Math.abs(pitch - 28) <= 0.6, `${label}: pitch ${pitch}`);
-    for (const [label, height] of info.heights) assert.ok(Math.abs(height - 28) <= 0.6, `${label}: height ${height}`);
+    // Box centres: header 26 high (centre 13) + the 2.4 N-105 adds + half a 32 row = 31.4 (rows 28 to 32, UI overhaul).
+    assert.ok(Math.abs(info.headerToFirst - 31.4) <= 0.6, `header to first row ${info.headerToFirst}`);
+    for (const [label, pitch] of info.pitches) assert.ok(Math.abs(pitch - 32) <= 0.6, `${label}: pitch ${pitch}`);
+    for (const [label, height] of info.heights) assert.ok(Math.abs(height - 32) <= 0.6, `${label}: height ${height}`);
     assert.equal(info.hasFast, false, 'Fast mode is shown only when the CLI offers it');
   } finally {
     await page.close();

@@ -585,7 +585,7 @@ async function openTwoAt(width) {
 
 const scrollTo = (page, y) => page.evaluate(`(() => { document.getElementById('tx-scroller').scrollTop = ${y}; return true; })()`);
 
-test('the sticky prompt is one bubble: two lines at most, opaque, no border, and it takes no room', { skip }, async () => {
+test('the sticky prompt is one bubble: one line until opened, opaque, no border, and it takes no room', { skip }, async () => {
   const { page, done, secondTop } = await openTwoAt(400);
   try {
     await scrollTo(page, secondTop - 300);
@@ -599,20 +599,22 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
         bars: document.querySelectorAll('.pinned-bar').length, tag: bar.tagName, lines: Math.round(text.getBoundingClientRect().height / line),
         clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
-        chevron: !!bar.querySelector('.pinned-chev'),
-        fade: getComputedStyle(bar.parentElement.querySelector('.pinned-mask'), '::after').backgroundImage,
+        chevron: !!bar.parentElement.querySelector('.pinned-chev'),
+        edge: getComputedStyle(bar.parentElement.querySelector('.pinned-mask')).borderBottomWidth,
         cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top - parseFloat(getComputedStyle(document.getElementById('tx-scroller')).paddingTop)) }; })(),
       };
     })()`);
     assert.equal(m.bars, 1, 'one sticky bubble');
     assert.equal(m.tag, 'BUTTON');
-    assert.equal(m.lines, 2, 'clamped to two lines');
+    assert.equal(m.lines, 1, 'clamped to one line');
     assert.equal(m.clipped, true, 'the overflow is cut');
-    assert.equal(m.chevron, true, 'a prompt cut to two lines shows the chevron');
+    assert.equal(m.chevron, true, 'a cut prompt shows the chevron');
     assert.equal(m.border, '0px', 'no second border under the header divider');
     assert.equal(m.anchor, 0, 'the anchor takes no room, so nothing shifts when it appears or leaves');
+    const toggled = await page.evaluate(`(() => { const more = ${BAR}.parentElement.querySelector('.pinned-chev'); const text = ${BAR}.querySelector('.pinned-text'); const at = () => [more.getAttribute('aria-expanded'), more.getAttribute('aria-label'), text.getBoundingClientRect().height > 30]; const rest = at(); more.click(); const open = at(); more.click(); return { rest, open, closed: at() }; })()`);
+    assert.deepEqual(toggled, { rest: ['false', 'Show the full message', false], open: ['true', 'Show less', true], closed: ['false', 'Show the full message', false] }, 'the chevron opens the prompt in place and closes it');
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
-    assert.match(m.fade, /linear-gradient/, 'the text under it fades');
+    assert.equal(m.edge, '1px', 'the band under the bar ends in a divider, not a fade');
     assert.ok(m.cover.above > 0 && m.cover.side > 0, `the mask reaches past the bar above and at the sides: ${JSON.stringify(m.cover)}`);
     assert.equal(m.cover.top, 0, 'the mask starts under the header, so nothing shows between the header and the bar');
   } finally {
@@ -637,7 +639,7 @@ test('the next prompt pushes the sticky one out and then replaces it; only one i
     const short = await page.evaluate(`(() => {
       const bar = ${BAR}.getBoundingClientRect();
       const wrap = ${BAR}.parentElement.getBoundingClientRect();
-      return { hugs: bar.width < wrap.width - 100, right: Math.round(wrap.right - bar.right), chevron: !!${BAR}.querySelector('.pinned-chev'), top: Math.round((wrap.top - document.getElementById('tx-scroller').getBoundingClientRect().top + 11.7 - bar.top + document.getElementById('tx-scroller').getBoundingClientRect().top) * 10) / 10 };
+      return { hugs: bar.width < wrap.width - 100, right: Math.round(wrap.right - bar.right), chevron: !!${BAR}.parentElement.querySelector('.pinned-chev'), top: Math.round((wrap.top - document.getElementById('tx-scroller').getBoundingClientRect().top + 11.7 - bar.top + document.getElementById('tx-scroller').getBoundingClientRect().top) * 10) / 10 };
     })()`);
     assert.equal(short.hugs, true, 'a short prompt hugs its text');
     assert.equal(short.right, 0, 'right-aligned where the bubbles end: the column edge');
@@ -1210,7 +1212,7 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
     const answer = await box(page, '.tx-item.reply .md', 0);
     const nextBubble = await box(page, '.bubble', 1);
     assert.equal(Math.round(answer.top - bubble.bottom), 32, 'user bubble to the next block: the row of the message (20) and the reply\'s own 12');
-    assert.equal(Math.round(nextBubble.top - answer.bottom), 38, 'a block to the next user bubble');
+    assert.equal(Math.round(nextBubble.top - answer.bottom), 48, 'a block to the next user bubble');
   } finally {
     await done();
   }

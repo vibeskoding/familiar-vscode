@@ -134,7 +134,7 @@ const SIZES = Object.freeze({
   'tx-inline-code-weight': '400',
   'tx-reply-gap': '12px',
   'tx-group-gap': '8px',
-  'tx-turn-gap': '38px',
+  'tx-turn-gap': '48px',
   // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
   // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
   'tx-user-gap': '10px',
@@ -275,14 +275,13 @@ const SIZES = Object.freeze({
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  // The stuck prompt is the user's bubble held at the top (LC-263 to LC-265): two lines at most, 11.7 below the header divider, a chevron
-  // 17.3 from the right edge (centre); the text under it is hidden for 3.9, then ramps in linearly to full at 20.6 (sampled, LC-265).
-  'tx-pinned-lines': '2',
-  'tx-pinned-top': '11.7px',
-  'tx-pinned-hold': '3.9px',
-  'tx-pinned-fade': '20.6px',
-  'tx-pinned-chev-end': '10.3px',
-  'tx-pinned-chev-bottom': '10.5px',
+  // The stuck prompt is the user's bubble held at the top (LC-263 to LC-265): one line until it is opened (UI overhaul; then up to 12), 6 above
+  // and below it, a chevron button at its end. The band under it is opaque and ends in a divider: no fade, nothing shows through.
+  'tx-pinned-lines': '1',
+  'tx-pinned-open-lines': '12',
+  'tx-pinned-top': '6px',
+  'tx-pinned-chev-end': '4px',
+  'tx-pinned-chev-bottom': '11px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   // Task list popover under the header button (ours; owner order 2026-12-22): about 360 wide (the Bookmarks pane's 362), 8 from the panel edges, 4 under the button; the surface is the History popover's.
   // Every popover under the header (History, Decisions, task list, approvals, session menu): one width and one anchor rule (panel.js `placePopover`).
@@ -302,11 +301,11 @@ const SIZES = Object.freeze({
   'history-search-height': '41px',
   'history-pad': '4px',
   'history-gap': '8px',
-  'history-radius': '9px',
+  'history-radius': '10px',
   'history-row-radius': '5px',
-  'history-shadow': '0 2px 8px',
-  // A row of the session menu: 6 above and below its line, a comfortable 30 high.
-  'menu-row-pad-y': '6px',
+  'history-shadow': '0 4px 16px',
+  // A row of the session menu: 7 above and below its line, 32 high as every menu row.
+  'menu-row-pad-y': '7px',
   // The empty and failed states of the transcript: their title a step above the body.
   'status-title-size': '16px',
   // The approvals button of the header (ours): the status dot on its glyph (8 for a waiting request, 6 for the others, so the dot's size differs as well as its colour),
@@ -479,12 +478,12 @@ const PANE_OVERLAY_BELOW_PX = 640;
  */
 const FIXED = Object.freeze({
   'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
-    text: '#BFBFBF', // LC-291: plain running text is the foreground in four of five captures
+    text: '#D1D1D1', // UI overhaul: the answer reads a step above the muted work around it (LC-291 sampled #BFBFBF)
     'bubble-ink': '#D6D6D6', // LC-291: user bubble text is brighter than the running text
     'bubble-bg': '#232425', // LC-286: ours #202122 was dE 0.9 off
     'mention-bg': '#27343A', // LC-272, LC-286
     'mention-text': '#73CAF3', // LC-286 (fixed)
-    'text-strong': '#D6D6D6', // LC-291: bold lead-ins
+    'text-strong': '#EDEDED', // bold lead-ins and headings, a step above the running text
     'code-text': '#DEDEDE',
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
     meta: '#989899', // F5: ref meta text of a tool row
@@ -512,7 +511,7 @@ const FIXED = Object.freeze({
     'table-border': '#323334',
     'table-divider': '#333334', // LC-286: row dividers
     'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
-    'table-text': '#BFBFBF',
+    'table-text': '#D1D1D1',
     'table-head-text': '#D6D6D6',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.

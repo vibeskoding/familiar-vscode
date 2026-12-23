@@ -105,7 +105,7 @@ test('layout at 600 and 320 px: the width and anchor of every header popover, se
       })()`);
       assert.ok(Math.abs(m.pop.w - Math.min(520, width - 16)) <= 0.5, `width ${m.pop.w} of ${width}`);
       assert.ok(Math.abs(m.pop.top - (m.button.top + m.button.h + 4)) <= 1, 'under its button');
-      assert.equal(m.radius, '9px');
+      assert.equal(m.radius, '10px');
       assert.equal(m.search.h, 41);
       assert.ok(m.rows.every((h) => h >= 28 && h <= 36) && Math.max(...m.rows) - Math.min(...m.rows) <= 1.5, `dense, even rows ${m.rows}`);
       assert.ok(m.ends.every((e) => e.time < 0 && !e.over), 'the time is right-aligned inside its row; nothing overflows');

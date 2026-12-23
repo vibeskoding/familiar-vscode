@@ -1203,7 +1203,31 @@
 /* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8, the value ends 17.2 from the right edge (LC-351 to LC-355). */
 .cmp-pop[data-kind="wide"] .cmp-list {
   column-gap: 0;
-  grid-template-columns: var(--familiar-cmp-menu-lead) 0 calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
+  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
+}
+
+/* Every part of a menu row stays on its one line: an empty value cell beside a label that spans it opened a second line and lifted the label. */
+.cmp-pop[data-kind="wide"] .cmp-row > *,
+.cmp-pop[data-kind="wide"] .cmp-row::before,
+.cmp-pop[data-kind="wide"] .cmp-row::after {
+  grid-row: 1;
+}
+
+.cmp-pop[data-kind="wide"] .cmp-row::before {
+  grid-column: 1;
+}
+
+.cmp-pop[data-kind="wide"] .cmp-row::after {
+  grid-column: -2;
+}
+
+/* :where keeps these below the bare and plain rows' own spans. */
+:where(.cmp-pop[data-kind="wide"]) .cmp-row > svg {
+  grid-column: 2;
+}
+
+:where(.cmp-pop[data-kind="wide"]) .cmp-row-label {
+  grid-column: 3;
 }
 
 .cmp-pop[data-kind="wide"] .cmp-row > svg {

@@ -65,6 +65,11 @@ textarea {
   pointer-events: none;
 }
 
+/* The pinned prompt brings its own opaque edge: the header's fade would wash out its top half. */
+.panel:has(#tx-pinned:not([hidden])) .header::after {
+  content: none;
+}
+
 .header::after {
   top: 100%;
   background: linear-gradient(var(--familiar-bg), transparent);
@@ -536,9 +541,6 @@ textarea {
   cursor: pointer;
 }
 
-.history-option + .history-option {
-  border-block-start: var(--familiar-divider-width) solid var(--familiar-dgs-divider);
-}
 
 .history-option:hover {
   background: var(--familiar-list-hover);
@@ -1078,7 +1080,7 @@ code {
 
 .smn-sep {
   margin: var(--familiar-history-pad) 0;
-  border-block-start: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-cmp-separator);
 }
 
 .smn-toast {

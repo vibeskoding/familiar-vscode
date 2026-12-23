@@ -13,8 +13,8 @@ const SIZES = Object.freeze({
   'crd-min-height': '130px',
   // What the request's own scroll area keeps when the choices need the room: three lines.
   'crd-scroll-min': '48px',
-  // LC-065: radius 9, one pixel accent border; LC-066: rows 25 high, selected row radius 5; LC-175: bar 32 high, radius 8; LC-177: collapsed line 28 high.
-  'crd-radius': '9px',
+  // LC-065: one pixel accent border (radius 12, the composer's, UI overhaul); LC-066: rows 25 high, selected row radius 5; LC-175: bar 32 high, radius 8; LC-177: collapsed line 28 high.
+  'crd-radius': '12px',
   'crd-option-radius': '5px',
   'crd-bar-radius': '8px',
   'crd-bar-height': '32px',

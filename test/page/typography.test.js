@@ -252,7 +252,7 @@ test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a border
     near(px(m.code.radius), 8, 'code block radius', 1);
     assert.equal(m.code.border, '1px');
     assert.notEqual(m.code.bg, 'rgba(0, 0, 0, 0)');
-    assert.equal(m.code.line, '16px');
+    assert.equal(m.code.line, '19px');
     near(px(m.code.padX), 12, 'code block padding', 0.5);
     assert.equal(m.list.style, 'disc');
     assert.equal(m.list.nested, 'circle');
@@ -318,7 +318,7 @@ test('design review: the dark transcript at 900 px and the computed text styles 
   }
 });
 
-test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bar with a fading mask, a 5 px scrollbar without arrows', { skip }, async () => {
+test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bar on a band that ends in a divider, a 5 px scrollbar without arrows', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
@@ -338,7 +338,7 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
       const s = getComputedStyle(bar);
       const out = {
         clear: scroller.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom,
-        barBg: s.backgroundColor, barImage: s.backgroundImage, barBorder: s.borderTopWidth, fade: getComputedStyle(wrap.querySelector('.pinned-mask'), '::after').backgroundImage, cover: getComputedStyle(wrap.querySelector('.pinned-mask')).backgroundColor,
+        barBg: s.backgroundColor, barImage: s.backgroundImage, barBorder: s.borderTopWidth, edge: getComputedStyle(wrap.querySelector('.pinned-mask')).borderBottomWidth, cover: getComputedStyle(wrap.querySelector('.pinned-mask')).backgroundColor,
         bar: getComputedStyle(scroller, '::-webkit-scrollbar').width,
         button: getComputedStyle(scroller, '::-webkit-scrollbar-button').display,
       };
@@ -349,7 +349,7 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
     assert.match(end.barImage, /linear-gradient/, 'the bubble fill lies over the panel fill');
     assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)', 'the panel fill is opaque');
     assert.equal(end.barBorder, '0px', 'no border: the header divider is the only line above it');
-    assert.match(end.fade, /linear-gradient/, 'the mask under the bar fades');
+    assert.equal(end.edge, '1px', 'the band under the bar ends in a divider');
     assert.notEqual(end.cover, 'rgba(0, 0, 0, 0)', 'the mask behind the bar and around its corners is opaque');
     assert.equal(end.bar, '5px');
     assert.equal(end.button, 'none');
@@ -395,12 +395,12 @@ const COLOURS = `(() => {
   };
 })()`;
 
-test('colour pass: under a dark theme the measured colours apply (body BFBFBF, bold D6D6D6, inline code text F2F2F2, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
+test('colour pass: under a dark theme the measured colours apply (body D1D1D1, bold EDEDED, inline code text F2F2F2, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
   const page = await open({ theme: 'vscode-dark' });
   try {
     const c = await page.evaluate(COLOURS);
-    assert.equal(c.body, 'rgb(191, 191, 191)');
-    assert.equal(c.strong, 'rgb(214, 214, 214)');
+    assert.equal(c.body, 'rgb(209, 209, 209)');
+    assert.equal(c.strong, 'rgb(237, 237, 237)');
     assert.equal(c.title, 'rgb(214, 214, 214)', 'the header folder name, which took the title\'s place (OD-12)');
     assert.equal(c.code, 'rgb(244, 143, 177)'); // the inline chip text: its own colour (owner request, 2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');

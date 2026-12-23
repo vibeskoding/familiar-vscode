@@ -333,13 +333,28 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       list.scrollToIndex(item.i);
       el.scroller.focus({ preventScroll: true });
     });
-    el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
+    const wrap = h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar);
+    el.pinned.replaceChildren(wrap);
     el.pinned.hidden = false;
     const label = bar.querySelector('.pinned-text');
     if (label.scrollHeight > label.clientHeight || label.children.length > PINNED_PARTS || [...label.children].some((line) => line.scrollWidth > line.clientWidth)) {
       bar.classList.add('clamped');
-      bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
+      wrap.append(pinnedToggle(bar));
     }
+  }
+
+  /** The chevron of a cut pinned prompt: it opens the prompt in place and closes it again; the bar itself still scrolls to the message. */
+  function pinnedToggle(bar) {
+    const more = markup(h('button', { class: 'icon-button pinned-chev', type: 'button' }), svg('chevron-down'));
+    const paint = (open) => {
+      const name = t(open ? 'trn.collapseMsg' : 'trn.expandMsg');
+      more.setAttribute('aria-expanded', String(open));
+      more.setAttribute('aria-label', name);
+      more.title = name;
+    };
+    paint(false);
+    more.addEventListener('click', () => paint(bar.classList.toggle('open')));
+    return more;
   }
 
   // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049).

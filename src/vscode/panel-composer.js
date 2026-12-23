@@ -273,9 +273,11 @@ class PanelComposer {
   /** The page is ready: send the chips it may keep, the footer facts and the menu, and start the slow clock. */
   async onReady(entry) {
     const composer = this.state(entry);
-    composer.last = '';
+    // A tab that is shown again draws the footer it had at once; the reads below then correct it (the page is hidden until it has one).
+    composer.last = composer.facts ? JSON.stringify(composer.facts) : '';
     composer.lastMenu = '';
     composer.lastCommands = '';
+    if (composer.facts) this.panels.post(entry, panelProtocol.message('composer.session', composer.facts));
     // Never switched yet: the page keeps what it saved itself.
     const focusView = this.memento?.get(FOCUS_VIEW_KEY);
     if (focusView !== undefined) this.postFocusView(entry, focusView === true);

@@ -3,7 +3,8 @@
 // Task call; a Bash call with `run_in_background`, or one the CLI moved to the background later, or a Monitor, both known only from their
 // result), the launch and result records, and what ends them: a `<task-notification>`, or a successful `TaskStop`, which writes none.
 // The same class reads the main transcript and, with `side`, one sub-agent's file (background commands only there). Read incrementally: each `update()` reads only the bytes added since the last one (O(new bytes)); every record
-// is folded in by overwrite, so reading a line twice (an unfinished last line) changes nothing. Space: O(calls + notifications).
+// is folded in by overwrite, so reading a line twice (an unfinished last line) changes nothing. A file whose size and times did not change
+// is not opened (one `lstat`), and a logged API request (most of the bytes of a sub-agent's file) is passed over undecoded. Space: O(calls + notifications).
 // A line is parsed only when a cheap substring test says it can matter. A rewrite or shrink of the file starts over.
 // **[UNVERIFIED]** the usage figures of a notification (`subagent_tokens`, `tool_uses`, `duration_ms`) are the shape of CLI 2.1.353.
 const fs = require('fs');
@@ -12,6 +13,9 @@ const { bytesBefore } = require('./call-tracker');
 const { notificationsOf: parseNotes, END_STATE } = require('./task-notes');
 
 const HEAD_BYTES = 256;
+/** How a logged API request starts: the conversation again in one huge line, which names no call and no result. */
+const BLOB_START = '{"type":"api-request-blob"';
+const BLOB_PREFIX = Buffer.from(BLOB_START);
 /** Characters of a background command kept (the row shows 600; the CLI's output file holds the run). */
 const COMMAND_CHARS = 2000;
 const TOOL_RESULT_ID = /"tool_use_id":"([A-Za-z0-9_-]{1,128})"/g;
@@ -24,15 +28,24 @@ const idOf = (v) => (typeof v === 'string' && TASK_ID.test(v) ? v : undefined);
 const timeOf = (doc) => (typeof doc.timestamp === 'string' ? Date.parse(doc.timestamp) : NaN);
 const blocksOf = (doc) => (isObject(doc.message) && Array.isArray(doc.message.content) ? doc.message.content.filter(isObject) : []);
 
+/** What tells an untouched file from a written one, without opening it; undefined when there is no plain file. One `lstat`. */
+async function stampOf(file) {
+  const st = await fs.promises.lstat(file).catch(() => undefined);
+  return st && st.isFile() ? `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}` : undefined;
+}
+
 class MainLedger {
   /** `file`: the session's jsonl, or a sub-agent's own file with `side: true`. */
-  constructor({ file, side = false }) {
+  /** `open`: a test seam (resolves an `openRegular` handle). */
+  constructor({ file, side = false, open = openRegular }) {
     this.file = file;
     this.side = side;
+    this.open = open;
     this.reset();
   }
 
   reset() {
+    this.stamp = undefined;
     this.offset = 0;
     this.head = '';
     /** The bytes before `offset`: another file of the same session begins the same way, so the head alone cannot tell. */
@@ -52,11 +65,14 @@ class MainLedger {
 
   /** Read what was added; resolves to true when anything changed size. A missing file leaves an empty ledger. */
   async update() {
+    // Taken before the read: what is written meanwhile gives another stamp at the next call.
+    const stamp = await stampOf(this.file);
+    if (stamp !== undefined && stamp === this.stamp) return false;
     let size;
     let head;
     let same;
     try {
-      const handle = await openRegular(this.file);
+      const handle = await this.open(this.file);
       try {
         size = (await handle.stat()).size;
         const buf = Buffer.alloc(Math.min(HEAD_BYTES, size));
@@ -72,16 +88,20 @@ class MainLedger {
     }
     if (!same || (this.offset > 0 && !head.startsWith(this.head))) this.reset();
     if (this.offset === 0) this.head = head;
-    if (size === this.offset) return false;
+    if (size === this.offset) {
+      this.stamp = stamp;
+      return false;
+    }
     const state = {};
-    for await (const line of readLines(this.file, { start: this.offset, state })) this.take(line);
+    for await (const line of readLines(this.file, { start: this.offset, state, skipPrefix: BLOB_PREFIX })) this.take(line);
     this.offset = state.offset;
-    const after = await openRegular(this.file);
+    const after = await this.open(this.file);
     try {
       this.mark = await bytesBefore(after, this.offset);
     } finally {
       await after.close();
     }
+    this.stamp = stamp;
     return true;
   }
 
@@ -89,15 +109,17 @@ class MainLedger {
     // A sub-agent's file is mostly prompts and logged requests: three tests leave only the lines that can name one of its commands.
     if (this.side && !line.includes('"toolUseResult"') && !line.includes('"type":"assistant"') && !line.includes('<task-notification>')) return;
     // A sub-agent's file also logs whole API requests: the conversation again, inside one huge line.
-    if (line.includes('"type":"api-request-blob"')) return;
+    if (line.startsWith(BLOB_START)) return;
     if (!this.side && line.includes('"type":"user"') && !line.includes('"tool_use_id"') && !line.includes('<task-notification>') && !line.includes('"isSidechain":true') && !line.includes('"isMeta":true')) {
       const at = /"timestamp":"([^"]{1,40})"/.exec(line);
       if (at && Number.isFinite(Date.parse(at[1]))) this.lastPromptAt = Date.parse(at[1]);
     }
-    const call = line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('"name":"Bash"') || line.includes('"name":"Monitor"');
+    // Each test scans the whole line: a call is looked for only in a reply, the marks of a launch only where they can matter.
+    const call = line.includes('"type":"assistant"') && (line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('"name":"Bash"') || line.includes('"name":"Monitor"'));
     // A result with an error (a spawn the CLI refused, a call that failed) may carry no `toolUseResult` at all; it still ends its call.
-    const launched = line.includes('"backgroundTaskId"') || line.includes('"taskId"') || line.includes('"task_type"');
-    const result = (line.includes('"toolUseResult"') && (launched || line.includes('"agentId"') || line.includes('"totalToolUseCount"'))) || (line.includes('"is_error":true') && line.includes('"tool_use_id"'));
+    const extra = line.includes('"toolUseResult"');
+    const launched = (extra || this.shells.size > 0) && (line.includes('"backgroundTaskId"') || line.includes('"taskId"') || line.includes('"task_type"'));
+    const result = (extra && (launched || line.includes('"agentId"') || line.includes('"totalToolUseCount"'))) || (line.includes('"is_error":true') && line.includes('"tool_use_id"'));
     const note = line.includes('<task-notification>');
     if (!launched) this.settle(line);
     if (!call && !result && !note) return;
@@ -185,4 +207,4 @@ class MainLedger {
 /** The notifications of one record's raw text, with the call, the file and the summary: `{ taskId, status, toolUseId?, outputFile?, summary?, tokens?, tools?, ms? }`. */
 const notificationsOf = (text) => parseNotes(text, { detail: true }).map(({ id, ...rest }) => ({ taskId: id, ...rest }));
 
-module.exports = { MainLedger, notificationsOf, END_STATE };
+module.exports = { MainLedger, notificationsOf, END_STATE, BLOB_PREFIX, stampOf };

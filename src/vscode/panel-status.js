@@ -17,6 +17,17 @@ const { NOOP } = require('./lifecycle');
 
 const TICK_MS = 1000;
 const MAX_AGE_MS = 500;
+/** The footer waits this long for the counts; a longer read (the first one of a session with many agents) posts them when it ends. */
+const READ_WAIT_MS = 150;
+
+/** Whether `promise` settles within `ms`. */
+async function settlesWithin(promise, ms) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, ms, false); });
+  const done = await Promise.race([promise.then(() => true), late]);
+  clearTimeout(timer);
+  return done;
+}
 
 /** `{ agents, tasks }` running in `rows` (the Agents pane's rows). O(n). */
 function countsOf(rows) {
@@ -33,19 +44,21 @@ function countsOf(rows) {
 class PanelStatus {
   /**
    * `panels`: `{ post(entry, message) }`; `git`: a `GitInfo`; `agentRows(entry, maxAgeMs)` resolves the Agents pane's rows; `folders()` the open
-   * folders; `onCounts(entry)` is called when the number of running agents or background tasks changed; `tickMs` the counts' refresh period.
+   * folders; `onCounts(entry)` is called when the number of running agents or background tasks changed; `tickMs` the counts' refresh period;
+   * `readWaitMs` how long `read` waits for the counts before it gives the last ones.
    */
-  constructor({ panels, git, agentRows, folders = () => [], onCounts = NOOP, tickMs = TICK_MS }) {
+  constructor({ panels, git, agentRows, folders = () => [], onCounts = NOOP, tickMs = TICK_MS, readWaitMs = READ_WAIT_MS }) {
     this.panels = panels;
     this.git = git;
     this.agentRows = agentRows;
     this.folders = folders;
     this.onCounts = onCounts;
     this.tickMs = tickMs;
+    this.readWaitMs = readWaitMs;
   }
 
   state(entry) {
-    if (!entry.status) entry.status = { timer: undefined, watch: undefined, watchCwd: undefined, watching: false, branch: undefined, pr: null, gitSig: '', counts: { agents: 0, tasks: 0 }, busy: false, dirSig: '', prKey: undefined };
+    if (!entry.status) entry.status = { timer: undefined, watch: undefined, watchCwd: undefined, watching: false, branch: undefined, pr: null, gitSig: '', counts: { agents: 0, tasks: 0 }, late: false, busy: false, dirSig: '', prKey: undefined };
     return entry.status;
   }
 
@@ -57,13 +70,26 @@ class PanelStatus {
 
   // ---------- agents ----------
 
-  /** `{ agents, tasks }` now; a read that fails gives the last counts. */
+  /**
+   * `{ agents, tasks }` now; a read that fails gives the last counts. A read that takes long (every file of a session, once) never holds the
+   * footer: the last counts are given at once and `onCounts` is called when the new ones differ.
+   */
   async read(entry, maxAgeMs = MAX_AGE_MS) {
-    const rows = await this.agentRows(entry, maxAgeMs).catch(() => undefined);
-    if (!rows) return this.state(entry).counts;
-    const counts = countsOf(rows);
-    this.state(entry).counts = counts;
-    return counts;
+    const st = this.state(entry);
+    const reading = this.agentRows(entry, maxAgeMs).then((rows) => {
+      if (rows) st.counts = countsOf(rows);
+    }, NOOP);
+    if (await settlesWithin(reading, this.readWaitMs)) return st.counts;
+    const given = st.counts;
+    if (!st.late) {
+      st.late = true;
+      reading.then(() => {
+        st.late = false;
+        if (!entry.disposed && (st.counts.agents !== given.agents || st.counts.tasks !== given.tasks)) return this.onCounts(entry);
+        return undefined;
+      }).catch(NOOP);
+    }
+    return given;
   }
 
   /** One tick: read, and ask for a full refresh when a count changed (the footer chip, the status row and the menu take them). */

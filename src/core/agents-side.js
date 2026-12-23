@@ -6,10 +6,10 @@
 // The files hold untrusted text: every string that is shown goes through visible-text.js.
 const fs = require('fs');
 const path = require('path');
-const { readLines, openRegular } = require('./util');
+const { readLines, openRegular, mapLimit } = require('./util');
 const { toolKind, describeFull, contentText, toolRows } = require('./transcript-items');
 const { visibleLine, visibleText } = require('./visible-text');
-const { MainLedger } = require('./agents-ledger');
+const { MainLedger, BLOB_PREFIX, stampOf } = require('./agents-ledger');
 const { bytesBefore } = require('./call-tracker');
 
 const FILE_NAME = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/;
@@ -19,6 +19,8 @@ const HEAD_BYTES = 256;
 const LINE_CHARS = 400;
 /** Characters of one text item of the inline transcript; "Show the full text" is the editor tab. */
 const ITEM_CHARS = 4000;
+/** Files looked at (`lstat`) at once: a session can have hundreds of agents. */
+const STATS_AT_ONCE = 16;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -45,9 +47,10 @@ function callLine(block) {
 const promptOf = (doc) => contentText(isObject(doc.message) ? doc.message.content : '').text;
 
 class SideFiles {
-  /** `dir`: the sub-agent folder (it may not exist). */
-  constructor({ dir }) {
+  /** `dir`: the sub-agent folder (it may not exist). `open`: a test seam (resolves an `openRegular` handle). */
+  constructor({ dir, open = openRegular }) {
     this.dir = dir;
+    this.open = open;
     /** By agent id: `{ id, file, meta, offset, tools:Set, ctx, firstAt, lastAt, last, spawned:Set, mtime }`. */
     this.agents = new Map();
   }
@@ -67,11 +70,17 @@ class SideFiles {
     const wanted = names.map((n) => [n, FILE_NAME.exec(n)]).filter(([, m]) => m);
     const present = new Set(wanted.map(([, m]) => m[1]));
     for (const id of this.agents.keys()) if (!present.has(id)) this.agents.delete(id);
-    for (const [name, m] of wanted) await this.refresh(m[1], path.join(this.dir, name));
+    // Only a file that was written since it was read is opened again: an unchanged one costs one `lstat`.
+    const files = wanted.map(([name, m]) => ({ id: m[1], file: path.join(this.dir, name) }));
+    const stamps = await mapLimit(files, STATS_AT_ONCE, ({ file }) => stampOf(file));
+    for (const [i, { id, file }] of files.entries()) {
+      const known = this.agents.get(id);
+      if (!known || stamps[i] === undefined || known.stamp !== stamps[i]) await this.refresh(id, file, stamps[i]);
+    }
     return this.agents;
   }
 
-  async refresh(id, file) {
+  async refresh(id, file, stamp) {
     let entry = this.agents.get(id);
     if (!entry) {
       entry = { id, file, meta: undefined, offset: 0, size: 0, ...empty(file) };
@@ -82,7 +91,7 @@ class SideFiles {
     let head;
     let same;
     try {
-      const handle = await openRegular(file);
+      const handle = await this.open(file);
       try {
         size = (await handle.stat()).size;
         const buf = Buffer.alloc(Math.min(HEAD_BYTES, size));
@@ -98,19 +107,23 @@ class SideFiles {
     if (!same || (entry.offset > 0 && !head.startsWith(entry.head))) Object.assign(entry, { offset: 0, ...empty(file) });
     if (entry.offset === 0) entry.head = head;
     entry.size = size;
-    if (size === entry.offset) return;
+    if (size === entry.offset) {
+      entry.stamp = stamp;
+      return;
+    }
     const state = {};
-    for await (const line of readLines(file, { start: entry.offset, state })) {
+    for await (const line of readLines(file, { start: entry.offset, state, skipPrefix: BLOB_PREFIX })) {
       fold(entry, line);
       entry.shells.take(line);
     }
     entry.offset = state.offset;
-    const after = await openRegular(file);
+    const after = await this.open(file);
     try {
       entry.mark = await bytesBefore(after, entry.offset);
     } finally {
       await after.close();
     }
+    entry.stamp = stamp;
   }
 }
 
@@ -119,7 +132,7 @@ const empty = (file) => ({
   tools: new Set(), ctx: undefined, model: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set(),
   shells: new MainLedger({ file, side: true }),
   // The first bytes, and those before `offset`: another file of the same agent begins the same way, so the head alone cannot tell.
-  head: '', mark: Buffer.alloc(0),
+  head: '', mark: Buffer.alloc(0), stamp: undefined,
 });
 
 /** Fold one line into a summary: first and last time, the tool calls (a set of ids), the context size, the last action, the calls that started other agents. */
@@ -189,7 +202,7 @@ async function readDetail(file) {
   let report;
   let reportAt;
   const seen = new Set();
-  for await (const line of readLines(file)) {
+  for await (const line of readLines(file, { skipPrefix: BLOB_PREFIX })) {
     const wantsPrompt = prompt === undefined && line.includes('"type":"user"');
     if (!wantsPrompt && !line.includes('"type":"assistant"')) continue;
     let doc;
@@ -224,7 +237,7 @@ async function readDetail(file) {
  */
 async function readTrace(file, { cwd, from, count }) {
   const order = [];
-  for await (const line of readLines(file)) {
+  for await (const line of readLines(file, { skipPrefix: BLOB_PREFIX })) {
     if (!line.includes('"tool_use"') || !line.includes('"type":"assistant"')) continue;
     try {
       const doc = JSON.parse(line);

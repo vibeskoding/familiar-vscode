@@ -123,9 +123,11 @@ function createLimiter(limit) {
  * `maxLineBytes`: such a line is skipped whole. `state.offset` is the byte offset just after the last line that ended
  * with a line break (a final line without one is yielded but not counted), so a later read can resume there; `state.skipped` says a line was left out.
  * Stops reading when the consumer stops. The file is opened by `openRegular` (no symbolic link, no FIFO) and its handle is
- * closed when the stream ends or the consumer stops. `handle`: an `openRegular` handle of `file` the caller already has, closed the same way. O(bytes) time, O(maxLineBytes + 64 KiB) space.
+ * closed when the stream ends or the consumer stops. `handle`: an `openRegular` handle of `file` the caller already has, closed the same way.
+ * `skipPrefix` (a Buffer): a line that starts with these bytes is passed over without being decoded or yielded (`state.offset` moves past it).
+ * O(bytes) time, O(maxLineBytes + 64 KiB) space.
  */
-async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end, state = {}, handle: opened } = {}) {
+async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end, state = {}, handle: opened, skipPrefix } = {}) {
   state.offset = start;
   if (end !== undefined && end <= start) return;
   const options = { start };
@@ -139,8 +141,9 @@ async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end,
     let from = 0;
     for (let nl = chunk.indexOf(LF, from); nl >= 0; nl = chunk.indexOf(LF, from)) {
       const piece = chunk.subarray(from, nl);
-      if (!skipping && carryBytes + piece.length <= maxLineBytes) yield decodeLine([...carry, piece]);
-      else if (!skipping) state.skipped = true;
+      if (!skipping && carryBytes + piece.length <= maxLineBytes) {
+        if (!skipPrefix || !startsWith(carry, piece, skipPrefix)) yield decodeLine([...carry, piece]);
+      } else if (!skipping) state.skipped = true;
       carry = [];
       carryBytes = 0;
       skipping = false;
@@ -160,7 +163,14 @@ async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end,
     }
     chunkStart += chunk.length;
   }
-  if (!skipping && carryBytes) yield decodeLine(carry);
+  if (!skipping && carryBytes && !(skipPrefix && startsWith(carry, carry[carry.length - 1], skipPrefix))) yield decodeLine(carry);
+}
+
+/** True when the line made of the pieces `carry` then `piece` starts with `prefix`. The pieces are joined only when the first is shorter than it. */
+function startsWith(carry, piece, prefix) {
+  let head = carry.length ? carry[0] : piece;
+  if (head.length < prefix.length && carry.length) head = Buffer.concat(carry[carry.length - 1] === piece ? carry : [...carry, piece]);
+  return head.length >= prefix.length && head.compare(prefix, 0, prefix.length, 0, prefix.length) === 0;
 }
 
 /** One line's pieces as text, without a trailing carriage return. */

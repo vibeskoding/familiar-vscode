@@ -5,7 +5,8 @@
 // session's own files (the main jsonl and `<session id>/subagents/agent-*.jsonl`), read-only; nothing is ever written, and nothing is typed
 // into a session. The page never sends a path or a session id: a row is named by its `ref` (made here), an Agent row of the transcript by
 // the id of its tool call. Stopping ONE agent is not offered by the CLI outside its terminal screen (`claude stop` ends the whole job),
-// so the pane says so and offers the terminal step. Complexity: a refresh reads O(bytes added) and sorts O(n log n) for n agents.
+// so the pane says so and offers the terminal step. What was read of a session stays when its tab closes (the last few sessions), so a tab that
+// is opened again reads only what was written since. Complexity: a refresh reads O(bytes added) and sorts O(n log n) for n agents.
 const fs = require('fs');
 const vscode = require('vscode');
 const panelProtocol = require('../core/panel-protocol');
@@ -29,6 +30,8 @@ const SUB_PAGE = 100;
 const TRACE_PAGE = 100;
 /** Bytes of the end of the main transcript read for the main agent's last action. */
 const TAIL_BYTES = 128 * 1024;
+/** Sessions whose readers are kept after their tab closed. Only a cache: one that was dropped is read again. */
+const FILES_KEPT = 8;
 
 /** Opaque, stable names for rows: `a1`, `a2`, ... by node key. */
 class Refs {
@@ -66,6 +69,29 @@ class PanelAgents {
     this.pollMs = pollMs;
     this.openFile = openFile || openInEditor;
     this.subscription = undefined;
+    /** `{ ledger, side, reading }` by session file, the least recently used first. */
+    this.files = new Map();
+  }
+
+  /** The readers of the session in `file`, kept across tabs. O(1). */
+  filesOf(file, sessionId) {
+    let kept = this.files.get(file);
+    this.files.delete(file);
+    if (!kept) kept = { ledger: new MainLedger({ file }), side: new SideFiles({ dir: sideDirOf(file, sessionId) }), reading: Promise.resolve() };
+    this.files.set(file, kept);
+    if (this.files.size > FILES_KEPT) this.files.delete(this.files.keys().next().value);
+    return kept;
+  }
+
+  /** Read what was written; one read of a session at a time, whichever tab asks. Resolves whether the session's own file grew. */
+  update(kept) {
+    const run = kept.reading.catch(NOOP).then(async () => {
+      const changed = await kept.ledger.update();
+      await kept.side.update();
+      return changed;
+    });
+    kept.reading = run;
+    return run;
   }
 
   /** Add the handlers of the page's `agents.*` messages to `router`, and listen for the Agents menu row and chip. */
@@ -95,7 +121,7 @@ class PanelAgents {
   }
 
   state(entry) {
-    if (!entry.agents) entry.agents = { ledger: undefined, side: undefined, refs: new Refs(), nodes: new Map(), rows: [], rev: 0, open: false, timer: undefined, signature: '', at: 0, busy: undefined, main: {} };
+    if (!entry.agents) entry.agents = { kept: undefined, ledger: undefined, side: undefined, refs: new Refs(), nodes: new Map(), rows: [], rev: 0, open: false, timer: undefined, signature: '', at: 0, busy: undefined, main: {} };
     return entry.agents;
   }
 
@@ -117,17 +143,17 @@ class PanelAgents {
     const sessionId = entry.state.sessionId;
     const file = sessionId ? this.fileOf(entry) : undefined;
     const facts = this.factsOf(entry);
-    if (file && (!st.ledger || st.ledger.file !== file)) {
-      st.ledger = new MainLedger({ file });
-      st.side = new SideFiles({ dir: sideDirOf(file, sessionId) });
+    if (file && (!st.kept || st.kept.ledger.file !== file)) {
+      st.kept = this.filesOf(file, sessionId);
+      st.ledger = st.kept.ledger;
+      st.side = st.kept.side;
       st.main = {};
     }
     st.main.model = readableModel(facts.model);
     st.main.ctx = facts.ctx;
     if (st.ledger) {
-      const changed = await st.ledger.update();
-      await st.side.update();
-      if (changed || st.main.last === undefined) st.main.last = await mainLast(file);
+      const changed = await this.update(st.kept);
+      if (changed || st.main.last === undefined) st.main.last = await mainLast(st.ledger.file);
     }
     const now = this.clock();
     const nodes = st.ledger

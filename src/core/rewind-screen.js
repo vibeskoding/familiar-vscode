@@ -25,6 +25,8 @@ const WRAPPER = /^<\/?pasted_content\b[^>]*>$/;
 const SETTLE_MAX_MS = 10000;
 const OPEN_MAX_MS = 6000;
 const POLL_MS = 150;
+/** How long a screen that did not show in time is still waited for, to close it. */
+const LATE_MS = 2000;
 /** The draft in the box takes one Esc pair and the dialog one more; a third covers a lost key. */
 const OPEN_ATTEMPTS = 3;
 
@@ -75,6 +77,9 @@ function draftOf(rows) {
   return PLACEHOLDER.test(text) ? '' : text;
 }
 
+/** True while a restore is running. O(rows). */
+const restoringOf = (rows) => (rows.some((r) => r.text.includes('Restoring…')) ? true : undefined);
+
 /** True while the dialog is on the screen, in a form read or not. O(rows). */
 function dialogOf(rows) {
   const lines = texts(rows);
@@ -86,7 +91,7 @@ function dialogOf(rows) {
  * Drive the rewind to the prompt whose first line is `first`, `skip` prompts with that same line further down. `io`: `press(bytes, onScreen)`
  * writes a known frame (throws when the session may no longer take keys; `onScreen()` says whether the screen a non-Esc key acts on is still there), `look(match)` resolves the first value of `match(rows)` or undefined,
  * `sleep`, `now`. Resolves `done`, `noDialog`, `notFound`, `noOption` (the CLI does not offer `choice` there) or `unconfirmed`; on every
- * result but `done` and `unconfirmed` the dialog is closed again. O(prompts after the target) screen reads.
+ * result but `done`, and when a key is refused (the rejection passes on), the dialog is closed again unless a restore is running. O(prompts after the target) screen reads.
  */
 async function driveRewind(io, { first, skip = 0, choice }) {
   const until = async (match, maxMs = SETTLE_MAX_MS) => {
@@ -113,45 +118,59 @@ async function driveRewind(io, { first, skip = 0, choice }) {
     return result;
   };
 
-  let list;
-  for (let attempt = 0; attempt < OPEN_ATTEMPTS && !list; attempt += 1) {
-    await escTwice();
-    list = await until(listOf, OPEN_MAX_MS);
-  }
-  if (!list) return close('noDialog');
-  let left = skip;
-  for (;;) {
-    if (sameLine(list.cursor, first)) {
-      if (left === 0) break;
-      left -= 1;
+  const steps = async () => {
+    let list;
+    for (let attempt = 0; attempt < OPEN_ATTEMPTS && !list; attempt += 1) {
+      await escTwice();
+      list = await until(listOf, OPEN_MAX_MS);
     }
-    const at = list.key;
-    await io.press(KEYS.up, still((rows) => listOf(rows)?.key === at));
-    list = await until((rows) => {
-      const next = listOf(rows);
-      return next && next.key !== at ? next : undefined;
-    });
-    if (!list) return close('notFound');
+    if (!list) {
+      // A screen that is only now being drawn is closed too.
+      await until(dialogOf, LATE_MS);
+      return close('noDialog');
+    }
+    let left = skip;
+    for (;;) {
+      if (sameLine(list.cursor, first)) {
+        if (left === 0) break;
+        left -= 1;
+      }
+      const at = list.key;
+      await io.press(KEYS.up, still((rows) => listOf(rows)?.key === at));
+      list = await until((rows) => {
+        const next = listOf(rows);
+        return next && next.key !== at ? next : undefined;
+      });
+      if (!list) return close('notFound');
+    }
+    const chosen = list.key;
+    await io.press(KEYS.enter, still((rows) => listOf(rows)?.key === chosen));
+    const confirm = await until(confirmOf);
+    if (!confirm) return close('notFound');
+    if (!confirm.quote.length || !sameLine(confirm.quote[0], first)) return close('notFound');
+    const digit = confirm.options[choice];
+    if (!digit) return close('noOption');
+    await io.press(digit, still((rows) => {
+      const now = confirmOf(rows);
+      return Boolean(now && now.options[choice] === digit && now.quote.length && sameLine(now.quote[0], first));
+    }));
+    const draft = await until((rows) => (dialogOf(rows) === undefined && !restoringOf(rows) ? draftOf(rows) : undefined));
+    // A restore still running is left alone; a dialog that is merely still open is closed.
+    if (draft === undefined) return await io.look(restoringOf) ? 'unconfirmed' : close('unconfirmed');
+    // The old message is back in the CLI's box: left there, the next send from the panel would be appended to it.
+    if (draft) {
+      await escTwice();
+      if (await until((rows) => (draftOf(rows) === '' ? true : undefined), OPEN_MAX_MS) === undefined) return 'unconfirmed';
+    }
+    return 'done';
+  };
+  try {
+    return await steps();
+  } catch (err) {
+    // A key that was refused, or a look that failed: the dialog this drive opened is not left behind (Esc is refused over anything that waits).
+    await close().catch(() => undefined);
+    throw err;
   }
-  const chosen = list.key;
-  await io.press(KEYS.enter, still((rows) => listOf(rows)?.key === chosen));
-  const confirm = await until(confirmOf);
-  if (!confirm) return close('notFound');
-  if (!confirm.quote.length || !sameLine(confirm.quote[0], first)) return close('notFound');
-  const digit = confirm.options[choice];
-  if (!digit) return close('noOption');
-  await io.press(digit, still((rows) => {
-    const now = confirmOf(rows);
-    return Boolean(now && now.options[choice] === digit && now.quote.length && sameLine(now.quote[0], first));
-  }));
-  const draft = await until((rows) => (dialogOf(rows) === undefined && !rows.some((r) => r.text.includes('Restoring…')) ? draftOf(rows) : undefined));
-  if (draft === undefined) return 'unconfirmed';
-  // The old message is back in the CLI's box: left there, the next send from the panel would be appended to it.
-  if (draft) {
-    await escTwice();
-    if (await until((rows) => (draftOf(rows) === '' ? true : undefined), OPEN_MAX_MS) === undefined) return 'unconfirmed';
-  }
-  return 'done';
 }
 
 /** `{ supported(), look(sessionId, match) }` over the screen of a session. Parameters as in session-screen.js, plus `cliVersion()`. */

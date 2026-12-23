@@ -133,3 +133,24 @@ test('security: each Enter, digit and arrow carries a look that fails once anoth
   assert.equal(await driveRewind(io, { first: 'two', choice: 'both' }), 'done');
   assert.deepEqual(looks, [KEYS.up, KEYS.up, KEYS.enter, '1'].flatMap((key) => [[key, true], [key, false]]));
 });
+
+test('drive: a key that is refused mid-way does not leave the dialog open', async () => {
+  for (const refusedKey of [KEYS.up, KEYS.enter, '1']) {
+    const { state, io } = cli();
+    const press = io.press;
+    io.press = async (key, onScreen) => {
+      if (key === refusedKey) throw Object.assign(new Error('waiting'), { refusal: 'waiting' });
+      return press(key, onScreen);
+    };
+    await assert.rejects(driveRewind(io, { first: 'two', choice: 'both' }), { refusal: 'waiting' }, refusedKey);
+    assert.equal(state.view, 'prompt', `closed after ${JSON.stringify(refusedKey)}`);
+  }
+});
+
+test('drive: a choice the CLI never takes is closed again, not left on the screen', async () => {
+  const { state, io } = cli();
+  const press = io.press;
+  io.press = async (key, onScreen) => (key === '1' ? undefined : press(key, onScreen));
+  assert.equal(await driveRewind(io, { first: 'two', choice: 'both' }), 'unconfirmed');
+  assert.equal(state.view, 'prompt');
+});

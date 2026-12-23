@@ -134,3 +134,40 @@ test('a compaction that failed releases the queue behind the held message', () =
   await one.queue.pump(one.entry);
   assert.deepEqual(one.sends.map((s) => s[0]), ['b']);
 }));
+
+// VS Code sends a window its own global state writes back, later: `get` can answer with an older value than the last `update` (CI 2026-12-23:
+// held messages vanished, unsent). Absence from what is stored is never proof that a message was removed or written.
+test('a held or written message stays when the saved state reads back older than the last write', () => withQueue(async (PanelQueue) => {
+  const memento = sharedMemento();
+  const one = makeWindow(PanelQueue, { memento, claimsDir: tempDir('test-queue-claims-') });
+  one.queue.onReady(one.entry);
+  const add = (id) => { one.queue.of(one.entry).queue.add(item(id, { manual: true })); one.queue.changed(one.entry); };
+  const stale = async () => { await memento.update('familiar.sendQueue', {}); await memento.update('familiar.sendQueue.removed', {}); };
+  add('a');
+  one.queue.sending(one.entry, item('w'));
+  await stale();
+  add('b');
+  await stale();
+  add('c');
+  await flush();
+  assert.deepEqual(one.ids(), ['a', 'b', 'c']);
+  assert.deepEqual(one.stored().sort(), ['a', 'b', 'c', 'w']);
+  assert.equal(one.queue.unconfirmed(one.entry, 'w'), true, 'the written message can still come back');
+}));
+
+test('a message removed and put back is not removed again by an older record of the removal', () => withQueue(async (PanelQueue) => {
+  const memento = sharedMemento();
+  let now = 1000;
+  const one = makeWindow(PanelQueue, { memento, claimsDir: tempDir('test-queue-claims-') });
+  one.queue.clock = () => now;
+  one.queue.of(one.entry).queue.add(item('a', { manual: true }));
+  one.queue.changed(one.entry);
+  one.queue.remove(one.entry, 'a');
+  const removal = memento.get('familiar.sendQueue.removed');
+  now += 10;
+  one.queue.undo(one.entry, 'a');
+  await memento.update('familiar.sendQueue.removed', removal);
+  one.queue.changed(one.entry);
+  await flush();
+  assert.deepEqual(one.ids(), ['a']);
+}));

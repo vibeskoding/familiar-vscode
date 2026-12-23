@@ -16,6 +16,11 @@ const { NOOP } = require('./lifecycle');
 
 /** The Memento key of `{ session id: [items] }`. */
 const QUEUE_KEY = 'familiar.sendQueue';
+/** The Memento key of `{ session id: { item id: time it left the queue } }`, what tells another window that an item was removed. */
+const REMOVED_KEY = 'familiar.sendQueue.removed';
+/** A removal is remembered this long, and at most this many per session. */
+const REMOVED_KEEP_MS = 24 * 60 * 60 * 1000;
+const REMOVED_KEEP = 200;
 /** How often a held queue looks at its session; the timer exists only while something is held. */
 const POLL_MS = 1000;
 /** After an item went out, the next waits this long at least: the turn it starts may not show as working yet. */
@@ -122,7 +127,10 @@ class PanelQueue {
     const held = this.of(entry);
     // The base describes what is stored under one key: a draft that became a session starts from none, or its items would count as lost.
     const known = held.baseKey === key ? held.base : new Map();
-    const { items, lost, base } = mergeSaved(known, Array.isArray(map[key]) ? map[key] : [], [...held.queue.toJSON(), ...held.outbox.values()]);
+    const mine = [...held.queue.toJSON(), ...held.outbox.values()];
+    const here = new Set(mine.map((i) => i.id));
+    const removed = this.recordRemoved(key, [...known.keys()].filter((id) => !here.has(id)));
+    const { items, lost, base } = mergeSaved(known, Array.isArray(map[key]) ? map[key] : [], mine, removed);
     held.base = base;
     held.baseKey = key;
     if (items.length) map[key] = items;
@@ -138,6 +146,17 @@ class PanelQueue {
       this.post(entry);
     }
     await stored;
+  }
+
+  /** Add `ids` to the record of what left the queue of `key`, drop what is too old, and resolve the record. O(record). */
+  recordRemoved(key, ids) {
+    const all = this.memento.get(REMOVED_KEY) || {};
+    if (!ids.length) return all[key] || {};
+    const now = this.clock();
+    const kept = Object.entries(all[key] || {}).filter(([id, at]) => now - at < REMOVED_KEEP_MS && !ids.includes(id));
+    const record = Object.fromEntries([...kept, ...ids.map((id) => [id, now])].slice(-REMOVED_KEEP));
+    this.memento.update(REMOVED_KEY, { ...all, [key]: record }).then(NOOP, NOOP);
+    return record;
   }
 
   changed(entry) {
@@ -158,6 +177,7 @@ class PanelQueue {
     const held = this.of(entry);
     if (this.memento && from) {
       const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
+      this.recordRemoved(from, [...held.base.keys()]);
       const { items } = mergeSaved(held.base, map[from] || [], []);
       if (items.length) map[from] = items;
       else delete map[from];
@@ -328,8 +348,9 @@ class PanelQueue {
       // Nothing was written: the item goes back in its place, and the page draws it as queued again.
       await this.claims.release(sessionId, item.id);
       composerState.pending.delete(item.id);
-      this.forget(entry, item.id);
+      // Back in the queue before the save: an item missing from a save counts as removed.
       held.queue.add(item, gone.index);
+      held.outbox.delete(item.id);
       this.changed(entry);
       if (result.status !== 'detach') composer.report(entry, undefined, result);
       return;
@@ -372,7 +393,7 @@ class PanelQueue {
     const at = held.removed.findIndex((r) => r.item.id === id && this.clock() - r.at < UNDO_KEEP_MS);
     if (at < 0) return;
     const [back] = held.removed.splice(at, 1);
-    held.queue.add(back.item, back.index);
+    held.queue.add({ ...back.item, restored: this.clock() }, back.index);
     this.changed(entry);
   }
 

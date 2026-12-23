@@ -19,7 +19,7 @@ function cleanItem(raw) {
   const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string' && !logic.carriesMention(n));
   // Held until a compaction ends (the failed message queued again): the flag is kept with the item, so a reload does not send it early.
   // `sentAt`: written and not yet seen in the transcript. `unconfirmed`: written or tried, never seen; it waits for the user and is never sent by itself.
-  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}) };
+  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}), ...(Number.isFinite(raw.restored) ? { restored: raw.restored } : {}) };
   return { id: raw.id, text: raw.text, files, named, ...marks };
 }
 
@@ -104,23 +104,26 @@ const written = (item) => item.sentAt !== undefined || item.unconfirmed === true
 
 /**
  * One window's save of a session's held queue over what is stored, which other windows write too. `base` is what this window last stored
- * (`Map id -> written`), `theirs` what is stored now, `mine` what this window holds. Another window's additions are kept, what this window
- * removed goes, and an item another window removed or wrote leaves this one (`lost`, the ids to drop). Resolves `{ items, lost, base }`:
- * what to store and the base of the next save. O(items).
+ * (`Map id -> written`), `theirs` what is stored now, `mine` what this window holds, `removed` the record of removals (`{ id: time }`).
+ * Another window's additions are kept, what this window removed goes, and an item another window removed (it is on the record) or wrote leaves
+ * this one (`lost`, the ids to drop). An item that is only missing from `theirs` stays: the editor can give a window an older value than the
+ * one it last stored, so absence proves nothing and a message would be lost for good. A removal older than the item's undo does not count.
+ * Resolves `{ items, lost, base }`: what to store and the base of the next save. O(items).
  */
-function mergeSaved(base, theirs, mine) {
+function mergeSaved(base, theirs, mine, removed = {}) {
   const stored = new Map(theirs.filter(isObject).map((i) => [i.id, i]));
   const kept = [];
   const lost = [];
   const held = new Set();
+  const isRemoved = (item) => Object.prototype.hasOwnProperty.call(removed, item.id) && !(item.restored >= removed[item.id]);
   for (const item of mine) {
     held.add(item.id);
     const other = stored.get(item.id);
-    if (other ? written(other) && !written(item) && !base.get(item.id) : base.has(item.id)) lost.push(item.id);
+    if ((base.has(item.id) && isRemoved(item)) || (other && written(other) && !written(item) && !base.get(item.id))) lost.push(item.id);
     else kept.push(item);
   }
   const gone = new Set(lost);
-  const others = [...stored.values()].filter((i) => (held.has(i.id) ? gone.has(i.id) : !base.has(i.id)));
+  const others = [...stored.values()].filter((i) => (held.has(i.id) ? gone.has(i.id) : !base.has(i.id) && !isRemoved(i)));
   return { items: [...kept, ...others], lost, base: new Map(kept.map((i) => [i.id, written(i)])) };
 }
 

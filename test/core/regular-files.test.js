@@ -47,11 +47,21 @@ test('openRegular refuses a directory and a missing file with their own errors',
   assert.equal((await settle(openRegular(path.join(dir, 'nope')))).error.code, 'ENOENT');
 });
 
-test('openRegular does not follow a symbolic link', { skip: !POSIX }, async () => {
+test('openRegular does not follow a symbolic link', async () => {
   const dir = h.tempDir();
   fs.writeFileSync(path.join(dir, 'real'), 'x');
   fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'));
   assert.equal((await settle(openRegular(path.join(dir, 'link')))).error.code, 'ELOOP');
+});
+
+test('openRegular refuses a link by lstat where the platform has no O_NOFOLLOW (Windows), and still opens a file', async () => {
+  const dir = h.tempDir('test-nofollow-');
+  fs.writeFileSync(path.join(dir, 'file'), 'x');
+  fs.symlinkSync(path.join(dir, 'file'), path.join(dir, 'link'), 'file');
+  const windows = { O_RDONLY: fs.constants.O_RDONLY };
+  assert.equal((await settle(openRegular(path.join(dir, 'link'), fs, windows))).error.code, 'ELOOP');
+  assert.equal((await settle(openRegular(path.join(dir, 'nope'), fs, windows))).error.code, 'ENOENT');
+  await (await openRegular(path.join(dir, 'file'), fs, windows)).close();
 });
 
 test('a FIFO is refused at once by openRegular, readTail, readHead and readRange', { skip: !POSIX }, async () => {

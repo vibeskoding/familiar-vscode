@@ -78,10 +78,16 @@ async function isOwnFolder(dir) {
 /**
  * Open `file` for reading and resolve its handle only when it is a regular file. Opened `O_NONBLOCK` and `O_NOFOLLOW` where the
  * platform has them (a FIFO would otherwise block a thread of the pool forever, a symbolic link is not followed), then checked
- * with fstat; anything else is closed and rejected with code `ENOTREG`. `fsApi` is `fs` or a stand-in with `promises.open`.
+ * with fstat; anything else is closed and rejected with code `ENOTREG`. Windows has no `O_NOFOLLOW`, so there a link is refused by
+ * `lstat` first (code `ELOOP`, as the open gives elsewhere). `fsApi` is `fs` or a stand-in with `promises.open`. `constants` is a test seam.
  */
-async function openRegular(file, fsApi = fs) {
-  const { O_RDONLY, O_NONBLOCK = 0, O_NOFOLLOW = 0 } = fs.constants;
+async function openRegular(file, fsApi = fs, constants = fs.constants) {
+  const { O_RDONLY, O_NONBLOCK = 0, O_NOFOLLOW = 0 } = constants;
+  if (!O_NOFOLLOW) {
+    // A stand-in without `lstat`, or a path that cannot be looked at, is left to `open`, which reports its own error.
+    const st = fsApi.promises.lstat && await fsApi.promises.lstat(file).catch(() => undefined);
+    if (st && st.isSymbolicLink()) throw Object.assign(new Error('a link is not followed'), { code: 'ELOOP' });
+  }
   const handle = await fsApi.promises.open(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
   try {
     if (!(await handle.stat()).isFile()) throw Object.assign(new Error('Not a regular file'), { code: 'ENOTREG' });

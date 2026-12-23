@@ -14,6 +14,7 @@ const workbench = require('./workbench');
 const { removeTreeAsync, emptyTreeAsync } = require('../../support/remove-tree');
 const { BACKGROUND } = require('../fixtures/data');
 const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
+const { replaceFile } = require('../fixtures/replace-file');
 
 const EXTENSION_ID = 'vibeskoding.familiar';
 const MANIFEST = require(path.resolve(__dirname, '..', '..', '..', 'package.json'));
@@ -69,7 +70,7 @@ const backgroundTexts = async () => (await workbench.paneRows(cdp, 'Background')
 /** Replaces the fake CLI's state file through a rename, so a poll that runs the fake CLI right now never reads half a file. */
 function writeState(text) {
   fs.writeFileSync(`${fixture.stateFile}.tmp`, text);
-  fs.renameSync(`${fixture.stateFile}.tmp`, fixture.stateFile);
+  replaceFile(`${fixture.stateFile}.tmp`, fixture.stateFile);
 }
 
 /** Replaces the fake CLI's session list through `change(sessions)` (which returns the new list). */

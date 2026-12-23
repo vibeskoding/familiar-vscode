@@ -27,7 +27,7 @@ function installFakeCli(root) {
     return launcher;
   }
   fs.copyFileSync(FAKE_CLAUDE, path.join(bin, 'fake-claude.js'));
-  fs.copyFileSync(path.join(__dirname, 'fake-attach.js'), path.join(bin, 'fake-attach.js'));
+  for (const name of ['fake-attach.js', 'replace-file.js']) fs.copyFileSync(path.join(__dirname, name), path.join(bin, name));
   const shim = path.join(bin, 'claude.cmd');
   fs.writeFileSync(shim, ['@ECHO off', 'SET dp0=%~dp0', 'node "%dp0%\\fake-claude.js" %*', ''].join('\r\n'));
   return shim;

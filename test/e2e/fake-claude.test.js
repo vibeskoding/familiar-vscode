@@ -12,6 +12,7 @@ const { ESC, CR, PASTE_START, PASTE_END, CYCLE_MODE, CLEAR_LINE, INTERRUPT, enco
 const { waitFor } = require('./lib/wait');
 const { removeTree } = require('../support/remove-tree');
 const { BACKGROUND } = require('./fixtures/data');
+const { replaceFile, TRIES } = require('./fixtures/replace-file');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const SCRATCH = fs.mkdtempSync(path.join(REPO, '.cache', 'test-e2e-fake-'));
@@ -185,5 +186,30 @@ describe('fake claude attach', () => {
     child.stdin.write(paste(text));
     await waitFor('the record', () => added().length === 1, { timeoutMs: WAIT_MS });
     assert.equal(added()[0].message.content, text);
+  });
+});
+
+// Windows refused the state file's rename while a listing held it open (CI run 51398317390, `New Session opens a Familiar panel tab`).
+describe('replaceFile', () => {
+  const held = (times, code = 'EPERM') => {
+    const calls = [];
+    return { calls, rename: () => { calls.push(1); if (calls.length <= times) throw Object.assign(new Error(code), { code }); } };
+  };
+
+  it('tries again while the target is held', () => {
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      const fake = held(2, code);
+      replaceFile('a', 'b', fake.rename);
+      assert.equal(fake.calls.length, 3, code);
+    }
+  });
+
+  it('gives up at the bound, and at once on any other error', () => {
+    const always = held(Infinity);
+    assert.throws(() => replaceFile('a', 'b', always.rename), { code: 'EPERM' });
+    assert.equal(always.calls.length, TRIES);
+    const missing = held(Infinity, 'ENOENT');
+    assert.throws(() => replaceFile('a', 'b', missing.rename), { code: 'ENOENT' });
+    assert.equal(missing.calls.length, 1);
   });
 });

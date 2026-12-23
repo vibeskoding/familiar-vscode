@@ -12,6 +12,7 @@ if (process.argv[2] === 'attach' && process.stdin.isTTY) process.stdin.setRawMod
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { replaceFile } = require('./replace-file');
 
 const stateFile = process.env.FAKE_CLAUDE_STATE;
 const logFile = process.env.FAKE_CLAUDE_LOG;
@@ -32,18 +33,8 @@ const read = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 /** Write through a rename, so a concurrent reader never sees half a file. */
 const write = (state) => {
   fs.writeFileSync(`${stateFile}.tmp`, JSON.stringify(state, null, 2));
-  replace(`${stateFile}.tmp`, stateFile);
+  replaceFile(`${stateFile}.tmp`, stateFile);
 };
-/** Windows refuses a rename onto a file that another process has open for reading: tried again for about half a second. */
-function replace(from, to, tries = 50) {
-  try {
-    fs.renameSync(from, to);
-  } catch (err) {
-    if (tries <= 1 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-    replace(from, to, tries - 1);
-  }
-}
 /** `stop`: the job ends. A row marked `endsOnStop` (by the test that made it) owns a real process, which is ended too. */
 function stop(target) {
   if (target.endsOnStop && target.pid) {

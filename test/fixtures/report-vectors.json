@@ -44,7 +44,7 @@
     {"class":"any-home","in":"C:\\Users\\John Zq7canary\\project\\a.js","out":"~/[path]"},
     {"class":"any-home","in":"/Users/Jane Zq7canary/repo/x","out":"~/[path]"},
     {"class":"project-dir","in":".claude/projects/-home-Zq7canary-work-app/x.jsonl","out":".claude/projects/[project]/x.jsonl"},
-    {"class":"known-token","in":"ghp_Zq7canary\na1a1a1a1a1a1a1a1a1a1","out":"[redacted]\na1a1a1a1a1a1a1a1a1a1"},
+    {"class":"wrapped-token","in":"ghp_Zq7canary\na1a1a1a1a1a1a1a1a1a1","out":"[redacted]","gone":["a1a1a1"]},
     {"class":"known-token","in":"ghp_Zq7canaryx9x9x9x9x9x9x9x9x9x9","out":"[redacted]"},
     {"class":"private-key","in":"-----BEGIN RSA PRIVATE KEY-----\nZq7canary\n-----END RSA PRIVATE KEY-----","out":"[redacted]"},
     {"class":"auth-header","in":"Authorization: Token Zq7canary","out":"Authorization: [redacted]"},
@@ -167,7 +167,22 @@
     {"class":"secret-families","in":"keytool -storepasswd -new Zq7!kR9w","out":"keytool -storepasswd -new [redacted]","gone":["kR9w"]},
     {"class":"secret-families","in":"vault login Zq7!kR9w","out":"vault login [redacted]","gone":["kR9w"]},
     {"class":"secret-families","in":"vault login -no-print Zq7!kR9w","out":"vault login -no-print [redacted]","gone":["kR9w"]},
-    {"class":"secret-families","in":"net use \\\\srv\\share Zq7!kR9w /user:bob","out":"net use [redacted]","gone":["kR9w"]}
+    {"class":"secret-families","in":"net use \\\\srv\\share Zq7!kR9w /user:bob","out":"net use [redacted]","gone":["kR9w"]},
+    {"class":"plain-text","in":"\u001b[31mpassword\u001b[0m=Zq7canary1","out":"password=[redacted]"},
+    {"class":"plain-text","in":"\u001b]8;;http://e.example\u0007pass\u001b]8;;\u0007word=Zq7canary2","out":"password=[redacted]"},
+    {"class":"plain-text","in":"pass\u2063word\u200b=Zq7canary3","out":"password=[redacted]"},
+    {"class":"plain-text","in":"password\u200b=Zq7canary4","out":"password=[redacted]"},
+    {"class":"plain-text","in":"\uff50\uff41\uff53\uff53\uff57\uff4f\uff52\uff44\uff1dZq7canary5","out":"password=[redacted]"},
+    {"class":"plain-text","in":"pass\b\u0085word: Zq7canary6","out":"password: [redacted]"},
+    {"class":"named-secret","in":"my pw: Zq7canary7 ok","out":"my pw: [redacted]"},
+    {"class":"known-token","in":"node tskey-auth-kAb1-Cd2","out":"node [redacted]"},
+    {"class":"known-token","in":"do dop_v1_0a1b2c3d4e end","out":"do [redacted] end"},
+    {"class":"known-token","in":"short ghp_Zq7a end","out":"short [redacted] end"},
+    {"class":"wrapped-token","in":"got ghp_Zq7ab Cd9efGh2 end","out":"got [redacted] end","gone":["Cd9ef"]},
+    {"class":"wrapped-token","in":"got ghp_\nZq7abCd9efGh2 end","out":"got [redacted] end","gone":["Zq7ab"]},
+    {"class":"wrapped-token","in":"token: sk-ant-api03-Zq7ab\n  Cd9efGh2ij","out":"token: [redacted]","gone":["Cd9ef"]},
+    {"class":"wrapped-token","in":"t eyJhbGciOi.\neyJzdWIiOiIx.sig-1_2","out":"t [redacted]","gone":["eyJzdW"]},
+    {"class":"wrapped-token","in":"Authorization: eyJhbGciOi\n.eyJzdWIiOiIx.sig-1_2","out":"Authorization: [redacted]","gone":["eyJzdW"]}
   ],
   "keep": [
     "Visual Studio Code: 1.151.1",
@@ -199,7 +214,14 @@
     "sqlcmd -S host -E",
     "docker run -p8080:80 nginx",
     "ssh -p 2222 host",
-    "define(\"DEBUG\", true);"
+    "define(\"DEBUG\", true);",
+    "the ghp_ prefix and sk-ant- keys are described here",
+    "ghp_ tokens expire after 30 days",
+    "family \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 \u2764\ufe0f works",
+    "it shows \u2026 then x\u00b2 and \uff08\u65e5\u672c\uff09",
+    "the pw field is empty",
+    "rpw: 3",
+    "first line\nsecond line\twith a tab"
   ],
   "fingerprint": [
     {"feature":"composer","code":"send.failed","out":"<!-- familiar-report v=1 feature=composer code=send.failed -->"},

@@ -26,10 +26,28 @@ function ownHome({ home }) {
   return [...new Set([home.replace(/\\/g, '\\\\'), home, home.replace(/\\/g, '/')])].map((form) => [new RegExp(escapeRegex(form), 'gi'), '~']);
 }
 
+/** A prefix of a token that was broken over a space or a line is a token when the pieces together are this long. */
+const MIN_SPLIT_BODY = 8;
+/** A piece after the break: letters with digits, or 12 or more in both cases, so an ordinary word after `ghp_` stays. */
+const PIECE = '(?=[A-Za-z_-]{0,200}\\d)(?=[0-9_-]{0,200}[A-Za-z])|(?=[A-Za-z0-9_-]{12})(?=[A-Z0-9_-]{0,200}[a-z])(?=[a-z0-9_-]{0,200}[A-Z])';
+const SPLIT_TOKEN = new RegExp(`(?<![A-Za-z0-9_])(gh[pousr]_|sk-ant-)[A-Za-z0-9_-]{0,200}(?:[ \\t\\n]{1,8}(?:${PIECE})[A-Za-z0-9_-]{4,200}){1,4}`, 'g');
+const joinedToken = (run, prefix) => (run.slice(prefix.length).replace(/\s+/g, '').length >= MIN_SPLIT_BODY ? HIDDEN : run);
+
 const CLASSES = Object.freeze([
   // First: what is written to slip past a rule (a full-width colon, an invisible character inside a word) is made plain.
-  fixed('plain-text', [/\u00A0/g, ' '], [/(?<![ \t])[ \t]{2,}(?=[:=])/g, ' '], [/([:=]>?)[ \t]{2,}/g, '$1 '], [/(?<=[A-Za-z])[\u00AD\u200B-\u200D\u2060\uFEFF]+(?=[A-Za-z])/g, ''], [/\uFF1A/g, ':'], [/\uFF1D/g, '=']),
+  // Terminal sequences (OSC, CSI, charset) and every other C0 or C1 control but tab and newline go.
+  fixed('plain-text', [/\r\n?/g, '\n'],
+    [/(?:\x1B\]|\x9D)[^\x07\x1B\x9C\n]{0,4096}(?:\x07|\x1B\\|\x9C)?/g, ''],
+    [/(?:\x1B\[|\x9B)[0-?]{0,64}[ -/]{0,8}[@-~]/g, ''],
+    [/\x1B(?:[()][A-Za-z0-9]|[=>78])/g, ''],
+    [/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, ''],
+    [/ /g, ' '], [/(?<![ \t])[ \t]{2,}(?=[:=])/g, ' '], [/([:=]>?)[ \t]{2,}/g, '$1 '], [/(?<=[A-Za-z])[\u00AD\u200B-\u200D\u2060\uFEFF]+(?=[A-Za-z])/g, ''], [/\uFF1A/g, ':'], [/\uFF1D/g, '=']),
   fixed('private-key', [/-----BEGIN [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----|$)/g, HIDDEN]),
+  // Before every rule that takes the rest of a line, which would take the first half only and leave the second.
+  fixed('wrapped-token',
+    [SPLIT_TOKEN, joinedToken],
+    // A JWT broken at a dot.
+    [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,2000}[ \t\n]{0,8}\.[ \t\n]{0,8}[A-Za-z0-9_-]{4,4000}[ \t\n]{0,8}\.(?:[ \t\n]{1,8}(?=[A-Za-z0-9_-]{8}))?[A-Za-z0-9_-]*/g, HIDDEN]),
   // A header, or a name that says "secret": the rest of its line goes, however the value is quoted, escaped or spaced.
   fixed('auth-header', [/\b((?:proxy-)?authorization|set-cookie|cookie|x-api-key)(\\{0,8}["']?[ \t]{0,8}(?:[:=]|%3[AD]))[^\r\n]*(?:\r?\n[ \t]{1,64}[^\r\n]*)*/gi, `$1$2 ${HIDDEN}`]),
   fixed('bearer', [/\b(bearer|basic)[ \t]{1,8}[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${HIDDEN}`]),
@@ -99,11 +117,11 @@ const CLASSES = Object.freeze([
     [/(:\/\/)[^\s:/?#@]{1,128}:[^\s]{1,256}@/g, `$1${HIDDEN}@`],
     [/(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{1,64}:)[^\s:@/]{1,128}@(?=localhost\b|[A-Za-z0-9-]{1,63}:\d)/g, `$1${HIDDEN}@`]),
   fixed('named-secret',
-    [/((?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential|[_-](?:key|auth|pat|pw)|(?<![A-Za-z])salt(?![A-Za-z]))[A-Za-z0-9_-]{0,80}\\{0,8}["'`*]{0,3}[ \t]{0,8}(?:=>|[:=]|%3[AD])[ \t]{0,8})([^\r\n]+)/gi, keepCounts],
+    [/((?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential|[_-](?:key|auth|pat|pw)|(?<![A-Za-z0-9])pw(?![A-Za-z0-9_-])|(?<![A-Za-z])salt(?![A-Za-z]))[A-Za-z0-9_-]{0,80}\\{0,8}["'`*]{0,3}[ \t]{0,8}(?:=>|[:=]|%3[AD])[ \t]{0,8})([^\r\n]+)/gi, keepCounts],
     [/(--?(?:password|passwd|token|secret|api-key)[ \t]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/((?:^|[ \t])(?:-u|--user)[ \t]{1,8}[^\s:]{1,128}:)[^\s]+/gm, `$1${HIDDEN}`],
     [/(\b(?:mysql|mysqldump|mariadb)\b[^\r\n]{0,200}?[ \t]-p)[^\s]+/g, `$1${HIDDEN}`]),
-  fixed('known-token', [/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|glpat-[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{8,}|ovsx[a-z]{0,4}_[A-Za-z0-9_-]{8,}|xox[abposr]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}|AIza[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9._-]{8,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|AGE-SECRET-KEY-1[A-Z0-9]+)/g, HIDDEN]),
+  fixed('known-token', [/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{4,}|tskey-[A-Za-z0-9-]{8,}|do[opr]_v1_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|glpat-[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{8,}|ovsx[a-z]{0,4}_[A-Za-z0-9_-]{8,}|xox[abposr]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}|AIza[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9._-]{8,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|AGE-SECRET-KEY-1[A-Z0-9]+)/g, HIDDEN]),
   fixed('jwt', [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g, HIDDEN]),
   // A bare base64 key with slashes (an AWS secret key has no prefix): a long run holding digits and both cases.
   fixed('base64-run', [/(?<![A-Za-z0-9/+])[A-Za-z0-9/+]{28,}={0,2}/g, (run) => (/\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run) ? HIDDEN : run)]),
@@ -135,17 +153,35 @@ const CLASSES = Object.freeze([
   fixed('long-run', [/[A-Za-z0-9_+=-]{28,}/g, (run) => (/[A-Za-z]/.test(run) && (run.length >= 32 || /\d/.test(run)) ? HIDDEN : run)]),
 ]);
 
-/**
- * `text` without secrets and personal data. Pure: the same input gives the same output. `context` is `{ home, user, host }` of
- * the machine; `extra` is more classes, which run before the built-in ones. Anything but a string is ''.
- */
-function redactReport(text, context = {}, extra = []) {
-  if (typeof text !== 'string') return '';
+/** `text` after every rule of `classes`, in order. */
+function apply(classes, text, context) {
   let out = text;
-  for (const each of [...extra, ...CLASSES]) {
+  for (const each of classes) {
     for (const [pattern, mark] of each.rules(context)) out = out.replace(pattern, mark);
   }
   return out;
+}
+
+/** The form matched on: no character that is drawn as nothing, and each look-alike (full-width and the like) made plain (NFKC). */
+const folded = (text) => text.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC');
+
+const foldedContext = (context) => Object.fromEntries(Object.entries(context).map(([key, value]) => [key, typeof value === 'string' ? folded(value) : value]));
+
+/**
+ * `text` without secrets and personal data. Pure: the same input gives the same output. `context` is `{ home, user, host }` of
+ * the machine; `extra` is more classes, which run after the secret rules (a word they hide can be the name a secret rule
+ * needs) and before the generic runs, names and paths. Matching is on the folded form; a text with nothing to take out keeps
+ * its own characters. Anything but a string is ''. O(patterns x length).
+ */
+function redactReport(text, context = {}, extra = []) {
+  if (typeof text !== 'string') return '';
+  const [plain, ...rules] = CLASSES;
+  const own = foldedContext(context);
+  const kept = apply([plain], text, own);
+  const matched = apply([plain], folded(kept), own);
+  const at = rules.findIndex((each) => each.id === 'base64-run');
+  const out = apply([...rules.slice(0, at), ...extra, ...rules.slice(at)], matched, own);
+  return out === matched ? kept : out;
 }
 
 module.exports = { redactReport, CLASSES, HIDDEN };

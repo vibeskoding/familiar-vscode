@@ -56,12 +56,18 @@ line are the same problem. A change of the rule raises `v`.
 
 ## Redaction
 `redactReport(text, context, extra)` is pure. `context` is `{ home, user, host }`. A class is
-`{ id, rules(context) }` returning `[pattern, mark]` pairs; classes run in the order below, `extra` ones first.
+`{ id, rules(context) }` returning `[pattern, mark]` pairs; classes run in the order below. `extra` ones run after the
+secret rules (before `base64-run`), so hiding a word can never remove the name a secret rule needs.
+
+Matching is on a folded form: default-ignorable code points removed, then Unicode NFKC (of the text and of `context`).
+When no rule takes anything out, the text keeps its own characters (emoji joiners, typography); terminal sequences and
+controls always go.
 
 | # | Class | Takes out | Mark |
 |---|---|---|---|
-| 0 | `plain-text` | First: invisible characters inside a word go, full-width `:` `=` become plain, non-breaking and repeated spaces around `:` `=` become one | |
+| 0 | `plain-text` | First: ANSI OSC, CSI and charset sequences and C0/C1 controls but tab and newline go (CR LF becomes LF), invisible characters inside a word go, full-width `:` `=` become plain, non-breaking and repeated spaces around `:` `=` become one | |
 | 1 | `private-key` | `-----BEGIN ... KEY-----` blocks, also cut off | `[redacted]` |
+| 1a | `wrapped-token` | A `gh?_` or `sk-ant-` token broken by spaces or line breaks (pieces together 8 characters or more); a JWT broken at a dot | `[redacted]` |
 | 2 | `auth-header` | The rest of the line after `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key` and `:` `=` `%3A` `%3D`, also inside escaped JSON | `[redacted]` |
 | 3 | `bearer` | The value after `Bearer` or `Basic` (8 characters or more) | `[redacted]` |
 | 4 | `url-credentials` | Everything between `scheme://` and the last `@` of the run | `[redacted]@` |
@@ -70,8 +76,8 @@ line are the same problem. A change of the rule raises `v`.
 | 3a | `secret-commands` | `user:pass@tcp(`, `user/pass@DB`, SQL `IDENTIFIED BY` and `set password to`, `curl -uuser:`, `az login -p`, `htpasswd -b`, `ldapsearch -w`, `-U user%`, `--passphrase`, `echo ... \| sudo -S`, a value after `name=` on the next line, `aws_secret_access_key value` | `[redacted]` |
 | 4a | `secret-forms` | netrc, `redis-cli -a`, `zip -P`, `--pass`, `-p<value>`, `TOKEN value`, `value=` beside a key-like name, `?code=` `?key=`, a YAML list under `secrets:`, the value on the next line, Indonesian "passwordnya" / "kata sandi saya", `.pgpass`, URL-encoded JSON | `[redacted]` |
 | 5a | `secret-shapes` | PuTTY and SSH2 key bodies, `<password>`-like elements, indented block or next-line values, "password is ...", table cells, `sshpass`/`docker login -p`, `auth` `sessionid` `signingKey` `accountKey` `sig` `otp` `pin` `sandi` values, `user:password@host` | `[redacted]` |
-| 6 | `named-secret` | The rest of the line after a name holding password, pwd, secret, token, api key, access key, private key, client secret, credential, or ending `_key` `_auth` `_pat`; after `--password` and the like; the password of `curl -u` and `mysql -p` | `[redacted]` |
-| 7 | `known-token` | `sk-`, `gh?_`, `github_pat_`, `glpat-`, `npm_`, `ovsx*_`, `xox?-`, `AKIA`, `ASIA`, `AIza`, `ya29.`, `SG.`, `sk_live_` and the like, `whsec_`, `AGE-SECRET-KEY-1` | `[redacted]` |
+| 6 | `named-secret` | The rest of the line after a name holding password, pwd, secret, token, api key, access key, private key, client secret, credential, `pw`, or ending `_key` `_auth` `_pat` `_pw`; after `--password` and the like; the password of `curl -u` and `mysql -p` | `[redacted]` |
+| 7 | `known-token` | `sk-`, `gh?_` (4 characters or more), `tskey-`, `do?_v1_`, `github_pat_`, `glpat-`, `npm_`, `ovsx*_`, `xox?-`, `AKIA`, `ASIA`, `AIza`, `ya29.`, `SG.`, `sk_live_` and the like, `whsec_`, `AGE-SECRET-KEY-1` | `[redacted]` |
 | 7a | `jwt` | Three base64url parts starting `eyJ` | `[redacted]` |
 | 8 | `base64-run` | 28 or more base64 characters, slashes included, holding a digit and both cases | `[redacted]` |
 | 9 | `remote` | `user@host:path` of a git or copy remote | `[remote]` |
@@ -101,7 +107,7 @@ The dialog shows the exact title and body. Submit stays off until the preview ma
 Kept on purpose: counts after `tokens`, `auth: <words>`, `~/.claude/settings.json` and `CLAUDE.md`.
 
 Known limits (why the confirmation exists): a secret written as plain prose in other words, a value with no name, no
-known shape and under 28 characters, the second half of a token wrapped over two lines, names of other servers and
+known shape and under 28 characters, the second half of a wrapped token of another kind, look-alike letters of another script, names of other servers and
 people, internal host names and URLs, paths of two parts, paths that contain spaces, and everything inside a screenshot. This is not "never leaks": the confirmation is the last guard. Every rule is bounded, so the pass is linear in the text.
 
 Mobile adds, as `extra` classes (proposals, to be written with vectors on the mobile side): SSH host and user of each

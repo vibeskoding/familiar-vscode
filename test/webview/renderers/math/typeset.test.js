@@ -110,11 +110,12 @@ test('typeset: the budget counts a body and each pasted argument, before Temml c
   const tok = (text) => ({ text });
   // `\def\a#1{x#1#1}` is stored reversed: 1 # 1 # x.
   const expansion = { tokens: ['1', '#', '1', '#', 'x'].map(tok), numArgs: 1 };
-  assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), 1 + 3 + 3);
+  assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), 5 + 3 + 3);
   // `##x` with an argument list: `##` is one `#`, so 2 characters; with no arguments Temml pushes all three tokens.
-  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 1 }, [[tok('a')]]), 2);
+  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 1 }, [[tok('a')]]), 3);
   assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 0 }, []), 3);
-  assert.equal(produced({ tokens: [], numArgs: 0 }, []), 0);
+  assert.equal(produced({ tokens: [], numArgs: 0 }, []), 1);
+  // The body as written plus each pasted argument (never subtracting the placeholder), at least 1.
   // At the limit and one past it.
   const at = (n) => withBudget(n, () => temml.__parse(`\\def\\a{${'x'.repeat(10)}}\\a`, {}));
   assert.doesNotThrow(() => at(10));
@@ -148,7 +149,7 @@ test('typeset: the budget is in characters: a long token in a body or an argumen
   const long = tok('\\verb|abcdefghij|');
   assert.equal(produced({ tokens: [long, tok('x')], numArgs: 0 }, []), 17 + 1);
   // `#1#1` with an argument of one 17-character token and one letter: twice 18.
-  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), 36);
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), 4 + 36);
 });
 
 test('typeset: `#` tokens in a body that takes no argument (\\edef) are charged as written, and every expandOnce branch is covered', () => {
@@ -156,14 +157,37 @@ test('typeset: `#` tokens in a body that takes no argument (\\edef) are charged 
   // No arguments: `#1#1` is four literal tokens (it was charged as two missing arguments, 0).
   assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 0 }, []), 4);
   // With arguments: `#2` when only one argument came is its two literal tokens; `#` before a letter (Temml throws) is one character.
-  assert.equal(produced({ tokens: ['2', '#', '1', '#'].map(tok), numArgs: 1 }, [[tok('abc')]]), 3 + 2);
+  assert.equal(produced({ tokens: ['2', '#', '1', '#'].map(tok), numArgs: 1 }, [[tok('abc')]]), 4 + 3);
   assert.equal(produced({ tokens: ['a', '#'].map(tok), numArgs: 1 }, [[tok('b')]]), 2);
   // A delimited argument is a token list like any other.
-  assert.equal(produced({ tokens: ['1', '#'].map(tok), numArgs: 1 }, [[tok('x'), tok('\\verb|yy|')]]), 1 + 9);
+  assert.equal(produced({ tokens: ['1', '#'].map(tok), numArgs: 1 }, [[tok('x'), tok('\\verb|yy|')]]), 2 + 1 + 9);
   // Through Temml: an \edef body of 600 copies of a macro made of 1,500 `#1`, which was charged 0 and ran for half a second.
   const tex = `\\def\\za{${'#1'.repeat(1500)}}\\edef\\zb{${'\\za'.repeat(600)}}\\zb`;
   const start = process.hrtime.bigint();
   assert.throws(() => withBudget(producedLimit(tex), () => temml.__parse(tex, optionsFor(true))), REFUSED);
   const ms = Number(process.hrtime.bigint() - start) / 1e6;
   assert.ok(ms < 100 * FACTOR, `${ms.toFixed(0)} ms`);
+});
+
+test('typeset: an expansion costs its whole body even when its arguments are empty', () => {
+  // 3,000 placeholders filled with nothing, 990 times: charged as 0 before, 332 ms of work.
+  const tex = `\\def\\zb#1{${'#1'.repeat(3000)}}${'\\zb{}'.repeat(990)}`;
+  const start = process.hrtime.bigint();
+  assert.throws(() => withBudget(producedLimit(tex), () => temml.__parse(tex, optionsFor(true))), REFUSED);
+  assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 100 * FACTOR);
+  const tok = (text) => ({ text });
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[]]), 4);
+});
+
+test('typeset: ordinary formulas with macros still draw under the budget', () => {
+  const normal = [
+    '\\newcommand{\\norm}[1]{\\left\\lVert #1 \\right\\rVert} \\norm{x} + \\norm{y} \\le \\norm{x + y}',
+    '\\def\\R{\\mathbb{R}} \\def\\N{\\mathbb{N}} f: \\R^n \\to \\R, \; n \\in \\N',
+    '\\newcommand{\\pd}[2]{\\frac{\\partial #1}{\\partial #2}} \\pd{f}{x} + \\pd{f}{y} + \\pd{^2 f}{x \\partial y}',
+    '\\newcommand{\\abs}[1]{\\left|#1\\right|} \\sum_{i=1}^{n} \\abs{a_i}^2 \\ne \\abs{\\sum_{i=1}^{n} a_i}^2',
+    '\\def\\vect#1{\\mathbf{#1}} \\vect{u} \\cdot \\vect{v} = \\sum_i u_i v_i \\tag{1}',
+    '\\begin{pmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{pmatrix} \\iff \\det = 1',
+    '\\begin{aligned} a &= b + c \\\\ &\\le d \\end{aligned} \\quad \\operatorname{sgn}(x) \\neq 0',
+  ];
+  for (const tex of normal) assert.match(draw(tex), /<math/, tex);
 });

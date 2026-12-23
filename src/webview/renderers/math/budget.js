@@ -24,32 +24,19 @@ const size = (token) => Math.max(1, token.text.length);
 const sizeOf = (tokens) => tokens.reduce((n, token) => n + size(token), 0);
 
 /**
- * Characters Temml's expandOnce pushes for `expansion` (`{ tokens, numArgs }`, tokens reversed) with `args`, branch by branch, never less:
- *   - no arguments (`numArgs` 0, as an `\edef` body or a plain `\def`): the tokens as they are, every `#` and digit included;
- *   - with arguments, read from the end of the reversed list (the start of the body), as Temml does: `##` becomes one `#`; `#n` becomes
- *     argument n (each argument measured once), or stays its two literal tokens when there is no argument n (Temml then throws);
- *     any other token, a `#` that Temml rejects included, its own length.
- * `\noexpand` and an unexpandable name never get here: Temml pushes back the token it popped, nothing new. O(body + arguments).
+ * What one expansion costs, never less than the work it causes or the output it makes: the whole body as written (every `#` and digit
+ * included, so placeholders filled with empty arguments still cost their scan), plus each pasted argument's characters (`#1` written
+ * n times adds argument 1 n times), and at least 1 for an empty body. A simple over-estimate on purpose: mirroring Temml's branches
+ * undercharged twice. O(body + arguments).
  */
 function produced(expansion, args) {
-  const { tokens, numArgs } = expansion;
-  if (!numArgs) return sizeOf(tokens);
-  const argChars = args.map((arg) => (Array.isArray(arg) ? sizeOf(arg) : undefined));
-  let total = 0;
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    const next = i > 0 ? tokens[i - 1].text : undefined;
-    if (tokens[i].text === '#' && next === '#') {
-      total += 1;
-      i--;
-    } else if (tokens[i].text === '#' && /^[1-9]$/.test(next || '')) {
-      const chars = argChars[+next - 1];
-      total += chars === undefined ? 1 + size(tokens[i - 1]) : chars;
-      i--;
-    } else {
-      total += size(tokens[i]);
-    }
+  const { tokens } = expansion;
+  const argChars = args.map((arg) => (Array.isArray(arg) ? sizeOf(arg) : 0));
+  let total = sizeOf(tokens);
+  for (let i = tokens.length - 1; i > 0; i--) {
+    if (tokens[i].text === '#' && /^[1-9]$/.test(tokens[i - 1].text)) total += argChars[+tokens[i - 1].text - 1] || 0;
   }
-  return total;
+  return Math.max(1, total);
 }
 
 function charge(count) {

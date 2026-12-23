@@ -202,6 +202,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await hold('first held');
     await hold('second held');
     await hold('third held');
+    assert.deepEqual(await heldItems(), ['first held', 'second held', 'third held'], 'each message is held once');
     assert.equal(await page.inner((d) => Boolean(d.getElementById('cmp-queue-items').closest('#tx-scroller'))), true, 'inside the chat, no dock');
     assert.equal(await page.pointer('#cmp-queue-items .qi:nth-child(2) .qi-edit'), true, 'nothing covers Edit');
     await page.wait('the edit popup', (d) => !d.querySelector('.qi-layer').hidden);
@@ -209,7 +210,11 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     assert.equal(await page.pointer('.qi-save'), true, 'nothing covers Save');
     await waitFor('the edited text', async () => (await heldItems())[1] === 'second edited');
     assert.equal(await page.pointer('#cmp-queue-items .qi:nth-child(1) .qi-remove'), true, 'nothing covers Remove');
-    await waitFor('the removed item to go', async () => (await heldItems()).join() === 'second edited,third held');
+    await waitFor('the removed item to go', async () => {
+      const held = await heldItems();
+      if (held.join() === 'second edited,third held') return true;
+      throw new Error(`held: ${JSON.stringify(held)}`);
+    });
     assert.equal(await page.pointer('#cmp-queue-items .qi:nth-child(1) .qi-sendNow'), true, 'nothing covers Send now');
     await waitFor('the paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.equal(attachedBytes(), PASTE('second edited'));

@@ -98,7 +98,14 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
     await session.familiar().update('background.groupBy', 'custom', vscode.ConfigurationTarget.Global);
     // Ungrouped appears only next to a group of the user's own.
     const creating = vscode.commands.executeCommand('familiar.newGroup');
-    await waitFor('the group name box', async () => (await session.quickPlaceholder()) === 'e.g. backend');
+    // A command that ended without the box was dismissed (something took the focus); one that did not end never showed it.
+    let ended = false;
+    creating.then(() => { ended = true; }, () => { ended = true; });
+    await waitFor('the group name box', async () => {
+      const shown = await session.quickPlaceholder();
+      if (shown === 'e.g. backend') return true;
+      throw new Error(`placeholder ${JSON.stringify(shown)}, the command ${ended ? 'ended' : 'is still waiting'}, groupBy ${session.familiar().get('background.groupBy')}`);
+    });
     await session.type('backend');
     await session.press('Enter');
     await creating;

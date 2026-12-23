@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const vm = require('vm');
-const { optionsFor, checkSize, tableCells, producedLimit, MAX_CELLS } = require('../../../../src/webview/renderers/math/typeset');
+const { toMath, optionsFor, checkSize, tableCells, producedLimit, MAX_CELLS, MAX_PRODUCED, MAX_FORMULA } = require('../../../../src/webview/renderers/math/typeset');
 const { install, withBudget, produced } = require('../../../../src/webview/renderers/math/budget');
 
 const sandbox = {};
@@ -110,12 +110,12 @@ test('typeset: the budget counts a body and each pasted argument, before Temml c
   const tok = (text) => ({ text });
   // `\def\a#1{x#1#1}` is stored reversed: 1 # 1 # x.
   const expansion = { tokens: ['1', '#', '1', '#', 'x'].map(tok), numArgs: 1 };
-  assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), 5 + 3 + 3);
+  assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), (5 + 3 + 3) * 3);
   // `##x` with an argument list: `##` is one `#`, so 2 characters; with no arguments Temml pushes all three tokens.
-  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 1 }, [[tok('a')]]), 3);
-  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 0 }, []), 3);
+  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 1 }, [[tok('a')]]), 3 * 3);
+  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 0 }, []), 3 * 3);
   assert.equal(produced({ tokens: [], numArgs: 0 }, []), 1);
-  // The body as written plus each pasted argument (never subtracting the placeholder), at least 1.
+  // (The body as written plus each pasted argument) times (1 + the `#` tokens of the body), at least 1.
   // At the limit and one past it.
   const at = (n) => withBudget(n, () => temml.__parse(`\\def\\a{${'x'.repeat(10)}}\\a`, {}));
   assert.doesNotThrow(() => at(10));
@@ -149,18 +149,18 @@ test('typeset: the budget is in characters: a long token in a body or an argumen
   const long = tok('\\verb|abcdefghij|');
   assert.equal(produced({ tokens: [long, tok('x')], numArgs: 0 }, []), 17 + 1);
   // `#1#1` with an argument of one 17-character token and one letter: twice 18.
-  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), 4 + 36);
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), (4 + 36) * 3);
 });
 
 test('typeset: `#` tokens in a body that takes no argument (\\edef) are charged as written, and every expandOnce branch is covered', () => {
   const tok = (text) => ({ text });
   // No arguments: `#1#1` is four literal tokens (it was charged as two missing arguments, 0).
-  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 0 }, []), 4);
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 0 }, []), 4 * 3);
   // With arguments: `#2` when only one argument came is its two literal tokens; `#` before a letter (Temml throws) is one character.
-  assert.equal(produced({ tokens: ['2', '#', '1', '#'].map(tok), numArgs: 1 }, [[tok('abc')]]), 4 + 3);
-  assert.equal(produced({ tokens: ['a', '#'].map(tok), numArgs: 1 }, [[tok('b')]]), 2);
+  assert.equal(produced({ tokens: ['2', '#', '1', '#'].map(tok), numArgs: 1 }, [[tok('abc')]]), (4 + 3) * 3);
+  assert.equal(produced({ tokens: ['a', '#'].map(tok), numArgs: 1 }, [[tok('b')]]), 2 * 2);
   // A delimited argument is a token list like any other.
-  assert.equal(produced({ tokens: ['1', '#'].map(tok), numArgs: 1 }, [[tok('x'), tok('\\verb|yy|')]]), 2 + 1 + 9);
+  assert.equal(produced({ tokens: ['1', '#'].map(tok), numArgs: 1 }, [[tok('x'), tok('\\verb|yy|')]]), (2 + 1 + 9) * 2);
   // Through Temml: an \edef body of 600 copies of a macro made of 1,500 `#1`, which was charged 0 and ran for half a second.
   const tex = `\\def\\za{${'#1'.repeat(1500)}}\\edef\\zb{${'\\za'.repeat(600)}}\\zb`;
   const start = process.hrtime.bigint();
@@ -176,7 +176,7 @@ test('typeset: an expansion costs its whole body even when its arguments are emp
   assert.throws(() => withBudget(producedLimit(tex), () => temml.__parse(tex, optionsFor(true))), REFUSED);
   assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 100 * FACTOR);
   const tok = (text) => ({ text });
-  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[]]), 4);
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[]]), 4 * 3);
 });
 
 test('typeset: ordinary formulas with macros still draw under the budget', () => {
@@ -190,4 +190,28 @@ test('typeset: ordinary formulas with macros still draw under the budget', () =>
     '\\begin{aligned} a &= b + c \\\\ &\\le d \\end{aligned} \\quad \\operatorname{sgn}(x) \\neq 0',
   ];
   for (const tex of normal) assert.match(draw(tex), /<math/, tex);
+});
+
+test('typeset: placeholders behind a long body cost their in-place fill: (body + pastes) x (1 + #) is charged', () => {
+  // Temml fills each placeholder with a splice that moves the rest of the body: 10,000 empty `#1` behind 40,000 letters, charged 40,000.
+  for (const [letters, placeholders] of [[20000, 5000], [40000, 10000]]) {
+    const tex = `\\def\\zb#1{${'x'.repeat(letters)}${'#1'.repeat(placeholders)}}\\zb{}`;
+    const start = process.hrtime.bigint();
+    assert.throws(() => withBudget(producedLimit(tex), () => temml.__parse(tex, optionsFor(true))), REFUSED);
+    assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 100 * FACTOR);
+  }
+});
+
+test('typeset: the budget is 20,000 characters plus the formula, and a formula over 32,000 characters keeps its source', () => {
+  assert.equal(producedLimit('x'.repeat(1000)), MAX_PRODUCED + 1000);
+  assert.equal(MAX_PRODUCED, 20000);
+  // Just under the old budget (100,000 plus twice the length) this drew a million characters of output in 366 ms; now it is refused.
+  const plain = `\\def\\za{${'x'.repeat(100)}}${'\\za'.repeat(1000)}`;
+  assert.throws(() => draw(plain), REFUSED);
+  // Temml's own macros are charged what they paste only: charging their bodies made thirty `\iff` cost thousands of characters.
+  const tok = (text) => ({ text });
+  assert.equal(produced({ tokens: ['1', '#', 'x'].map(tok), numArgs: 1 }, [[tok('ab')]], false), 2);
+  assert.match(draw('a \\iff b \\; c \\implies d '.repeat(30)), /⟺/);
+  // The length check comes first, before Temml is loaded or asked anything.
+  assert.throws(() => toMath('x'.repeat(MAX_FORMULA + 1), true), /the formula has 32001 characters, more than the 32000 drawn/);
 });

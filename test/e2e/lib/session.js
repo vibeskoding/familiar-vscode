@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const vscode = require('vscode');
+const { INERT_ARGS } = require('../../../src/core/cli-capabilities');
 const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
 const { trace } = require('./trace');
@@ -87,8 +88,14 @@ function cliCalls() {
   }
 }
 
-/** The calls the fake CLI has received since the last reset(): what the current test caused. */
-const callsSinceReset = () => cliCalls().slice(resetCalls);
+/**
+ * Familiar's read of the CLI's models and commands: inert (safe mode, no tools, no session kept, no prompt), made in the background at
+ * activation and again while it has no answer, which the fake CLI never gives. Only that exact command line is meant.
+ */
+const isDiscovery = (call) => call.args.length === INERT_ARGS.length && INERT_ARGS.every((arg, i) => call.args[i] === arg);
+
+/** The calls the fake CLI has received since the last reset(): what the current test caused (the background discovery apart). */
+const callsSinceReset = () => cliCalls().slice(resetCalls).filter((call) => !isDiscovery(call));
 
 /**
  * Starts an idle process that is a child of this extension host and returns its pid (reset() ends it). It stands in for the

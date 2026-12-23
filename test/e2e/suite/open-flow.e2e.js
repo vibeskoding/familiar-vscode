@@ -10,6 +10,7 @@
 // Not covered: Open Its Project and Move to This Project as buttons (E8 removed the question; the two commands that only move are in
 // moving.e2e.js).
 const assert = require('node:assert/strict');
+const { DOT } = require('../../../src/vscode/panel-badge');
 const path = require('path');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
@@ -100,7 +101,8 @@ for (const { title } of rounds('open-flow.e2e.js', 'Open goes to a Familiar pane
     const notice = await waitFor('the needs-input notice', async () => (await session.ownNotices(LOGIN.name))[0]);
     assert.ok(notice.buttons.some((b) => b.label === 'Open'), `buttons: ${JSON.stringify(notice.buttons.map((b) => b.label))}`);
     assert.ok(await session.clickNoticeButton(LOGIN.name, 'Open'));
-    await tabOf(LOGIN.name);
+    // The session waits, so its tab carries the "needs you" mark (the plain title shows only until the mark is put on).
+    await tabOf(`${DOT} ${LOGIN.name} (needs you)`);
     const effects = sideEffects();
     assert.deepEqual(effects.cliOtherThanListing, [], 'a session that waits is never attached, stopped or resumed by opening it');
     assert.deepEqual([effects.terminals, effects.windowRequests, effects.panelRequests], [[], [], []]);

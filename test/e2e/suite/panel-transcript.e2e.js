@@ -15,8 +15,11 @@ const { waitFor } = require('../lib/wait');
 const MINUS = '\u2212';
 const LIVE_APPEND_BOUND_MS = 5000;
 const APPEND_EVERY_MS = 400;
-// FC-CODE-01 and CODE-A: the x-height of code text is 0.85 to 0.90 of body text; CODE-B: a diff row is 16 high, 15 to 17; line pitch at most 0.80.
+// FC-CODE-01 and CODE-A: the x-height of code text against body text; CODE-B: a diff row is 16 high, 15 to 17; line pitch at most 0.80.
+// Inline code: 0.85 to 0.90. Code blocks, diff and shell rows: 0.85 to 0.925, because they are designed at 0.92 (BLOCK_X_SHARE of
+// src/webview/code-size.js, owner 2026-12-22). Linux stayed under 0.90 only because it snaps an x-height to whole pixels; macOS does not.
 const X_RATIO = [0.85, 0.9];
+const BLOCK_X_RATIO = [0.85, 0.925];
 const PITCH_MAX = 0.8;
 const DIFF_ROW_PX = [15, 17];
 
@@ -147,7 +150,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
     });
   });
 
-  it('draws code text smaller than body text on every surface: x-height 0.85 to 0.90, line pitch at most 0.80, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
+  it('draws code text smaller than body text on every surface: x-height 0.85 to 0.90 inline and 0.85 to 0.925 in blocks, line pitch at most 0.80, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
     seed(LOGIN, (t) => {
       const cwd = cwdOf(LOGIN);
       t.user('Show me the fix');
@@ -188,7 +191,8 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
     const missing = Object.entries(measured.surfaces).filter(([, v]) => v === null).map(([k]) => k);
     assert.deepEqual(missing, [], 'every surface is on the page');
     for (const [name, s] of Object.entries(measured.surfaces)) {
-      assert.ok(s.ratio >= X_RATIO[0] && s.ratio <= X_RATIO[1], `${name}: x-height ratio ${s.ratio.toFixed(3)} (font ${s.family}; body ${measured.body.family}) outside ${X_RATIO}`);
+      const [low, high] = name === 'inline code' ? X_RATIO : BLOCK_X_RATIO;
+      assert.ok(s.ratio >= low && s.ratio <= high, `${name}: x-height ratio ${s.ratio.toFixed(3)} (font ${s.family}; body ${measured.body.family}) outside ${[low, high]}`);
       if (name !== 'inline code') assert.ok(s.pitchRatio <= PITCH_MAX, `${name}: line pitch ratio ${s.pitchRatio.toFixed(3)} above ${PITCH_MAX}`);
     }
     const offenders = measured.diffRowHeights.filter((h) => h < DIFF_ROW_PX[0] || h > DIFF_ROW_PX[1]);

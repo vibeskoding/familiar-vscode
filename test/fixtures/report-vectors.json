@@ -199,7 +199,13 @@
     {"class":"short-token","in":"see\u001b[32mtskey-auth-Zq7leak10","out":"see[redacted]","gone":["Zq7"]},
     {"class":"known-token","in":"see\u0000AKIAZQ7\u001b[0mLEAK7ABCDEFGH","out":"see[redacted]","gone":["ZQ7","LEAK7"]},
     {"class":"known-token","in":"see\u001b[32mAKIAZQ7L\u001b[0mEAK8ABCDEFGH","out":"see[redacted]","gone":["ZQ7","EAK8"]},
-    {"class":"known-token","in":"log\u0000AKIAZQ7L\u001b[0mEAK8ABCDEFGH","out":"log[redacted]","gone":["ZQ7","EAK8"]}
+    {"class":"known-token","in":"log\u0000AKIAZQ7L\u001b[0mEAK8ABCDEFGH","out":"log[redacted]","gone":["ZQ7","EAK8"]},
+    {"class":"ipv4","in":"version 10.20.30.40 and v10.20.30.41","out":"version [ip] and v[ip]","gone":["10.20"]},
+    {"class":"ipv4","in":"at 10.20.30.40.22 now","out":"at [ip].22 now","gone":["20.30"]},
+    {"class":"ipv4","in":"v\u001b[0m10.20.3\u001b[0m0.40.22","out":"v[ip].22","gone":["20.3"]},
+    {"class":"ipv4","in":"at 10.20.3\u001b[0m0.40\u001b[0m7","out":"at [ip]7","gone":["20.3"]},
+    {"class":"own-user","in":"see\u001b[32mad\u001b[0ma\u001b[0mmore","out":"see[user]more","gone":["ada"]},
+    {"class":"own-host","in":"on workbe\u001b[0mnch\u001b[0mnow","out":"on [host]now","gone":["workbe"]}
   ],
   "keep": [
     "Visual Studio Code: 1.151.1",
@@ -238,7 +244,8 @@
     "it shows \u2026 then x\u00b2 and \uff08\u65e5\u672c\uff09",
     "the pw field is empty",
     "rpw: 3",
-    "first line\nsecond line\twith a tab"
+    "first line\nsecond line\twith a tab",
+    "OID 1.3.6.1.4.1.311 and build 2.1.353.22.1 of adapters"
   ],
   "fingerprint": [
     {"feature":"composer","code":"send.failed","out":"<!-- familiar-report v=1 feature=composer code=send.failed -->"},

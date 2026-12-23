@@ -24,6 +24,9 @@ const wholeWord = (name, mark) => (typeof name === 'string' && name.length >= MI
 const COUNT = /^\d[\d.,]{0,20}(?: (?:of|\/) \d[\d.,]{0,20})?[ \t]{0,8}$/;
 const keepCounts = (all, name, value) => (/tokens|max_?token/i.test(name) && COUNT.test(value) ? all : `${name}${HIDDEN}`);
 
+/** The host name as it is written: in full and without its domain. */
+const hostForms = (host) => (typeof host === 'string' ? [host, host.split('.')[0]] : []);
+
 /** This machine's home folder in its slash forms. */
 function ownHome({ home }) {
   if (typeof home !== 'string' || home.length < MIN_NAME) return [];
@@ -142,7 +145,7 @@ const CLASSES = Object.freeze([
   // The CLI's folder name of a project (`-home-name-work-app`) holds the user and the project names.
   fixed('project-dir', [/(\bprojects[\\/]{1,2})-[^\\/\s"']{1,255}/g, `$1[project]`], [/(?<![A-Za-z0-9])-(?:home|Users)-[^\\/\s"']{1,255}/g, '[project]']),
   Object.freeze({ id: 'own-home', rules: ownHome }),
-  Object.freeze({ id: 'own-host', rules: ({ host }) => (typeof host === 'string' ? [...wholeWord(host, '[host]'), ...wholeWord(host.split('.')[0], '[host]')] : []) }),
+  Object.freeze({ id: 'own-host', rules: ({ host }) => hostForms(host).flatMap((name) => wholeWord(name, '[host]')) }),
   Object.freeze({ id: 'own-user', rules: ({ user }) => wholeWord(user, '[user]') }),
   // A home folder of some user that is not this machine's own (a pasted log).
   // A name may hold spaces: with a separator after it, everything up to that separator is the name.
@@ -284,6 +287,41 @@ function atSeams(classes, doc, context, hidden) {
   }
 }
 
+const WORD = /[A-Za-z0-9]/;
+const OCTET = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)';
+const EVERY_IPV4 = new RegExp(`(?=((?:${OCTET}\\.){3}${OCTET}))`, 'g');
+/** A port written after a dot (`10.20.30.40.22`), not the fifth part of a longer dotted number. */
+const DOT_PORT = /^\.\d{1,5}(?!\.?\d)/;
+
+/**
+ * This machine's user and host names, and every IPv4 address, where a seam counts as a boundary at either end: two pieces of
+ * noise of one kind can join at one place and have to separate at another, which no form reads. An address may end in a
+ * dot port. O(length x length of a name).
+ */
+function atEdges(doc, { host, user }, hidden) {
+  const { text, from, to } = doc;
+  const seam = (i) => i <= 0 || i >= text.length || from[i] > to[i - 1];
+  const take = (start, end, mark) => hidden.push({ from: from[start], to: to[end - 1], mark });
+  for (const [name, mark] of [...hostForms(host).map((each) => [each, '[host]']), [user, '[user]']]) {
+    if (typeof name !== 'string' || name.length < MIN_NAME) continue;
+    for (const { index, 1: found } of text.matchAll(new RegExp(`(?=(${escapeRegex(name)}))`, 'gi'))) {
+      const end = index + found.length;
+      if ((seam(index) || !WORD.test(text[index - 1])) && (seam(end) || !WORD.test(text[end]))) take(index, end, mark);
+    }
+  }
+  const ends = (end) => seam(end) || !/^\.?\d/.test(text.slice(end, end + 2)) || DOT_PORT.test(text.slice(end, end + 8));
+  for (const { index, 1: found } of text.matchAll(EVERY_IPV4)) {
+    if (!seam(index) && /[\d.]/.test(text[index - 1])) continue;
+    // The last part may be shorter than it reads, when a seam is inside its digits.
+    const longest = index + found.length;
+    for (let end = longest; end > longest - 3 && text[end - 1] !== '.'; end -= 1) {
+      if (!ends(end)) continue;
+      take(index, end, '[ip]');
+      break;
+    }
+  }
+}
+
 const normalised = (doc, steps) => steps.reduce((out, [pattern, mark]) => rewrite(out, pattern, mark), doc);
 
 const folded = (text) => text.replace(IGNORABLES[0], '').normalize('NFKC');
@@ -352,6 +390,7 @@ function redactReport(text, context = {}, extra = []) {
     if (read.has(doc.text)) continue;
     read.add(doc.text);
     for (const each of chains) apply(each, doc, names, hidden);
+    atEdges(doc, names, hidden);
   }
   atSeams(chains.flat(), main, own, hidden);
   // With nothing to take out, invisible characters stay (an emoji joiner is one).

@@ -33,12 +33,25 @@ const MAX_CELLS = 10000;
 /** Tokens the formula's own macros may expand to: each expansion copies a body as long as the formula at most (`\def\a{…}\a\a…`). */
 const MAX_EXPANDED = 100000;
 const MAX_EXPAND = 1000;
-/** The commands that define a macro (Temml's `\def` family, `\newcommand` family and `\let`). */
-const DEFINES = /\\(?:[gex]?def|let|futurelet|global|long|(?:new|renew|provide)command)(?![A-Za-z])/;
+/**
+ * Plain substring tests on the whole formula, failing closed: no attempt to read it the way Temml's lexer does (`\\`, `\verb` spans and the
+ * like gave three bypasses). DEFINER: a defining command's name after any backslash. ALIAS: `\let` or `\futurelet`, which can rename a
+ * definer. EXPANDS: `\edef` or `\xdef`, whose body is an expansion. Temml bounds how many expansions run, not what they produce: a
+ * parameter used twice doubles its argument at each step (`\def\a#1{\b{#1#1}}…`: 1,100 characters made 640,000).
+ */
+const DEFINER = /\\(?:[gex]?def|(?:new|renew|provide)command|(?:future)?let)/;
+const ALIAS = /\\(?:future)?let/;
+const EXPANDS = /\\[ex]def/;
+
+/** `{ defines, grows }`: `grows` when the formula also holds a `#` anywhere, an EXPANDS name or an ALIAS. O(length). */
+function macrosOf(tex) {
+  const defines = DEFINER.test(tex);
+  return { defines, grows: defines && (tex.includes('#') || EXPANDS.test(tex) || ALIAS.test(tex)) };
+}
 
 /** Temml's options for `tex`: a formula that defines macros may expand them only as often as keeps its output near MAX_EXPANDED tokens. */
 function optionsFor(tex, display) {
-  const maxExpand = DEFINES.test(tex) ? Math.min(MAX_EXPAND, Math.max(1, Math.floor(MAX_EXPANDED / Math.max(tex.length, 1)))) : MAX_EXPAND;
+  const maxExpand = macrosOf(tex).defines ? Math.min(MAX_EXPAND, Math.max(1, Math.floor(MAX_EXPANDED / Math.max(tex.length, 1)))) : MAX_EXPAND;
   return { displayMode: display, throwOnError: true, trust: false, maxSize: MAX_SIZE, maxExpand };
 }
 
@@ -62,18 +75,11 @@ function tableCells(tree) {
 }
 
 /**
- * A macro parameter (`#1`, not the symbol `\#`) or `\edef`/`\xdef`. Temml bounds how many expansions run, not what they produce: a
- * parameter used twice doubles its argument at each step (`\def\a#1{\b{#1#1}}…`, 1,100 characters made 640,000), and `\edef` stores an
- * expansion as a new body. A formula that defines macros with either is not drawn; plain macros (`\def\R{\mathbb{R}}`) are.
- */
-const GROWS = /(?:^|[^\\])#|\\[ex]def(?![A-Za-z])/;
-
-/**
- * Throws when `tex` defines macros that could grow (GROWS), or when its tables would make more cells than MAX_CELLS and than `tex` has
+ * Throws when `tex` defines macros that could grow (macrosOf), or when its tables would make more cells than MAX_CELLS and than `tex` has
  * characters. Parsing is linear; padding is not.
  */
 function checkSize(lib, tex, options) {
-  if (DEFINES.test(tex) && GROWS.test(tex)) throw new Error('macros with parameters or \\edef are not drawn: they can grow without bound');
+  if (macrosOf(tex).grows) throw new Error('macros with parameters or \\edef are not drawn: they can grow without bound');
   const cells = tableCells(lib.__parse(tex, options));
   if (cells > Math.max(MAX_CELLS, tex.length)) throw new Error(`the formula's tables make ${cells} cells, too many to draw`);
 }
@@ -89,4 +95,4 @@ function toMath(tex, display) {
   return clean(out);
 }
 
-module.exports = { toMath, clean, loaded, optionsFor, checkSize, tableCells, TAGS, MATHML, MAX_CELLS };
+module.exports = { toMath, clean, loaded, optionsFor, checkSize, tableCells, macrosOf, TAGS, MATHML, MAX_CELLS };

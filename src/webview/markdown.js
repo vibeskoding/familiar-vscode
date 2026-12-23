@@ -18,7 +18,12 @@ const { columnAlignment, cellText } = require('./table-columns');
 const limits = require('./markdown-limits');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
+const NEEDS_ESCAPE = /[&<>"']/;
+const EVERY_ESCAPE = /[&<>"']/g;
+const escapeHtml = (value) => {
+  const text = String(value);
+  return NEEDS_ESCAPE.test(text) ? text.replace(EVERY_ESCAPE, (c) => ESCAPES[c]) : text;
+};
 /** The info string of a decision digest block (src/core/digest-schema.js `FENCE_TAG`). */
 const DIGEST_TAG = 'familiar-digest';
 /** Body rows of a table drawn before "Show all" (FC-TRN-25); the rest stay as text in `data-more` until asked for. */
@@ -30,6 +35,8 @@ const NO_BREAK_PATH_MAX = 12;
 const BREAKABLE_INSIDE = /[\p{L}\p{N}][-/][\p{L}\p{N}]/u;
 /** Escaped text with each short hyphenated or slashed word in a `nb` span (white-space: nowrap). The characters are untouched, so a selection, search and Copy as Markdown see the source text. O(length). */
 function protectShortWords(text) {
+  // Most pieces of text hold no such word anywhere: then there is nothing to split (a long reply has thousands of pieces).
+  if (!BREAKABLE_INSIDE.test(text)) return escapeHtml(text);
   return text.split(/(\s+)/).map((part) => (part.length <= NO_BREAK_MAX && BREAKABLE_INSIDE.test(part) ? `<span class="nb">${escapeHtml(part)}</span>` : escapeHtml(part))).join('');
 }
 

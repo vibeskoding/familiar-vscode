@@ -84,7 +84,14 @@ describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
     assert.equal(await clickMenuCompact(page), true);
     await waitFor('/compact at the fake attach', () => compactFrames().length === 1, { timeoutMs: SEND_BOUND_MS });
     await page.wait('the compacting row', (d) => d.querySelector('.compacting-row'));
-    await page.wait('the divider', (d) => d.querySelector('.divider.wavy .label'));
+    // A missing divider says what the attach took, what the session's row is and how its transcript ends.
+    await page.wait('the divider', (d) => d.querySelector('.divider.wavy .label')).catch((err) => {
+      const file = path.join(session.fixture.configDir, 'projects', encode(cwdOf(row)), `${row.sessionId}.jsonl`);
+      const agent = JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.find((r) => r.id === row.id);
+      const tail = fs.readFileSync(file, 'utf8').trim().split('\n').slice(-4).map((l) => l.slice(0, 160)).join('\n');
+      const attached = session.attachLog().map((e) => `${e.at} ${e.kind} ${e.frame || ''} ${e.submitted === undefined ? '' : e.submitted}`).join('\n');
+      throw new Error(`${err.message}\nattach:\n${attached}\nrow: ${JSON.stringify(agent)}\ntranscript:\n${tail}`);
+    });
     assert.equal(compactFrames().length, 1, written());
     // The divider comes with the transcript and the end of the row with the next state of the session: two messages.
     await page.wait('the row ends with the boundary', (d) => !d.querySelector('.compacting-row'));

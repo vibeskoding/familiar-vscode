@@ -72,6 +72,38 @@ test('new session: the box is focused from the first paint, one bar with an acce
   }
 });
 
+test('the focus of a new tab waits for the page to have the focus, and never takes it from a control the user reached first', { skip }, async () => {
+  const active = 'document.activeElement === document.body ? "body" : document.activeElement.id';
+  // A page without the focus (a quick pick is open): the box is left alone until the page gets it.
+  const background = async (page) => {
+    await page.evaluate("(() => { document.activeElement.blur(); document.hasFocus = () => false; })()");
+    await page.post(protocol.message('composer.focus', { onOpen: true }));
+    await wait(100);
+  };
+  const back = async (page) => {
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await wait(100);
+  };
+  const waited = await open();
+  try {
+    await background(waited.page);
+    assert.equal(await waited.page.evaluate(active), 'body');
+    await back(waited.page);
+    assert.equal(await waited.page.evaluate(active), 'cmp-text');
+  } finally {
+    await waited.page.close();
+  }
+  const used = await open();
+  try {
+    await background(used.page);
+    await used.page.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+    await back(used.page);
+    assert.equal(await used.page.evaluate(active), 'body');
+  } finally {
+    await used.page.close();
+  }
+});
+
 test('a load that ends within 150 ms never shows the bar (and a slower one does)', { skip }, async () => {
   const fast = await open({ early: true });
   try {

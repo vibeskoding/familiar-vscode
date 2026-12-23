@@ -1708,9 +1708,16 @@
       el.text.focus();
       return;
     }
-    window.addEventListener('focus', () => {
-      if (!document.activeElement || document.activeElement === document.body) el.text.focus();
-    }, { once: true });
+    // The user's own press or a control that takes the focus comes first: a box focused then would close the menu or popover just opened.
+    const waiting = new AbortController();
+    const options = { capture: true, signal: waiting.signal };
+    for (const own of ['pointerdown', 'keydown', 'click']) document.addEventListener(own, () => waiting.abort(), options);
+    document.addEventListener('focusin', (event) => { if (event.target !== el.text) waiting.abort(); }, options);
+    // After the task of the focus: an element that brought the focus with it has it by then.
+    window.addEventListener('focus', () => setTimeout(() => {
+      if (!waiting.signal.aborted && (!document.activeElement || document.activeElement === document.body)) el.text.focus();
+      waiting.abort();
+    }), { signal: waiting.signal });
   }
 
   const handlers = {

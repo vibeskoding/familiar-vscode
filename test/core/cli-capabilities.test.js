@@ -495,3 +495,24 @@ test('a real run leaves nothing behind: no file in the folder, none in the share
   assert.doesNotMatch(source, /mkdtemp|cwd = os\.tmpdir|cwd: os\.tmpdir/, 'the shared temporary folder is never the working folder');
   assert.doesNotMatch(source, /console\./);
 });
+
+test('dispose stops a discovery in flight: its CLI is ended and no timer is left armed', async () => {
+  const { dir, home } = storageOf('stopped');
+  let asked;
+  const initialize = new Promise((resolve) => { asked = resolve; });
+  const cli = fakeCli(() => asked());
+  const stopping = new AbortController();
+  const running = caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner, signal: stopping.signal });
+  await initialize;
+  stopping.abort();
+  await assert.rejects(running, { code: 'EABORT' });
+  assert.deepEqual(cli.record.killed, ['SIGTERM']);
+  await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner, signal: stopping.signal }), { code: 'EABORT' });
+  assert.equal(cli.record.spawns.length, 1, 'nothing is started after the stop');
+  let given;
+  const service = new caps.CapabilityService({ claudePath: () => CLAUDE, discoveryDir: () => dir, run: async (options) => { given = options.signal; return new Promise(() => {}); } });
+  service.refresh();
+  await new Promise((resolve) => setImmediate(resolve));
+  service.dispose();
+  assert.equal(given.aborted, true, 'the service passes its stop to the run');
+});

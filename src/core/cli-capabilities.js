@@ -279,21 +279,26 @@ const PROBE_BUDGET_MS = 60000;
  * with the reason when the program path is not absolute, the folder is refused, the CLI cannot be started or answers nothing in `timeoutMs`. The program is started as `spawnPlan` says (an npm `claude.cmd` becomes `node <entry>`, never cmd.exe). `spawner`, `home` and `lookup` (the options of `spawnPlan`) are test seams. A single process, no transcript,
  * no model turn. Time: bounded by `timeoutMs + probeMs`; space: the answer.
  */
-async function discover({ claudePath, cwd, timeoutMs = HARD_TIMEOUT_MS, probeMs = PROBE_BUDGET_MS, spawner = spawn, seed = models, clock = Date.now, home, lookup = {}, onInitial = () => undefined } = {}) {
+async function discover({ claudePath, cwd, timeoutMs = HARD_TIMEOUT_MS, probeMs = PROBE_BUDGET_MS, spawner = spawn, seed = models, clock = Date.now, home, lookup = {}, onInitial = () => undefined, signal } = {}) {
   // A bare or relative name is never started: Windows looks in the working folder first, so a planted claude.exe there would run (CWE-427).
   const flavour = (lookup.platform || process.platform) === 'win32' ? path.win32 : path.posix;
   if (!ids.isAbsolutePath(claudePath, flavour)) throw Object.assign(new Error('the CLI path is not absolute'), { code: 'EPROGRAM' });
   const plan = await spawnPlan(claudePath, [...INERT_ARGS], lookup);
   await prepareDiscoveryDir(cwd, { home });
   try {
-    return await converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial });
+    return await converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial, signal });
   } finally {
     await emptyDir(cwd);
   }
 }
 
-function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial }) {
+function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial, signal }) {
   return new Promise((resolve, reject) => {
+    const aborted = () => Object.assign(new Error('the discovery was stopped'), { code: 'EABORT' });
+    if (signal && signal.aborted) {
+      reject(aborted());
+      return;
+    }
     let child;
     try {
       child = spawner(plan.file, plan.args, { ...plan.options, cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
@@ -312,6 +317,7 @@ function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onIniti
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', stop);
       try {
         child.stdin.end();
       } catch { /* already closed */ }
@@ -321,6 +327,8 @@ function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onIniti
     // Out of time before the control answer is a failure; out of time during the probes keeps what was answered (an id that never answered is no proof).
     timer = setTimeout(() => finish(reject, Object.assign(new Error('the CLI did not answer in time'), { code: 'ETIMEOUT' })), timeoutMs);
     const send = (request_id, request) => child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id, request })}\n`);
+    const stop = () => finish(reject, aborted());
+    if (signal) signal.addEventListener('abort', stop, { once: true });
     child.on('error', (err) => finish(reject, err));
     child.on('close', () => (initial ? finish(resolve, build()) : finish(reject, Object.assign(new Error('the CLI ended before it answered'), { code: 'EEND' }))));
     child.stdout.on('data', (chunk) => {
@@ -398,6 +406,7 @@ class CapabilityService {
     this.last = undefined;
     this.lastTry = 0;
     this.disposed = false;
+    this.stopping = new AbortController();
     this.loadCache();
   }
 
@@ -432,7 +441,7 @@ class CapabilityService {
     this.lastTry = this.clock();
     this.flight = (async () => {
       try {
-        const fresh = await this.run({ claudePath: this.claudePath(), cwd: this.discoveryDir(), clock: this.clock, onInitial: (early) => this.adopt(carryProbes(early, this.last)) });
+        const fresh = await this.run({ claudePath: this.claudePath(), cwd: this.discoveryDir(), clock: this.clock, onInitial: (early) => this.adopt(carryProbes(early, this.last)), signal: this.stopping.signal });
         if (this.disposed) return this.snapshot();
         const next = carryProbes(fresh, this.last);
         await this.adopt(next);
@@ -454,8 +463,10 @@ class CapabilityService {
     if (changed) for (const listener of [...this.listeners]) listener(next);
   }
 
+  /** Stop for good: a discovery in flight ends its CLI and its timer now. */
   dispose() {
     this.disposed = true;
+    this.stopping.abort();
     this.listeners.clear();
   }
 }

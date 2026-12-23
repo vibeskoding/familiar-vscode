@@ -91,6 +91,15 @@ function backgroundStateOf(s) {
 }
 
 /**
+ * A background job listed as `blocked` with no process, status `waiting` or `waitingFor`: its turn ended and the CLI reaped the
+ * process. `stateOf` keeps the corpus value `waiting` (the process checks rely on it); what the user is told does not. O(1).
+ */
+const isExitedBlocked = (s) => Boolean(s) && s.kind === 'background' && s.state === 'blocked' && !hasPid(s) && s.status !== 'waiting' && !isNonEmptyString(s.waitingFor);
+
+/** True when the row waits for the user now: the one rule of the list's status, its word, its notice and the tab badge. O(1). */
+const needsUser = (s) => stateOf(s) === 'waiting' && !isExitedBlocked(s);
+
+/**
  * The status a bullet shows. `archived` is the caller's knowledge (the archive is a store mark, not a field of the row); a
  * superseded original is archived too. An open chat panel is not a status: the row shows what its process does (waiting,
  * busy) or else how its last turn ended. A live process with nothing pending is idle. O(1).
@@ -105,6 +114,7 @@ function statusOf(s, { archived = false } = {}) {
     // Without an `idle` from the CLI, an unfinished last turn of a live process may still be in flight: not called killed.
     if (key === 'stopped' && s.status !== 'idle') return 'idle';
   }
+  if (isExitedBlocked(s)) return 'idle';
   if (key === 'working') return s.state === 'working' || s.status === 'busy' ? 'running' : 'idle';
   return STATUS_OF_STATE[key] || 'idle';
 }
@@ -329,6 +339,7 @@ const STATE_WORDS = { waiting: 'needs input', interrupted: 'interrupted', rewoun
 /** The state word shown in a row's description for the states that colour alone must not carry (needs input, failed, interrupted, rewound), else ''. */
 function stateWord(s) {
   const state = stateOf(s);
+  if (state === 'waiting' && !needsUser(s)) return '';
   if (state === 'rewound' && isFlag(s.continued)) return 'continued';
   if (STATE_WORDS[state]) return STATE_WORDS[state];
   return state === 'stopped' && (s.state === 'failed' || s.endState === 'failed') ? 'failed' : '';
@@ -761,7 +772,7 @@ function countSessions(node) {
 }
 
 module.exports = {
-  STATES, STATUSES, LOCATIONS, UNGROUPED, isOpenChat, stateOf, statusOf, locationOf, isForked, iconNameOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
+  STATES, STATUSES, LOCATIONS, UNGROUPED, isOpenChat, stateOf, statusOf, needsUser, locationOf, isForked, iconNameOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, isWorkingJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, isFlag, inAPanel, exceedsNesting, MAX_JSON_DEPTH,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,

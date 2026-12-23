@@ -33,7 +33,7 @@ test('waitingNeed: every waiting kind needs the user; a working, idle or dead jo
     assert.equal(waitingNeed([job(1, { ...WAITS, waitingFor })]), true, waitingFor);
   }
   assert.equal(waitingNeed([job(1, { state: 'blocked', status: 'waiting' })]), true, 'status waiting without a kind');
-  assert.equal(waitingNeed([job(1, { state: 'blocked', pid: 0 })]), true, 'the blocked kind has no process by definition');
+  assert.equal(waitingNeed([job(1, { state: 'blocked', pid: 0 })]), false, 'a finished job whose process was reaped');
   assert.equal(waitingNeed([job(1)]), false, 'working');
   assert.equal(waitingNeed([job(1, { state: 'blocked', status: 'idle' })]), false, 'idle after a turn');
   assert.equal(waitingNeed([job(1, { ...WAITS, pid: 0 })]), false, 'a waiting record whose process is gone');

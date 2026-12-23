@@ -146,9 +146,9 @@ test('sorting: natural name order by default, last active on request', () => {
   const st = [
     { name: 'z-done', kind: 'background', state: 'done', pid: 1 },
     { name: 'a-saved', sessionId: 's' },
-    { name: 'b-wait', kind: 'background', state: 'blocked' },
+    { name: 'b-wait', kind: 'background', state: 'blocked', pid: 1 },
     { name: 'a-fail', kind: 'background', state: 'failed' },
-    { name: 'a-wait', kind: 'background', state: 'blocked' },
+    { name: 'a-wait', kind: 'background', state: 'blocked', pid: 1 },
     { name: 'panel', kind: 'interactive', inPanel: true },
   ];
   assert.deepEqual([...st].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-wait', 'b-wait', 'a-fail', 'z-done', 'a-saved', 'panel'], 'a chat-panel row sorts by its own status');
@@ -184,7 +184,7 @@ test('tooltipRows: a title and aligned fields in a fixed order; empty fields are
 
 test('stateCounts: per state, most urgent first, absent states left out', () => {
   assert.deepEqual(m.stateCounts([]), []);
-  const rows = [bg({ state: 'done' }), bg({ state: 'working' }), bg({ state: 'done' }), bg({ state: 'blocked' }), { sessionId: 's' }, { kind: 'interactive', inPanel: true }, bg({ state: 'failed' })];
+  const rows = [bg({ state: 'done' }), bg({ state: 'working' }), bg({ state: 'done' }), bg({ state: 'blocked', pid: 1 }), { sessionId: 's' }, { kind: 'interactive', inPanel: true }, bg({ state: 'failed' })];
   assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['killed', 1], ['running', 1], ['done', 2], ['idle', 2]]);
 });
 
@@ -494,7 +494,7 @@ test('isArchived never archives a job that is working or blocked, even without a
 });
 
 test('stateWord: needs input and failed in words; other states none', () => {
-  assert.equal(m.stateWord(bg({ state: 'blocked' })), 'needs input');
+  assert.equal(m.stateWord(bg({ state: 'blocked', pid: 1 })), 'needs input');
   assert.equal(m.stateWord(bg({ state: 'failed' })), 'failed');
   assert.equal(m.stateWord({ sessionId: 's', endState: 'failed' }), 'failed');
   assert.equal(m.stateWord({ sessionId: 's', endState: 'waiting' }), 'needs input');
@@ -647,4 +647,15 @@ test('shared corpus: a field of the wrong type counts as absent, and only object
   for (const continued of [1, 'true', 'yes', {}, []]) assert.equal(m.stateOf({ ...sup, continued }), 'stopped', JSON.stringify(continued));
   for (const rewoundTo of [5, '', null, {}, ['new']]) assert.equal(m.stateOf({ ...sup, rewoundTo }), 'stopped', JSON.stringify(rewoundTo));
   assert.deepEqual(m.parseAgents('[{"id":"a"},[],[{"id":"b"}],null,1,"x",true]'), [{ id: 'a' }]);
+});
+
+test('a blocked job whose process is gone is finished, not waiting for the user: idle, no state word, no notice (stateOf keeps the corpus value)', () => {
+  const exited = { kind: 'background', sessionId: 's', state: 'blocked' };
+  assert.equal(m.stateOf(exited), 'waiting');
+  assert.equal(m.needsUser(exited), false);
+  assert.equal(m.statusOf(exited), 'idle');
+  assert.equal(m.stateWord(exited), '');
+  for (const live of [{ ...exited, pid: 7 }, { ...exited, status: 'waiting' }, { ...exited, waitingFor: 'input needed' }]) {
+    assert.deepEqual([m.needsUser(live), m.statusOf(live), m.stateWord(live)], [true, 'input', 'needs input'], JSON.stringify(live));
+  }
 });

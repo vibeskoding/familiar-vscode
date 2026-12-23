@@ -339,7 +339,12 @@ const MOVES = Object.freeze({
   // A card of the key route (source 'waiting') whose prompt is no longer open: `stale` (gone, nobody's answer seen) or `gone` (its call has a result).
   stale: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
   gone: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
+  // A closed card that leaves no row (see `close`): it is removed from the store and the page.
+  dropped: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
 });
+
+/** Waits that are not a permission request or a question: a TUI dialog, or a wait this build does not know. */
+const NO_REQUEST = Object.freeze(['dialog', 'unknown']);
 
 /** The cards of one session. A resolved card never becomes pending again (FC-CRD-09). */
 class CardStore {
@@ -403,6 +408,19 @@ class CardStore {
     return this.move(id, 'stale');
   }
 
+  /**
+   * The prompt of card `id` closed without an answer from here: `state` (`stale` or `gone`) stays as a row only when the card showed one
+   * permission request or question. A notice names no request, and a card of a dialog or an unknown wait (`prompt: false`) was none: it is
+   * removed, so such waits never add rows. Returns the card (state `dropped` when removed), or undefined when it was closed already.
+   */
+  close(id, state) {
+    const found = this.cards.get(id);
+    const row = found && found.kind !== 'notice' && found.prompt !== false;
+    const moved = this.move(id, row ? state : 'dropped');
+    if (moved && !row) this.cards.delete(id);
+    return moved;
+  }
+
   gone(id) {
     return this.move(id, 'gone');
   }
@@ -414,5 +432,5 @@ class CardStore {
 }
 
 module.exports = {
-  notice, MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
+  NO_REQUEST, notice, MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
 };

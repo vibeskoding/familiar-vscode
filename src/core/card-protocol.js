@@ -38,6 +38,8 @@ const INBOUND = Object.freeze({
 const OUTBOUND = Object.freeze({
   'card.init': { notice: { enum: NOTICES } },
   'card.upsert': { card: 'object' },
+  // A card that closed and leaves no row (card-model.js `CardStore.close`).
+  'card.remove': { id: { string: CARD_ID_CHARS } },
   'card.notice': { notice: { enum: NOTICES } },
   // The state of the approvals button of the header (src/core/approvals.js): what the session is, why, and whether the key route is on.
   'card.approvals': { state: { enum: approvals.STATES }, route: { enum: approvals.ROUTES }, keys: 'boolean', attachable: 'boolean', all: { enum: approvals.ALL_STATES }, terminals: { enum: approvals.TERMINALS } },

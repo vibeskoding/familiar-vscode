@@ -588,6 +588,15 @@
     if (before && !OPEN_STATES.includes(card.state)) announce(card);
   }
 
+  function remove(id) {
+    const entry = entries.get(id);
+    if (!entry) return;
+    if (entry.node) entry.node.remove();
+    entries.delete(id);
+    dropDraft(id);
+    refresh();
+  }
+
   function reset(next) {
     for (const entry of entries.values()) if (entry.node) entry.node.remove();
     entries.clear();
@@ -696,6 +705,7 @@
   const handlers = {
     'card.init': (msg) => reset(Object.prototype.hasOwnProperty.call(NOTICES, msg.notice) ? msg.notice : 'none'),
     'card.upsert': (msg) => upsert(msg.card),
+    'card.remove': (msg) => remove(msg.id),
     'card.approvals'(msg) {
       const next = logic.approvalsOf(msg);
       if (next) showApprovals(next);

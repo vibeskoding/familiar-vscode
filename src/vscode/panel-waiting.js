@@ -73,7 +73,8 @@ class WaitingCards {
     const row = jobRow(rows);
     const situation = hint.classify(row);
     const open = this.openOf(rec);
-    if (situation === 'none') {
+    // `blocked` with no process is also how the listing shows every finished job whose process was reaped: not a request (no card, no row).
+    if (situation === 'none' || situation === 'blocked') {
       rec.unreadable = 0;
       for (const item of open.filter((c) => c.state !== 'sending')) this.retire(rec, item).catch(() => undefined);
       return;
@@ -117,7 +118,7 @@ class WaitingCards {
       if (shown && !reuse) await this.retire(rec, shown);
       const item = this.cardOf(rec, sessionId, { ...found, plan }, reuse ? shown.id : `${BigInt(this.now()) * 1000000n}-k${++this.seq}`);
       const keys = why ? [] : call.kind === 'permission' ? DENY_ONLY : KEYS[call.kind];
-      Object.assign(item, { since, source: 'waiting', signature, why, keys, hadKeys: keys.length > 0, unverified: !why && call.kind === 'permission', state: why ? 'pending' : 'checking' });
+      Object.assign(item, { since, prompt: !card.NO_REQUEST.includes(situation), source: 'waiting', signature, why, keys, hadKeys: keys.length > 0, unverified: !why && call.kind === 'permission', state: why ? 'pending' : 'checking' });
       rec.store.add(item);
       this.push(rec, item);
       if (!why) await this.settle(rec, item, 0);
@@ -184,7 +185,8 @@ class WaitingCards {
     } catch {
       done = false;
     }
-    this.move(rec, item, done ? 'gone' : 'stale');
+    const closed = rec.store.close(item.id, done ? 'gone' : 'stale');
+    if (closed) this.push(rec, closed);
   }
 
   move(rec, item, state) {

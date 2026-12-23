@@ -105,6 +105,25 @@ test('the card is retired when the file stops saying waiting: gone when the call
   }
 });
 
+test('no row for a request that is still open or that was never named: the same call drawn again replaces its card, a notice closes without one', async () => {
+  const { world, rec, terminal, pushed } = setup();
+  await terminal.consider(rec, []);
+  world.records.push({ ...use('t2', 'Bash', { command: 'ls' }), isSidechain: false });
+  world.found = null;
+  await terminal.consider(rec, []);
+  assert.equal(rec.store.all()[0].state, 'stale', 'the named request closed: one row');
+  const notice = setup({ records: [] });
+  for (let turn = 0; turn < 3; turn += 1) {
+    notice.world.found = WAITING;
+    await notice.terminal.consider(notice.rec, []);
+    notice.world.found = null;
+    await notice.terminal.consider(notice.rec, []);
+  }
+  assert.deepEqual(notice.rec.store.all(), []);
+  assert.equal(notice.pushed.at(-1).state, 'dropped');
+  assert.equal(pushed.filter((p) => p.state === 'dropped').length, 0);
+});
+
 test('a failed read changes nothing: no card is drawn, an open card stays, and nothing throws', async () => {
   const { world, rec, terminal } = setup();
   await terminal.consider(rec, []);

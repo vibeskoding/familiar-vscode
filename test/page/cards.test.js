@@ -271,6 +271,9 @@ test('R4: a request that waits in a session this panel cannot answer is drawn re
     await page.post({ type: 'card.upsert', card: { ...terminal, state: 'stale', outcome: 'This request is no longer open', resolvedAt: 1766000001000 } });
     await page.frames();
     assert.match(await page.evaluate("document.querySelector('.crd-done .crd-outcome').textContent"), /no longer open/);
+    await page.post({ type: 'card.remove', id: terminal.id });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelectorAll('#crd-list > *').length"), 0, 'a removed card leaves nothing');
   } finally { await page.close(); }
 });
 

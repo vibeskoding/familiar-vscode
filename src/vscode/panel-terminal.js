@@ -70,7 +70,12 @@ class TerminalCards {
     const { calls, complete } = await this.open.list(sessionId, { since: started ? started.startedAt : 0 });
     const picked = waitingRequest.pick({ situation: found.situation, calls, complete });
     const signature = JSON.stringify([picked.call && picked.call.id, calls.map((c) => [c.id, c.fingerprint])]);
-    for (const item of open.filter((c) => c.signature !== signature)) await this.retire(rec, item);
+    for (const item of open.filter((c) => c.signature !== signature)) {
+      // The same request is drawn again below (only what else is open changed): no row for a request that is still open.
+      const replaced = picked.call && item.callId === picked.call.id && rec.store.move(item.id, 'dropped');
+      if (replaced) this.push(rec, replaced);
+      else await this.retire(rec, item);
+    }
     if (rec.disposed || rec.store.pending().length) return;
     const { call } = picked;
     const id = `${BigInt(this.now()) * 1000000n}-${++this.seq}`;
@@ -93,7 +98,7 @@ class TerminalCards {
     } catch {
       done = false;
     }
-    const moved = rec.store.move(item.id, done ? 'gone' : 'stale');
+    const moved = rec.store.close(item.id, done ? 'gone' : 'stale');
     if (moved) this.push(rec, moved);
   }
 }

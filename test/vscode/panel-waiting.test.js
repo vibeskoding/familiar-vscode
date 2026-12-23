@@ -91,7 +91,6 @@ test('a waiting request that cannot be answered still gets one card with no key 
     ['row says question, call is a tool', {}, QUESTION_ROW, /cannot read which/],
     ['sandbox', {}, { ...WAITING, waitingFor: 'sandbox request' }, /dialog/],
     ['dialog', {}, { ...WAITING, waitingFor: 'dialog open' }, /dialog/],
-    ['mcp blocked shape', {}, { kind: 'background', state: 'blocked' }, /dialog/],
     ['no call, second look', { records: [] }, WAITING, /cannot read which/],
   ];
   for (const [name, options, row, why] of cases) {
@@ -510,5 +509,41 @@ test('the plan file is not read for any other prompt: another line, a question, 
     waiting.consider(rec, [row]);
     await settle();
     assert.equal(reads, 0, `${needs} ${row.waitingFor} ${records.length}`);
+  }
+});
+
+test('a finished job whose process is gone (state blocked, no status, no pid) is not a request: no card, and no row when it wakes', async () => {
+  const { rec, waiting, settle } = setup({ records: [] });
+  const reaped = { kind: 'background', state: 'blocked' };
+  for (let turn = 0; turn < 2; turn += 1) {
+    waiting.consider(rec, [reaped]);
+    await settle();
+    waiting.consider(rec, [reaped]);
+    await settle();
+    waiting.consider(rec, [{ ...IDLE, status: 'busy', state: 'working' }]);
+    await settle();
+  }
+  assert.equal(only(rec).length, 0);
+});
+
+test('a card that names no permission request leaves no row when it closes, however often the session waits again', async () => {
+  const cases = [
+    ['dialog', {}, { ...WAITING, waitingFor: 'dialog open' }],
+    ['unknown wait', {}, { ...WAITING, waitingFor: 'something new' }],
+    ['notice without a call', { records: [] }, WAITING],
+  ];
+  for (const [name, options, row] of cases) {
+    const { rec, waiting, settle, pushed } = setup(options);
+    for (let turn = 0; turn < 3; turn += 1) {
+      waiting.consider(rec, [row]);
+      await settle();
+      waiting.consider(rec, [row]);
+      await settle();
+      assert.equal(only(rec).length, 1, `${name}: the live card`);
+      waiting.consider(rec, [IDLE]);
+      await settle();
+      assert.equal(only(rec).length, 0, `${name}: closed`);
+      assert.equal(pushed.at(-1).state, 'dropped', `${name}: the page is told`);
+    }
   }
 });

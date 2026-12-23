@@ -545,7 +545,10 @@ class PanelCards {
   // ---------- what the spool reports ----------
 
   push(rec, item) {
-    this.panels.post(rec.entry, panelProtocol.message('card.upsert', { card: this.presented(rec, item) }));
+    const message = item.state === 'dropped'
+      ? panelProtocol.message('card.remove', { id: item.id })
+      : panelProtocol.message('card.upsert', { card: this.presented(rec, item) });
+    this.panels.post(rec.entry, message);
     this.syncApprovals(rec);
     if (item.kind === 'plan' && this.onPlanChange) this.onPlanChange(rec.entry);
   }

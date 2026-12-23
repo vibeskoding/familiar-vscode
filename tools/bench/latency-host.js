@@ -60,7 +60,9 @@ class FakeRig {
     this.cwd = path.join(dir, 'work');
     this.params = { lossMs, recordMs, turnMs, firstFrameMs };
     this.stateFile = path.join(dir, 'state.json');
-    this.program = path.join(dir, 'fake-cli.js');
+    this.script = path.join(dir, 'fake-cli.js');
+    // Windows cannot run a script file: the host runs an npm-style .cmd launcher as `node <entry>` (core/host.js, spawnPlan).
+    this.program = process.platform === 'win32' ? path.join(dir, 'fake-cli.cmd') : this.script;
     this.file = path.join(this.configDir, 'projects', this.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${SESSION_ID}.jsonl`);
     this.terminals = 0;
     this.busy = false;
@@ -72,7 +74,8 @@ class FakeRig {
     fs.mkdirSync(path.join(this.configDir, 'daemon', 'attach-journal'), { recursive: true });
     fs.writeFileSync(this.file, `${rec('user', { message: { role: 'user', content: 'start' }, cwd: this.cwd })}\n${rec('assistant', { message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`);
     this.setState('done', 'idle');
-    fs.writeFileSync(this.program, `#!/usr/bin/env node\nconst fs = require('fs');\nif (process.argv[2] === 'agents') process.stdout.write(fs.readFileSync(${JSON.stringify(this.stateFile)}, 'utf8'));\n`, { mode: 0o755 });
+    fs.writeFileSync(this.script, `#!/usr/bin/env node\nconst fs = require('fs');\nif (process.argv[2] === 'agents') process.stdout.write(fs.readFileSync(${JSON.stringify(this.stateFile)}, 'utf8'));\n`, { mode: 0o755 });
+    if (this.program !== this.script) fs.writeFileSync(this.program, `@node "%dp0%\\${path.basename(this.script)}" %*\r\n`);
   }
 
   setState(state, status) {

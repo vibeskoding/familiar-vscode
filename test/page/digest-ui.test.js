@@ -853,7 +853,7 @@ test('the item text is inline Markdown through the panel renderer: bold, code ch
     assert.equal(state.literal, true, 'raw HTML is shown as literal text');
     assert.equal(state.choice, 'bold');
     assert.ok(state.tags.every((tag) => ['p', 'strong', 'em', 'code', 'a', 'span', 'ul', 'ol', 'li'].includes(tag)), `only inline tags: ${state.tags}`);
-    await click(page, '.dgs-pop .dgs-text a[data-url]', 0, ', ctrlKey: true');
+    await click(page, '.dgs-pop .dgs-text a[data-url]', 0, `, ${browser.LINK.key}: true`);
     assert.deepEqual(raw.filter((m) => m.type === 'transcript.link').map((m) => m.url), ['https://example.com/a']);
     await clean(page);
   } finally {

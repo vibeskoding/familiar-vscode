@@ -100,12 +100,12 @@ test('shown relative to the session folder, posted as written; the tooltip has t
   try {
     const by = async (orig) => (await links(page)).find((l) => l.orig === orig);
     const inside = await by('/w/repo/src/webview/list.js');
-    assert.deepEqual([inside.text, inside.path, inside.title], ['src/webview/list.js', '/w/repo/src/webview/list.js', '/w/repo/src/webview/list.js\nCtrl+click to open']);
+    assert.deepEqual([inside.text, inside.path, inside.title], ['src/webview/list.js', '/w/repo/src/webview/list.js', `/w/repo/src/webview/list.js\n${browser.LINK.hint}+click to open`]);
     assert.equal((await by('~/x/y.md')).text, '~/x/y.md');
     assert.equal((await by('/etc/passwd')).text, '/etc/passwd');
     assert.equal((await by('../../../../etc/shadow')).text, '../../../../etc/shadow');
     const rel = await by('src/core/model.js:12:5');
-    assert.deepEqual([rel.text, rel.path, rel.line, rel.col, rel.title], ['src/core/model.js:12:5', 'src/core/model.js', '12', '5', '/w/repo/src/core/model.js:12\nCtrl+click to open']);
+    assert.deepEqual([rel.text, rel.path, rel.line, rel.col, rel.title], ['src/core/model.js:12:5', 'src/core/model.js', '12', '5', `/w/repo/src/core/model.js:12\n${browser.LINK.hint}+click to open`]);
     const home = await by('/w/repo/media/panel/panel.js');
     assert.equal(home.text, 'media/panel/panel.js');
   } finally {

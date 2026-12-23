@@ -19,6 +19,14 @@ const CALL_TIMEOUT_MS = 30000;
 const BUILD_TIMEOUT_MS = 120000;
 const PROTOCOL = 1;
 
+/**
+ * The link modifier of the machine the browser runs on (src/core/link-gesture.js): Cmd on macOS, Ctrl elsewhere. `key` and `other` are the
+ * event properties that open a link and do not, `bit` and `otherBit` the same for the DevTools protocol, `hint` and `alt` the tooltip names.
+ */
+const LINK = Object.freeze(process.platform === 'darwin'
+  ? { key: 'metaKey', other: 'ctrlKey', bit: 4, otherBit: 2, hint: 'Cmd', alt: 'Option' }
+  : { key: 'ctrlKey', other: 'metaKey', bit: 2, otherBit: 4, hint: 'Ctrl', alt: 'Alt' });
+
 /** The browser executable to use, or undefined. */
 function findBrowser() {
   if (process.env.FAMILIAR_BROWSER) return fs.existsSync(process.env.FAMILIAR_BROWSER) ? process.env.FAMILIAR_BROWSER : undefined;
@@ -148,6 +156,8 @@ async function launchBrowser(executable, { ttlMs = 600000 } = {}) {
       clearTimeout(ttl);
       try { socket.close(); } catch { /* closed */ }
       await stop();
+      // A helper the browser left running (GoogleUpdater on macOS) inherited stderr: an open pipe kept the test file alive for minutes.
+      child.stderr.destroy();
     },
   };
 }
@@ -269,9 +279,13 @@ async function openPage(browser, server, { width = 1000, height = 800, dpr = 1, 
   await page.send('Page.enable');
   await page.send('Runtime.enable');
   await page.send('Performance.enable');
+  // Motion is on unless a test asks otherwise: the Windows runner has animations off, which the browser reports as reduced motion.
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
   await page.send('Runtime.addBinding', { name: '__hostPost' });
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `${PRELUDE}\naddEventListener('DOMContentLoaded', () => document.body.classList.add('${theme}'));` });
+  // The theme class is on the body before any script of the page runs, as in Visual Studio Code: the observer fires between parsing and the first script.
+  const themed = `new MutationObserver((_, o) => { if (document.body) { document.body.classList.add('${theme}'); o.disconnect(); } }).observe(document, { childList: true, subtree: true });`;
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `${PRELUDE}\n${themed}` });
   return page;
 }
 
@@ -292,4 +306,4 @@ function requireBrowser(test, executable) {
   }
 }
 
-module.exports = { requireBrowser, findBrowser, ensureBuilt, launchBrowser, startServer, openPage, load, PROTOCOL, REPO, os };
+module.exports = { requireBrowser, findBrowser, ensureBuilt, launchBrowser, startServer, openPage, load, PROTOCOL, REPO, LINK, os };

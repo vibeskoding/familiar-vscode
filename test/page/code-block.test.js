@@ -116,7 +116,7 @@ test('paths and addresses in a highlighted block are links with the two looks; a
     await page.evaluate("(() => { for (const s of ['.code-body .fpath[data-linked]', '.code-body a.code-url']) { const e = document.querySelector(s); e.click = undefined; e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); } return true; })()");
     await page.frames();
     assert.equal(sent(stand, 'file.open').length + sent(stand, 'transcript.link').length, 0);
-    await page.evaluate("(() => { for (const s of ['.code-body .fpath[data-linked]', '.code-body a.code-url']) document.querySelector(s).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ctrlKey: true })); return true; })()");
+    await page.evaluate(`(() => { for (const s of ['.code-body .fpath[data-linked]', '.code-body a.code-url']) document.querySelector(s).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ${browser.LINK.key}: true })); return true; })()`);
     await page.frames();
     assert.deepEqual([sent(stand, 'file.open')[0].path, sent(stand, 'file.open')[0].line, sent(stand, 'transcript.link')[0].url], ['src/core/model.js', 12, 'https://example.test/docs/a.js']);
   } finally {

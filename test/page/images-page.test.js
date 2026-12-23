@@ -27,11 +27,14 @@ function folders() {
   return { base, cwd };
 }
 
+/** A path as a Markdown link destination: a backslash before punctuation is an escape there (`\\.cache`), so Windows paths take slashes. */
+const inMarkdown = (file) => file.split(path.sep).join('/');
+
 function reply({ base }) {
   const t = new Transcript();
   t.user('show');
   t.text([
-    'Inside: ![inside chart](in.png)', `Outside: ![outside](${path.join(base, 'out.png')})`, `Not a picture: ![fake](${path.join(base, 'notes.png')})`,
+    'Inside: ![inside chart](in.png)', `Outside: ![outside](${inMarkdown(path.join(base, 'out.png'))})`, `Not a picture: ![fake](${inMarkdown(path.join(base, 'notes.png'))})`,
     'Remote: ![remote](https://evil.test/p.png)', 'Missing: ![gone](none.png)', `\`\`\`svg\n${SVG}\n\`\`\``, `\`\`\`svg\n${HOSTILE}\n\`\`\``, '```svg\n<svg><nope\n```',
   ].join('\n\n'));
   return t;

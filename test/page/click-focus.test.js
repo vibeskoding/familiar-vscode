@@ -85,7 +85,7 @@ test('a control, a modifier, a double click, a drag, a selection and a click tha
     const cases = {
       bubble: async () => click(page, await centre(page, '.tx-item.user .bubble')),
       control: async () => click(page, await centre(page, '#history')),
-      modifier: () => click(page, spot, { modifiers: 2 }),
+      modifier: () => click(page, spot, { modifiers: browser.LINK.bit }),
       drag: () => click(page, spot, { to: { x: spot.x + 80, y: spot.y } }),
       selection: async () => {
         await page.evaluate("(window.getSelection().selectAllChildren(document.querySelector('.tx-item.user .bubble')), true)");

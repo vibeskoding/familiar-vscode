@@ -32,8 +32,8 @@ test.after(async () => {
 
 const REPLY = 'Folder `src/vscode`, file `src/core/model.js`, gone `src/nope/x`, plain `npm test`, site [docs](https://example.test/d), mention below.';
 const ALT = 1;
-const CTRL = 2;
-const META = 4;
+const OPEN = browser.LINK.bit;
+const OTHER = browser.LINK.otherBit;
 
 async function open({ platform } = {}) {
   const t = new Transcript();
@@ -66,11 +66,11 @@ async function press(page, expression, modifiers = 0) {
 test('a plain click opens nothing; Ctrl+click opens a path, a folder and an address; Cmd and Alt do not', { skip }, async () => {
   const { page, stand, done } = await open();
   try {
-    for (const target of [FILE, URL_LINK]) for (const modifiers of [0, META, ALT]) await press(page, target, modifiers);
+    for (const target of [FILE, URL_LINK]) for (const modifiers of [0, OTHER, ALT]) await press(page, target, modifiers);
     assert.deepEqual(opened(stand), []);
-    await press(page, FILE, CTRL);
-    await press(page, "document.querySelector('code.fpath[data-linked=dir]')", CTRL);
-    await press(page, URL_LINK, CTRL);
+    await press(page, FILE, OPEN);
+    await press(page, "document.querySelector('code.fpath[data-linked=dir]')", OPEN);
+    await press(page, URL_LINK, OPEN);
     assert.deepEqual(opened(stand), ['src/core/model.js', 'src/vscode', 'https://example.test/d']);
     assert.ok(stand.received.every((m) => protocol.parseInbound({ v: 1, ...m }).ok !== false || m.type !== 'file.open'));
   } finally {
@@ -85,8 +85,8 @@ test('on macOS Cmd+click opens and Ctrl does not', { skip }, async () => {
     await page.evaluate(`${URL_LINK}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ctrlKey: true }))`);
     await page.frames();
     assert.deepEqual(opened(stand), []);
-    await press(page, FILE, META);
-    await press(page, URL_LINK, META);
+    await press(page, FILE, 4);
+    await press(page, URL_LINK, 4);
     assert.deepEqual(opened(stand), ['src/core/model.js', 'https://example.test/d']);
     await page.evaluate(`${URL_LINK}.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
     assert.match(await page.evaluate(`${URL_LINK}.title`), /\nCmd\+click to open$/);
@@ -100,11 +100,11 @@ test('with editor.multiCursorModifier ctrlCmd the modifier is Alt, at once', { s
   try {
     await page.post(protocol.message('file.paths', { cwd: stand.cwd, home: stand.home, multiCursor: 'ctrlCmd' }));
     await page.frames();
-    await press(page, FILE, CTRL);
+    await press(page, FILE, OPEN);
     assert.deepEqual(opened(stand), []);
     await press(page, FILE, ALT);
     assert.deepEqual(opened(stand), ['src/core/model.js']);
-    assert.match(await page.evaluate(`${FILE}.title`), /\nAlt\+click to open$/);
+    assert.ok((await page.evaluate(`${FILE}.title`)).endsWith(`\n${browser.LINK.alt}+click to open`));
   } finally {
     await done();
   }
@@ -119,13 +119,13 @@ test('Enter on a focused link opens it; the tooltips say the modifier; holding i
       await page.frames();
     }
     assert.deepEqual(opened(stand), ['src/core/model.js', 'https://example.test/d']);
-    assert.match(await page.evaluate(`${FILE}.title`), /model\.js\nCtrl\+click to open$/);
-    assert.equal(await page.evaluate(`${URL_LINK}.title`), 'https://example.test/d\nCtrl+click to open');
+    assert.ok((await page.evaluate(`${FILE}.title`)).endsWith(`model.js\n${browser.LINK.hint}+click to open`));
+    assert.equal(await page.evaluate(`${URL_LINK}.title`), `https://example.test/d\n${browser.LINK.hint}+click to open`);
     const { x, y } = await page.evaluate(`(() => { const r = ${FILE}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     const look = `(() => { const s = getComputedStyle(${FILE}); return [s.cursor, s.textDecorationStyle]; })()`;
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     assert.deepEqual(await page.evaluate(look), ['auto', 'dotted']);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 1, y, modifiers: CTRL });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 1, y, modifiers: OPEN });
     assert.deepEqual(await page.evaluate(look), ['pointer', 'solid']);
   } finally {
     await done();

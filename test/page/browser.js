@@ -156,8 +156,9 @@ async function launchBrowser(executable, { ttlMs = 600000 } = {}) {
       clearTimeout(ttl);
       try { socket.close(); } catch { /* closed */ }
       await stop();
-      // A helper the browser left running (GoogleUpdater on macOS) inherited stderr: an open pipe kept the test file alive for minutes.
-      child.stderr.destroy();
+      // macOS: a helper the browser leaves running (GoogleUpdater) inherited stderr, and the open pipe kept the test file alive for minutes.
+      // Elsewhere the wait for the pipe stays: it lets the browser's processes end before the next test file starts.
+      if (process.platform === 'darwin') child.stderr.destroy();
     },
   };
 }

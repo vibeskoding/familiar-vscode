@@ -43,6 +43,13 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
   }
 
   describe('the mode picker (FC-CMP-16)', () => {
+    /** Waits for the press at the fake attach; a failure names what the attach did see and what the user was told. */
+    const pressed = () => waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS }).catch(async (err) => {
+      const attached = session.attachLog().map((e) => `${e.at} ${e.kind} ${e.frame || ''} ${e.pid || ''}`);
+      const calls = session.cliCalls().filter((c) => c.args[0] === 'attach').map((c) => c.at);
+      const told = await page.inner((d) => d.getElementById('composer-region').innerText);
+      throw new Error(`${err.message}\nattach calls: ${JSON.stringify(calls)}\nattach log: ${JSON.stringify(attached)}\ncomposer: ${JSON.stringify(told)}`);
+    });
     const modeSeed = (t) => {
       basicConversation(t);
       t.permissionMode('default');
@@ -111,7 +118,7 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
       const confirm = again.buttons.find((b) => !/cancel/i.test(b));
       assert.ok(confirm, `a confirming button: ${JSON.stringify(again.buttons)}`);
       assert.equal(await answer(again, confirm), true);
-      await waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS });
+      await pressed();
       assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
     });
 
@@ -128,7 +135,7 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
       await pickNext();
       const asked = await waitFor('the host to ask', question);
       assert.equal(await answer(asked, asked.buttons.find((b) => !/cancel/i.test(b))), true);
-      await waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS });
+      await pressed();
       // Where screens can be read at all (Linux, macOS) every row stays enabled; this fake session's screen says no mode, so the press could not be
       // confirmed and the host holds the lock: choosing again presses nothing and says why.
       await page.click('#cmp-mode');

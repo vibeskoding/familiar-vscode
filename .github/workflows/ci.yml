@@ -186,6 +186,7 @@ jobs:
             .cache/e2e/run-*/hung-window.png
             .cache/e2e/run-*/*.png
             .cache/e2e/run-*/fake-claude-calls.jsonl
+            .cache/e2e/run-*/fake-claude-state.json.attach.jsonl
             .cache/e2e/run-*/chat-panel-uris.txt
             .cache/e2e/run-*/user-data/logs/**
             .cache/e2e/run-*/reload/user-data/logs/**

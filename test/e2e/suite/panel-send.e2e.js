@@ -105,14 +105,16 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await sendText('First message');
     await waitFor('the first paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     const bytesAt = () => Date.parse(session.attachLog().find((e) => e.kind === 'bytes').at);
-    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()) || killed(), { timeoutMs: SEND_BOUND_MS });
+    // When the attach ended: its own `detach` record, or on Windows (no record there) the moment its process was seen gone.
+    const logged = () => session.attachLog().find((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt());
+    const detachAt = await waitFor('the attach to end', () => (logged() ? Date.parse(logged().at) : killed() && Date.now()), { timeoutMs: SEND_BOUND_MS });
     const attachAt = Date.parse(session.attachLog().find((e) => e.kind === 'attach').at);
-    const detachAt = Date.parse(session.attachLog().find((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()).at);
     assert.ok(attachAt < bytesAt() && bytesAt() < detachAt, 'attach, then the bytes, then the end');
     assert.ok(detachAt - attachAt < SETTLE_AND_CONFIRM_MS + WATCH_AND_LISTING_MS, 'it lived for the settle, the confirmation and one look at the session, not for an idle time');
     await sendText('Second message');
     await waitFor('the second paste', () => frames().filter((f) => f.frame === 'paste').length === 2, { timeoutMs: SEND_BOUND_MS });
-    await waitFor('the second attach to end', () => session.attachLog().filter((e) => e.kind === 'detach').length === 2, { timeoutMs: SEND_BOUND_MS });
+    const attaches = () => session.attachLog().filter((e) => e.kind === 'attach').length;
+    await waitFor('the second attach to end', () => (process.platform === 'win32' ? attaches() === 2 && killed() : session.attachLog().filter((e) => e.kind === 'detach').length === 2), { timeoutMs: SEND_BOUND_MS });
     assert.equal(session.attachLog().filter((e) => e.kind === 'attach').length, 2, 'one attach per send when the sends are apart');
   });
 

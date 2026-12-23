@@ -4,6 +4,8 @@
 // literal text. Everything goes through the same closed list of tags as the rest of the Markdown (markdown.js). The state of one parse
 // lives in the closure and is reset by the preprocess hook. Complexity: O(length of the text) for a parse; O(notes) to jump.
 
+const { paragraphWindow } = require('./markdown-limits');
+
 /** Longest note name taken (a name is a word of letters, digits and punctuation without spaces or a closing bracket). */
 const NAME = '[^\\]\\s]{1,64}';
 const DEFINITION = new RegExp(`^\\[\\^(${NAME})\\]:[ \\t]*([^\\n]*(?:\\n(?:[ \\t]{2,}|\\t)[^\\n]*)*)(?:\\n|$)`);
@@ -16,11 +18,15 @@ function footnotes(t, escapeHtml) {
   let notes = new Map();
   let order = [];
 
+  /** The number of each note in order of first use: a map, as a search of `order` per reference is quadratic over many notes. */
+  let numbers = new Map();
+
   const numberOf = (id) => {
-    const found = order.indexOf(id);
-    if (found >= 0) return found + 1;
-    order.push(id);
-    return order.length;
+    if (!numbers.has(id)) {
+      order.push(id);
+      numbers.set(id, order.length);
+    }
+    return numbers.get(id);
   };
 
   return {
@@ -28,8 +34,12 @@ function footnotes(t, escapeHtml) {
       {
         name: 'footnoteDef',
         level: 'block',
-        // Only at the start of a line: a cut inside a line would split the paragraph there.
-        start: (src) => { const i = src.search(/\n\[\^/); return i < 0 ? undefined : i + 1; },
+        // Only at the start of a line: a cut inside a line would split the paragraph there. Searched inside the paragraph only, so a text of
+        // many paragraphs is not read again for each one.
+        start(src) {
+          const i = paragraphWindow(this.lexer, src).indexOf('\n[^');
+          return i < 0 ? undefined : i + 1;
+        },
         tokenizer(src) {
           const match = DEFINITION.exec(src);
           if (!match) return undefined;
@@ -44,7 +54,8 @@ function footnotes(t, escapeHtml) {
       {
         name: 'footnoteRef',
         level: 'inline',
-        start: (src) => { const i = src.indexOf('[^'); return i < 0 ? undefined : i; },
+        // No `start`: marked's plain text always stops in front of a `[`, so the tokenizer gets its turn there. A search for `[^` here would read
+        // the rest of the reply once per piece of text.
         tokenizer(src) {
           const match = REFERENCE.exec(src);
           if (!match || !defined.has(match[1])) return undefined;
@@ -62,6 +73,7 @@ function footnotes(t, escapeHtml) {
         defined = new Set([...source.matchAll(DEFINITION_LINES)].map((m) => m[1]));
         notes = new Map();
         order = [];
+        numbers = new Map();
         return source;
       },
       postprocess(html) {

@@ -273,6 +273,7 @@ const COPY = Object.freeze({
   'tbl.copy': 'Copy as Markdown',
   'tbl.showAll': 'Show all {n} rows',
   'tbl.showLess': 'Show fewer rows',
+  'tbl.tooWide': 'A table of {columns} columns and {rows} rows is too large to draw; here is its source.',
   'code.copy': 'Copy code',
   'code.wrap': 'Wrap lines',
   'code.open': 'Open in editor',

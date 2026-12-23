@@ -87,7 +87,7 @@ test('a terminal step names the command whose screen it shows', async () => {
   }
 });
 
-test('export asks how, clear asks first, help and report open a page, terminal and settings open', async () => {
+test('export asks how, clear asks first, help opens a page, terminal and settings open', async () => {
   const input = makeInput();
   const { t, panel } = await open(input);
   try {
@@ -96,12 +96,35 @@ test('export asks how, clear asks first, help and report open a page, terminal a
     run(panel, 'clear');
     await waitFor(() => t.fake.state.messages.length > 0, 'the clear question');
     run(panel, 'help');
-    run(panel, 'report');
-    await waitFor(() => t.fake.state.opened.length === 2, 'two pages');
+    await waitFor(() => t.fake.state.opened.length === 1, 'the help page');
     run(panel, 'extSettings');
     await waitFor(() => t.fake.state.executed.some((c) => c[0] === 'workbench.action.openSettings'), 'the settings');
     assert.deepEqual(input.sent, [], 'nothing was typed: clear waits for its answer');
   } finally {
+    t.cleanup();
+  }
+});
+
+test('Report a problem opens the Report Issue dialog in the chat it was chosen in; with reporting off, the plain issue page', async () => {
+  const { t, panel } = await open(makeInput());
+  const { Reporter } = require('../../src/vscode/report'); // needs the fake editor setup() installed
+  const reporter = new Reporter({ context: t.context, probe: {}, panels: t.panels });
+  t.panels.reporter = reporter;
+  try {
+    const other = await t.open(2);
+    run(panel, 'report');
+    await waitFor(() => panel.got('report.show').length === 1, 'the dialog');
+    assert.equal(panel.got('report.show')[0].feature, 'other');
+    assert.equal(other.got('report.show').length, 0);
+    assert.deepEqual(t.fake.state.opened, []);
+    t.fake.state.userSettings['familiar.reportIssue.enabled'] = false;
+    reporter.apply();
+    run(panel, 'report');
+    await waitFor(() => t.fake.state.opened.length === 1, 'the issue page');
+    assert.deepEqual(t.fake.state.opened, ['https://github.com/vibeskoding/familiar-vscode/issues/new']);
+    assert.equal(panel.got('report.show').length, 1);
+  } finally {
+    reporter.dispose();
     t.cleanup();
   }
 });

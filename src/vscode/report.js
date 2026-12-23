@@ -109,24 +109,22 @@ class Reporter {
   // ---------- the dialog ----------
 
   /**
-   * Open the dialog, on the problem `code` or the newest one of `feature`: in the active chat tab, else in a tab of its own.
-   * Does nothing when reporting is off.
+   * Open the dialog, on the problem `code` or the newest one of `feature`: in the chat tab `entry` (the active one by default),
+   * else in a tab of its own. Does nothing when reporting is off; returns whether it opened.
    */
-  show({ code, feature } = {}) {
-    if (!isEnabled()) return;
+  show({ code, feature, entry = this.panels.activeEntry() } = {}) {
+    if (!isEnabled()) return false;
     const wanted = message('report.show', { ...(code ? { code } : {}), ...(FEATURE_IDS.includes(feature) ? { feature } : {}) });
-    const entry = this.panels.activeEntry();
     if (entry) {
       this.panels.post(entry, wanted);
-      return;
+      return true;
     }
     this.wanted = wanted;
     if (this.tab) {
       this.tab.reveal();
       this.postTab(wanted);
-      return;
-    }
-    this.openTab();
+    } else this.openTab();
+    return true;
   }
 
   openTab() {

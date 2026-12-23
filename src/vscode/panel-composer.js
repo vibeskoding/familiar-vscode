@@ -1382,7 +1382,8 @@ class PanelComposer {
     else if (name === 'export') await this.exportSession(entry);
     else if (name === 'clear') await this.clearSession(entry);
     else if (name === 'help') await vscode.env.openExternal(vscode.Uri.parse(HELP_URL));
-    else if (name === 'report') await vscode.env.openExternal(vscode.Uri.parse(REPORT_URL));
+    // The Report Issue dialog in this chat; with reporting off, the plain issue page.
+    else if (name === 'report' && !this.panels.openReport(entry)) await vscode.env.openExternal(vscode.Uri.parse(REPORT_URL));
   }
 
   // ---------- attachments ----------

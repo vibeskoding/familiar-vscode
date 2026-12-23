@@ -180,11 +180,26 @@ function watching(rows = []) {
     events, life: t.life, configDir, list: async () => rows, settleMs: 5, coalesceMs: 5,
     sessionOfJob: (id) => (id === 'abcd0001' ? panelSid(1) : undefined),
   });
+  // The watchers hand their work to these three; keeping its promises lets a test wait for the work itself, however slow the file system is.
+  const running = [];
+  for (const name of ['jobWritten', 'jobGone', 'transcriptGone']) {
+    const handle = watch[name].bind(watch);
+    watch[name] = (file) => {
+      const done = handle(file);
+      running.push(done);
+      return done;
+    };
+  }
+  const settled = async () => {
+    await Promise.all(running.splice(0));
+    // A `changed` held back by the coalescing window goes out when the window ends.
+    await waitFor(() => !watch.quiet, 'the held-back change to go out');
+  };
   const disposables = watch.start();
   const [projects, jobs] = t.fake.state.watchers.slice(-2);
   const uri = (...parts) => t.fake.vscode.Uri.file(path.join(configDir, ...parts));
   return {
-    watch, events, seen, configDir, projects, jobs, uri,
+    watch, events, seen, configDir, projects, jobs, uri, settled,
     gone: () => seen.filter((e) => e.type === 'gone').map((e) => [e.sessionId, e.reason]),
     cleanup() {
       for (const d of disposables) d.dispose();
@@ -192,7 +207,6 @@ function watching(rows = []) {
     },
   };
 }
-const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 test('a transcript deleted outside is a delete; one that only moved (/cd) is not', async () => {
   const w = watching();
@@ -202,7 +216,7 @@ test('a transcript deleted outside is a delete; one that only moved (/cd) is not
     w.projects.deleted.fire(w.uri('projects', 'p', `${panelSid(2)}.jsonl`));
     w.projects.deleted.fire(w.uri('projects', 'p', `${panelSid(1)}.jsonl`));
     w.projects.deleted.fire(w.uri('projects', 'p', 'not-a-session.jsonl'));
-    await settled();
+    await w.settled();
     assert.deepEqual(w.gone(), [[panelSid(1), REASONS.deleted]]);
   } finally {
     w.cleanup();
@@ -223,7 +237,7 @@ test('a job removed outside is a dismiss; not when Familiar removed it, when it 
       prepare(w);
       w.jobs.deleted.fire(w.uri('jobs', 'abcd0001'));
       w.jobs.deleted.fire(w.uri('jobs', 'abcd0001', 'timeline.jsonl'));
-      await settled();
+      await w.settled();
       assert.deepEqual(w.gone(), expected, name);
     } finally {
       w.cleanup();
@@ -240,7 +254,7 @@ test('a job state write is a change only when its name, state, session or folder
       fs.writeFileSync(file, JSON.stringify(state));
       const before = w.seen.length;
       w.jobs.changed.fire(w.uri('jobs', 'abcd0001', 'state.json'));
-      await settled();
+      await w.settled();
       return w.seen.length - before;
     };
     assert.equal(await write({ sessionId: panelSid(1), name: 'a', state: 'working' }), 1);

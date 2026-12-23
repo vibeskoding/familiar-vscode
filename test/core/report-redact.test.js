@@ -45,6 +45,29 @@ test('secret rules run before extra classes: hiding a word that names a secret d
   for (const text of ['password: Zq7canary', 'Reset password: Zq7canary']) assert.doesNotMatch(redactReport(text, vectors.context, extra), /canary|password/i);
 });
 
+test('normalisation only adds redaction: with controls and width forms put anywhere, nothing the plain rules take out survives', () => {
+  const inserts = ['\0', '\f', '\x0b', '\x85', '\x1b[0m', '\u200b', '\u2063', '\u00b4', '\u00a8', '\uff41', '\uff1d', ' ', '\n'];
+  // The rules on the text as it is: what Familiar took out before any normalisation.
+  const plainRules = (text) => CLASSES.filter((c) => !['short-token', 'wrapped-token'].includes(c.id))
+    .reduce((out, c) => c.rules(vectors.context).reduce((t, [pattern, mark]) => t.replace(pattern, mark), out), text);
+  const seen = (text) => text.replace(/\[[a-z-]+\]/g, ' ').replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC');
+  const words = (text) => seen(text).match(/[A-Za-z0-9]{4,}/g) || [];
+  let state = 1;
+  const next = (n) => (state = (state * 48271) % 2147483647) % n;
+  for (const v of vectors.redact) {
+    for (let round = 0; round < 60; round += 1) {
+      let text = v.in;
+      for (let i = next(3); i >= 0; i -= 1) {
+        const at = next(text.length + 1);
+        text = text.slice(0, at) + inserts[next(inserts.length)] + text.slice(at);
+      }
+      const before = seen(plainRules(text));
+      const after = seen(redactReport(text, vectors.context));
+      for (const word of words(text)) if (!before.includes(word)) assert.ok(!after.includes(word), `${JSON.stringify(text)} shows ${word}`);
+    }
+  }
+});
+
 test('every hostile 64k text is redacted quickly', () => {
   const units = ['\x1b[', '\x1b]', '\x1b]8;', 'ghp_ ', 'ghp_a1b2 ', 'sk-ant- a1b2\n', 'eyJaaaa.', 'eyJaaaa \n', 'eyJ', 'pw ', 'tskey-', '\uFDFA', '\u200b', ' \n', 'a1b2 '];
   for (const unit of units) {

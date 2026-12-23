@@ -30,20 +30,18 @@ function ownHome({ home }) {
 const MIN_SPLIT_BODY = 8;
 /** A piece after the break: letters with digits, or 12 or more in both cases, so an ordinary word after `ghp_` stays. */
 const PIECE = '(?=[A-Za-z_-]{0,200}\\d)(?=[0-9_-]{0,200}[A-Za-z])|(?=[A-Za-z0-9_-]{12})(?=[A-Z0-9_-]{0,200}[a-z])(?=[a-z0-9_-]{0,200}[A-Z])';
-const SPLIT_TOKEN = new RegExp(`(?<![A-Za-z0-9_])(gh[pousr]_|sk-ant-)[A-Za-z0-9_-]{0,200}(?:[ \\t\\n]{1,8}(?:${PIECE})[A-Za-z0-9_-]{4,200}){1,4}`, 'g');
+/** Not a piece: the name of the next line (a `:` or `=` follows it) or a word that names a secret. */
+const NAME = '(?![A-Za-z0-9_-]{0,200}["\']?[ \\t]{0,8}[:=])(?![A-Za-z0-9_-]{0,80}(?:[Pp][Aa][Ss][Ss][Ww](?:[Oo][Rr])?[Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]))';
+const SPLIT_TOKEN = new RegExp(`(?<![A-Za-z0-9_])(gh[pousr]_|sk-ant-)[A-Za-z0-9_-]{0,200}(?:[ \\t\\n]{1,8}${NAME}(?:${PIECE})[A-Za-z0-9_-]{4,200}(?![A-Za-z0-9_-])){1,4}`, 'g');
 const joinedToken = (run, prefix) => (run.slice(prefix.length).replace(/\s+/g, '').length >= MIN_SPLIT_BODY ? HIDDEN : run);
 
 const CLASSES = Object.freeze([
   // First: what is written to slip past a rule (a full-width colon, an invisible character inside a word) is made plain.
-  // Terminal sequences (OSC, CSI, charset) and every other C0 or C1 control but tab and newline go.
-  fixed('plain-text', [/\r\n?/g, '\n'],
-    [/(?:\x1B\]|\x9D)[^\x07\x1B\x9C\n]{0,4096}(?:\x07|\x1B\\|\x9C)?/g, ''],
-    [/(?:\x1B\[|\x9B)[0-?]{0,64}[ -/]{0,8}[@-~]/g, ''],
-    [/\x1B(?:[()][A-Za-z0-9]|[=>78])/g, ''],
-    [/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, ''],
-    [/ /g, ' '], [/(?<![ \t])[ \t]{2,}(?=[:=])/g, ' '], [/([:=]>?)[ \t]{2,}/g, '$1 '], [/(?<=[A-Za-z])[\u00AD\u200B-\u200D\u2060\uFEFF]+(?=[A-Za-z])/g, ''], [/\uFF1A/g, ':'], [/\uFF1D/g, '=']),
+  fixed('plain-text', [/\u00A0/g, ' '], [/(?<![ \t])[ \t]{2,}(?=[:=])/g, ' '], [/([:=]>?)[ \t]{2,}/g, '$1 '], [/(?<=[A-Za-z])[\u00AD\u200B-\u200D\u2060\uFEFF]+(?=[A-Za-z])/g, ''], [/\uFF1A/g, ':'], [/\uFF1D/g, '=']),
   fixed('private-key', [/-----BEGIN [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----|$)/g, HIDDEN]),
-  // Before every rule that takes the rest of a line, which would take the first half only and leave the second.
+  // Short and newer token shapes. In a pass of its own, so that taking one never shortens a long run another rule counts.
+  fixed('short-token', [/\b(?:gh[pousr]_[A-Za-z0-9]{4,}|tskey-[A-Za-z0-9-]{8,}|do[opr]_v1_[A-Za-z0-9]{8,})/g, HIDDEN]),
+  // Matched in a pass of its own (see `redactReport`): it sees both halves before a rule takes the first one.
   fixed('wrapped-token',
     [SPLIT_TOKEN, joinedToken],
     // A JWT broken at a dot.
@@ -121,7 +119,7 @@ const CLASSES = Object.freeze([
     [/(--?(?:password|passwd|token|secret|api-key)[ \t]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/((?:^|[ \t])(?:-u|--user)[ \t]{1,8}[^\s:]{1,128}:)[^\s]+/gm, `$1${HIDDEN}`],
     [/(\b(?:mysql|mysqldump|mariadb)\b[^\r\n]{0,200}?[ \t]-p)[^\s]+/g, `$1${HIDDEN}`]),
-  fixed('known-token', [/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{4,}|tskey-[A-Za-z0-9-]{8,}|do[opr]_v1_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|glpat-[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{8,}|ovsx[a-z]{0,4}_[A-Za-z0-9_-]{8,}|xox[abposr]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}|AIza[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9._-]{8,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|AGE-SECRET-KEY-1[A-Z0-9]+)/g, HIDDEN]),
+  fixed('known-token', [/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|glpat-[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{8,}|ovsx[a-z]{0,4}_[A-Za-z0-9_-]{8,}|xox[abposr]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}|AIza[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9._-]{8,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|AGE-SECRET-KEY-1[A-Z0-9]+)/g, HIDDEN]),
   fixed('jwt', [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g, HIDDEN]),
   // A bare base64 key with slashes (an AWS secret key has no prefix): a long run holding digits and both cases.
   fixed('base64-run', [/(?<![A-Za-z0-9/+])[A-Za-z0-9/+]{28,}={0,2}/g, (run) => (/\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run) ? HIDDEN : run)]),
@@ -153,35 +151,165 @@ const CLASSES = Object.freeze([
   fixed('long-run', [/[A-Za-z0-9_+=-]{28,}/g, (run) => (/[A-Za-z]/.test(run) && (run.length >= 32 || /\d/.test(run)) ? HIDDEN : run)]),
 ]);
 
-/** `text` after every rule of `classes`, in order. */
-function apply(classes, text, context) {
-  let out = text;
+/** Terminal sequences (OSC, CSI, charset): a terminal draws nothing for them. */
+const SEQUENCES = [/(?:\x1B\]|\x9D)[^\x07\x1B\x9C\n]{0,4096}(?:\x07|\x1B\\|\x9C)?|(?:\x1B\[|\x9B)[0-?]{0,64}[ -/]{0,8}[@-~]|\x1B(?:[()][A-Za-z0-9]|[=>78])/g, ''];
+/** C0 and C1 controls but tab and newline. */
+const CONTROLS = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
+/** A look-alike is made plain (NFKC), unless that would put a space into a value and end it early. */
+const plainForm = (run) => {
+  const plain = run.normalize('NFKC');
+  return /\s/.test(plain) && !/\s/.test(run) ? run : plain;
+};
+const LOOK_ALIKES = [/[^\x00-\x7F]\p{M}{0,32}|[\x00-\x7F]\p{M}{1,32}/gu, plainForm];
+const IGNORABLES = [/\p{Default_Ignorable_Code_Point}/gu, ''];
+/** A mark in a replacement; what stands before and after it is kept text. */
+const MARK = /\[[a-z-]{2,20}\]|~/g;
+
+const sharedStart = (a, b) => {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n += 1;
+  return n;
+};
+const sharedEnd = (a, b, max) => {
+  let n = 0;
+  while (n < max && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n += 1;
+  return n;
+};
+
+/** `{ with, head, tail }`: what `mark` puts in place of `match`, and how much of both ends it keeps. */
+function replacement(match, mark) {
+  const expand = (template) => template.replace(/\$(\d)/g, (all, n) => match[n] ?? '');
+  const text = typeof mark === 'function' ? mark(...match, match.index, match.input) : expand(mark);
+  const source = typeof mark === 'function' ? text : mark;
+  const found = [...source.matchAll(MARK)].pop();
+  if (!found) return { with: text, head: 0, tail: 0 };
+  const read = typeof mark === 'function' ? (part) => part : expand;
+  const head = sharedStart(match[0], read(source.slice(0, found.index)));
+  return { with: text, head, tail: sharedEnd(match[0], read(source.slice(found.index + found[0].length)), match[0].length - head) };
+}
+
+/** A text whose every character knows the range `[from, to)` of the input it stands for. */
+const documentOf = (text) => ({ text, from: Int32Array.from({ length: text.length }, (_, i) => i), to: Int32Array.from({ length: text.length }, (_, i) => i + 1) });
+
+/** `doc` with `pattern` replaced by `mark`; what was taken out goes into `hidden` as input ranges. O(length). */
+function rewrite(doc, pattern, mark, hidden) {
+  const edits = [];
+  let length = doc.text.length;
+  for (const match of doc.text.matchAll(pattern)) {
+    const to = replacement(match, mark);
+    if (to.with === match[0]) continue;
+    edits.push({ at: match.index, size: match[0].length, ...to });
+    length += to.with.length - match[0].length;
+  }
+  if (!edits.length) return doc;
+  const out = { text: '', from: new Int32Array(length), to: new Int32Array(length) };
+  const parts = [];
+  let read = 0;
+  let write = 0;
+  const keep = (start, end) => {
+    out.from.set(doc.from.subarray(start, end), write);
+    out.to.set(doc.to.subarray(start, end), write);
+    write += end - start;
+  };
+  for (const edit of edits) {
+    const start = edit.at + edit.head;
+    const end = edit.at + edit.size - edit.tail;
+    const middle = edit.with.slice(edit.head, edit.with.length - edit.tail);
+    const from = start < doc.text.length ? doc.from[start] : doc.to[doc.text.length - 1];
+    const until = end > start ? doc.to[end - 1] : from;
+    parts.push(doc.text.slice(read, edit.at), edit.with);
+    keep(read, start);
+    out.from.fill(from, write, write + middle.length);
+    out.to.fill(until, write, write + middle.length);
+    write += middle.length;
+    keep(end, edit.at + edit.size);
+    if (hidden && until > from) hidden.push({ from, to: until, mark: middle });
+    read = edit.at + edit.size;
+  }
+  keep(read, doc.text.length);
+  parts.push(doc.text.slice(read));
+  out.text = parts.join('');
+  return out;
+}
+
+/** The classes that each run over the text by themselves. */
+const ALONE = Object.freeze(['short-token', 'wrapped-token']);
+
+/** `doc` after every rule of `classes`, in order. */
+function apply(classes, doc, context, hidden) {
+  let out = doc;
   for (const each of classes) {
-    for (const [pattern, mark] of each.rules(context)) out = out.replace(pattern, mark);
+    for (const [pattern, mark] of each.rules(context)) out = rewrite(out, pattern, mark, hidden);
   }
   return out;
 }
 
-/** The form matched on: no character that is drawn as nothing, and each look-alike (full-width and the like) made plain (NFKC). */
-const folded = (text) => text.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC');
+const normalised = (doc, steps) => steps.reduce((out, [pattern, mark]) => rewrite(out, pattern, mark), doc);
 
+const folded = (text) => text.replace(IGNORABLES[0], '').normalize('NFKC');
 const foldedContext = (context) => Object.fromEntries(Object.entries(context).map(([key, value]) => [key, typeof value === 'string' ? folded(value) : value]));
+
+/** Overlapping ranges as one, under the mark of the longest. */
+function merged(hidden) {
+  const out = [];
+  for (const each of hidden.sort((a, b) => a.from - b.from || b.to - a.to)) {
+    const last = out[out.length - 1];
+    if (!last || each.from >= last.to) out.push({ ...each, size: each.to - each.from });
+    else {
+      if (each.to - each.from > last.size) Object.assign(last, { mark: each.mark, size: each.to - each.from });
+      last.to = Math.max(last.to, each.to);
+    }
+  }
+  return out;
+}
+
+/** `doc` with every range of `hidden` written as its mark. O(length + ranges). */
+function masked(doc, hidden) {
+  const ranges = merged(hidden);
+  let out = '';
+  let next = 0;
+  let marked = -1;
+  for (let i = 0; i < doc.text.length; i += 1) {
+    while (next < ranges.length && ranges[next].to <= doc.from[i]) next += 1;
+    const range = ranges[next];
+    if (!range || range.from >= doc.to[i]) out += doc.text[i];
+    else if (marked !== next) {
+      marked = next;
+      out += range.mark;
+    }
+  }
+  return out;
+}
 
 /**
  * `text` without secrets and personal data. Pure: the same input gives the same output. `context` is `{ home, user, host }` of
- * the machine; `extra` is more classes, which run after the secret rules (a word they hide can be the name a secret rule
- * needs) and before the generic runs, names and paths. Matching is on the folded form; a text with nothing to take out keeps
- * its own characters. Anything but a string is ''. O(patterns x length).
+ * the machine; `extra` is more classes, which run after the secret rules and before the generic runs, names and paths.
+ * The rules run over several forms of the text, each by itself, and everything any of them takes out is taken out, so a
+ * normalisation can only add redaction: the text as it is, its plain form with controls removed, the same with controls as
+ * spaces, and the `ALONE` classes by themselves. A text with nothing to take out keeps its own characters. Anything but a string is ''.
+ * O(patterns x length).
  */
 function redactReport(text, context = {}, extra = []) {
   if (typeof text !== 'string') return '';
-  const [plain, ...rules] = CLASSES;
-  const own = foldedContext(context);
-  const kept = apply([plain], text, own);
-  const matched = apply([plain], folded(kept), own);
+  const [plain, ...all] = CLASSES;
+  const alone = all.filter((each) => ALONE.includes(each.id));
+  const rules = all.filter((each) => !ALONE.includes(each.id));
   const at = rules.findIndex((each) => each.id === 'base64-run');
-  const out = apply([...rules.slice(0, at), ...extra, ...rules.slice(at)], matched, own);
-  return out === matched ? kept : out;
+  const ordered = [...rules.slice(0, at), ...extra, ...rules.slice(at)];
+  const own = foldedContext(context);
+  const raw = documentOf(text);
+  const visible = normalised(raw, [[/\r\n?/g, '\n'], SEQUENCES]);
+  const joined = normalised(visible, [[CONTROLS, '']]);
+  const spaced = normalised(visible, [[CONTROLS, ' ']]);
+  const asIs = apply([plain], raw, context);
+  const [main, other] = [joined, spaced].map((doc) => apply([plain], normalised(apply([plain], doc, own), [IGNORABLES, LOOK_ALIKES]), own));
+  const hidden = [];
+  apply(ordered, asIs, context, hidden);
+  // A form equal to one already read has nothing new to show the rules.
+  if (main.text !== asIs.text) apply(ordered, main, own, hidden);
+  if (other.text !== asIs.text && other.text !== main.text) apply(ordered, other, own, hidden);
+  for (const doc of main.text === other.text ? [main] : [main, other]) for (const each of alone) apply([each], doc, own, hidden);
+  return hidden.length ? masked(main, hidden) : apply([plain], joined, own).text;
 }
 
 module.exports = { redactReport, CLASSES, HIDDEN };

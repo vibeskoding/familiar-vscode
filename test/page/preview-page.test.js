@@ -119,6 +119,23 @@ test('a diagram is drawn by the chat page\'s renderer, fitted, zoomed by buttons
   }
 });
 
+test('Wrap is on the source view only, on by default; the drawing has none', { skip }, async () => {
+  const { page, show } = await open({ width: 420 });
+  try {
+    await show({ source: `flowchart LR\n  A[${'a long label '.repeat(12)}] --> B` });
+    const wrap = "[...document.querySelectorAll('.dgv-bar button')].find((b) => b.textContent === 'Wrap lines')";
+    const source = "(() => { const p = document.querySelector('.dgv-source'); return p.scrollWidth > p.clientWidth + 1; })()";
+    assert.equal(await page.evaluate(`${wrap}.checkVisibility()`), false);
+    await press(page, 'Show source');
+    assert.deepEqual([await page.evaluate(`${wrap}.checkVisibility()`), await page.evaluate(`${wrap}.getAttribute('aria-pressed')`), await page.evaluate(source)], [true, 'true', false]);
+    await press(page, 'Wrap lines');
+    assert.deepEqual([await page.evaluate(`${wrap}.getAttribute('aria-pressed')`), await page.evaluate(source)], ['false', true]);
+    await clean(page);
+  } finally {
+    await page.close();
+  }
+});
+
 test('Show source and back, Copy without a text of its own, and Open in editor only for a file', { skip }, async () => {
   const { page, posted, show } = await open();
   try {
@@ -293,7 +310,7 @@ test('the chat box asks for the preview panel, and a changed source of the block
       };
       const first = await draw('a,b', 'm1:0');
       await draw('c,d', 'm2:0');
-      first.querySelectorAll('button')[1].click();
+      first.querySelector('button[aria-label="render.expand"]').click();
       await draw('a,b\\n1,2', 'm1:0');
       await draw('c,d\\n3,4', 'm2:0');
       await draw('a,b\\n1,2', 'm1:0');

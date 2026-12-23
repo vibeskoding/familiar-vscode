@@ -123,7 +123,7 @@ test('a JSON fence\'s Source view is numbered, coloured and no larger than the e
     assert.equal(m.text.trimEnd(), '{\n  "a": 1,\n  "token": "abc"\n}', 'the chat hides nothing');
     assert.equal(m.align, 'start');
     await click(page, `${DATA} .rnd-toggle`);
-    await click(page, `${DATA} .rnd-actions button.rnd-icon`);
+    await click(page, `${DATA} .rnd-actions button[aria-label="Open full view"]`);
     await page.waitFor("document.querySelector('.rnd-full [role=\"treeitem\"]')", { what: 'the full view' });
     assert.ok(await page.evaluate("document.querySelector('.rnd-dialog').getBoundingClientRect().top") < 40);
     await assertClean(view, context.server);

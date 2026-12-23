@@ -124,7 +124,7 @@ test('a diagram that does not parse shows its source, one error line and no Expa
   const { page, done } = await open(reply('graph TD; A-->'));
   try {
     await page.waitFor("document.querySelector('.diagram-status').dataset.state === 'error'", { what: 'the error', ms: 30000 });
-    const m = await page.evaluate("(() => { const f = document.querySelector('figure.diagram'); return [f.dataset.view, f.querySelector('.diagram-status').textContent, f.querySelector('.diagram-actions button:nth-child(2)').hidden, f.querySelector('.diagram-source').textContent]; })()");
+    const m = await page.evaluate("(() => { const f = document.querySelector('figure.diagram'); return [f.dataset.view, f.querySelector('.diagram-status').textContent, f.querySelector('.diagram-actions button[aria-label^=Open]').hidden, f.querySelector('.diagram-source').textContent]; })()");
     assert.equal(m[0], 'source');
     assert.match(m[1], /^Diagram error: .+/);
     assert.ok(m[1].length <= 'Diagram error: '.length + 140);

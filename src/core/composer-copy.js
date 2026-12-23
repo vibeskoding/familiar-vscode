@@ -121,6 +121,8 @@ const COPY = Object.freeze({
   'cmp.note.step.command': '{command} opened a screen that only the terminal shows. Close it here, or press Esc there',
   // The views of the slash commands (panel-commands.js).
   'cmd.close': 'Close',
+  'cmd.starting': 'This chat has not started yet. Use it again once it has',
+  'cmp.note.command.starting': '{command} is held until this chat has started',
   'cmd.failed': '{command} could not be shown',
   'cmd.open.refused': 'This file leads somewhere that is not opened, such as a network share',
   'cmd.unknown': 'Not available',

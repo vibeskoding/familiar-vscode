@@ -78,3 +78,14 @@ test('the view is drawn as text; a click posts the number of the action and clos
   assert.equal(await page.evaluate("document.querySelector('.cv-layer').hidden"), true);
   await page.close();
 });
+
+test('in a new chat that is still starting the command asks the host too, and is not held as a message', { skip }, async () => {
+  const { page, sent } = await open();
+  await page.post({ type: 'composer.session', ...composerSession({ live: false }), draft: true });
+  await page.frames();
+  await enter(page, '/rewind');
+  await enter(page, '/export');
+  assert.deepEqual(sent.filter((m) => m.type === 'command.run').map((m) => m.name), ['rewind', 'export']);
+  assert.equal(sent.filter((m) => m.type === 'composer.send').length, 0);
+  await page.close();
+});

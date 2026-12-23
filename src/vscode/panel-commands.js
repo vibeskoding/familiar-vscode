@@ -22,6 +22,8 @@ const WINDOWS = Object.freeze(['auto', '100k', '200k', '400k', '600k', '800k', '
 /** Views that are a control of the page itself. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', history: 'history', focus: 'focus', context: 'context' });
 const SHOWN_CHARS = 2000;
+/** Views that act on a session that has run: a chat that is still starting says so instead. */
+const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']);
 
 const short = (file, home = os.homedir()) => (file === home || file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
 const tokens = (n) => (n >= 1000000 && n % 100000 === 0 ? `${n / 1000000}m` : `${Math.round(n / 1000)}k`);
@@ -57,7 +59,13 @@ class PanelCommands {
     return this.composer.state(entry).facts || {};
   }
 
+  /** A new chat whose session is still starting (or did not start). */
+  starting(entry) {
+    return this.composer.draft(entry);
+  }
+
   async open(entry, name, view) {
+    if (NEEDS_SESSION.has(view) && this.starting(entry)) return this.show(entry, name, { note: copy('cmd.starting') });
     if (view === 'context' && !this.facts(entry).tokens) return this.show(entry, name, { note: copy('cmd.context.none') });
     if (PAGE_TARGETS[view]) return this.post(entry, protocol.message('command.open', { target: PAGE_TARGETS[view] }));
     if (view === 'agents' || view === 'tasks') return this.composer.eventAction(entry, menu.find('agents'), 'agents', view === 'tasks' ? 'tasks' : '');
@@ -78,7 +86,7 @@ class PanelCommands {
       return { ...shown, action: actions.length - 1 };
     };
     this.seq += 1;
-    const message = { seq: this.seq, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.map(keep), ...(note ? { note } : {}) };
+    const message = { seq: this.seq, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep), ...(note ? { note } : {}) };
     this.views.set(entry, { seq: this.seq, actions });
     this.post(entry, protocol.message('command.view', message));
   }
@@ -93,6 +101,8 @@ class PanelCommands {
 
   /** Show the terminal, then type the command into it: the user asked for exactly that. */
   inTerminal(entry, name, key = 'cmd.terminal.open') {
+    // No session yet: there is no terminal to show.
+    if (this.starting(entry)) return undefined;
     return {
       label: copy(key),
       primary: true,
@@ -105,7 +115,8 @@ class PanelCommands {
   }
 
   terminalOnly(entry, name, why) {
-    this.show(entry, name, { note: copy(`cmd.why.${why}`), buttons: [this.inTerminal(entry, name)] });
+    const note = this.starting(entry) ? `${copy(`cmd.why.${why}`)}. ${copy('cmd.starting')}` : copy(`cmd.why.${why}`);
+    this.show(entry, name, { note, buttons: [this.inTerminal(entry, name)] });
   }
 
   /** The folder the session works in now, and whether its project files may be read. */
@@ -206,7 +217,7 @@ class PanelCommands {
     return {
       note: copy(rules.length ? 'cmd.permissions.note' : 'cmd.permissions.none'),
       sections: [{ rows: now }, ...sections],
-      buttons: [{ label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) }, ...this.openButtons(entry, at, files)],
+      buttons: [this.starting(entry) ? undefined : { label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) }, ...this.openButtons(entry, at, files)],
     };
   }
 

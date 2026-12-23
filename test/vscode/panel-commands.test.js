@@ -175,3 +175,69 @@ test('a file of a view that stopped being safe to follow is not opened on the cl
     t.cleanup();
   }
 });
+
+/** A new chat whose session is still starting; `ready()` lets it start and attach. */
+async function openStarting() {
+  const input = makeInput();
+  const configDir = path.join(tempDir('test-commands-config-'), 'claude');
+  fs.mkdirSync(configDir, { recursive: true });
+  let ready;
+  const started = new Promise((resolve) => {
+    ready = () => resolve({ ok: true, jobId: 'aa000001', sessionId: sid(1), row: { id: 'aa000001', kind: 'background', sessionId: sid(1), cwd: DOCS } });
+  });
+  const t = setup({ input, configDir, start: () => started });
+  t.panels.openNew(DOCS).catch(() => {});
+  await waitFor(() => t.all.length === 1, 'the draft tab');
+  const panel = t.all[0];
+  panel.send({ v: 1, type: 'ready' });
+  await waitFor(() => panel.got('composer.session').some((m) => m.draft === true), 'the footer facts of a new chat');
+  return { t, panel, input, ready };
+}
+
+test('a new chat that is still starting: a bare command as the first message is not held or typed', async () => {
+  const { t, panel, input } = await openStarting();
+  try {
+    type(panel, '/rewind');
+    await waitFor(() => views(panel).length === 1, 'the view');
+    assert.equal(views(panel)[0].title, '/rewind');
+    assert.deepEqual(panel.got('input.dropped').map((m) => m.clientId), ['c1']);
+    assert.deepEqual(panel.got('queue.items').flatMap((m) => m.items), []);
+    assert.deepEqual(input.sent, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a new chat: what needs the session says why; what needs the terminal offers no button yet; read-only views work', async () => {
+  const { t, panel, input } = await openStarting();
+  try {
+    for (const name of ['agents', 'tasks', 'diff', 'export', 'add-dir', 'login', 'usage', 'mcp', 'permissions', 'memory']) {
+      const before = views(panel).length;
+      ask(panel, name);
+      await waitFor(() => views(panel).length > before, name);
+      const view = views(panel).pop();
+      if (!['memory', 'permissions', 'usage', 'mcp'].includes(name)) assert.match(view.note, /not started yet/, name);
+      assert.ok(!view.buttons.some((b) => /terminal|permission mode/i.test(b.label)), `${name}: ${view.buttons.map((b) => b.label)}`);
+    }
+    assert.deepEqual([input.sent, input.revealed], [[], []]);
+    assert.deepEqual(panel.got('composer.notice'), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a new chat: a model picked before the session runs is held and typed once the session is there', async () => {
+  const { t, panel, input, ready } = await openStarting();
+  try {
+    ask(panel, 'model');
+    await waitFor(() => panel.got('command.open').length === 1, 'the picker');
+    panel.send({ v: 1, type: 'composer.model', model: 'claude-haiku-5-5' });
+    await waitFor(() => panel.got('queue.items').some((m) => m.items.some((i) => i.text === '/model claude-haiku-5-5')), 'the held command');
+    assert.deepEqual(input.sent, []);
+    ready();
+    await waitFor(() => input.sent.includes('/model claude-haiku-5-5'), 'the command after the start');
+    assert.deepEqual(input.sent, ['/model claude-haiku-5-5']);
+  } finally {
+    t.cleanup();
+  }
+});

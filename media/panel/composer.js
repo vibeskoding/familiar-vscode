@@ -1388,12 +1388,15 @@
   /** A command whose terminal screen the panel has its own control for: typed alone it opens that control. Returns true when it did. */
   function panelCommand(text) {
     const found = /^\/([a-z][a-z-]*)$/.exec(text.trim());
-    if (!found || !(PANEL_COMMANDS.includes(found[1]) || (session.draft !== true && HOST_COMMANDS.includes(found[1])))) return false;
+    if (!found || !(PANEL_COMMANDS.includes(found[1]) || HOST_COMMANDS.includes(found[1]))) return false;
+    // A new chat that is still starting has nothing to export or to list yet: the host says so.
+    const starting = session.draft === true && (found[1] === 'export' || found[1] === 'tasks');
     el.text.value = '';
     saveDraft();
     closePop(false);
     renderAll();
-    if (found[1] === 'focus') toggleFocusView();
+    if (starting) post('command.run', { name: found[1] });
+    else if (found[1] === 'focus') toggleFocusView();
     else if (found[1] === 'export') post('composer.command', { id: 'export' });
     else if (found[1] === 'tasks') post('composer.command', { id: 'agents', text: 'tasks' });
     else if (HOST_COMMANDS.includes(found[1])) post('command.run', { name: found[1] });

@@ -810,7 +810,7 @@ class PanelComposer {
       return;
     }
     // A command the panel answers itself is never typed and never queued: its bubble goes.
-    if (sessionId && side && this.commands && !(msg.attachments || []).length && route(side.name, side.rest)) {
+    if (side && this.commands && !(msg.attachments || []).length && route(side.name, side.rest)) {
       this.panels.post(entry, panelProtocol.message('input.dropped', { clientId: msg.clientId }));
       await this.commands.run(entry, side.name);
       return;
@@ -1058,6 +1058,7 @@ class PanelComposer {
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
   async runCommand(entry, line, failKey = 'cmp.note.command.failed') {
     const sessionId = entry.state.sessionId;
+    if (this.draft(entry)) return this.holdCommand(entry, `/${line}`);
     if (!sessionId || !this.active) {
       this.note(entry, 'cmp.note.noLive');
       return;
@@ -1071,6 +1072,13 @@ class PanelComposer {
     // A command behind a running turn leaves nothing to see until the turn ends: say so.
     else if (result.status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command });
     this.refresh(entry).catch(NOOP);
+  }
+
+  /** A command chosen for a chat that is still starting: held with its messages and typed when the session is ready. */
+  holdCommand(entry, command) {
+    this.hostIds = (this.hostIds || 0) + 1;
+    this.queue.hold(entry, { clientId: `h${this.clock().toString(36)}${this.hostIds.toString(36)}`, text: command, attachments: [] }, []);
+    this.note(entry, 'cmp.note.command.starting', 'info', { command });
   }
 
   /**

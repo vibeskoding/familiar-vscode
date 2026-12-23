@@ -77,10 +77,23 @@ function planHatching(elements) {
 }
 
 /** The SVG of a rough drawable. */
+const PATH_COMMAND = Object.freeze({ move: 'M', bcurveTo: 'C', lineTo: 'L' });
+const two = (v) => Math.round(v * 100) / 100;
+
+/** `generator.opsToPath(set, 2)` rounding by arithmetic instead of through a string per number, which was a third of a large scene's time. O(ops). */
+function pathData(set) {
+  let d = '';
+  for (const { op, data } of set.ops) {
+    if (op === 'bcurveTo') d += `C${two(data[0])} ${two(data[1])}, ${two(data[2])} ${two(data[3])}, ${two(data[4])} ${two(data[5])} `;
+    else d += `${PATH_COMMAND[op]}${two(data[0])} ${two(data[1])} `;
+  }
+  return d.trim();
+}
+
 function toSvg(drawable) {
   const o = drawable.options;
   return drawable.sets.map((set) => {
-    const d = generator.opsToPath(set, 2);
+    const d = pathData(set);
     if (set.type === 'fillPath') return tag('path', { d, fill: o.fill, stroke: 'none', 'fill-rule': 'evenodd' });
     if (set.type === 'fillSketch') return tag('path', { d, fill: 'none', stroke: o.fill, 'stroke-width': o.fillWeight });
     return tag('path', { d, fill: 'none', stroke: o.stroke, 'stroke-width': o.strokeWidth, 'stroke-dasharray': o.strokeLineDash && o.strokeLineDash.join(' ') });

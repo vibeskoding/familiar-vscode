@@ -46,16 +46,16 @@ test('secret rules run before extra classes: hiding a word that names a secret d
 });
 
 test('normalisation only adds redaction: with controls and width forms put anywhere, nothing the plain rules take out survives', () => {
-  const inserts = ['\0', '\f', '\x0b', '\x85', '\x1b[0m', '\u200b', '\u2063', '\u00b4', '\u00a8', '\uff41', '\uff1d', ' ', '\n'];
+  const inserts = ['\0', '\f', '\x0b', '\x85', '\x1b[0m', '\u200b', '\u2063', '\u00b4', '\u00a8', '\uff41', '\uff1d', ' ', '\n', '\x1b[32m', '\x1b]0;t\x07', '\x9b1m', '️', '\r\n', '=', ':'];
   // The rules on the text as it is: what Familiar took out before any normalisation.
-  const plainRules = (text) => CLASSES.filter((c) => !['short-token', 'wrapped-token'].includes(c.id))
+  const plainRules = (text) => CLASSES.filter((c) => !c.alone)
     .reduce((out, c) => c.rules(vectors.context).reduce((t, [pattern, mark]) => t.replace(pattern, mark), out), text);
-  const seen = (text) => text.replace(/\[[a-z-]+\]/g, ' ').replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC');
+  const seen = (text) => text.replace(/\r\n/g, '\n').replace(/\x1b\][^\x07\x1b\n]*\x07|(?:\x1b\[|\x9b)[0-9;]*m/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '').replace(/\[[a-z-]+\]/g, ' ').replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFKC');
   const words = (text) => seen(text).match(/[A-Za-z0-9]{4,}/g) || [];
   let state = 1;
   const next = (n) => (state = (state * 48271) % 2147483647) % n;
   for (const v of vectors.redact) {
-    for (let round = 0; round < 60; round += 1) {
+    for (let round = 0; round < 80; round += 1) {
       let text = v.in;
       for (let i = next(3); i >= 0; i -= 1) {
         const at = next(text.length + 1);

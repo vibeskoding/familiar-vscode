@@ -191,7 +191,12 @@
     {"class":"known-token","in":"word\u0000ghp_Zq7leak5abcdefgh","out":"word[redacted]","gone":["Zq7"]},
     {"class":"named-secret","in":"a\fpassword=Zq7leak6","out":"apassword=[redacted]","gone":["Zq7"]},
     {"class":"known-token","in":"see\u0000AKIAZQ7LEAK7ABCDEFGH","out":"see[redacted]","gone":["ZQ7"]},
-    {"class":"long-run","in":"ghp_Zq7can=aryx9x9x9x9x9x9x9x9x9x9","out":"[redacted]","gone":["aryx9"]}
+    {"class":"long-run","in":"ghp_Zq7can=aryx9x9x9x9x9x9x9x9x9x9","out":"[redacted]","gone":["aryx9"]},
+    {"class":"wrapped-token","in":"got ghp_Zq7ab\nCd9efGh2ij=x","out":"got [redacted]=x","gone":["Cd9ef"]},
+    {"class":"wrapped-token","in":"got ghp_Zq7ab\nCd9efGh2ij: x","out":"got [redacted]: x","gone":["Cd9ef"]},
+    {"class":"known-token","in":"see\u001b[32mAKIAZQ7LEAK8ABCDEFGH","out":"see[redacted]","gone":["ZQ7"]},
+    {"class":"known-token","in":"see\u200bAKIAZQ7LEAK9ABCDEFGH","out":"see[redacted]","gone":["ZQ7"]},
+    {"class":"short-token","in":"see\u001b[32mtskey-auth-Zq7leak10","out":"see[redacted]","gone":["Zq7"]}
   ],
   "keep": [
     "Visual Studio Code: 1.151.1",

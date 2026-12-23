@@ -12,6 +12,10 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * pairs; another platform adds its own classes through `redactReport`'s `extra`. docs/report-format.md lists them.
  */
 const fixed = (id, ...rules) => Object.freeze({ id, rules: () => rules });
+/** A token shape: the source preview (webview/secrets.js) masks it too. */
+const shape = (id, ...rules) => Object.freeze({ ...fixed(id, ...rules), shape: true });
+/** A class that runs by itself over each form, not in the ordered chain: what it takes never shortens what another rule reads. */
+const alone = (each) => Object.freeze({ ...each, alone: true });
 
 const MIN_NAME = 3;
 const wholeWord = (name, mark) => (typeof name === 'string' && name.length >= MIN_NAME ? [[new RegExp(`(?<![A-Za-z0-9])${escapeRegex(name)}(?![A-Za-z0-9])`, 'gi'), mark]] : []);
@@ -30,8 +34,11 @@ function ownHome({ home }) {
 const MIN_SPLIT_BODY = 8;
 /** A piece after the break: letters with digits, or 12 or more in both cases, so an ordinary word after `ghp_` stays. */
 const PIECE = '(?=[A-Za-z_-]{0,200}\\d)(?=[0-9_-]{0,200}[A-Za-z])|(?=[A-Za-z0-9_-]{12})(?=[A-Z0-9_-]{0,200}[a-z])(?=[a-z0-9_-]{0,200}[A-Z])';
-/** Not a piece: the name of the next line (a `:` or `=` follows it) or a word that names a secret. */
-const NAME = '(?![A-Za-z0-9_-]{0,200}["\']?[ \\t]{0,8}[:=])(?![A-Za-z0-9_-]{0,80}(?:[Pp][Aa][Ss][Ss][Ww](?:[Oo][Rr])?[Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]))';
+/**
+ * Not a piece: the name of the next line, that is an identifier (words, each with at most 3 digits at its end, joined by
+ * `_` or `-`) before `:` or `=`. Anything else before them is the rest of the token.
+ */
+const NAME = '(?![A-Za-z]{1,40}\\d{0,3}(?:[_-][A-Za-z]{1,40}\\d{0,3}){0,8}["\']?[ \\t]{0,8}[:=])';
 const SPLIT_TOKEN = new RegExp(`(?<![A-Za-z0-9_])(gh[pousr]_|sk-ant-)[A-Za-z0-9_-]{0,200}(?:[ \\t\\n]{1,8}${NAME}(?:${PIECE})[A-Za-z0-9_-]{4,200}(?![A-Za-z0-9_-])){1,4}`, 'g');
 const joinedToken = (run, prefix) => (run.slice(prefix.length).replace(/\s+/g, '').length >= MIN_SPLIT_BODY ? HIDDEN : run);
 
@@ -40,12 +47,12 @@ const CLASSES = Object.freeze([
   fixed('plain-text', [/\u00A0/g, ' '], [/(?<![ \t])[ \t]{2,}(?=[:=])/g, ' '], [/([:=]>?)[ \t]{2,}/g, '$1 '], [/(?<=[A-Za-z])[\u00AD\u200B-\u200D\u2060\uFEFF]+(?=[A-Za-z])/g, ''], [/\uFF1A/g, ':'], [/\uFF1D/g, '=']),
   fixed('private-key', [/-----BEGIN [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----|$)/g, HIDDEN]),
   // Short and newer token shapes. In a pass of its own, so that taking one never shortens a long run another rule counts.
-  fixed('short-token', [/\b(?:gh[pousr]_[A-Za-z0-9]{4,}|tskey-[A-Za-z0-9-]{8,}|do[opr]_v1_[A-Za-z0-9]{8,})/g, HIDDEN]),
+  alone(shape('short-token', [/\b(?:gh[pousr]_[A-Za-z0-9]{4,}|tskey-[A-Za-z0-9-]{8,}|do[opr]_v1_[A-Za-z0-9]{8,})/g, HIDDEN])),
   // Matched in a pass of its own (see `redactReport`): it sees both halves before a rule takes the first one.
-  fixed('wrapped-token',
+  alone(fixed('wrapped-token',
     [SPLIT_TOKEN, joinedToken],
     // A JWT broken at a dot.
-    [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,2000}[ \t\n]{0,8}\.[ \t\n]{0,8}[A-Za-z0-9_-]{4,4000}[ \t\n]{0,8}\.(?:[ \t\n]{1,8}(?=[A-Za-z0-9_-]{8}))?[A-Za-z0-9_-]*/g, HIDDEN]),
+    [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,2000}[ \t\n]{0,8}\.[ \t\n]{0,8}[A-Za-z0-9_-]{4,4000}[ \t\n]{0,8}\.(?:[ \t\n]{1,8}(?=[A-Za-z0-9_-]{8}))?[A-Za-z0-9_-]*/g, HIDDEN])),
   // A header, or a name that says "secret": the rest of its line goes, however the value is quoted, escaped or spaced.
   fixed('auth-header', [/\b((?:proxy-)?authorization|set-cookie|cookie|x-api-key)(\\{0,8}["']?[ \t]{0,8}(?:[:=]|%3[AD]))[^\r\n]*(?:\r?\n[ \t]{1,64}[^\r\n]*)*/gi, `$1$2 ${HIDDEN}`]),
   fixed('bearer', [/\b(bearer|basic)[ \t]{1,8}[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${HIDDEN}`]),
@@ -119,8 +126,8 @@ const CLASSES = Object.freeze([
     [/(--?(?:password|passwd|token|secret|api-key)[ \t]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/((?:^|[ \t])(?:-u|--user)[ \t]{1,8}[^\s:]{1,128}:)[^\s]+/gm, `$1${HIDDEN}`],
     [/(\b(?:mysql|mysqldump|mariadb)\b[^\r\n]{0,200}?[ \t]-p)[^\s]+/g, `$1${HIDDEN}`]),
-  fixed('known-token', [/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|glpat-[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{8,}|ovsx[a-z]{0,4}_[A-Za-z0-9_-]{8,}|xox[abposr]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}|AIza[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9._-]{8,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|AGE-SECRET-KEY-1[A-Z0-9]+)/g, HIDDEN]),
-  fixed('jwt', [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g, HIDDEN]),
+  shape('known-token', [/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|glpat-[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{8,}|ovsx[a-z]{0,4}_[A-Za-z0-9_-]{8,}|xox[abposr]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{12,}|ASIA[0-9A-Z]{12,}|AIza[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9._-]{8,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|AGE-SECRET-KEY-1[A-Z0-9]+)/g, HIDDEN]),
+  shape('jwt', [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g, HIDDEN]),
   // A bare base64 key with slashes (an AWS secret key has no prefix): a long run holding digits and both cases.
   fixed('base64-run', [/(?<![A-Za-z0-9/+])[A-Za-z0-9/+]{28,}={0,2}/g, (run) => (/\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run) ? HIDDEN : run)]),
   // user@host:path of a git or copy remote: host and repository both say who and what.
@@ -152,7 +159,7 @@ const CLASSES = Object.freeze([
 ]);
 
 /** Terminal sequences (OSC, CSI, charset): a terminal draws nothing for them. */
-const SEQUENCES = [/(?:\x1B\]|\x9D)[^\x07\x1B\x9C\n]{0,4096}(?:\x07|\x1B\\|\x9C)?|(?:\x1B\[|\x9B)[0-?]{0,64}[ -/]{0,8}[@-~]|\x1B(?:[()][A-Za-z0-9]|[=>78])/g, ''];
+const SEQUENCES = /(?:\x1B\]|\x9D)[^\x07\x1B\x9C\n]{0,4096}(?:\x07|\x1B\\|\x9C)?|(?:\x1B\[|\x9B)[0-?]{0,64}[ -/]{0,8}[@-~]|\x1B(?:[()][A-Za-z0-9]|[=>78])/g;
 /** C0 and C1 controls but tab and newline. */
 const CONTROLS = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
 /** A look-alike is made plain (NFKC), unless that would put a space into a value and end it early. */
@@ -232,9 +239,6 @@ function rewrite(doc, pattern, mark, hidden) {
   return out;
 }
 
-/** The classes that each run over the text by themselves. */
-const ALONE = Object.freeze(['short-token', 'wrapped-token']);
-
 /** `doc` after every rule of `classes`, in order. */
 function apply(classes, doc, context, hidden) {
   let out = doc;
@@ -284,31 +288,33 @@ function masked(doc, hidden) {
 /**
  * `text` without secrets and personal data. Pure: the same input gives the same output. `context` is `{ home, user, host }` of
  * the machine; `extra` is more classes, which run after the secret rules and before the generic runs, names and paths.
- * The rules run over several forms of the text, each by itself, and everything any of them takes out is taken out, so a
- * normalisation can only add redaction: the text as it is, its plain form with controls removed, the same with controls as
- * spaces, and the `ALONE` classes by themselves. A text with nothing to take out keeps its own characters. Anything but a string is ''.
- * O(patterns x length).
+ * Every class runs over every form of the text and everything any of them takes out is taken out, so a normalisation can
+ * only add redaction. The forms: the text as it is; its plain form with terminal sequences, controls and invisible
+ * characters removed; and the same with each of them as a space. A text with nothing to take out keeps its own characters.
+ * Anything but a string is ''. O(patterns x length).
  */
 function redactReport(text, context = {}, extra = []) {
   if (typeof text !== 'string') return '';
   const [plain, ...all] = CLASSES;
-  const alone = all.filter((each) => ALONE.includes(each.id));
-  const rules = all.filter((each) => !ALONE.includes(each.id));
-  const at = rules.findIndex((each) => each.id === 'base64-run');
-  const ordered = [...rules.slice(0, at), ...extra, ...rules.slice(at)];
+  const chain = all.filter((each) => !each.alone);
+  const at = chain.findIndex((each) => each.id === 'base64-run');
+  const chains = [[...chain.slice(0, at), ...extra, ...chain.slice(at)], ...all.filter((each) => each.alone).map((each) => [each])];
   const own = foldedContext(context);
   const raw = documentOf(text);
-  const visible = normalised(raw, [[/\r\n?/g, '\n'], SEQUENCES]);
-  const joined = normalised(visible, [[CONTROLS, '']]);
-  const spaced = normalised(visible, [[CONTROLS, ' ']]);
-  const asIs = apply([plain], raw, context);
-  const [main, other] = [joined, spaced].map((doc) => apply([plain], normalised(apply([plain], doc, own), [IGNORABLES, LOOK_ALIKES]), own));
+  const lines = normalised(raw, [[/\r\n?/g, '\n']]);
+  const stripped = (gap, more) => normalised(lines, [[SEQUENCES, gap], [CONTROLS, gap], ...more]);
+  const fold = (doc) => apply([plain], normalised(apply([plain], doc, own), [IGNORABLES, LOOK_ALIKES]), own);
+  const joined = stripped('', []);
+  const main = fold(joined);
+  const forms = [[apply([plain], raw, context), context], [main, own], [fold(stripped(' ', [[IGNORABLES[0], ' ']])), own]];
   const hidden = [];
-  apply(ordered, asIs, context, hidden);
-  // A form equal to one already read has nothing new to show the rules.
-  if (main.text !== asIs.text) apply(ordered, main, own, hidden);
-  if (other.text !== asIs.text && other.text !== main.text) apply(ordered, other, own, hidden);
-  for (const doc of main.text === other.text ? [main] : [main, other]) for (const each of alone) apply([each], doc, own, hidden);
+  const read = new Set();
+  for (const [doc, names] of forms) {
+    // A form equal to one already read has nothing new to show the rules.
+    if (read.has(doc.text)) continue;
+    read.add(doc.text);
+    for (const each of chains) apply(each, doc, names, hidden);
+  }
   return hidden.length ? masked(main, hidden) : apply([plain], joined, own).text;
 }
 

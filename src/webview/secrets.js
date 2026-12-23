@@ -12,10 +12,9 @@ const REFERENCE = /^\$\{?[A-Za-z_][\w:.]*\}?$/;
 const NOT_A_VALUE = /^(?:true|false|null|none|undefined)$/i;
 const NUMBER = /^-?\d[\d.]*$/;
 
-const shapesOf = (id) => CLASSES.find((each) => each.id === id).rules({}).map(([pattern]) => pattern);
 /** Each pattern hides its whole match, or what follows group 1 when it has one. */
 const SHAPES = [
-  ...shapesOf('known-token'), ...shapesOf('jwt'),
+  ...CLASSES.filter((each) => each.shape).flatMap((each) => each.rules({}).map(([pattern]) => pattern)),
   /\b((?:bearer|basic)[ \t]{1,8})[A-Za-z0-9._~+/=-]{8,}/gi,
   /(:\/\/[^\s:/?#@"']{0,128}:)[^\s/"'@]{1,256}(?=@)/g,
 ];

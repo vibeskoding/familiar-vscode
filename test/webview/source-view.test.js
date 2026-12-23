@@ -38,3 +38,11 @@ test('a source is coloured by its format, else its fence word, else its file ext
   assert.equal(sourceWord(undefined, '', 'a/b.PY'), 'PY');
   assert.equal(sourceWord(undefined, '', 'Makefile'), '');
 });
+
+test('the preview masks every token shape of the report classes, under a neutral name too', () => {
+  for (const value of ['tskey-auth-kAb1-Cd2', 'dop_v1_0a1b2c3d4e', 'ghp_Zq7a']) {
+    assert.equal(isSecret('node', value), true, value);
+    const text = `node: ${value}`;
+    assert.deepEqual(textSpans(text), [[6, text.length]], value);
+  }
+});

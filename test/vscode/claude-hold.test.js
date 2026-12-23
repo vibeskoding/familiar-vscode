@@ -160,6 +160,35 @@ test('Continue here: another window is refused; a session already let go is cont
   }
 });
 
+for (const [name, output, expected] of [
+  ['printed a note: line and lists no job under the id', 'note: started a copy under a new id\nbackgrounded', 'forked'],
+  ['printed nothing and lists no job', '', 'failed'],
+]) {
+  test(`Continue here of a session nobody runs, when the CLI ${name}: ${expected}`, async () => {
+    const w = world();
+    try {
+      w.handoff.deps.runClaude = async (args) => {
+        w.started.push(args);
+        return output;
+      };
+      assert.deepEqual(await w.hold.continueHere(w.session), { ok: false, reason: expected });
+      assert.deepEqual(w.started.map((args) => args.slice(0, 3)), [['--resume', SESSION_ID, '--bg']]);
+    } finally {
+      w.cleanup();
+    }
+  });
+}
+
+test('Continue here of a session nobody runs, with a same-name chat tab no process owns: said at once, nothing started', async () => {
+  const w = world({ labels: ['Chat'] });
+  try {
+    assert.deepEqual(await w.hold.continueHere(w.session), { ok: false, reason: 'tab' });
+    untouched(w);
+  } finally {
+    w.cleanup();
+  }
+});
+
 for (const status of ['waiting', undefined]) {
   test(`Continue here asks first when the turn state is ${status || 'unknown'}`, async () => {
     const w = world({ rows: [chat({ status })], labels: ['Chat'] });

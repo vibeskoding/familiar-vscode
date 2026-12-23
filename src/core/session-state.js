@@ -50,14 +50,28 @@ function holderOf(rows, sessionId) {
 }
 
 /**
- * What the slot above the composer holds: `deleted` (the session no longer exists, FC-SES-08), `live` (the holder let go, FC-SES-07),
- * `held` (the Claude Code panel holds it: a banner above a composer that stays usable), `readonly` (held elsewhere, FC-SES-06) or `composer`. `deleted` wins, then `live`, then `readonly`. O(1).
+ * Why Send cannot continue a session that nobody runs or holds, or null when it can: `cli` (the sessions cannot be listed, so a running one
+ * would not be seen), `noConversation` (nothing is saved to continue), `noFolder` (the CLI resumes a session only in its own folder),
+ * `untrusted` (Restricted Mode starts nothing). O(1).
  */
-function slotState({ deleted, readOnly, liveSwitch, claudePanel }) {
+function resumeBlock({ listed, conversation, folder, trusted }) {
+  if (!listed) return 'cli';
+  if (!conversation) return 'noConversation';
+  if (!folder) return 'noFolder';
+  return trusted ? null : 'untrusted';
+}
+
+/**
+ * What the slot above the composer holds: `deleted` (the session no longer exists, FC-SES-08), `live` (the holder let go, FC-SES-07),
+ * `held` (the Claude Code panel holds it: a banner above a composer that stays usable), `readonly` (held elsewhere, FC-SES-06), `blocked` (Send
+ * cannot continue it: a line that says why, above the composer) or `composer`. `deleted` wins, then `live`, then `readonly`. O(1).
+ */
+function slotState({ deleted, readOnly, liveSwitch, claudePanel, blocked }) {
   if (deleted) return 'deleted';
   if (claudePanel) return 'held';
   if (liveSwitch) return 'live';
-  return readOnly ? 'readonly' : 'composer';
+  if (readOnly) return 'readonly';
+  return blocked ? 'blocked' : 'composer';
 }
 
-module.exports = { FLASH_MS, SLOW_MS, LIVE_LINE_MS, HOLDER_POLL_MS, HOLDERS, statusLine, nextChangeMs, holderOf, slotState };
+module.exports = { FLASH_MS, SLOW_MS, LIVE_LINE_MS, HOLDER_POLL_MS, HOLDERS, statusLine, nextChangeMs, holderOf, resumeBlock, slotState };

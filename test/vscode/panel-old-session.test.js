@@ -1,0 +1,209 @@
+'use strict';
+// An old session in the Familiar panel: no running job (finished, stopped, or not listed at all). Send continues it in the background under
+// its own id first, or the page is told why it cannot; a session a terminal holds is never continued. Fake input and hand-over, a fake
+// config tree under .cache: no CLI, no real ~/.claude.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { waitFor } = require('./harness');
+const { cleanup, tempDir } = require('../core/helpers');
+const model = require('../../src/core/model');
+const { setup, sid } = require('./panel-fixture');
+
+test.after(cleanup);
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+const liveRow = () => ({ jobId: 'aa000001', state: 'done', row: { id: 'aa000001', kind: 'background', pid: 7, state: 'done', sessionId: sid(1) } });
+
+/** A config tree with the transcript of session 1 in the project folder of `cwd`. */
+function conversation(configDir, cwd, recordCwd = cwd) {
+  const dir = path.join(configDir, 'projects', model.encodeProjectDir(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  const line = { type: 'user', cwd: recordCwd, sessionId: sid(1), timestamp: new Date().toISOString(), message: { role: 'user', content: 'an old message' } };
+  fs.writeFileSync(path.join(dir, `${sid(1)}.jsonl`), `${JSON.stringify(line)}\n`);
+}
+
+async function open({ cwd = tempDir('old-cwd-'), saved = true, holder = null, row, listingFails = false, outcome = { ok: true } } = {}) {
+  const configDir = path.join(tempDir('old-config-'), 'claude');
+  fs.mkdirSync(configDir, { recursive: true });
+  if (saved) conversation(configDir, cwd);
+  const world = { row, holder, listingFails, outcome, sent: [], continued: [], retried: [] };
+  const input = {
+    available: true,
+    agentRow: async () => {
+      if (world.listingFails) throw new Error('claude agents failed');
+      return world.row;
+    },
+    records: async () => [],
+    holder: async () => world.holder,
+    commands: async () => undefined,
+    send: async (sessionId, text, options) => {
+      world.sent.push([text, options && options.clientId]);
+      return world.row ? { status: 'sent' } : { status: 'noLive' };
+    },
+    retry: async (clientId) => {
+      world.retried.push([clientId, Boolean(world.row)]);
+      return { status: 'sent' };
+    },
+    poll: async () => undefined,
+  };
+  const t = setup({ input, configDir });
+  t.panels.composer.claudeHold = {
+    inspect: async () => null,
+    showTab: async () => undefined,
+    continueHere: async (session) => {
+      world.continued.push([session.sessionId, session.cwd]);
+      if (world.outcome.ok) world.row = liveRow();
+      return world.outcome;
+    },
+  };
+  const panel = await t.open(1, { cwd });
+  const entry = t.panels.entries.get(sid(1));
+  await waitFor(() => entry.composer && entry.composer.facts, 'the footer facts');
+  const facts = () => panel.got('composer.session').at(-1);
+  const send = (text, clientId) => panel.send({ v: 1, type: 'composer.send', text, clientId, attachments: [] });
+  return { t, panel, entry, world, facts, send, cwd, configDir };
+}
+
+for (const [name, options] of [['finished or stopped job with no process', {}], ['saved session that claude agents does not list', {}]]) {
+  test(`${name}: Send is offered and continues the session once, then delivers in order`, async () => {
+    const w = await open(options);
+    try {
+      assert.deepEqual([w.facts().live, w.facts().sendContinues, w.facts().blocked, w.facts().readOnly], [false, true, null, false]);
+      assert.deepEqual(w.world.continued, [], 'opening starts nothing');
+      w.send('first', 'c1');
+      w.send('second', 'c2');
+      await waitFor(() => w.world.sent.length === 2, 'both messages');
+      assert.deepEqual(w.world.sent, [['first', 'c1'], ['second', 'c2']]);
+      assert.equal(w.world.continued[0][1], w.cwd, 'continued in the folder of the conversation');
+      assert.equal(w.panel.got('input.refused').length, 0);
+    } finally {
+      w.t.cleanup();
+    }
+  });
+}
+
+test('a message sent after the job is listed but before the hand-over returned does not overtake the first', async () => {
+  const w = await open();
+  try {
+    let finish;
+    const done = new Promise((resolve) => { finish = resolve; });
+    w.t.panels.composer.claudeHold.continueHere = async () => {
+      w.world.row = liveRow();
+      await done;
+      return { ok: true };
+    };
+    w.send('first', 'c1');
+    await waitFor(() => w.world.row, 'the job listed');
+    w.send('second', 'c2');
+    await settle();
+    assert.deepEqual(w.world.sent, [], 'both wait for the hand-over');
+    finish();
+    await waitFor(() => w.world.sent.length === 2, 'both messages');
+    assert.deepEqual(w.world.sent, [['first', 'c1'], ['second', 'c2']]);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('the job ended after the footer was read: Send continues it instead of saying there is no live session', async () => {
+  const w = await open({ row: liveRow() });
+  try {
+    assert.equal(w.facts().live, true);
+    w.world.row = undefined;
+    w.send('still here', 'c1');
+    await waitFor(() => w.world.sent.length === 1, 'delivered');
+    assert.equal(w.world.continued.length, 1);
+    assert.equal(w.panel.got('input.refused').length, 0);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('held by a terminal and no job to type into: no take over is offered, Send is refused and nothing is continued', async () => {
+  const w = await open({ holder: 'a terminal' });
+  try {
+    assert.deepEqual([w.facts().readOnly, w.facts().canTakeOver, w.facts().sendContinues], [true, false, false]);
+    w.panel.send({ v: 1, type: 'session.takeover' });
+    await settle();
+    assert.equal(w.facts().readOnly, true, 'a take over cannot open a box that could not send');
+    w.send('no fork', 'c1');
+    await waitFor(() => w.panel.got('input.refused').length === 1, 'the text back');
+    assert.deepEqual([w.world.sent, w.world.continued], [[], []]);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('a terminal took the session after the footer was read: Send does not continue it', async () => {
+  const w = await open();
+  try {
+    w.world.holder = 'a terminal';
+    w.send('no fork', 'c1');
+    await waitFor(() => w.panel.got('input.refused').length === 1, 'the text back');
+    assert.equal(w.panel.got('input.refused')[0].reason, 'readonly');
+    assert.deepEqual([w.world.sent, w.world.continued], [[], []]);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+for (const [blocked, options, command] of [
+  ['noConversation', { saved: false }, 'familiar.newSession'],
+  ['noFolder', { cwd: path.resolve('gone-folder-of-an-old-session') }, 'familiar.moveToFolder'],
+  ['cli', { listingFails: true }, 'workbench.action.openSettings'],
+]) {
+  test(`${blocked}: the page is told why, Send is off, and the one action runs`, async () => {
+    const w = await open(options);
+    try {
+      assert.deepEqual([w.facts().blocked, w.facts().sendContinues, w.facts().live], [blocked, false, false]);
+      w.send('keep me', 'c1');
+      await waitFor(() => w.panel.got('input.refused').length === 1, 'the text back');
+      assert.deepEqual([w.world.sent, w.world.continued], [[], []]);
+      w.panel.send({ v: 1, type: 'session.fix' });
+      await waitFor(() => w.t.fake.state.executed.some(([id]) => id === command), command);
+    } finally {
+      w.t.cleanup();
+    }
+  });
+}
+
+test('the conversation is kept under another folder than the tab has: it is continued there', async () => {
+  const real = tempDir('old-moved-');
+  const w = await open({ saved: false });
+  try {
+    conversation(w.configDir, real);
+    await w.t.panels.composer.refresh(w.entry, { maxAgeMs: 0 });
+    assert.deepEqual([w.facts().blocked, w.facts().sendContinues], [null, true]);
+    w.send('there', 'c1');
+    await waitFor(() => w.world.sent.length === 1, 'delivered');
+    assert.equal(w.world.continued[0][1], real);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('a copy under a new id: nothing is written, the text goes back and the note says so', async () => {
+  const w = await open({ outcome: { ok: false, reason: 'forked' } });
+  try {
+    w.send('keep me', 'c1');
+    await waitFor(() => w.panel.got('input.refused').length === 1, 'the text back');
+    assert.deepEqual(w.world.sent, []);
+    assert.match(w.panel.got('composer.notice').at(-1).text, /copy/);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('Retry of a message on a session whose job ended continues it first', async () => {
+  const w = await open();
+  try {
+    w.panel.send({ v: 1, type: 'composer.retry', clientId: 'c1' });
+    await waitFor(() => w.world.retried.length === 1, 'retried');
+    assert.deepEqual(w.world.retried, [['c1', true]]);
+    assert.equal(w.world.continued.length, 1);
+  } finally {
+    w.t.cleanup();
+  }
+});

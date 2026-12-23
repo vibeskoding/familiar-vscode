@@ -89,6 +89,8 @@ const COPY = Object.freeze({
   'cmp.note.held.close': 'Close the chat in the {client} panel first',
   'cmp.note.held.stuck': 'The {client} panel did not let go of the chat, so nothing was started',
   'cmp.note.held.failed': 'Could not continue the chat here',
+  'cmp.note.held.forked': 'The CLI continued this chat as a copy under a new id, so nothing was sent. Open the copy from your sessions',
+  'cmp.note.held.tab': 'A {client} tab with this name is open. Close it, then send again',
   'cmp.note.failed': 'The message could not be sent',
   'cmp.note.command.failed': '{command} was not confirmed by the session. Open in Terminal shows what happened',
   'cmp.note.command.queued': '{command} is queued until this turn ends. A terminal screen opens then, if it has one',

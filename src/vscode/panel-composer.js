@@ -38,6 +38,7 @@ const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
 const { PanelQueue } = require('./panel-queue');
+const resume = require('./panel-resume');
 const { isTrusted } = require('./cli');
 
 /** A footer state that has not been posted when the CLI reads take this long is posted without them. */
@@ -95,7 +96,9 @@ const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.not
 const TAB_EXIT_WAIT_MS = 6000;
 const LEAVE_COMMANDS = new Set(['exit', 'quit']);
 /** The note for a Continue here that started nothing, or could not reach the job. */
-const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed' });
+const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed', forked: 'cmp.note.held.forked', tab: 'cmp.note.held.tab' });
+/** The age of listing that will do to see, before a send, that the job still runs (the channel's own first look). */
+const SEND_ROW_AGE_MS = 2000;
 
 /** The delivery results after which the CLI never got the text. */
 const WRITTEN_NOTHING = new Set(['refused', 'noLive', 'failed', 'detach']);
@@ -128,6 +131,9 @@ class ComposerState {
     /** The Claude Code panel holds (or held, until a job runs) the session of this tab: `{ where, tab, pid }` while it holds it. */
     this.held = null;
     this.fromPanel = false;
+    /** Why Send cannot continue this session while it is not running, and the folder it is continued in when it can. */
+    this.blocked = null;
+    this.resumeCwd = undefined;
     /** The running Continue here, shared by the button and every Send that arrives meanwhile. */
     this.continuing = null;
     /** The footer is read at the holder poll rate while the session is read-only (FC-SES-07). */
@@ -222,7 +228,8 @@ class PanelComposer {
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
       .on('composer.focusSaved', () => this.adoptFocusView())
       .on('session.takeover', (e) => this.takeover(e))
-      .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId));
+      .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId))
+      .on('session.fix', (e) => this.fixBlocked(e));
     this.queue.register(router);
     return this;
   }
@@ -320,7 +327,7 @@ class PanelComposer {
     if (!composer.continuing) {
       const { sessionId, cwd } = entry.state;
       const rows = this.panels.rowsOf(new Set([sessionId])).get(sessionId) || [];
-      const session = { sessionId, cwd, name: rows.map((r) => r.name).find(Boolean) };
+      const session = { sessionId, cwd: composer.resumeCwd || cwd, name: rows.map((r) => r.name).find(Boolean) };
       composer.continuing = this.claudeHold.continueHere(session)
         .catch(() => ({ ok: false, reason: 'failed' }))
         .finally(() => {
@@ -329,6 +336,48 @@ class PanelComposer {
         });
     }
     return composer.continuing;
+  }
+
+  /** The row of the tab's session when the sidebar lists it, else what the tab knows. */
+  sessionOf(entry) {
+    const { sessionId, cwd } = entry.state;
+    const rows = this.panels.rowsOf(new Set([sessionId])).get(sessionId) || [];
+    return rows[0] || { sessionId, cwd };
+  }
+
+  fixBlocked(entry) {
+    return resume.fix(this.state(entry).blocked, this.sessionOf(entry));
+  }
+
+  /**
+   * Looked at when a message is about to go out, so a footer read some seconds ago decides nothing: `{ continues }` when no job runs and
+   * the session is to be continued first, `{ blocked }` when it cannot be, `{ held }` when a process outside has it, else `{}` (the job
+   * runs, or nothing here can continue one). One listing, the holder, and the reads of `resumePlan`.
+   */
+  async continuationFor(entry) {
+    const { sessionId, cwd } = entry.state;
+    if (!this.claudeHold || !sessionId || typeof this.input.agentRow !== 'function') return {};
+    // A hand-over that runs is joined, even once its job is listed: a later message must not overtake the one that waits for it.
+    if (this.state(entry).continuing) return { continues: true };
+    let listed = true;
+    const row = await this.input.agentRow(sessionId, { maxAgeMs: SEND_ROW_AGE_MS }).catch(() => { listed = false; });
+    if (row) return {};
+    const holder = typeof this.input.holder === 'function' ? await this.input.holder(sessionId, { maxAgeMs: 0 }).catch(() => null) : null;
+    const composer = this.state(entry);
+    if (holder) return composer.held && composer.held.tab ? { continues: true } : { held: true };
+    const plan = await resume.resumePlan({ sessionId, cwd, configDir: this.configDir, listed });
+    composer.blocked = plan.blocked;
+    composer.resumeCwd = plan.cwd;
+    return plan.blocked ? { blocked: plan.blocked } : { continues: true };
+  }
+
+  /** Continue the session first when it is not running; false when it could not be (said in the panel). For Retry and Send now. */
+  async continueIfStopped(entry) {
+    const found = await this.continuationFor(entry);
+    if (!found.continues) return !found.blocked && !found.held;
+    const outcome = await this.continueHere(entry);
+    if (!outcome.ok) this.noteHeld(entry, outcome.reason);
+    return outcome.ok;
   }
 
   noteHeld(entry, reason) {
@@ -458,8 +507,9 @@ class PanelComposer {
     let row;
     let records = [];
     let holder = null;
+    let listed = true;
     if (sessionId && typeof this.input.agentRow === 'function') {
-      row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => undefined);
+      row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => { listed = false; });
     }
     // The transcript tail and who holds the session do not depend on each other: both are asked at once.
     [records, holder] = await Promise.all([
@@ -484,7 +534,7 @@ class PanelComposer {
     const snapshot = this.snapshot();
     const rawModel = probes.sessionInfo(records).model;
     const modelInfo = snapshot ? { key: capabilities.pickerOf(snapshot, rawModel).current.key, efforts: capabilities.effortsFor(snapshot, rawModel) } : {};
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: press && press.at, modeSeen: press && press.mode, bypassSeen: this.hadBypass(sessionId), screenModes: this.screenModes(), ringAt: this.ringAt(), holder, takeover: composer.takeover, modelInfo });
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: press && press.at, modeSeen: press && press.mode, bypassSeen: this.hadBypass(sessionId), screenModes: this.screenModes(), ringAt: this.ringAt(), holder, takeover: composer.takeover && Boolean(row), modelInfo });
     composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd) });
     if (this.disposed || entry.disposed || !entry.ready) return;
     // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
@@ -497,8 +547,15 @@ class PanelComposer {
     if (composer.held) payload.readOnly = true;
     else if (row) composer.fromPanel = false;
     payload.claudePanel = composer.held ? { where: composer.held.where, tab: composer.held.tab } : null;
-    // Send continues the session first: its tab can be closed from here, or it was let go and has no job yet.
-    payload.sendContinues = this.active && (composer.held ? composer.held.tab : composer.fromPanel && !holder);
+    // Send continues the session first: its tab can be closed from here, or no job runs it and nobody else holds it.
+    const stopped = Boolean(this.claudeHold && sessionId && !row && !holder && !composer.held && !composer.fromPanel);
+    const plan = stopped ? await resume.resumePlan({ sessionId, cwd: entry.state.cwd, configDir: this.configDir, listed }) : undefined;
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    composer.blocked = this.active && plan ? plan.blocked : null;
+    composer.resumeCwd = plan && plan.cwd;
+    payload.blocked = composer.blocked;
+    payload.canTakeOver = Boolean(row);
+    payload.sendContinues = this.active && (composer.held ? composer.held.tab : composer.fromPanel ? !holder : Boolean(plan) && !plan.blocked);
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
     payload.draft = this.draft(entry);
@@ -816,7 +873,7 @@ class PanelComposer {
       return;
     }
     const composer = this.state(entry);
-    const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
+    let continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
     // Leaving closes the tab and writes nothing: a starting session does not hold it (a held `/exit` would never go out).
     if ((continues || !sessionId) && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
     // The host holds read-only itself: a page with a stale state would fork a conversation that is open elsewhere. Continuing it here is not that.
@@ -828,6 +885,16 @@ class PanelComposer {
     // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
     // "Send now" skips the queue, except while a new session is still starting: there is nothing to write to yet.
     if ((msg.now !== true || !sessionId) && await this.holdInOrder(entry, msg, text, named)) return;
+    // A session of the Claude Code panel goes through its own hand-over; any other one is looked at now, whatever the footer last said.
+    if (!(composer.facts && composer.facts.claudePanel) && !composer.fromPanel) {
+      const found = await this.continuationFor(entry);
+      if (found.blocked || found.held) {
+        this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: found.held ? 'readonly' : found.blocked.slice(0, 20) }));
+        this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
+        return;
+      }
+      continues = Boolean(found.continues);
+    }
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const files = (msg.attachments || []).map((id) => composer.attachments.items.get(id)).filter(Boolean).map(({ kind, name, path: file, own }) => ({ kind, name, path: file, own: own === true }));
     const record = { text: msg.text, state: 'sending', files };
@@ -889,7 +956,7 @@ class PanelComposer {
   }
 
   async retry(entry, msg) {
-    if (!this.active) return;
+    if (!this.active || !(await this.continueIfStopped(entry))) return;
     const result = await this.input.retry(msg.clientId);
     if (result.status === 'unknown') this.note(entry, 'cmp.note.noLive');
     else this.report(entry, undefined, result);

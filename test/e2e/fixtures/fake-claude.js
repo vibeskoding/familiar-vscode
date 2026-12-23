@@ -141,12 +141,31 @@ function startNew(flags) {
   return process.stdout.write(`backgrounded \u00b7 ${id}${name ? ` \u00b7 ${name}` : ''}${prompt ? '' : ' (idle \u2014 send a prompt to start)'}\n  claude attach ${id}    open in this terminal\n`);
 }
 
+/** True when the conversation of `sessionId` is saved under the current folder. */
+function hasTranscript(sessionId) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  return Boolean(configDir) && fs.existsSync(path.join(configDir, 'projects', encode(process.cwd()), `${sessionId}.jsonl`));
+}
+
 /** `--resume <session> --bg [-- <prompt>]`: marks the session as running again, renames it for `/rename`, moves it for `/cd`. */
 function resume([sessionId, ...flags]) {
   if (!flags.includes('--bg')) return fail('only --resume <id> --bg is supported');
   const state = read();
-  const target = find(state, sessionId);
+  let target = find(state, sessionId);
+  if (!target && hasTranscript(sessionId)) {
+    // A saved conversation that no job lists is continued under the same id, as `--resume <full id> --bg` does (agent view docs).
+    target = { kind: 'background', id: crypto.randomBytes(4).toString('hex'), sessionId, cwd: process.cwd(), state: 'blocked', status: 'idle', startedAt: Date.now() };
+    state.sessions.push(target);
+    write(state);
+    return process.stdout.write(`started in background, claude attach ${target.id}\n`);
+  }
   if (!target) return fail(`no such session: ${sessionId}`);
+  // A row a test marked `resumesIdle`: continued with no prompt it waits for one, with no process whose terminal size could be read.
+  if (target.resumesIdle && !flags.includes('--')) {
+    Object.assign(target, { pid: undefined, state: 'blocked', status: 'idle' });
+    write(state);
+    return process.stdout.write(`started in background, claude attach ${target.id}\n`);
+  }
   const prompt = flags.slice(flags.indexOf('--') + 1).join(' ');
   const rename = /^\/rename (.+)$/.exec(prompt);
   const move = /^\/cd (.+)$/.exec(prompt);

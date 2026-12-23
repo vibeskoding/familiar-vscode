@@ -17,7 +17,7 @@ const paste = (text) => frames.pasteFrame(text);
 const iso = (t) => new Date(t).toISOString();
 
 /** A channel on fakes. `world` holds the pretend CLI: what a write does to the transcript and to the agent row. */
-function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false, ready } = {}) {
+function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false, ready, started } = {}) {
   const clock = { t: T0 };
   const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined, needs: undefined };
   const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], screens: [], deliveries: [], at: [] };
@@ -40,6 +40,8 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
     dispose() { log.disposed += 1; closed = true; },
     isClosed: () => closed,
     ready,
+    started,
+    inUse(on) { log.inUse = [...(log.inUse || []), on]; },
   };
   const channel = new InputChannel({
     openTerminal: async (target) => { log.opened.push({ ...target, at: clock.t }); closed = false; return terminal; },
@@ -1580,5 +1582,61 @@ test('a long message is waited for while the editor is still writing it (VS Code
   assert.equal((await channel.send(SID, text, { clientId: 'm1' })).status, 'sent');
   assert.equal(log.writes.join(''), paste(text));
   assert.deepEqual(log.deliveries, [['m1', 'sending'], ['m1', 'sent']]);
+  channel.dispose();
+});
+
+// A terminal exists before its process does: what is sent then is kept by the editor and delivered when the process starts, after every check
+// that allowed it and before the CLI reads raw input. Nothing is written until the process is there, and the checks run after that wait.
+const later = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+const turns = async (n = 50) => { for (let i = 0; i < n; i += 1) await new Promise((r) => setImmediate(r)); };
+
+test('nothing is written before the terminal process exists, the terminal is held in use meanwhile, and the waiting check runs after it', async () => {
+  const started = later();
+  const { channel, log, world } = setup({ started: started.promise });
+  const sent = channel.send(SID, 'hello', { clientId: 'p1' });
+  await turns();
+  assert.deepEqual(log.writes, []);
+  assert.deepEqual(log.inUse, [true], 'another attach that ends meanwhile must not take this one with it');
+  world.row.waitingFor = 'permission prompt';
+  started.resolve(4242);
+  assert.equal((await sent).status, 'refused');
+  assert.deepEqual(log.writes, []);
+  channel.dispose();
+});
+
+test('once the process exists the message goes out, after the settle time counted from then', async () => {
+  const started = later();
+  const { channel, log, clock } = setup({ started: started.promise });
+  const sent = channel.send(SID, 'hello', { clientId: 'p2' });
+  await turns();
+  clock.t += 2000;
+  const at = clock.t;
+  started.resolve(4242);
+  assert.equal((await sent).status, 'sent');
+  assert.deepEqual(log.writes, [paste('hello')]);
+  assert.ok(log.at[0] - at >= SETTLE_MS);
+  channel.dispose();
+});
+
+test('a terminal whose process did not start is a failed open: nothing is written and it is disposed', async () => {
+  const { channel, log } = setup({ started: Promise.resolve(undefined) });
+  assert.equal((await channel.send(SID, 'hello', { clientId: 'p3' })).status, 'failed');
+  assert.deepEqual(log.writes, []);
+  assert.ok(log.disposed >= 1);
+  channel.dispose();
+});
+
+test('a process that never starts is bounded by the open timeout, and the terminal is disposed', async () => {
+  const { channel, log, timers } = setup({ started: new Promise(() => {}) });
+  const sent = channel.send(SID, 'hello', { clientId: 'p4' });
+  await turns();
+  for (const handle of [...timers.handles.values()]) if (handle.ms === OPEN_MS) handle.fn();
+  assert.equal((await sent).status, 'failed');
+  assert.deepEqual(log.writes, []);
+  assert.ok(log.disposed >= 1);
   channel.dispose();
 });

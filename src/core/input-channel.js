@@ -267,26 +267,39 @@ class InputChannel {
 
   /**
    * One open per session at a time, bounded by OPEN_MS: a terminal that never comes is an error here, and one that comes late is disposed
-   * at once (nobody waits for it), so a hung open can neither block the session for good nor leave an attach behind.
+   * at once (nobody waits for it), so a hung open can neither block the session for good nor leave an attach behind. A terminal is there
+   * before its process is (`terminal.started`, the process id): what is sent then is kept by the editor and delivered when the process
+   * starts, after every check that allowed it and before the CLI reads raw input. So the open is over only when the process exists, the
+   * settle time counts from there and every check of a write comes after; no process id is a failed open.
    */
   attach(sessionId, row) {
     let opening = this.opening.get(sessionId);
     if (!opening) {
       const open = Promise.resolve(this.deps.openTerminal({ jobId: row.jobId, cwd: row.cwd }));
       let late = false;
-      open.then((terminal) => { if (late && terminal) terminal.dispose(); }, () => undefined);
-      opening = this.within(open, OPEN_MS).then((terminal) => {
+      let made;
+      const started = open.then(async (terminal) => {
+        made = terminal;
+        if (late) terminal.dispose();
+        // In use from its first moment: another attach of the job that ends while this one starts would take it along (attach-group).
+        else if (terminal.inUse) terminal.inUse(true);
+        if (!late && terminal.started && (await terminal.started) === undefined) {
+          terminal.dispose();
+          throw new Error('the terminal process did not start');
+        }
+        return terminal;
+      });
+      opening = this.within(started, OPEN_MS).then((terminal) => {
         if (this.disposed || !this.holds.get(sessionId)) {
           terminal.dispose();
           throw new Error('nobody needs the terminal any more');
         }
-        // An operation holds the session here: the attach is in use from its first moment.
-        if (terminal.inUse) terminal.inUse(true);
         const entry = { terminal, jobId: row.jobId, readyAt: this.now() + SETTLE_MS, floorAt: this.now() + READY_FLOOR_MS, ready: terminal.ready };
         this.sessions.set(sessionId, entry);
         return entry;
       }, (err) => {
         late = true;
+        if (made) made.dispose();
         throw err;
       }).finally(() => this.opening.delete(sessionId));
       this.opening.set(sessionId, opening);

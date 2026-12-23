@@ -67,6 +67,8 @@ function writeWhole(terminal, bytes) {
 function wrap(terminal, closed, signal) {
   return {
     write: (bytes) => writeWhole(terminal, bytes),
+    // Resolves the process id once the process exists (undefined when it did not start): the channel writes nothing before.
+    started: terminal.processId,
     show: () => terminal.show(false),
     hide: () => terminal.hide(),
     ready: signal ? signal.ready : undefined,

@@ -110,7 +110,7 @@ test('a padded matrix and a macro bomb are refused at once with their source kep
     }))()`);
     assert.deepEqual(found.sources, [padded.length, bomb.length]);
     assert.match(found.titles[0], /too many to draw/);
-    assert.match(found.titles[1], /macros make more than \d+ tokens|Too many expansions/);
+    assert.match(found.titles[1], /macros make more than \d+ characters|Too many expansions/);
     assert.equal(found.cells, 0);
     assert.deepEqual(await clean(), CLEAN);
   } finally {

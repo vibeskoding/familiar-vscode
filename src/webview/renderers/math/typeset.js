@@ -32,7 +32,7 @@ const loaded = () => (typeof temml === 'undefined' ? undefined : temml); // esli
  * of `&` and `\\` make millions of cells (4,000 characters took 6 s; 8,000 ran out of memory). A full table has fewer cells than characters.
  */
 const MAX_CELLS = 10000;
-/** Tokens Temml's macros may produce for a formula (budget.js): a fixed allowance plus twice its length, so output stays linear in input. */
+/** Characters Temml's macros may produce for a formula (budget.js): a fixed allowance plus twice its length, so output stays linear in input. */
 const MAX_PRODUCED = 100000;
 const producedLimit = (tex) => MAX_PRODUCED + 2 * tex.length;
 

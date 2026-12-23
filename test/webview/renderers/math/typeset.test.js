@@ -62,7 +62,7 @@ test('typeset: the cell limit, its boundary and nested tables', () => {
   assert.equal(tableCells(temml.__parse(matrix(`${inner}&${inner}`), {})), 2 + 4 + 4);
 });
 
-const REFUSED = /the formula's macros make more than \d+ tokens, too many to draw/;
+const REFUSED = /the formula's macros make more than \d+ characters, too many to draw/;
 const chain = (define, prefix = '') => {
   let tex = '';
   for (let i = 0; i < 6; i++) tex += `${prefix}${define('abcdef'[i], i < 5 ? `\\zz${'abcdef'[i + 1]}{#1#1}` : '#1#1')}`;
@@ -117,4 +117,34 @@ test('typeset: the budget counts a body and each pasted argument, before Temml c
   const at = (n) => withBudget(n, () => temml.__parse(`\\def\\a{${'x'.repeat(10)}}\\a`, {}));
   assert.doesNotThrow(() => at(10));
   assert.throws(() => at(9), REFUSED);
+});
+
+test('typeset: one long token (\\verb, \\verb*, a letter with combining marks) repeated by \\def, #1 or \\edef is charged by its length', () => {
+  // Counted as one token each, these drew 2.7 million characters from 5,700 (\verb) or ran out of memory (combining marks).
+  const tokens = { '\\verb': `\\verb|${'x'.repeat(3000)}|`, '\\verb*': `\\verb*|${'x'.repeat(3000)}|`, 'combining marks': `a${'́'.repeat(3000)}` };
+  const routes = {
+    '\\def body': (tok) => `\\def\\za{${tok}}${'\\za'.repeat(900)}`,
+    '#1 argument': (tok) => `\\def\\zb#1{${'#1'.repeat(300)}}\\zb{${tok}}\\zb{${tok}}\\zb{${tok}}`,
+    '\\edef body': (tok) => `\\def\\za{${tok}}\\edef\\zc{${'\\za'.repeat(300)}}\\zc\\zc\\zc`,
+  };
+  for (const [kind, tok] of Object.entries(tokens)) {
+    for (const [route, make] of Object.entries(routes)) {
+      const { error, ms } = timed(() => draw(make(tok)));
+      // Temml itself refuses \verb inside \edef (an undefined control sequence there); every other pair is the budget's.
+      const want = route === '\\edef body' && kind.startsWith('\\verb') ? /Undefined control sequence|too many to draw/ : REFUSED;
+      assert.match(String(error), want, `${kind} through ${route}`);
+      assert.ok(ms < 300 * FACTOR, `${kind} through ${route}: ${ms.toFixed(0)} ms`);
+    }
+  }
+  // The same tokens used a few times draw.
+  assert.match(draw(`\\def\\za{\\verb|${'x'.repeat(30)}|}\\za\\za`), /x{30}/);
+  assert.match(draw(`\\def\\zb#1{#1#1}\\zb{a${'́'.repeat(5)}}`), /a/);
+});
+
+test('typeset: the budget is in characters: a long token in a body or an argument counts its length once per copy', () => {
+  const tok = (text) => ({ text });
+  const long = tok('\\verb|abcdefghij|');
+  assert.equal(produced({ tokens: [long, tok('x')], numArgs: 0 }, []), 17 + 1);
+  // `#1#1` with an argument of one 17-character token and one letter: twice 18.
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), 36);
 });

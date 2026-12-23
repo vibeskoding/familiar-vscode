@@ -3,7 +3,7 @@
 // icon (the mascot with a blue dot: the only blue status mark of the extension, owner 2026-12-22; a needs-input row is yellow) and its title (a leading dot and the
 // state in words, since the title is also the tab's accessible name and a glyph alone is not announced reliably). Three sources can need the user:
 //   cards   a request is open (a permission, question or plan card, the key route, the read-only terminal card),
-//   waiting the session's agents row says it waits for an answer (`waitingFor`, `status: "waiting"`, or the blocked kind),
+//   waiting the session's agents row says it waits for an answer (`waitingFor` or `status: "waiting"`),
 //   digest  a digest question waits for an answer.
 // The badge is the union of the three and follows the events that already drive them: `mark` is called when one of them changes, nothing polls
 // and nothing is timed. The badge never animates, and the title the page and the saved state use stays the clean one (only the tab shows the marker).
@@ -15,12 +15,11 @@ const { jobRow } = require('./panel-waiting');
 /** The dot that leads the tab title of a session that needs you (U+25CF). */
 const DOT = '●';
 
-/** True when the agents rows of a session say it waits for the user: a kind the panel knows, on a job that runs (or the blocked kind, which has no process by definition). O(rows). */
+/** True when the agents rows of a session say it waits for the user: a kind the panel knows, on a job that runs (model.js `needsUser`: an exited job waits for nobody). O(rows). */
 function waitingNeed(rows) {
   const job = jobRow(rows);
   if (!job) return false;
-  const situation = hint.classify(job);
-  return situation !== 'none' && (situation === 'blocked' || Boolean(job.pid));
+  return Boolean(job.pid) && hint.classify(job) !== 'none';
 }
 
 class PanelBadge {

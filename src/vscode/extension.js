@@ -248,7 +248,7 @@ function activate(context) {
   // ---------- refresh ----------
   const announceWaiting = () => {
     const snapshot = store.get();
-    const now = data.background().filter((s) => model.stateOf(s) === 'waiting' && !data.archived(s, snapshot));
+    const now = data.background().filter((s) => model.needsUser(s) && !data.archived(s, snapshot));
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;

@@ -300,7 +300,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     status: el.status, bar: byId('load-bar'), region: byId('composer-region'), box: byId('cmp-box'), t, post,
     focusComposer: () => {
       const box = byId('cmp-text');
-      if (box && (document.activeElement === document.body || !document.activeElement)) box.focus();
+      // Never from a page without the focus: that would take it from a quick pick or the command palette.
+      if (box && document.hasFocus() && (document.activeElement === document.body || !document.activeElement)) box.focus();
     },
   });
   const showStatus = (status, count, note) => sessionStates.show(status, count, note);

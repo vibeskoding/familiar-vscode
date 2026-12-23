@@ -1699,6 +1699,20 @@
     saveDraft();
   }
 
+  /**
+   * The message box takes the focus of a tab that was just opened. The page may be ready after the user went on (a quick pick, the command palette):
+   * focusing then would close it, so without the focus it waits for the page to get it back, and takes it only if nothing else in the page has it.
+   */
+  function focusOnOpen() {
+    if (document.hasFocus()) {
+      el.text.focus();
+      return;
+    }
+    window.addEventListener('focus', () => {
+      if (!document.activeElement || document.activeElement === document.body) el.text.focus();
+    }, { once: true });
+  }
+
   const handlers = {
     init(msg) {
       saveDraft();
@@ -1818,7 +1832,7 @@
         if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(id);
       }
     },
-    'composer.focus': () => el.text.focus(),
+    'composer.focus': (msg) => (msg.onOpen ? focusOnOpen() : el.text.focus()),
     'composer.focusView': (msg) => {
       if (typeof msg.on === 'boolean' && msg.on !== focusView) setFocusView(msg.on);
     },

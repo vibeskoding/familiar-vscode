@@ -696,7 +696,7 @@ class ChatPanels {
       entry.showDirs = false;
       this.post(entry, panelProtocol.message('dirs.show', {}));
     }
-    if (entry.focusBox) this.post(entry, panelProtocol.message('composer.focus'));
+    if (entry.focusBox) this.post(entry, panelProtocol.message('composer.focus', { onOpen: true }));
     entry.focusBox = false;
   }
 

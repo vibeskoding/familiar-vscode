@@ -172,7 +172,7 @@
 .pinned-mask {
   position: absolute;
   inset: 0;
-  inset-inline: calc(-1 * var(--familiar-column-margin));
+  inset-inline: calc(var(--familiar-scrollbar-width) - var(--familiar-column-margin));
   background: var(--familiar-bg);
   pointer-events: none;
 }

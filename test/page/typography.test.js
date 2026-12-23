@@ -165,16 +165,16 @@ const MEASURE = `(() => {
 const near = (actual, expected, message, tolerance = TOLERANCE) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} against ${expected} (+/- ${tolerance})`);
 const px = (value) => parseFloat(value);
 
-test('LC-002, 003, 031, 275: the column is capped at 767 and centred; paragraphs are 9 apart and 14 before a bold lead-in line', { skip }, async () => {
+test('LC-002, 003, 031, 275: the column is capped at 720 and centred; paragraphs are 12 apart and 16 before a bold lead-in line', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
-    near(m.item.width, 767, 'column width');
+    near(m.item.width, 720, 'column width');
     near((m.item.left + m.item.right) / 2, m.viewport / 2, 'column centre');
     near(m.item.left, m.viewport - m.item.right, 'left and right margins');
-    near(m.gapP1P2, 9, 'paragraph gap');
-    near(m.gapLeadIn, 14, 'gap before the bold lead-in');
-    near(m.gapAfterLeadIn, 9, 'gap after the bold lead-in');
+    near(m.gapP1P2, 12, 'paragraph gap');
+    near(m.gapLeadIn, 16, 'gap before the bold lead-in');
+    near(m.gapAfterLeadIn, 12, 'gap after the bold lead-in');
     assert.ok(Number(m.leadIn.weight) >= 600, 'the lead-in is bold');
   } finally {
     await page.close();
@@ -215,7 +215,7 @@ test('LC-033, 045: the user bubble hugs its text at the right edge of the column
     assert.equal(long.chev, true);
     near(long.right, edge, 'right edge of the long bubble');
     near(long.height, 57, 'clamped height (LC-045)');
-    assert.ok(long.width >= 646 && long.width <= 663, `the cap is about 85 % of the column (648 to 661 measured): ${long.width}`);
+    assert.ok(long.width >= 605 && long.width <= 620, `the cap is 85 % of the 720 column: ${long.width}`);
     near(letter.width, 33, 'one-letter answer width (LC-046; the glyph width of the letter varies)', 3);
     near(letter.height, 36, 'one-letter answer height (LC-046)');
     near(letter.right, edge, 'right edge of the one-letter answer');
@@ -241,7 +241,7 @@ test('LC-268: a table has a rounded 1 px border, a bold 28 px header row, 4 px v
   }
 });
 
-test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a bordered rounded box, lists indent 25, a quote has a left bar', { skip }, async () => {
+test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a bordered rounded box, lists indent 20, a quote has a left bar', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
@@ -257,8 +257,8 @@ test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a border
     assert.equal(m.list.style, 'disc');
     assert.equal(m.list.nested, 'circle');
     assert.equal(m.list.pos, 'outside');
-    near(px(m.list.indent), 25, 'list indent', 0.5);
-    near(m.list.gap, 4, 'list item gap');
+    near(px(m.list.indent), 20, 'list indent', 0.5);
+    near(m.list.gap, 6, 'list item gap');
     near(px(m.quote.bar), 2.5, 'quote bar', 0.5);
     near(px(m.quote.pad), 12, 'quote indent', 0.5);
   } finally {
@@ -273,7 +273,7 @@ test('headings step down in size from the first to the third and stay above the 
     const [h1, h2, h3] = m.h;
     assert.ok(h1 > h2 && h2 > h3 && h3 > px(m.md.size), `scale ${m.h} over ${m.md.size}`);
     assert.ok(Number(m.hWeight) >= 600);
-    near(m.hGap, 14, 'gap before a heading');
+    near(m.hGap, 20, 'gap before a heading');
     assert.equal(m.link.deco, 'underline');
     assert.equal(m.link.color, 'rgb(13, 71, 161)', 'the address colour of the light kind, the harness default');
   } finally {

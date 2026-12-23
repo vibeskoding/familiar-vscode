@@ -54,7 +54,8 @@ const SIZES = Object.freeze({
   'header-gtag-radius': '5px',
   'header-gtag-lead': '8px',
   'header-gtag-max': '40cqw',
-  // A header tag has no box of its own (UI overhaul): only its glyph carries the colour. A draft pull request keeps a dashed edge, this strong a mix of its glyph colour.
+  // A header tag has no edge (UI overhaul): a faint tint of its glyph colour is its whole surface. A draft pull request keeps a dashed edge, this strong a mix of that colour.
+  'header-tag-tint': '10%',
   'header-tag-edge': '45%',
   // The header when every button is shown on a phone-narrow panel.
   'header-tight-margin': '8px',
@@ -133,7 +134,7 @@ const SIZES = Object.freeze({
   'tx-inline-code-weight': '400',
   'tx-reply-gap': '12px',
   'tx-group-gap': '8px',
-  'tx-turn-gap': '28px',
+  'tx-turn-gap': '38px',
   // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
   // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
   'tx-user-gap': '10px',

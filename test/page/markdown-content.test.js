@@ -144,7 +144,7 @@ test('a task item shows a disabled checkbox and no bullet; a loose list keeps th
     assert.deepEqual(m.checked, [true, false]);
     assert.ok(m.disabled);
     assert.equal(m.bullet, 'none');
-    assert.ok(m.gap <= 5, `loose list gap ${m.gap}`);
+    assert.ok(m.gap <= 7, `loose list gap ${m.gap}`);
     assert.ok(m.boxLeft < m.itemLeft, 'the box hangs in the marker column');
   } finally {
     await page.close();

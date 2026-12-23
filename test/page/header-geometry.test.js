@@ -1,6 +1,6 @@
 'use strict';
 // The header, the column and the waiting strip against the measured values (LC-241, LC-246, LC-274 to LC-277, LC-245, LC-150, Q-21) in a real browser at
-// 320, 400, 600, 900 and 1190 px: the folder (14 px, name 600) on the column's left edge; one column of at most 767 shared by header, transcript and composer; header
+// 320, 400, 600, 900 and 1190 px: the folder (14 px, name 600) on the column's left edge; one column of at most 720 shared by header, transcript and composer; header
 // 35 high with the 1 px divider; the pill in the left group, 23 high, signs on both figures, added and edge colours; the pill first (it drops at 400 px and below), then the approvals
 // button (pill right edge 18 to its glyph centre, then the 30 pitch), every vendor control on its place (bookmark, history
 // and new session on the 30 pitch, last glyph centre 6 inside); the waiting strip's glyph and spacing (now only the bypass words).
@@ -48,12 +48,12 @@ const rect = (page, selector) => page.evaluate(`(() => { const n = document.quer
 const near = (actual, expected, tolerance, what) => assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual} is not within ${tolerance} of ${expected}`);
 
 for (const width of [320, 400, 600, 900, 1190]) {
-  test(`${width} px: the folder 14 / 600 on the column's left edge; the header, the composer and the cards share one column of at most 767; the header is 35 high`, { skip }, async () => {
+  test(`${width} px: the folder 14 / 600 on the column's left edge; the header, the composer and the cards share one column of at most 720; the header is 35 high`, { skip }, async () => {
     const page = await open(width);
     try {
       const title = await page.evaluate("(() => { const s = getComputedStyle(document.getElementById('dir')); const n = getComputedStyle(document.getElementById('dir-name')); return { size: s.fontSize, weight: n.fontWeight }; })()");
       assert.deepEqual(title, { size: '14px', weight: '600' });
-      const expected = Math.min(767, width - 50);
+      const expected = Math.min(720, width - 50);
       const header = await rect(page, '.header-inner');
       const composer = await rect(page, '#composer-region');
       const titleBox = await rect(page, '#dir');
@@ -66,11 +66,11 @@ for (const width of [320, 400, 600, 900, 1190]) {
       near(block.height, 35, 0.1, 'header block height (divider included)');
       const divider = await page.evaluate("(() => { const s = getComputedStyle(document.querySelector('.header')); return { width: s.borderBottomWidth, colour: s.borderBottomColor }; })()");
       assert.deepEqual(divider, { width: '1px', colour: 'rgb(37, 37, 38)' });
-      // The transcript scrolls in its own box, so below the cap its column is narrower by that box's scrollbar; at the cap the columns are the same width.
+      // The transcript scrolls in its own box and gives up that box's scrollbar gutters out of its margins, so its column is as wide as the others at every width.
       const tail = await page.evaluate("(() => { const n = document.querySelector('.tx-tail, .tx-spacer'); const s = document.getElementById('tx-scroller'); if (!n || !s) return null; const r = n.getBoundingClientRect(); return { left: r.left, width: r.width, bar: s.offsetWidth - s.clientWidth }; })()");
       if (tail && tail.width > 0) {
-        near(tail.width, Math.min(767, width - tail.bar - 50), 0.5, 'transcript column width (its scrollbar is outside the column)');
-        near(tail.left, header.left, tail.bar / 2 + 0.5, 'transcript and header left edges');
+        near(tail.width, expected, 0.5, 'transcript column width');
+        near(tail.left, header.left, 0.5, 'transcript and header left edges');
       }
       assert.deepEqual(await page.evaluate('window.__errors'), []);
     } finally {
@@ -97,7 +97,7 @@ for (const width of [320, 400, 600, 900, 1190]) {
       assert.equal(figures.added, '+589');
       assert.equal(figures.minus, 0x2212, 'a true minus, not a hyphen');
       assert.equal(figures.addedColour, 'rgb(134, 198, 157)');
-      assert.equal(figures.edge, 'rgb(37, 37, 38)');
+      assert.equal(figures.edge, 'rgba(0, 0, 0, 0)', 'the figures have no box (UI overhaul)');
       assert.equal(figures.radius, '5px');
     } finally {
       await page.close();

@@ -842,10 +842,10 @@ code.inline {
   font-weight: var(--familiar-tx-inline-code-weight);
 }
 
-/* Chrome places the last fragment of a wrapped chip up to a pixel past the line box (its cloned padding): the line keeps that pixel free. */
+/* Chrome places a fragment of a wrapped chip up to its cloned end padding past the line box: the line keeps that room free. */
 .md p,
 .md li {
-  padding-inline-end: var(--familiar-divider-width);
+  padding-inline-end: var(--familiar-tx-inline-chip-pad-x);
 }
 
 /* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */

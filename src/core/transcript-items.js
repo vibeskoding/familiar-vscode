@@ -97,7 +97,9 @@ const describe = (name, input, kind) => describeFull(name, input, kind).slice(0,
 function fileOf(input, cwd) {
   const p = isObject(input) ? str(input.file_path) || str(input.notebook_path) || str(input.path) : '';
   if (!p) return undefined;
-  const rel = cwd && p.startsWith(cwd + path.sep) ? p.slice(cwd.length + 1) : p;
+  // On Windows the CLI writes a path with either separator.
+  const below = cwd && p.startsWith(cwd) && (p[cwd.length] === '/' || p[cwd.length] === path.sep);
+  const rel = below ? p.slice(cwd.length + 1) : p;
   // The name, the shown path and the path text are what the user reads: hidden and bidirectional characters are made visible. The real
   // path stays on the object but is not enumerable, so it never leaves the host (the click is resolved here from the transcript).
   const file = { name: visibleLine(path.basename(p)), path: visibleLine(p), shown: visibleLine(rel) };

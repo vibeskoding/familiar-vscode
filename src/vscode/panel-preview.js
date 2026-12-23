@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const panelCopy = require('../core/panel-copy');
+const { answerInOrder } = require('../core/clip-answer');
 const { renderCsp } = require('../core/render-csp');
 const { viewerHtml } = require('../core/diagram-viewer');
 const { isSourceOnly, restoredState, blockTitle } = require('../core/preview-viewer');
@@ -239,7 +240,9 @@ class PreviewPanel {
       this.ready = true;
       this.send();
     } else if (msg.type === 'copy') {
-      Promise.resolve(this.copy(this.current.source)).catch(NOOP);
+      // The page is told whether the clipboard holds the source: its button shows it.
+      const { source } = this.current;
+      answerInOrder(this, () => this.copy(source), (ok) => this.post({ type: 'clipped', ok }));
     } else if (msg.type === 'edit' && this.current.file) {
       Promise.resolve(this.openEditor(this.current.file)).catch(NOOP);
     }

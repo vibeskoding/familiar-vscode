@@ -86,3 +86,19 @@ module.exports = {
 - [ ] page test in Chrome at 320 px: light, dark, high contrast, keyboard
 - [ ] hostile case: no request, no script, no markup from the content
 - [ ] dependency record (two candidates, licence, advisories), VSIX size delta
+
+## Document cards and copy formats
+
+| Block | Drawn as | Copy button | Menu |
+|---|---|---|---|
+| Code fence | code box, every line, Wrap on by default | the code as written | none |
+| Drawn format (table, diagram and the others) | preview; its source view has Wrap | the source | none |
+| `email`, `letter`, `markdown`, `md` fence; `text`, `txt` or unlabeled prose (`renderers/document`) | card: rendered preview, source on request | formatted HTML; plain text is the Markdown source for Markdown, readable text for a message | Markdown, plain text |
+| Markdown table | table | a real table and TSV | Markdown, CSV |
+| Reply | Markdown | formatted HTML, the Markdown as plain text | Markdown, plain text |
+
+`text` is a card only when it is prose; unlabeled content only when it opens with a `Subject:` line or a greeting. When unsure it stays a code box.
+A document inside a document stays a code box. A TSV or CSV cell that a spreadsheet would run as a formula starts with an apostrophe.
+Formatted text is built from a closed list of tags (`webview/rich-copy.js`). A Copy button shows a check mark once the clipboard holds the text,
+and "Copy failed" when it does not.
+

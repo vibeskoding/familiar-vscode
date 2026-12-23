@@ -229,6 +229,7 @@ test('Copy writes the raw Markdown of the answer to the clipboard; an unknown id
     await waitFor(() => written.length === 1, 'copied');
     await flush();
     assert.deepEqual(written, ['**raw** `md`']);
+    assert.deepEqual(panel.got('transcript.clipped').map((m) => m.ok), [true, false], 'the page is told how each copy went');
   } finally {
     t.cleanup();
   }

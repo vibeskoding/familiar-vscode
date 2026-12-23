@@ -14,6 +14,7 @@ const reuse = require('../core/reuse-message');
 const messageCopy = require('../core/message-copy');
 const { splitImageMentions, viewText } = require('../core/message-images');
 const panelProtocol = require('../core/panel-protocol');
+const { answerInOrder } = require('../core/clip-answer');
 const sentImage = require('../core/sent-image');
 const { safeUrl } = require('../core/panel-links');
 const { editorLanguage } = require('../core/code-language');
@@ -88,7 +89,7 @@ class Transcripts {
       .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
       .on('transcript.scroll', (entry, msg) => this.update(entry, { scroll: msg.scroll }))
       .on('transcript.link', guarded((_entry, msg) => this.onLink(msg)))
-      .on('transcript.clip', guarded((_entry, msg) => this.open.copy(msg.text)))
+      .on('transcript.clip', (entry, msg) => this.onClip(entry, msg.text))
       .on('code.open', (_entry, msg) => this.open.code(msg.text, editorLanguage(msg.language || '')).catch(() => notify.warn(panelCopy.copy('code.openFailed'))));
     new PanelMedia(this).register(router);
   }
@@ -510,6 +511,11 @@ class Transcripts {
     const found = tx.session.index.entries[msg.item];
     if (found && found.kind === 'user') await this.copyPrompt(entry, tx, msg);
     else await this.copyText(entry, tx, msg.item, await tx.session.textOf(msg.item));
+  }
+
+  /** Text the page asks to be copied (a code block, a source): the answer says whether the clipboard holds it. Never rejects. */
+  onClip(entry, text) {
+    return answerInOrder(entry, () => this.open.copy(text), (ok) => this.post(entry, panelProtocol.message('transcript.clipped', { ok })));
   }
 
   async copyText(entry, tx, item, text) {

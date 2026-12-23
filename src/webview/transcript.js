@@ -45,12 +45,14 @@ const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
 const { createSessionStates } = require('./session-states');
 const { writeMessage } = require('./clipboard');
+const { createCopier } = require('./copy-feedback');
+const { createCopyMenu } = require('./copy-menu');
+const { createBlockCopy } = require('./block-copy');
 const { mountRewind } = require('./rewind-dialog');
 const { mountCommandView } = require('./command-view');
 /** Records of a long group asked for in one page (about 100 calls). */
 const ROWS_PAGE_RECORDS = 200;
 
-const COPIED_MS = 1500;
 /** Characters of a prompt that the pinned bar holds. */
 const PINNED_CHARS = 300;
 /** Parts (quote, reply) the pinned bar draws, one line each: the stylesheet hides any further one. */
@@ -63,10 +65,6 @@ const JUMP_MS = 1500;
 const HIT_HIGHLIGHT = 'familiar-hit';
 const PINNED_GAP = 8;
 const MAX_REVEAL_FRAMES = 120;
-/** How long the check of a successful copy stays before it fades out (the fade itself is the CSS token mo-dur-fade), and how long a failed copy shows its colour. */
-const CHECK_MS = 1200;
-const FADE_MS = 300;
-const FAILED_MS = 1500;
 const VERB_MS = 9000;
 const ANNOUNCE_CHARS = 200;
 const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
@@ -156,6 +154,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   const markdown = createMarkdown(t, { files });
   const renderMarkdown = (source) => markdown(source);
+  const copier = createCopier({ t, clip: (text) => post('transcript.clip', { text }), announce: (text) => { live.textContent = text; } });
+  /** A clipboard write that no button waits for: its answer is taken off the queue all the same. */
+  const clipQuietly = (text, done = () => {}) => copier.request(undefined, () => post('transcript.clip', { text }), done);
+  /** The Markdown of the reply whose row holds `button`, when the page holds it all (a user message and an over-large reply do not). */
+  const replyOf = (button) => {
+    const item = button.closest('.actions-row') && list.itemAt(itemOf(button));
+    return item && item.k === 'assistant' ? item.md : '';
+  };
+  const blockCopy = createBlockCopy({ t, copier, menu: createCopyMenu(), replyOf, renderMarkdown });
 
   /** A part of a long message drawn after the message is on the page gets what the whole item got: formats, digest cards, quotes. */
   function enhancePart(part) {
@@ -181,12 +188,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       resized: () => list.schedule(),
       colour: (code, word) => colourer.colour(code, word),
       restoreCode: (figure, key) => codeBlocks.restore(figure, key),
-      copySource: (target) => {
-        post('transcript.clip', { text: target.closest('figure').source || '' });
-        flash(target, 'trn.copied');
-      },
+      copySource: (target) => copier.plain(target, target.closest('figure').source || ''),
     });
-    Object.assign(actions, formats.actions);
+    Object.assign(actions, formats.actions, blockCopy.actions);
     agentSub = createAgentSub({ t, post, refresh: (index) => redraw(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
@@ -873,11 +877,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.copied'(msg) {
       if (msg.epoch === epoch) copied(msg.item, msg.ok);
     },
+    'transcript.clipped'(msg) {
+      copier.done(msg.ok);
+    },
     async 'transcript.clipboard'(msg) {
       if (msg.epoch !== epoch || typeof msg.text !== 'string' || !Array.isArray(msg.pictures)) return;
       const ok = await writeMessage(msg);
       // The words alone, through the host, when the page may not write: the pictures are left behind.
-      if (!ok && msg.text) post('transcript.clip', { text: msg.text });
+      if (!ok && msg.text) clipQuietly(msg.text);
       if (msg.epoch === epoch) copied(msg.item, ok || Boolean(msg.text));
     },
     'transcript.rewindAsk'(msg) {
@@ -894,7 +901,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function copied(item, ok) {
     const node = list.elementAt(item);
     const button = node && node.querySelector('[data-act="copy"]');
-    if (button) copyFeedback(button, ok);
+    if (button) copier.show(button, ok);
   }
 
   const commandView = mountCommandView({ root: document.getElementById('panel'), post, t });
@@ -941,17 +948,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     list.refresh(index, { kind: 'row', row, open: !open });
   }
 
-  function flash(button, key) {
-    const label = t(key);
-    const previous = button.getAttribute('aria-label');
-    button.setAttribute('aria-label', label);
-    button.title = label;
-    setTimeout(() => {
-      button.setAttribute('aria-label', previous);
-      button.title = previous;
-    }, COPIED_MS);
-  }
-
   /** Draw the bookmark button of a reply in state `on`: the solid green glyph, the pressed state, the label and tooltip. */
   function paintBookmark(node, on) {
     node.classList.toggle('on', on);
@@ -959,37 +955,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const label = t(on ? 'trn.bookmark.off' : 'trn.bookmark');
     node.setAttribute('aria-label', label);
     node.title = label;
-  }
-
-  /** The markup of an icon as the item renderer draws it (a glyph box around the svg), so a swapped glyph keeps the same layout. */
-  const glyphOf = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
-  const copyTimers = new WeakMap();
-  /**
-   * Show the result of a copy on its button: success turns the glyph into a check in the done colour for CHECK_MS, fades it out over FADE_MS and
-   * brings the copy glyph back; a failure keeps the glyph, colours it as an error and says so in the tooltip. Nothing moves: the glyph is swapped in place.
-   */
-  function copyFeedback(button, ok) {
-    clearTimeout(copyTimers.get(button));
-    const rest = () => {
-      button.replaceChildren(glyphOf('copy'));
-      delete button.dataset.state;
-      button.setAttribute('aria-label', t('trn.copy'));
-      button.title = t('trn.copy');
-    };
-    const label = t(ok ? 'trn.copied' : 'trn.copy.failed');
-    button.dataset.state = ok ? 'ok' : 'fail';
-    button.replaceChildren(glyphOf(ok ? 'check' : 'copy'));
-    button.setAttribute('aria-label', label);
-    button.title = label;
-    live.textContent = label;
-    if (!ok) {
-      copyTimers.set(button, setTimeout(rest, FAILED_MS));
-      return;
-    }
-    copyTimers.set(button, setTimeout(() => {
-      button.dataset.state = 'fade';
-      copyTimers.set(button, setTimeout(rest, FADE_MS));
-    }, CHECK_MS));
   }
 
   const actions = {
@@ -1033,8 +998,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       showBubble(bubble, open);
       list.schedule();
     },
-    // The check shows only once the host says the text is on the clipboard (`transcript.copied`), never before.
-    copy: (target) => post('transcript.copy', { epoch, item: itemOf(target) }),
+    // A reply is written by the page, formatted; a message, and a reply the page does not hold whole, by the host, and its check shows only once
+    // the host says the text is on the clipboard (`transcript.copied`), never before.
+    copy: (target) => {
+      const source = replyOf(target);
+      if (source) blockCopy.copyReply(target, source, 'rich');
+      else post('transcript.copy', { epoch, item: itemOf(target) });
+    },
     rewind: (target) => {
       if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
     },
@@ -1082,14 +1052,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
       list.schedule();
-    },
-    'code-copy': (target) => {
-      post('transcript.clip', { text: target.closest('figure').querySelector('code').textContent });
-      flash(target, 'trn.copied');
-    },
-    'table-copy': (target) => {
-      post('transcript.clip', { text: target.closest('.table').dataset.md });
-      flash(target, 'trn.copied');
     },
     'table-more': (target) => {
       const open = target.getAttribute('aria-expanded') !== 'true';
@@ -1168,7 +1130,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let sideQuestion;
   const token = (name) => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
   const selectionBar = mountSelectionBar({
-    root, rows: el.rows, scroller: el.scroller, t, post, textOf: (selection) => files.selectionText(selection),
+    root, rows: el.rows, scroller: el.scroller, t, copy: clipQuietly, textOf: (selection) => files.selectionText(selection),
     composer: () => (window.familiarComposer && typeof window.familiarComposer.insertQuote === 'function' ? window.familiarComposer : undefined),
     side: () => sideQuestion,
     ensureIcon: panel.ensureIcon,
@@ -1209,7 +1171,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
-  sideQuestion = mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  sideQuestion = mountSideQuestion({ panel, t, copier, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
   mountAgents({
     panel, t, renderMarkdown, openRows: ui.openRows, sessionTitle: () => (document.getElementById('title') || {}).textContent || '',

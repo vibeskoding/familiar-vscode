@@ -13,8 +13,8 @@ const { errorLine } = require('./renderers/shell');
 const { loadScript } = require('./assets');
 const { createColourer } = require('./colour');
 const { prepareSource, decorateSource, numberLines, sourceWord } = require('./source-view');
+const { createCopier } = require('./copy-feedback');
 
-const COPIED_MS = 1500;
 const IMAGE_DATA = /^data:image\//;
 
 const api = acquireVsCodeApi();
@@ -50,16 +50,15 @@ const edit = button('prv.edit', () => api.postMessage({ type: 'edit' }));
 const wrapButton = button('code.wrap', () => wrapButton.setAttribute('aria-pressed', String(pre.classList.toggle('wrap'))));
 wrapButton.setAttribute('aria-pressed', 'true');
 const copyButton = button('render.copy', () => copySource());
+copyButton.dataset.act = 'render-copy';
 const bar = h('div', { class: 'dgv-bar' },
   zoomGroup,
   h('div', { class: 'dgv-group' }, edit, wrapButton, toggle, copyButton));
 root.append(bar, note, stage, pre);
 
-function copySource() {
-  api.postMessage({ type: 'copy' });
-  copyButton.textContent = t('prv.copied');
-  setTimeout(() => { copyButton.textContent = t('render.copy'); }, COPIED_MS);
-}
+// Copy sends no text (the host holds the source); its answer is shown on the button.
+const copier = createCopier({ t });
+const copySource = () => copier.request(copyButton, () => api.postMessage({ type: 'copy' }));
 
 const env = {
   t,
@@ -189,6 +188,7 @@ window.addEventListener('message', (event) => {
   const msg = event.data;
   if (!msg) return;
   if (msg.type === 'show') show(msg);
+  else if (msg.type === 'clipped') copier.done(msg.ok);
   else if (msg.type === 'gone') {
     note.textContent = t('prv.gone');
     note.dataset.gone = '1';

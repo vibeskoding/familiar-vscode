@@ -164,9 +164,19 @@ codes; checked field by field when read.
 | `page.error` | transcript | error | The chat panel page was running | An unexpected error was thrown in the page |
 | `page.rejection` | transcript | error | The chat panel page was running | A background step of the page failed |
 | `host.rejection` | other | error | Familiar was running | A background step of the extension failed |
+| `connect.lost` (phone only) | connection | warning | Connected to a computer | The connection was lost |
+| `connect.hostKey` (phone only) | connection | error | Connect to a computer | The identity of the computer changed and the connection was blocked |
+| `tap.noEffect` (phone only) | other | warning | A button was tapped | Nothing happened |
+| `app.crash` (phone only) | other | error | Familiar was running | It closed unexpectedly |
 
 Every composer note key `cmp.note.*` and `cmp.autocompact.failed.*` of `src/core/composer-copy.js` is also a code:
 feature `composer`, severity `error`, cause `A message box action`, effect the note's own fixed text.
+
+The phone app (`familiar-mobile`, `main` 614eacd) logs the entries marked "phone only" and, with the same words as above,
+`send.failed`, `send.unconfirmed`, `start.failed`, `transcript.failed`, `load.stuck`, `card.failed`, `sq.failed` and
+`diagram.failed`. To a cause it adds the same `while the session was ...` words, and to an effect one of the phone's error
+codes: `(timeout)`, `(refused)`, `(offline)`, `(closed)`, `(auth)` or `(notFound)`. Its reports open the issue page of
+`vibeskoding/familiar-mobile`, with the same layout.
 
 ## Features
 | Id | Label | Expected |
@@ -186,6 +196,11 @@ feature `composer`, severity `error`, cause `A message box action`, effect the n
 | `background` | Background sessions and terminal | A background session keeps running and can be stopped, opened or dismissed. |
 | `manage` | Move, rename, delete and restore | The session is changed as asked, or nothing changes and the reason is shown. |
 | `settings` | Settings, startup and Claude Code CLI | Familiar starts and the Claude Code CLI answers. |
+| `connection` (phone only) | Connection to a computer | The phone connects to the computer and stays connected. |
+| `files` (phone only) | Files and previews | The file opens and shows its content. |
+| `terminal` (phone only) | Terminal | The terminal shows the session and takes input. |
+| `notifications` (phone only) | Notifications | A session that needs you notifies the phone. |
+| `updates` (phone only) | App updates | A newer version is found and installed. |
 | `other` | Something else | The action does what its label says. |
 
 ## Actions
@@ -221,3 +236,6 @@ feature `composer`, severity `error`, cause `A message box action`, effect the n
 | `diagram.open` | Expanded a diagram |
 
 A command of the extension is the code `command:familiar.<name>`, read "Ran the command familiar.<name>".
+
+The phone logs `composer.send`, `chat.new` and `card.answer` with the same words, and `session.open` (phone only), read
+"Opened a session".

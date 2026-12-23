@@ -326,6 +326,8 @@ function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onIniti
     };
     // Out of time before the control answer is a failure; out of time during the probes keeps what was answered (an id that never answered is no proof).
     timer = setTimeout(() => finish(reject, Object.assign(new Error('the CLI did not answer in time'), { code: 'ETIMEOUT' })), timeoutMs);
+    // A CLI that ends before it read a line breaks the pipe: that is the `close` below, never an uncaught EPIPE in the extension host.
+    child.stdin.on('error', () => undefined);
     const send = (request_id, request) => child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id, request })}\n`);
     const stop = () => finish(reject, aborted());
     if (signal) signal.addEventListener('abort', stop, { once: true });

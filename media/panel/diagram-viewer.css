@@ -61,6 +61,14 @@ body.dgv {
   background: var(--familiar-pressed);
 }
 
+.dgv-button[aria-pressed='true'] {
+  background: var(--familiar-pressed);
+}
+
+.dgv-button[hidden] {
+  display: none;
+}
+
 .dgv-button:disabled {
   opacity: var(--familiar-disabled-opacity);
   cursor: default;
@@ -183,4 +191,9 @@ body.dgv {
 
 .dgv-source code {
   font: inherit;
+}
+
+.dgv-source:not(.wrap) .src {
+  white-space: pre;
+  overflow-wrap: normal;
 }

@@ -870,18 +870,27 @@ figure.code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-inline: var(--familiar-tx-bubble-pad-x) var(--familiar-tx-chip-pad-x);
-}
-
-.code-lang {
-  color: var(--familiar-muted);
-  font-size: var(--familiar-tx-tiny-size);
+  gap: var(--familiar-tx-chip-pad-x);
+  min-height: var(--familiar-tx-fence-head);
+  padding-inline: var(--familiar-tx-fence-pad-x) var(--familiar-tx-chip-pad-x);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
+  /* A light wash of the text colour sets the header apart; the fills under it are opaque, so a translucent theme colour never lets the code show through. */
+  background: linear-gradient(color-mix(in srgb, var(--familiar-fg) 4%, transparent), color-mix(in srgb, var(--familiar-fg) 4%, transparent)),
+    linear-gradient(var(--familiar-code-bg), var(--familiar-code-bg)), var(--familiar-bg);
 }
 
 .code-body {
-  padding: var(--familiar-tx-bubble-pad-x);
+  padding: var(--familiar-tx-fence-pad-y) var(--familiar-tx-fence-pad-x);
+  border-radius: 0 0 var(--familiar-tx-code-radius) var(--familiar-tx-code-radius);
   overflow-x: auto;
   tab-size: 4;
+}
+
+figure.code .code-body,
+figure.code .code-body code {
+  color: var(--familiar-code-text);
+  line-height: var(--familiar-tx-fence-line);
 }
 
 .code-body:focus-visible {
@@ -889,32 +898,19 @@ figure.code {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-/* The header row of a code block: the language or file name (nothing when unknown), then Copy, Wrap and Open in editor. The fill is laid over
-   the panel fill so a translucent theme colour never lets the code show through. */
-.code-head {
-  gap: var(--familiar-tx-chip-pad-x);
-  min-height: var(--familiar-tx-action-pitch);
-  border-bottom: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
-  background: linear-gradient(var(--familiar-code-bg), var(--familiar-code-bg)), var(--familiar-bg);
-}
-
-/* Only an opened long block keeps its header in view while it scrolls, under the pinned prompt. A sticky header on a short block that sits near
-   the pinned prompt would be pushed down over its own code. */
-figure.code[data-long].open .code-head {
+/* A tall block keeps its header in view while it scrolls, under the pinned prompt. A sticky header on a short block that sits near the pinned
+   prompt would be pushed down over its own code. */
+figure.code[data-tall] .code-head {
   position: sticky;
   top: var(--familiar-pinned-h, 0px);
   z-index: 1;
 }
 
-/* The body's own corners follow the box, so its horizontal scrollbar is not cut by them. */
-.code-body:has(+ .code-more[hidden]) {
-  border-radius: 0 0 var(--familiar-tx-code-radius) var(--familiar-tx-code-radius);
-}
-
 .code-lang {
   min-width: 0;
   overflow: hidden;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -933,28 +929,6 @@ figure.code.wrap .code-body,
 figure.code.wrap .code-body code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* A folded textual block (a code block, or a drawn format showing its source) ends after a whole number of drawn lines: the text itself is
-   clipped, outside the body's padding and scrollbar, so no part of the next line shows. */
-figure.code:not(.open) .code-body code,
-figure.rnd:not(.open) .rnd-source code {
-  display: block;
-  max-height: calc(var(--familiar-tx-code-line) * var(--familiar-tx-code-collapse-lines));
-  overflow-y: clip;
-}
-
-.code-more[hidden],
-figure.rnd[data-view='preview'] > .code-more {
-  display: none;
-}
-
-.code-more.link-button {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  margin-block: 0;
-  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
 }
 
 .icon-button {

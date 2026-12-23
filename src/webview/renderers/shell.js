@@ -1,6 +1,6 @@
 'use strict';
-// The "Source | Preview" box every drawn format shares: the source text as escaped code, and three actions at its top right: a link that
-// switches between source and preview, "full view" and Copy (of the source, never the picture). A format gives only `render`; this file
+// The "Source | Preview" box every drawn format shares: the source text as escaped code, and the actions at its top right: a link that
+// switches between source and preview, Wrap (source view only, on by default), "full view" and Copy (of the source, never the picture). A format gives only `render`; this file
 // does the timing (queue.js), the states (source, drawing, drawn, error with the source), the remembered choice and the theme redraw.
 // What `render` returns is either `{ url }`, a `data:image/` address shown in an <img> (no script or style of the content runs), or
 // `{ node }`, an element the format built from text nodes. Nothing else reaches the page.
@@ -60,13 +60,16 @@ function createShell({ spec, trust = 'inline', env }) {
     const view = { choice: streaming || trust !== 'inline' ? remembered || 'source' : remembered || 'preview', result: undefined, drawing: false, failed: false };
     if (streaming) view.choice = 'source';
     const toggle = h('button', { type: 'button', class: `link-button ${classNames(prefix, 'toggle')}` });
+    // Made when the source view is first shown (a preview always follows the width of its box, so it has none and stays small). The click is
+    // handled with the code blocks' (webview/code-block.js).
+    let wrap;
     const expand = button(strings.expand, 'expand');
     const copy = button(strings.copy, 'copy-sheets', `${prefix || 'render'}-copy`);
     expand.hidden = true;
     toggle.hidden = trust === 'never';
     const status = h('div', { class: classNames(prefix, 'status'), role: 'status' });
     const box = h('div', { class: classNames(prefix, 'box'), tabindex: '0', role, 'aria-label': t(strings.aria) });
-    figure.classList.add('rnd');
+    figure.classList.add('rnd', 'wrap');
     sourceEl.classList.add('rnd-source');
     const code = sourceEl.querySelector('code');
     if (code) {
@@ -80,10 +83,15 @@ function createShell({ spec, trust = 'inline', env }) {
       view.choice = choice;
       if (!streaming) choices.set(key, choice);
       figure.dataset.view = choice;
-      // The source view folds like a code block (webview/code-block.js); a box that never shows its source holds no button for it.
-      if (choice === 'source' && !figure.querySelector(':scope > .code-more')) {
-        figure.append(h('button', { type: 'button', class: 'link-button code-more', 'data-code': 'more', 'aria-expanded': 'false', hidden: true, text: t('code.more') }));
+      if (choice === 'source' && !wrap) {
+        wrap = button('code.wrap', 'wrap');
+        wrap.classList.add('code-wrap');
+        wrap.dataset.code = 'wrap';
+        wrap.setAttribute('aria-pressed', 'true');
+        expand.before(wrap);
+        if (env.restoreCode) env.restoreCode(figure, block.key);
       }
+      if (wrap) wrap.hidden = choice !== 'source';
       toggle.textContent = t(choice === 'source' ? strings.showPreview : strings.showSource);
       expand.hidden = !view.result;
     };

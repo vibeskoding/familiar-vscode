@@ -6,6 +6,9 @@
 // `attach <id>` stays attached until its input ends or it is told to stop: it records the bytes written to it and writes the transcript
 // records the real CLI would (see fake-attach.js).
 // The prompts it understands are `/rename <name>` and `/cd <folder>` (see `cd`); any other prompt just marks the session running.
+// `attach` sets raw mode before anything else: bytes that arrive before it are changed or held by the terminal (CR becomes LF; a Windows
+// console keeps them as a line being edited), and the real CLI draws its first frame in about 45 ms.
+if (process.argv[2] === 'attach' && process.stdin.isTTY) process.stdin.setRawMode(true);
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +24,7 @@ function fail(message) {
 
 if (!stateFile) fail('FAKE_CLAUDE_STATE is not set, refusing to run');
 // The fake's own helper process (fake-attach.js `work`) is no call of Familiar's and is not logged.
-// The verb is written out: `attach` sets raw mode before it loads anything, and a module loaded up here would delay that.
+// The verb is written out: a module loaded up here would delay every other command.
 const isWork = args[0] === 'fake-session-work';
 if (logFile && !isWork) fs.appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), args })}\n`);
 
@@ -72,8 +75,6 @@ function main() {
 
 /** `attach <id>`: the pty-less stand-in of the session's terminal screen; ends when its input ends or on SIGTERM. */
 function attach(target) {
-  // As early as possible: bytes that arrive before raw mode are changed by the terminal (CR becomes LF), and the real CLI draws its first frame in about 45 ms.
-  if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdout.write(`attach ${target.id} ok\n`);
   const { FakeAttach } = require('./fake-attach');
   const io = { stateFile, configDir: process.env.CLAUDE_CONFIG_DIR, readState: read, writeState: write, find };

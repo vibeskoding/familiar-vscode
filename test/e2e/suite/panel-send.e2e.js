@@ -202,7 +202,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await hold('first held');
     await hold('second held');
     await hold('third held');
-    assert.deepEqual(await heldItems(), ['first held', 'second held', 'third held'], 'each message is held once');
+    assert.deepEqual(await heldItems(), ['first held', 'second held', 'third held'], `each message is held once; written: ${JSON.stringify(frames())}`);
     assert.equal(await page.inner((d) => Boolean(d.getElementById('cmp-queue-items').closest('#tx-scroller'))), true, 'inside the chat, no dock');
     assert.equal(await page.pointer('#cmp-queue-items .qi:nth-child(2) .qi-edit'), true, 'nothing covers Edit');
     await page.wait('the edit popup', (d) => !d.querySelector('.qi-layer').hidden);

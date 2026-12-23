@@ -248,6 +248,42 @@ function apply(classes, doc, context, hidden) {
   return out;
 }
 
+/** How far a rule reads from a seam before it is given the whole rest. */
+const SEAM_WINDOW = 4096;
+
+/**
+ * A seam is where a character was removed: a token may start there although the joined text shows no boundary. Every rule is
+ * tried at every seam on the text from there on, so `\b` and lookbehinds see a start. What a rule matched is not tried again.
+ */
+function atSeams(classes, doc, context, hidden) {
+  const { text, from, to } = doc;
+  const seams = [];
+  for (let i = 1; i < text.length; i += 1) if (from[i] > to[i - 1]) seams.push(i);
+  if (!seams.length) return;
+  for (const [pattern, mark] of classes.flatMap((each) => each.rules(context))) {
+    const here = new RegExp(pattern.source, `${pattern.flags.replace('g', '')}y`);
+    const readAt = (part) => {
+      here.lastIndex = 0;
+      return here.exec(part);
+    };
+    let done = 0;
+    for (const seam of seams) {
+      if (seam < done) continue;
+      const part = text.slice(seam, seam + SEAM_WINDOW);
+      let match = readAt(part);
+      if (match && match[0].length === part.length && seam + SEAM_WINDOW < text.length) match = readAt(text.slice(seam));
+      if (!match) continue;
+      // Past a match that is kept, too: its suffixes are kept for the same reason, and reading each would be quadratic.
+      done = seam + match[0].length;
+      const taken = replacement(match, mark);
+      const start = seam + taken.head;
+      const end = seam + match[0].length - taken.tail;
+      if (taken.with === match[0] || end <= start) continue;
+      hidden.push({ from: from[start], to: to[end - 1], mark: taken.with.slice(taken.head, taken.with.length - taken.tail) });
+    }
+  }
+}
+
 const normalised = (doc, steps) => steps.reduce((out, [pattern, mark]) => rewrite(out, pattern, mark), doc);
 
 const folded = (text) => text.replace(IGNORABLES[0], '').normalize('NFKC');
@@ -289,8 +325,8 @@ function masked(doc, hidden) {
  * `text` without secrets and personal data. Pure: the same input gives the same output. `context` is `{ home, user, host }` of
  * the machine; `extra` is more classes, which run after the secret rules and before the generic runs, names and paths.
  * Every class runs over every form of the text and everything any of them takes out is taken out, so a normalisation can
- * only add redaction. The forms: the text as it is; its plain form with terminal sequences, controls and invisible
- * characters removed; and the same with each of them as a space. A text with nothing to take out keeps its own characters.
+ * only add redaction. The forms: the text as it is, and its plain form with terminal sequences, controls and invisible
+ * characters each removed or turned into a space, in every combination. A text with nothing to take out keeps its own characters.
  * Anything but a string is ''. O(patterns x length).
  */
 function redactReport(text, context = {}, extra = []) {
@@ -302,11 +338,13 @@ function redactReport(text, context = {}, extra = []) {
   const own = foldedContext(context);
   const raw = documentOf(text);
   const lines = normalised(raw, [[/\r\n?/g, '\n']]);
-  const stripped = (gap, more) => normalised(lines, [[SEQUENCES, gap], [CONTROLS, gap], ...more]);
+  // Terminal sequences, controls and invisible characters: each kind joins or separates, in every combination (eight forms).
+  const noise = [SEQUENCES, CONTROLS, IGNORABLES[0]];
+  const gaps = noise.reduce((list) => list.flatMap((chosen) => [[...chosen, ''], [...chosen, ' ']]), [[]]);
+  const [joined, ...others] = gaps.map((chosen) => normalised(lines, noise.map((pattern, i) => [pattern, chosen[i]])));
   const fold = (doc) => apply([plain], normalised(apply([plain], doc, own), [IGNORABLES, LOOK_ALIKES]), own);
-  const joined = stripped('', []);
   const main = fold(joined);
-  const forms = [[apply([plain], raw, context), context], [main, own], [fold(stripped(' ', [[IGNORABLES[0], ' ']])), own]];
+  const forms = [[apply([plain], raw, context), context], [main, own], ...others.map((doc) => [fold(doc), own])];
   const hidden = [];
   const read = new Set();
   for (const [doc, names] of forms) {
@@ -315,7 +353,9 @@ function redactReport(text, context = {}, extra = []) {
     read.add(doc.text);
     for (const each of chains) apply(each, doc, names, hidden);
   }
-  return hidden.length ? masked(main, hidden) : apply([plain], joined, own).text;
+  atSeams(chains.flat(), main, own, hidden);
+  // With nothing to take out, invisible characters stay (an emoji joiner is one).
+  return hidden.length ? masked(main, hidden) : apply([plain], normalised(lines, [[SEQUENCES, ''], [CONTROLS, '']]), own).text;
 }
 
 module.exports = { redactReport, CLASSES, HIDDEN };

@@ -14,7 +14,8 @@ const { nameOf } = require('./composer-attachments');
 function renumbered(text, pictures) {
   const seen = [...new Set([...text.matchAll(TOKEN)].map((m) => Number(m[1])))];
   if (seen.every((n) => n <= pictures)) return text;
-  return text.replace(TOKEN, (whole, n) => `[Image #${seen.indexOf(Number(n)) + 1}]`);
+  const order = new Map(seen.map((n, k) => [n, k + 1]));
+  return text.replace(TOKEN, (whole, n) => `[Image #${order.get(Number(n))}]`);
 }
 
 /**

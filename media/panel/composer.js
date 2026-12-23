@@ -595,7 +595,8 @@
   /**
    * The narrow header, by what fits and not by a fixed width. The folder's parent gives way by itself; while the folder's name or the branch would be cut,
    * the pull request goes first, then the worktree tag. If the row still runs over (every button shown on a phone-narrow panel), the header tightens its
-   * margin, buttons and pill, then the branch keeps its glyph only. The diff always stays. O(1) layout reads.
+   * margin, buttons and pill; the branch keeps its glyph only before the folder's name is cut (the name says where you are, the tooltip has the branch).
+   * The diff always stays. O(1) layout reads.
    */
   function layoutHeader() {
     const header = byId('header');
@@ -609,7 +610,7 @@
     // A long branch name is cut at its cap (40 % of the row) at any width: that is not a squeeze, only a cut below the cap is.
     const branchSqueezed = () => isCut(head['gt-branch-text']) && head['gt-branch'].getBoundingClientRect().width < inner.clientWidth * BRANCH_SHARE - 1;
     const squeezed = () => isCut(head['dir-name']) || branchSqueezed() || over();
-    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', over]]) {
+    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', squeezed]]) {
       if (needed()) header.setAttribute(key, '');
     }
   }

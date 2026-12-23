@@ -3,9 +3,12 @@
 // to LC-100 and LC-181, LC-182 as CSS custom properties under `--familiar-cmp-`, and every colour as a Visual Studio Code theme variable.
 // `panel-tokens.js` merges them into the one `:root` block, so composer.css uses only names from this table.
 const SIZES = Object.freeze({
-  // Box (LC-071 to LC-074): radius 7 to 8, text left padding 12, line pitch 21, footer 26 high.
-  'cmp-radius': '8px',
+  // Box (LC-071 to LC-074): text left padding 12, line pitch 21, footer 26 high. Radius 12, the bubble's own (UI overhaul), and 10 of air under the box.
+  'cmp-radius': '12px',
   'cmp-pad-x': '12px',
+  'cmp-outer-pad': '10px',
+  // How much of the theme's input fill the box keeps over the panel fill: a surface to write on, not a grey slab.
+  'cmp-fill-share': '55%',
   'cmp-text-top': '11px',
   'cmp-text-bottom': '5px',
   // Right inset of the footer 6 (LC-081); the left stays 5 so the add glyph centre is 19 (LC-075).

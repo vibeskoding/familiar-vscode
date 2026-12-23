@@ -1037,9 +1037,9 @@ code {
 }
 
 .smn-item {
-  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  padding: var(--familiar-menu-row-pad-y) var(--familiar-history-gap);
   border: 0;
-  border-radius: var(--familiar-history-radius);
+  border-radius: var(--familiar-history-row-radius);
   background: transparent;
   color: inherit;
   font-family: inherit;
@@ -1224,6 +1224,13 @@ code {
   font-weight: var(--familiar-header-title-weight);
 }
 
+/* On a narrow panel the parent would be cut to a stray "~" against the name: the name stands alone and the tooltip has the whole path. */
+@container (max-width: 480px) {
+  .dir-parent {
+    display: none;
+  }
+}
+
 .dir:focus-visible,
 .gtag:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
@@ -1288,7 +1295,8 @@ button.gtag:hover {
   text-overflow: ellipsis;
 }
 
-/* Each tag's glyph has its own colour, and the tag a faint tint and edge of it; the words keep the muted text colour, so their contrast does not depend on the tint. */
+/* Each tag's glyph has its own colour; the words keep the muted text colour. No tag has a box at rest: the header is one calm line, and a tag shows its
+   surface only under the pointer. */
 #gt-wt {
   --tag: var(--familiar-tag-worktree);
 }
@@ -1327,12 +1335,11 @@ button.gtag:hover {
 }
 
 .gtags .gtag {
-  border-color: color-mix(in srgb, var(--tag) var(--familiar-header-tag-edge), transparent);
-  background: color-mix(in srgb, var(--tag) var(--familiar-header-tag-tint), transparent);
+  border-color: transparent;
 }
 
-.gtags button.gtag:hover {
-  border-color: var(--tag);
+.gtags #gt-pr[data-state="draft"] {
+  border-color: color-mix(in srgb, var(--tag) var(--familiar-header-tag-edge), transparent);
 }
 
 .gtag .icon {
@@ -1350,6 +1357,7 @@ button.gtag:hover {
 /* The diff pill sits in the left group, between the branch and the pull request. */
 .gtags .pill {
   margin-inline: 0;
+  border-color: transparent;
   border-radius: var(--familiar-header-gtag-radius);
 }
 

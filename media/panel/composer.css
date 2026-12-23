@@ -16,7 +16,7 @@
   box-sizing: border-box;
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
-  padding-bottom: var(--familiar-cmp-footer-pad);
+  padding-bottom: var(--familiar-cmp-outer-pad);
 }
 
 .cmp-notice {
@@ -70,7 +70,7 @@
   min-height: 0;
   border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
   border-radius: var(--familiar-cmp-radius);
-  background: var(--familiar-cmp-input-bg);
+  background: color-mix(in srgb, var(--familiar-cmp-input-bg) var(--familiar-cmp-fill-share), var(--familiar-bg));
 }
 
 .cmp-box[data-border="danger"] {

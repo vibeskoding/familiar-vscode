@@ -315,15 +315,20 @@ test('tables: a short hyphenated id stays on one line, a long one may break, and
   }
 });
 
+// The button fades in where the pointer can hover (Windows, macOS, a desktop Linux; headless Linux has no hover and always shows it),
+// so its opacity is read once the fade is over, not at its first frame.
+const SETTLED = 'Promise.all(btn.getAnimations().map((a) => a.finished))';
+
 test('tables: the copy button sits inside the box, never touches the next paragraph, and is reachable by keyboard', { skip }, async () => {
   for (const width of [900, 600, 320]) {
     const page = await open(width, 'vscode-light', IDS);
     try {
-      const m = await page.evaluate(`(() => {
+      const m = await page.evaluate(`(async () => {
         const md = [...document.querySelectorAll('.md')].pop();
         const box = md.querySelector('.table').getBoundingClientRect();
         const btn = md.querySelector('.table-copy');
         btn.focus();
+        await ${SETTLED};
         const b = btn.getBoundingClientRect();
         const next = md.querySelector('.table + p').getBoundingClientRect();
         return { focused: document.activeElement === btn, tab: btn.tabIndex, opacity: getComputedStyle(btn).opacity, name: btn.getAttribute('aria-label'),
@@ -345,10 +350,11 @@ test('tables: the copy button never covers table text: it stands beside the tabl
   for (const width of [320, 400, 639, 900]) {
     const page = await open(width, 'vscode-light', IDS);
     try {
-      const m = await page.evaluate(`(() => {
+      const m = await page.evaluate(`(async () => {
         const md = [...document.querySelectorAll('.md')].pop();
         const btn = md.querySelector('.table-copy');
         btn.focus();
+        await ${SETTLED};
         const b = btn.getBoundingClientRect();
         const table = md.querySelector('table').getBoundingClientRect();
         const hits = [];

@@ -301,6 +301,8 @@ test('every card the model builds carries a decision the hook accepts (round tri
     [make(4, 'ExitPlanMode', { plan: '1. a' }), { choice: 'approve' }],
   ];
   for (const [card, answer] of cases) assert.ok(hook.isDecision(hook.buildDecision(card.kind, card.request, answer)), card.kind);
+  const approve = JSON.parse(hook.buildDecision('plan', cases[3][0].request, cases[3][1])).hookSpecificOutput.decision;
+  assert.deepEqual(approve.updatedPermissions, [{ type: 'setMode', mode: 'default', destination: 'session' }]);
 });
 
 test('the states of the key route: checking, unconfirmed, stale and gone move as planned and a resolved card stays', () => {

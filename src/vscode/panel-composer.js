@@ -916,6 +916,15 @@ class PanelComposer {
     await this.memento.update(BYPASS_KEY, [...(Array.isArray(list) ? list : []), sessionId].slice(-MAX_BYPASS_SESSIONS));
   }
 
+  /**
+   * The mode the CLI's first plan option switches the session of `entry` to (permission-modes.md): Bypass where the session ran in it, accept
+   * edits where its model has no auto mode, else auto.
+   */
+  planAuto(entry) {
+    if (this.hadBypass(entry.state.sessionId)) return 'bypassPermissions';
+    return capabilities.autoUnavailable(this.snapshot(), (this.state(entry).facts || {}).modelRaw) ? 'acceptEdits' : 'auto';
+  }
+
   /** True when the screen of a session can be read, so any mode can be reached and verified. */
   screenModes() {
     return typeof this.input.modeScreenSupported === 'function' && this.input.modeScreenSupported();
@@ -929,7 +938,12 @@ class PanelComposer {
 
   /** The HOST's question (a modal dialog the page cannot answer; nothing the page sends can stand for the answer). */
   confirmMode(mode, effect) {
-    return notify.confirm(copy('cmp.mode.modal', { mode: copy(`mode.${mode}`) }), effect, copy('cmp.mode.modal.button'), { life: this.life, modal: true });
+    return this.confirmModal(copy('cmp.mode.modal', { mode: copy(`mode.${mode}`) }), effect, copy('cmp.mode.modal.button'));
+  }
+
+  /** The one modal question of the panel, for a step that loosens the permission mode: a mode step here, a plan approval of the cards. */
+  confirmModal(question, effect, button) {
+    return notify.confirm(question, effect, button, { life: this.life, modal: true });
   }
 
   /**

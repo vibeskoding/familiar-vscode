@@ -362,6 +362,8 @@ const COPY = Object.freeze({
   'pln.revise': 'Keep planning',
   'pln.approve': 'Approve, ask before edits',
   'pln.auto': 'Approve, use auto mode',
+  'pln.autoEdits': 'Approve, edit freely',
+  'pln.autoBypass': 'Approve, bypass permissions',
   'pln.sending': 'Sending your answer',
   'pln.waiting': 'The plan waits for your answer.',
   'pln.route.waiting': 'Comments cannot be sent from this session here. Keep planning, or open the terminal to approve or to type your feedback.',

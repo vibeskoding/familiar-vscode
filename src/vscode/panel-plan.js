@@ -150,7 +150,10 @@ class PlanReviewPanel {
     const item = entry && this.cards.planCard(entry, this.current.key);
     // A card read from the session with no key to send (no identity of the request, or keys off) is for reading only.
     const route = item && item.source === 'waiting' && !item.keys.length ? 'read' : item && (item.source || 'hook');
-    if (item && PENDING_STATES.includes(item.state)) return { status: 'pending', route, busy: item.state !== 'pending', cardId: item.id };
+    if (item && PENDING_STATES.includes(item.state)) {
+      const autoMode = route === 'hook' ? this.cards.shownAutoMode(entry, item) : undefined;
+      return { status: 'pending', route, busy: item.state !== 'pending', cardId: item.id, autoMode };
+    }
     const latest = entry && await this.latestPlan(entry).catch(NOOP);
     const same = latest && planKey(latest.text) === this.current.key;
     if (same && latest.outcome) return { status: 'done', outcome: panelCopy.copy(latest.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise'), feedback: latest.feedback };

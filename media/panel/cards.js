@@ -329,7 +329,8 @@
     const preview = h('details', { cls: 'crd-preview-message' }, [h('summary', { text: t('card.plan.preview') }), message]);
     const open = button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card));
     const approve = button(t('card.plan.approve'), 'crd-btn crd-primary', () => choose(card, node, 'approve'));
-    const auto = button(t('card.plan.auto'), 'crd-btn', () => choose(card, node, 'auto'));
+    const autoLabel = { acceptEdits: 'card.plan.autoEdits', bypassPermissions: 'card.plan.autoBypass' }[card.autoMode] || 'card.plan.auto';
+    const auto = button(t(autoLabel), 'crd-btn', () => choose(card, node, 'auto'));
     const hasFeedback = () => count > 0 || note.value.trim() !== '';
     const keep = () => post('plan.note', { id: card.id, note: note.value });
     // The message is composed by the host from what it holds, so the note goes first.

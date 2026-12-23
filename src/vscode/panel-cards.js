@@ -23,6 +23,7 @@ const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
 const { planKey, feedbackMessage } = require('../core/plan-review');
 const copyTable = require('../core/card-copy');
+const panelCopy = require('../core/panel-copy');
 const approvals = require('../core/approvals');
 const { WaitingCards, jobRow } = require('./panel-waiting');
 
@@ -36,6 +37,12 @@ const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const BYPASS = 'bypassPermissions';
 const PERMISSION_CHOICES = Object.freeze(['once', 'session', 'no', 'tell']);
 const PLAN_CHOICES = Object.freeze(['approve', 'auto', 'revise', 'feedback']);
+/** The CLI's first plan option by the mode it switches to: the mode's name and effect in the question, and the outcome line. */
+const AUTO_CHOICE = Object.freeze({
+  auto: { name: 'mode.auto', hint: 'mode.auto.hint', outcome: 'auto' },
+  acceptEdits: { name: 'mode.acceptEdits', hint: 'mode.acceptEdits.hint', outcome: 'autoEdits' },
+  bypassPermissions: { name: 'mode.bypassPermissions.full', hint: 'mode.bypassPermissions.hint', outcome: 'autoBypass' },
+});
 const CLIENT = Object.freeze({ terminal: 'card.client.terminal', window: 'card.client.window' });
 
 /** One open tab's cards: its store, its mode and its timers. */
@@ -45,6 +52,8 @@ class Rec {
     this.store = new card.CardStore({ now });
     this.sessionId = entry.state.sessionId;
     this.mode = undefined;
+    /** True once the session was seen in Bypass: the CLI then offers Bypass as the first choice of a plan. */
+    this.sawBypass = false;
     this.added = new Set();
     this.timers = new Map();
     this.cancelled = new Set();
@@ -65,10 +74,13 @@ class PanelCards {
    * pair that signs decisions (`{ publicKey, privateKey }`, from the host's secret storage; `setKeys` supplies it later): without it the
    * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown, entry)` (the review tab),
    * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId),
-   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist. `configDir` (the CLI's config folder) lets the read-only
+   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist. `planAuto(entry)` says which mode the CLI's first
+   * plan option switches the session to (a key of AUTO_CHOICE); `confirm` asks the user before it (the panel passes its modal question). `configDir` (the CLI's config folder) lets the read-only
    * cards of sessions Familiar cannot answer exist (panel-terminal.js); `terminalFiles` replaces its reader in tests.
    */
-  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles, planAuto = () => 'auto', confirm = (question, effect, button) => notify.confirm(question, effect, button, { life }) }) {
+    this.planAuto = planAuto;
+    this.confirm = confirm;
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
@@ -387,6 +399,11 @@ class PanelCards {
     }
   }
 
+  seeMode(rec, mode) {
+    rec.mode = mode;
+    if (mode === BYPASS) rec.sawBypass = true;
+  }
+
   noticeOf(rec) {
     if (rec.mode === BYPASS) return 'bypass';
     return this.keysUnavailable && !this.signer ? 'nokey' : 'none';
@@ -536,6 +553,7 @@ class PanelCards {
   /** The card as the page draws it; a plan also carries what "Send feedback" would send (comments and note of the review). */
   presented(rec, item) {
     const shown = card.present(item);
+    if (item.kind === 'plan') shown.autoMode = this.autoModeShown(rec, item);
     if (item.kind === 'plan' && this.reviews) shown.review = this.reviews.summary(rec.sessionId, item.request.toolInput.plan);
     return shown;
   }
@@ -549,6 +567,23 @@ class PanelCards {
     const plans = rec.store.all().filter((c) => c.kind === 'plan' && typeof c.request.toolInput.plan === 'string');
     const found = key === undefined ? plans.filter((c) => card.PENDING_STATES.includes(c.state)) : plans.filter((c) => planKey(c.request.toolInput.plan) === key);
     return found[found.length - 1];
+  }
+
+  /** The mode the first plan option of `rec`'s session switches to, as the session stands now. */
+  autoModeOf(rec) {
+    return rec.sawBypass ? BYPASS : this.planAuto(rec.entry);
+  }
+
+  /** The mode as drawn for `item`, remembered: an answer is sent only while the label on screen still says what it does. */
+  autoModeShown(rec, item) {
+    item.autoShown = this.autoModeOf(rec);
+    return item.autoShown;
+  }
+
+  /** `autoModeShown` for the review tab, by its tab. */
+  shownAutoMode(entry, item) {
+    const rec = this.recOf(entry);
+    return rec && this.autoModeShown(rec, item);
   }
 
   /** The comments of a plan changed: its card shows the new count and message. */
@@ -605,7 +640,7 @@ class PanelCards {
       this.cancel(rec, found.id);
       return;
     }
-    if (request.mode) rec.mode = request.mode;
+    if (request.mode) this.seeMode(rec, request.mode);
     const item = card.build({ id: found.id, request, folders: this.foldersOf(rec, request) });
     item.digest = found.digest;
     item.stamp = found.stamp;
@@ -671,7 +706,7 @@ class PanelCards {
     }
     const rec = this.recOfSession(event.session);
     if (!rec) return;
-    if (event.mode) rec.mode = event.mode;
+    if (event.mode) this.seeMode(rec, event.mode);
     this.syncNotice(rec);
     if (event.what === 'state') this.onState(rec, event);
   }
@@ -741,10 +776,37 @@ class PanelCards {
     const item = rec && this.spool && rec.store.get(msg.id);
     if (!item || item.state !== 'pending' || item.source === 'waiting' || item.source === 'terminal' || card.grantLocked(item, msg.choice)) return undefined;
     const answer = this.answerOf(item, msg, rec.sessionId);
-    const decision = answer && hook.buildDecision(item.kind, item.request, answer);
+    if (answer && item.kind === 'plan' && answer.choice === 'auto') return this.answerAuto(rec, item, answer);
+    return answer && this.commit(rec, item, answer);
+  }
+
+  /**
+   * The CLI's first plan option loosens the permission mode: the HOST asks first, a question the page cannot answer. Nothing is written
+   * on no, when the card was resolved while the question stood, or when the label on screen no longer says what would be sent.
+   */
+  async answerAuto(rec, item, answer) {
+    if (item.confirming) return undefined;
+    const mode = this.autoModeOf(rec);
+    if (mode !== item.autoShown) return this.push(rec, item);
+    const { name, hint } = AUTO_CHOICE[mode];
+    let yes;
+    item.confirming = true;
+    try {
+      yes = await this.confirm(copyTable.copy('card.plan.confirm', { mode: panelCopy.copy(name) }), panelCopy.copy(hint), copyTable.copy('card.plan.confirm.button'));
+    } finally {
+      item.confirming = false;
+    }
+    if (rec.disposed || item.state !== 'pending') return undefined;
+    // On no, the card is drawn again: the click had switched its buttons off.
+    return yes ? this.commit(rec, item, { ...answer, mode }) : this.push(rec, item);
+  }
+
+  /** Build the decision of `answer` from the stored request and write it once. */
+  commit(rec, item, answer) {
+    const decision = hook.buildDecision(item.kind, item.request, answer);
     if (!decision) return undefined;
     item.pendingDecision = decision;
-    item.pendingOutcome = card.outcomeOf(item.kind, answer);
+    item.pendingOutcome = answer.mode ? AUTO_CHOICE[answer.mode].outcome : card.outcomeOf(item.kind, answer);
     this.push(rec, rec.store.move(item.id, 'sending'));
     return this.write(rec, item);
   }

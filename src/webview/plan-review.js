@@ -79,7 +79,7 @@ function answer(choice) {
 }
 
 function syncFooter() {
-  const { status: standing, route, busy, outcome, feedback, review } = state.data;
+  const { status: standing, route, busy, outcome, feedback, review, autoMode } = state.data;
   const pending = standing === 'pending';
   const hook = pending && route === 'hook';
   const answerable = pending && route !== 'terminal' && route !== 'read';
@@ -91,6 +91,7 @@ function syncFooter() {
   send.textContent = t(hook && hasFeedback() ? 'pln.send' : 'pln.revise');
   send.disabled = Boolean(busy) || (hook && Boolean(review.tooLong));
   approve.hidden = !hook;
+  auto.textContent = t({ acceptEdits: 'pln.autoEdits', bypassPermissions: 'pln.autoBypass' }[autoMode] || 'pln.auto');
   auto.hidden = !hook;
   approve.disabled = auto.disabled = Boolean(busy);
   terminal.hidden = !(pending && (route === 'waiting' || route === 'read'));

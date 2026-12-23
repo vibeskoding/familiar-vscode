@@ -9,7 +9,8 @@ const { createFake, installFake } = require('./fake-vscode');
 const h = require('../core/helpers');
 const spoolAuth = require('../../src/core/spool-auth');
 
-const fake = installFake(createFake({}));
+const host = createFake({});
+const fake = installFake(host);
 const { PanelCards } = require('../../src/vscode/panel-cards');
 const { PlanReviewPanel } = require('../../src/vscode/panel-plan');
 const { ReviewStore, planKey, FEEDBACK_HEADER } = require('../../src/core/plan-review');
@@ -30,7 +31,7 @@ test.after(async () => {
 });
 
 /** A card host, a tab of the session, the review panel and a page of it that records what it is sent. */
-async function setup({ latest } = {}) {
+async function setup({ latest, planAuto } = {}) {
   const storageDir = h.tempDir('test-plan-');
   const posted = [];
   const shown = [];
@@ -39,8 +40,8 @@ async function setup({ latest } = {}) {
   const entry = { key: SID, state: { sessionId: SID, cwd: CWD }, disposed: false };
   entries.set(SID, entry);
   const cards = new PanelCards({
-    panels: { entries, post: (e, m) => posted.push(m), fire: () => {} }, storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS,
-    life: { setTimeout: () => 1, clearTimeout: () => {} }, spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
+    panels: { entries, post: (e, m) => posted.push(m), fire: () => {} }, storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, planAuto,
+    life: { setTimeout: () => ({}), clearTimeout: () => {} }, spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
   });
   open.push(cards);
   const router = new Router();
@@ -64,9 +65,9 @@ async function setup({ latest } = {}) {
     page: (message) => receive(message),
     last: () => shown[shown.length - 1],
     card: () => posted.filter((m) => m.type === 'card.upsert').pop().card,
-    async request(plan) {
+    async request(plan, mode = 'plan') {
       const id = `${Date.now() - 1000}${String((counter += 1)).padStart(6, '0')}-${3000 + counter}`;
-      fs.writeFileSync(cards.spool.paths.req(id), JSON.stringify({ session_id: SID, cwd: CWD, permission_mode: 'plan', tool_name: 'ExitPlanMode', tool_input: { plan } }), { mode: 0o600 });
+      fs.writeFileSync(cards.spool.paths.req(id), JSON.stringify({ session_id: SID, cwd: CWD, permission_mode: mode, tool_name: 'ExitPlanMode', tool_input: { plan } }), { mode: 0o600 });
       await cards.spool.scan();
       return id;
     },
@@ -136,8 +137,88 @@ hookTest('the tab answers only with the plan choices, and opens only checked lin
   await settle();
   assert.equal(sim.decision(id), undefined);
   assert.deepEqual(sim.notes, []);
+  host.state.answers.push('Approve');
   await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
   assert.equal(sim.decision(id).updatedPermissions[0].mode, 'auto');
+});
+
+const decisionFiles = (sim) => (fs.existsSync(sim.cards.spool.paths.dec(sim.id)) ? 1 : 0);
+
+hookTest('auto mode is asked first, by the host: declined, card.answer auto writes 0 decision files', async () => {
+  const sim = await setup();
+  sim.id = await sim.request(PLAN);
+  host.state.messages.length = 0;
+  await sim.router.dispatch(sim.entry, { v: 1, type: 'card.answer', id: sim.id, choice: 'auto' });
+  await settle();
+  assert.equal(decisionFiles(sim), 0);
+  assert.equal(host.state.messages.length, 1);
+  assert.match(host.state.messages[0].message, /^Approve the plan and switch this session to Auto\?/);
+  assert.deepEqual(host.state.messages[0].items, ['Approve']);
+  assert.equal(sim.card().state, 'pending', 'the card is drawn again, its buttons on');
+  await sim.review.reopen(sim.entry);
+  await sim.page({ type: 'ready' });
+  await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
+  await settle();
+  assert.equal(decisionFiles(sim), 0);
+  assert.equal(sim.last().status, 'pending');
+});
+
+hookTest('a second click while the question stands asks once, and a card that was resolved meanwhile writes nothing', async () => {
+  const sim = await setup();
+  sim.id = await sim.request(PLAN);
+  const window = require('vscode').window;
+  const show = window.showWarningMessage;
+  let press;
+  let asked = 0;
+  window.showWarningMessage = () => { asked += 1; return new Promise((resolve) => { press = resolve; }); };
+  try {
+    const first = sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto' });
+    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'auto' });
+    assert.equal(asked, 1);
+    await sim.cards.answer(sim.entry, { id: sim.id, choice: 'approve' });
+    const written = fs.readFileSync(sim.cards.spool.paths.dec(sim.id), 'utf8');
+    press('Approve');
+    await first;
+    assert.equal(fs.readFileSync(sim.cards.spool.paths.dec(sim.id), 'utf8'), written);
+    assert.equal(sim.decision(sim.id).updatedPermissions[0].mode, 'default');
+  } finally {
+    window.showWarningMessage = show;
+  }
+});
+
+for (const [variant, label, mode] of [['acceptEdits', 'Edit freely', 'acceptEdits'], ['bypassPermissions', 'Bypass permissions', 'bypassPermissions']]) {
+  hookTest(`where the CLI's own first option is ${variant}, the card says so and sends that mode`, async () => {
+    const sim = await setup({ planAuto: () => variant });
+    const id = await sim.request(PLAN);
+    assert.equal(sim.card().autoMode, variant);
+    await sim.review.reopen(sim.entry);
+    await sim.page({ type: 'ready' });
+    assert.equal(sim.last().autoMode, variant);
+    host.state.messages.length = 0;
+    host.state.answers.push('Approve');
+    await sim.page({ type: 'answer', key: planKey(PLAN), choice: 'auto' });
+    assert.ok(host.state.messages[0].message.startsWith(`Approve the plan and switch this session to ${label}?`), host.state.messages[0].message);
+    assert.equal(sim.decision(id).updatedPermissions[0].mode, mode);
+  });
+}
+
+hookTest('a mode that changed since the card was drawn redraws the card and writes nothing', async () => {
+  let variant = 'auto';
+  const sim = await setup({ planAuto: () => variant });
+  const id = await sim.request(PLAN);
+  variant = 'acceptEdits';
+  host.state.messages.length = 0;
+  await sim.cards.answer(sim.entry, { id, choice: 'auto' });
+  assert.equal(sim.decision(id), undefined);
+  assert.equal(host.state.messages.length, 0);
+  assert.equal(sim.card().autoMode, 'acceptEdits');
+});
+
+hookTest('a session seen in Bypass offers bypass, whatever the composer knows', async () => {
+  const sim = await setup();
+  await sim.request('# Earlier', 'bypassPermissions');
+  await sim.request(PLAN);
+  assert.equal(sim.card().autoMode, 'bypassPermissions');
 });
 
 hookTest('/plan with no card shows the transcript plan with how it ended; with none it says so', async () => {

@@ -220,6 +220,17 @@ function togglesOf(snapshot, raw) {
   };
 }
 
+/**
+ * True only when the snapshot shows that auto mode is not available to the model `raw`: its CLI reports the capability (some row has it) and
+ * the row of exactly this model does not. An unknown model or no snapshot is false: nothing is guessed. O(rows).
+ */
+function autoUnavailable(snapshot, raw) {
+  if (!snapshot || !raw || !snapshot.models.some((r) => r.autoMode)) return false;
+  const id = String(raw).replace(/\[\d+m\]$/, '');
+  const row = snapshot.models.find((r) => r.id === id || r.value === raw);
+  return Boolean(row) && !row.autoMode;
+}
+
 // ---------- discovery ----------
 
 /**
@@ -475,5 +486,5 @@ class CapabilityService {
 
 module.exports = {
   SNAPSHOT_VERSION, HARD_TIMEOUT_MS, REFRESH_MS, CACHE_KEY, EFFORT_NAMES,
-  INERT_ARGS, PROBE_BUDGET_MS, prepareDiscoveryDir, parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, discover, CapabilityService,
+  INERT_ARGS, PROBE_BUDGET_MS, prepareDiscoveryDir, parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, autoUnavailable, discover, CapabilityService,
 };

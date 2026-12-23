@@ -256,7 +256,7 @@ const grantLocked = (card, choice) => card.large !== undefined && !card.opened &
 
 const OUTCOME_COPY = Object.freeze({
   once: 'card.state.once', session: 'card.state.session', no: 'card.state.no', tell: 'card.state.tell', skip: 'card.state.no',
-  answer: 'card.state.answer', approve: 'card.state.plan.ok', auto: 'card.state.plan.auto', revise: 'card.state.plan.revise', feedback: 'card.state.plan.feedback',
+  answer: 'card.state.answer', approve: 'card.state.plan.ok', auto: 'card.state.plan.auto', autoEdits: 'card.state.plan.autoEdits', autoBypass: 'card.state.plan.autoBypass', revise: 'card.state.plan.revise', feedback: 'card.state.plan.feedback',
 });
 
 /** The collapsed line's words for a state: the outcome of an answer, "Answered on {client}", or "Expired"; undefined while the card is open. */

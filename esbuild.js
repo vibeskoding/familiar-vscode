@@ -71,6 +71,9 @@ const SHARED_MODULES = Object.freeze({
 });
 const SHARED_GLOBAL = 'globalThis.__familiarShared';
 
+/** The browser loads its date data on the first use (about 12 ms): here, not inside the task that draws the first screen. */
+const WARM_DATES = 'new Date(0).toLocaleTimeString(navigator.language, { hour: "numeric", minute: "2-digit" });\nnew Date(0).toLocaleString(navigator.language);';
+
 /** Resolve every import of a shared module to the object `shared.js` left on the page. O(imports x shared modules). */
 const useShared = {
   name: 'familiar-shared',
@@ -86,7 +89,7 @@ const useShared = {
 
 const sharedEntry = () => ({
   stdin: {
-    contents: `${SHARED_GLOBAL} = {\n${Object.entries(SHARED_MODULES).map(([key, id]) => `  ${key}: require(${JSON.stringify(id)}),`).join('\n')}\n};\n`,
+    contents: `${SHARED_GLOBAL} = {\n${Object.entries(SHARED_MODULES).map(([key, id]) => `  ${key}: require(${JSON.stringify(id)}),`).join('\n')}\n};\n${WARM_DATES}\n`,
     resolveDir: __dirname,
     sourcefile: 'shared.js',
   },

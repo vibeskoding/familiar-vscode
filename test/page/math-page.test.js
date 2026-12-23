@@ -89,3 +89,31 @@ test('the fence switches to its source by keyboard, the full view opens the prev
     await done();
   }
 });
+
+test('a padded matrix and a macro bomb are refused at once with their source kept; the page stays responsive', { skip }, async () => {
+  // Before the guard (appsec, 2026-12-23) Temml padded every row to the widest: these 4,000 characters made a million cells (6 s or more,
+  // 8,000 characters ran out of memory), and the macro copied a 4,000-character body a thousand times.
+  const padded = `$$\\begin{matrix}${'a&'.repeat(1000)}${'\\\\'.repeat(1000)}\\end{matrix}$$`;
+  const bomb = `$$\\def\\a{${'x'.repeat(4000)}}${'\\a'.repeat(1000)}$$`;
+  const { page, clean, done } = await open(reply(`${padded}\n\n${bomb}\n\n$$x^2$$`));
+  try {
+    // A formula is drawn when it comes near the view: show each in turn.
+    for (let i = 0; i < 3; i += 1) {
+      await page.evaluate(`document.querySelectorAll('.md > .math-block')[${i}].scrollIntoView(), true`);
+      await page.frames();
+    }
+    await page.waitFor("document.querySelectorAll('.math-block.math-error').length === 2 && document.querySelector('.math-block math')", { what: 'both refused, the small one drawn' });
+    const found = await page.evaluate(`(() => ({
+      sources: [...document.querySelectorAll('.math-block.math-error .math-tex')].map((c) => c.textContent.length),
+      titles: [...document.querySelectorAll('.math-block.math-error')].map((b) => b.title),
+      cells: document.querySelectorAll('mtd').length,
+    }))()`);
+    assert.deepEqual(found.sources, [padded.length, bomb.length]);
+    assert.match(found.titles[0], /too many to draw/);
+    assert.match(found.titles[1], /Too many expansions/);
+    assert.equal(found.cells, 0);
+    assert.deepEqual(await clean(), CLEAN);
+  } finally {
+    await done();
+  }
+});

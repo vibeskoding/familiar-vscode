@@ -1,0 +1,67 @@
+'use strict';
+// The size guard in front of Temml (appsec, 2026-12-23): a matrix whose rows Temml pads to the widest one, or macros that copy a long body,
+// made millions of nodes from a few kilobytes (4,000 characters: 6 s; 8,000: out of memory). Checked with the same Temml build the page
+// loads (dist/webview/temml.js is node_modules/temml/dist/temml.min.js), the way toMath calls it.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const vm = require('vm');
+const { optionsFor, checkSize, tableCells, MAX_CELLS } = require('../../../../src/webview/renderers/math/typeset');
+
+const sandbox = {};
+vm.runInNewContext(fs.readFileSync(require.resolve('temml/dist/temml.min.js'), 'utf8'), sandbox);
+const temml = sandbox.temml;
+const FACTOR = Number(process.env.FAMILIAR_BUDGET_FACTOR) || 1;
+
+/** What toMath does, as a string: the guard, then Temml. */
+function draw(tex) {
+  const options = optionsFor(tex, true);
+  checkSize(temml, tex, options);
+  return temml.renderToString(tex, options);
+}
+const timed = (fn) => {
+  const start = process.hrtime.bigint();
+  let error;
+  try {
+    fn();
+  } catch (e) {
+    error = e;
+  }
+  return { error, ms: Number(process.hrtime.bigint() - start) / 1e6 };
+};
+const matrix = (body) => `\\begin{matrix}${body}\\end{matrix}`;
+
+test('typeset: the page build of Temml has the parser the guard reads', () => {
+  assert.equal(typeof temml.__parse, 'function');
+  assert.equal(tableCells(temml.__parse(matrix('a&b\\\\c&d&e'), {})), 6);
+});
+
+test('typeset: a padded matrix is refused at once, a full one is drawn', () => {
+  const padded = timed(() => draw(matrix(`${'a&'.repeat(1000)}${'\\\\'.repeat(1000)}`)));
+  assert.match(String(padded.error), /1001000 cells, too many to draw/);
+  assert.ok(padded.ms < 300 * FACTOR, `${padded.ms.toFixed(0)} ms`);
+  // 100 by 100, every cell written: content, drawn.
+  assert.match(draw(matrix(`${'a&'.repeat(99)}a\\\\`.repeat(100))), /<mtable/);
+});
+
+test('typeset: the cell limit, its boundary and nested tables', () => {
+  // Temml drops an empty last row, so the last one holds a letter.
+  const rows = (n) => matrix(`${'a&'.repeat(99)}a${'\\\\'.repeat(n - 1)}b`);
+  assert.equal(100 * 100, MAX_CELLS);
+  assert.match(draw(rows(100)), /<mtable/);
+  assert.throws(() => draw(rows(101)), /10100 cells/);
+  // A matrix in every cell of a matrix counts every inner one.
+  const inner = matrix('a&b\\\\c&d');
+  assert.equal(tableCells(temml.__parse(matrix(`${inner}&${inner}`), {})), 2 + 4 + 4);
+});
+
+test('typeset: macros that copy a long body are stopped early; ordinary macros work', () => {
+  const bomb = timed(() => draw(`\\def\\a{${'x'.repeat(4000)}}${'\\a'.repeat(1000)}`));
+  assert.match(String(bomb.error), /Too many expansions/);
+  assert.ok(bomb.ms < 300 * FACTOR, `${bomb.ms.toFixed(0)} ms`);
+  assert.match(draw('\\def\\R{\\mathbb{R}} \\R^n \\times \\R^m'), /ℝ/);
+  assert.match(draw('\\newcommand{\\half}{\\frac12} \\half + \\half'), /<mfrac/);
+  // No macro of its own: Temml's default limit, so a long ordinary formula is unaffected.
+  assert.equal(optionsFor('x+'.repeat(20000), false).maxExpand, 1000);
+  assert.equal(optionsFor(`\\def\\a{x}${'x'.repeat(20000)}`, false).maxExpand, 4);
+});

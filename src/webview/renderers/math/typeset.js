@@ -1,7 +1,8 @@
 'use strict';
 // TeX to MathML on the page, with Temml (bundled, loaded on the first formula, no network, no font file). `trust: false` keeps links,
 // images, ids and HTML classes out of the output; `clean` then removes anything that is not a plain MathML element all the same. Temml
-// styles elements through the CSSOM, which the page's policy allows. O(length of the formula) to clean.
+// styles elements through the CSSOM, which the page's policy allows. O(length of the formula) to clean. A formula whose tables or macros would
+// make far more than it is long is refused before Temml builds it (checkSize, optionsFor).
 
 const MATHML = 'http://www.w3.org/1998/Math/MathML';
 /** MathML Core plus what Temml draws accents and boxes with. */
@@ -24,12 +25,57 @@ function clean(root) {
 
 const loaded = () => (typeof temml === 'undefined' ? undefined : temml); // eslint-disable-line no-undef
 
+/**
+ * Cells Temml may build for the tables of a formula beyond its length. Temml pads every row of a matrix to its widest row, so a few kilobytes
+ * of `&` and `\\` make millions of cells (4,000 characters took 6 s; 8,000 ran out of memory). A full table has fewer cells than characters.
+ */
+const MAX_CELLS = 10000;
+/** Tokens the formula's own macros may expand to: each expansion copies a body as long as the formula at most (`\def\a{…}\a\a…`). */
+const MAX_EXPANDED = 100000;
+const MAX_EXPAND = 1000;
+/** The commands that define a macro (Temml's `\def` family, `\newcommand` family and `\let`). */
+const DEFINES = /\\(?:[gex]?def|let|futurelet|global|long|(?:new|renew|provide)command)(?![A-Za-z])/;
+
+/** Temml's options for `tex`: a formula that defines macros may expand them only as often as keeps its output near MAX_EXPANDED tokens. */
+function optionsFor(tex, display) {
+  const maxExpand = DEFINES.test(tex) ? Math.min(MAX_EXPAND, Math.max(1, Math.floor(MAX_EXPANDED / Math.max(tex.length, 1)))) : MAX_EXPAND;
+  return { displayMode: display, throwOnError: true, trust: false, maxSize: MAX_SIZE, maxExpand };
+}
+
+/** The cells the tables (`array` nodes) of Temml's parse `tree` make once padded: rows times the widest row, summed. O(nodes), no recursion. */
+function tableCells(tree) {
+  let cells = 0;
+  const seen = new Set();
+  const stack = [tree];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object' || seen.has(node)) continue;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const each of node) stack.push(each);
+      continue;
+    }
+    if (node.type === 'array' && Array.isArray(node.body)) cells += node.body.length * node.body.reduce((n, row) => Math.max(n, row.length), 0);
+    for (const key of Object.keys(node)) if (key !== 'loc') stack.push(node[key]);
+  }
+  return cells;
+}
+
+/** Throws when the tables of `tex` would make more cells than MAX_CELLS and than `tex` has characters. Parsing is linear; padding is not. */
+function checkSize(lib, tex, options) {
+  const cells = tableCells(lib.__parse(tex, options));
+  if (cells > Math.max(MAX_CELLS, tex.length)) throw new Error(`the formula's tables make ${cells} cells, too many to draw`);
+}
+
 /** A span holding the `<math>` of `tex` (more than one when Temml splits a long line); throws Temml's parse error. The library must be loaded. */
 function toMath(tex, display) {
+  const lib = loaded();
+  const options = optionsFor(tex, display);
+  checkSize(lib, tex, options);
   const out = document.createElement('span');
   out.className = 'math-out';
-  loaded().render(tex, out, { displayMode: display, throwOnError: true, trust: false, maxSize: MAX_SIZE });
+  lib.render(tex, out, options);
   return clean(out);
 }
 
-module.exports = { toMath, clean, loaded, TAGS, MATHML };
+module.exports = { toMath, clean, loaded, optionsFor, checkSize, tableCells, TAGS, MATHML, MAX_CELLS };

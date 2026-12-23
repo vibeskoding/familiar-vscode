@@ -15,6 +15,7 @@ const { fenceHtml, markdownExtensions } = require('./renderers/registry');
 const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
 const { columnAlignment, cellText } = require('./table-columns');
+const limits = require('./markdown-limits');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -92,6 +93,7 @@ function createRenderer(t, { parse, files } = {}) {
     breaks: false,
     async: false,
     ...footnotes(t, escapeHtml),
+    tokenizer: limits.tokenizer,
     renderer: {
       html: ({ text }) => escapeHtml(text),
       // No address is loaded or linked from here: a remote picture would tell its host that the reply was read, and a link the reader did not
@@ -154,6 +156,15 @@ function createRenderer(t, { parse, files } = {}) {
         return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><div class="table-scroll"><table>${head}<tbody>${body}</tbody></table></div>${copy}${more}</div>\n`;
       },
     },
+  });
+  // Bare addresses trimmed in one pass, and a table too wide to draw shown as its source in a code box under a note (markdown-limits.js).
+  marked.use({
+    hooks: limits.hooks,
+    extensions: [{
+      name: 'wideTable',
+      renderer: ({ raw, columns, rows }) => `<p><span class="image-alt">${escapeHtml(t('tbl.tooWide', { columns, rows }))}</span></p>\n`
+        + codeBox({ text: raw, lang: 'markdown', t, escapeHtml }),
+    }],
   });
   // Syntax that formats add to Markdown (math, alerts, reply images): docs/rendering.md.
   for (const extension of markdownExtensions({ t, escapeHtml })) marked.use(extension);

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createFake, installFake } = require('./fake-vscode');
 
-const FOLDER = path.join(path.sep, 'w', 'repo');
+const FOLDER = path.resolve(path.sep, 'w', 'repo');
 const bg = (extra) => ({ kind: 'background', id: 'abc12345', sessionId: 'abc12345-u', cwd: FOLDER, startedAt: Date.now(), ...extra });
 
 function rows(build) {
@@ -33,5 +33,18 @@ test('a row shows the light and dark pair of its image; a change of status, fork
     assert.notEqual(signature(bg({ state: 'done' })), signature(bg({ state: 'stopped' })));
     assert.notEqual(signature(bg({ state: 'done' })), signature(bg({ state: 'done', forkedFrom: ['00000000-0000-4000-8000-000000000001'] })));
     assert.notEqual(signature(bg({ state: 'done' })), signature(bg({ state: 'done' }), { archived: true }));
+  });
+});
+
+test('in the light high-contrast theme both images of a row are the light one (VS Code 1.94 draws the dark one there)', () => {
+  rows(({ SessionItem, createStatusIcons }) => {
+    const vscode = require('vscode');
+    vscode.ColorThemeKind = { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 };
+    const icons = createStatusIcons('/x');
+    const names = () => { const { iconPath } = new SessionItem(bg({ state: 'done' }), 'background', [FOLDER], { icons }); return [iconPath.light, iconPath.dark].map((u) => path.basename(u.path || u.fsPath)); };
+    vscode.window.activeColorTheme = { kind: 4 };
+    assert.deepEqual(names(), ['root-done-light.svg', 'root-done-light.svg']);
+    vscode.window.activeColorTheme = { kind: 3 };
+    assert.deepEqual(names(), ['root-done-light.svg', 'root-done-dark.svg']);
   });
 });

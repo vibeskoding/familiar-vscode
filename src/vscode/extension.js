@@ -1059,6 +1059,8 @@ function activate(context) {
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),
     vscode.window.tabGroups.onDidChangeTabs((e) => tabs.onTabs(e)),
     vscode.window.onDidChangeWindowState((w) => { if (w.focused) consumePending(); }),
+    // The bullet images depend on the theme (status-icons.js).
+    vscode.window.onDidChangeActiveColorTheme(() => redraw()),
     vscode.workspace.onDidChangeConfiguration(onConfigChanged),
     vscode.workspace.onDidChangeWorkspaceFolders(() => refreshAll()),
     vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); panels.refreshAll(); }),

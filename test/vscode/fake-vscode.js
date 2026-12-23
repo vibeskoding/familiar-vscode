@@ -278,6 +278,7 @@ function makeWindow(state) {
     },
     onDidCloseTerminal: new FakeEmitter().event,
     onDidChangeWindowState: state.windowState.event,
+    onDidChangeActiveColorTheme: state.colorTheme.event,
     tabGroups: { all: state.tabGroups, activeTabGroup: { activeTab: undefined }, onDidChangeTabs: state.tabsChanged.event, close: async (tab) => { state.closedTabs.push(tab.label); return true; } },
   };
 }
@@ -330,7 +331,7 @@ function createFake(options = {}) {
     input: options.input,
     trustGranted: new FakeEmitter(),
     configChanged: new FakeEmitter(),
-    windowState: new FakeEmitter(),
+    colorTheme: new FakeEmitter(), windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(),
     saved: new FakeEmitter(),
     closedDocs: new FakeEmitter(),

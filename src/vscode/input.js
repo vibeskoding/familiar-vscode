@@ -209,11 +209,7 @@ class PanelInput {
       name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, env: launch.env, cwd: folder, hideFromUser: true, isTransient: true,
     });
     const attached = wrap(terminal, this.closed, signal);
-    const channelTerminal = sized ? closedOnResize(attached, jobId, size, () => this.attachSize(jobId), this.sizeWatchMs) : attached;
-    // The editor keeps what is sent before the process exists and writes it the moment it starts, before the CLI reads raw input: CR then
-    // arrives as LF and nothing is submitted (seen on CI). The channel's settle time counts from here; its open bound covers this wait.
-    await terminal.processId;
-    return channelTerminal;
+    return sized ? closedOnResize(attached, jobId, size, () => this.attachSize(jobId), this.sizeWatchMs) : attached;
   }
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */

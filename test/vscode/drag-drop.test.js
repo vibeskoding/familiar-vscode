@@ -24,6 +24,17 @@ async function drop(t, rows, target, view = 'background') {
   await controller.handleDrop(target, transfer);
 }
 
+/** Make every listing of the stand-in CLI take `ms` (the window's cleanup puts the real `host.run` back). */
+function slowListings(ms) {
+  const { host } = require('../../src/core');
+  const real = host.run;
+  host.run = async (file, args, opts) => {
+    const out = await real(file, args, opts);
+    if (args[0] === 'agents') await delay(ms);
+    return out;
+  };
+}
+
 /** Two projects with two sessions and one, plus a session of this window's folder (a top-level row: that folder has no node). */
 function projects(t) {
   const a = t.dir('proj-a');
@@ -69,10 +80,15 @@ test('parseSessionIds keeps only distinct valid session ids of a JSON array, how
 });
 
 test('a drop on a row of this window\'s folder (it has no folder node) moves every dragged session there after one question that names the count, the sources and the target', async () => {
-  const t = window({ answers: ['Move'] });
+  // A listing takes a while, as the CLI's does: the moves that run together then share one, so the count of listings does not depend on
+  // whether an instant one ended before the next move asked for its own.
+  const t = window({ answers: ['Move'], listingMs: 100 });
   try {
     const { a, b } = projects(t);
     await ready(t);
+    // A listing takes a while, as the CLI's does: the moves that run together then share one, so the count below does not depend on
+    // whether an instant listing ended before the next move asked for its own.
+    slowListings(100);
     const roots = await t.view('background').options.treeDataProvider.getChildren();
     assert.equal(roots.some((n) => n.folder && n.folder.path === FOLDER), false, 'no folder node for this window\'s folder');
     const group = roots.find((n) => n.session && n.session.sessionId === sid(9));

@@ -95,7 +95,7 @@ test('panel-media: numbers in, bytes or a verdict out; a reply image outside the
   assert.equal(asked.state, 'ask');
   assert.equal(asked.data, undefined);
   assert.equal(asked.name, fs.realpathSync(outside));
-  assert.equal((await ask(outside, { open: true })).state, 'shown');
+  assert.equal((await ask(written, { open: true })).state, 'shown');
   assert.equal((await ask('https://e.test/a.png', { open: true })).state, 'none');
   assert.equal((await ask('/etc/passwd', { open: true })).state, 'none', 'a key that is not in the reply names nothing');
   assert.equal(protocol.parseInbound({ v: 1, type: 'render.replyImage', epoch: 0, item: 0, key: 'x'.repeat(17) }).ok, false);

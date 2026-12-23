@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const protocol = require('../core/panel-protocol');
 const host = require('../core/host');
 const data = require('../core/command-data');
+const { realpathNoShare } = require('../core/safe-path');
 const menu = require('../core/composer-menu');
 const { route } = require('../core/command-routes');
 const { classify, CLASS } = require('../core/input-commands');
@@ -115,14 +116,20 @@ class PanelCommands {
     return { configDir: this.configDir, cwd, trusted: isTrusted() && this.composer.folderTrusted(cwd) };
   }
 
-  openFile(file) {
+  /** Open `file` on a click. It is followed again first: what was safe when the view was made may since lead to a share (safe-path.js). */
+  openFile(entry, at, file) {
     return async () => {
+      const roots = [at.cwd, os.homedir(), at.configDir].filter(Boolean);
+      if (!await realpathNoShare(file, roots).catch(() => undefined)) {
+        this.composer.note(entry, 'cmd.open.refused', 'error');
+        return;
+      }
       await vscode.window.showTextDocument(vscode.Uri.file(file));
     };
   }
 
-  openButtons(files) {
-    return files.map(({ scope, file }) => ({ label: copy(`cmd.open.${scope}`), run: this.openFile(file) }));
+  openButtons(entry, at, files) {
+    return files.map(({ scope, file }) => ({ label: copy(`cmd.open.${scope}`), run: this.openFile(entry, at, file) }));
   }
 
   // ---------- the views ----------
@@ -190,7 +197,8 @@ class PanelCommands {
   }
 
   async permissions(entry) {
-    const files = await data.settingsFiles(await this.folder(entry));
+    const at = await this.folder(entry);
+    const files = await data.settingsFiles(at);
     const { rules, modes } = data.permissionsOf(files);
     const { mode } = this.facts(entry);
     const now = [{ label: copy('cmd.mode'), value: mode ? copy(`mode.${mode}`) : copy('cmd.unknown') }, ...modes.map((m) => ({ label: copy('cmd.permissions.default', { scope: copy(`cmd.scope.${m.scope}`) }), value: m.mode }))];
@@ -198,13 +206,14 @@ class PanelCommands {
     return {
       note: copy(rules.length ? 'cmd.permissions.note' : 'cmd.permissions.none'),
       sections: [{ rows: now }, ...sections],
-      buttons: [{ label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) }, ...this.openButtons(files)],
+      buttons: [{ label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) }, ...this.openButtons(entry, at, files)],
     };
   }
 
   async memory(entry) {
-    const files = await data.memoryFiles(await this.folder(entry));
-    const rows = files.map(({ kind, file }) => ({ label: short(file), hint: copy(`cmd.memory.${kind}`), run: this.openFile(file) }));
+    const at = await this.folder(entry);
+    const files = await data.memoryFiles(at);
+    const rows = files.map(({ kind, file }) => ({ label: short(file), hint: copy(`cmd.memory.${kind}`), run: this.openFile(entry, at, file) }));
     return { note: copy(rows.length ? 'cmd.memory.note' : 'cmd.memory.none'), sections: [{ rows }] };
   }
 
@@ -215,18 +224,20 @@ class PanelCommands {
   }
 
   async hooks(entry) {
-    const files = await data.settingsFiles(await this.folder(entry));
+    const at = await this.folder(entry);
+    const files = await data.settingsFiles(at);
     const rows = data.hooksOf(files).map((h) => ({ label: h.event, value: h.types.join(', '), hint: [copy(`cmd.scope.${h.scope}`), h.matcher].filter(Boolean).join(' · ') }));
-    return { note: copy(rows.length ? 'cmd.hooks.note' : 'cmd.hooks.none'), sections: [{ rows }], buttons: this.openButtons(files) };
+    return { note: copy(rows.length ? 'cmd.hooks.note' : 'cmd.hooks.none'), sections: [{ rows }], buttons: this.openButtons(entry, at, files) };
   }
 
   async config(entry) {
-    const files = await data.settingsFiles(await this.folder(entry));
+    const at = await this.folder(entry);
+    const files = await data.settingsFiles(at);
     const sections = data.configOf(files).map(({ scope, keys }) => ({
       heading: copy(`cmd.scope.${scope}`),
       rows: keys ? keys.map(({ key, value }) => ({ label: key, value: value === null ? copy('cmd.config.hidden') : value })) : [{ label: copy('cmd.config.unreadable') }],
     }));
-    return { note: copy(files.length ? 'cmd.config.note' : 'cmd.config.none'), sections, buttons: this.openButtons(files) };
+    return { note: copy(files.length ? 'cmd.config.note' : 'cmd.config.none'), sections, buttons: this.openButtons(entry, at, files) };
   }
 }
 

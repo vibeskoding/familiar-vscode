@@ -122,6 +122,7 @@ const COPY = Object.freeze({
   // The views of the slash commands (panel-commands.js).
   'cmd.close': 'Close',
   'cmd.failed': '{command} could not be shown',
+  'cmd.open.refused': 'This file leads somewhere that is not opened, such as a network share',
   'cmd.unknown': 'Not available',
   'cmd.on': 'On',
   'cmd.off': 'Off',

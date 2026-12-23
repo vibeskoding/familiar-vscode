@@ -153,3 +153,25 @@ test('Close screen says what came of it, and offers the terminal only when the s
     t.cleanup();
   }
 });
+
+test('a file of a view that stopped being safe to follow is not opened on the click', async () => {
+  const { t, panel, configDir } = await open();
+  try {
+    const file = path.join(configDir, 'CLAUDE.md');
+    fs.writeFileSync(file, 'x');
+    const opened = [];
+    t.fake.vscode.window.showTextDocument = async (uri) => opened.push(uri.fsPath);
+    ask(panel, 'memory');
+    await waitFor(() => views(panel).length === 1, 'the view');
+    const row = views(panel)[0].sections[0].rows.find((r) => r.label.endsWith('CLAUDE.md'));
+    // The file became a link that cannot be followed to its end after the list was made.
+    fs.rmSync(file);
+    fs.symlinkSync(file, file);
+    panel.send({ v: 1, type: 'command.act', seq: views(panel)[0].seq, id: row.action });
+    await waitFor(() => panel.got('composer.notice').length > 0, 'the note');
+    assert.match(panel.got('composer.notice').pop().text, /not opened/);
+    assert.deepEqual(opened, []);
+  } finally {
+    t.cleanup();
+  }
+});

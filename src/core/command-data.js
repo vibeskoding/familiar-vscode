@@ -34,25 +34,26 @@ async function readObject(file, maxBytes) {
   }
 }
 
-const exists = (file) => fs.promises.stat(file).then((st) => st.isFile(), () => false);
+const exists = (file, fsApi) => fsApi.promises.stat(file).then((st) => st.isFile(), () => false);
 
 /** The files of `cwd` that may be read: inside a trusted folder, and not a link out of it. */
-const projectFiles = async (cwd, trusted, names) => (cwd && trusted === true ? filesWithin(names.map((n) => path.join(cwd, n)), [cwd, os.homedir()]) : []);
+const projectFiles = async (cwd, trusted, names, { fsApi, p, home }) => (cwd && trusted === true ? filesWithin(names.map((n) => p.join(cwd, n)), [cwd, home], { fsApi, p }) : []);
 
 /**
  * The settings files that exist, in the CLI's order (user, project, local): `[{ scope, file, json }]`; `json` is undefined for a file that
  * cannot be read as an object. `trusted` allows the project's two.
  */
-async function settingsFiles({ configDir, cwd, trusted = false }) {
-  const user = await settings.targetOf(path.join(configDir, 'settings.json'), configDir);
+async function settingsFiles({ configDir, cwd, trusted = false, fsApi = fs, p = path, home = os.homedir() }) {
+  const [mine] = await filesWithin([p.join(configDir, 'settings.json')], [configDir, home], { fsApi, p });
+  const user = mine && await settings.targetOf(mine, configDir);
   const found = [];
-  if (user && await exists(user)) found.push({ scope: 'user', file: user });
-  const own = [['project', path.join('.claude', 'settings.json')], ['local', path.join('.claude', 'settings.local.json')]];
-  const reachable = new Set(await projectFiles(cwd, trusted, own.map(([, name]) => name)));
+  if (user && await exists(user, fsApi)) found.push({ scope: 'user', file: user });
+  const own = [['project', p.join('.claude', 'settings.json')], ['local', p.join('.claude', 'settings.local.json')]];
+  const reachable = new Set(await projectFiles(cwd, trusted, own.map(([, name]) => name), { fsApi, p, home }));
   for (const [scope, name] of own) {
-    const file = cwd ? path.join(cwd, name) : '';
+    const file = cwd ? p.join(cwd, name) : '';
     // The user's own file is not the project's when the session runs in the home folder.
-    if (reachable.has(file) && await exists(file) && file !== user) found.push({ scope, file });
+    if (reachable.has(file) && await exists(file, fsApi) && file !== user) found.push({ scope, file });
   }
   return Promise.all(found.map(async (f) => ({ ...f, json: await readObject(f.file) })));
 }
@@ -104,13 +105,14 @@ function serverOf(name, raw, scope) {
 }
 
 /** The CLI keeps its state file beside the default config folder, and inside one that was moved. */
-const stateFile = (configDir, home = os.homedir()) => (path.resolve(configDir) === path.join(home, '.claude') ? path.join(home, '.claude.json') : path.join(configDir, '.claude.json'));
+const stateFile = (configDir, home = os.homedir(), p = path) => (p.resolve(configDir) === p.join(home, '.claude') ? p.join(home, '.claude.json') : p.join(configDir, '.claude.json'));
 
 /** The MCP servers the settings name for this folder: user, local (state file) and project (.mcp.json, trusted only). */
-async function mcpServers({ configDir, cwd, trusted = false, home }) {
-  const state = await readObject(stateFile(configDir, home), STATE_MAX_BYTES);
+async function mcpServers({ configDir, cwd, trusted = false, fsApi = fs, p = path, home = os.homedir() }) {
+  const [kept] = await filesWithin([stateFile(configDir, home, p)], [configDir, home], { fsApi, p });
+  const state = kept && await readObject(kept, STATE_MAX_BYTES);
   const project = state && isObject(state.projects) && cwd && isObject(state.projects[cwd]) ? state.projects[cwd] : {};
-  const [shared] = await projectFiles(cwd, trusted, ['.mcp.json']);
+  const [shared] = await projectFiles(cwd, trusted, ['.mcp.json'], { fsApi, p, home });
   const sources = [['user', state && state.mcpServers], ['local', project.mcpServers], ['project', shared && ((await readObject(shared)) || {}).mcpServers]];
   return sources.flatMap(([scope, servers]) => (isObject(servers) ? Object.entries(servers).map(([name, raw]) => serverOf(name, raw, scope)) : []));
 }
@@ -147,20 +149,25 @@ function autocompactOf(files, model) {
 const projectSlug = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
 /** The memory files that exist: `[{ kind, file }]`, the user's first, then each CLAUDE.md from the outermost folder down, then auto memory. */
-async function memoryFiles({ configDir, cwd, trusted = false }) {
-  const candidates = [{ kind: 'user', file: path.join(configDir, 'CLAUDE.md') }];
+async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = path, home = os.homedir() }) {
+  const candidates = [{ kind: 'user', file: p.join(configDir, 'CLAUDE.md') }];
   if (cwd && trusted === true) {
     const folders = [];
-    for (let dir = cwd; folders.length < MAX_PARENTS; dir = path.dirname(dir)) {
+    for (let dir = cwd; folders.length < MAX_PARENTS; dir = p.dirname(dir)) {
       folders.unshift(dir);
-      if (path.dirname(dir) === dir) break;
+      if (p.dirname(dir) === dir) break;
     }
     for (const dir of folders) {
-      for (const name of ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md']) candidates.push({ kind: dir === cwd ? 'project' : 'parent', file: path.join(dir, name) });
+      for (const name of ['CLAUDE.md', p.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md']) candidates.push({ kind: dir === cwd ? 'project' : 'parent', file: p.join(dir, name) });
     }
   }
-  if (cwd) candidates.push({ kind: 'auto', file: path.join(configDir, 'projects', projectSlug(cwd), 'memory', 'MEMORY.md') });
-  const there = await Promise.all(candidates.map((c) => exists(c.file)));
+  if (cwd) candidates.push({ kind: 'auto', file: p.join(configDir, 'projects', projectSlug(cwd), 'memory', 'MEMORY.md') });
+  // A memory file or a `.claude` folder of a repository can be a link to a share, and a look at it would send the user's credentials there
+  // (safe-path.js): every candidate is followed link by link before it is asked about.
+  const inside = (kind) => kind === 'project' || kind === 'parent';
+  const reach = async (roots, wanted) => filesWithin(candidates.filter((c) => inside(c.kind) === wanted).map((c) => c.file), roots, { fsApi, p });
+  const reachable = new Set([...await reach([cwd, home], true), ...await reach([configDir, home], false)]);
+  const there = await Promise.all(candidates.map((c) => reachable.has(c.file) && exists(c.file, fsApi)));
   const seen = new Set();
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }

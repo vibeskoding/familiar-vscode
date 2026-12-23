@@ -72,3 +72,62 @@ test('the state file is beside the default config folder and inside a moved one'
   assert.equal(data.stateFile(path.join(home, '.claude'), home), path.join(home, '.claude.json'));
   assert.equal(data.stateFile(path.join(home, 'moved'), home), path.join(home, 'moved', '.claude.json'));
 });
+
+const win = path.win32;
+const EVIL = /^[\\/]{2}evil/i;
+
+/** A Windows file system on paper (as in safe-path.test.js): `{ dir }`, `{ file }` or `{ link }` by path; every path asked about is recorded. */
+function fake(tree) {
+  const asked = [];
+  const look = (name) => {
+    asked.push(name);
+    const node = tree[name] || (win.parse(name).root === name ? { dir: true } : undefined);
+    if (!node) throw Object.assign(new Error(name), { code: 'ENOENT' });
+    return node;
+  };
+  const stats = (node) => ({ isDirectory: () => Boolean(node.dir), isFile: () => node.file !== undefined, isSymbolicLink: () => node.link !== undefined });
+  const follow = (name) => {
+    let node = look(name);
+    while (node.link !== undefined) node = look(win.resolve(win.dirname(name), node.link));
+    return node;
+  };
+  const promises = {
+    lstat: async (name) => stats(look(name)),
+    stat: async (name) => stats(follow(name)),
+    readlink: async (name) => look(name).link,
+    realpath: async (name) => {
+      look(name);
+      return name;
+    },
+  };
+  return { at: { configDir: 'C:\\c', cwd: 'C:\\w\\r', trusted: true, home: 'C:\\Users\\u', p: win, fsApi: { promises } }, evil: () => asked.filter((name) => EVIL.test(name)) };
+}
+
+const SHARE = '\\\\evil\\s';
+const folders = { 'C:\\w': { dir: true }, 'C:\\w\\r': { dir: true }, 'C:\\c': { dir: true } };
+
+test('a memory file, a .claude folder or a parent\'s memory file that leads to a share is never asked about, and not listed', async () => {
+  const f = fake({
+    ...folders,
+    'C:\\w\\CLAUDE.md': { link: `${SHARE}\\parent` },
+    'C:\\w\\r\\CLAUDE.md': { link: `${SHARE}\\m` },
+    'C:\\w\\r\\.claude': { link: SHARE },
+    'C:\\w\\r\\CLAUDE.local.md': { file: 'x' },
+  });
+  assert.deepEqual((await data.memoryFiles(f.at)).map((m) => m.file), ['C:\\w\\r\\CLAUDE.local.md']);
+  assert.deepEqual(f.evil(), []);
+});
+
+test('the settings and MCP files of a project that lead to a share are never asked about', async () => {
+  const f = fake({ ...folders, 'C:\\w\\r\\.claude': { link: SHARE }, 'C:\\w\\r\\.mcp.json': { link: `${SHARE}\\mcp.json` } });
+  assert.deepEqual(await data.settingsFiles(f.at), []);
+  assert.deepEqual(await data.mcpServers(f.at), []);
+  assert.deepEqual(f.evil(), []);
+});
+
+test('the user\'s own settings and state file that lead to a share are not followed either', async () => {
+  const f = fake({ ...folders, 'C:\\c\\settings.json': { link: `${SHARE}\\s.json` }, 'C:\\c\\.claude.json': { link: `${SHARE}\\state` } });
+  assert.deepEqual(await data.settingsFiles(f.at), []);
+  assert.deepEqual(await data.mcpServers(f.at), []);
+  assert.deepEqual(f.evil(), []);
+});

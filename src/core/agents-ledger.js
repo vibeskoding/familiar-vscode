@@ -105,22 +105,23 @@ class MainLedger {
     return true;
   }
 
+  /** Fold one line. A line can be hundreds of kilobytes and every test scans it: each mark is looked for once, and only where it can matter. */
   take(line) {
-    // A sub-agent's file is mostly prompts and logged requests: three tests leave only the lines that can name one of its commands.
-    if (this.side && !line.includes('"toolUseResult"') && !line.includes('"type":"assistant"') && !line.includes('<task-notification>')) return;
+    const extra = line.includes('"toolUseResult"');
+    const assistant = line.includes('"type":"assistant"');
+    const note = line.includes('<task-notification>');
+    // A sub-agent's file is mostly prompts and logged requests: only a line that can name one of its commands goes on.
+    if (this.side && !extra && !assistant && !note) return;
     // A sub-agent's file also logs whole API requests: the conversation again, inside one huge line.
     if (line.startsWith(BLOB_START)) return;
-    if (!this.side && line.includes('"type":"user"') && !line.includes('"tool_use_id"') && !line.includes('<task-notification>') && !line.includes('"isSidechain":true') && !line.includes('"isMeta":true')) {
+    if (!this.side && line.includes('"type":"user"') && !line.includes('"tool_use_id"') && !note && !line.includes('"isSidechain":true') && !line.includes('"isMeta":true')) {
       const at = /"timestamp":"([^"]{1,40})"/.exec(line);
       if (at && Number.isFinite(Date.parse(at[1]))) this.lastPromptAt = Date.parse(at[1]);
     }
-    // Each test scans the whole line: a call is looked for only in a reply, the marks of a launch only where they can matter.
-    const call = line.includes('"type":"assistant"') && (line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('"name":"Bash"') || line.includes('"name":"Monitor"'));
-    // A result with an error (a spawn the CLI refused, a call that failed) may carry no `toolUseResult` at all; it still ends its call.
-    const extra = line.includes('"toolUseResult"');
+    const call = assistant && (line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('"name":"Bash"') || line.includes('"name":"Monitor"'));
     const launched = (extra || this.shells.size > 0) && (line.includes('"backgroundTaskId"') || line.includes('"taskId"') || line.includes('"task_type"'));
-    const result = (extra && (launched || line.includes('"agentId"') || line.includes('"totalToolUseCount"'))) || (line.includes('"is_error":true') && line.includes('"tool_use_id"'));
-    const note = line.includes('<task-notification>');
+    // A result with an error (a spawn the CLI refused, a call that failed) may carry no `toolUseResult` at all; it still ends its call.
+    const result = (extra && (launched || line.includes('"agentId"') || line.includes('"totalToolUseCount"'))) || (!assistant && line.includes('"is_error":true') && line.includes('"tool_use_id"'));
     if (!launched) this.settle(line);
     if (!call && !result && !note) return;
     let doc;

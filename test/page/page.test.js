@@ -590,7 +590,7 @@ test('the sticky prompt is one bubble: one line until opened, opaque, no border,
   const { page, done, secondTop } = await openTwoAt(400);
   try {
     await scrollTo(page, secondTop - 300);
-    await page.waitFor(`${BAR} && /^First question/.test(${BAR}.textContent)`, { what: 'the first prompt pinned' });
+    await page.waitFor(`${BAR} && /^First question/.test(${BAR}.textContent) && ${PUSH} === 0`, { what: 'the first prompt pinned, not pushed' });
     const m = await page.evaluate(`(() => {
       const bar = ${BAR};
       const text = bar.querySelector('.pinned-text');

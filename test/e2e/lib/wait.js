@@ -14,7 +14,8 @@ async function waitFor(what, probe, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   let last;
   for (;;) {
     try {
-      last = await probe();
+      // A probe may return a promise that never settles (a terminal's process id, an editor API): the bound holds for it too.
+      last = await bounded(what, Promise.resolve(probe()), Math.max(POLL_MS, deadline - Date.now()));
       if (last) return last;
     } catch (e) {
       last = `probe error: ${e.message}`;

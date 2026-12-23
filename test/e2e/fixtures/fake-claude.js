@@ -20,7 +20,9 @@ function fail(message) {
 }
 
 if (!stateFile) fail('FAKE_CLAUDE_STATE is not set, refusing to run');
-if (logFile) fs.appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), args })}\n`);
+// The fake's own helper process (fake-attach.js `work`) is no call of Familiar's and is not logged.
+const isWork = args[0] === require('./fake-attach').WORK_VERB;
+if (logFile && !isWork) fs.appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), args })}\n`);
 
 const read = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 /** Write through a rename, so a concurrent reader never sees half a file. */
@@ -41,8 +43,16 @@ function stop(target) {
 }
 const find = (state, key) => state.sessions.find((s) => s.id === key || s.sessionId === key);
 
+/** One delayed piece of a session's work: `<job> <ms> <method of FakeAttach> <json arguments>`. */
+function sessionWork([jobId, ms, method, json]) {
+  const { FakeAttach } = require('./fake-attach');
+  const io = { stateFile, configDir: process.env.CLAUDE_CONFIG_DIR, readState: read, writeState: write, find };
+  setTimeout(() => new FakeAttach(io, jobId)[method](...JSON.parse(json)), Number(ms));
+}
+
 function main() {
   const [verb, ...rest] = args;
+  if (isWork) return sessionWork(rest);
   // A version Familiar was tested with, so the startup probe shows no "untested version" notice over the screens under test.
   if (verb === '--version') return process.stdout.write('2.1.353 (Claude Code)\n');
   if (verb === 'agents' && rest.includes('--json')) return process.stdout.write(`${JSON.stringify(read().sessions)}\n`);

@@ -15,6 +15,7 @@
 //   escape         the record "[Request interrupted by user]"; a `working` session turns `done`
 //   paste "/cmd"   a command with a screen (no argument): `waitingFor: dialog open` and no record; Esc closes it
 //   enter          answers an open dialog (`waitingFor` names a dialog): the row goes back to `working`
+const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -30,6 +31,8 @@ const CYCLE_MODE = `${ESC}[Z`;
 const CLEAR_LINE = '\u0015';
 const INTERRUPT = '[Request interrupted by user]';
 const DEFAULT_REPLY_MS = 200;
+/** The verb of fake-claude.js that runs one piece of a session's work in a process of its own (Windows, see `FakeAttach.work`). */
+const WORK_VERB = 'fake-session-work';
 const VERSION = '2.1.353';
 
 /** Claude Code's folder name for a project: every character outside A-Za-z0-9 becomes `-`. */
@@ -155,7 +158,7 @@ class FakeAttach {
       // A row with `compactMs` compacts as the CLI does: nothing for a while, then the boundary, the summary and the command's own record.
       if (name === 'compact' && this.row().compactMs) {
         this.update((t) => { t.state = 'working'; t.status = 'busy'; });
-        return this.later(Number(this.row().compactMs), () => this.compacted());
+        return this.work(Number(this.row().compactMs), 'compacted');
       }
       // As the CLI: a command with a screen writes NO record while the screen is open, and behind a running turn it waits for the turn to end.
       if (!rest.length && SCREENS.includes(name)) return this.openScreen();
@@ -164,7 +167,7 @@ class FakeAttach {
     const target = this.row();
     if (target.state === 'working') return this.append('queue-operation', { operation: 'enqueue', content: text });
     this.user(text);
-    if (typeof target.reply === 'string') this.later(Number(target.replyMs) || DEFAULT_REPLY_MS, () => this.assistant(target.reply));
+    if (typeof target.reply === 'string') this.work(Number(target.replyMs) || DEFAULT_REPLY_MS, 'assistant', target.reply);
     return undefined;
   }
 
@@ -211,6 +214,18 @@ class FakeAttach {
     });
   }
 
+  /**
+   * Work of the SESSION, not of this screen: it goes on when the attach ends, as the CLI's background job does. On Windows Familiar ends the
+   * attach as soon as the message was taken (no size to keep in step), so the work runs in a detached process there; elsewhere the attach
+   * stays while a turn runs and does it itself.
+   */
+  work(ms, method, ...args) {
+    if (process.platform !== 'win32') return this.later(ms, () => this[method](...args));
+    const script = path.join(__dirname, 'fake-claude.js');
+    spawn(process.execPath, [script, WORK_VERB, this.jobId, String(ms), method, JSON.stringify(args)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    return undefined;
+  }
+
   later(ms, fn) {
     const handle = setTimeout(() => {
       this.timers.delete(handle);
@@ -238,4 +253,4 @@ class FakeAttach {
   }
 }
 
-module.exports = { FakeAttach, ESC, CR, PASTE_START, PASTE_END, CYCLE_MODE, CLEAR_LINE, INTERRUPT, encode };
+module.exports = { FakeAttach, WORK_VERB, ESC, CR, PASTE_START, PASTE_END, CYCLE_MODE, CLEAR_LINE, INTERRUPT, encode };

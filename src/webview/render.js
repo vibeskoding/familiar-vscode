@@ -186,6 +186,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const label = on ? t('trn.bookmark.off') : t('trn.bookmark');
     return h('div', { class: `actions-row${item.last === 2 ? ' always' : ''}` },
       h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, icon('copy')),
+      item.md ? h('button', { type: 'button', class: 'icon-button copy-more', 'data-act': 'copy-menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': t('trn.copyOptions'), title: t('trn.copyOptions') }, icon('chevron-down')) : undefined,
       item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, icon('bookmark', 'outline'), icon('bookmark-solid', 'solid')) : undefined,
       stamp(item.ts));
   }

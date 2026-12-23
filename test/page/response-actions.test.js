@@ -190,7 +190,7 @@ test('bookmark: a click turns the glyph green and solid at once, it stays in vie
   }
 });
 
-test('copy: after the host confirms, the glyph is a green check for about 1.2 s, fades out and the copy glyph returns; the layout does not move', { skip }, async () => {
+test('copy: once the clipboard holds the reply, the glyph is a green check for about 1.2 s, fades out and the copy glyph returns; the layout does not move', { skip }, async () => {
   const { page, stand, done } = await open();
   try {
     const text = await rect(page, `${FIRST}.querySelector('.md')`);
@@ -203,7 +203,7 @@ test('copy: after the host confirms, the glyph is a green check for about 1.2 s,
     await mouse(page, c.x, c.y, 'mousePressed');
     await mouse(page, c.x, c.y, 'mouseReleased');
     await page.waitFor(`${COPY}.dataset.state === 'ok'`, { what: 'the check' });
-    assert.equal(stand.calls.copies.length, 1, 'the host was asked once');
+    assert.equal(stand.calls.copies.length, 0, 'the page wrote the reply itself, formatted');
     const ok = await page.evaluate(`({ colour: getComputedStyle(${COPY}).color, html: ${COPY}.innerHTML, label: ${COPY}.getAttribute('aria-label'), live: document.querySelector('.sr-only[role="status"]').textContent })`);
     assert.equal(ok.colour, DONE_GREEN);
     assert.notEqual(ok.html, original, 'the glyph is the check');
@@ -245,7 +245,7 @@ test('keyboard: Tab reaches the icons in the hidden row and shows it; Enter and 
     await key('keyDown', ' ', 'Space', ' ');
     await key('keyUp', ' ', 'Space');
     await page.waitFor(`${MARK}.getAttribute('aria-pressed') === 'true'`, { what: 'Space bookmarks' });
-    assert.equal(stand.calls.copies.length, 1);
+    assert.equal(stand.calls.copies.length, 0, 'the page wrote the reply itself');
     assert.equal(stand.bookmarks.size, 1);
   } finally {
     await done();

@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const path = require('path');
 const vscode = require('vscode');
 const panelCopy = require('../core/panel-copy');
+const { answerInOrder } = require('../core/clip-answer');
 const { renderCsp } = require('../core/render-csp');
 const { viewerHtml } = require('../core/diagram-viewer');
 const { cleanTitle, MAX_CLIP_CHARS } = require('../core/panel-protocol');
@@ -206,7 +207,7 @@ class PlanReviewPanel {
     }
     if (msg.type === 'answer' && ANSWERS.includes(msg.choice)) return this.answer(msg.choice);
     // The buttons of the drawn plan, as in the chat: an untitled document and the clipboard; nothing is run or written.
-    if (msg.type === 'clip' && isClip(msg.text)) return Promise.resolve(this.copy(msg.text)).catch(NOOP);
+    if (msg.type === 'clip' && isClip(msg.text)) return this.clip(msg.text);
     if (msg.type === 'code.open' && isClip(msg.text)) {
       const language = editorLanguage(typeof msg.language === 'string' ? msg.language : '');
       return Promise.resolve(this.openCode(msg.text, language)).catch(() => notify.warn(panelCopy.copy('code.openFailed')));
@@ -218,6 +219,12 @@ class PlanReviewPanel {
   }
 
   /** The answer of a button, sent through the card: the same gates as a click on the card. */
+  /** Write the clipboard and tell the page whether it holds the text (its button shows it). Never rejects. */
+  clip(text) {
+    const tell = (ok) => this.panel && Promise.resolve(this.panel.webview.postMessage({ type: 'clipped', ok })).catch(NOOP);
+    return answerInOrder(this, () => this.copy(text), tell);
+  }
+
   answer(choice) {
     const entry = this.entry();
     const item = entry && this.cards.planCard(entry, this.current.key);

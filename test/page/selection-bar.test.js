@@ -400,9 +400,14 @@ test('a long reply selected before all its parts were drawn holds the whole text
     const undrawn = "[...document.querySelectorAll('.tx-item.reply .long-part')].filter((p) => !p.childElementCount).length";
     assert.ok(await ev(page, `${undrawn} > 0`), 'some parts are not drawn yet');
     const clips = () => page.sent.filter((m) => m.type === 'transcript.clip').map((m) => m.text);
-    await run(page, "document.querySelector('.tx-item.reply .table-copy').click()");
+    await run(page, "document.querySelector('.tx-item.reply .table [data-act=\"copy-menu\"]').click()");
+    await run(page, "[...document.querySelectorAll('.copy-menu [role=\"menuitem\"]')].find((e) => e.textContent === 'Copy as Markdown').click()");
     await page.frames();
     assert.equal(clips().pop(), table);
+    // The default Copy is a real table of every row, also from a box that holds only its part (no user gesture here: the text goes by the host).
+    await run(page, "document.querySelector('.tx-item.reply .table-copy').click()");
+    await page.frames();
+    assert.equal(clips().pop().split('\n').length, 1 + 2000);
     await run(page, "getSelection().selectAllChildren(document.querySelector('.tx-item.reply .md'))");
     await page.waitFor(`${undrawn} === 0`, { what: 'every selected part drawn' });
     const selected = await ev(page, 'getSelection().toString()');

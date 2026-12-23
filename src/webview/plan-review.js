@@ -9,11 +9,14 @@ const { createRenderer } = require('./markdown');
 const { createCodeBlocks } = require('./code-block');
 const { watchCodeSize } = require('./code-size');
 const { showRows } = require('./table-rows');
+const { createCopier } = require('./copy-feedback');
+const { createCopyMenu } = require('./copy-menu');
+const { createBlockCopy } = require('./block-copy');
 
 const NOTE_DELAY_MS = 300;
-const COPIED_MS = 1500;
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre,tr';
-const SKIPPED = 'button, .table-actions';
+// A card's source is the same words as its preview: a comment quotes the preview.
+const SKIPPED = 'button, .table-actions, .doc-source';
 
 const api = acquireVsCodeApi();
 const copy = JSON.parse(document.getElementById('dgv-copy').textContent);
@@ -278,22 +281,10 @@ doc.addEventListener('keydown', (event) => {
   }
 });
 
-/** Hand `text` to the host's clipboard and say "Copied" on the button for a moment. */
-function copyText(button, text) {
-  post('clip', { text });
-  const previous = button.getAttribute('aria-label');
-  const label = (value) => {
-    button.setAttribute('aria-label', value);
-    button.title = value;
-  };
-  label(t('trn.copied'));
-  setTimeout(() => label(previous), COPIED_MS);
-}
-
-/** The buttons the Markdown renderer draws in the plan: copy a code block or a table, show a long table whole. */
+const copier = createCopier({ t, clip: (text) => post('clip', { text }) });
+/** The buttons the Markdown renderer draws in the plan: copy a code block, a table or a document card, show a long table whole. */
 const handlers = {
-  'code-copy': (button) => copyText(button, button.closest('figure').querySelector('code').textContent),
-  'table-copy': (button) => copyText(button, button.closest('.table').dataset.md),
+  ...createBlockCopy({ t, copier, menu: createCopyMenu(), renderMarkdown }).actions,
   'table-more': (button) => {
     showRows(button, button.getAttribute('aria-expanded') !== 'true', t);
     // The rows added are text a comment can quote.
@@ -380,5 +371,6 @@ note.addEventListener('blur', flushNote);
 
 window.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'show') show(event.data);
+  if (event.data && event.data.type === 'clipped') copier.done(event.data.ok);
 });
 api.postMessage({ type: 'ready' });

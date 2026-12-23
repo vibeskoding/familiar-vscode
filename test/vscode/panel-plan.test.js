@@ -255,4 +255,10 @@ hookTest('the code block and table buttons of the plan reach the editor and the 
   await sim.page({ type: 'clip', key: 'old', text: 'no' });
   await sim.page({ type: 'clip', key, text: 7 });
   assert.deepEqual(done, [['copy', 'parse(input);'], ['open', 'parse(input);', 'javascript']]);
+  const told = [];
+  sim.review.panel.webview.postMessage = async (m) => told.push(m);
+  await sim.page({ type: 'clip', key, text: 'kept' });
+  sim.review.copy = async () => { throw new Error('refused'); };
+  await sim.page({ type: 'clip', key, text: 'refused' });
+  assert.deepEqual(told.filter((m) => m.type === 'clipped').map((m) => m.ok), [true, false], 'the button learns how the copy went');
 });

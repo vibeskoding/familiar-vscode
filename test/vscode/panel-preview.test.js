@@ -98,6 +98,10 @@ test('Copy and Open in editor use what the host holds; other messages are droppe
     await waitFor(() => copied.length === 1 && edited.length === 1, 'copy and edit');
     assert.deepEqual(copied, [FLOW]);
     assert.deepEqual(edited, [file]);
+    panel.send({ type: 'ready' });
+    t.panels.preview.copy = () => { throw new Error('refused'); };
+    panel.send({ type: 'copy' });
+    await waitFor(() => panel.webview.posted.some((m) => m.type === 'clipped' && !m.ok), 'the failure answer');
   } finally {
     t.cleanup();
   }

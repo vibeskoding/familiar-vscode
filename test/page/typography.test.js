@@ -252,7 +252,7 @@ test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a border
     near(px(m.code.radius), 8, 'code block radius', 1);
     assert.equal(m.code.border, '1px');
     assert.notEqual(m.code.bg, 'rgba(0, 0, 0, 0)');
-    assert.equal(m.code.line, '16px');
+    assert.equal(m.code.line, '19px');
     near(px(m.code.padX), 12, 'code block padding', 0.5);
     assert.equal(m.list.style, 'disc');
     assert.equal(m.list.nested, 'circle');

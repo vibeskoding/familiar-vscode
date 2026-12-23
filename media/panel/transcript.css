@@ -878,7 +878,8 @@ code.inline {
   margin: 0;
 }
 
-figure.code {
+figure.code,
+figure.doc {
   margin-inline: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-code-radius);
@@ -907,7 +908,9 @@ figure.code {
 }
 
 figure.code .code-body,
-figure.code .code-body code {
+figure.code .code-body code,
+figure.doc .code-body,
+figure.doc .code-body code {
   color: var(--familiar-code-text);
   line-height: var(--familiar-tx-fence-line);
 }
@@ -919,7 +922,8 @@ figure.code .code-body code {
 
 /* A tall block keeps its header in view while it scrolls, under the pinned prompt. A sticky header on a short block that sits near the pinned
    prompt would be pushed down over its own code. */
-figure.code[data-tall] .code-head {
+figure.code[data-tall] .code-head,
+figure.doc[data-tall] .code-head {
   position: sticky;
   top: var(--familiar-pinned-h, 0px);
   z-index: 1;
@@ -945,9 +949,43 @@ figure.code[data-tall] .code-head {
 }
 
 figure.code.wrap .code-body,
-figure.code.wrap .code-body code {
+figure.code.wrap .code-body code,
+figure.doc.wrap .code-body,
+figure.doc.wrap .code-body code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A document card (renderers/document): the same header as a code block, then the rendered text in the body font on the panel fill, or its source
+   on the code fill. */
+figure.doc[data-view='preview'] {
+  background: var(--familiar-bg);
+}
+
+
+.doc-preview {
+  padding: var(--familiar-tx-fence-pad-y) var(--familiar-tx-fence-pad-x);
+  overflow-x: auto;
+}
+
+.doc-preview > :first-child {
+  margin-top: 0;
+}
+
+.doc-preview > :last-child {
+  margin-bottom: 0;
+}
+
+.doc-view {
+  margin-block: 0;
+  margin-inline-end: var(--familiar-tx-chip-pad-x);
+  font-size: var(--familiar-tx-small-size);
+}
+
+figure.doc[data-view='preview'] > .doc-source,
+figure.doc[data-view='preview'] .code-wrap,
+figure.doc[data-view='source'] > .doc-preview {
+  display: none;
 }
 
 .icon-button {
@@ -1101,24 +1139,26 @@ figure.code.wrap .code-body code {
   margin-block-start: var(--familiar-tx-table-after-gap);
 }
 
-/* It shows on hover or focus within, and stays shown where there is no hover; its column is always there, so nothing moves. */
-.table-copy {
+/* Copy and its menu, one above the other in that column. They show on hover or focus within, and stay shown where there is no hover; the column
+   is always there, so nothing moves. */
+.table-tools {
   grid-area: 1 / 2;
+  display: flex;
+  flex-direction: column;
+}
+
+.table-tools > .icon-button {
   opacity: 0;
 }
 
-.table-copy:hover {
-  background: var(--familiar-hover);
-}
-
-.table:hover .table-copy,
-.table:focus-within .table-copy,
-.table-copy:focus-visible {
+.table:hover .table-tools > .icon-button,
+.table:focus-within .table-tools > .icon-button,
+.table-tools > .icon-button[data-state] {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .table-copy {
+  .table-tools > .icon-button {
     opacity: 1;
   }
 }
@@ -1242,22 +1282,61 @@ figure.code.wrap .code-body code {
   color: var(--familiar-done-ink);
 }
 
-/* Feedback of a click: the copy glyph is a check in the done green for a moment and then fades out and back; a failed copy shows the error colour. */
-.user-tools [data-act="copy"][data-state="ok"],
-.actions-row [data-act="copy"][data-state="ok"] {
+/* Feedback of a click, on every Copy button: the glyph is a check in the done green for a moment and then fades out and back; a failed copy shows
+   the error colour. */
+button[data-act$='copy'][data-state='ok'] {
   color: var(--familiar-done-ink);
 }
 
-.user-tools [data-act="copy"][data-state="fail"],
-.actions-row [data-act="copy"][data-state="fail"] {
+button[data-act$='copy'][data-state='fail'] {
   color: var(--familiar-error);
 }
 
-.user-tools [data-act="copy"][data-state="fade"] svg,
-.actions-row [data-act="copy"][data-state="fade"] svg {
+button[data-act$='copy'][data-state='fade'] svg {
   opacity: 0;
 }
 
+/* The row of a reply stays in view while one of its menus is open. */
+.actions-row:has([aria-expanded='true']) > * {
+  opacity: 1;
+}
+
+/* The menu of the other copy formats (copy-menu.js places it). */
+.copy-menu {
+  position: fixed;
+  z-index: calc(var(--familiar-dock-layer) + var(--familiar-hdr-layer));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: max-content;
+  padding: var(--familiar-history-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+.copy-menu-item {
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: 0;
+  border-radius: var(--familiar-history-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.copy-menu-item:hover,
+.copy-menu-item:focus-visible {
+  background: var(--familiar-hover);
+}
+
+.copy-menu-item:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
 
 .bookmark .solid,
 .bookmark.on .outline {

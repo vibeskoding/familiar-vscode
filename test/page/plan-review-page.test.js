@@ -242,7 +242,8 @@ test('Copy and Open in editor on a code block, Copy table and Show all rows reac
     const press = (selector) => js(page, `document.querySelector(${JSON.stringify(selector)}).click(), true`);
     await press('.pln-doc figure.code [data-act="code-copy"]');
     await press('.pln-doc figure.code [data-code="open"]');
-    await press('.pln-doc [data-act="table-copy"]');
+    await press('.pln-doc [data-act="copy-menu"]');
+    await js(page, "[...document.querySelectorAll('.copy-menu [role=\"menuitem\"]')].find((e) => e.textContent === 'Copy as Markdown').click(), true");
     await press('.pln-doc [data-act="table-more"]');
     assert.equal(await count(page, '.pln-doc tbody tr'), 70);
     await page.waitFor('true', { what: 'the messages' });

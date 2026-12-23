@@ -9,7 +9,7 @@ const { copy } = require('../../src/core/panel-copy');
 const render = createRenderer((key, vars) => copy(key, vars));
 
 const ALLOWED_TAGS = new Set(['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
-const ALLOWED_ATTRS = new Set(['class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
+const ALLOWED_ATTRS = new Set(['aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
 
 /** Every tag of `html` with its attributes; a `<` that does not start a well-formed tag fails the test. */
 function tags(html) {
@@ -170,7 +170,7 @@ test('a table carries its whole Markdown source for Copy as Markdown, escaped in
   const html = render('| a | b |\n|:-:|--:|\n| "1" | <x> |\n');
   assert.match(html, /data-md="\| a \| b \|\n\|:-:\|--:\|\n\| &quot;1&quot; \| &lt;x&gt; \|"/);
   assert.match(html, /<th class="align-center">a<\/th><th class="align-right">b<\/th>/);
-  assert.match(html, /<button type="button" class="icon-button table-copy" data-act="table-copy" aria-label="Copy as Markdown" title="Copy as Markdown">/);
+  assert.match(html, /<button type="button" class="icon-button table-copy" data-act="table-copy" aria-label="Copy table" title="Copy table">/);
 });
 
 test('ordinary Markdown still works: lists, nested lists, emphasis, quotes, headings, task items as text', () => {

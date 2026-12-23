@@ -41,7 +41,7 @@ function cleanState(msg) {
  * `decorate(node, key)` colours the code blocks of a drawn answer. Resolves to a small handle (`apply`, `state`) for tests, or undefined when
  * the page has no mount.
  */
-function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => undefined }) {
+function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate = () => undefined }) {
   const root = document.getElementById('sq');
   if (!root || !panel) return undefined;
   const { post } = panel;
@@ -129,7 +129,8 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
 
   function noteRow(item) {
     const copy = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'copy', 'data-id': String(item.id) });
-    markup(copy, svg('copy'));
+    markup(copy, svg(ui.copied === item.id ? 'check' : 'copy'));
+    if (ui.copied === item.id) copy.dataset.state = 'ok';
     const label = ui.copied === item.id ? t('sq.copied') : t('sq.copy');
     copy.setAttribute('aria-label', label);
     copy.title = label;
@@ -271,13 +272,22 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     close: closePopup,
     clear: () => { if (clear.getAttribute('aria-disabled') !== 'true') post('sq.clear'); },
     undo: () => post('sq.undo'),
-    copy: (target) => { post('sq.copy', { id: Number(target.dataset.id) }); flashCopied(Number(target.dataset.id)); },
+    copy: (target) => {
+      const id = Number(target.dataset.id);
+      // The check at once; the failure when the host's answer says the clipboard refused.
+      copier.request(target, () => post('sq.copy', { id }), (ok) => {
+        if (ok) return;
+        ui.copied = null;
+        render();
+        const button = frame.querySelector(`[data-act="copy"][data-id="${id}"]`);
+        if (button) copier.show(button, false);
+      });
+      flashCopied(id);
+    },
     retry: (target) => { if (target.getAttribute('aria-disabled') !== 'true') post('sq.retry', { id: Number(target.dataset.id) }); },
     example: (target) => { field.value = target.textContent; keepField(); askState(); field.focus(); },
     older: () => { ui.earlierShown += EARLIER_SHOWN; render(); },
     earlier: (target) => { const id = Number(target.dataset.id); ui.expanded = ui.expanded === id ? null : id; render(); },
-    'code-copy': (target) => post('transcript.clip', { text: target.closest('figure').querySelector('code').textContent }),
-    'table-copy': (target) => post('transcript.clip', { text: target.closest('.table').dataset.md }),
     'table-more': (target) => {
       const open = target.getAttribute('aria-expanded') !== 'true';
       const tbody = target.closest('.table').querySelector('tbody');

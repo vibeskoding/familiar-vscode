@@ -187,7 +187,8 @@
 /* Shell state: the text is a shell command, drawn in the editor's monospace font smaller than body text (LC-230, LC-231). */
 .cmp-box[data-shell="true"] .cmp-text {
   font-family: var(--familiar-font-mono);
-  font-size: 0.85em;
+  /* The size fitted to the text by drawn x-height (src/webview/code-size.js): a fixed 0.85em came out at 0.75 of it on Windows. */
+  font-size: var(--familiar-tx-inline-code-size, 0.85em);
   line-height: var(--familiar-cmp-code-line);
 }
 

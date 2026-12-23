@@ -79,8 +79,9 @@ test('typeset: macros with parameters or \\edef, which grow without bound, are r
     assert.match(String(error), /macros with parameters or \\edef are not drawn/, tex.slice(0, 40));
     assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
   }
-  // The hash symbol is no parameter, and a parameter without a definition is Temml's own error.
-  assert.match(draw('\\def\\R{\\mathbb{R}} \\# \\R'), /ℝ/);
+  // Fails closed: with a definer, even the hash symbol `\\#` is refused (rare; the source stays); without one it is drawn.
+  assert.throws(() => draw('\\def\\R{\\mathbb{R}} \\# \\R'), /not drawn/);
+  assert.match(draw('\\mathbb{R} \\# x'), /ℝ/);
 });
 
 test('typeset: macros are read as Temml lexes them, so `\\\\#1` and aliases of a definer are caught', () => {
@@ -97,6 +98,22 @@ test('typeset: macros are read as Temml lexes them, so `\\\\#1` and aliases of a
     assert.match(String(error), /macros with parameters or \\edef are not drawn/, tex.slice(0, 40));
     assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
   }
-  // A line break, the hash symbol and a plain macro together are still drawn.
-  assert.match(draw('\\def\\R{\\mathbb{R}} a \\\\ b \\# \\R'), /ℝ/);
+  // A line break and a plain macro together are still drawn.
+  assert.match(draw('\\def\\R{\\mathbb{R}} a \\\\ b \\R'), /ℝ/);
+});
+
+test('typeset: a definer hidden behind \\verb or \\verb* is refused all the same (substring tests, no lexer imitation)', () => {
+  // Temml ends `\verb\a\` at the second backslash, so `\def` follows: 1,180 characters drew 640,330 before this.
+  const names = 'abcdef';
+  for (const verb of ['\\verb', '\\verb*']) {
+    let tex = '';
+    for (let i = 0; i < 6; i++) tex += `${verb}\\a\\\\def\\zz${names[i]}#1{${i < 5 ? `\\zz${names[i + 1]}{#1#1}` : '#1#1'}}`;
+    tex += `\\zza{${'x'.repeat(1000)}}`;
+    const { error, ms } = timed(() => draw(tex));
+    assert.match(String(error), /macros with parameters or \\edef are not drawn/, verb);
+    assert.ok(ms < 50 * FACTOR, `${ms.toFixed(0)} ms`);
+  }
+  // Failing closed: a `\let` with a definer is refused even without a parameter; a definer alone with plain macros is drawn.
+  assert.throws(() => draw('\\def\\za{x}\\let\\zb\\za \\zb'), /not drawn/);
+  assert.match(draw('\\newcommand{\\half}{\\frac12} \\half \\\\ \\half'), /<mfrac/);
 });

@@ -426,10 +426,22 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
 }
 
+/** True for a block of a prompt the page can show: a text block with a string, or an image. */
+const showable = (block) => isObject(block) && (block.type === 'image' || (block.type === 'text' && typeof block.text === 'string'));
+
+/** `{ unread: type }` when a prompt also holds a block that cannot be shown (a document): the page says so under the bubble. O(blocks). */
+function unreadOf(doc) {
+  const content = contentOf(doc);
+  const index = Array.isArray(content) ? content.findIndex((block) => !showable(block)) : -1;
+  if (index < 0) return {};
+  const block = content[index];
+  return { unread: isObject(block) && typeof block.type === 'string' ? visibleLine(block.type) : 'user' };
+}
+
 /** A prompt, or an unsupported item (FC-TRN-24) when its record holds no words, picture or file to draw: never an empty bubble. */
 function promptItem(base, first) {
   const prompt = userText(first.doc);
-  if (prompt.text.trim() || prompt.images || prompt.files) return { ...base, k: 'user', ts: first.time, ...prompt };
+  if (prompt.text.trim() || prompt.images || prompt.files) return { ...base, k: 'user', ts: first.time, ...prompt, ...unreadOf(first.doc) };
   const unknown = blocksOf(first.doc).find((b) => typeof b.type === 'string' && b.type !== 'text');
   return { ...base, k: 'unsupported', type: unknown ? visibleLine(unknown.type) : 'user' };
 }
@@ -495,7 +507,7 @@ const INTERRUPT_MARKER_RE = /^\[Request interrupted by user(?: for tool use)?\]$
 /** The muted "Interrupted" item for a stop marker (FC-CRD-08 family), or undefined for any other prompt. */
 function interruptItem(base, first) {
   const { text, images } = userText(first.doc);
-  return INTERRUPT_MARKER_RE.test(str(text).trim()) && !images ? { ...base, k: 'interrupted', ts: first.time } : undefined;
+  return INTERRUPT_MARKER_RE.test(str(text).trim()) && !images ? { ...base, k: 'interrupted', ts: first.time, ...unreadOf(first.doc) } : undefined;
 }
 
 function assistantText(doc) {

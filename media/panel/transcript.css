@@ -1843,7 +1843,8 @@ span.del {
   background: var(--familiar-widget-bg);
 }
 
-.tx-item.note {
+.tx-item.note,
+.user-unread {
   display: flex;
   align-items: center;
   gap: var(--familiar-tx-chip-pad-x);

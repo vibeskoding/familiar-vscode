@@ -1,0 +1,3908 @@
+{
+  "schema": 1,
+  "function": "transcriptView",
+  "description": "Which items a chat view draws for the records of one session transcript. Input: the parsed lines in order. Result: one item per drawn record, with the index of its line in \"record\".",
+  "source": [
+    "familiar-vscode (MIT) release/2.0.0: src/core/transcript-index.js (classify), transcript-items.js, message-images.js, notice.js, queued-command.js, restated per record",
+    "familiar-mobile DEC-159 and US-188, US-189 (TE-196); the rules received from familiar-vscode on 2026-12-22"
+  ],
+  "cases": [
+    {
+      "id": "no-records",
+      "input": [
+        []
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "a-prompt-and-its-reply",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "hello"
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "hi there"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "hello",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "assistant",
+            "record": 1,
+            "block": "text",
+            "text": "hi there"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-conversation-with-a-compaction",
+      "description": "the summary record is never a bubble",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "one"
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ]
+            }
+          },
+          {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "compactMetadata": {
+              "trigger": "auto",
+              "preTokens": 100000
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "summary of the above"
+            },
+            "isCompactSummary": true
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "three"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "one",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "assistant",
+            "record": 1,
+            "block": "text",
+            "text": "two"
+          },
+          {
+            "kind": "compaction",
+            "record": 2
+          },
+          {
+            "kind": "user",
+            "record": 4,
+            "text": "three",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-compact-summary-without-a-boundary-is-not-drawn",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "summary"
+            },
+            "isCompactSummary": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "other-system-subtypes-are-skipped",
+      "input": [
+        [
+          {
+            "type": "system",
+            "subtype": "turn_duration"
+          },
+          {
+            "type": "system",
+            "subtype": "api_error",
+            "content": "x"
+          },
+          {
+            "type": "system"
+          },
+          {
+            "type": "system",
+            "subtype": "Compact_Boundary"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "every-bookkeeping-type-is-skipped",
+      "input": [
+        [
+          {
+            "type": "summary",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "custom-title",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "ai-title",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "file-history-snapshot",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "queue-operation",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "api-request",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "cost-state",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "progress",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "mode",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "permission-mode",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "last-prompt",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "pr-link",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "tool-list",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "hook-event",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "agent-name",
+            "message": {
+              "content": "not drawn"
+            }
+          },
+          {
+            "type": "a-type-added-by-a-later-cli",
+            "message": {
+              "content": "not drawn"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "a-run-of-skipped-records-gives-no-item-and-no-count",
+      "description": "a view may show a collapsed row for a run of skipped records; the function never emits one",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a"
+            }
+          },
+          {
+            "type": "ai-title"
+          },
+          {
+            "type": "mode"
+          },
+          {
+            "type": "progress"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "b"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "assistant",
+            "record": 4,
+            "block": "text",
+            "text": "b"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-record-type-is-matched-exactly",
+      "input": [
+        [
+          {
+            "type": "User",
+            "message": {
+              "content": "x"
+            }
+          },
+          {
+            "type": "ASSISTANT",
+            "message": {
+              "content": "x"
+            }
+          },
+          {
+            "type": "user ",
+            "message": {
+              "content": "x"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "lines-that-are-no-object-are-skipped",
+      "input": [
+        [
+          null,
+          1,
+          "user",
+          true,
+          [
+            "user"
+          ],
+          {},
+          {
+            "type": 7
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "kept"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 7,
+            "text": "kept",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-sidechain-is-never-drawn",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a"
+            },
+            "isSidechain": true
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "b"
+                }
+              ]
+            },
+            "isSidechain": true
+          },
+          {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "compactMetadata": {
+              "trigger": "auto",
+              "preTokens": 100000
+            },
+            "isSidechain": true
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": 7
+            },
+            "isSidechain": true
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "c"
+            },
+            "isSidechain": false
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 4,
+            "text": "c",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "flags-of-the-wrong-type-are-not-set",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a"
+            },
+            "isSidechain": "true"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "b"
+            },
+            "isMeta": 1
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "c"
+            },
+            "isCompactSummary": "true"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "d"
+                }
+              ]
+            },
+            "isApiErrorMessage": "true"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "b",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "c",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "assistant",
+            "record": 3,
+            "block": "text",
+            "text": "d"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-text-reply-joins-its-text-blocks",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "one"
+                },
+                {
+                  "type": "tool_use",
+                  "id": "t",
+                  "name": "Read"
+                },
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 0,
+            "block": "text",
+            "text": "one\n\ntwo"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-reply-with-string-content",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": "plain string"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 0,
+            "block": "text",
+            "text": "plain string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "reply-text-is-not-cleaned",
+      "description": "cleaning applies to prompts only",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "<system-reminder>x</system-reminder>\n@/a/b.png"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 0,
+            "block": "text",
+            "text": "<system-reminder>x</system-reminder>\n@/a/b.png"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-empty-reply-text-is-still-a-reply",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": ""
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 0,
+            "block": "text",
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-known-first-block",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "thinking"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "redacted_thinking"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "server_tool_use"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "mcp_tool_use"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 0,
+            "block": "thinking"
+          },
+          {
+            "kind": "assistant",
+            "record": 1,
+            "block": "thinking"
+          },
+          {
+            "kind": "assistant",
+            "record": 2,
+            "block": "tool"
+          },
+          {
+            "kind": "assistant",
+            "record": 3,
+            "block": "tool"
+          },
+          {
+            "kind": "assistant",
+            "record": 4,
+            "block": "tool"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unknown-first-block-is-unsupported",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "image"
+                },
+                {
+                  "type": "text",
+                  "text": "x"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "document"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "a_later_block"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "Text",
+                  "text": "x"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "__proto__"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "constructor"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
+          },
+          {
+            "kind": "unsupported",
+            "record": 2
+          },
+          {
+            "kind": "unsupported",
+            "record": 3
+          },
+          {
+            "kind": "unsupported",
+            "record": 4
+          },
+          {
+            "kind": "unsupported",
+            "record": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-known-first-block-decides-over-an-unknown-second",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "a"
+                },
+                {
+                  "type": "document"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use"
+                },
+                {
+                  "type": "document"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 0,
+            "block": "text",
+            "text": "a"
+          },
+          {
+            "kind": "assistant",
+            "record": 1,
+            "block": "tool"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-reply-with-no-block-is-skipped",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": []
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "a-first-block-without-a-type-is-unsupported",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                null
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                5
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                "text"
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {}
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": 7
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                [
+                  {
+                    "type": "text",
+                    "text": "x"
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
+          },
+          {
+            "kind": "unsupported",
+            "record": 2
+          },
+          {
+            "kind": "unsupported",
+            "record": 3
+          },
+          {
+            "kind": "unsupported",
+            "record": 4
+          },
+          {
+            "kind": "unsupported",
+            "record": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unreadable-reply-is-unsupported",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": 7
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": null
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": {
+                "type": "text",
+                "text": "x"
+              }
+            }
+          },
+          {
+            "type": "assistant"
+          },
+          {
+            "type": "assistant",
+            "message": "x"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": true
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
+          },
+          {
+            "kind": "unsupported",
+            "record": 2
+          },
+          {
+            "kind": "unsupported",
+            "record": 3
+          },
+          {
+            "kind": "unsupported",
+            "record": 4
+          },
+          {
+            "kind": "unsupported",
+            "record": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-failed-reply-is-a-failure-row",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "API Error: 500"
+                }
+              ]
+            },
+            "isApiErrorMessage": true
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": 7
+            },
+            "isApiErrorMessage": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "error",
+            "record": 0
+          },
+          {
+            "kind": "error",
+            "record": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-meta-reply-is-still-drawn",
+      "description": "isMeta hides user records only",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "x"
+                }
+              ]
+            },
+            "isMeta": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 0,
+            "block": "text",
+            "text": "x"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unreadable-prompts-are-one-row-each",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": 7
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": null
+            }
+          },
+          {
+            "type": "user"
+          },
+          {
+            "type": "user",
+            "message": "x"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": {
+                "type": "text",
+                "text": "x"
+              }
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
+          },
+          {
+            "kind": "unsupported",
+            "record": 2
+          },
+          {
+            "kind": "unsupported",
+            "record": 3
+          },
+          {
+            "kind": "unsupported",
+            "record": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "skipped-records-between-unreadable-ones-change-nothing",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": 7
+            }
+          },
+          {
+            "type": "mode"
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": 7
+            }
+          },
+          {
+            "type": "progress"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": 7
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 2
+          },
+          {
+            "kind": "unsupported",
+            "record": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-prompt-of-only-unknown-blocks-is-unsupported",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "document"
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                null
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                5
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": 7
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": ""
+                },
+                {
+                  "type": "a_later_block"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
+          },
+          {
+            "kind": "unsupported",
+            "record": 2
+          },
+          {
+            "kind": "unsupported",
+            "record": 3
+          },
+          {
+            "kind": "unsupported",
+            "record": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-document-sent-with-text-is-not-dropped",
+      "description": "the bubble, then one unsupported row of the same record",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "document"
+                },
+                {
+                  "type": "text",
+                  "text": "see the file"
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                },
+                {
+                  "type": "document"
+                }
+              ]
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": [
+                {
+                  "type": "text",
+                  "text": "and this"
+                },
+                {
+                  "type": "document"
+                },
+                {
+                  "type": "document"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "see the file",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "",
+            "images": 1,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "and this",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "unsupported",
+            "record": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-prompt-with-nothing-to-show-is-skipped",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": ""
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "   \n\t\n"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": []
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": ""
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "\n"
+                },
+                {
+                  "type": "text",
+                  "text": "  "
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "a-meta-image-source-record-is-not-drawn",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[Image: source: /home/u/Pictures/a.png]"
+                }
+              ]
+            },
+            "isMeta": true
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "[Image: source: /w/a.png]"
+            },
+            "isMeta": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "any-meta-record-of-the-user-is-not-drawn",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "Continue from where you left off."
+            },
+            "isMeta": true
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": 7
+            },
+            "isMeta": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "a-typed-image-source-line-is-drawn",
+      "description": "only the CLI's meta record is hidden",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "[Image: source: /w/a.png]"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "[Image: source: /w/a.png]",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-tool-result-is-not-a-bubble",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "t",
+                  "content": "out"
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "t"
+                },
+                {
+                  "type": "text",
+                  "text": "and text"
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "a"
+                },
+                {
+                  "type": "tool_result"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "the-words-tool-result-in-a-prompt-are-text",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "what is a \"type\":\"tool_result\" block?"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "what is a \"type\":\"tool_result\" block?",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-reminder-before-the-prompt-is-cut",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<system-reminder>be brief</system-reminder>\nfix the test"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "fix the test",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "every-hidden-tag-is-cut",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<system-reminder>a</system-reminder><local-command-caveat>b</local-command-caveat><ide_opened_file>c</ide_opened_file><ide_selection>d</ide_selection>go"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "go",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-prompt-of-hidden-blocks-only-is-skipped",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<system-reminder>x</system-reminder>"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<local-command-caveat>x</local-command-caveat>\n<system-reminder>y</system-reminder>"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "<ide_selection>x</ide_selection>"
+                },
+                {
+                  "type": "text",
+                  "text": "<ide_opened_file>y</ide_opened_file>"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "a-hidden-block-after-the-prompt-is-cut",
+      "description": "the blank run a cut leaves is collapsed",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "fix it\n\n\n<system-reminder>x\ny</system-reminder>\n\n\nthanks"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "fix it\n\nthanks",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "blank-lines-stay-when-nothing-is-cut",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n\n\n\nb < c"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n\n\n\nb < c",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unclosed-hidden-tag-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "what does <system-reminder> mean?"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "what does <system-reminder> mean?",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-closer-without-an-opener-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "x </system-reminder> y"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "x </system-reminder> y",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-hidden-tag-in-another-case-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a <System-Reminder>x</System-Reminder> b"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a <System-Reminder>x</System-Reminder> b",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-tag-outside-the-list-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<note>keep</note> <system-reminders>keep</system-reminders>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "<note>keep</note> <system-reminders>keep</system-reminders>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-closer-is-the-first-one-of-its-tag",
+      "description": "blocks do not nest",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<system-reminder>a<system-reminder>b</system-reminder>c</system-reminder>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "c</system-reminder>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-hidden-block-inside-another-goes-with-it",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<local-command-caveat><system-reminder>x</system-reminder></local-command-caveat>k"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "k",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unclosed-opener-does-not-protect-a-later-block",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<ide_selection> a <system-reminder>s</system-reminder> b"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "<ide_selection> a  b",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "many-unclosed-openers-stay",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "<system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder><system-reminder>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "text-blocks-are-cleaned-one-by-one-and-joined",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "<system-reminder>a</system-reminder>one"
+                },
+                {
+                  "type": "text",
+                  "text": ""
+                },
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "one\n\ntwo",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-block-split-over-two-text-blocks-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "<system-reminder>a"
+                },
+                {
+                  "type": "text",
+                  "text": "b</system-reminder>"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "<system-reminder>a\n\nb</system-reminder>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-task-notification-is-a-notice",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "notice",
+            "record": 0,
+            "variant": "task"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-slash-command-record-is-a-notice",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<command-name>/compact</command-name>\n<command-args>now</command-args>"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<command-message>review</command-message>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "notice",
+            "record": 0,
+            "variant": "command"
+          },
+          {
+            "kind": "notice",
+            "record": 1,
+            "variant": "command"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-local-command-output-is-a-notice",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<local-command-stdout>ok</local-command-stdout>"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<local-command-stderr>bad</local-command-stderr>"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "  \n<local-command-stdout></local-command-stdout>"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "notice",
+            "record": 0,
+            "variant": "output"
+          },
+          {
+            "kind": "notice",
+            "record": 1,
+            "variant": "output"
+          },
+          {
+            "kind": "notice",
+            "record": 2,
+            "variant": "output"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-prompt-that-only-names-a-notice-tag-is-a-bubble",
+      "description": "the tag counts only at the start of the string or of the first block",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "why does <task-notification> appear?"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "<command-name>x</command-name>"
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<bold>x</bold>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "why does <task-notification> appear?",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "<command-name>x</command-name>",
+            "images": 1,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "<bold>x</bold>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "shell-input-and-output-records",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<bash-input> ls</bash-input>"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<bash-stdout>a\n</bash-stdout><bash-stderr></bash-stderr>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "shell",
+            "record": 0,
+            "stream": "input"
+          },
+          {
+            "kind": "shell",
+            "record": 1,
+            "stream": "output"
+          }
+        ]
+      }
+    },
+    {
+      "id": "text-that-is-no-shell-record-is-a-bubble",
+      "description": "a shell record is a string that is exactly one record",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<bash-input>ls</bash-input> and more"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<bash-other>x</bash-other>"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "<bash-input>ls</bash-input>"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "<bash-input>ls</bash-input> and more",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "<bash-other>x</bash-other>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "<bash-input>ls</bash-input>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "the-stop-markers-are-interrupted-rows",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[Request interrupted by user]"
+                }
+              ]
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "[Request interrupted by user for tool use]"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "\n [Request interrupted by user] \n"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "interrupted",
+            "record": 0
+          },
+          {
+            "kind": "interrupted",
+            "record": 1
+          },
+          {
+            "kind": "interrupted",
+            "record": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "text-that-is-not-exactly-the-stop-marker-is-a-bubble",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "[Request interrupted by user] why?"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "[request interrupted by user]"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "[Request interrupted by user]"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "[Request interrupted by user] why?",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "[request interrupted by user]",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "[Request interrupted by user]",
+            "images": 1,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mid-turn-message-is-a-bubble",
+      "input": [
+        [
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": "also the docs"
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": [
+                {
+                  "type": "text",
+                  "text": "and this [Image #1]"
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                }
+              ],
+              "origin": {
+                "kind": "human"
+              }
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "also the docs",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "and this [Image #1]",
+            "images": 1,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mid-turn-message-is-cleaned-like-a-prompt",
+      "description": "it is never a notice: a person typed it",
+      "input": [
+        [
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": "<system-reminder>x</system-reminder>look\n@/home/u/.fam/attachments/paste-0123456789abcdef.png"
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": "<task-notification>x</task-notification>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "look",
+            "images": 1,
+            "imagePaths": [
+              "/home/u/.fam/attachments/paste-0123456789abcdef.png"
+            ],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "<task-notification>x</task-notification>",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "other-attachments-are-skipped",
+      "input": [
+        [
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "file",
+              "filename": "/w/a.png"
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "task-notification",
+              "prompt": "note"
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": "x",
+              "origin": {
+                "kind": "task"
+              }
+            }
+          },
+          {
+            "type": "attachment"
+          },
+          {
+            "type": "attachment",
+            "attachment": "queued_command"
+          },
+          {
+            "type": "queued_command",
+            "prompt": "x"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "an-unreadable-mid-turn-message-is-unsupported",
+      "input": [
+        [
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": 7
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mid-turn-message-with-nothing-to-show-is-skipped",
+      "input": [
+        [
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": ""
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": []
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "image-blocks-are-counted",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                },
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "compare [Image #1] with [Image #2]"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "compare [Image #1] with [Image #2]",
+            "images": 2,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-picture-alone-is-a-bubble",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "",
+            "images": 1,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-trailing-image-line-is-taken-out",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "look [Image #1]\n@/w/a.png"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "look [Image #1]",
+            "images": 1,
+            "imagePaths": [
+              "/w/a.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "image-lines-keep-their-order-and-quoted-paths",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "two\n@\"/w/my shots/a.PNG\"\n@/w/b.jpeg\n@c.GIF\n@d.webp"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "two",
+            "images": 4,
+            "imagePaths": [
+              "/w/my shots/a.PNG",
+              "/w/b.jpeg",
+              "c.GIF",
+              "d.webp"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "blocks-and-lines-add-up",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "AAAA"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "x\n@/w/b.png"
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "x",
+            "images": 2,
+            "imagePaths": [
+              "/w/b.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "only-image-lines-leave-no-text",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "\n@/w/a.png\n\n"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "",
+            "images": 1,
+            "imagePaths": [
+              "/w/a.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-attached-file-with-an-absolute-path-is-a-file",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "read these\n@/w/a.pdf\n@\"C:\\d\\r e.txt\"\n@~/n.md\n@\\\\host\\share\\f"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "read these",
+            "images": 0,
+            "imagePaths": [],
+            "files": [
+              "/w/a.pdf",
+              "C:\\d\\r e.txt",
+              "~/n.md",
+              "\\\\host\\share\\f"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-relative-mention-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "see\n@src/a.js\n@README.md"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "see\n@src/a.js\n@README.md",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-relative-mention-among-attached-ones-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@/w/x.png\n@src/a.js\n@/w/y.pdf"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n@src/a.js",
+            "images": 1,
+            "imagePaths": [
+              "/w/x.png"
+            ],
+            "files": [
+              "/w/y.pdf"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-selection-mention-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@/w/x.js#L3-5"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "b\n@/w/x.js#12"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n@/w/x.js#L3-5",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "b\n@/w/x.js#12",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mention-that-is-no-path-ends-the-run",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "ping\n@/w/x.pdf\n@reviewer"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "ping\n@/w/x.pdf\n@reviewer",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mention-in-the-middle-or-inside-a-line-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "see @/w/x.png here"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@/w/x.png\nafter"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "@ /w/x.png"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a@/w/x.png"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "see @/w/x.png here",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "a\n@/w/x.png\nafter",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "@ /w/x.png",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 3,
+            "text": "a@/w/x.png",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mention-line-with-spaces-around-it",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n  @/w/x.png \r"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a",
+            "images": 1,
+            "imagePaths": [
+              "/w/x.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-quoted-mention-that-is-not-closed",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@\"/w/x y.png"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n@\"/w/x y.png",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-files-are-taken-out-wherever-they-stand",
+      "description": "queued messages joined into one record: each numbers its pictures from 1",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "first [Image #1]\n@/home/u/.fam/attachments/paste-0123456789abcdef.png\nsecond [Image #1] and [Image #2]\n@/home/u/.fam/attachments/paste-fedcba9876543210.jpg\n@/home/u/.fam/attachments/drop-99887766aabbccdd/shot.webp\nthird [Image #1]"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "first [Image #1]\nsecond [Image #2] and [Image #3]\nthird [Image #4]",
+            "images": 3,
+            "imagePaths": [
+              "/home/u/.fam/attachments/paste-0123456789abcdef.png",
+              "/home/u/.fam/attachments/paste-fedcba9876543210.jpg",
+              "/home/u/.fam/attachments/drop-99887766aabbccdd/shot.webp"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-joined-record-with-a-trailing-own-file",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "one [Image #1]\n@/home/u/.fam/attachments/paste-0123456789abcdef.png\ntwo [Image #1]\n@/home/u/.fam/attachments/paste-fedcba9876543210.jpg"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "one [Image #1]\ntwo [Image #2]",
+            "images": 2,
+            "imagePaths": [
+              "/home/u/.fam/attachments/paste-0123456789abcdef.png",
+              "/home/u/.fam/attachments/paste-fedcba9876543210.jpg"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-own-dropped-file-is-a-file",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "take this\n@/home/u/.fam/attachments/drop-00112233aabbccdd/notes.md\nmore\n@\"/w/a b/attachments/drop-0123456789abcdef/r s.log\"\nend"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "take this\nmore\nend",
+            "images": 0,
+            "imagePaths": [],
+            "files": [
+              "/home/u/.fam/attachments/drop-00112233aabbccdd/notes.md",
+              "/w/a b/attachments/drop-0123456789abcdef/r s.log"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-look-alike-of-an-own-file-is-only-a-mention",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@/w/attachments/paste-0123456789abcde.png\nb\n@/w/Attachments/paste-0123456789abcdef.png\nc"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n@/w/attachments/paste-0123456789abcde.png\nb\n@/w/Attachments/paste-0123456789abcdef.png\nc",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-token-number-too-large-to-count-is-left",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@/home/u/.fam/attachments/paste-0123456789abcdef.png\n[Image #99999999999999999999] [Image #007]"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n[Image #99999999999999999999] [Image #8]",
+            "images": 1,
+            "imagePaths": [
+              "/home/u/.fam/attachments/paste-0123456789abcdef.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-hidden-block-after-the-image-line",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "x\n@/w/a.png\n<system-reminder>y</system-reminder>"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "x",
+            "images": 1,
+            "imagePaths": [
+              "/w/a.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "the-paste-wrapper-is-not-shown",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<pasted_content id=\"ac2e\">\nbody\n</pasted_content id=\"ac2e\">"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "body",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-wrapped-paste-with-pictures",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "\n\n<pasted_content id=\"1\">\n[Image #1] here\n@/w/a.png\n</pasted_content id=\"1\">\n"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "[Image #1] here",
+            "images": 1,
+            "imagePaths": [
+              "/w/a.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-paste-wrapper-in-the-middle-is-not-shown",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "see\n<pasted_content id=\"ab12\">\nbody\n</pasted_content id=\"ab12\">\nend"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "see\n\nbody\n\nend",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-wrapper-tag-inside-a-line-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "write <pasted_content id=\"1\"> please"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "write <pasted_content id=\"1\"> please",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-wrapper-line-in-another-shape-stays-in-the-middle",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n<pasted_content>\n<pasted_content id=\"a-b\">\nz"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n<pasted_content>\n<pasted_content id=\"a-b\">\nz",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "blank-lines-at-the-ends-go-and-indentation-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "\n \n  indented\n  more  \n\n"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "  indented\n  more",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "carriage-returns-at-the-ends-go",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "\r\nkeep\r\nthis\r\n\r\n"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "keep\r\nthis",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "unicode-is-kept",
+      "description": "nothing is removed or decoded; the display makes it visible",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "שלום 👍🏽 café \u202eabc"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "שלום 👍🏽 café \u202eabc",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-long-text-is-whole",
+      "description": "no size limit",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-token-number-is-counted-up-to-2-to-the-53-minus-1",
+      "description": "the raised number 2^53 - 1 is counted, 2^53 is not",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@/home/u/.fam/attachments/paste-0123456789abcdef.png\n[Image #9007199254740989] [Image #9007199254740990] [Image #9007199254740991] [Image #9007199254740992]"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n[Image #9007199254740990] [Image #9007199254740991] [Image #9007199254740991] [Image #9007199254740992]",
+            "images": 1,
+            "imagePaths": [
+              "/home/u/.fam/attachments/paste-0123456789abcdef.png"
+            ],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-paste-tag-id-of-16-characters-goes-and-one-of-17-stays",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n<pasted_content id=\"0123456789abcdef\">\nb\n<pasted_content id=\"0123456789abcdefg\">\n<pasted_content id=\"\">\nc"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n\nb\n<pasted_content id=\"0123456789abcdefg\">\n<pasted_content id=\"\">\nc",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-paste-tag-line-ends-at-a-carriage-return-or-a-line-separator",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\r<pasted_content id=\"1\">\rb"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\u2028<pasted_content id=\"1\">\u2028b"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\u2029<pasted_content id=\"1\">\u2029b"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\r\rb",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "a\u2028\u2028b",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "a\u2029\u2029b",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-lone-carriage-return-does-not-end-a-blank-line",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": " \rkeep"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": " \rkeep",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mid-turn-origin-that-is-no-object-counts-as-absent",
+      "input": [
+        [
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": "a",
+              "origin": "task"
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": "b",
+              "origin": null
+            }
+          },
+          {
+            "type": "attachment",
+            "attachment": {
+              "type": "queued_command",
+              "commandMode": "prompt",
+              "prompt": "c",
+              "origin": [
+                "task"
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "b",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 2,
+            "text": "c",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-cut-text-is-trimmed-with-the-javascript-white-space",
+      "description": "U+0085 is not white space",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "\u00a0\ufeff<system-reminder>x</system-reminder>\u3000hi"
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "<system-reminder>x</system-reminder>\u0085hi"
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "hi",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          },
+          {
+            "kind": "user",
+            "record": 1,
+            "text": "\u0085hi",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-empty-quoted-mention-is-no-file",
+      "description": "it is no path either, so it ends the trailing run",
+      "input": [
+        [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "a\n@/w/x.pdf\n@\"\""
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "user",
+            "record": 0,
+            "text": "a\n@/w/x.pdf\n@\"\"",
+            "images": 0,
+            "imagePaths": [],
+            "files": []
+          }
+        ]
+      }
+    }
+  ]
+}

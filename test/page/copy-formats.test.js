@@ -195,6 +195,39 @@ for (const [what, button] of [['table', '.table [data-act="table-copy"]'], ['rep
   });
 }
 
+for (const width of [320, 900]) {
+  test(`${width} px: a table's Copy and its options stand side by side on the header row, beside the table and inside the message`, { skip }, async () => {
+    const { page, done } = await open(`x\n\n${TABLE}\n\ny`, { width });
+    try {
+      const m = await page.evaluate(`(() => { const box = document.querySelector('.tx-item.reply .md .table'); const r = (e) => e.getBoundingClientRect();
+        const copy = r(box.querySelector('[data-act="table-copy"]')); const more = r(box.querySelector('[data-act="copy-menu"]')); const table = r(box.querySelector('table')); const head = r(box.querySelector('thead')); const md = r(box.closest('.md')); const s = document.getElementById('tx-scroller');
+        return { level: Math.abs(copy.top - more.top), after: more.left - copy.right, beside: copy.left - table.right, onHead: more.bottom <= head.bottom + 1.5, inside: more.right <= md.right + 0.5, size: Math.min(copy.width, copy.height, more.width, more.height), sideways: s.scrollWidth - s.clientWidth }; })()`);
+      assert.ok(m.level <= 0.5 && m.after >= -0.5 && m.after <= 1, `side by side, one pair: ${JSON.stringify(m)}`);
+      assert.ok(m.beside >= -0.5 && m.onHead && m.inside, `on the header row, off the cells: ${JSON.stringify(m)}`);
+      assert.ok(m.size >= 24 && m.sideways <= 0, JSON.stringify(m));
+    } finally {
+      await done();
+    }
+  });
+}
+
+test('320 px: a table that takes the whole message gets its two buttons above it, side by side, and keeps the width', { skip }, async () => {
+  const wide = `| Session | What it does now | State |\n|---|---|---|\n| familiar-vscode | ${'reads every transcript of the project '.repeat(2)} | working |`;
+  const { page, done } = await open(`x\n\n${wide}\n\ny`, { width: 320 });
+  try {
+    const measure = `(() => { const box = document.querySelector('.tx-item.reply .md .table'); const r = (e) => e.getBoundingClientRect();
+      const copy = r(box.querySelector('[data-act="table-copy"]')); const more = r(box.querySelector('[data-act="copy-menu"]')); const table = r(box.querySelector('table')); const md = r(box.closest('.md'));
+      return { above: table.top - more.bottom, level: Math.abs(copy.top - more.top), end: more.right - table.right, spare: md.width - table.width }; })()`;
+    await page.waitFor("document.querySelector('.md .table.tools-above')", { what: 'the pair above' });
+    await page.frames();
+    const m = await page.evaluate(measure);
+    assert.ok(m.above >= -0.5 && m.level <= 0.5 && Math.abs(m.end) <= 1, JSON.stringify(m));
+    assert.ok(m.spare <= 4, `the table has the whole message: ${JSON.stringify(m)}`);
+  } finally {
+    await done();
+  }
+});
+
 test('the copy menu works by keyboard: it opens on its first item, arrows move, Escape closes and the focus returns', { skip }, async () => {
   const { page, done } = await open(REPLY);
   try {

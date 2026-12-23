@@ -11,6 +11,9 @@ const path = require('path');
 const vscode = require('vscode');
 const panelCopy = require('../core/panel-copy');
 const { answerInOrder } = require('../core/clip-answer');
+const { editorLanguage } = require('../core/code-language');
+const notify = require('./notify');
+const { openCodeDocument } = require('./panel-transcript');
 const { renderCsp } = require('../core/render-csp');
 const { viewerHtml } = require('../core/diagram-viewer');
 const { isSourceOnly, restoredState, blockTitle } = require('../core/preview-viewer');
@@ -98,12 +101,14 @@ async function drawnExport(file, trusted) {
 
 class PreviewPanel {
   /**
-   * `extensionPath` is the folder of the extension; `openEditor(file)` opens a file in the editor; `goneReason(sessionId)` says why a session is
+   * `extensionPath` is the folder of the extension; `openEditor(file)` opens a file in the editor and `openCode(text, language)` a code block;
+   * `goneReason(sessionId)` says why a session is
    * no longer there (undefined while it is); `copy` and `watch` are test seams.
    */
-  constructor({ extensionPath, openEditor, goneReason = async () => undefined, copy = (text) => vscode.env.clipboard.writeText(text), watch = fs.watch, reloadMs = RELOAD_MS }) {
+  constructor({ extensionPath, openEditor, goneReason = async () => undefined, copy = (text) => vscode.env.clipboard.writeText(text), watch = fs.watch, reloadMs = RELOAD_MS, openCode = openCodeDocument }) {
     this.extensionPath = extensionPath;
     this.openEditor = openEditor;
+    this.openCode = openCode;
     this.goneReason = goneReason;
     this.copy = copy;
     this.watch = watch;
@@ -235,7 +240,7 @@ class PreviewPanel {
     if (this.current && this.current.session === sessionId) this.dispose();
   }
 
-  /** `ready` from the page, `copy`, `clip` (the text of a button inside a drawn notebook) and `edit`; anything else is dropped. */
+  /** `ready` from the page, `copy`, `edit`, and `clip` and `code.open` (the buttons inside a drawn notebook); anything else is dropped. */
   onMessage(msg) {
     if (!msg || typeof msg !== 'object' || !this.current) return;
     if (msg.type === 'ready') {
@@ -245,6 +250,10 @@ class PreviewPanel {
       this.clip(this.current.source);
     } else if (msg.type === 'clip' && typeof msg.text === 'string' && msg.text.length <= MAX_CLIP_CHARS) {
       this.clip(msg.text);
+    } else if (msg.type === 'code.open' && typeof msg.text === 'string' && msg.text.length <= MAX_CLIP_CHARS) {
+      // An untitled document; nothing is run or written.
+      const language = editorLanguage(typeof msg.language === 'string' ? msg.language : '');
+      Promise.resolve(this.openCode(msg.text, language)).catch(() => notify.warn(panelCopy.copy('code.openFailed')));
     } else if (msg.type === 'edit' && this.current.file) {
       Promise.resolve(this.openEditor(this.current.file)).catch(NOOP);
     }

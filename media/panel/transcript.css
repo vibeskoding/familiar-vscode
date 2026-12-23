@@ -1146,12 +1146,25 @@ figure.doc[data-view='source'] > .doc-preview {
   margin-block-start: var(--familiar-tx-table-after-gap);
 }
 
-/* Copy and its menu, one above the other in that column. They show on hover or focus within, and stay shown where there is no hover; the column
-   is always there, so nothing moves. */
+/* Copy and its menu, one pair side by side on the header row of that column (as in the header of a code block). They show on hover or focus
+   within, and stay shown where there is no hover; the column is always there, so nothing moves. */
 .table-tools {
   grid-area: 1 / 2;
   display: flex;
-  flex-direction: column;
+}
+
+/* Where the second button beside the table would squeeze its columns (table-fit.js), the pair stands above the table's right end instead. */
+.md .table.tools-above {
+  grid-template-columns: minmax(0, max-content);
+}
+
+.table.tools-above > .table-tools {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+
+.table.tools-above > .table-scroll {
+  grid-row: 2;
 }
 
 .table-tools > .icon-button {

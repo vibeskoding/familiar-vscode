@@ -9,6 +9,14 @@ const STEPS = ['snug', 'narrow', 'squeeze'];
 /** A Markdown table and a CSV or TSV table that wraps: the box that carries the steps, and the box inside it that would scroll. */
 const WRAPPERS = 'div.table, div.data-view';
 const SCROLLERS = '.table-scroll, .data-scroll.wraps';
+/** Under this width of the message, a table that takes all the room beside its two copy buttons gets them above it (`tools-above`). */
+const NARROW_PX = 360;
+
+/** Move the copy buttons of a table above it where the room beside it would come out of its columns. A CSV table has none. */
+function placeTools(wrapper, scroller, room) {
+  const tools = wrapper.querySelector(':scope > .table-tools');
+  if (tools && room < NARROW_PX && scroller.clientWidth + tools.offsetWidth >= room - 1) wrapper.classList.add('tools-above');
+}
 
 /**
  * Keep every table under `root` fitted, also the ones drawn later and those that gain rows ("Show all"). A table is measured again
@@ -36,7 +44,8 @@ function watchTables(root) {
     const key = `${room}:${scroller.querySelectorAll('tr:not([hidden])').length}`;
     if (fitted.get(wrapper) === key) return;
     fitted.set(wrapper, key);
-    wrapper.classList.remove(...STEPS);
+    wrapper.classList.remove(...STEPS, 'tools-above');
+    placeTools(wrapper, scroller, room);
     for (const step of STEPS) {
       if (scroller.scrollWidth <= scroller.clientWidth) return;
       wrapper.classList.add(step);

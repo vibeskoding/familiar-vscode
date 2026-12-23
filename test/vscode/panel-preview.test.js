@@ -83,6 +83,22 @@ test('source-only and unknown languages open nothing', async () => {
   }
 });
 
+test('Open in editor on a code block of a drawn notebook opens its text with the editor language; anything that is not a text is dropped', async () => {
+  const opened = [];
+  const t = setup();
+  try {
+    await t.open(1);
+    t.panels.preview.openCode = async (text, language) => { opened.push([text, language]); };
+    assert.equal(await t.panels.preview.openFile(write('a.mmd', FLOW)), true);
+    const panel = previews(t)[0];
+    for (const msg of [{ type: 'code.open', text: 7 }, { type: 'code.open' }, { type: 'code.open', text: 'const a = 1;', language: 'js' }, { type: 'code.open', text: 'plain' }]) panel.send(msg);
+    await waitFor(() => opened.length === 2, 'the two documents');
+    assert.deepEqual(opened, [['const a = 1;', 'javascript'], ['plain', '']]);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('Copy and Open in editor use what the host holds; other messages are dropped', async () => {
   const copied = [];
   const edited = [];

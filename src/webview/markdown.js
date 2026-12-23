@@ -162,7 +162,7 @@ function createRenderer(t, { parse, files, breaks = false, nested = false } = {}
         const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
         const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
         const more = rest ? `<div class="table-actions"><button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button></div>` : '';
-        // Copy and the menu of its other formats stand in a column beside the table's top corner: they cost no height and never cover a cell.
+        // Copy and the menu of its other formats stand as one pair beside the table's top corner: they cost no height and never cover a cell.
         const button = (cls, attrs, key, icon) => `<button type="button" class="icon-button ${cls}" ${attrs} aria-label="${escapeHtml(t(key))}" title="${escapeHtml(t(key))}">${icon}</button>`;
         const tools = `<span class="table-tools">${button('table-copy', 'data-act="table-copy"', 'tbl.copy', copyIcon)}${button('copy-more', 'data-act="copy-menu" aria-haspopup="menu" aria-expanded="false"', 'trn.copyOptions', chevronIcon)}</span>`;
         return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><div class="table-scroll"><table>${head}<tbody>${body}</tbody></table></div>${tools}${more}</div>\n`;

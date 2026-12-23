@@ -341,7 +341,7 @@ test('tables: the copy button sits inside the box, never touches the next paragr
   }
 });
 
-test('tables: the copy button never covers table text: it stands beside the table and costs no height', { skip }, async () => {
+test('tables: the copy button never covers table text: it stands beside the table and costs no height, or above it in a narrow message with no room beside', { skip }, async () => {
   for (const width of [320, 400, 639, 900]) {
     const page = await open(width, 'vscode-light', IDS);
     try {
@@ -357,11 +357,12 @@ test('tables: the copy button never covers table text: it stands beside the tabl
           r.selectNodeContents(cell);
           for (const q of r.getClientRects()) if (b.right > q.left && b.left < q.right && b.bottom > q.top && b.top < q.bottom) hits.push(cell.textContent.slice(0, 20));
         }
-        return { hits, beside: b.left >= table.right - 0.5, opacity: getComputedStyle(btn).opacity, page: document.getElementById('tx-scroller').scrollWidth - document.getElementById('tx-scroller').clientWidth };
+        return { hits, beside: b.left >= table.right - 0.5, above: b.bottom <= table.top + 0.5, opacity: getComputedStyle(btn).opacity, page: document.getElementById('tx-scroller').scrollWidth - document.getElementById('tx-scroller').clientWidth };
       })()`);
       assert.deepEqual(m.hits, [], `the button covers no cell text at ${width}`);
       assert.equal(m.opacity, '1');
-      assert.ok(m.beside, `beside the table at ${width}`);
+      if (width >= 639) assert.ok(m.beside, `beside the table at ${width}`);
+      else assert.ok(m.beside || m.above, `beside or above the table at ${width}`);
       assert.ok(m.page <= 0, `no sideways scroll at ${width}`);
     } finally {
       await page.close();

@@ -84,7 +84,7 @@ const MEASURE = `(() => {
   }
   const copy = wrapper.querySelector('.table-copy').getBoundingClientRect();
   return { scrollBy: box.scrollWidth - box.clientWidth, pageScrollBy: scroller.scrollWidth - scroller.clientWidth, squeeze: wrapper.classList.contains('squeeze'),
-    left: t.left - md.left, right: md.right - t.right, escaped, copyBeside: copy.left - t.right, copyTop: copy.top - t.top, above: t.top - wrapper.getBoundingClientRect().top,
+    left: t.left - md.left, right: md.right - t.right, escaped, copyBeside: copy.left - t.right, moreRight: wrapper.querySelector('.copy-more').getBoundingClientRect().right - t.right, copyTop: copy.top - t.top, above: t.top - wrapper.getBoundingClientRect().top,
     heads: [...table.tHead.rows[0].cells].map((c) => getComputedStyle(c).textAlign), aligns: [...table.tBodies[0].rows[0].cells].map((c) => getComputedStyle(c).textAlign),
     narrowest: Math.min(...[...table.rows[0].cells].map((c) => c.getBoundingClientRect().width)), numeric: getComputedStyle(table).fontVariantNumeric,
     idLines: (() => { const r = document.createRange(); r.selectNodeContents(table.tBodies[0].rows[0].cells[1]); return r.getClientRects().length; })() };
@@ -108,10 +108,14 @@ for (const width of [320, 600, 900]) {
       assert.ok(m.pageScrollBy <= 0, 'no sideways scroll in the transcript');
       assert.deepEqual(m.escaped, [], 'text and chips stay inside their cells');
       assert.ok(Math.abs(m.left) <= 1, `at the left edge of the message (${m.left})`);
-      assert.ok(m.copyBeside >= -0.5, `the copy button is beside the table, off its cells (${m.copyBeside})`);
       assert.ok(m.right >= -0.5, 'and inside the message');
-      assert.ok(Math.abs(m.copyTop) <= 1.5, `at its top corner (${m.copyTop})`);
-      assert.ok(Math.abs(m.above) <= 0.5, `nothing above the table takes room (${m.above})`);
+      // Where a narrow message has no room beside it, the copy buttons stand above the table's right end; else beside its top corner.
+      if (width === 320) assert.ok(m.copyTop <= -24 && Math.abs(m.moreRight) <= 1, `above the right end (${m.copyTop}, ${m.moreRight})`);
+      else {
+        assert.ok(m.copyBeside >= -0.5, `the copy button is beside the table, off its cells (${m.copyBeside})`);
+        assert.ok(Math.abs(m.copyTop) <= 1.5, `at its top corner (${m.copyTop})`);
+        assert.ok(Math.abs(m.above) <= 0.5, `nothing above the table takes room (${m.above})`);
+      }
       assert.deepEqual(m.heads, Array(6).fill('center'));
       assert.deepEqual(m.aligns, ['end', 'center', 'start', 'start', 'center', 'center']);
       assert.equal(m.numeric, 'tabular-nums');

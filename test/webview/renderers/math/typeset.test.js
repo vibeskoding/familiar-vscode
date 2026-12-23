@@ -10,6 +10,9 @@ const vm = require('vm');
 const { toMath, optionsFor, checkSize, tableCells, producedLimit, MAX_CELLS, MAX_PRODUCED, MAX_FORMULA } = require('../../../../src/webview/renderers/math/typeset');
 const { install, withBudget, produced } = require('../../../../src/webview/renderers/math/budget');
 
+/** What produced() charges a macro that is not a fixed built-in: its work (body plus pastes, times 1 + `#`), at least 1. */
+const cost = (work) => Math.max(1, work);
+
 const sandbox = {};
 vm.runInNewContext(fs.readFileSync(require.resolve('temml/dist/temml.min.js'), 'utf8'), sandbox);
 const temml = sandbox.temml;
@@ -110,10 +113,10 @@ test('typeset: the budget counts a body and each pasted argument, before Temml c
   const tok = (text) => ({ text });
   // `\def\a#1{x#1#1}` is stored reversed: 1 # 1 # x.
   const expansion = { tokens: ['1', '#', '1', '#', 'x'].map(tok), numArgs: 1 };
-  assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), (5 + 3 + 3) * 3);
+  assert.equal(produced(expansion, [[tok('a'), tok('b'), tok('c')]]), cost((5 + 3 + 3) * 3));
   // `##x` with an argument list: `##` is one `#`, so 2 characters; with no arguments Temml pushes all three tokens.
-  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 1 }, [[tok('a')]]), 3 * 3);
-  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 0 }, []), 3 * 3);
+  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 1 }, [[tok('a')]]), cost(3 * 3));
+  assert.equal(produced({ tokens: ['x', '#', '#'].map(tok), numArgs: 0 }, []), cost(3 * 3));
   assert.equal(produced({ tokens: [], numArgs: 0 }, []), 1);
   // (The body as written plus each pasted argument) times (1 + the `#` tokens of the body), at least 1.
   // At the limit and one past it.
@@ -147,20 +150,20 @@ test('typeset: one long token (\\verb, \\verb*, a letter with combining marks) r
 test('typeset: the budget is in characters: a long token in a body or an argument counts its length once per copy', () => {
   const tok = (text) => ({ text });
   const long = tok('\\verb|abcdefghij|');
-  assert.equal(produced({ tokens: [long, tok('x')], numArgs: 0 }, []), 17 + 1);
+  assert.equal(produced({ tokens: [long, tok('x')], numArgs: 0 }, []), cost(17 + 1));
   // `#1#1` with an argument of one 17-character token and one letter: twice 18.
-  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), (4 + 36) * 3);
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[long, tok('y')]]), cost((4 + 36) * 3));
 });
 
 test('typeset: `#` tokens in a body that takes no argument (\\edef) are charged as written, and every expandOnce branch is covered', () => {
   const tok = (text) => ({ text });
   // No arguments: `#1#1` is four literal tokens (it was charged as two missing arguments, 0).
-  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 0 }, []), 4 * 3);
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 0 }, []), cost(4 * 3));
   // With arguments: `#2` when only one argument came is its two literal tokens; `#` before a letter (Temml throws) is one character.
-  assert.equal(produced({ tokens: ['2', '#', '1', '#'].map(tok), numArgs: 1 }, [[tok('abc')]]), (4 + 3) * 3);
-  assert.equal(produced({ tokens: ['a', '#'].map(tok), numArgs: 1 }, [[tok('b')]]), 2 * 2);
+  assert.equal(produced({ tokens: ['2', '#', '1', '#'].map(tok), numArgs: 1 }, [[tok('abc')]]), cost((4 + 3) * 3));
+  assert.equal(produced({ tokens: ['a', '#'].map(tok), numArgs: 1 }, [[tok('b')]]), cost(2 * 2));
   // A delimited argument is a token list like any other.
-  assert.equal(produced({ tokens: ['1', '#'].map(tok), numArgs: 1 }, [[tok('x'), tok('\\verb|yy|')]]), (2 + 1 + 9) * 2);
+  assert.equal(produced({ tokens: ['1', '#'].map(tok), numArgs: 1 }, [[tok('x'), tok('\\verb|yy|')]]), cost((2 + 1 + 9) * 2));
   // Through Temml: an \edef body of 600 copies of a macro made of 1,500 `#1`, which was charged 0 and ran for half a second.
   const tex = `\\def\\za{${'#1'.repeat(1500)}}\\edef\\zb{${'\\za'.repeat(600)}}\\zb`;
   const start = process.hrtime.bigint();
@@ -176,7 +179,7 @@ test('typeset: an expansion costs its whole body even when its arguments are emp
   assert.throws(() => withBudget(producedLimit(tex), () => temml.__parse(tex, optionsFor(true))), REFUSED);
   assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 100 * FACTOR);
   const tok = (text) => ({ text });
-  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[]]), 4 * 3);
+  assert.equal(produced({ tokens: ['1', '#', '1', '#'].map(tok), numArgs: 1 }, [[]]), cost(4 * 3));
 });
 
 test('typeset: ordinary formulas with macros still draw under the budget', () => {
@@ -208,10 +211,76 @@ test('typeset: the budget is 20,000 characters plus the formula, and a formula o
   // Just under the old budget (100,000 plus twice the length) this drew a million characters of output in 366 ms; now it is refused.
   const plain = `\\def\\za{${'x'.repeat(100)}}${'\\za'.repeat(1000)}`;
   assert.throws(() => draw(plain), REFUSED);
-  // Temml's own macros are charged what they paste only: charging their bodies made thirty `\iff` cost thousands of characters.
+  // A fixed built-in (`\iff`, `\;`) is charged only what it pastes: thirty `\iff` with `\;` and `\implies` draw.
   const tok = (text) => ({ text });
-  assert.equal(produced({ tokens: ['1', '#', 'x'].map(tok), numArgs: 1 }, [[tok('ab')]], false), 2);
+  assert.equal(produced({ tokens: ['1', '#', 'x'].map(tok), numArgs: 1 }, [[tok('ab')]], true), 2);
   assert.match(draw('a \\iff b \\; c \\implies d '.repeat(30)), /⟺/);
   // The length check comes first, before Temml is loaded or asked anything.
   assert.throws(() => toMath('x'.repeat(MAX_FORMULA + 1), true), /the formula has 32001 characters, more than the 32000 drawn/);
+});
+
+/** The smallest budget under which `tex` parses: what the budget charged for it. Binary search. */
+function charged(tex) {
+  let lo = 0;
+  let hi = 1e7;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    try {
+      withBudget(mid, () => temml.__parse(tex, optionsFor(true)));
+      hi = mid;
+    } catch (error) {
+      if (!REFUSED.test(String(error))) throw error;
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}
+
+test('typeset: Temml\'s function macros that return a body from the formula cannot be nested for free', () => {
+  // 600 levels around 20,000 characters parsed in 380 to 530 ms, charged 0.
+  const nest = (open, close, inner) => `${open.repeat(600)}${inner}${close.repeat(600)}`;
+  const attacks = {
+    '\\@firstoftwo': nest('\\@firstoftwo{', '}{}', 'x'.repeat(20000)),
+    '\\TextOrMath': nest('\\TextOrMath{}{', '}', 'x'.repeat(20000)),
+    '\\@ifnextchar': nest('\\@ifnextchar x{}{', '}', 'y'.repeat(20000)),
+  };
+  for (const [name, tex] of Object.entries(attacks)) {
+    const { error, ms } = timed(() => draw(tex));
+    assert.match(String(error), REFUSED, name);
+    assert.ok(ms < 100 * FACTOR, `${name}: ${ms.toFixed(0)} ms`);
+  }
+});
+
+test('typeset: every kind of macro Temml has is charged (fixed-string built-ins pay their pastes, everything else the full rule)', () => {
+  const long = 'x'.repeat(100);
+  const kinds = {
+    'a \\def body': `\\def\\za{${long}}\\za`,
+    'a \\def parameter': `\\def\\za#1{#1}\\za{${long}}`,
+    '\\newcommand with an argument': `\\newcommand{\\za}[1]{#1}\\za{${long}}`,
+    '\\renewcommand / \\providecommand': `\\providecommand{\\za}{${long}}\\za`,
+    '\\global\\def': `\\global\\def\\za{${long}}\\za`,
+    '\\edef body': `\\def\\za{${long}}\\edef\\zb{\\za}\\zb`,
+    '\\xdef body': `\\def\\za{${long}}\\xdef\\zb{\\za}\\zb`,
+    '\\let alias of a macro': `\\def\\za{${long}}\\let\\zb\\za\\zb`,
+    '\\futurelet alias': `\\def\\za{${long}}\\futurelet\\zb\\relax\\za\\zb`,
+    '\\let alias of a function built-in': `\\let\\zf\\@firstoftwo\\zf{${long}}{}`,
+    'static built-in with a parameter (\\pmod)': `\\pmod{${long}}`,
+    'function built-in \\@firstoftwo': `\\@firstoftwo{${long}}{}`,
+    'function built-in \\@secondoftwo': `\\@secondoftwo{}{${long}}`,
+    'function built-in \\TextOrMath': `\\TextOrMath{}{${long}}`,
+    'function built-in \\@ifnextchar': `\\@ifnextchar x{}{${long}}`,
+    'function built-in \\@ifstar': `\\@ifstar{}{${long}}`,
+    '\\tag then \\df@tag': `\\tag{${long}}\\df@tag`,
+  };
+  for (const [kind, tex] of Object.entries(kinds)) assert.ok(charged(tex) >= 100, `${kind}: charged ${charged(tex)}`);
+  // Short expansions (`~`, `\expandafter`, `\noexpand`, `\char`, the fixed operators) cost little but not nothing beyond their pastes.
+  assert.ok(charged('a~b \\expandafter x \\noexpand y \\char65 \\iff \\;') <= 100);
+});
+
+test('typeset: operators, matrices and a long aligned block still draw', () => {
+  assert.match(draw('a \\iff b \; c \\implies d \\impliedby e \\, f \\! g \\quad h \\qquad i'), /⟺/);
+  assert.match(draw(`\\begin{pmatrix}${'a & b & c \\\\ '.repeat(40)}\\end{pmatrix}`), /<mtable/);
+  assert.match(draw(`\\begin{bmatrix}${`${'x_{ij} & '.repeat(19)}x \\\\ `.repeat(20)}\\end{bmatrix}`), /<mtable/);
+  const aligned = Array.from({ length: 60 }, (_, i) => `f_{${i}}(x) &= \\sum_{k=0}^{${i}} \\binom{${i}}{k} x^k \; \\iff \; g_{${i}} \\le \\operatorname{sgn}(x)`).join(' \\\\ ');
+  assert.match(draw(`\\begin{aligned}${aligned}\\end{aligned}`), /<mtable/);
 });

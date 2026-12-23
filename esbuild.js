@@ -1,6 +1,6 @@
 'use strict';
 // Bundles src/vscode/extension.js and src/core into dist/extension.js (CommonJS, Node), `vscode` external, and the chat panel's page
-// into dist/webview/: transcript.js (the page script with marked and highlight.js core), lang/<name>.js (one highlight.js language
+// into dist/webview/: shared.js (marked, highlight.js core and the modules with no page side effect), transcript.js (the page script), lang/<name>.js (one highlight.js language
 // each, loaded on demand), preview.js, image-viewer.js and plan-review.js (the page scripts of the preview, image and plan review tabs), what each format under src/webview/renderers/ asks for in its build.js (mermaid.js, loaded on the first diagram only),
 // renderers.css and LICENSES.txt.
 // Usage: node esbuild.js [--production] [--watch]
@@ -58,13 +58,54 @@ function copyAssets() {
   fs.writeFileSync(path.join(WEBVIEW_OUT, 'LICENSES.txt'), text);
 }
 
+/**
+ * The modules of the chat panel page that have no page side effect, shipped as a script of their own before the page script: the browser
+ * runs each script as a task of its own, and one bundle was a task of over 50 ms on the CI runners (SPK-P5: no long task while opening).
+ */
+const SHARED_MODULES = Object.freeze({
+  marked: 'marked',
+  hljs: 'highlight.js/lib/core',
+  panelIcons: './src/core/panel-icons',
+  composerIcons: './src/core/composer-icons',
+  redact: './src/core/redact',
+});
+const SHARED_GLOBAL = 'globalThis.__familiarShared';
+
+/** Resolve every import of a shared module to the object `shared.js` left on the page. O(imports x shared modules). */
+const useShared = {
+  name: 'familiar-shared',
+  setup(build) {
+    const byPath = new Map(Object.entries(SHARED_MODULES).map(([key, id]) => [require.resolve(id), key]));
+    build.onResolve({ filter: /(^marked|^highlight\.js\/lib\/core|panel-icons|composer-icons|redact)$/ }, (args) => {
+      const key = byPath.get(require.resolve(args.path, { paths: [args.resolveDir] }));
+      return key ? { path: key, namespace: 'familiar-shared' } : undefined;
+    });
+    build.onLoad({ filter: /.*/, namespace: 'familiar-shared' }, (args) => ({ contents: `module.exports = ${SHARED_GLOBAL}.${args.path};`, loader: 'js' }));
+  },
+};
+
+const sharedEntry = () => ({
+  stdin: {
+    contents: `${SHARED_GLOBAL} = {\n${Object.entries(SHARED_MODULES).map(([key, id]) => `  ${key}: require(${JSON.stringify(id)}),`).join('\n')}\n};\n`,
+    resolveDir: __dirname,
+    sourcefile: 'shared.js',
+  },
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: WEBVIEW_TARGET,
+  outfile: path.join(WEBVIEW_OUT, 'shared.js'),
+  ...common,
+});
+
 async function main() {
   const configs = [
     {
       entryPoints: ['src/vscode/extension.js'], bundle: true, format: 'cjs', platform: 'node', target: 'node20', outfile: 'dist/extension.js', external: ['vscode'], ...common,
     },
+    sharedEntry(),
     {
-      entryPoints: ['src/webview/transcript.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'transcript.js'), ...common,
+      entryPoints: ['src/webview/transcript.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'transcript.js'), plugins: [useShared], ...common,
     },
     {
       entryPoints: ['src/webview/preview.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'preview.js'), ...common,

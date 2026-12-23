@@ -61,8 +61,19 @@ function tableCells(tree) {
   return cells;
 }
 
-/** Throws when the tables of `tex` would make more cells than MAX_CELLS and than `tex` has characters. Parsing is linear; padding is not. */
+/**
+ * A macro parameter (`#1`, not the symbol `\#`) or `\edef`/`\xdef`. Temml bounds how many expansions run, not what they produce: a
+ * parameter used twice doubles its argument at each step (`\def\a#1{\b{#1#1}}…`, 1,100 characters made 640,000), and `\edef` stores an
+ * expansion as a new body. A formula that defines macros with either is not drawn; plain macros (`\def\R{\mathbb{R}}`) are.
+ */
+const GROWS = /(?:^|[^\\])#|\\[ex]def(?![A-Za-z])/;
+
+/**
+ * Throws when `tex` defines macros that could grow (GROWS), or when its tables would make more cells than MAX_CELLS and than `tex` has
+ * characters. Parsing is linear; padding is not.
+ */
 function checkSize(lib, tex, options) {
+  if (DEFINES.test(tex) && GROWS.test(tex)) throw new Error('macros with parameters or \\edef are not drawn: they can grow without bound');
   const cells = tableCells(lib.__parse(tex, options));
   if (cells > Math.max(MAX_CELLS, tex.length)) throw new Error(`the formula's tables make ${cells} cells, too many to draw`);
 }

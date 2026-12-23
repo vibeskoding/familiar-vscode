@@ -114,3 +114,27 @@ test('limits: math and footnotes still cut a paragraph where a block starts, and
   assert.match(render('_a_ $x$ www.a.b $y$ a@b.co $z$'), /(?:math-tex[\s\S]*){3}/);
   assert.doesNotMatch(render('a$x$'), /math-tex/);
 });
+
+test('limits: an address ending in thousands of `;`, or in a long name before them, is trimmed in linear time', () => {
+  for (const tail of [';'.repeat(64000), `&${'a'.repeat(32000)}${';'.repeat(32000)}`]) {
+    const { html, ms } = timed(`see https://example.com/${tail}`);
+    assert.ok(ms < LIMIT_MS, `${ms.toFixed(0)} ms for a tail of ${tail.slice(0, 3)}…`);
+    assert.match(html, /data-url="https:\/\/example\.com\/"/);
+  }
+  for (const url of ['https://e.x/a;;;', 'https://e.x/&a;;', 'https://e.x/b&a1;', 'https://e.x/&;', 'https://e.x/&&a;']) assert.equal(trimUrl(url), markedTrim(url), url);
+});
+
+test('limits: many tables just under the limit share one budget per reply', () => {
+  const table = (columns, rows) => `|${'a|'.repeat(columns)}\n|${'-|'.repeat(columns)}\n${'b\n'.repeat(rows)}`;
+  for (const [columns, rows] of [[316, 316], [200, 400]]) {
+    const { html, ms } = timed(Array.from({ length: 32 }, () => table(columns, rows)).join('\n'));
+    assert.ok(ms < LIMIT_MS, `${columns} x ${rows}: ${ms.toFixed(0)} ms`);
+    // The first table fits the budget and is drawn; the rest are source.
+    assert.equal((html.match(/<table>/g) || []).length, 1, `${columns} x ${rows}`);
+    assert.equal((html.match(/too large to draw/g) || []).length, 31);
+  }
+  // The budget is per reply: the next reply draws its table again, and full tables never spend it.
+  assert.match(render(table(316, 316)), /<table>/);
+  const full = `|${'h|'.repeat(20)}\n|${'-|'.repeat(20)}\n${`|${'1|'.repeat(20)}\n`.repeat(300)}`;
+  assert.equal((render(Array.from({ length: 30 }, () => full).join('\n')).match(/<table>/g) || []).length, 30);
+});

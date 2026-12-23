@@ -127,3 +127,20 @@ test('the reveal waits for the host\'s first facts, and a fast load shows no bar
     await page.close();
   }
 });
+
+test('the facts reveal the page at once, also while the editor slows the timers of a tab it just showed', { skip }, async () => {
+  const page = await browser.openPage(chrome, server, { width: 600, height: 700 });
+  try {
+    // A throttled page: every interval fires once in ten seconds.
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'const every = window.setInterval.bind(window); window.setInterval = (fn, ms) => every(fn, Math.max(ms, 10000));' });
+    await page.send('Page.navigate', { url: `${server.origin}/` });
+    await page.waitFor('window.familiarPanel && window.familiarTranscript', { what: 'the page scripts' });
+    assert.equal(await page.evaluate("'ready' in document.documentElement.dataset"), false, 'no facts yet');
+    await page.post(protocol.message('transcript.init', { epoch: 1, status: 'empty', n: 0, est: [], from: 0, items: [], copy: panelCopy.transcriptCopy(), bookmarks: [], scroll: null, working: null }));
+    await page.post(protocol.message('composer.session', composerSession()));
+    await page.waitFor('document.documentElement.dataset.ready', { ms: 2000, what: 'the reveal' });
+    assert.ok(await page.evaluate('window.__errors.length === 0'));
+  } finally {
+    await page.close();
+  }
+});

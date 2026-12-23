@@ -61,14 +61,15 @@ const bootScript = (protocol) => `(function () {
     var links = document.querySelectorAll('link[rel="stylesheet"]');
     return document.readyState !== 'loading' && Array.prototype.every.call(links, function (link) { return Boolean(link.sheet); });
   }
+  function factsHeard() { return Boolean(heard['composer.session'] && heard['transcript.init']); }
   function check() {
-    if (broken) return;
+    if (broken || root.dataset.ready) return;
     if (!styled()) {
       if (Date.now() - started >= ${STALL_MS}) root.dataset.failed = 'true';
       return;
     }
     styledAt = styledAt || Date.now();
-    if ((heard['composer.session'] && heard['transcript.init']) || Date.now() - styledAt >= ${FACTS_MS}) reveal();
+    if (factsHeard() || Date.now() - styledAt >= ${FACTS_MS}) reveal();
   }
   window.addEventListener('error', function (event) {
     var tag = event.target && event.target.tagName;
@@ -77,7 +78,12 @@ const bootScript = (protocol) => `(function () {
     delete root.dataset.ready;
     root.dataset.failed = 'true';
   }, true);
-  window.addEventListener('message', function (event) { if (event.data && typeof event.data.type === 'string') heard[event.data.type] = true; });
+  window.addEventListener('message', function (event) {
+    if (!event.data || typeof event.data.type !== 'string') return;
+    heard[event.data.type] = true;
+    // Looked at when the next frame is drawn, after the page's own listeners: the editor can slow the timers of a tab it has just shown.
+    if (factsHeard() && !root.dataset.ready) window.requestAnimationFrame(check);
+  });
   document.addEventListener('click', function (event) {
     if (event.target && event.target.id === 'boot-reload') api.postMessage({ v: ${Number(protocol)}, type: 'panel.reload' });
   });

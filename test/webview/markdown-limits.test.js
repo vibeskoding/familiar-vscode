@@ -107,6 +107,14 @@ test('limits: thousands of footnotes are numbered in linear time, in order of fi
   assert.match(html, /data-fn="0"[^>]*>1<\/a><\/sup><\/p>/);
 });
 
+test('limits: a long run of spaces with no line break after it is searched once', () => {
+  for (const text of [`a${' '.repeat(64000)}b`, `${' '.repeat(4000)}x`.repeat(16), `a${' '.repeat(64000)}$x$ and  \nnext $y$`]) {
+    const { html, ms } = timed(text);
+    assert.ok(ms < LIMIT_MS, `${ms.toFixed(0)} ms for ${text.length} characters`);
+    if (text.includes('$x$')) assert.equal((html.match(/math-tex/g) || []).length, 2);
+  }
+});
+
 test('limits: math and footnotes still cut a paragraph where a block starts, and a glued $ still is no formula', () => {
   assert.match(render('lead\n$$x$$\ntail'), /^<p>lead<\/p>\n<div class="math math-block">/);
   assert.match(render('text[^1]\n[^1]: note'), /<section class="footnotes">/);

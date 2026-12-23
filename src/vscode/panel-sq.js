@@ -10,6 +10,7 @@ const sideQuestion = require('../core/side-question');
 const panelProtocol = require('../core/panel-protocol');
 const composerProtocol = require('../core/composer-protocol');
 const panelTrust = require('../core/panel-trust');
+const { answerInOrder } = require('../core/clip-answer');
 const { cliMessage, isTrusted } = require('./cli');
 
 /** One question may take this long: a large session on a slow model (every spawn has a timeout). */
@@ -104,9 +105,11 @@ class PanelSideQuestion {
     this.push(entry.state.sessionId);
   }
 
-  async copy(entry, id) {
+  /** Copy an answer; the page is told whether the clipboard holds it (also when the answer is gone). */
+  copy(entry, id) {
     const text = this.store.answerOf(entry.state.sessionId, id);
-    if (text !== undefined) await this.clipboard.writeText(text);
+    const write = () => (text === undefined ? Promise.reject(new Error('no such answer')) : this.clipboard.writeText(text));
+    return answerInOrder(entry, write, (ok) => this.panels.post(entry, panelProtocol.message('transcript.clipped', { ok })));
   }
 
   /** The popup's whole state to the page of `sessionId` (a session without a page is skipped). */

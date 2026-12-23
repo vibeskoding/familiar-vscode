@@ -29,7 +29,7 @@ function startPreviewServer() {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(viewerHtml({
         cspSource: origin, nonce: NONCE, copy: previewCopy(), csp: renderCsp(), scriptUri: `${origin}/dist/webview/preview.js`,
-        styleUri: `${origin}/media/panel/diagram-viewer.css`, extraStyleUris: [`${origin}/dist/webview/renderers.css`], assetBase: `${origin}/dist/webview`,
+        styleUri: `${origin}/media/panel/diagram-viewer.css`, extraStyleUris: [`${origin}/dist/webview/renderers.css`, `${origin}/media/panel/transcript.css`], assetBase: `${origin}/dist/webview`,
       }));
       return;
     }
@@ -130,6 +130,60 @@ test('Wrap is on the source view only, on by default; the drawing has none', { s
     assert.deepEqual([await page.evaluate(`${wrap}.checkVisibility()`), await page.evaluate(`${wrap}.getAttribute('aria-pressed')`), await page.evaluate(source)], [true, 'true', false]);
     await press(page, 'Wrap lines');
     assert.deepEqual([await page.evaluate(`${wrap}.getAttribute('aria-pressed')`), await page.evaluate(source)], ['false', true]);
+    await clean(page);
+  } finally {
+    await page.close();
+  }
+});
+
+const NOTEBOOK = JSON.stringify({
+  nbformat: 4, nbformat_minor: 5, metadata: {},
+  cells: [{ cell_type: 'markdown', metadata: {}, source: '```js\nconst a = 1;\n```\n\n| Plan | Price |\n|---|---|\n| Free | 0 |\n\n```email\nSubject: Hi\n\nWe **did** it.\n```' }],
+});
+
+test('a notebook shown in the panel: the Copy buttons of its markdown cells work and say so, and so do Wrap and Show source', { skip }, async () => {
+  const { page, posted, post } = await open({ width: 600 });
+  try {
+    await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await post(message({ lang: 'ipynb', source: NOTEBOOK, title: 'Notebook' }));
+    await page.waitFor("document.querySelector('.dgv-stage figure.doc') && document.querySelector('.dgv-stage .table')", { what: 'the cells' });
+    const enter = async (selector) => {
+      await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus(), true`);
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    };
+    const ok = (selector) => page.waitFor(`document.querySelector(${JSON.stringify(selector)}).dataset.state === 'ok'`, { what: `the check on ${selector}` });
+    const read = () => page.evaluate("navigator.clipboard.read().then(async (items) => { const out = {}; for (const item of items) for (const type of item.types) out[type] = await (await item.getType(type)).text(); return out; })");
+    const names = await page.evaluate("[...document.querySelectorAll('.dgv-stage button')].map((b) => b.getAttribute('aria-label') || b.textContent)");
+    assert.equal(names.every(Boolean), true, `every button has a name: ${JSON.stringify(names)}`);
+
+    // Code goes through the host's clipboard: the check waits for its answer.
+    await enter('.dgv-stage figure.code [data-act="code-copy"]');
+    await page.frames();
+    assert.deepEqual(posted.filter((m) => m.type === 'clip').map((m) => m.text), ['const a = 1;']);
+    await post({ type: 'clipped', ok: true });
+    await ok('.dgv-stage figure.code [data-act="code-copy"]');
+
+    await enter('.dgv-stage .table [data-act="table-copy"]');
+    await ok('.dgv-stage .table [data-act="table-copy"]');
+    assert.match((await read())['text/html'], /<table[^>]*><thead>/);
+    await enter('.dgv-stage .table [data-act="copy-menu"]');
+    await page.waitFor("document.activeElement.getAttribute('role') === 'menuitem'", { what: 'the menu' });
+    const menu = await page.evaluate("(() => { const m = document.querySelector('.copy-menu'); const r = m.getBoundingClientRect(); return { fixed: getComputedStyle(m).position, inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; })()");
+    assert.deepEqual(menu, { fixed: 'fixed', inside: true });
+    await enter('.copy-menu [role="menuitem"]');
+    await page.waitFor("navigator.clipboard.readText().then((v) => v.startsWith('| Plan'))", { what: 'the Markdown' });
+
+    await enter('.dgv-stage figure.doc [data-act="doc-copy"]');
+    await ok('.dgv-stage figure.doc [data-act="doc-copy"]');
+    assert.match((await read())['text/html'], /<strong>did<\/strong>/);
+
+    const card = "(() => { const f = document.querySelector('.dgv-stage figure.doc'); return [f.querySelector('.doc-preview').checkVisibility(), f.querySelector('.doc-source').checkVisibility()]; })()";
+    assert.deepEqual(await page.evaluate(card), [true, false]);
+    await enter('.dgv-stage figure.doc [data-code="view"]');
+    assert.deepEqual(await page.evaluate(card), [false, true]);
+    await enter('.dgv-stage figure.code [data-code="wrap"]');
+    assert.equal(await page.evaluate("document.querySelector('.dgv-stage figure.code [data-code=\"wrap\"]').getAttribute('aria-pressed')"), 'false');
     await clean(page);
   } finally {
     await page.close();

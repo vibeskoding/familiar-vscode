@@ -200,7 +200,8 @@ test('TRN-A2: a table of 50 body rows draws all of them with no Show all; 51 dra
     assert.deepEqual(await text(page, '[data-act="table-more"]'), ['Show fewer rows']);
     await click(page, '[data-act="table-more"]');
     assert.equal(await visibleRows(50), true, 'Show fewer rows returns to 50');
-    await click(page, '[data-act="table-copy"]', 1);
+    await click(page, '.table [data-act="copy-menu"]', 1);
+    await page.evaluate("[...document.querySelectorAll('.copy-menu [role=\"menuitem\"]')].find((e) => e.textContent === 'Copy as Markdown').click(), true");
     await stand.idle();
     assert.equal(stand.calls.clips.length, 1);
     assert.equal(stand.calls.clips[0].split('\n').length, 2 + 51, 'the header, the divider and all 51 rows');
@@ -1135,19 +1136,21 @@ function twoReplies() {
   return t;
 }
 
-test('action row (LC-048): copy then bookmark one pitch apart, the first glyph on the column edge, the time at the right edge without a leading zero', { skip }, async () => {
+test('action row (LC-048): copy, its options and bookmark one pitch apart, the first glyph on the column edge, the time at the right edge without a leading zero', { skip }, async () => {
   const { page, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
   try {
     const row = await box(page, '.actions-row', 1);
     const item = await box(page, '.tx-item.reply', 1);
     const copy = await box(page, '.actions-row [data-act="copy"]', 1);
+    const more = await box(page, '.actions-row [data-act="copy-menu"]', 1);
     const mark = await box(page, '.actions-row [data-act="bookmark"]', 1);
     const time = await box(page, '.actions-row .msg-time', 1);
     assert.equal(row.h, 25 + 3, 'the row is one pitch high plus the 3 px gap above it, which is the row\'s own padding so the hover is not lost in it');
     assert.equal(copy.h, 25, 'the buttons are one pitch high');
     const body = await box(page, '.tx-item.reply .md', 1);
     assert.equal(Math.round((copy.top + copy.bottom) / 2 - (body.bottom - 10.5)), 26, 'row centre 26 below the last text line centre (FC-TRN-42)');
-    assert.equal((mark.left + mark.right) / 2 - (copy.left + copy.right) / 2, 25, 'glyph centres 25 apart');
+    const centre = (b) => (b.left + b.right) / 2;
+    assert.deepEqual([centre(more) - centre(copy), centre(mark) - centre(more)], [25, 25], 'glyph centres 25 apart');
     assert.equal(Math.round(copy.left + (copy.w - 16) / 2), Math.round(item.left), 'the first glyph edge is the column edge');
     assert.equal(Math.round(time.right), Math.round(item.right), 'the time ends at the column edge');
     assert.deepEqual((await text(page, '.actions-row .msg-time')).slice(-1), ['1:04 PM']);

@@ -298,6 +298,8 @@ const OUTBOUND = Object.freeze({
   'transcript.copied': { ...ITEM, ok: 'boolean' },
   'transcript.rewindAsk': { ...ITEM, text: { string: MAX_CLIP_CHARS }, later: { int: [0, MAX_INDEX] }, edits: 'boolean', ready: 'boolean', reason: { optional: { enum: REWIND_RESULTS } } },
   'transcript.rewindResult': { ...ITEM, result: { enum: REWIND_RESULTS } },
+  // The answer to each request to write the host's clipboard, in the order asked (`transcript.clip`, `sq.copy`): the Copy button says how it went.
+  'transcript.clipped': { ok: 'boolean' },
   // A prompt with pictures or files copied: the page puts it on the clipboard (only a page can write a picture or HTML there).
   'transcript.clipboard': { ...ITEM, text: { string: MAX_CLIP_CHARS }, pictures: { array: { shape: { n: { int: [1, MAX_INDEX] }, mime: { string: 40 }, data: { string: MAX_PICTURE_CHARS } } }, max: MAX_INDEX } },
   history: {

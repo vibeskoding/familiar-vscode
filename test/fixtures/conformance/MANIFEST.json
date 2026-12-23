@@ -51,12 +51,20 @@
       "sha256": "1ac78f37409e3cbe30ed58eaf8eb17543ed456540a80d92b20495bd5dc9f7244"
     },
     {
+      "path": "cases/renderDetect.json",
+      "sha256": "4608dcda771093d0c96151788642b2a1b860264a74d8a90ec2f695acc00a1cd6"
+    },
+    {
       "path": "cases/shellRecord.json",
       "sha256": "5e190cbe7a9531b0b9da07ee76fe7df315a11f652e00fd442146ef8bef498fa6"
     },
     {
       "path": "cases/stateOf.json",
       "sha256": "423751441db429c5d7c23460ea986b2f5a85e7141b6c85ff9086903d13e62d33"
+    },
+    {
+      "path": "cases/transcriptView.json",
+      "sha256": "edfb9f4bdc36425963d5e245ff192e6e9232ce5ca376759f05be18c6752c0183"
     },
     {
       "path": "cases/workingClock.json",
@@ -67,5 +75,5 @@
       "sha256": "1acf0a53b605652b9e04f8ca63ec16e29dcd59b1dcbdf369158754b6cae3b525"
     }
   ],
-  "corpusSha256": "31353f27a290d72dec5611f372d137a3eabf027c32617b697324fdf87deaa355"
+  "corpusSha256": "c6ac563d318987c59d740802304c3921af9728a8d9386ea3246f851f5be56628"
 }

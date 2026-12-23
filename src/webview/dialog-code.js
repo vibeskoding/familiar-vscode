@@ -23,7 +23,7 @@ function watchDialogCode({ scroller, colour, actions, openLink }) {
   });
   observer.observe(document.body, { childList: true, subtree: true });
   const onClick = (event) => {
-    const target = event.target.closest && event.target.closest('a[data-url], [data-act$="-copy"]');
+    const target = event.target.closest && event.target.closest('a[data-url], [data-act$="-copy"], [data-act="copy-menu"]');
     if (!target || !outside(target) || event.target.closest('.fpath[data-linked]')) return;
     if (target.matches('a[data-url]')) {
       event.preventDefault();

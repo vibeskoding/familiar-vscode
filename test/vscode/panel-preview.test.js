@@ -98,6 +98,16 @@ test('Copy and Open in editor use what the host holds; other messages are droppe
     await waitFor(() => copied.length === 1 && edited.length === 1, 'copy and edit');
     assert.deepEqual(copied, [FLOW]);
     assert.deepEqual(edited, [file]);
+    panel.send({ type: 'ready' });
+    t.panels.preview.copy = () => { throw new Error('refused'); };
+    panel.send({ type: 'copy' });
+    await waitFor(() => panel.webview.posted.some((m) => m.type === 'clipped' && !m.ok), 'the failure answer');
+    // A Copy button inside a drawn notebook sends its own text; anything that is not a text is dropped.
+    t.panels.preview.copy = (text) => { copied.push(text); };
+    for (const msg of [{ type: 'clip', text: 7 }, { type: 'clip' }, { type: 'clip', text: 'from a cell' }]) panel.send(msg);
+    await waitFor(() => copied.includes('from a cell'), 'the text of the cell');
+    assert.deepEqual(copied, [FLOW, 'from a cell']);
+    assert.match(panel.webview.html, /media\/panel\/transcript\.css/, 'the cells of a notebook are styled as in the chat');
   } finally {
     t.cleanup();
   }

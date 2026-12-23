@@ -12,6 +12,7 @@
 .user-row .msg-time,
 .table-actions,
 .code-copy,
+.table-tools > .icon-button,
 .row-diff {
   transition: opacity var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
 }
@@ -59,7 +60,7 @@
   transition-delay: calc(var(--familiar-mo-dur-linger) * 0);
 }
 
-.actions-row [data-act="copy"] svg {
+button[data-act$='copy'] svg {
   transition: opacity var(--familiar-mo-dur-fade) var(--familiar-mo-ease-out);
 }
 

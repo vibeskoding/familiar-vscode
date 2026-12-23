@@ -1,0 +1,2278 @@
+{
+  "schema": 1,
+  "function": "renderDetect",
+  "description": "Which renderer a fence, a file or a tool output gets. Input: {lang, mime, name, head}, all optional strings. Result: the renderer kind; \"source\" (the escaped text) when nothing matches.",
+  "source": [
+    "familiar-vscode (MIT) release/2.0.0: test/fixtures/render/renderDetect.json (blob a4fbe834, 137 cases, converted first and in order) and src/webview/renderers/detect*.js with each folder's detect.js",
+    "added here: wrong types, the limits of the language word and of the 512 characters read, white space and case folding, hostile names and heads, order between clues"
+  ],
+  "cases": [
+    {
+      "id": "mermaid-lang-mermaid",
+      "input": [
+        {
+          "lang": "mermaid"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "mermaid-lang-mermaid-2",
+      "input": [
+        {
+          "lang": "Mermaid"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "mermaid-lang-mermaid-3",
+      "input": [
+        {
+          "lang": "MERMAID"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "mermaid-lang-mermaid-title-x",
+      "input": [
+        {
+          "lang": "mermaid title=\"x\""
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "mermaid-name-docs-flow-mmd",
+      "input": [
+        {
+          "name": "docs/flow.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "mermaid-name-a-mermaid",
+      "input": [
+        {
+          "name": "a.MERMAID"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "mermaid-mime-text-vnd-mermaid",
+      "input": [
+        {
+          "mime": "text/vnd.mermaid"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "source-head-graph-td-a-b",
+      "description": "plain text is never guessed",
+      "input": [
+        {
+          "head": "graph TD; A-->B"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-mmd",
+      "input": [
+        {
+          "lang": "mmd"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "math-lang-math",
+      "input": [
+        {
+          "lang": "math"
+        }
+      ],
+      "expect": {
+        "ok": "math"
+      }
+    },
+    {
+      "id": "source-lang-latex",
+      "description": "LaTeX source stays code",
+      "input": [
+        {
+          "lang": "latex"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-tex",
+      "input": [
+        {
+          "lang": "tex"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-it-costs-5-and-10",
+      "description": "prose is never math",
+      "input": [
+        {
+          "head": "It costs $5 and $10"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-x-2",
+      "description": "math in prose is a Markdown extension, not detection",
+      "input": [
+        {
+          "head": "$$x^2$$"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "diff-lang-diff",
+      "input": [
+        {
+          "lang": "diff"
+        }
+      ],
+      "expect": {
+        "ok": "diff"
+      }
+    },
+    {
+      "id": "diff-lang-patch",
+      "input": [
+        {
+          "lang": "patch"
+        }
+      ],
+      "expect": {
+        "ok": "diff"
+      }
+    },
+    {
+      "id": "diff-name-fix-patch",
+      "input": [
+        {
+          "name": "fix.patch"
+        }
+      ],
+      "expect": {
+        "ok": "diff"
+      }
+    },
+    {
+      "id": "diff-mime-text-x-diff",
+      "input": [
+        {
+          "mime": "text/x-diff"
+        }
+      ],
+      "expect": {
+        "ok": "diff"
+      }
+    },
+    {
+      "id": "diff-head-diff-git-a-x-b-x",
+      "input": [
+        {
+          "head": "diff --git a/x b/x\n"
+        }
+      ],
+      "expect": {
+        "ok": "diff"
+      }
+    },
+    {
+      "id": "source-head-a-list-item-another",
+      "input": [
+        {
+          "head": "- a list item\n+ another"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "svg-lang-svg",
+      "input": [
+        {
+          "lang": "svg"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-name-logo-svg",
+      "input": [
+        {
+          "name": "logo.svg"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-mime-image-svg-xml",
+      "input": [
+        {
+          "mime": "image/svg+xml"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-head-svg-xmlns-http-www-w3-org-2000-svg",
+      "input": [
+        {
+          "head": "<svg xmlns=\"http://www.w3.org/2000/svg\">"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-head-xml-version-1-0-svg-viewbox-0-0-1-1",
+      "input": [
+        {
+          "head": "<?xml version=\"1.0\"?>\n<svg viewBox=\"0 0 1 1\">"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-head-logo-svg",
+      "input": [
+        {
+          "head": "  <!-- logo -->\n<svg>"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "source-head-svgfoo",
+      "input": [
+        {
+          "head": "<svgfoo>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-xml-head-svg",
+      "description": "a named fence language decides alone",
+      "input": [
+        {
+          "lang": "xml",
+          "head": "<svg>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-see-svg-in-the-docs",
+      "input": [
+        {
+          "head": "see <svg> in the docs"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "image-mime-image-png",
+      "input": [
+        {
+          "mime": "image/png"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "image-mime-image-jpeg-charset-binary",
+      "input": [
+        {
+          "mime": "IMAGE/JPEG; charset=binary"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "image-name-shot-webp",
+      "input": [
+        {
+          "name": "shot.webp"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "image-name-a-gif",
+      "input": [
+        {
+          "name": "A.GIF"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "image-head-png",
+      "input": [
+        {
+          "head": "\u0089PNG\r\n\u001a\n"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "image-head",
+      "input": [
+        {
+          "head": "ÿØÿà"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "image-head-gif89a",
+      "input": [
+        {
+          "head": "GIF89a"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "image-head-riff-webpvp8",
+      "input": [
+        {
+          "head": "RIFF\u0000\u0000\u0000\u0000WEBPVP8 "
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "source-head-riff-wavefmt",
+      "input": [
+        {
+          "head": "RIFF\u0000\u0000\u0000\u0000WAVEfmt "
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-png",
+      "description": "a dot file has no extension",
+      "input": [
+        {
+          "name": ".png"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-archive-png-readme",
+      "input": [
+        {
+          "name": "archive.png/readme"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-mime-image-tiff",
+      "input": [
+        {
+          "mime": "image/tiff"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "ansi-lang-ansi",
+      "input": [
+        {
+          "lang": "ansi"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "ansi-head-31mred-0m",
+      "input": [
+        {
+          "head": "\u001b[31mred\u001b[0m"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "ansi-head-ok-1-32mpass",
+      "input": [
+        {
+          "head": "ok \u001b[1;32mPASS"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "source-head-0-title",
+      "description": "an escape that is not SGR",
+      "input": [
+        {
+          "head": "\u001b]0;title\u0007"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-2j",
+      "input": [
+        {
+          "head": "\u001b[2J"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-31m-without-esc",
+      "input": [
+        {
+          "head": "[31m without ESC"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "csv-lang-csv",
+      "input": [
+        {
+          "lang": "csv"
+        }
+      ],
+      "expect": {
+        "ok": "csv"
+      }
+    },
+    {
+      "id": "csv-name-data-csv",
+      "input": [
+        {
+          "name": "data.CSV"
+        }
+      ],
+      "expect": {
+        "ok": "csv"
+      }
+    },
+    {
+      "id": "csv-mime-text-csv-charset-utf-8",
+      "input": [
+        {
+          "mime": "text/csv; charset=utf-8"
+        }
+      ],
+      "expect": {
+        "ok": "csv"
+      }
+    },
+    {
+      "id": "tsv-lang-tsv",
+      "input": [
+        {
+          "lang": "tsv"
+        }
+      ],
+      "expect": {
+        "ok": "tsv"
+      }
+    },
+    {
+      "id": "tsv-name-d-tsv",
+      "input": [
+        {
+          "name": "d.tsv"
+        }
+      ],
+      "expect": {
+        "ok": "tsv"
+      }
+    },
+    {
+      "id": "tsv-mime-text-tab-separated-values",
+      "input": [
+        {
+          "mime": "text/tab-separated-values"
+        }
+      ],
+      "expect": {
+        "ok": "tsv"
+      }
+    },
+    {
+      "id": "source-head-a-b-c-1-2-3",
+      "input": [
+        {
+          "head": "a,b,c\n1,2,3"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "json-lang-json",
+      "input": [
+        {
+          "lang": "json"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "json-name-package-json",
+      "input": [
+        {
+          "name": "package.json"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "json-mime-application-json",
+      "input": [
+        {
+          "mime": "application/json"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "source-head-a-1",
+      "input": [
+        {
+          "head": "{\"a\":1}"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-jsonl",
+      "input": [
+        {
+          "lang": "jsonl"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-yaml",
+      "input": [
+        {
+          "lang": "yaml"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-jsonc",
+      "input": [
+        {
+          "lang": "jsonc"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "notebook-name-n-ipynb",
+      "input": [
+        {
+          "name": "n.ipynb"
+        }
+      ],
+      "expect": {
+        "ok": "notebook"
+      }
+    },
+    {
+      "id": "notebook-lang-ipynb",
+      "input": [
+        {
+          "lang": "ipynb"
+        }
+      ],
+      "expect": {
+        "ok": "notebook"
+      }
+    },
+    {
+      "id": "notebook-mime-application-x-ipynb-json",
+      "input": [
+        {
+          "mime": "application/x-ipynb+json"
+        }
+      ],
+      "expect": {
+        "ok": "notebook"
+      }
+    },
+    {
+      "id": "graphviz-lang-dot",
+      "input": [
+        {
+          "lang": "dot"
+        }
+      ],
+      "expect": {
+        "ok": "graphviz"
+      }
+    },
+    {
+      "id": "graphviz-lang-graphviz",
+      "input": [
+        {
+          "lang": "graphviz"
+        }
+      ],
+      "expect": {
+        "ok": "graphviz"
+      }
+    },
+    {
+      "id": "graphviz-name-g-gv",
+      "input": [
+        {
+          "name": "g.gv"
+        }
+      ],
+      "expect": {
+        "ok": "graphviz"
+      }
+    },
+    {
+      "id": "graphviz-mime-text-vnd-graphviz",
+      "input": [
+        {
+          "mime": "text/vnd.graphviz"
+        }
+      ],
+      "expect": {
+        "ok": "graphviz"
+      }
+    },
+    {
+      "id": "source-head-digraph-a-b",
+      "input": [
+        {
+          "head": "digraph { a -> b }"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "drawio-lang-drawio",
+      "input": [
+        {
+          "lang": "drawio"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "drawio-name-arch-drawio",
+      "input": [
+        {
+          "name": "arch.drawio"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "drawio-mime-application-vnd-jgraph-mxfile",
+      "input": [
+        {
+          "mime": "application/vnd.jgraph.mxfile"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "drawio-head-mxfile-host-app-diagrams-net",
+      "input": [
+        {
+          "head": "<mxfile host=\"app.diagrams.net\">"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "drawio-head-xml-version-1-0-mxfile",
+      "input": [
+        {
+          "head": "<?xml version=\"1.0\"?>\n<mxfile>"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "drawio-head-mxgraphmodel-dx-1",
+      "input": [
+        {
+          "head": "<mxGraphModel dx=\"1\">"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "drawio-lang-xml-head-mxfile",
+      "description": "mxfile XML in an xml fence",
+      "input": [
+        {
+          "lang": "xml",
+          "head": "<mxfile>"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "drawio-name-a-xml-head-mxfile",
+      "description": "magic beats a .xml name",
+      "input": [
+        {
+          "name": "a.xml",
+          "head": "<mxfile>"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "source-lang-xml-head-project",
+      "input": [
+        {
+          "lang": "xml",
+          "head": "<project/>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-mxfiles",
+      "input": [
+        {
+          "head": "<mxfiles>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-text-about-mxfile",
+      "input": [
+        {
+          "head": "text about <mxfile>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-text-head-mxfile",
+      "description": "a named language that is no container decides alone",
+      "input": [
+        {
+          "lang": "text",
+          "head": "<mxfile>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "svg-name-a-drawio-svg",
+      "description": "an exported .drawio.svg is an SVG picture",
+      "input": [
+        {
+          "name": "a.drawio.svg"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "image-name-a-drawio-png",
+      "input": [
+        {
+          "name": "a.drawio.png"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "excalidraw-lang-excalidraw",
+      "input": [
+        {
+          "lang": "excalidraw"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-name-sketch-excalidraw",
+      "input": [
+        {
+          "name": "sketch.excalidraw"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-mime-application-vnd-excalidraw-json",
+      "input": [
+        {
+          "mime": "application/vnd.excalidraw+json"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-head-type-excalidraw-version-2-elements",
+      "input": [
+        {
+          "head": "{\"type\":\"excalidraw\",\"version\":2,\"elements\":[]}"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-head-type-excalidraw-clipboard",
+      "input": [
+        {
+          "head": "{\n  \"type\": \"excalidraw/clipboard\""
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-lang-json-head-type-excalidraw",
+      "description": "a scene in a json fence",
+      "input": [
+        {
+          "lang": "json",
+          "head": "{\"type\": \"excalidraw\"}"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-mime-application-json-head-type-excalidraw",
+      "description": "a scene sent as JSON",
+      "input": [
+        {
+          "mime": "application/json",
+          "head": "{\"type\":\"excalidraw\"}"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-name-a-json-head-type-excalidraw",
+      "input": [
+        {
+          "name": "a.json",
+          "head": "{\"type\":\"excalidraw\"}"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "json-lang-json-head-type-excalidrawlib",
+      "input": [
+        {
+          "lang": "json",
+          "head": "{\"type\": \"excalidrawlib\"}"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "source-head-type-excalidraw",
+      "input": [
+        {
+          "head": "\"type\": \"excalidraw\""
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-html",
+      "description": "HTML is shown as source, never rendered",
+      "input": [
+        {
+          "lang": "html"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-index-html",
+      "input": [
+        {
+          "name": "index.html"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-mime-text-html-head-doctype-html",
+      "input": [
+        {
+          "mime": "text/html",
+          "head": "<!DOCTYPE html>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-r-pdf-head-pdf-1-7",
+      "description": "no preview for PDF or Office files",
+      "input": [
+        {
+          "name": "r.pdf",
+          "head": "%PDF-1.7\n"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-docx",
+      "input": [
+        {
+          "name": "a.docx"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-xlsx",
+      "input": [
+        {
+          "name": "a.xlsx"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-pptx",
+      "input": [
+        {
+          "name": "a.pptx"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-js",
+      "input": [
+        {
+          "name": "a.js"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-go",
+      "input": [
+        {
+          "name": "a.go"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-py",
+      "input": [
+        {
+          "name": "a.py"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-sh",
+      "input": [
+        {
+          "name": "a.sh"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-a-txt",
+      "input": [
+        {
+          "name": "a.txt"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-js",
+      "input": [
+        {
+          "lang": "js"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-go",
+      "input": [
+        {
+          "lang": "go"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-python",
+      "input": [
+        {
+          "lang": "python"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-bash",
+      "input": [
+        {
+          "lang": "bash"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-txt",
+      "input": [
+        {
+          "lang": "txt"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-sh",
+      "input": [
+        {
+          "lang": "sh"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-htm",
+      "input": [
+        {
+          "lang": "htm"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "json-lang-json-mime-text-csv-name-a-svg-head-svg",
+      "description": "the language beats every other clue",
+      "input": [
+        {
+          "lang": "json",
+          "mime": "text/csv",
+          "name": "a.svg",
+          "head": "<svg>"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "source-lang-text-name-a-mmd-head-31m",
+      "description": "an explicit unknown language is not re-guessed",
+      "input": [
+        {
+          "lang": "text",
+          "name": "a.mmd",
+          "head": "\u001b[31m"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-python-name-x-svg",
+      "input": [
+        {
+          "lang": "python",
+          "name": "x.svg"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "csv-mime-text-csv-head-gif89a-name-a-json",
+      "description": "MIME beats magic and extension",
+      "input": [
+        {
+          "mime": "text/csv",
+          "head": "GIF89a",
+          "name": "a.json"
+        }
+      ],
+      "expect": {
+        "ok": "csv"
+      }
+    },
+    {
+      "id": "image-name-a-json-head-gif89a",
+      "description": "magic beats extension",
+      "input": [
+        {
+          "name": "a.json",
+          "head": "GIF89a"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "json-mime-text-plain-name-a-json",
+      "description": "a generic MIME type falls through",
+      "input": [
+        {
+          "mime": "text/plain",
+          "name": "a.json"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "image-mime-application-octet-stream-head-gif89a",
+      "input": [
+        {
+          "mime": "application/octet-stream",
+          "head": "GIF89a"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "source-nothing-given",
+      "input": [
+        {}
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-mime-name-head",
+      "input": [
+        {
+          "lang": "",
+          "mime": "",
+          "name": "",
+          "head": ""
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang",
+      "input": [
+        {
+          "lang": "   "
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-mer-maid",
+      "description": "not a plain word: the language counts as absent",
+      "input": [
+        {
+          "lang": "mer<maid"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "mermaid-lang-mermaid-onload-alert-1",
+      "input": [
+        {
+          "lang": "mermaid onload=alert(1)"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "source-lang-img-src-x-onerror-alert-1",
+      "input": [
+        {
+          "lang": "\"><img src=x onerror=alert(1)>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-proto",
+      "input": [
+        {
+          "lang": "__proto__"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-constructor",
+      "input": [
+        {
+          "lang": "constructor"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-mmmmmmmmmmmmmmmmmmmmmmmmm",
+      "description": "longer than 24 characters is not a language",
+      "input": [
+        {
+          "lang": "mmmmmmmmmmmmmmmmmmmmmmmmm"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-lang-xxxxxxxxxxxxxxxxxxxxxxxx",
+      "input": [
+        {
+          "lang": "xxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "mermaid-lang-x-name-a-mmd",
+      "description": "a path is not a plain word, so the name decides",
+      "input": [
+        {
+          "lang": "../../x",
+          "name": "a.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "source-lang-m-rmaid",
+      "description": "Cyrillic e: not a plain ASCII word",
+      "input": [
+        {
+          "lang": "mеrmaid"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-name-evil-mmd-exe",
+      "input": [
+        {
+          "name": "evil.mmd.exe"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "mermaid-name-a-mmd",
+      "input": [
+        {
+          "name": "..\\..\\a.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "source-name-mermaid",
+      "input": [
+        {
+          "name": "mermaid"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "source-head-31m",
+      "description": "only the first 512 characters of head are read",
+      "input": [
+        {
+          "head": "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                \u001b[31m"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "ansi-head-31m",
+      "input": [
+        {
+          "head": "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           \u001b[31m"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "source-mime-javascript-alert-1",
+      "input": [
+        {
+          "mime": "javascript:alert(1)"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "wrong-types-of-every-field-are-absent",
+      "input": [
+        {
+          "lang": 5,
+          "mime": {},
+          "name": null,
+          "head": []
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "a-number-lang-leaves-the-name-to-decide",
+      "input": [
+        {
+          "lang": 1,
+          "name": "a.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "a-boolean-mime-and-an-array-name-leave-the-head-to-decide",
+      "input": [
+        {
+          "mime": true,
+          "name": [
+            "a.svg"
+          ],
+          "head": "GIF89a"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "unknown-fields-are-ignored",
+      "input": [
+        {
+          "language": "mermaid",
+          "content": "<svg>",
+          "path": "a.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "lang-of-24-characters-is-a-language-and-decides",
+      "description": "an unknown language decides alone",
+      "input": [
+        {
+          "lang": "xxxxxxxxxxxxxxxxxxxxxxxx",
+          "name": "a.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "lang-of-25-characters-is-no-language",
+      "input": [
+        {
+          "lang": "xxxxxxxxxxxxxxxxxxxxxxxxx",
+          "name": "a.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "lang-after-a-no-break-space-and-a-bom",
+      "input": [
+        {
+          "lang": "\u00a0\ufeffmermaid\u3000title"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "lang-with-next-line-u0085-is-not-split",
+      "description": "U+0085 is not white space, so the word is not plain",
+      "input": [
+        {
+          "lang": "mermaid\u0085x"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "lang-with-a-unit-separator-is-not-split",
+      "input": [
+        {
+          "lang": "mermaid\u001fx",
+          "name": "a.svg"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "mime-with-spaces-and-parameters",
+      "input": [
+        {
+          "mime": " \u00a0Text/CSV ;charset=utf-8"
+        }
+      ],
+      "expect": {
+        "ok": "csv"
+      }
+    },
+    {
+      "id": "mime-that-is-only-parameters-falls-through",
+      "input": [
+        {
+          "mime": ";text/csv",
+          "name": "a.tsv"
+        }
+      ],
+      "expect": {
+        "ok": "tsv"
+      }
+    },
+    {
+      "id": "mime-with-a-prefix-match-only-is-unknown",
+      "input": [
+        {
+          "mime": "text/csvx"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "mime-patch",
+      "input": [
+        {
+          "mime": "text/x-patch"
+        }
+      ],
+      "expect": {
+        "ok": "diff"
+      }
+    },
+    {
+      "id": "name-with-a-trailing-slash-has-no-file",
+      "input": [
+        {
+          "name": "a.mmd/"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "name-with-a-trailing-dot-has-no-extension",
+      "input": [
+        {
+          "name": "a."
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "name-with-a-dot-folder-and-a-plain-file",
+      "input": [
+        {
+          "name": ".mmd/readme"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "name-of-a-dot-file-in-a-folder",
+      "input": [
+        {
+          "name": "dir/.mermaid"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "name-windows-path",
+      "input": [
+        {
+          "name": "C:\\x\\y.DOT"
+        }
+      ],
+      "expect": {
+        "ok": "graphviz"
+      }
+    },
+    {
+      "id": "name-ans",
+      "input": [
+        {
+          "name": "log.ans"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "name-ansi",
+      "input": [
+        {
+          "name": "log.ANSI"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "name-jpg",
+      "input": [
+        {
+          "name": "a.JPEG"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "name-like-a-prototype-key",
+      "input": [
+        {
+          "name": "a.constructor"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "mime-like-a-prototype-key",
+      "input": [
+        {
+          "mime": "__proto__"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "name-with-a-bidi-override-takes-the-real-extension",
+      "description": "the displayed order is not the file type",
+      "input": [
+        {
+          "name": "a\u202egnp.exe"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "name-of-astral-characters",
+      "input": [
+        {
+          "name": "😀/😀.mmd"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "name-very-long-with-a-known-extension",
+      "description": "no length limit on a name",
+      "input": [
+        {
+          "name": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.json"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "gif88a-is-not-a-gif",
+      "input": [
+        {
+          "head": "GIF88a"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "gif87a",
+      "input": [
+        {
+          "head": "GIF87a"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "png-signature-cut-short",
+      "input": [
+        {
+          "head": "\u0089PNG\r\n"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "riff-webp-cut-short",
+      "input": [
+        {
+          "head": "RIFF\u0000\u0000\u0000\u0000WEB"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "magic-only-at-the-start",
+      "input": [
+        {
+          "head": " GIF89a"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "diff-marker-without-its-space",
+      "input": [
+        {
+          "head": "diff --git"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "diff-marker-not-at-the-start",
+      "input": [
+        {
+          "head": "\ndiff --git a/x b/x"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "svg-in-capitals",
+      "input": [
+        {
+          "head": "<SVG VIEWBOX=\"0 0 1 1\">"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-xml-declaration-in-capitals",
+      "input": [
+        {
+          "head": "<?XML version=\"1.0\"?><Svg>"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-with-a-long-s-is-not-svg",
+      "description": "case is folded for ASCII letters only",
+      "input": [
+        {
+          "head": "<ſvg>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "svg-after-two-comments",
+      "input": [
+        {
+          "head": "<!-- generated -->\n<!-- by a tool -->\n<svg>"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-after-a-no-break-space",
+      "input": [
+        {
+          "head": "\u00a0<svg\u00a0x=\"1\">"
+        }
+      ],
+      "expect": {
+        "ok": "svg"
+      }
+    },
+    {
+      "id": "svg-self-closing-without-a-space-is-not-svg",
+      "input": [
+        {
+          "head": "<svg/>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "svg-behind-an-unclosed-comment",
+      "input": [
+        {
+          "head": "<!-- <svg>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "svg-behind-a-doctype-is-not-sniffed",
+      "input": [
+        {
+          "head": "<!DOCTYPE svg><svg>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "svg-inside-html-is-not-svg",
+      "input": [
+        {
+          "head": "<html><body><svg onload=\"x()\">"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "mxfile-self-closing",
+      "input": [
+        {
+          "head": "<mxfile/>"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "mxfile-in-capitals-is-not-drawio",
+      "input": [
+        {
+          "head": "<MXFILE>"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "mxfile-after-declaration-and-comment",
+      "input": [
+        {
+          "head": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- x -->\n<mxGraphModel>"
+        }
+      ],
+      "expect": {
+        "ok": "drawio"
+      }
+    },
+    {
+      "id": "excalidraw-with-spaces-around-the-colon",
+      "input": [
+        {
+          "head": "  {\n  \"version\": 2,\n  \"type\"\t:\n\"excalidraw\""
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    },
+    {
+      "id": "excalidraw-type-of-another-value",
+      "input": [
+        {
+          "head": "{\"type\":\"excalidraw2\"}"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "excalidraw-in-an-array-is-not-a-scene",
+      "input": [
+        {
+          "head": "[{\"type\":\"excalidraw\"}]"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "excalidraw-head-under-a-python-fence-stays-source",
+      "input": [
+        {
+          "lang": "python",
+          "head": "{\"type\":\"excalidraw\"}"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "ansi-reset-with-no-number",
+      "input": [
+        {
+          "head": "a\u001b[mb"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "ansi-256-colour",
+      "input": [
+        {
+          "head": "\u001b[38;5;208mx"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "ansi-private-mode-is-not-colour",
+      "input": [
+        {
+          "head": "\u001b[?25l"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "ansi-ending-at-character-512",
+      "input": [
+        {
+          "head": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[m"
+        }
+      ],
+      "expect": {
+        "ok": "ansi"
+      }
+    },
+    {
+      "id": "ansi-ending-at-character-513",
+      "description": "only the first 512 UTF-16 code units are read",
+      "input": [
+        {
+          "head": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[m"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "ansi-past-512-after-astral-characters",
+      "description": "255 emoji are 510 code units",
+      "input": [
+        {
+          "head": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\u001b[m"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "excalidraw-mark-past-512",
+      "input": [
+        {
+          "head": "{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        \"type\":\"excalidraw\""
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "a-huge-head-is-only-read-at-its-start",
+      "description": "no size limit: the rest is not read",
+      "input": [
+        {
+          "head": "GIF89axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "expect": {
+        "ok": "image"
+      }
+    },
+    {
+      "id": "lang-mermaid-with-an-svg-head-is-mermaid",
+      "input": [
+        {
+          "lang": "mermaid",
+          "head": "<svg>"
+        }
+      ],
+      "expect": {
+        "ok": "mermaid"
+      }
+    },
+    {
+      "id": "mime-beats-the-extension",
+      "input": [
+        {
+          "mime": "application/json",
+          "name": "a.csv"
+        }
+      ],
+      "expect": {
+        "ok": "json"
+      }
+    },
+    {
+      "id": "unknown-mime-falls-through-to-the-head",
+      "input": [
+        {
+          "mime": "text/plain",
+          "head": "diff --git a/x b/x"
+        }
+      ],
+      "expect": {
+        "ok": "diff"
+      }
+    },
+    {
+      "id": "lang-xml-with-an-svg-name-stays-source",
+      "input": [
+        {
+          "lang": "xml",
+          "name": "a.svg"
+        }
+      ],
+      "expect": {
+        "ok": "source"
+      }
+    },
+    {
+      "id": "lang-json-with-a-scene-and-a-drawio-name",
+      "input": [
+        {
+          "lang": "json",
+          "name": "a.drawio",
+          "head": "{\"type\":\"excalidraw\"}"
+        }
+      ],
+      "expect": {
+        "ok": "excalidraw"
+      }
+    }
+  ]
+}

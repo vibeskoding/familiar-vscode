@@ -37,11 +37,11 @@ function htmlOf(text, pictures) {
   return new XMLSerializer().serializeToString(box);
 }
 
-/** Text and HTML at once, inside the user's click: the page's own `copy` event, ahead of every other listener. */
+/** Text, and HTML with it when given, at once, inside the user's click: the page's own `copy` event, ahead of every other listener. */
 function writeRich(text, html) {
   const onCopy = (event) => {
     event.clipboardData.setData('text/plain', text);
-    event.clipboardData.setData('text/html', html);
+    if (html !== undefined) event.clipboardData.setData('text/html', html);
     event.preventDefault();
     event.stopImmediatePropagation();
   };
@@ -65,4 +65,4 @@ async function writeMessage({ text, pictures }) {
   }
 }
 
-module.exports = { writeMessage, htmlOf, MARK };
+module.exports = { writeMessage, writeRich, htmlOf, MARK };

@@ -79,16 +79,20 @@ function withPaths(text, files) {
   return at ? out + protectShortWords(text.slice(at)) : protectShortWords(text);
 }
 
-/** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in the text links. */
-function createRenderer(t, { parse, files } = {}) {
+/**
+ * The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in
+ * the text links; `breaks` keeps every line break (a message); `nested` draws the preview of a document card, where a document stays a code box.
+ */
+function createRenderer(t, { parse, files, breaks = false, nested = false } = {}) {
   let inLink = false;
   let inCell = false;
   const copyIcon = svg('copy');
+  const chevronIcon = svg('chevron-down');
   const codeBlock = ({ text, lang, raw }) => {
     const language = langOf(lang);
     // A fence that is still open (the reply is streaming) is marked: its format shows the source and draws only once it has closed.
     const closed = fenceClosed(raw);
-    const drawn = fenceHtml({ text, lang: language, info: lang, raw, closed, t, escapeHtml });
+    const drawn = fenceHtml({ text, lang: language, info: lang, raw, closed, nested, files, t, escapeHtml });
     if (drawn !== undefined) return drawn;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
     const digest = String(lang || '').trim() === DIGEST_TAG && closed;
@@ -97,7 +101,7 @@ function createRenderer(t, { parse, files } = {}) {
   };
   const marked = new Marked({
     gfm: true,
-    breaks: false,
+    breaks,
     async: false,
     ...footnotes(t, escapeHtml),
     tokenizer: limits.tokenizer,
@@ -158,9 +162,10 @@ function createRenderer(t, { parse, files } = {}) {
         const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
         const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
         const more = rest ? `<div class="table-actions"><button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button></div>` : '';
-        // The copy button sits inside the box, top right, on the header row: it takes no room of its own and never reaches the next block.
-        const copy = `<button type="button" class="icon-button table-copy" data-act="table-copy" aria-label="${escapeHtml(t('tbl.copy'))}" title="${escapeHtml(t('tbl.copy'))}">${copyIcon}</button>`;
-        return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><div class="table-scroll"><table>${head}<tbody>${body}</tbody></table></div>${copy}${more}</div>\n`;
+        // Copy and the menu of its other formats stand in a column beside the table's top corner: they cost no height and never cover a cell.
+        const button = (cls, attrs, key, icon) => `<button type="button" class="icon-button ${cls}" ${attrs} aria-label="${escapeHtml(t(key))}" title="${escapeHtml(t(key))}">${icon}</button>`;
+        const tools = `<span class="table-tools">${button('table-copy', 'data-act="table-copy"', 'tbl.copy', copyIcon)}${button('copy-more', 'data-act="copy-menu" aria-haspopup="menu" aria-expanded="false"', 'trn.copyOptions', chevronIcon)}</span>`;
+        return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><div class="table-scroll"><table>${head}<tbody>${body}</tbody></table></div>${tools}${more}</div>\n`;
       },
     },
   });

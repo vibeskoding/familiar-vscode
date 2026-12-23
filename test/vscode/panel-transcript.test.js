@@ -232,6 +232,24 @@ test('transcript.copied: the host tells the page whether the text reached the cl
   }
 });
 
+test('transcript.clipped: every clip is answered in order, a refused clipboard as a failed copy', async () => {
+  const t = setup();
+  try {
+    writeSession(t, 1, sample().tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    panel.send({ v: 1, type: 'transcript.clip', text: 'one' });
+    await waitFor(() => panel.got('transcript.clipped').length === 1, 'the answer');
+    t.fake.vscode.env.clipboard.writeText = async () => { throw new Error('refused'); };
+    panel.send({ v: 1, type: 'transcript.clip', text: 'two' });
+    await waitFor(() => panel.got('transcript.clipped').length === 2, 'the failure answer');
+    assert.deepEqual(panel.got('transcript.clipped').map((m) => m.ok), [true, false]);
+    assert.equal(panel.got('transcript.status').filter((m) => m.status === 'error').length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('BMK: a bookmark toggles for a reply on the active chain only, is stored per machine as three fields, and Undo restores it', async () => {
   const t = setup({ fake: { answers: [] } });
   try {

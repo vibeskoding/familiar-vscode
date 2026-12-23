@@ -21,7 +21,7 @@ const LABEL_KEY = Object.freeze({ copy: 'trn.copy', quote: 'trn.quote', side: 't
  * `composer()` and `side()` give the page's composer and side question handle when they exist; `ensureIcon(name)` adds a sprite symbol; `gap` and `margin` are the placement numbers
  * in pixels. Returns `{ dispose, hide, bar }`.
  */
-function mountSelectionBar({ root, rows, scroller, t, post, textOf = (selection) => selection.toString(), composer, side, ensureIcon = () => undefined, gap, margin }) {
+function mountSelectionBar({ root, rows, scroller, t, copy, textOf = (selection) => selection.toString(), composer, side, ensureIcon = () => undefined, gap, margin }) {
   const abort = new AbortController();
   const { signal } = abort;
   let bar;
@@ -138,10 +138,12 @@ function mountSelectionBar({ root, rows, scroller, t, post, textOf = (selection)
     requestAnimationFrame(update);
   }
 
-  function confirmCopy(button) {
+  /** The check at once; the failure when the host's answer says the clipboard refused. */
+  function confirmCopy(button, ok = true) {
     clearTimeout(confirmTimer);
-    markup(button.firstChild, svg('check'));
-    const done = t('trn.copied');
+    markup(button.firstChild, ok ? svg('check') : glyph('copy'));
+    button.dataset.state = ok ? 'ok' : 'fail';
+    const done = t(ok ? 'trn.copied' : 'trn.copy.failed');
     button.setAttribute('aria-label', done);
     button.title = done;
     status.textContent = done;
@@ -151,6 +153,7 @@ function mountSelectionBar({ root, rows, scroller, t, post, textOf = (selection)
       button.setAttribute('aria-label', text);
       button.title = text;
       status.textContent = '';
+      delete button.dataset.state;
     }, CONFIRM_MS);
   }
 
@@ -165,7 +168,7 @@ function mountSelectionBar({ root, rows, scroller, t, post, textOf = (selection)
     const text = selected() || held;
     if (!text) return;
     if (button.dataset.act === 'copy') {
-      post('transcript.clip', { text });
+      copy(text, (ok) => { if (!ok) confirmCopy(button, false); });
       confirmCopy(button);
     } else if (button.dataset.act === 'quote') {
       const target = composer();

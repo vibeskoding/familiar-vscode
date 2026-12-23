@@ -68,13 +68,21 @@ const user = (content) => ['user', { role: 'user', content }];
 const assistant = (content) => ['assistant', { role: 'assistant', content }];
 const shape = (items) => items.map((i) => (i.k === 'unsupported' ? `unsupported:${i.type}` : i.k));
 
-test('a user record with nothing to read is an unsupported item, never an empty bubble', async () => {
+test('a user record: blank draws nothing, content that cannot be read is an unsupported item, never an empty bubble', async () => {
   const cases = [
-    [user(''), 'unsupported:user'], [user(' \n\n'), 'unsupported:user'], [user([]), 'unsupported:user'], [user([{ type: 'text', text: '' }]), 'unsupported:user'], [user(5), 'unsupported:user'],
+    [user(5), 'unsupported:user'],
     [['user', undefined], 'unsupported:user'], [user([null]), 'unsupported:user'], [user([{ type: 'document', source: {} }]), 'unsupported:document'],
   ];
   for (const [record, expected] of cases) assert.deepEqual(shape(await itemsOf([record])), [expected], JSON.stringify(record));
+  for (const content of ['', ' \n\n', [], [{ type: 'text', text: '' }], [{ type: 'text', text: '\n' }, { type: 'text', text: '  ' }]]) assert.deepEqual(shape(await itemsOf([user(content)])), [], JSON.stringify(content));
   for (const content of [[{ type: 'image' }], '@/a/notes.pdf', '.']) assert.deepEqual(shape(await itemsOf([user(content)])), ['user'], JSON.stringify(content));
+});
+
+test('a block sent with text that cannot be shown is named on the bubble, never dropped in silence', async () => {
+  const [item] = await itemsOf([user([{ type: 'document', source: {} }, { type: 'text', text: 'see the file' }])]);
+  assert.deepEqual([item.k, item.text, item.unread], ['user', 'see the file', 'document']);
+  const [plain] = await itemsOf([user([{ type: 'image' }, { type: 'text', text: 'x' }])]);
+  assert.equal(plain.unread, undefined);
 });
 
 test('a reply: blank text draws nothing, content that cannot be read is an unsupported item, never an empty reply', async () => {

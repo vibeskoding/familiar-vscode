@@ -13,7 +13,7 @@ const { loadScript } = require('../assets');
 const FORMATS = [
   require('./code'), require('./diff'), require('./mermaid'), require('./math'), require('./tool-images'), require('./images'),
   require('./ansi'), require('./data'), require('./alerts'), require('./notebook'), require('./graphviz'), require('./drawio'),
-  require('./excalidraw'),
+  require('./excalidraw'), require('./document'),
 ];
 
 /** `{ format, kind }` of a detection input, or undefined when no format claims it. O(formats). */
@@ -26,10 +26,15 @@ function formatFor(input, formats = FORMATS) {
 }
 
 /**
- * The HTML of one fenced block: the format's own `fence`, else its preview shell, else undefined (the caller draws the code box).
- * `ctx`: `{ text, lang, info, raw, closed, t, escapeHtml }` with `lang` normalised. A pure string function (runs in Node too).
+ * The HTML of one fenced block: a format that claims it by its words or content alone (`claim`: a document), else the format detection
+ * finds (its own `fence`, else its preview shell), else undefined (the caller draws the code box). `ctx`: `{ text, lang, info, raw, closed,
+ * nested, files, t, escapeHtml }` with `lang` normalised. A pure string function (runs in Node too).
  */
 function fenceHtml(ctx, formats = FORMATS) {
+  for (const format of formats) {
+    const claimed = format.claim && format.claim(ctx);
+    if (claimed !== undefined && claimed !== null) return claimed;
+  }
   if (!ctx.lang) return undefined;
   const found = formatFor({ lang: ctx.lang, head: ctx.text }, formats);
   if (!found) return undefined;

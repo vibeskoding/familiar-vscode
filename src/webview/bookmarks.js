@@ -12,7 +12,6 @@ const model = require('./bookmarks-model');
 const { jump: footnoteJump } = require('./footnotes');
 const { showRows } = require('./table-rows');
 
-const COPIED_MS = 1500;
 const LOADING_MARK = '\u2026';
 /** A removal's focus move is made only when the host confirms it within this time of the click. */
 const FOCUS_WINDOW_MS = 3000;
@@ -32,7 +31,7 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
   if (!body || !pane || !panel) return undefined;
   const { post } = panel;
 
-  const ui = { open: false, scope: 'this', rows: [], total: 0, loaded: false, selected: null, detail: null, rev: 0, removedAt: undefined, undoTimer: undefined, copiedTimer: undefined };
+  const ui = { open: false, scope: 'this', rows: [], total: 0, loaded: false, selected: null, detail: null, rev: 0, removedAt: undefined, undoTimer: undefined };
   const nodes = new Map();
 
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
@@ -355,36 +354,13 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
     const target = event.target.closest('[data-act]');
     if (!target) return;
     const act = target.dataset.act;
-    if (act === 'code-copy') {
-      post('transcript.clip', { text: target.closest('figure').querySelector('code').textContent });
-      flash(target, 'trn.copied');
-    } else if (act === 'table-copy') {
-      post('transcript.clip', { text: target.closest('.table').dataset.md });
-      flash(target, 'trn.copied');
-    } else if (act === 'table-more') {
+    if (act === 'table-more') {
       showRows(target, target.getAttribute('aria-expanded') !== 'true', t);
     }
   });
 
-  /** Say "Copied" on a button for a moment (a label change the screen reader reads, then back). */
-  function flash(button, key) {
-    const label = button.querySelector('span');
-    const previous = label ? label.textContent : button.getAttribute('aria-label');
-    const set = (text) => {
-      if (label) label.textContent = text;
-      else {
-        button.setAttribute('aria-label', text);
-        button.title = text;
-      }
-    };
-    set(t(key));
-    if (ui.copiedTimer !== undefined) clearTimeout(ui.copiedTimer);
-    ui.copiedTimer = setTimeout(() => set(previous), COPIED_MS);
-  }
-
   window.addEventListener('pagehide', () => {
     hideUndo();
-    if (ui.copiedTimer !== undefined) clearTimeout(ui.copiedTimer);
   });
 
   paintScope();

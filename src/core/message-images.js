@@ -62,6 +62,9 @@ function attachedKind(name) {
   return isOwnFile(name) || (ABSOLUTE.test(name) && !LINE_SUFFIX.test(name)) ? 'file' : '';
 }
 
+/** The token of picture `number`; `token` as written when the number is too large to be exact. */
+const raised = (token, number) => (Number.isSafeInteger(number) ? `[Image #${number}]` : token);
+
 /**
  * The lines of a joined record without the mention lines of Familiar's files, their names added to `found`; a token of a later message is raised
  * by the pictures of the earlier ones. A message ends at its run of mention lines. O(length).
@@ -81,7 +84,7 @@ function ungroup(lines, found) {
       before = found.image.length;
       inRun = false;
     }
-    out.push(before ? line.replace(TOKEN, (_, n) => `[Image #${before + Number(n)}]`) : line);
+    out.push(before ? line.replace(TOKEN, (token, n) => raised(token, before + Number(n))) : line);
   }
   return out;
 }

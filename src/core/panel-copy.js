@@ -173,6 +173,11 @@ const COPY = Object.freeze({
   'trn.quote': 'Quote',
   'trn.copied': 'Copied',
   'trn.copy.failed': 'Copy failed',
+  'trn.copyFormatted': 'Copy formatted',
+  'trn.copyOptions': 'Copy options',
+  'trn.copyMarkdown': 'Copy as Markdown',
+  'trn.copyPlain': 'Copy plain text',
+  'trn.copyCsv': 'Copy as CSV',
   'trn.bookmarked': 'Bookmarked',
   'trn.sel.aria': 'Selection actions',
   'trn.sel.side': 'Side question',
@@ -279,7 +284,7 @@ const COPY = Object.freeze({
   'fmt.time.s': '{s}s',
   'fmt.time.ms': '{m}m {s}s',
   'fmt.time.hm': '{h}h {m}m',
-  'tbl.copy': 'Copy as Markdown',
+  'tbl.copy': 'Copy table',
   'tbl.showAll': 'Show all {n} rows',
   'tbl.showLess': 'Show fewer rows',
   'tbl.tooWide': 'A table of {columns} columns and {rows} rows is too large to draw; here is its source.',
@@ -317,7 +322,6 @@ const COPY = Object.freeze({
   'prv.showTree': 'Show tree',
   'prv.reveal': 'Show',
   'prv.content': 'Preview',
-  'prv.copied': 'Copied',
   'prv.stage': 'Preview. Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, drag a picture to pan.',
   'prv.sourceOnly': 'This type is shown as source only.',
   'prv.gone': 'The file is no longer there. This is its last content.',
@@ -506,7 +510,7 @@ function transcriptCopy() {
 
 /** The strings of the preview panel: the zoom strings, its own, and every format's (`render.`, `code.`). The tab title is read by the host only. */
 function previewCopy() {
-  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
+  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy'].some((p) => key.startsWith(p)) && key !== 'prv.title');
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 

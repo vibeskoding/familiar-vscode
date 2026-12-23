@@ -65,6 +65,30 @@ body.dgv {
   background: var(--familiar-pressed);
 }
 
+/* The check or failure of a Copy button, and the words a screen reader hears. */
+.dgv-button svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}
+
+.dgv-button[data-state='ok'] {
+  color: var(--familiar-done-ink);
+}
+
+.dgv-button[data-state='fail'] {
+  color: var(--familiar-error);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .dgv-button[hidden] {
   display: none;
 }

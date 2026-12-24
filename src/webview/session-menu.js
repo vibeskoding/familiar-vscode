@@ -119,7 +119,7 @@ function mountSessionMenu({ root, post, protocol }) {
   /** One directory on one line: the short path (the whole one in the tooltip) and a small badge that says where it comes from. */
   function row(path, { short, badge, tip } = {}) {
     const node = document.createElement('li');
-    node.className = 'dirs-row';
+    node.className = 'ui-row dirs-row';
     const name = document.createElement('span');
     name.className = 'dirs-path';
     name.textContent = short || path;

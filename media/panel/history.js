@@ -88,7 +88,7 @@
 
   function option(row, mode) {
     const item = document.createElement('li');
-    item.className = 'history-option';
+    item.className = 'ui-row history-option';
     item.id = `${OPTION_PREFIX}${row.n}`;
     item.setAttribute('role', 'option');
     item.setAttribute('aria-selected', 'false');

@@ -133,10 +133,6 @@ const SIZES = Object.freeze({
   'bm-list-max': '160px',
   'bm-twoline-list-max': '192px',
   'bm-divider-gap': '13px',
-  // Show in session and Show all sessions: the secondary button of docs/ui-standard.md (it was 24 high, 10 at the sides, no fill).
-  'bm-button-height': 'var(--familiar-ui-control-height)',
-  'bm-button-pad-x': 'var(--familiar-ui-button-pad-x)',
-  'bm-button-radius': 'var(--familiar-ui-control-radius)',
   'bm-undo-height': '28px',
   'bm-empty-gap': '12px',
   // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
@@ -461,18 +457,11 @@ const COLOURS = Object.freeze({
   'ui-btn-bg': 'var(--vscode-button-secondaryBackground)',
   'ui-btn-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
   'ui-btn-hover': 'var(--vscode-button-secondaryHoverBackground)',
+  // The edge of a secondary button: the widget edge, as the Report Issue and Bookmarks buttons drew it.
+  'ui-btn-border': 'var(--vscode-editorWidget-border)',
   'ui-btn-primary-bg': 'var(--vscode-button-background)',
   'ui-btn-primary-fg': 'var(--vscode-button-foreground)',
   'ui-btn-primary-hover': 'var(--vscode-button-hoverBackground)',
-  // The buttons of the Report Issue dialog: the theme's own primary and secondary button.
-  'rpt-button-bg': 'var(--vscode-button-secondaryBackground)',
-  'rpt-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
-  'rpt-primary-bg': 'var(--vscode-button-background)',
-  'rpt-primary-fg': 'var(--vscode-button-foreground)',
-  // The secondary button of the Bookmarks pane (docs/ui-standard.md section 4).
-  'bm-button-bg': 'var(--vscode-button-secondaryBackground)',
-  'bm-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
-  'bm-button-hover': 'var(--vscode-button-secondaryHoverBackground)',
   'rpt-contrast': 'var(--vscode-contrastBorder, var(--vscode-button-background))',
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours

@@ -51,7 +51,7 @@ function mountCommandView({ root, post, t }) {
     const close = closeButton({ label: t('cv.close'), cls: 'icon-button agt-close cv-close' });
     const filter = h('div', { class: 'cv-filter', hidden: true });
     const body = h('div', { class: 'agt-scroll cv-body' });
-    const foot = h('div', { class: 'cv-foot', hidden: true });
+    const foot = h('div', { class: 'ui-foot cv-foot', hidden: true });
     const status = h('p', { class: 'cv-status sr-only', role: 'status' });
     const box = h('div', { class: 'agt-dialog qi-dialog cv-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cv-title', tabindex: '-1' },
       h('div', { class: 'cv-head' }, icon, titles, close), filter, body, foot, status);
@@ -111,13 +111,13 @@ function mountCommandView({ root, post, t }) {
       ...(isText(row.time) && row.time ? [h('span', { class: 'cv-time', text: String(row.time), title: isText(row.tip) ? String(row.tip) : undefined })] : []),
     ];
     const parts = [leadOf(row), h('span', { class: 'cv-main' }, label, hint), trail.length ? h('span', { class: 'cv-trail' }, trail) : null, meterOf(row.meter)];
-    const attrs = { class: 'cv-row', tabindex: '-1', 'data-mono': row.mono === true ? '' : undefined, 'data-mono-value': row.monoValue === true ? '' : undefined, 'data-current': row.current === true ? '' : undefined, 'data-tone': row.tone === 'error' ? 'error' : undefined };
+    const attrs = { class: 'ui-row cv-row', tabindex: '-1', 'data-mono': row.mono === true ? '' : undefined, 'data-mono-value': row.monoValue === true ? '' : undefined, 'data-current': row.current === true ? '' : undefined, 'data-tone': row.tone === 'error' ? 'error' : undefined };
     if (!isAction(row.action)) {
       const item = h('li', attrs, ...parts);
       item.dataset.text = searchText(row);
       return item;
     }
-    const button = h('button', { ...attrs, type: 'button', class: 'cv-row cv-pick' }, ...parts);
+    const button = h('button', { ...attrs, type: 'button', class: 'ui-row cv-row cv-pick' }, ...parts);
     button.addEventListener('click', run(row.action));
     const item = h('li', { class: 'cv-item' }, button);
     item.dataset.text = searchText(row);
@@ -127,7 +127,7 @@ function mountCommandView({ root, post, t }) {
   function sectionOf({ heading, tone, rows }) {
     const items = (Array.isArray(rows) ? rows : []).map(rowOf).filter(Boolean);
     if (!items.length) return null;
-    const head = isText(heading) ? h('h3', { class: 'cv-heading', 'data-tone': TONES.has(tone) ? tone : undefined }, h('span', { text: String(heading) }), h('span', { class: 'cv-count', text: String(items.length) })) : null;
+    const head = isText(heading) ? h('h3', { class: 'ui-section cv-heading', 'data-tone': TONES.has(tone) ? tone : undefined }, h('span', { text: String(heading) }), h('span', { class: 'cv-count', text: String(items.length) })) : null;
     return h('section', { class: 'cv-section' }, head, h('ul', { class: 'cv-rows' }, items));
   }
 
@@ -147,7 +147,7 @@ function mountCommandView({ root, post, t }) {
       if (isAction(action)) node.addEventListener('click', run(action));
       return node;
     });
-    return h('div', { class: 'cv-choice' }, h('h3', { class: 'cv-heading', id, text: group.name }), h('div', { class: 'cv-segs', role: 'group', 'aria-labelledby': id }, segs));
+    return h('div', { class: 'cv-choice' }, h('h3', { class: 'ui-section cv-heading', id, text: group.name }), h('div', { class: 'cv-segs', role: 'group', 'aria-labelledby': id }, segs));
   }
 
   function choicesOf(buttons) {

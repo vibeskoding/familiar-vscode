@@ -1289,8 +1289,8 @@ body.vscode-high-contrast .cmp-box {
   flex: none;
   white-space: nowrap;
   border-color: transparent;
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
 }
 
 .cmp-ctx-head .cmp-pop-button:not([aria-disabled="true"]):hover {
@@ -1315,8 +1315,8 @@ body.vscode-high-contrast .cmp-box {
 .cmp-ctx-head .cmp-compact-button[data-state="queued"],
 .cmp-ctx-head .cmp-compact-button[data-state="running"] {
   opacity: 1;
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
 }
 
 .cmp-compact-button .icon,

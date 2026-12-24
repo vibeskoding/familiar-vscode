@@ -511,9 +511,6 @@
 
 .agt-sec-title {
   margin: 0;
-  font-size: var(--familiar-agt-small-size);
-  font-weight: var(--familiar-agt-title-weight);
-  line-height: var(--familiar-agt-line);
   color: var(--familiar-agt-muted-ink);
 }
 
@@ -901,14 +898,6 @@ body.vscode-high-contrast .agt-prompt {
 
 /* A section heading of the standard (owner 2026-12-25: "Decided for you" was too tight): 12 above, 4 below, and no divider under it; dividers only
    part the items of its list. */
-.dgs-section {
-  margin: var(--familiar-ui-space-l) 0 var(--familiar-ui-space-s);
-  padding: 0;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-ui-small-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-ui-small-line);
-}
 
 .dgs-list > .dgs-item:first-child {
   border-block-start-color: transparent;
@@ -1507,12 +1496,8 @@ body.vscode-high-contrast .dgs-card {
   display: flex;
   align-items: center;
   gap: var(--familiar-cv-chip-pad);
-  margin: var(--familiar-cv-heading-gap) 0 var(--familiar-cv-heading-gap-below);
   padding: 0 var(--familiar-cv-row-pad-x);
   color: var(--familiar-agt-muted-ink);
-  font-size: var(--familiar-cv-heading-size);
-  font-weight: var(--familiar-cv-heading-weight);
-  line-height: var(--familiar-cv-hint-line);
 }
 
 .cv-body > :first-child > .cv-heading:first-child {
@@ -1553,12 +1538,8 @@ body.vscode-high-contrast .dgs-card {
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--cv-gap, var(--familiar-cv-row-gap));
   align-items: center;
-  box-sizing: border-box;
   width: 100%;
-  min-height: var(--familiar-cv-row-min);
-  padding: var(--familiar-cv-row-pad-y) var(--familiar-cv-row-pad-x);
   border: 0;
-  border-radius: var(--familiar-cv-row-radius);
   background: transparent;
   color: var(--familiar-agt-text-ink);
   font: inherit;
@@ -1898,15 +1879,6 @@ body.vscode-high-contrast .dgs-card {
 .cv-skeleton-c { width: var(--familiar-cv-skeleton-c); }
 
 /* ----- footer ----- */
-
-.cv-foot {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-cv-foot-pad) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
-}
 
 .cv-foot[hidden] {
   display: none;

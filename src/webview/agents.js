@@ -445,7 +445,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   /** One titled section of a detail view: the heading row (its title, then what acts on it at the end), then the body. */
   const section = (name, head, ...body) => h('section', { class: `agt-sec agt-sec-${name}`, 'aria-labelledby': `agt-sec-${name}` }, h('div', { class: 'agt-sec-head' }, ...head), ...body);
-  const sectionTitle = (name, ...kids) => h('h3', { class: 'agt-sec-title', id: `agt-sec-${name}` }, ...kids);
+  const sectionTitle = (name, ...kids) => h('h3', { class: 'ui-section agt-sec-title', id: `agt-sec-${name}` }, ...kids);
 
   /** The Report section: the report, or one line that says the truth about its absence (still working, or ended without one). */
   function reportBlock(row, info) {

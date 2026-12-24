@@ -102,7 +102,7 @@ const MENU = Object.freeze([
 function sessionMenu(t) {
   const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon', 'compact'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
   const items = MENU.map((row) => (row
-    ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
+    ? `<button type="button" role="menuitem" tabindex="-1" class="ui-row smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
     : '<div role="separator" class="smn-sep"></div>')).join('');
   return `<div class="session-menu" id="session-menu" role="menu" aria-label="${escapeHtml(t('smn.button'))}" hidden${reasons}>${items}</div>
     <p class="smn-toast" id="smn-toast" role="status" aria-live="polite" data-copied="${escapeHtml(t('smn.copied'))}"></p>`;
@@ -116,7 +116,7 @@ function dirsDialog(t) {
       <div class="ui-head dirs-head"><h2 class="ui-title dirs-title" id="dirs-title">${escapeHtml(t('dirs.title'))}</h2>${iconButton({ id: 'dirs-close', icon: 'close', label: t('dirs.close'), cls: 'ui-icon-button' })}</div>
       <ul class="dirs-list" id="dirs-list" aria-live="polite"></ul>
       <p class="dirs-hint" id="dirs-hint">${escapeHtml(t('dirs.hint'))}</p>
-      <div class="dirs-actions">
+      <div class="ui-foot dirs-actions">
         <button type="button" class="dgs-btn" id="dirs-terminal">${escapeHtml(t('smn.terminal'))}</button>
         <button type="button" class="dgs-btn dgs-rec" id="dirs-add">${escapeHtml(t('smn.addDir'))}</button>
       </div>

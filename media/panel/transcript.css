@@ -2135,8 +2135,8 @@ span.del {
   padding: 0 var(--familiar-cmp-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-cmp-btn-radius);
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font-size: var(--familiar-cmp-small-size);
   white-space: nowrap;
 }

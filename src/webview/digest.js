@@ -116,7 +116,7 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
     const loading = h('p', { class: 'dgs-loading', role: 'status', text: t('digest.loading') });
     const parts = {};
     const blocks = view.SECTIONS.map((name) => {
-      const heading = h('h2', { class: 'dgs-section', text: '' });
+      const heading = h('h2', { class: 'ui-section dgs-section', text: '' });
       const list = h('div', { class: 'dgs-list', role: 'list', 'aria-label': t(sectionTitle[name]) });
       const more = h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'more-items', 'data-section': name, hidden: true });
       const block = h('section', { class: 'dgs-block', 'data-section': name, hidden: true }, heading, list, more);

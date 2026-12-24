@@ -72,7 +72,7 @@ function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate 
   const unsent = (panel.api?.getState() || {}).sqDraft;
   if (typeof unsent === 'string') field.value = unsent;
   const keepField = () => panel.remember?.({ sqDraft: field.value });
-  const ask = h('button', { type: 'button', class: 'sq-ask', 'data-act': 'ask' });
+  const ask = h('button', { type: 'button', class: 'ui-btn ui-btn-primary sq-ask', 'data-act': 'ask' });
   const fieldRow = h('div', { class: 'sq-field' }, field, ask);
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
   const frame = h('div', { class: 'sq-frame', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sq-title', tabindex: '-1' }, head, body, reason, undoBar, contextBox, fieldRow);

@@ -65,6 +65,11 @@ class Transcript {
     return id;
   }
 
+  /** The session's title as the CLI records it (the name a saved conversation is listed under; without one it is the first prompt). */
+  aiTitle(title) {
+    this.lines.push(JSON.stringify({ type: 'ai-title', aiTitle: title, sessionId: this.sessionId }));
+  }
+
   permissionMode(mode) {
     this.lines.push(JSON.stringify({ type: 'permission-mode', permissionMode: mode, sessionId: this.sessionId }));
   }

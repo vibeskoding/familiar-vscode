@@ -36,30 +36,34 @@ textarea {
      popover, card and notice below inherits the stack. */
   font-family: var(--familiar-font-sans);
   font-size: var(--familiar-font-size);
-  /* The composer box's edge colour: neutral, the focus colour in auto mode, the danger colour with permissions bypassed, the drop colour while a file is
-     dragged over it. It is set here, on the panel, so the pinned prompt draws the same edge as the box at all times (owner, 2026-12-24). */
+}
+
+/* The composer box's edge colour: neutral, the focus colour in auto mode, the danger colour with permissions bypassed, the drop colour while a file is
+   dragged over it. It is set on the body, so the pinned prompt and the small floating surfaces (the selection toolbar, the copy menu, which lies on the
+   body, and the inline notice) draw the same edge as the box at all times (owner, 2026-12-24). */
+body {
   --cmp-edge: var(--familiar-cmp-border);
 }
 
-.panel:has(#cmp-box[data-border="danger"]) {
+body:has(#cmp-box[data-border="danger"]) {
   --cmp-edge: var(--familiar-cmp-bypass-border);
 }
 
-.panel:has(#cmp-box[data-border="accent"]) {
+body:has(#cmp-box[data-border="accent"]) {
   --cmp-edge: var(--familiar-focus);
 }
 
-.panel:has(#cmp-box[data-drop="true"]) {
+body:has(#cmp-box[data-drop="true"]) {
   --cmp-edge: var(--familiar-cmp-drop-border);
 }
 
 @media (forced-colors: active) {
-  .panel {
+  body {
     --cmp-edge: ButtonText;
   }
 
-  .panel:has(#cmp-box[data-border="danger"]),
-  .panel:has(#cmp-box[data-border="accent"]) {
+  body:has(#cmp-box[data-border="danger"]),
+  body:has(#cmp-box[data-border="accent"]) {
     --cmp-edge: Highlight;
   }
 }

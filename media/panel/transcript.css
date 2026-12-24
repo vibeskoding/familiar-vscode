@@ -2236,12 +2236,14 @@ button.shell-label:focus-visible {
   color: var(--familiar-error);
 }
 
-/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, a crisp edge (solid in high contrast)
-   and a two-layer shadow, so they never read as part of the table or code under them. A dark page hides a shadow, so there the fill is lifted. */
+/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's edge in its current
+   colour (panel.css; owner, 2026-12-24: the widget border blended in) and a two-layer shadow, so they never read as part of the table or code under
+   them. A dark page hides a shadow, so there the fill is lifted. A page with no composer keeps the widget edge. */
 .tx-selbar,
 .tx-notice,
 .copy-menu {
-  border: var(--familiar-divider-width) solid var(--familiar-float-border);
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--cmp-edge, var(--familiar-float-border));
   background: var(--familiar-float-bg);
   box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
 }

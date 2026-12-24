@@ -6,6 +6,8 @@
 //   E2  the jump button stays above the dock;
 //   E3  the pinned prompt has a border of the composer box's current colour and width (neutral, focus, the permission mode's colour), and keeps its shadow
 //       where the theme has one (none in high contrast). Its outer size does not change.
+//   E4  the small floating surfaces over the text (selection toolbar and its caret, copy menu, inline notice) draw the same edge as the composer box,
+//       over a table and over code, and keep their fill and two shadows.
 // Set FAMILIAR_SHOTS_DIR to also write screenshots.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -70,9 +72,9 @@ function transcript() {
   return t;
 }
 
-async function open(theme) {
+async function open(theme, t = transcript()) {
   const file = path.join(tempDir('test-page-'), 's.jsonl');
-  fs.writeFileSync(file, transcript().text_());
+  fs.writeFileSync(file, t.text_());
   const stand = new StandIn({ file });
   const page = await browser.openPage(chrome, server, { width: WIDTH, height: HEIGHT, theme: THEMES[theme].cls[0] });
   page.onMessage = stand.attach(page);
@@ -219,6 +221,72 @@ for (const theme of Object.keys(THEMES)) {
         assert.deepEqual(m.size, size, `${what}: the bubble keeps its size`);
       }
       assert.deepEqual([...seen].sort(), ['accent', 'danger', 'neutral'], 'every border state of the box was checked');
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+/** A reply with a table and a code block, for the toolbar over each. */
+function blocks() {
+  const t = new Transcript();
+  t.user('Show me a table and some code');
+  const rows = Array.from({ length: 6 }, (_, i) => `| row ${i} | value ${i} with some words | ${i * 7} |`).join('\n');
+  const code = Array.from({ length: 8 }, (_, i) => `const line${i} = compute(${i}, 'a string argument on line ${i}');`).join('\n');
+  t.text(`Here is the table.\n\n| Name | Description | Count |\n| --- | --- | --- |\n${rows}\n\nAnd here is the code.\n\n\`\`\`js\n${code}\n\`\`\`\n\nThat is all.`);
+  return t;
+}
+
+/** Select the text of `selector`'s first text node from offset 0 to `to`; the toolbar opens on the selection change. */
+async function select(page, selector, to = 12) {
+  await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n = w.nextNode(); while (n && n.data.trim().length < ${to}) n = w.nextNode();
+    const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, ${to}); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()`);
+  await page.waitFor("document.querySelector('.tx-selbar') && !document.querySelector('.tx-selbar').hidden", { what: 'the toolbar' });
+  await page.evaluate("Promise.all(document.querySelector('.tx-selbar').getAnimations().map((a) => a.finished)).then(() => true)");
+  await page.frames();
+}
+
+const SURFACES = `JSON.stringify((() => {
+  const box = getComputedStyle(document.getElementById('cmp-box')).borderTopColor;
+  const bar = document.querySelector('.tx-selbar');
+  const b = getComputedStyle(bar);
+  const caret = getComputedStyle(bar, '::before');
+  // The copy menu lies on the page body and the inline notice over the list: one of each, measured and removed.
+  const menu = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'copy-menu' }));
+  const notice = document.getElementById('transcript').appendChild(Object.assign(document.createElement('div'), { className: 'tx-notice' }));
+  const edge = (e) => { const c = getComputedStyle(e); return [c.borderTopColor, c.borderTopWidth, c.borderTopStyle]; };
+  const out = { box, bar: edge(bar), caret: caret.borderRightColor, menu: edge(menu), notice: edge(notice), shadows: b.boxShadow.split(/px, /).length, fill: b.backgroundColor, caretFill: caret.backgroundColor };
+  menu.remove();
+  notice.remove();
+  return out;
+})())`;
+
+for (const theme of ['dark', 'light']) {
+  test(`${theme}: the selection toolbar, the copy menu and the inline notice draw the composer box's edge over a table and over code, with their fill and shadows`, { skip }, async () => {
+    const page = await open(theme, blocks());
+    try {
+      await page.waitFor("document.querySelector('.tx-item table') && document.querySelector('.tx-item pre')", { what: 'the table and the code' });
+      for (const [where, selector] of [['table', '.tx-item table tbody tr:nth-child(3) td:nth-child(2)'], ['code', '.tx-item pre']]) {
+        await page.evaluate(`(document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' }), true)`);
+        await page.frames();
+        for (const mode of ['default', 'bypassPermissions']) {
+          await page.post({ type: 'composer.session', ...composerSession({ mode, modes: ['default', 'plan', 'bypassPermissions'] }) });
+          // The box shows the mode's colour only while it has focus; the selection is made after, as a user would with the box focused before.
+          await page.evaluate(`(document.getElementById('cmp-text').${mode === 'default' ? 'blur' : 'focus'}(), true)`);
+          await select(page, selector);
+          const m = JSON.parse(await page.evaluate(SURFACES));
+          const what = `${theme}, over the ${where}, ${mode}`;
+          if (shotsDir) {
+            const r = JSON.parse(await page.evaluate("JSON.stringify(document.querySelector('.tx-selbar').getBoundingClientRect())"));
+            const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.max(0, r.x - 60), y: Math.max(0, r.y - 50), width: Math.min(WIDTH, r.width + 120), height: r.height + 110, scale: 3 } });
+            fs.writeFileSync(path.join(shotsDir, `selbar-${theme}-${where}-${mode}.png`), Buffer.from(data, 'base64'));
+          }
+          for (const k of ['bar', 'menu', 'notice']) assert.deepEqual(m[k], [m.box, '1px', 'solid'], `${what}: the ${k} has the box's edge`);
+          assert.equal(m.caret, m.box, `${what}: the caret's edge too`);
+          assert.equal(m.caretFill, m.fill, `${what}: the caret keeps the bar's fill`);
+          assert.equal(m.shadows, 2, `${what}: both shadows stay`);
+        }
+      }
     } finally {
       await page.close();
     }

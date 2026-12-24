@@ -34,8 +34,16 @@ test('the manifest has 64 commands and 26 settings', () => {
   assert.equal(settingKeys.length, 26);
 });
 
-test('no default keybindings (the contract has none; users bind the commands themselves), and the panel commands show in the palette only while a Familiar tab is active', () => {
-  assert.equal(contributes.keybindings, undefined);
+test('the only default keybinding is Find (Ctrl+F, Cmd+F on a Mac) for History, while a Familiar tab is active and has the focus; no webview brings its own find', () => {
+  assert.deepEqual(contributes.keybindings, [{
+    command: 'familiar.panel.history', key: 'ctrl+f', mac: 'cmd+f',
+    when: "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+  }]);
+  // VS Code's own find widget would answer the same key on top of History.
+  for (const source of sourceFiles()) assert.doesNotMatch(source, /enableFindWidget/);
+});
+
+test('the panel commands show in the palette only while a Familiar tab is active', () => {
   for (const id of ['familiar.panel.focusComposer', 'familiar.panel.history']) {
     assert.equal(contributes.menus.commandPalette.find((e) => e.command === id).when, "activeWebviewPanelId == 'familiar.panel'");
   }

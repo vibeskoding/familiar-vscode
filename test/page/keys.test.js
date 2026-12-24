@@ -155,6 +155,65 @@ test('the host asks the page to toggle History and the page answers by opening a
   }
 });
 
+test('Ctrl+F and Cmd+F, and any rebinding, reach VS Code from the box, the page and the History field: the page neither handles nor stops them', { skip }, async () => {
+  const page = await open();
+  try {
+    // VS Code's webview forwards a keydown from a listener on the window, so a key stopped before the window never reaches a keybinding.
+    await page.evaluate("window.__reached = 0, window.addEventListener('keydown', () => { window.__reached += 1; }), true");
+    const chords = [{ key: 'f', ctrlKey: true }, { key: 'f', metaKey: true }, { key: 'h', ctrlKey: true, altKey: true }, { key: 'F3' }];
+    for (const target of ['#cmp-text', 'body']) for (const init of chords) assert.equal(await press(page, target, init), false, `${target} ${JSON.stringify(init)}`);
+    await page.post({ type: 'history.toggle' });
+    await page.frames();
+    for (const init of chords) assert.equal(await press(page, '#history-search', init), false, `search ${JSON.stringify(init)}`);
+    assert.equal(await page.evaluate('window.__reached'), chords.length * 3);
+    assert.equal(await page.evaluate("!document.getElementById('history-pop').hidden"), true, 'the page runs no toggle of its own');
+  } finally {
+    await page.close();
+  }
+});
+
+test('History opened from the message box gives the focus back to the box, on a second toggle and on Esc', { skip }, async () => {
+  const page = await open();
+  try {
+    const active = () => page.evaluate('document.activeElement.id');
+    const shut = async () => page.evaluate("document.getElementById('history-pop').hidden");
+    const toggle = async () => {
+      await page.post({ type: 'history.toggle' });
+      await page.frames();
+    };
+    await page.evaluate("document.getElementById('cmp-text').focus(), true");
+    await toggle();
+    assert.equal(await active(), 'history-search');
+    await toggle();
+    assert.equal(await shut(), true);
+    assert.equal(await active(), 'cmp-text');
+    await toggle();
+    await press(page, '#history-search', { key: 'Escape' });
+    assert.equal(await shut(), true);
+    assert.equal(await active(), 'cmp-text');
+    await page.evaluate("document.activeElement.blur(), true");
+    await toggle();
+    await toggle();
+    assert.equal(await active(), 'history', 'with nothing focused before, the History button takes it');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the History toggle does nothing while a modal popup keeps the page', { skip }, async () => {
+  const page = await open();
+  try {
+    // What an open modal does to the rest of the panel (src/webview/modal.js): every other region goes inert.
+    await page.evaluate("document.getElementById('header').inert = true, true");
+    await page.post({ type: 'history.toggle' });
+    await page.frames();
+    assert.equal(await page.evaluate("document.getElementById('history-pop').hidden"), true);
+    assert.deepEqual(types(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('in a popover Space runs the highlighted row when focus is on a row, but types a space in the filter field', { skip }, async () => {
   const page = await open();
   try {

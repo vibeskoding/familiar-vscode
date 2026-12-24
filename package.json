@@ -143,6 +143,14 @@
         "contents": "No archived session."
       }
     ],
+    "keybindings": [
+      {
+        "command": "familiar.panel.history",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus"
+      }
+    ],
     "commands": [
       {
         "command": "familiar.openDrawingPreview",

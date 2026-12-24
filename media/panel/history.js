@@ -1,8 +1,9 @@
 'use strict';
 // Familiar chat panel, webview side: the History popover (contract FC-HDR-10), a list of the messages of THIS chat. A search field and a
 // list under the title row; it is a combobox: the focus stays in the field, Up and Down move the highlighted row, Enter jumps to the message,
-// Escape closes and gives the focus back to the History button. With no words the list holds the user's own messages, newest first; with words
-// it holds the user's messages and the assistant's replies that contain them, each with a "You" or "AI" marker and a snippet with the hit marked.
+// Escape closes and gives the focus back to where it was (the History button, or the message box when Find opened the popover).
+// With no words the list holds the user's own messages, newest first; with words it holds the user's messages and the assistant's
+// replies that contain them, each with a "You" or "AI" marker and a snippet with the hit marked.
 // The host owns the index and the search (the page holds only pages of the transcript): this page sends the words typed, the number of rows it
 // wants and the entry index of the row chosen, and shows what the host answers, live. Every string reaches the page as text (textContent, title,
 // aria-label), never as markup; a hit is marked with <mark> elements built from ranges, not from the text.
@@ -27,6 +28,7 @@
   let shownQuery = '';
   let asked = 0;
   let more = false;
+  let origin;
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole));
@@ -166,6 +168,9 @@
   const popup = { isOpen: () => isOpen, close: () => close(false), contains: (node) => el.pop.contains(node) || el.button.contains(node) };
 
   function open() {
+    // A modal popup makes the rest of the panel inert: History would open behind it, with no focus.
+    if (el.button.closest('[inert]')) return;
+    origin = document.activeElement;
     bridge.opened(popup);
     isOpen = true;
     rows = [];
@@ -182,6 +187,12 @@
     bridge.post('history.open');
   }
 
+  /** Where the focus was when the popover opened, else the History button. */
+  function returnFocus() {
+    const usable = origin && origin !== document.body && origin.isConnected && !origin.closest('[hidden], [inert]');
+    (usable ? origin : el.button).focus();
+  }
+
   function close(restoreFocus) {
     if (!isOpen) return;
     isOpen = false;
@@ -189,7 +200,7 @@
     el.pop.hidden = true;
     el.button.setAttribute('aria-expanded', 'false');
     bridge.post('history.close');
-    if (restoreFocus) el.button.focus();
+    if (restoreFocus) returnFocus();
   }
 
   /** Jump to the message of row `n`: the popover closes and the host tells the transcript where to scroll. */

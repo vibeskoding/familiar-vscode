@@ -113,3 +113,10 @@ test('the rule is linear in a hostile source', () => {
   for (const source of ['\n'.repeat(1000000), ' '.repeat(1000000), `${' \n'.repeat(1000)}${'-'.repeat(900)}`, '%%'.repeat(1000000)]) drawsOnDemand(source);
   assert.ok(performance.now() - from < 500);
 });
+
+test('many names on a few lines wait for the button, up to 400 words draw by themselves', () => {
+  const { drawsOnDemand } = require('../../src/webview/renderers/mermaid/auto-draw');
+  const states = (perLine) => `stateDiagram-v2\n${Array.from({ length: 10 }, (_, l) => Array.from({ length: perLine }, (_, i) => `s${l}_${i}`).join(' ')).join('\n')}`;
+  require('node:assert').strictEqual(drawsOnDemand(states(20)), false);
+  require('node:assert').strictEqual(drawsOnDemand(states(93)), true);
+});

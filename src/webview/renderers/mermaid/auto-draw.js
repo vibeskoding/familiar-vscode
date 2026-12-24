@@ -9,6 +9,8 @@ const MAX_LINE_CHARS = 300;
 /** Lines and `;` statements. A class diagram of 50 relations takes 1 s. */
 const MAX_STATEMENTS = 50;
 const MAX_LINKS = 80;
+/** Words in all: hundreds of state or entity names on a few lines take seconds to lay out. */
+const MAX_WORDS = 400;
 /** `a & b --> c & d` makes a link per pair, so a few are all that stays small. */
 const MAX_AMPERSANDS = 8;
 /** Tags and literal `\n` in labels: hundreds of line breaks take seconds; a few make a two-line label. */
@@ -36,7 +38,7 @@ function drawsOnDemand(source) {
   const statements = lines.length + count(text, /;(?=[^\r\n]*\S)/g);
   return statements > MAX_STATEMENTS || lines.some((line) => line.length > MAX_LINE_CHARS)
     || count(text, LINK) > MAX_LINKS || count(text, /&/g) > MAX_AMPERSANDS
-    || count(text, BREAK) > MAX_BREAKS;
+    || count(text, BREAK) > MAX_BREAKS || count(text, /[\p{L}\p{N}_]+/gu) > MAX_WORDS;
 }
 
 module.exports = { drawsOnDemand };

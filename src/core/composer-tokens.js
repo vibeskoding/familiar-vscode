@@ -61,6 +61,8 @@ const SIZES = Object.freeze({
   // Popovers (LC-090 to LC-098, LC-181): menu 612 wide at most, rows 28, filter 36, sections 26, radius 8.
   'cmp-pop-width': '612px',
   'cmp-pop-small': '260px',
+  // The context popover: the figures and Compact now on one row, and the auto-compact window's five sizes and its field below them.
+  'cmp-pop-ctx': '340px',
   'cmp-pop-gap': '6px',
   'cmp-pop-height': '447px',
   'cmp-pop-radius': '10px',
@@ -142,6 +144,9 @@ const COLOURS = Object.freeze({
   'cmp-activity': 'var(--vscode-progressBar-background)',
   // The context pie: the idle purple of docs/status-icons.md (FIXED in every theme kind); this variable is the fallback.
   'cmp-pie': 'var(--vscode-charts-purple)',
+  // The busy ring while a compaction runs: the running orange of the session list's status icon (tools/status-icons/generate.js PALETTE), FIXED in
+  // every theme kind as the pie is; this variable is the fallback.
+  'cmp-busy': 'var(--vscode-charts-orange)',
   'cmp-info': 'var(--vscode-notificationsInfoIcon-foreground)',
   'cmp-chip-bg': 'var(--vscode-editorWidget-background)',
   'cmp-drop-border': 'var(--vscode-focusBorder)',

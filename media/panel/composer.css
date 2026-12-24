@@ -550,6 +550,14 @@ body.vscode-high-contrast .cmp-box {
   padding: var(--familiar-cmp-pad-x);
 }
 
+.cmp-pop[data-kind="ctx"] {
+  inset-inline: auto;
+  inset-inline-end: 0;
+  width: min(var(--familiar-cmp-pop-ctx), 100%);
+  padding: var(--familiar-cmp-pad-x);
+  overflow-y: auto;
+}
+
 /* The mode picker is a centred list, the model picker sits over its footer button; both keep their rows inside a 6 px inset. */
 .cmp-pop[data-kind="mode"],
 .cmp-pop[data-kind="model"] {
@@ -1252,14 +1260,28 @@ body.vscode-high-contrast .cmp-box {
 /* The context popover: the figures on the left, a compact Compact now button on the right of the same row, the bar under them (owner, 2026-12-22). */
 .cmp-ctx-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--familiar-cmp-pop-gap);
   margin-block-end: var(--familiar-cmp-pop-gap);
 }
 
+/* The figures take the room the button leaves; the share stays on one line, the figures under it wrap, and only when even the share does not fit
+   beside the button does the button go under them. */
 .cmp-ctx-figures {
-  min-width: 0;
+  flex: 1 1 0;
+}
+
+.cmp-ctx-figures .cmp-row-hint {
+  white-space: normal;
+}
+
+/* A narrow popover keeps the label and drops the glyph, so the button stays beside the figures. */
+@container (max-width: 300px) {
+  .cmp-compact-button .icon {
+    display: none;
+  }
 }
 
 /* The share used reads in the title colour on one line; the figures under it are muted (command views, 2026-12-24). */
@@ -1280,6 +1302,189 @@ body.vscode-high-contrast .cmp-box {
   background: var(--familiar-cmp-row-hover);
 }
 
+/* Compact now reads as the popover's one primary action: the theme's button colours, a glyph and a label (owner, 2026-12-24). Queued and running are
+   states, not dimmed controls: the secondary colours, full strength; the busy ring turns in the running one. Unavailable is dimmed, and the line under the
+   bar says why. */
+.cmp-ctx-head .cmp-compact-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  background: var(--familiar-cmp-button-bg);
+  color: var(--familiar-cmp-button-fg);
+}
+
+.cmp-ctx-head .cmp-compact-button:not([aria-disabled="true"]):hover {
+  background: var(--familiar-cmp-button-hover);
+}
+
+.cmp-ctx-head .cmp-compact-button[data-state="queued"],
+.cmp-ctx-head .cmp-compact-button[data-state="running"] {
+  opacity: 1;
+  background: var(--familiar-rpt-button-bg);
+  color: var(--familiar-rpt-button-fg);
+}
+
+.cmp-compact-button .icon,
+.cmp-busy-ring {
+  flex: none;
+  width: var(--familiar-cmp-small-size);
+  height: var(--familiar-cmp-small-size);
+}
+
+.cmp-busy-track,
+.cmp-busy-arc {
+  stroke: var(--familiar-cmp-busy);
+  stroke-width: 2;
+}
+
+.cmp-busy-track {
+  stroke-opacity: 0.3;
+}
+
+.cmp-busy-ring {
+  transform-origin: center;
+}
+
+.cmp-compact-hint {
+  margin: var(--familiar-cmp-pop-gap) 0 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+/* The auto-compact window: a rule, the title with the size in effect, one control of equal parts (the current one filled like the primary button, with
+   a check, as the cache lifetime's), and a field for a size of the user's own. */
+.cmp-win-rule {
+  height: var(--familiar-divider-width);
+  margin: calc(2 * var(--familiar-cmp-pop-gap)) 0 var(--familiar-cmp-pop-gap);
+  background: var(--familiar-divider);
+}
+
+.cmp-win-rule ~ .cmp-ttl-head + .cmp-ttl-note,
+.cmp-win-choices,
+.cmp-win-custom,
+.cmp-win-error:not(:empty),
+.cmp-win-over,
+.cmp-win-choices ~ .cmp-ttl-note,
+.cmp-win-status:not(:empty),
+.cmp-win-apply {
+  margin-block-start: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-win-choices {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--familiar-divider-width);
+  padding: var(--familiar-divider-width);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+}
+
+.cmp-win-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--familiar-cmp-pop-gap) / 2);
+  min-width: 0;
+  height: var(--familiar-cmp-btn-size);
+  padding: 0 calc(var(--familiar-cmp-pop-gap) / 2);
+  border: 0;
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cmp-win-option .icon {
+  flex: none;
+  width: var(--familiar-cmp-small-size);
+  height: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-option:not([aria-disabled="true"]):hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-win-option[data-current="true"] {
+  background: var(--familiar-dgs-primary-bg);
+  color: var(--familiar-dgs-primary-fg);
+  outline: var(--familiar-divider-width) solid var(--familiar-dgs-contrast);
+  outline-offset: calc(-1 * var(--familiar-divider-width));
+}
+
+.cmp-win-option:focus-visible,
+.cmp-win-field:focus-visible,
+.cmp-compact-button:focus-visible,
+.cmp-win-save:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+.cmp-win-option[aria-disabled="true"],
+.cmp-win-save[aria-disabled="true"] {
+  cursor: default;
+}
+
+.cmp-win-custom {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-win-custom-label {
+  flex: none;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--familiar-cmp-btn-size);
+  padding: 0 var(--familiar-cmp-pop-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-field[data-current="true"] {
+  border-color: var(--familiar-dgs-primary-bg);
+}
+
+.cmp-win-field[aria-invalid="true"] {
+  border-color: var(--familiar-error);
+}
+
+.cmp-win-save {
+  flex: none;
+}
+
+.cmp-win-error {
+  margin: 0;
+  color: var(--familiar-error);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-error:empty {
+  display: none;
+}
+
+.cmp-win-over {
+  color: var(--familiar-fg);
+}
+
+.cmp-win-apply {
+  display: block;
+  font-size: var(--familiar-cmp-small-size);
+}
+
 .cmp-ctx-head ~ .cmp-bar {
   background: color-mix(in srgb, var(--familiar-fg) var(--familiar-cv-meter-track-tint), transparent);
 }
@@ -1288,9 +1493,38 @@ body.vscode-high-contrast .cmp-box {
   border-radius: inherit;
 }
 
-/* While a compaction runs the ring turns (the arc keeps its share); motion.css owns the animation. */
+/* While a compaction runs the pie gives way to the busy ring, the running mark of the session list: a bright arc over three quarters of the circle and a
+   dim track for the last quarter (owner, 2026-12-24: 75:25), in the running orange. It turns; under reduced motion it stands still. motion.css owns the animation. */
 .cmp-ring[data-compacting="true"] .cmp-ring-svg {
   transform-origin: center;
+}
+
+.cmp-ring-spin {
+  display: none;
+  stroke: var(--familiar-cmp-busy);
+  stroke-width: 2;
+}
+
+.cmp-ring[data-compacting="true"] .cmp-ring-fill,
+.cmp-ring[data-compacting="true"] .cmp-ring-arc {
+  display: none;
+}
+
+.cmp-ring[data-compacting="true"] .cmp-ring-spin {
+  display: inline;
+}
+
+/* The dim quarter: the status icon's track opacity (composer-logic.js BUSY_TRACK_OPACITY). */
+.cmp-ring[data-compacting="true"] .cmp-ring-track {
+  stroke: var(--familiar-cmp-busy);
+  stroke-opacity: 0.3;
+}
+
+@media (forced-colors: active) {
+  .cmp-ring-spin,
+  .cmp-ring[data-compacting="true"] .cmp-ring-track {
+    stroke: CanvasText;
+  }
 }
 
 /* ----- the queue above the box: one dashed item per held message (LC-390 to LC-396) ----- */

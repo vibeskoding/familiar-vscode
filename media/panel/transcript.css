@@ -2112,6 +2112,24 @@ span.del {
   margin-inline-start: auto;
 }
 
+/* Compact now on a "Prompt is too long" row is an action, not a link: a small button in the theme's secondary colours (owner, 2026-12-24). */
+.tx-item.note .compact-now-button {
+  min-block-size: var(--familiar-cmp-btn-size);
+  margin-block: 0;
+  padding: 0 var(--familiar-cmp-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: var(--familiar-rpt-button-bg);
+  color: var(--familiar-rpt-button-fg);
+  font-size: var(--familiar-cmp-small-size);
+  white-space: nowrap;
+}
+
+.tx-item.note .compact-now-button:hover {
+  background: var(--familiar-cmp-row-hover);
+  text-decoration: none;
+}
+
 .working {
   display: flex;
   align-items: center;

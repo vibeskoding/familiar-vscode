@@ -201,18 +201,6 @@ test('/permissions: a click on a folder shows it; one that is gone is refused wi
   }
 });
 
-test('/autocompact: every size is a choice of one group with a short word, the saved one is current, and the label still says what a click does', async () => {
-  const { commands, entry, posted, done } = setup();
-  try {
-    await commands.run(entry, 'autocompact');
-    const buttons = viewOf(posted).buttons;
-    assert.deepEqual(buttons.map((b) => [b.short, b.current]), [['Auto', true], ['100k', false], ['200k', false], ['400k', false], ['600k', false], ['800k', false], ['1m', false]]);
-    assert.ok(buttons.every((b) => b.group === 'Window size' && /settings$/.test(b.label)));
-  } finally {
-    done();
-  }
-});
-
 test('a view that reads slowly shows its frame first, with the seq of the view that follows; a quick one does not', async () => {
   const slow = () => new Promise((resolve) => setTimeout(() => resolve([]), 400));
   const { commands, entry, posted, done } = setup({ prompts: slow });

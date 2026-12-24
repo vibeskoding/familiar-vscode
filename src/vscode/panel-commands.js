@@ -19,17 +19,15 @@ const { shortTime, fullTime } = require('../core/chat-history');
 const { isTrusted } = require('./cli');
 const { revealFolder } = require('./reveal-folder');
 
-/** The sizes the CLI's own /autocompact slider offers. */
-const WINDOWS = Object.freeze(['auto', '100k', '200k', '400k', '600k', '800k', '1m']);
-/** Views that are a control of the page itself. */
-const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context' });
+/** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
+const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
 const SHOWN_CHARS = 2000;
 /** Views that act on a session that has run: a chat that is still starting says so instead. */
 const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']);
 /** The name and glyph of each view (command-view.js draws only glyphs it knows). */
 const META = Object.freeze({
   rewind: ['rewind', 'cv-rewind'], mcp: ['mcp', 'cv-plug'], hooks: ['hooks', 'cv-hook'], config: ['config', 'cv-sliders'], permissions: ['permissions', 'shield-check'],
-  usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'], autocompact: ['autocompact', 'cv-compress'],
+  usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'],
   fast: ['fast', 'cv-forward'], copy: ['copy', 'copy'], context: ['context', 'cv-gauge'], terminal: ['terminal', 'terminal'],
 });
 /** A view that is not drawn this long after the command shows its frame with placeholder rows meanwhile (ms). */
@@ -245,27 +243,6 @@ class PanelCommands {
     return { note: copy(rows.length ? 'cmd.rewind.pick' : 'cmd.rewind.none'), sections: [{ rows: rows.length ? [current, ...rows] : [] }] };
   }
 
-  async autocompact(entry) {
-    const { modelRaw, tokens: usage, model } = this.facts(entry);
-    const held = data.autocompactOf(await data.settingsFiles(await this.folder(entry)), modelRaw);
-    const window = (value) => (value === undefined ? copy('cmd.autocompact.auto') : tokens(value));
-    const now = held.model !== undefined ? held.model : held.all;
-    const rows = [
-      { label: model ? copy('cmd.autocompact.model', { model }) : copy('cmd.autocompact.thisModel'), value: window(now) },
-      ...(held.all === undefined ? [] : [{ label: copy('cmd.autocompact.all'), value: tokens(held.all) }]),
-      ...(usage ? [contextRow(usage)] : []),
-    ];
-    const group = copy('cmd.autocompact.window');
-    return {
-      note: copy('cmd.autocompact.note'),
-      sections: [{ rows }],
-      buttons: WINDOWS.map((size) => ({
-        label: size === 'auto' ? copy('cmd.autocompact.setAuto') : copy('cmd.autocompact.set', { size }), short: size === 'auto' ? copy('cmd.autocompact.auto') : size, group,
-        current: size === 'auto' ? now === undefined : now !== undefined && tokens(now) === size, run: () => this.composer.runCommand(entry, `autocompact ${size}`),
-      })),
-    };
-  }
-
   async fast(entry) {
     const { modelRaw } = this.facts(entry);
     const state = this.composer.switchFacts(this.composer.state(entry)).fast;
@@ -363,4 +340,4 @@ class PanelCommands {
   }
 }
 
-module.exports = { PanelCommands, WINDOWS };
+module.exports = { PanelCommands };

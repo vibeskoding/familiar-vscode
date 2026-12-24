@@ -1615,6 +1615,65 @@ test('growth: reads never overlap and a burst of growth costs a bounded number o
   }
 });
 
+test('auto-compact window: saved under the model in the user settings by the hardened writer only on the page\'s choice; the footer says what applies and why; apply types /autocompact', async () => {
+  const input = makeInput();
+  input.state.records = [reply()];
+  const { t, panel } = await open({ input });
+  const saved = process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+  delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+  try {
+    const managed = tempDir('test-managed-');
+    t.panels.composer.managedDir = managed;
+    const file = path.join(t.configDir, 'settings.json');
+    fs.mkdirSync(t.configDir, { recursive: true });
+    fs.writeFileSync(file, '{"model":"opus"}');
+    const last = () => panel.got('composer.session').at(-1);
+    const results = () => panel.got('composer.compactWindowResult');
+    const choose = async (size, apply) => {
+      const before = results().length;
+      panel.send({ v: 1, type: 'composer.compactWindow', size, ...(apply ? { apply: true } : {}) });
+      await waitFor(() => results().length > before, `the answer to ${size}`);
+      const { size: asked, ok, text } = results().at(-1);
+      return { size: asked, ok, text };
+    };
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual(last().compactWindow, { value: null, source: 'default', model: 'claude-haiku-5-5', saved: null, all: null, override: null, writable: true });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"model":"opus"}', 'reading never writes');
+    assert.deepEqual(await choose('150k'), { size: '150k', ok: true, text: '' });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', modelSettings: { 'claude-haiku-5-5': { autoCompactWindow: 150000 } } });
+    assert.equal(fs.readFileSync(`${file}.familiar-bak`, 'utf8'), '{"model":"opus"}');
+    await waitFor(() => last().compactWindow.value === 150000, 'the footer reads the saved size');
+    assert.deepEqual([last().compactWindow.source, last().compactWindow.saved, last().tokens.limit], ['user', '150k', 150000], 'the ring reads against the window');
+    const kept = fs.readFileSync(file, 'utf8');
+    assert.deepEqual(await choose('90k'), { size: '90k', ok: false, text: 'The CLI needs at least 100k tokens' });
+    assert.deepEqual(await choose('lots'), { size: 'lots', ok: false, text: 'Type a size such as 500k, 1M or 250000' });
+    assert.equal(fs.readFileSync(file, 'utf8'), kept, 'a refused size never reaches the writer');
+    fs.writeFileSync(file, '{ // comment\n "model": "opus" }');
+    const broken = await choose('200k');
+    assert.deepEqual([broken.ok, broken.text], [false, 'The settings file is not plain JSON, so it was left as it is']);
+    assert.equal(fs.readFileSync(file, 'utf8'), '{ // comment\n "model": "opus" }');
+    fs.writeFileSync(file, '{}');
+    fs.writeFileSync(path.join(managed, 'managed-settings.json'), JSON.stringify({ autoCompactWindow: 300000 }));
+    assert.equal((await choose('400k')).ok, true, 'saved even when a higher scope decides, as /autocompact does');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).modelSettings['claude-haiku-5-5'].autoCompactWindow, 400000);
+    await waitFor(() => last().compactWindow.override === 'managed', 'the managed value is said');
+    assert.deepEqual([last().compactWindow.value, last().compactWindow.saved], [300000, '400k']);
+    process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '250k';
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual([last().compactWindow.value, last().compactWindow.source, last().compactWindow.override], [250000, 'env', 'env']);
+    delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+    fs.rmSync(path.join(managed, 'managed-settings.json'));
+    assert.equal(input.calls.send.length, 0, 'saving types nothing into the session');
+    assert.equal((await choose('1m', true)).ok, true);
+    await waitFor(() => input.calls.send.some(([, text]) => text === '/autocompact 1m'), 'apply types the command');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).modelSettings['claude-haiku-5-5'].autoCompactWindow, 1000000);
+  } finally {
+    if (saved === undefined) delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+    else process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = saved;
+    t.cleanup();
+  }
+});
+
 test('cache lifetime: the choice is written to the CLI user settings with the hardened writer; the footer reports the setting; nothing is typed into the session', async () => {
   const { t, panel, input, entry } = await open({ setup: { cli: () => ({ ok: true, version: '2.1.353' }) } });
   try {

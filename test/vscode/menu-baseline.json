@@ -48,7 +48,7 @@
   },
   {
    "command": "familiar.ungroup",
-   "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.bg\\./",
+   "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.groupable\\.grouped/",
    "group": "2_edit@3"
   },
   {

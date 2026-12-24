@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- Background view: **Remove from Group** is shown only for a session that is in a group, not for one listed under Ungrouped.
 - Chat panel `/` menu: your own skills and the folder's commands are listed in a new chat and in a stopped session too, not only while a session runs. As before, only in a trusted window and for a folder open in it.
 - Chat panel: `/resume` and `/continue` open the list of all your sessions (Switch Session), and the one you pick opens in a chat tab. They opened the History of the current chat.
 - Chat panel `/` menu: a skill or command you add while a chat is open is listed the next time the menu opens, without reopening the tab.

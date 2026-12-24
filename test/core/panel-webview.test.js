@@ -77,7 +77,7 @@ function load({ stored, version = V } = {}) {
   const windowListeners = [];
   let state = stored;
   const context = vm.createContext({
-    document: { body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id], addEventListener: () => {} },
+    document: { body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id], addEventListener: () => {}, hasFocus: () => true },
     // The pane script (src/webview/bookmarks.js) listens for `familiar:pane`; the stand-in records what the header script announces.
     ResizeObserver: class { constructor(fn) { observers.push(fn); } observe() {} },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
@@ -103,9 +103,10 @@ const INIT = (extra = {}) => ({
 });
 
 test('the page says ready once, with the version it was built for', () => {
+  // After `ready` the page reports whether it has the focus, so the host knows who handles Esc.
   const t = load();
-  assert.deepEqual(t.page.posted, [{ v: 1, type: 'ready' }]);
-  assert.deepEqual(load({ version: 7 }).page.posted, [{ v: 7, type: 'ready' }]);
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'ready' }, { v: 1, type: 'panel.focus', focused: true }]);
+  assert.deepEqual(load({ version: 7 }).page.posted[0], { v: 7, type: 'ready' });
 });
 
 test('init shows the title, the pane state, the pill and the buttons, and remembers the state for a reload; it posts nothing', () => {

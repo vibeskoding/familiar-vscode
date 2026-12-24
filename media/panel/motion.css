@@ -17,6 +17,12 @@
   transition: opacity var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
 }
 
+/* The pinned prompt fades as it steps aside for a stuck code header and as it comes back; visibility follows, so it is shown for the whole fade
+   either way (instant under reduced motion: the duration token is 0s there). */
+.pinned-wrap {
+  transition: opacity var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out), visibility var(--familiar-mo-dur-pop);
+}
+
 /* The press of a bookmark or copy button: a short scale up and back (the duration is 0s under reduced motion, which ends it at once). */
 @keyframes mo-press {
   50% {

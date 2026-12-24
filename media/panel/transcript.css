@@ -177,6 +177,18 @@
   pointer-events: auto;
 }
 
+/* While a tall block's header is stuck at the top of the list, or passes under the bubble on its way there, the bubble steps aside (code-block.js
+   sets data-stuck): it never covers that header's buttons, and it comes back once the block has gone. Only its look changes, so nothing moves; a
+   focused bubble stays. The fade is in motion.css. */
+.tx-scroller[data-stuck] .pinned-wrap:not(:focus-within) {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.tx-scroller[data-stuck] .pinned-wrap:not(:focus-within) > * {
+  pointer-events: none;
+}
+
 .pinned-bar {
   position: relative;
   display: block;
@@ -937,12 +949,13 @@ figure.doc .code-body code {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-/* A tall block keeps its header in view while it scrolls, under the pinned prompt. A sticky header on a short block that sits near the pinned
-   prompt would be pushed down over its own code. */
+/* A tall block keeps its header in view while it scrolls, flush at the top of the list (the scroller's content edge, under the panel header), so
+   nothing of the block shows above it; the pinned prompt steps aside meanwhile (code-block.js, .tx-pinned below). A sticky header on a short block
+   that sits near the pinned prompt would be pushed down over its own code. */
 figure.code[data-tall] .code-head,
 figure.doc[data-tall] .code-head {
   position: sticky;
-  top: var(--familiar-pinned-h, 0px);
+  top: 0;
   z-index: 1;
 }
 

@@ -9,7 +9,7 @@ const lines = (head, n, f) => [head, ...Array.from({ length: n }, (_, i) => f(i)
 const edge = (i) => `  N${i} --> N${i + 1}`;
 
 test('a small diagram of any type is drawn at once', () => {
-  for (const source of [lines('flowchart TD', 40 - 1, edge), lines('classDiagram', 30, (i) => `  C${i} <|-- C${i + 1}`), lines('sequenceDiagram', 140, (i) => `  A->>B: ${i}`),
+  for (const source of [lines('flowchart TD', 40 - 1, edge), lines('classDiagram', 30, (i) => `  C${i} <|-- C${i + 1}`), lines('sequenceDiagram', 90, (i) => `  A->>B: ${i}`),
     lines('gantt', 100, (i) => `  Task ${i} :2026-12-01, 3d`), 'flowchart LR\n  a & b & c --> d & e & f', '', 'not a diagram']) {
     assert.equal(drawsOnDemand(source), false, source.slice(0, 60));
   }
@@ -20,11 +20,11 @@ test('every type with many statements waits, at the limit and one over it', () =
     assert.equal(drawsOnDemand(lines(head, 39, (i) => `  item${i}`)), false, `${head}: 40 statements`);
     assert.equal(drawsOnDemand(lines(head, 40, (i) => `  item${i}`)), true, `${head}: 41 statements`);
   }
-  for (const head of ['sequenceDiagram', 'gantt', 'pie', 'journey', 'timeline', 'gitGraph', 'quadrantChart', 'sankey-beta', 'xychart-beta', 'packet-beta', 'radar-beta', 'treemap-beta']) {
+  for (const head of ['gantt', 'pie', 'journey', 'timeline', 'gitGraph', 'quadrantChart', 'sankey-beta', 'xychart-beta', 'packet-beta', 'radar-beta', 'treemap-beta']) {
     assert.equal(drawsOnDemand(lines(head, 149, (i) => `  item ${i}`)), false, `${head}: 150 statements`);
     assert.equal(drawsOnDemand(lines(head, 150, (i) => `  item ${i}`)), true, `${head}: 151 statements`);
   }
-  assert.equal(drawsOnDemand(`---\ntitle: x\n---\n%% note\n${lines('sequenceDiagram', 100, (i) => `  A->>B: ${i}`)}`), false, 'the type is read after front matter and comments');
+  assert.equal(drawsOnDemand(`---\ntitle: x\n---\n%% note\n${lines('gantt', 100, (i) => `  T${i} :1d`)}`), false, 'the type is read after front matter and comments');
 });
 
 test('few lines with much work wait: joined statements, chains, products of groups, long lines and long sources', () => {
@@ -45,4 +45,29 @@ test('the decision is linear in a hostile source', () => {
   assert.equal(drawsOnDemand(source), true);
   drawsOnDemand(`---\n${'x\n'.repeat(200000)}`);
   assert.ok(performance.now() - from < 500);
+});
+
+const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+
+test('the shapes a review timed at many seconds all wait', () => {
+  assert.equal(drawsOnDemand(lines('sequenceDiagram', 299, (i) => `  A${i}->>B${i}:x`)), true, '299 messages between 598 participants: 17.7 s');
+  assert.equal(drawsOnDemand(lines('gantt\n  excludes weekends', 200, (i) => `  T${i} :t${i}, 2026-01-01, 3000d`)), true, '200 long tasks with excluded days: 8.3 s');
+  const graph = ['graph LR', ...many(199, (i) => `  n${i} --> n${i + 1}`), ...many(300, (i) => `  n${i % 200} --> n${(i * 37 + 11) % 200}`)].join('\n');
+  assert.equal(drawsOnDemand(graph), true, 'a chain with cross links: up to 40 s');
+});
+
+test('a sequence diagram with many participants waits sooner than one with few; a gantt with excluded days by the days it covers; a packet by its bits', () => {
+  assert.equal(drawsOnDemand(lines('sequenceDiagram', 99, (i) => `  A${i}->>B${i}:x`)), false);
+  assert.equal(drawsOnDemand(lines('sequenceDiagram', 100, (i) => `  A${i}->>B${i}:x`)), true);
+  const gantt = (tasks, length, head = 'gantt\n  dateFormat YYYY-MM-DD\n  excludes weekends') => lines(head, tasks, (i) => `  T${i} :t${i}, 2026-01-01, ${length}`);
+  assert.equal(drawsOnDemand(gantt(10, '1000d')), false, '10000 days');
+  assert.equal(drawsOnDemand(gantt(10, '1001d')), true);
+  assert.equal(drawsOnDemand(gantt(3, '600w')), true, 'weeks');
+  assert.equal(drawsOnDemand(gantt(3, '12y')), true, 'years');
+  assert.equal(drawsOnDemand(gantt(5, '2036-01-01')), true, 'an end date: the days between');
+  assert.equal(drawsOnDemand(gantt(10, '3000d', 'gantt\n  dateFormat YYYY-MM-DD')), false, 'no excluded days: the length costs nothing');
+  assert.equal(drawsOnDemand(gantt(2, '1600d', 'gantt\n  tickInterval 1day')), true, 'a tick per day over years');
+  assert.equal(drawsOnDemand(gantt(1, '30d', 'gantt\n  tickInterval 1week')), false);
+  assert.equal(drawsOnDemand('packet-beta\n0-9999: "x"'), false);
+  assert.equal(drawsOnDemand('packet-beta\n0-200000: "x"'), true);
 });

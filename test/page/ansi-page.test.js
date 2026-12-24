@@ -48,3 +48,37 @@ for (const theme of ['dark', 'light', 'high-contrast']) {
     }
   });
 }
+
+test('a huge one-line ANSI fence shows its source until the reader asks for the preview: no task of the page is long', { skip }, async () => {
+  const unit = `${E}32m a ${E}0K${E}1mb${E}0m${E}2K`;
+  const t = new Transcript();
+  t.user('go');
+  t.text(`\`\`\`ansi\n${unit.repeat(Math.ceil(1400000 / unit.length))}\n\`\`\``);
+  const { page, done } = await open(t, { width: 700 });
+  try {
+    await page.waitFor("document.querySelector('figure.rnd .rnd-toggle')", { what: 'the block', ms: 60000 });
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const m = await page.evaluate("[document.querySelector('figure.rnd').dataset.view, document.querySelector('figure.rnd .rnd-toggle').textContent, document.querySelectorAll('.ansi span').length]");
+    assert.deepEqual(m, ['source', 'Show preview', 0]);
+    const longest = await page.evaluate('Math.max(0, ...window.__long)');
+    assert.ok(longest < 1000, `a task of ${longest} ms`);
+  } finally {
+    await done();
+  }
+});
+
+test('a huge code box of control characters is drawn as visible tokens without holding the page', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.text(`\`\`\`txt\n${'\u001b[32m a '.repeat(40000)}\n\`\`\``);
+  const { page, done } = await open(t, { width: 700 });
+  try {
+    await page.waitFor("document.querySelector('figure.code code')", { what: 'the box', ms: 60000 });
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    assert.ok(await page.evaluate("document.querySelector('figure.code code').textContent.startsWith('<U+001B>[32m a ')"));
+    const longest = await page.evaluate('Math.max(0, ...window.__long)');
+    assert.ok(longest < 1000, `a task of ${longest} ms`);
+  } finally {
+    await done();
+  }
+});

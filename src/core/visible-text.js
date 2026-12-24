@@ -18,4 +18,11 @@ function visibleText(text) {
 /** `visibleText` as one line: line feeds and tabs become single spaces. */
 const visibleLine = (text) => visibleText(text).replace(/[\n\t]+/g, ' ');
 
-module.exports = { visibleText, visibleLine, HIDDEN };
+// In what a person approves, the braille blank is shown too: it reads as a space and is none. Output draws with it, so it stays there.
+const BRAILLE_BLANK = /\u2800/g;
+/** `visibleText` of an input: a command, a tool's name or field, a plan. */
+const visibleInput = (text) => visibleText(text).replace(BRAILLE_BLANK, token);
+/** `visibleInput` as one line. */
+const visibleInputLine = (text) => visibleLine(text).replace(BRAILLE_BLANK, token);
+
+module.exports = { visibleText, visibleLine, visibleInput, visibleInputLine, HIDDEN };

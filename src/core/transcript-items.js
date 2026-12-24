@@ -15,7 +15,7 @@ const notice = require('./notice');
 const { splitImageMentions } = require('./message-images');
 const { resultImageSources } = require('./transcript-images');
 const { contentOf } = require('./queued-command');
-const { visibleText, visibleLine } = require('./visible-text');
+const { visibleText, visibleLine, visibleInput, visibleInputLine } = require('./visible-text');
 const { fromTodoWrite, STATE_OF } = require('./todo-list');
 const { isFeedback } = require('./plan-review');
 
@@ -102,7 +102,7 @@ function fileOf(input, cwd) {
   const rel = below ? p.slice(cwd.length + 1) : p;
   // The name, the shown path and the path text are what the user reads: hidden and bidirectional characters are made visible. The real
   // path stays on the object but is not enumerable, so it never leaves the host (the click is resolved here from the transcript).
-  const file = { name: visibleLine(path.basename(p)), path: visibleLine(p), shown: visibleLine(rel) };
+  const file = { name: visibleInputLine(path.basename(p)), path: visibleInputLine(p), shown: visibleInputLine(rel) };
   Object.defineProperty(file, 'raw', { value: p, enumerable: false });
   return file;
 }
@@ -190,7 +190,8 @@ function backgroundState(row, input, extra, res, ctx) {
 
 /** Every text of a row that the user reads is made unable to mislead (visible-text.js). O(row). */
 function cleanRow(row) {
-  row.desc = visibleLine(row.desc);
+  // What the call was asked for (`visibleInput`) and what came back (`visibleText`).
+  row.desc = visibleInputLine(row.desc);
   const body = row.body;
   if (row.hook) {
     row.hook.text = visibleText(row.hook.text);
@@ -198,26 +199,26 @@ function cleanRow(row) {
   }
   if (row.notes) for (const n of row.notes) n.text = visibleText(n.text);
   if (body && body.t === 'cmd') {
-    body.cmd = visibleText(body.cmd);
+    body.cmd = visibleInput(body.cmd);
     if (body.out !== undefined) body.out = visibleText(body.out);
     if (body.err !== undefined) body.err = visibleText(body.err);
   } else if (body && body.t === 'out') {
     body.out = visibleText(body.out);
   } else if (body && body.t === 'kv') {
     for (const r of body.rows) {
-      r.k = visibleLine(r.k);
-      r.v = visibleText(r.v);
+      r.k = visibleInputLine(r.k);
+      r.v = visibleInput(r.v);
     }
     if (body.out !== undefined) body.out = visibleText(body.out);
   } else if (body && body.t === 'msg') {
-    body.to = visibleLine(body.to);
-    body.text = visibleText(body.text);
+    body.to = visibleInputLine(body.to);
+    body.text = visibleInput(body.text);
     if (body.reply !== undefined) body.reply = visibleLine(body.reply);
   } else if (body && body.t === 'plan') {
-    body.md = visibleText(body.md);
+    body.md = visibleInput(body.md);
     if (row.feedback) row.feedback = visibleText(row.feedback);
   } else if (body && body.t === 'diff') {
-    for (const r of body.rows) r.text = visibleLine(r.text);
+    for (const r of body.rows) r.text = visibleInputLine(r.text);
   }
   return row;
 }
@@ -459,7 +460,7 @@ function groupRows(docs, ctx) {
   if (stubs.length) for (const row of rows) if (row.state === 'pending') row.state = 'done';
   for (const s of stubs.slice(0, MAX_STUBS)) {
     const row = { kind: toolKind(s.name), state: 'done', stub: true };
-    if (s.path) row.file = { name: visibleLine(path.basename(s.path)), path: visibleLine(s.path), shown: visibleLine(s.path) };
+    if (s.path) row.file = { name: visibleInputLine(path.basename(s.path)), path: visibleInputLine(s.path), shown: visibleInputLine(s.path) };
     rows.push(row);
   }
   return { rows, more: Math.max(0, stubs.length - MAX_STUBS), recs: ctx.recsTotal, parsed: ctx.parsed };
@@ -475,7 +476,7 @@ function shellItem(base, docs) {
     else if (record && record.kind === 'output' && output === undefined) output = record;
   }
   if (command === undefined && output === undefined) return null;
-  const cmd = cap(visibleText(command === undefined ? '' : command), MAX_FIELD);
+  const cmd = cap(visibleInput(command === undefined ? '' : command), MAX_FIELD);
   const out = cap(visibleText(output ? output.stdout : ''), MAX_FIELD);
   const err = cap(visibleText(output ? output.stderr : ''), MAX_FIELD);
   return {
@@ -573,9 +574,9 @@ function fullPart(docs, part) {
   for (const { doc } of docs) {
     for (const block of blocksOf(doc)) {
       if (block.type !== 'tool_use' || !isObject(block.input)) continue;
-      if (part === 'msg') return visibleText(str(block.input.message) || str(block.input.content));
-      if (part === 'plan') return visibleText(str(block.input.plan));
-      if (part === 'desc') return visibleLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
+      if (part === 'msg') return visibleInput(str(block.input.message) || str(block.input.content));
+      if (part === 'plan') return visibleInput(str(block.input.plan));
+      if (part === 'desc') return visibleInputLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
       if (part === 'hook') {
         for (const { doc: later } of docs) {
           for (const b of blocksOf(later)) if (b.type === 'tool_result' && b.tool_use_id === block.id) {
@@ -593,7 +594,7 @@ function fullPart(docs, part) {
 
 /** The complete command of the first tool call in `docs`, made visible; undefined when there is none. */
 function fullCommand(docs) {
-  for (const { doc } of docs) for (const block of blocksOf(doc)) if (block.type === 'tool_use' && isObject(block.input)) return visibleText(str(block.input.command));
+  for (const { doc } of docs) for (const block of blocksOf(doc)) if (block.type === 'tool_use' && isObject(block.input)) return visibleInput(str(block.input.command));
   return undefined;
 }
 

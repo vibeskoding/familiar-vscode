@@ -3,7 +3,7 @@
 // of the source is left out, decoded or drawn as something else: character references stay as written, links and images show their source,
 // reference definitions, fence info strings and surplus table cells are shown, and the marks of emphasis stay where they may be part of a
 // command. Hidden and controlling characters are visible tokens. Complexity: O(length of the text).
-const { visibleText, HIDDEN } = require('../core/visible-text');
+const { visibleInput, HIDDEN } = require('../core/visible-text');
 const { safeUrl } = require('../core/panel-links');
 
 /** A fence info string that the header of a code box shows whole: one short word. Anything else is shown with its fence lines. */
@@ -75,4 +75,4 @@ function verbatimExtension(escapeHtml) {
 /** The info string a code box of verbatim mode can show in its header, else undefined: the block is then drawn with its fence lines. */
 const headerInfo = (info) => (PLAIN_INFO.test(String(info || '').trim()) ? String(info || '').trim() : undefined);
 
-module.exports = { verbatimExtension, headerInfo, seal, visibleText };
+module.exports = { verbatimExtension, headerInfo, seal, visibleInput };

@@ -12,10 +12,11 @@
   // real line break and matches first. `HIDDEN_SOURCE` is the same set without tab and line feed, for the text views (core/visible-text.js).
   // The set: every default-ignorable code point (soft hyphen, bidirectional and zero-width characters, invisible operators, fillers, tag
   // characters), the line and paragraph separators, the interlinear annotation marks and a lone surrogate. An emoji keeps its variation
-  // selector (a keycap too). The braille blank stays: program output draws with it.
+  // selector (a keycap too). The braille blank is not in it: program output draws with it.
   const HIDDEN_SOURCE = '[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F\\u2028\\u2029\\uFFF9-\\uFFFB\\uD800-\\uDFFF]'
     + '|(?![\\uFE0E\\uFE0F])\\p{Default_Ignorable_Code_Point}|(?<!\\p{Extended_Pictographic})[\\uFE0E\\uFE0F](?!\\u20E3)';
-  const SPECIAL = new RegExp(`\\r\\n|\\u0009|${HIDDEN_SOURCE}`, 'gu');
+  // A card shows what is asked for, so the braille blank, which reads as a space and is none, is a chip too.
+  const SPECIAL = new RegExp(`\\r\\n|\\u0009|\\u2800|${HIDDEN_SOURCE}`, 'gu');
   const MIN_HEX_DIGITS = 4;
 
   /** The hexadecimal code of a code point, upper case, at least four digits. */

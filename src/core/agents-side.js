@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { readLines, openRegular, mapLimit } = require('./util');
 const { toolKind, describeFull, contentText, toolRows } = require('./transcript-items');
-const { visibleLine, visibleText } = require('./visible-text');
+const { visibleText, visibleLine, visibleInput, visibleInputLine } = require('./visible-text');
 const { MainLedger, BLOB_PREFIX, stampOf } = require('./agents-ledger');
 const { bytesBefore } = require('./call-tracker');
 
@@ -40,7 +40,7 @@ function callLine(block) {
   const kind = toolKind(str(block.name));
   const file = str(input.file_path) || str(input.notebook_path) || str(input.path);
   const target = ['read', 'edit', 'write'].includes(kind) && file ? file : describeFull(str(block.name), input, kind) || str(block.name);
-  return { kind, target: visibleLine(target).slice(0, LINE_CHARS) };
+  return { kind, target: visibleInputLine(target).slice(0, LINE_CHARS) };
 }
 
 /** The text a user record carries (a prompt), hidden blocks cut. */
@@ -214,7 +214,7 @@ async function readDetail(file) {
     if (!isObject(doc)) continue;
     if (doc.type === 'user' && prompt === undefined && doc.isMeta !== true) {
       const text = promptOf(doc);
-      if (text) prompt = visibleText(text);
+      if (text) prompt = visibleInput(text);
     }
     if (doc.type !== 'assistant') continue;
     for (const block of blocksOf(doc)) {
@@ -316,7 +316,8 @@ function takeAssistant(doc, items, byCall) {
 
 function shown(k, text) {
   const cut = text.length > ITEM_CHARS;
-  return { k, text: visibleText(cut ? text.slice(0, ITEM_CHARS) : text), ...(cut ? { cut: true } : {}) };
+  const visible = k === 'user' ? visibleInput : visibleText;
+  return { k, text: visible(cut ? text.slice(0, ITEM_CHARS) : text), ...(cut ? { cut: true } : {}) };
 }
 
 module.exports = { readMeta, SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine, FILE_NAME };

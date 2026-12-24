@@ -359,3 +359,11 @@ test('a title, the folded line, the file, the folder and the agent name show hid
   const notice = model.notice({ id: '1766000000000000000-65', sessionId: 's', calls: [{ name: 'Ba​sh', input: { command: 'ls' } }] });
   assert.match(notice.view.input, /^Ba<U\+200B>sh: /);
 });
+
+test('the braille blank and a tool name that carries escapes are shown on a card', () => {
+  const card = make(70, 'Bash', { command: 'ls⠀-a' });
+  assert.equal(card.subject, 'ls<U+2800>-a');
+  const named = make(71, 'mcp__s__\u001b[8m‮run', { q: 'a⠀' });
+  assert.equal(named.view.title.includes('mcp__s__<U+001B>[8m<U+202E>run'), true, named.view.title);
+  assert.match(model.requestDocument('mcp__s__\u001b[8m', { q: 'a⠀' }), /^mcp__s__⟦U\+001B⟧\[8m\n\n--- q\na⟦U\+2800⟧\n$/);
+});

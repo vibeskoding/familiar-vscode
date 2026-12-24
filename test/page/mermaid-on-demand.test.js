@@ -59,3 +59,19 @@ test('the button draws a large diagram; a small one is drawn without it', { skip
     await done();
   }
 });
+
+test('front matter of aliases that name each other cannot hang the page: the small diagram is drawn', { skip }, async () => {
+  const bomb = ['---', 'x0: &a0 {flowchart: 1}', ...many(25, (i) => `x${i + 1}: &a${i + 1} {flowchart: *a${i}, sequence: *a${i}}`), 'config: *a25', 'title: *a25', '---', 'flowchart LR', '  a --> b'];
+  const t = new Transcript();
+  t.user('draw');
+  t.text(fence(bomb));
+  const { page, done } = await open(t, { width: 600 });
+  try {
+    await page.waitFor("document.querySelector('figure.diagram img') || document.querySelector('.diagram-status[data-state=\"error\"]')", { what: 'the diagram or its error', ms: 30000 });
+    assert.equal(await page.evaluate("Boolean(document.querySelector('figure.diagram img'))"), true);
+    const longest = await page.evaluate('Math.max(0, ...window.__long)');
+    assert.ok(longest < LONG_TASK_MS, `a task of ${longest} ms`);
+  } finally {
+    await done();
+  }
+});

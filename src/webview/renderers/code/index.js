@@ -5,6 +5,7 @@
 const { svg } = require('../../../core/panel-icons');
 const { pathOf } = require('../../../core/path-scan');
 const { SIZES } = require('../../../core/panel-tokens');
+const { visibleText } = require('../../../core/visible-text');
 
 /** A block longer than this is laid out in chunks of lines, so that only those near the view cost a layout (`.code-chunk` in transcript.css). */
 const HUGE_CHARS = 40000;
@@ -35,7 +36,8 @@ function codeBox({ text, lang, file, files, digest, t, escapeHtml }) {
   const label = `<span class="code-lang">${hit ? files.html(hit, file, false) : escapeHtml(file || lang)}</span>`;
   const actions = button('code-copy', 'data-act="code-copy"', 'code.copy', svg('copy')) + button('code-wrap', 'data-code="wrap" aria-pressed="true"', 'code.wrap', svg('wrap'))
     + button('code-open', 'data-code="open"', 'code.open', svg('go-to-file'));
-  const body = text.length > HUGE_CHARS ? chunks(text).map((part) => `<span class="code-chunk">${escapeHtml(part)}</span>`).join('') : escapeHtml(text);
+  // A huge block shows control characters as tokens: thousands of them drawn as themselves hold the page for seconds.
+  const body = text.length > HUGE_CHARS ? chunks(visibleText(text)).map((part) => `<span class="code-chunk">${escapeHtml(part)}</span>`).join('') : escapeHtml(text);
   return `<figure class="code wrap"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
     + `<span class="code-actions">${actions}</span></figcaption><pre class="code-body" tabindex="0"><code>${body}</code></pre></figure>\n`;
 }

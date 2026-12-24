@@ -409,6 +409,21 @@ test('a large record is drawn in pages that join to the whole record, on charact
   assert.equal(await s.largePage(0, large.rec, 0), undefined, 'a record that is not of that entry');
 });
 
+test('a tool row shows the braille blank in the input and keeps it in the output; a tool name with escapes is shown', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const b = t.tool('Bash', { command: 'ls\u2800-a', description: 'list\u2800' });
+  t.result(b.id, '\u2800\u28ff');
+  const m = t.tool('mcp__s__\u001b[8m\u202erun', { 'q\u2800': 'a\u2800' });
+  t.result(m.id, 'ok');
+  const { s } = await sessionOf(t);
+  const [, group] = (await s.window(0, 2)).items;
+  const [run, other] = group.rows;
+  assert.deepEqual([run.desc, run.body.cmd, run.body.out], ['list<U+2800>', 'ls<U+2800>-a', '\u2800\u28ff']);
+  assert.equal(other.desc, 'mcp__s__<U+001B>[8m<U+202E>run');
+  assert.deepEqual(other.body.rows, [{ k: 'q<U+2800>', v: 'a<U+2800>' }]);
+});
+
 test('the pages of a large record show hidden characters: a huge tool input cannot reorder or hide its words', async () => {
   const t = new Transcript();
   t.user('a');

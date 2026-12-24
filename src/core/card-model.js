@@ -12,7 +12,7 @@ const logic = require('./card-logic');
 const permissionRules = require('./permission-rules');
 const { copy } = require('./card-copy');
 const { dirParts } = require('./header-dir');
-const { visibleLine } = require('./visible-text');
+const { visibleInputLine } = require('./visible-text');
 
 /**
  * A request whose input text is longer than this is drawn as a large card: the head and the tail of the text, how many characters are
@@ -43,7 +43,7 @@ const PENDING_STATES = Object.freeze(['pending', 'sending', 'notSent', 'checking
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const lines = (value) => value.split(/\r\n|\r|\n/);
 /** `value` as a one-line label of a card: cut at `max`, every hidden or controlling character shown as a token, none dropped. */
-const oneLine = (value, max) => text.cleanDisplay(visibleLine(value), max);
+const oneLine = (value, max) => text.cleanDisplay(visibleInputLine(value), max);
 
 /** Milliseconds since the epoch in a card id (the hook's start time). */
 const idMs = (id) => Math.floor(Number(id.split('-')[0]) / 1e6);

@@ -16,7 +16,7 @@ const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
 const { columnAlignment, cellText } = require('./table-columns');
 const limits = require('./markdown-limits');
-const { verbatimExtension, headerInfo, seal, visibleText } = require('./markdown-verbatim');
+const { verbatimExtension, headerInfo, seal, visibleInput } = require('./markdown-verbatim');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const NEEDS_ESCAPE = /[&<>"']/;
@@ -197,7 +197,7 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       return fallback(text);
     }
   };
-  return verbatim ? (source) => seal(draw(visibleText(source))) : (source) => draw(String(source));
+  return verbatim ? (source) => seal(draw(visibleInput(source))) : (source) => draw(String(source));
 }
 
 /** The source as one paragraph of escaped text (line breaks kept by the stylesheet). */

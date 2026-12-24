@@ -8,6 +8,7 @@ const { COPY: REPORT } = require('../../core/report-copy');
 const { h, markup } = require('../dom');
 const { svg: icon } = require('../../core/panel-icons');
 const { prepareSource, sourceWord } = require('../source-view');
+const { visibleText } = require('../../core/visible-text');
 
 const MAX_ERROR_CHARS = 140;
 const IMAGE_DATA = /^data:image\//;
@@ -75,8 +76,9 @@ function createShell({ spec, trust = 'inline', env }) {
     sourceEl.classList.add('rnd-source');
     const code = sourceEl.querySelector('code');
     if (code) {
-      prepareSource(code, source);
-      if (env.colour) env.colour(code, sourceWord(figure.dataset.kind, figure.dataset.lang));
+      // Control characters as tokens: they are seen, and Chrome takes seconds to lay out thousands of them as themselves. Copy keeps the source.
+      prepareSource(code, visibleText(source));
+      if (env.colour && !onDemand(source)) env.colour(code, sourceWord(figure.dataset.kind, figure.dataset.lang));
     }
     figure.prepend(h('div', { class: classNames(prefix, 'actions') }, toggle, expand, copy), status, box);
     figures.add(figure);

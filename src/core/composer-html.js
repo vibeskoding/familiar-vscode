@@ -16,7 +16,7 @@ function button({ id, icon, label, cls = 'cmp-btn', extra = '', text = '' }) {
 function composerHtml(t) {
   return `<footer class="composer-region" id="composer-region">
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
-  <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
+  <div class="cmp-box" id="cmp-box" data-border="rest" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
     <div class="cmp-sr" id="cmp-shell-live" role="status" aria-live="polite"></div>
     <div class="cmp-shell" id="cmp-shell" hidden>${use('terminal')}<span class="cmp-shell-label">${esc(t('cmp.shell'))}</span><span class="cmp-shell-note" id="cmp-shell-note"></span></div>

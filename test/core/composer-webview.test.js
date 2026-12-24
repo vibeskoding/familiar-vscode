@@ -262,19 +262,21 @@ test('Escape does nothing while idle; a stopped Stop button (disabled) posts not
   assert.equal(off.posted('composer.stop').length, 0);
 });
 
-test('border: danger in bypass and accent in auto only while the box has focus; neutral otherwise (LC-217)', () => {
+test('border: the same edge in every permission mode, "focus" while the box has focus and "rest" otherwise (owner, 2026-12-24)', () => {
   const t = load();
   t.host(SESSION({ mode: 'bypassPermissions' }));
-  assert.equal(t.el('box').dataset.border, 'neutral');
+  assert.equal(t.el('box').dataset.border, 'rest');
   t.el('text').focus();
-  assert.equal(t.el('box').dataset.border, 'danger');
+  assert.equal(t.el('box').dataset.border, 'focus');
   t.el('text').emit('blur');
-  assert.equal(t.el('box').dataset.border, 'neutral');
+  assert.equal(t.el('box').dataset.border, 'rest');
   t.host(SESSION({ mode: 'auto' }));
   t.el('text').focus();
-  assert.equal(t.el('box').dataset.border, 'accent');
+  assert.equal(t.el('box').dataset.border, 'focus');
   t.host(SESSION({ mode: 'plan' }));
-  assert.equal(t.el('box').dataset.border, 'neutral');
+  assert.equal(t.el('box').dataset.border, 'focus');
+  t.el('text').emit('blur');
+  assert.equal(t.el('box').dataset.border, 'rest');
 });
 
 test('the footer shows model and effort, the mode name, the agents chip (singular and plural), the clock and the ring by tone', () => {

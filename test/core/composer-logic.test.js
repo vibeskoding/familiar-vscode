@@ -43,12 +43,10 @@ test('buttons: send, stop and queue by state (FC-SND-02, 03, 07, 08)', () => {
   assert.deepEqual(logic.buttons({ ...base, working: true, hasText: true, sendable: false }), { send: 'off', stop: 'disabled', queue: 'disabled' });
 });
 
-test('border: danger in bypass and accent in auto only while the box has focus, otherwise neutral (FC-CMP-10, LC-217)', () => {
-  assert.equal(logic.borderOf('bypassPermissions', true), 'danger');
-  assert.equal(logic.borderOf('bypassPermissions', false), 'neutral');
-  assert.equal(logic.borderOf('auto', true), 'accent');
-  assert.equal(logic.borderOf('auto', false), 'neutral');
-  for (const mode of ['default', 'acceptEdits', 'plan', undefined, 'constructor']) assert.equal(logic.borderOf(mode, true), 'neutral');
+test('border: one edge in every permission mode, a step stronger only while the box has focus (owner, 2026-12-24)', () => {
+  assert.equal(logic.borderOf(true), 'focus');
+  assert.equal(logic.borderOf(false), 'rest');
+  assert.equal(logic.borderOf(undefined), 'rest');
 });
 
 test('ring: tone at 79, 80, 94 and 95 percent; visible from the threshold; unknown figures give no percent', () => {

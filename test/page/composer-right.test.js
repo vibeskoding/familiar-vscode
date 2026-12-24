@@ -37,6 +37,9 @@ test.after(async () => {
   if (server) await server.close();
 });
 
+// The box's edge in a dark theme (owner, 2026-12-24): Familiar's orange #FF9A1F at 30 % at rest and 55 % with focus, the same in every permission mode.
+const REST = 'color(srgb 1 0.603922 0.121569 / 0.3)';
+const FOCUS = 'color(srgb 1 0.603922 0.121569 / 0.55)';
 const SESSION = (extra = {}) => ({
   type: 'composer.session',
   ...composerSession({ mode: 'bypassPermissions', modes: ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], modeNext: 'auto', clock: { visible: true, state: 'warm', minutes: 60 }, ...extra }),
@@ -89,15 +92,18 @@ test('bypass at 900 px: clock glyph and 60m, crossed shield with the full name, 
   await page.close();
 });
 
-test('the border is danger-coloured in bypass only while the box has focus', { skip }, async () => {
+test('in bypass the border is the faint orange hairline, a step stronger with focus; the label and the crossed shield still say bypass', { skip }, async () => {
   const page = await open(900);
   await page.post(SESSION());
   await page.frames();
   const border = () => q(page, "getComputedStyle(document.getElementById('cmp-box')).borderTopColor");
-  assert.equal(await border(), 'rgb(60, 60, 60)');
+  assert.equal(await border(), REST);
   await q(page, "document.getElementById('cmp-text').focus(), true");
   await page.frames();
-  assert.equal(await border(), 'rgb(247, 92, 102)');
+  assert.equal(await border(), FOCUS);
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-mode')).color"), 'rgb(255, 177, 176)', 'the bypass ink on the mode label');
+  assert.equal(await visible(page, '#cmp-mode .icon-off'), true, 'the crossed shield');
+  assert.equal(await q(page, "document.getElementById('cmp-mode-name').textContent"), 'Bypass permissions');
   await shot(page, 900, 'cmpR-900-bypass-focus.png');
   await page.close();
 });
@@ -233,11 +239,11 @@ test('narrow footer at 400 px: nothing overflows the box; the mode takes its sho
   await page.close();
 });
 
-test('unfocused bypass is neutral; typed text enables Send; the chips row (ring, agents) keeps the 12 px footer text', { skip }, async () => {
+test('unfocused bypass draws the resting hairline; typed text enables Send; the chips row (ring, agents) keeps the 12 px footer text', { skip }, async () => {
   const page = await open(900);
   await page.post(SESSION({ tokens: { used: 150000, limit: 200000 }, agents: 1 }));
   await page.frames();
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-box')).borderTopColor"), 'rgb(60, 60, 60)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-box')).borderTopColor"), REST);
   await shot(page, 900, 'cmpR-900-bypass-unfocused-chips.png');
   for (const id of ['cmp-model-name', 'cmp-model-effort', 'cmp-mode-name', 'cmp-clock-text']) assert.equal(await q(page, `getComputedStyle(document.getElementById('${id}')).fontSize`), '12px', id);
   await q(page, "(() => { const t = document.getElementById('cmp-text'); t.focus(); t.value = 'Fix the parser'; t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
@@ -247,12 +253,12 @@ test('unfocused bypass is neutral; typed text enables Send; the chips row (ring,
   await page.close();
 });
 
-test('colour pass: under a dark theme the bypass roles are the measured values; under a light theme and high contrast they stay the theme variables', { skip }, async () => {
+test('colour pass: under a dark theme the bypass roles are the measured values; under a light theme and high contrast they stay the theme variables; the focused edge is the orange hairline (the focus colour in high contrast)', { skip }, async () => {
   const roles = (page) => q(page, `(() => { const c = (id, p) => getComputedStyle(document.getElementById(id))[p]; return [c('cmp-mode', 'color'), c('cmp-send', 'color'), c('cmp-send', 'backgroundColor'), c('cmp-clock-text', 'color'), c('cmp-box', 'borderTopColor'), getComputedStyle(document.getElementById('cmp-text'), '::placeholder').color]; })()`);
   for (const [theme, expected] of [
-    ['vscode-dark', ['rgb(255, 177, 176)', 'rgb(182, 73, 81)', 'rgb(64, 40, 42)', 'rgb(152, 152, 153)', 'rgb(247, 92, 102)', 'rgb(152, 152, 153)']],
-    ['vscode-light', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)', 'rgb(152, 152, 152)']],
-    ['vscode-dark+hc', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(190, 17, 0)', 'rgb(152, 152, 152)']],
+    ['vscode-dark', ['rgb(255, 177, 176)', 'rgb(182, 73, 81)', 'rgb(64, 40, 42)', 'rgb(152, 152, 153)', FOCUS, 'rgb(152, 152, 153)']],
+    ['vscode-light', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'color(srgb 0.729412 0.423529 0 / 0.55)', 'rgb(152, 152, 152)']],
+    ['vscode-dark+hc', ['rgb(248, 81, 73)', 'rgb(248, 81, 73)', 'rgba(0, 0, 0, 0)', 'rgb(157, 157, 157)', 'rgb(0, 120, 212)', 'rgb(152, 152, 152)']],
   ]) {
     const page = await open(900, theme === 'vscode-dark+hc' ? 'vscode-dark' : theme, theme === 'vscode-dark+hc' ? 'vscode-high-contrast' : '');
     await page.post(SESSION());

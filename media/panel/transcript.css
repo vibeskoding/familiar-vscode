@@ -151,9 +151,9 @@
 
 /* Stuck prompt (FC-TRN-16, LC-263 to LC-265): the user's own bubble held at the top, right-aligned on the column, hugging its text up to the
    bubble cap, one line until its chevron opens it (UI overhaul). A zero-height sticky anchor, so showing or hiding it never moves the rows. Only
-   the bubble floats (owner, 2026-12-24): no band and no divider behind it, so the conversation stays in view and scrolls under and beside it; its
-   own fill is opaque and a soft shadow lifts it off the text below. The next prompt's item pushes the wrap out as it arrives, so it is gone when a
-   jump to that prompt lands. */
+   the bubble floats (owner, 2026-12-24): no band and no divider behind it, so the conversation stays in view and scrolls under and beside it; it
+   is frosted glass, the text below softly visible through it, and a soft shadow lifts it off the list. The next prompt's item pushes the wrap out
+   as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
   /* The sticky edge is the scroller's content edge, which the header-height padding already puts under the header. */
@@ -201,18 +201,22 @@
   border: var(--familiar-divider-width) solid;
   border-color: var(--cmp-edge, var(--familiar-widget-border));
   border-radius: var(--familiar-tx-bubble-radius);
-  /* The bubble fill laid over the panel fill, so a translucent theme colour never lets the text below show through. */
-  background: linear-gradient(var(--familiar-bubble-bg), var(--familiar-bubble-bg)), var(--familiar-bg);
+  /* Frosted glass (owner, 2026-12-24): part of the bubble fill, the text that scrolls under it blurred behind. */
+  background: color-mix(in srgb, var(--familiar-bubble-bg) var(--familiar-frost-keep), transparent);
+  backdrop-filter: blur(var(--familiar-frost-blur));
   color: var(--familiar-muted);
   font: inherit;
   font-size: var(--familiar-tx-quiet-size);
   text-align: start;
   cursor: pointer;
-  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
 }
 
-/* High contrast: a theme there has no shadow colour; the border alone is the bubble's edge. */
+/* High contrast: a theme there has no shadow colour and wants solid surfaces: the bubble fill laid over the panel fill, so nothing below shows through,
+   no blur, and the border alone is the bubble's edge. */
 body.vscode-high-contrast .pinned-bar {
+  background: linear-gradient(var(--familiar-bubble-bg), var(--familiar-bubble-bg)), var(--familiar-bg);
+  backdrop-filter: none;
   box-shadow: none;
 }
 
@@ -2236,9 +2240,9 @@ button.shell-label:focus-visible {
   color: var(--familiar-error);
 }
 
-/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's edge in its current
-   colour (panel.css; owner, 2026-12-24: the widget border blended in) and a two-layer shadow, so they never read as part of the table or code under
-   them. A dark page hides a shadow, so there the fill is lifted. A page with no composer keeps the widget edge. */
+/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's soft orange edge in
+   its current strength (panel.css; owner, 2026-12-24: the widget border blended in) and a two-layer shadow, so they never read as part of the table
+   or code under them. A dark page hides a shadow, so there the fill is lifted. A page with no composer keeps the widget edge. */
 .tx-selbar,
 .tx-notice,
 .copy-menu {

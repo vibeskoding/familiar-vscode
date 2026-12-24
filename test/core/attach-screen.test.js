@@ -17,6 +17,12 @@ function fake() {
 const launch = { file: '/bin/sh', args: [], env: {}, cols: 60, rows: 30 };
 const bytes = (lines) => Buffer.from(`\x1b[?1049h\x1b[H\x1b[2J${lines.join('\r\n')}`);
 const wait = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
+/** How long a loaded machine may take to parse the chunks before the first render; a bound, not an expectation. */
+const FIRST_RENDER_BOUND_MS = 5000;
+/** Waits until `done()` holds, polling every few ms, for at most FIRST_RENDER_BOUND_MS. */
+async function until(done) {
+  for (const end = Date.now() + FIRST_RENDER_BOUND_MS; !done() && Date.now() < end;) await wait(5);
+}
 
 function reader(options = {}) {
   const child = fake();
@@ -31,6 +37,8 @@ function reader(options = {}) {
 test('it reports the reply on the screen, once per render interval however many chunks arrive', async () => {
   const r = reader();
   for (const chunk of [bytes(f.screen([f.said('One')])), bytes(f.screen([f.said('One two')]))]) r.child.stdout.emit('data', chunk);
+  // The terminal parses the chunks before the render timer starts: on a loaded machine that can take longer than a fixed wait.
+  await until(() => r.replies.length > 0);
   await wait();
   assert.deepEqual(r.replies, ['One two']);
   r.screen.stop();

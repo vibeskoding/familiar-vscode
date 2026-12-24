@@ -70,7 +70,7 @@ describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
     if (!working) makeIdle(row);
     session.setAgent(row.id, { compactMs: COMPACT_MS });
     page = await PanelPage.open(row);
-    await page.wait('the composer to know the session is live', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
+    await page.composerReady('the composer to know the session is live');
     return page;
   }
 

@@ -121,6 +121,28 @@ test('one read at a time: triggers during a read join it, and a forced one queue
   assert.deepEqual(state.applied, ['one', 'two']);
 });
 
+// A forced read is a request for figures read after the call: the read in progress may have read the transcript before the change that asked.
+test('a forced trigger during a read resolves only once the read queued after it has applied; a plain one joins the read in progress', async (t) => {
+  const gate = pending();
+  const { poller, state } = setup(t, { reader: gate.reader });
+  const first = poller.trigger();
+  let joined = false;
+  let forced = false;
+  poller.trigger().then(() => { joined = true; });
+  poller.trigger({ force: true }).then(() => { forced = true; });
+  gate.release('before the change');
+  await first;
+  await flush();
+  assert.equal(joined, true, 'a plain trigger resolves with the read it joined');
+  assert.equal(forced, false, 'the forced trigger waits for the next read');
+  assert.equal(state.calls.length, 2);
+  gate.release('after the change');
+  await flush();
+  await flush();
+  assert.equal(forced, true);
+  assert.deepEqual(state.applied, ['before the change', 'after the change']);
+});
+
 test('a failed read keeps the last figures and waits a minute before the next, and a success goes back to the poll interval', async (t) => {
   let fail = false;
   const { poller, state, advance } = setup(t, { reader: () => (fail ? Promise.reject(new Error('read timed out')) : Promise.resolve('ok')) });

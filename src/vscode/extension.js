@@ -212,10 +212,11 @@ function activate(context) {
     life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
-    // Open terminal shows the user's own attach (the one Open in Terminal of the list shows too), at the size of the editor's terminal.
+    // Open terminal shows the user's own attach (the one Open in Terminal of the list shows too), at the size of the editor's terminal. It opens in
+    // the terminal panel, so the chat tab stays in view beside it: a command's screen step says there to close it here or press Esc there.
     showAttach: async ({ jobId, cwd, row }) => {
       const key = `attach:${jobId}`;
-      const terminal = await terminals.open(key, `claude · ${model.labelOf(row || { id: jobId })}`, ['attach', jobId], cwd);
+      const terminal = await terminals.open(key, `claude · ${model.labelOf(row || { id: jobId })}`, ['attach', jobId], cwd, { panel: true });
       return terminal ? { isClosed: () => terminal.exitStatus !== undefined || !terminals.has(key) } : undefined;
     },
   });

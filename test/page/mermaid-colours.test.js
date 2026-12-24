@@ -52,7 +52,8 @@ test('a gantt chart is drawn with the measured dark colours, again with the ligh
     for (const colour of ['#2D455F', '#57A3F8', '#EF8773', '#262729', '#503733']) assert.ok(dark.toUpperCase().includes(colour), `${colour} in the dark drawing`);
     assert.doesNotMatch(dark, /#ECECFF|#9370DB|#FF0000/i, 'no library default');
     const box = await page.evaluate("(() => { const cs = getComputedStyle(document.querySelector('figure.diagram')); return [cs.paddingTop, cs.paddingBottom, cs.borderTopLeftRadius]; })()");
-    assert.deepEqual(box, ['30px', '21px', '7px'], 'the box is unchanged');
+    // docs/ui-standard.md section 7: the box of a fenced block, its actions in a header row instead of a 30 px band (as mermaid-page.test.js).
+    assert.deepEqual(box, ['0px', '12px', '8px'], 'the box is unchanged');
     // Drawn at scale 1: the image is as wide as its natural size (the box's inner width less 30 each side), so bars are 21 high on a 26 pitch and text is 14 px, as configured.
     const scale = await page.evaluate("(() => { const img = document.querySelector('figure.diagram .diagram-box img'); const f = document.querySelector('figure.diagram'); return [img.getBoundingClientRect().width, f.clientWidth, Number(/viewBox=\"0 0 ([\\d.]+)/.exec(decodeURIComponent(img.src.split(',')[1]))[1])]; })()");
     assert.ok(Math.abs(scale[0] - scale[2]) < 1 && Math.abs(scale[1] - scale[2] - 60) < 1, `gantt image ${scale[0]} wide = viewBox ${scale[2]} = box ${scale[1]} minus 30 each side`);

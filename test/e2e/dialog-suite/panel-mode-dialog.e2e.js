@@ -38,7 +38,7 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
     seed(row, build);
     makeIdle(row);
     page = await PanelPage.open(row);
-    await page.wait('the composer to know the session is live', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
+    await page.composerReady('the composer to know the session is live');
     return page;
   }
 

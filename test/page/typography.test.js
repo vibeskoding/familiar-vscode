@@ -318,7 +318,7 @@ test('design review: the dark transcript at 900 px and the computed text styles 
   }
 });
 
-test('LC-242, 240, 243, 247: 18 from a table to the next line centre, 45 clear under the last item, an opaque pinned bubble with the composer border and a shadow and no band (no shadow in high contrast), a 5 px scrollbar without arrows', { skip }, async () => {
+test('LC-242, 240, 243, 247: 18 from a table to the next line centre, 45 clear under the last item, a frosted pinned bubble with the composer border and a shadow and no band (opaque with no blur or shadow in high contrast), a 5 px scrollbar without arrows', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
@@ -342,8 +342,8 @@ test('LC-242, 240, 243, 247: 18 from a table to the next line centre, 45 clear u
       const s = getComputedStyle(bar);
       const out = {
         clear: scroller.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom,
-        barBg: s.backgroundColor, barImage: s.backgroundImage, barBorder: s.borderTopWidth, shadow: s.boxShadow, wrapBg: getComputedStyle(wrap).backgroundColor,
-        contrast: (() => { document.body.classList.add('vscode-high-contrast'); const c = getComputedStyle(bar); const out = { border: c.borderTopWidth, shadow: c.boxShadow }; document.body.classList.remove('vscode-high-contrast'); return out; })(),
+        barBg: s.backgroundColor, barBlur: s.backdropFilter, barBorder: s.borderTopWidth, shadow: s.boxShadow, wrapBg: getComputedStyle(wrap).backgroundColor,
+        contrast: (() => { document.body.classList.add('vscode-high-contrast'); const c = getComputedStyle(bar); const out = { border: c.borderTopWidth, shadow: c.boxShadow, image: /^linear-gradient/.test(c.backgroundImage), blur: c.backdropFilter }; document.body.classList.remove('vscode-high-contrast'); return out; })(),
         bar: getComputedStyle(scroller, '::-webkit-scrollbar').width,
         button: getComputedStyle(scroller, '::-webkit-scrollbar-button').display,
       };
@@ -353,12 +353,13 @@ test('LC-242, 240, 243, 247: 18 from a table to the next line centre, 45 clear u
       return out;
     })()`);
     assert.ok(end.clear >= 45 - TOLERANCE, `clear space under the last item: ${end.clear}`);
-    assert.match(end.barImage, /linear-gradient/, 'the bubble fill lies over the panel fill');
-    assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)', 'the panel fill is opaque');
+    // Frosted glass (owner, 2026-12-24): a translucent bubble fill over a backdrop blur; its contrast over the text below is measured in bottom-edge.test.js.
+    assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)', 'the bubble has a fill');
+    assert.equal(end.barBlur, 'blur(10px)', 'the text that scrolls under the bubble is blurred');
     assert.equal(end.barBorder, '1px', 'the composer box\'s edge (owner, 2026-12-24; the colour is pinned in bottom-edge.test.js)');
     assert.notEqual(end.shadow, 'none', 'a soft shadow lifts the bubble off the conversation');
     assert.equal(end.wrapBg, 'rgba(0, 0, 0, 0)', 'no band behind the bubble: the conversation shows around it');
-    assert.deepEqual(end.contrast, { border: '1px', shadow: 'none' }, 'high contrast: a border instead of the shadow');
+    assert.deepEqual(end.contrast, { border: '1px', shadow: 'none', image: true, blur: 'none' }, 'high contrast: a border instead of the shadow, the bubble fill laid over the panel fill, no blur');
     assert.equal(end.bar, '5px');
     assert.equal(end.button, 'none');
   } finally {

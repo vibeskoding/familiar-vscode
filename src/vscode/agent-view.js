@@ -4,7 +4,6 @@
 // because the CLI reads a folder's own `.claude/settings*.json` only when it runs there. The card's choices: Turn On (only when the switch is in a user
 // settings file Familiar can write safely, and only on a click), Keep It Off (remembered for every window; the card shrinks to one line; Set Up undoes
 // it), Open That File, Refresh. The rules live in src/core/agent-view.js.
-const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
@@ -14,6 +13,8 @@ const core = require('../core/agent-view');
 const claudeSettings = require('../core/claude-settings');
 const compactWindow = require('../core/compact-window');
 const panelTrust = require('../core/panel-trust');
+const ids = require('../core/ids');
+const safePath = require('../core/safe-path');
 
 const KEPT_OFF_KEY = 'familiar.agentView.keptOff';
 const CONTEXT = Object.freeze({ state: 'familiar.agentView', off: 'familiar.agentViewOff', keptOff: 'familiar.agentViewKeptOff' });
@@ -86,8 +87,20 @@ class AgentView {
    * outside the workspace gets the home state, and a `--bg` the CLI refuses there still marks it off (`noteRefusal`).
    */
   layersAt(cwd) {
-    const trusted = cwd === this.home || panelTrust.folderTrust(cwd, { workspaceTrusted: this.trusted() === true, folders: this.folders() }) === panelTrust.TRUSTED;
-    return core.readLayers({ configDir: this.configDir, cwd, trusted, managedDir: this.managedDir, home: this.home }).catch(() => []);
+    return core.readLayers({ configDir: this.configDir, cwd, roots: this.rootsOf(cwd), managedDir: this.managedDir, home: this.home }).catch(() => []);
+  }
+
+  /**
+   * The folders a folder's own files may be resolved within: the open workspace folders that hold `cwd` (when the window's trust covers it,
+   * panel-trust.js `folderTrust`) and the home folder; only the home folder for the home folder itself; none for any other `cwd`, which then reads
+   * no project file. `cwd` itself is never a root: a `cwd` that is a link to a share would make the share trusted. Pure, no file system call. O(folders).
+   */
+  rootsOf(cwd) {
+    if (!cwd) return [];
+    if (key(cwd) === key(this.home)) return [this.home];
+    const folders = this.folders().filter((f) => typeof f === 'string' && f);
+    if (panelTrust.folderTrust(cwd, { workspaceTrusted: this.trusted() === true, folders }) !== panelTrust.TRUSTED) return [];
+    return [...folders.filter((f) => ids.isInside(cwd, f)), this.home];
   }
 
   /** `{ state, file }` in `cwd`: a recent refusal there, else its own files over the home folder state. One read of up to four small files. */
@@ -209,7 +222,9 @@ class AgentView {
   /** Open the settings file that turns it off; for an unknown source, the user settings file to check. The user edits it; Familiar does not. */
   async openFile() {
     const user = path.join(this.configDir, 'settings.json');
-    const file = this.file || (this.state === core.STATES.offUnknown && fs.existsSync(user) ? user : undefined);
+    // The user file is looked at only as the readers do (realpathNoShare): it can be a link, and a link can lead to a share.
+    const reached = this.state === core.STATES.offUnknown ? await safePath.realpathNoShare(user, [this.configDir, this.home]).catch(() => undefined) : undefined;
+    const file = this.file || (reached ? user : undefined);
     if (!file) {
       this.explain();
       return;

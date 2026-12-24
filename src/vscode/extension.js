@@ -32,6 +32,7 @@ const { Tabs } = require('./tabs');
 const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const agentViewState = require('./agent-view');
+const safePath = require('../core/safe-path');
 const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
@@ -541,7 +542,10 @@ function activate(context) {
     if (switches.refuseIfOff(switches.ATTACH)) return;
     // Nothing is listed while agent view is off, so the palette offers the saved conversations of the open folders.
     const s = arg && arg.session ? arg.session : await pickSaved();
-    if (s && ids.isSessionId(s.sessionId)) await terminals.open(`resume:${s.sessionId}`, `claude · ${model.labelOf(s)}`, ['--resume', s.sessionId], s.cwd);
+    if (!s || !ids.isSessionId(s.sessionId)) return;
+    // The session's folder comes from its records: it is looked at only through realpathNoShare (open folders and home), never as written.
+    const cwd = ids.isAbsolutePath(s.cwd) ? await safePath.realpathNoShare(s.cwd, [...folders(), os.homedir()]).catch(() => undefined) : undefined;
+    await terminals.open(`resume:${s.sessionId}`, `claude · ${model.labelOf(s)}`, ['--resume', s.sessionId], cwd);
   };
 
   /** New Session in this window's folder: the Familiar panel, or with familiar.officialPanel.enabled on, the Claude Code panel (a terminal when that extension is missing). */

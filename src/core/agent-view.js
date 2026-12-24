@@ -16,6 +16,7 @@ const path = require('path');
 const claudeSettings = require('./claude-settings');
 const safePath = require('./safe-path');
 const { isNetworkPath } = require('./path-scan');
+const panelTrust = require('./panel-trust');
 const compactWindow = require('./compact-window');
 
 const SETTING = 'disableAgentView';
@@ -64,8 +65,8 @@ const BOM = '\ufeff';
  * followed only through safe-path.js `realpathNoShare` with the user's own folders `roots`: every component is looked at with `lstat` and
  * `readlink` before anything follows it (chains and loops included, at most 40 links), and a link that leads to a network place outside those
  * folders makes the file unreadable, so no `realpath`, `stat` or `open` ever reaches a share (on Windows that alone sends the user's credentials).
- * The read itself is bounded like every settings read (claude-settings.js `boundedText`: size, a regular file, a time limit). `{ json, link, bom }`,
- * `json` undefined when missing, unreachable or unreadable; `link`: the file was reached through a link. Never throws. O(components + file size).
+ * The read itself is bounded like every settings read (claude-settings.js `boundedText`: size, a regular file, a time limit). `{ json, link, bom, real }`,
+ * `json` undefined when missing, unreachable or unreadable; `link`: the file was reached through a link; `real`: where it is (absent when unreachable). Never throws. O(components + file size).
  */
 async function readSettingsFile(file, roots, { fsApi, p = path } = {}) {
   const real = await safePath.realpathNoShare(file, roots, { fsApi, p }).catch(() => undefined);
@@ -75,41 +76,50 @@ async function readSettingsFile(file, roots, { fsApi, p = path } = {}) {
     const text = await claudeSettings.boundedText(real);
     const bom = text.startsWith(BOM);
     const json = JSON.parse(bom ? text.slice(BOM.length) : text);
-    return { json: isObject(json) ? json : undefined, link, bom };
+    return { json: isObject(json) ? json : undefined, link, bom, real };
   } catch {
-    return { json: undefined, link, bom: false };
+    return { json: undefined, link, bom: false, real };
   }
 }
 
-/** The project files of `cwd` that may be read: none for a folder that is itself on the network; else the existing ones that do not lead to a share outside `roots` (safe-path.js `filesWithin`). */
-async function projectFiles(cwd, roots, { fsApi, p = path } = {}) {
-  if (isNetworkPath(cwd)) return [];
-  const named = [['local', p.join(cwd, '.claude', 'settings.local.json')], ['project', p.join(cwd, '.claude', 'settings.json')]];
+/**
+ * The project files of working folder `cwd` that may be read, built from where `cwd` really is: nothing for a folder written as a network path; else
+ * `cwd` is resolved with `realpathNoShare` against `roots` (the open workspace folder that holds it, and the home folder; never `cwd` itself, so a
+ * `cwd` that is a link to a share is not gone to), it must still lie inside a root once both are resolved (panel-trust.js `rootTrusted`), and the two
+ * candidates under the resolved folder pass `filesWithin` before anything else touches them. `[[scope, file]]`. O(roots + components).
+ */
+async function projectFiles(cwd, roots, { fsApi, p = path, platform = p === path.win32 ? 'win32' : process.platform } = {}) {
+  if (!cwd || !roots.length || isNetworkPath(cwd)) return [];
+  const realpath = (abs, trusted) => safePath.realpathNoShare(abs, trusted, { fsApi, p });
+  if (!await panelTrust.rootTrusted(cwd, roots, { platform, realpath })) return [];
+  const real = await realpath(cwd, roots).catch(() => undefined);
+  if (!real) return [];
+  const named = [['local', p.join(real, '.claude', 'settings.local.json')], ['project', p.join(real, '.claude', 'settings.json')]];
   const kept = new Set(await safePath.filesWithin(named.map(([, file]) => file), roots, { fsApi, p }).catch(() => []));
   return named.filter(([, file]) => kept.has(file));
 }
 
 /**
  * The layers the CLI reads in working folder `cwd`, highest first: the managed documents of `managedDir`, then `cwd`'s `.claude/settings.local.json`
- * and `.claude/settings.json` (only when `trusted`; never the user file twice when `cwd` is the home folder), then the user file of `configDir`.
- * Project files may follow links only within `cwd` and `home`, the user file only within `configDir` and `home` (a `~/dotfiles` link keeps working).
- * Each `{ scope, file, json, link, bom, writable }`; `writable` (user file only): Familiar's safe writer can change it in place (no byte order mark,
- * not a link out of the Claude Code folder). `fsApi` and `p` are test seams for the project files (safe-path.js). Reads only. O(files x components).
+ * and `.claude/settings.json` (only when the caller gives `roots`, the trusted folders that hold `cwd`; see `projectFiles`), then the user file of
+ * `configDir`, which may follow links within `configDir` and `home` (a `~/dotfiles` link keeps working). A project file that is the user file itself
+ * (the home folder as `cwd`) is left out. Each `{ scope, file, json, link, bom, writable }`; `writable` (user file only): Familiar's safe writer can
+ * change it in place (no byte order mark, not a link out of the Claude Code folder). `fsApi`, `p` are test seams for the project files. Reads only.
+ * O(files x components).
  */
-async function readLayers({ configDir, cwd, trusted = false, managedDir, home = os.homedir(), fsApi, p }) {
+async function readLayers({ configDir, cwd, roots = [], managedDir, home = os.homedir(), fsApi, p }) {
   const user = path.join(configDir, 'settings.json');
-  const own = cwd && trusted ? await projectFiles(cwd, [cwd, home], { fsApi, p }) : [];
-  const [managed, ...files] = await Promise.all([
+  const [managed, own, userRead] = await Promise.all([
     compactWindow.managedDocs(managedDir).catch(() => []),
-    ...own.filter(([, file]) => path.resolve(file) !== path.resolve(user)).map(async ([scope, file]) => ({ scope, file, ...await readSettingsFile(file, [cwd, home], { fsApi, p }) })),
-    readSettingsFile(user, [configDir, home]).then(async (read) => ({
-      scope: 'user', file: user, ...read,
-      // Asked only of a file that was reached: `targetOf` follows the same links, which realpathNoShare has just checked.
-      writable: read.json !== undefined && !read.bom && Boolean(await claudeSettings.targetOf(user, configDir)),
-    })),
+    projectFiles(cwd, roots, { fsApi, p }),
+    readSettingsFile(user, [configDir, home]),
   ]);
+  const project = await Promise.all(own.map(async ([scope, file]) => ({ scope, file, ...await readSettingsFile(file, roots, { fsApi, p }) })));
+  // Asked only of a file that was reached: `targetOf` follows the same links, which realpathNoShare has just checked.
+  const writable = userRead.json !== undefined && !userRead.bom && Boolean(await claudeSettings.targetOf(user, configDir));
+  const layers = [...project.filter((l) => !userRead.real || l.real !== userRead.real), { scope: 'user', file: user, ...userRead, writable }];
   // A later managed document wins over an earlier one, so the last is looked at first.
-  return [...managed.slice().reverse().map((json) => ({ scope: 'managed', json })), ...files];
+  return [...managed.slice().reverse().map((json) => ({ scope: 'managed', json })), ...layers.map(({ real, ...l }) => l)];
 }
 
 /**

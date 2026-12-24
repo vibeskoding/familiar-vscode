@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - Copy link in the chat panel, the plan review tab and the preview tab: hovering or focusing a web address or a file path shows a small copy button at its end. It copies the real address (its tooltip shows it, so a label that names another site is visible) or the absolute path with its line, shows the check mark like the other Copy buttons, and never opens the link. Tab from the link reaches it; Ctrl+C (Cmd+C on a Mac) on a focused link copies it too. Right-click on a link adds **Copy Link**, or **Copy Path** and **Copy Relative Path**, next to Cut, Copy and Paste (new commands `familiar.copyLink`, `familiar.copyLinkPath`, `familiar.copyLinkRelativePath`; 67 commands and 26 settings in total).
 
+### Security
+
+- A side question (`/btw`) can no longer run any tool: the CLI itself refuses every call, whatever your or the folder's allow rules and hooks permit. Before, only the question asked it not to.
+- Opening a diff of a long session no longer holds up Visual Studio Code while the file is rebuilt.
 ### Changed
 
 - With a Claude Code CLI version Familiar has not verified (the CLI updates itself), the once-per-version notice now says in one line which features are off and why: Rewind, the card buttons that type into a waiting session, and the line-by-line reply (Linux and macOS).

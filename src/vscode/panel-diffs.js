@@ -65,16 +65,17 @@ class DiffStore {
 class PanelDiffs {
   /**
    * `trustOf(cwd)` (panel-trust verdict). Test seams: `transcriptFile(entry)` (default: the session's file under the Claude config folder),
-   * `addedDirs(entry)` (folders added to the session, default none), `readDisk` (`diffrebuild.readInside`), `store`.
+   * `addedDirs(entry)` (folders added to the session, default none), `readDisk` (`diffrebuild.readInside`), `store`. `signal` stops a rebuild in flight.
    */
   constructor({
-    trustOf, configDir = () => host.configDir(), transcriptFile, addedDirs = () => [], readDisk = diffrebuild.readInside, store = new DiffStore(),
+    trustOf, configDir = () => host.configDir(), transcriptFile, addedDirs = () => [], readDisk = diffrebuild.readInside, store = new DiffStore(), signal,
   }) {
     this.trustOf = trustOf;
     this.transcriptFile = transcriptFile || ((entry) => sources.transcriptOf(entry.state.sessionId, entry.state.cwd, configDir()));
     this.addedDirs = addedDirs;
     this.readDisk = readDisk;
     this.store = store;
+    this.signal = signal;
     // The plan of an entry's transcript with the file's size and time it was read at: read again only when the file changed.
     this.plans = new WeakMap();
     this.busy = new WeakSet();
@@ -138,7 +139,8 @@ class PanelDiffs {
   /** Open the diff of the tool call `id`. */
   async openCall(entry, id) {
     const planned = await this.planOf(entry);
-    const diff = planned ? await diffrebuild.diffOfCall(planned, id, { readDisk: this.diskFor(entry) }) : undefined;
+    const diff = planned ? await diffrebuild.diffOfCall(planned, id, { readDisk: this.diskFor(entry), signal: this.signal }) : undefined;
+    if (this.signal && this.signal.aborted) return;
     if (!diff) {
       notify.info(panelCopy.copy('diff.none'));
       return;
@@ -166,7 +168,7 @@ class PanelDiffs {
       if (!planned || planned.files.size === 0) return undefined;
       const resources = [];
       for (const group of planned.files.values()) {
-        const diff = await diffrebuild.diffOfFile(planned, group, { readDisk: this.diskFor(entry) });
+        const diff = await diffrebuild.diffOfFile(planned, group, { readDisk: this.diskFor(entry), signal: this.signal });
         if (!diff) continue;
         const [left, right] = [this.store.put(diff.before), this.store.put(diff.after)].map((k) => this.store.uriOf(k, diff.file));
         const created = group.ops[0].created && group.ops[0].tool === 'Write';

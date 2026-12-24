@@ -197,7 +197,7 @@ class ChatPanels {
       open: (bookmark) => this.openBookmark(bookmark),
       afterChange: (bookmark) => this.bookmarkPanes.syncGlyphs(bookmark.session),
     });
-    this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, ...diffOptions });
+    this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, signal: life.signal, ...diffOptions });
     this.readEdits = readEdits || ((entry) => this.diffs.summaryOf(entry));
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry) => this.onReady(entry))

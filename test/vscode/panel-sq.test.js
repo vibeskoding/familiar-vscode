@@ -50,7 +50,7 @@ test('a typed /btw with a question opens the popup, asks a fork that is never sa
     assert.equal(calls[0].file, '/fake/claude');
     assert.equal(calls[0].options.cwd, DOCS);
     assert.ok(calls[0].options.timeoutMs > 0 && calls[0].options.group === true, 'bounded, and the CLI children end with it');
-    for (const flag of ['-p', '--fork-session', '--no-session-persistence']) assert.ok(calls[0].args.includes(flag), flag);
+    for (const flag of ['-p', '--fork-session', '--no-session-persistence', '--settings']) assert.ok(calls[0].args.includes(flag), flag);
     assert.equal(calls[0].args[calls[0].args.indexOf('--resume') + 1], sid(1));
     assert.ok(calls[0].args.at(-1).endsWith('why that file?'));
   } finally {

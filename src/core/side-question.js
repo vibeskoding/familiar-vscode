@@ -1,10 +1,12 @@
 'use strict';
 // The side question (the CLI's /btw) of the Familiar chat panel (no `vscode` import; contract FC-SQ-01 to 08). The CLI answers /btw only
 // on its own screen: nothing is written to the transcript or to any file (spike 2026-12-22, spikes/btw), so the host asks the question
-// itself with a fork that is never saved: `claude -p --resume <id> --fork-session --no-session-persistence --permission-mode dontAsk`.
+// itself with a fork that is never saved: `claude -p --resume <id> --fork-session --no-session-persistence --permission-mode dontAsk
+// --settings <TOOL_BLOCK>`.
 // Measured on CLI 2.1.348 with a haiku session: the answer came in about 6 s, the session's transcript and folder were unchanged, and the
 // prompt cache of the session was read (50,770 tokens read against 4,954 written; a variant with its own tool list or system prompt
-// missed the cache and cost 11 times more), so the instruction travels in the question, not in a changed prompt or tool list.
+// missed the cache and cost 11 times more), so the instruction travels in the question, not in a changed prompt or tool list, and the
+// tools are refused when they are called, not removed (`--tools ""` and `--disallowedTools "*"` remove them).
 // This file holds the rules and the per-session store of exchanges; every dependency (the runner, the timers) is injected.
 
 /** The Undo bar of Clear stays this long (FC-SQ-07). */
@@ -21,9 +23,22 @@ function validate(raw) {
   return text ? { ok: true, text } : { ok: false, reason: 'empty' };
 }
 
-/** The CLI arguments that answer `question` from session `sessionId` without saving anything and without tools. */
+/**
+ * The CLI settings of a side question: every tool call is refused by the CLI itself, so no allow rule, allow hook or default of the user
+ * or the folder lets one run, while the tool list and the system prompt stay as the session has them.
+ * - `ask: ['*']` makes every call need a prompt, which `--permission-mode dontAsk` refuses; it holds when hooks are turned off.
+ * - The PreToolUse hook exits 2 (blocks the call, in any shell) and holds when only an organisation's permission rules apply.
+ * Checked on CLI 2.1.348 and 2.1.357 (2026-12-24). The CLI ignores the whole value without a message if it cannot validate it, so a
+ * change here needs that check again. https://code.claude.com/docs/en/permissions and /hooks.
+ */
+const TOOL_BLOCK = JSON.stringify({
+  permissions: { ask: ['*'] },
+  hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'exit 2', onFailure: 'block' }] }] },
+});
+
+/** The CLI arguments that answer `question` from session `sessionId` without saving anything and with every tool refused. */
 function buildArgs(sessionId, question) {
-  return ['-p', '--resume', sessionId, '--fork-session', '--no-session-persistence', '--permission-mode', 'dontAsk', '--output-format', 'json', INSTRUCTION + question];
+  return ['-p', '--resume', sessionId, '--fork-session', '--no-session-persistence', '--permission-mode', 'dontAsk', '--settings', TOOL_BLOCK, '--output-format', 'json', INSTRUCTION + question];
 }
 
 /** The one line of a failure cause: control characters and runs of space become one space; the CLI's reason is never cut. */

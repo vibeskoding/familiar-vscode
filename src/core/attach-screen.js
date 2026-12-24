@@ -3,7 +3,7 @@
 // and reports the reply on the screen at most 8 times a second. It never writes to the process: the emulator's answers to terminal queries
 // are not forwarded. The emulator (`@xterm/headless`) is given by the caller, so core stays without dependencies. O(bytes) to emulate, one screen per report; memory is bounded by the screen and MAX_PENDING_BYTES.
 const cp = require('child_process');
-const { readRows, parseReply } = require('./screen-reply');
+const { readRows, parseReply, parseStatus } = require('./screen-reply');
 
 const RENDER_MS = 125;
 /** More bytes than this waiting for the emulator means a flood that is not a reply: the reader gives up. */
@@ -12,12 +12,13 @@ const MAX_PENDING_BYTES = 256 * 1024;
 const KILL_MS = 3000;
 
 class AttachScreen {
-  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null)`; `onEnd()` once, when the process ends on its own or the reader gives up. */
-  constructor({ launch, Terminal, cwd, onReply, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
+  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null)`; `onStatus(count)` with the status line's token counter while one shows; `onEnd()` once, when the process ends on its own or the reader gives up. */
+  constructor({ launch, Terminal, cwd, onReply, onStatus, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
     this.launch = launch;
     this.Terminal = Terminal;
     this.cwd = cwd;
     this.onReply = onReply;
+    this.onStatus = onStatus;
     this.onEnd = onEnd;
     this.spawn = spawn;
     this.renderMs = renderMs;
@@ -56,7 +57,10 @@ class AttachScreen {
     this.timer = undefined;
     if (this.stopped) return;
     try {
-      const reply = parseReply(readRows(this.term), this.term.cols, this.lines);
+      const rows = readRows(this.term);
+      const count = this.onStatus ? parseStatus(rows, this.term.cols) : null;
+      if (count !== null) this.onStatus(count);
+      const reply = parseReply(rows, this.term.cols, this.lines);
       if (reply) this.lines = reply.lines;
       this.onReply(reply ? reply.text : null);
     } catch {

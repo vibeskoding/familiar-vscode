@@ -4,7 +4,7 @@
 // with that condition; at most MAX_READERS run at once, each has a hard lifetime, and every timer and process ends with the panel. The
 // reader has the size of the session's terminal, so no other terminal changes. The transcript stays the authority: a record replaces the
 // preview in the same message that carries it (panel-transcript.js). Where the screen cannot be read with confidence the panel shows what
-// it showed without this.
+// it showed without this. The same screen gives the token counter of the working line (`entry.screenCount`).
 const os = require('os');
 const { Terminal } = require('@xterm/headless');
 const host = require('../core/host');
@@ -34,15 +34,16 @@ const MAX_FAILURES = 3;
 class PanelStream {
   /**
    * `post(entry, message)`, `entries` (the open panels), `claudePath()`, `cliVersion()`, `enabled()`, `pidOf(entry)` (the process of the
-   * entry's job). Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
+   * entry's job), `counted(entry)` (the screen's token counter changed). Test seams: `launchOf`, `sizeOf`, `Screen`, the times.
    */
-  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, detachMs = DETACH_MS }) {
+  constructor({ post, entries, claudePath, cliVersion, enabled, pidOf, counted = () => {}, launchOf = defaultLaunch, sizeOf = sessionSize, Screen = AttachScreen, holdMs = HOLD_MS, lifeMs = LIFE_MS, retryMs = RETRY_MS, sizeMs = SIZE_MS, detachMs = DETACH_MS }) {
     this.post = post;
     this.entries = entries;
     this.claudePath = claudePath;
     this.cliVersion = cliVersion;
     this.enabled = enabled;
     this.pidOf = pidOf;
+    this.counted = counted;
     this.launchOf = launchOf;
     this.sizeOf = sizeOf;
     this.Screen = Screen;
@@ -60,7 +61,7 @@ class PanelStream {
   wanted(entry) {
     const { tx } = entry;
     return Boolean(!this.disposed && this.enabled() && !entry.disposed && entry.ready && entry.panel.visible && entry.working && tx && tx.inited
-      && ids.isJobId(entry.state.jobId) && isTested(this.cliVersion()) && !this.reliability.unreliable);
+      && ids.isJobId(entry.state.jobId) && !this.reliability.unreliable);
   }
 
   /** Start or stop the reader of `entry` to match its conditions. Called on every change of them. */
@@ -98,7 +99,7 @@ class PanelStream {
         return;
       }
       // The home folder: an attach needs no project, so no project's settings are read for it.
-      stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text) => this.onReply(entry, stream, text), onEnd: () => this.onEnd(entry, stream) });
+      stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text) => this.onReply(entry, stream, text), onStatus: (count) => this.onStatus(entry, stream, count), onEnd: () => this.onEnd(entry, stream) });
       stream.screen.start();
       stream.leave = attachGroup.join(stream.jobId, () => this.yield(entry, stream));
       stream.life = setTimeout(() => this.replace(entry, stream), this.lifeMs);
@@ -144,7 +145,8 @@ class PanelStream {
   }
 
   onReply(entry, stream, text) {
-    if (stream.stopped) return;
+    // Reply text is read from a layout that only the tested versions are known to draw; the token counter has one strict line of its own.
+    if (stream.stopped || !isTested(this.cliVersion())) return;
     if (text === null) {
       if (stream.text && !stream.hold) stream.hold = setTimeout(() => this.show(entry, stream, ''), this.holdMs);
       return;
@@ -154,6 +156,13 @@ class PanelStream {
     if (stream.recorded.covers(text)) this.show(entry, stream, '');
     // A redraw in progress shows less than before: the longer text stands.
     else if (!stream.text.startsWith(text)) this.show(entry, stream, text);
+  }
+
+  /** The CLI's own token counter as its screen shows it now. */
+  onStatus(entry, stream, text) {
+    if (stream.stopped || (entry.screenCount && entry.screenCount.text === text)) return;
+    entry.screenCount = { text };
+    this.counted(entry);
   }
 
   show(entry, stream, text) {

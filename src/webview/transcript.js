@@ -440,7 +440,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     stopTimers();
     if (!now) return;
     workingPhase = now.phase;
-    const startedAt = now.since || Date.now();
+    // The start is read at every paint: the line can stand over from one turn into the next (a queued message).
+    const drawnAt = Date.now();
+    const startedAt = () => (workingNow() && workingNow().since) || drawnAt;
     const verbs = copy.verbs.length ? copy.verbs : FALLBACK_COPY.verbs;
     let verb = now.phase === 'compact' ? t('work.compacting') : verbs[Math.floor(Math.random() * verbs.length)];
     const line = h('div', { class: 'working', role: 'status', 'aria-live': 'off' },
@@ -453,9 +455,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const tokenText = line.querySelector('.tokens');
     const paint = () => {
       verbText.textContent = t('work.verb', { verb });
-      elapsedText.textContent = format.duration(Date.now() - startedAt, t);
-      const tokens = workingNow() && workingNow().tokens;
-      tokenText.textContent = tokens > 0 ? t('work.tokens', { n: tokens.toLocaleString() }) : '';
+      elapsedText.textContent = format.duration(Date.now() - startedAt(), t);
+      // `shown` is the CLI's own rounded figure (3.4k); it is drawn as written, never made to look exact.
+      const { tokens, shown } = workingNow() || {};
+      tokenText.textContent = tokens > 0 ? t('work.tokens', { n: shown || tokens.toLocaleString() }) : '';
     };
     paint();
     paintWorking = paint;

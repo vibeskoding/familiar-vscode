@@ -21,6 +21,7 @@ const { editorLanguage } = require('../core/code-language');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
 const { KEPT } = require('../core/reply-match');
+const { tokenCount } = require('../core/screen-reply');
 const { resolveWritten, inspect, StatCache, samePath } = require('../core/file-target');
 const { Bookmarks } = require('../core/bookmarks');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
@@ -31,6 +32,19 @@ const { PanelMedia } = require('./panel-media');
 const SAVED_MS = 3000;
 /** A first read that takes longer than this is shown as an error with Retry (it goes on, and replaces the error if it ends). */
 const LOAD_TIMEOUT_MS = 30000;
+
+/**
+ * The output tokens of the turn begun at `since`, the freshest the CLI tells: the counter on its screen while it is ahead (rounded as it writes
+ * it, hence `shown`), else the exact sum of the reply blocks written to the transcript (`recorded`). A count read in an earlier turn goes. O(1).
+ */
+function countOf(entry, since, recorded) {
+  const screen = entry.screenCount;
+  if (screen && screen.since !== undefined && screen.since !== since) entry.screenCount = undefined;
+  else if (screen) screen.since = since;
+  const live = entry.screenCount ? tokenCount(entry.screenCount.text) : 0;
+  if (live > recorded) return { tokens: Math.min(live, 1e9), shown: entry.screenCount.text };
+  return recorded > 0 ? { tokens: Math.min(recorded, 1e9) } : {};
+}
 
 /** A container without a reader of the reply being written (tests). */
 const NO_STREAM = Object.freeze({ sync() {}, drop() {}, record: () => '', current: () => '' });
@@ -288,11 +302,15 @@ class Transcripts {
 
   /** `{ since, phase }` only while the live state (`claude agents --json`) says the session is working; the transcript gives the start and phase, never the decision. */
   workingOf(entry, tx) {
-    if (!entry.working) return null;
+    if (!entry.working) {
+      entry.screenCount = undefined;
+      return null;
+    }
     const turn = tx.session.turnState();
     // A tail that already shows the answer keeps the start the page has, so the elapsed time does not restart.
     const since = turn.open ? turn.since || 0 : tx.working ? tx.working.since : 0;
-    return { since: Math.max(0, Math.floor(since)), phase: turn.open ? turn.phase : 'think', ...(turn.tokens > 0 ? { tokens: Math.min(turn.tokens, 1e9) } : {}) };
+    const at = Math.max(0, Math.floor(since));
+    return { since: at, phase: turn.open ? turn.phase : 'think', ...countOf(entry, at, turn.tokens) };
   }
 
   /** Tell the page when the working line should show or hide, and whether the session has a live process (its background tasks then still run). */

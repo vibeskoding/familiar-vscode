@@ -109,3 +109,27 @@ test('"N more lines" stays unfolded and the output box is not drawn again on a t
     await done();
   }
 });
+
+test('the working line follows the host at once: the token count as the CLI wrote it, and the elapsed time of the turn it names', { skip }, async () => {
+  const t = new Transcript();
+  t.user('Question');
+  const { page, done } = await open(t);
+  const line = () => page.evaluate("['.elapsed', '.tokens'].map((c) => document.querySelector('.working ' + c).textContent)");
+  const post = async (working) => {
+    await page.post(protocol.message('transcript.working', { working: { phase: 'think', ...working }, live: true }));
+    await page.frames();
+  };
+  try {
+    await post({ since: Date.now() - 90000 });
+    assert.deepEqual(await line(), ['1m 30s', '']);
+    await post({ since: Date.now() - 90000, tokens: 3400, shown: '3.4k' });
+    assert.equal((await line())[1], '↓ 3.4k tokens');
+    await post({ since: Date.now() - 90000, tokens: 5217 });
+    assert.equal((await line())[1], '↓ 5,217 tokens');
+    // The next turn begins while the line stands (a queued message): the time is that turn's.
+    await post({ since: Date.now() - 5000 });
+    assert.deepEqual(await line(), ['5s', '']);
+  } finally {
+    await done();
+  }
+});

@@ -47,8 +47,20 @@ test('a reader runs only for a working session with a visible panel, and ends wi
   }
 });
 
-test('no reader for a terminal session, an untested CLI version, or a transcript not read yet', async () => {
-  const cases = [[{}, (e) => { delete e.state.jobId; }], [{ version: '9.9.9' }, () => {}], [{}, (e) => { e.tx.inited = false; }]];
+test('on a CLI version not tested yet the reader gives the token counter, and no reply text', async () => {
+  const counted = [];
+  const s = setup({ version: '2.1.357', counted: (e) => counted.push(e.screenCount.text) });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  assert.equal(s.running().length, 1);
+  s.readers[0].onStatus('25');
+  s.readers[0].onReply('A reply that only a tested layout may show');
+  assert.deepEqual([counted, s.texts(), s.stream.current(e)], [['25'], [], '']);
+});
+
+test('no reader for a terminal session or a transcript not read yet', async () => {
+  const cases = [[{}, (e) => { delete e.state.jobId; }], [{}, (e) => { e.tx.inited = false; }]];
   for (const [options, change] of cases) {
     const s = setup(options);
     const e = s.entry();
@@ -85,6 +97,20 @@ test('at most two readers; a freed place goes to the next panel', async () => {
   assert.equal(s.running().length, 2);
   assert.ok(c.stream);
   s.stream.dispose();
+});
+
+test('the token counter of the screen reaches the working line when it changes, and a stopped reader tells nothing', async () => {
+  const counted = [];
+  const s = setup({ counted: (e) => counted.push(e.screenCount.text) });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  const [reader] = s.readers;
+  for (const text of ['25', '25', '82', '3.4k', '3.4k']) reader.onStatus(text);
+  assert.deepEqual(counted, ['25', '82', '3.4k']);
+  s.stream.stop(e);
+  reader.onStatus('9k');
+  assert.equal(counted.length, 3);
 });
 
 test('the text reaches the page as it grows, not when a redraw shows less', async () => {

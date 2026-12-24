@@ -143,6 +143,7 @@ class ChatPanels {
     this.stream = new PanelStream({
       post: (entry, message) => this.post(entry, message),
       entries: this.entries,
+      counted: (entry) => this.transcripts.syncWorking(entry),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
       enabled: () => isTrusted() && vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,

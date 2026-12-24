@@ -215,7 +215,8 @@ function cleanRow(row) {
     body.text = visibleInput(body.text);
     if (body.reply !== undefined) body.reply = visibleLine(body.reply);
   } else if (body && body.t === 'plan') {
-    body.md = visibleInput(body.md);
+    // As written: the page draws it verbatim, which shows the tokens itself, and Copy takes the characters.
+    body.md = body.md.replace(/\r\n/g, '\n');
     if (row.feedback) row.feedback = visibleText(row.feedback);
   } else if (body && body.t === 'diff') {
     for (const r of body.rows) r.text = visibleInputLine(r.text);
@@ -567,15 +568,16 @@ function fullResult(docs, rowIndex, ctx = {}, part = 'out') {
 }
 
 /**
- * The whole text of one cut field of the first tool call in `docs`, made visible: `msg` (the body of a message to another agent), `hook` (the
- * text a hook returned when it blocked the call) or `desc` (the one-line description). Undefined when there is none.
+ * The whole text of one cut field of the first tool call in `docs`, made visible (all but a plan): `msg` (the body of a message to another
+ * agent), `hook` (the text a hook returned when it blocked the call), `desc` (the one-line description) or `plan`. Undefined when there is none.
  */
 function fullPart(docs, part) {
   for (const { doc } of docs) {
     for (const block of blocksOf(doc)) {
       if (block.type !== 'tool_use' || !isObject(block.input)) continue;
       if (part === 'msg') return visibleInput(str(block.input.message) || str(block.input.content));
-      if (part === 'plan') return visibleInput(str(block.input.plan));
+      // As written, like `latestPlan`: the plan is drawn verbatim and known by its text.
+      if (part === 'plan') return str(block.input.plan);
       if (part === 'desc') return visibleInputLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
       if (part === 'hook') {
         for (const { doc: later } of docs) {

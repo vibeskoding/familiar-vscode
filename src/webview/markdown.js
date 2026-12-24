@@ -16,7 +16,7 @@ const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
 const { columnAlignment, cellText } = require('./table-columns');
 const limits = require('./markdown-limits');
-const { verbatimExtension, headerInfo, seal, visibleInput } = require('./markdown-verbatim');
+const { verbatimExtension, headerInfo, seal, visibleInput, markedInput } = require('./markdown-verbatim');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const NEEDS_ESCAPE = /[&<>"']/;
@@ -197,7 +197,11 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       return fallback(text);
     }
   };
-  return verbatim ? (source) => seal(draw(visibleInput(source))) : (source) => draw(String(source));
+  if (!verbatim) return (source) => draw(String(source));
+  const render = (source) => seal(draw(visibleInput(source)));
+  // The same drawing for Copy, with the tokens marked so that block-copy.js can give the characters back. Never shown.
+  render.marked = (source) => draw(markedInput(source));
+  return render;
 }
 
 /** The source as one paragraph of escaped text (line breaks kept by the stylesheet). */

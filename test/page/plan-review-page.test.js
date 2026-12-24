@@ -180,6 +180,28 @@ test('a plan is drawn as it was written: every hidden or controlling character i
   }
 });
 
+test('Copy of a code block and of a table gives the characters as written, not the tokens on screen', { skip }, async () => {
+  const word = '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645';
+  // The last line holds the words of a token as written: they are not a character.
+  const code = `echo "${word} \u{1F468}\u200d\u{1F469}\u200d\u{1F467}" \u202e\nprintf '<U+200C>'`;
+  const table = `| word | note |\n|---|---|\n| ${word} | <U+200D> |`;
+  const plan = `# Plan\n\n\`\`\`bash\n${code}\n\`\`\`\n\n- in a list:\n\n  ${table.replace('\n', '\n  ').replace('\n|', '\n  |')}`;
+  const { page, posted } = await open({ over: { plan, key: planKey(plan) } });
+  try {
+    assert.ok((await js(page, "document.querySelector('.pln-doc figure code').textContent")).includes('<U+200C>\u062e'), 'the token stays on screen');
+    await js(page, "document.querySelector('.pln-doc [data-act=\"code-copy\"]').click(), true");
+    for (let i = 0; i < 100 && !posted.some((m) => m.type === 'clip'); i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(posted.filter((m) => m.type === 'clip').map((m) => m.text), [code]);
+    await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await js(page, "document.querySelector('.pln-doc [data-act=\"table-copy\"]').focus(), true");
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await page.waitFor(`navigator.clipboard.readText().then((v) => v.includes(${JSON.stringify(`${word}\t<U+200D>`)}))`, { what: 'the table' });
+    await clean(page);
+  } finally {
+    await page.close();
+  }
+});
+
 test('by keyboard: one tab stop, arrows move between paragraphs, Enter comments, Ctrl+Enter saves, Esc leaves', { skip }, async () => {
   const { page, posted } = await open();
   try {

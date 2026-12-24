@@ -31,6 +31,22 @@ function dropsText(token) {
 /** `html` with any hidden character that is still in it as a visible token (the source was made visible; this holds whatever a parser decodes). */
 const seal = (html) => html.replace(HIDDEN, (c) => `&lt;U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}&gt;`);
 
+/**
+ * For Copy: what stands before the `>` of a token that stands for a character, so the token is told from the same words written in the source.
+ * A noncharacter, so no text needs it; one in a source is a token itself.
+ */
+const MARK = '\uFDD0';
+const MARKED_TOKEN = /<U\+([0-9A-F]{4,6})\uFDD0>/g;
+const TOKENIZED = new RegExp(`\\r\\n|\\uFDD0|\\u2800|${HIDDEN.source}`, 'gu');
+/** `visibleInput(source)` with every token that stands for a character marked. O(length). */
+const markedInput = (source) => String(source).replace(TOKENIZED, (c) => {
+  if (c === '\r\n') return '\n';
+  const token = c === MARK ? '<U+FDD0>' : visibleInput(c);
+  return `${token.slice(0, -1)}${MARK}>`;
+});
+/** Text drawn from `markedInput` with the characters of the source in place of their marked tokens. O(length). */
+const unmarked = (text) => text.replace(MARKED_TOKEN, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)));
+
 /** The marked options of verbatim mode, applied over the chat's own; an override that returns false leaves the token to the chat's. */
 function verbatimExtension(escapeHtml) {
   const written = (raw) => escapeHtml(raw).replace(/\n/g, '<br>\n');
@@ -75,4 +91,4 @@ function verbatimExtension(escapeHtml) {
 /** The info string a code box of verbatim mode can show in its header, else undefined: the block is then drawn with its fence lines. */
 const headerInfo = (info) => (PLAIN_INFO.test(String(info || '').trim()) ? String(info || '').trim() : undefined);
 
-module.exports = { verbatimExtension, headerInfo, seal, visibleInput };
+module.exports = { verbatimExtension, headerInfo, seal, visibleInput, markedInput, unmarked };

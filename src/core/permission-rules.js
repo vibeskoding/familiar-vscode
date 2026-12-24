@@ -3,9 +3,9 @@
 // (https://code.claude.com/docs/en/hooks#permission-update-entries). Familiar offers it only as it came, never a rule of its own and never
 // part of one: the whole list is either returned unchanged as `updatedPermissions`, or not offered at all. The list is untrusted input, so
 // every entry is checked against a closed shape (an unknown type, field or value refuses the list) and the list is bounded. Only entries
-// that add an allow rule or a folder are offered: a mode change (`setMode`) is not something to "remember", and replacing or removing
-// rules, or adding deny or ask rules, is not what an "always allow" says. The words name where first, then what, so the text of a rule can
-// never pose as the place. Time O(size of the list).
+// that add an allow rule or a folder are offered, and only a list with an allow rule in it: a mode change (`setMode`) is not something to
+// "remember", and replacing or removing rules, or adding deny or ask rules, is not what an "always allow" says. The words name where first,
+// then what, so the text of a rule can never pose as the place. Time O(size of the list).
 const ids = require('./ids');
 const { copy } = require('./card-copy');
 
@@ -40,6 +40,8 @@ const isEntry = (entry) => isObject(entry) && Object.prototype.hasOwnProperty.ca
 /** `suggestions` itself when every entry of it can be offered and shown in full, else undefined. */
 function offerable(suggestions) {
   if (!isList(suggestions) || !suggestions.every(isEntry)) return undefined;
+  // Folder access alone is no "always allow": an allow rule has to come with it.
+  if (!suggestions.some((e) => e.type === 'addRules')) return undefined;
   const items = suggestions.reduce((n, e) => n + TYPES[e.type].items(e).length, 0);
   return items <= MAX_ITEMS && JSON.stringify(suggestions).length <= MAX_JSON_CHARS ? suggestions : undefined;
 }

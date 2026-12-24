@@ -4,10 +4,33 @@
 // and, where the surface has a reply's row, the reply the same way. `actions` is keyed by `data-act`.
 const { markup } = require('./dom');
 const { documentPayload, tablePayload } = require('./rich-copy');
+const { unmarked } = require('./markdown-verbatim');
 
 /** The other formats of each kind: `[copy key, format]`. */
 const TABLE_FORMATS = Object.freeze([['trn.copyMarkdown', 'markdown'], ['trn.copyCsv', 'csv']]);
 const DOCUMENT_FORMATS = Object.freeze([['trn.copyMarkdown', 'markdown'], ['trn.copyPlain', 'plain']]);
+
+/**
+ * The block Copy reads for `box`, one of the blocks `selector` names: `box` itself or, where the page shows characters as tokens (a plan, drawn
+ * verbatim), the same block drawn again from its source with the characters themselves. O(text of the message or of its part).
+ */
+function asWritten(box, selector) {
+  let holder = box.parentElement;
+  while (holder && !holder.drawnFrom) holder = holder.parentElement;
+  if (!holder) return box;
+  const { source, head, tail, copy } = holder.drawnFrom;
+  const boxes = [...holder.querySelectorAll(selector)];
+  const index = boxes.indexOf(box);
+  // A table cut between parts is copied whole (long-text.js).
+  const whole = selector === '.table' && ((index === 0 && head) || (index === boxes.length - 1 && tail));
+  const drawn = markup(document.createElement('div'), copy(whole || source));
+  // A long run of text is parsed into several nodes: a token must not lie across two.
+  drawn.normalize();
+  const walker = document.createTreeWalker(drawn, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) node.data = unmarked(node.data);
+  for (const table of drawn.querySelectorAll('.table')) table.dataset.md = unmarked(table.dataset.md);
+  return drawn.querySelectorAll(selector)[whole ? 0 : index];
+}
 
 /**
  * `{ actions, copyReply(button, source, format) }`. `copier` (copy-feedback.js) shows each result, `menu` (copy-menu.js) lists the other formats,
@@ -17,7 +40,9 @@ function createBlockCopy({ t, copier, menu, replyOf, renderMarkdown }) {
   const menuOf = (button, formats, run) => menu.open(button, formats.map(([key, format]) => ({ label: t(key), run: () => run(format) })));
 
   function copyTable(wrapper, format) {
-    copier.rich(wrapper.querySelector('[data-act="table-copy"]'), tablePayload(wrapper, format, renderMarkdown));
+    const written = asWritten(wrapper, '.table');
+    // A block drawn again holds every row already.
+    copier.rich(wrapper.querySelector('[data-act="table-copy"]'), tablePayload(written, format, written === wrapper ? renderMarkdown : () => ''));
   }
 
   function copyDocument(figure, format) {
@@ -33,7 +58,7 @@ function createBlockCopy({ t, copier, menu, replyOf, renderMarkdown }) {
   }
 
   const actions = {
-    'code-copy': (button) => copier.plain(button, button.closest('figure').querySelector('code').textContent),
+    'code-copy': (button) => copier.plain(button, asWritten(button.closest('figure'), 'figure.code').querySelector('code').textContent),
     'table-copy': (button) => copyTable(button.closest('.table'), 'rich'),
     'doc-copy': (button) => copyDocument(button.closest('figure.doc'), 'rich'),
     'copy-menu': (button) => {

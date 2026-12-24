@@ -21,9 +21,14 @@ const estimate = (text) => (text.split('\n').length + text.length / LINE_CHARS) 
  * the view of `root`. `key` names the message across redraws; `render(text)` is the closed-list Markdown renderer.
  */
 function markdownInto(box, source, { long, render, key, root }) {
-  if (!long || source.length <= LONG_CHARS) return markup(box, render(source));
+  // Where characters are shown as tokens (verbatim), Copy draws the block again from its source (block-copy.js).
+  const copy = render.marked;
+  if (!long || source.length <= LONG_CHARS) {
+    if (copy) box.drawnFrom = { source, copy };
+    return markup(box, render(source));
+  }
   const draw = (part) => [...markup(document.createElement('div'), render(part)).childNodes];
-  box.append(...long.build(source, { key, draw, root }));
+  box.append(...long.build(source, { key, draw, root, copy }));
   return box;
 }
 
@@ -99,12 +104,13 @@ function createLongText({ onFill = () => {} } = {}) {
      * The part elements of `source`. `key` names the message across redraws; `draw(text)` gives the nodes of one part; `markdown` says how the
      * text is cut; `root` is the scroller the message sits in (null: the page).
      */
-    build(source, { key, draw, markdown = true, root = null }) {
+    build(source, { key, draw, markdown = true, root = null, copy }) {
       let state = states.get(key);
       if (!state) states.set(key, (state = { visible: new Set(), heights: new Map() }));
       const parts = splitText(source, { markdown });
       return parts.map((part, n) => {
         const el = h('div', { class: 'long-part', 'data-part-n': String(n) });
+        if (copy) el.drawnFrom = { source: part.draw, head: part.head, tail: part.tail, copy };
         meta.set(el, { n, state, root, filled: false, draw: () => draw(part.draw), head: part.head, tail: part.tail });
         if (n < EAGER || n >= parts.length - EAGER || state.visible.has(n)) fill(el);
         else el.style.height = `${state.heights.get(n) || estimate(part.source)}px`;

@@ -27,6 +27,8 @@ function syncAttributes(old, next) {
 /** Make `old` equal to `next` (same tag) with the fewest changes; `next` is left empty-handed and must be dropped. */
 function morph(old, next) {
   syncAttributes(old, next);
+  // What Copy draws again (long-text.js) goes with the content.
+  if (old.drawnFrom || next.drawnFrom) old.drawnFrom = next.drawnFrom;
   const target = Array.from(old.childNodes);
   const source = Array.from(next.childNodes);
   source.forEach((fresh, k) => {

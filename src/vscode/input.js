@@ -175,6 +175,7 @@ class PanelInput {
       needs: (sessionId) => this.needs(sessionId),
       cliVersion,
       signature: (sessionId, call) => screen.read(sessionId, call),
+      shown: (sessionId, calls) => screen.readAny(sessionId, calls),
       readable: screen.supported,
       open: this.openCalls,
     });

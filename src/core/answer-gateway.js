@@ -21,9 +21,11 @@ class AnswerGateway {
    * `channel` is the InputChannel; `enabled()` is the setting `familiar.cards.keyAnswers`; `needs(sessionId)` resolves the job file's `needs`
    * line or undefined; `cliVersion()` the installed CLI's version (the job file's lines were observed on one range; an unknown version identifies nothing); `signature(sessionId, call)` reads the screen and resolves the matched dialog signature or undefined
    * (dialog-reader.js): NO key is written without it; `readable()` says whether the screen can be read at all here; `open` is an OpenCalls reader over the session's transcript and its sub-agents'
-   * (without it only the session's own transcript is read). Every dependency may reject: a failed read refuses the answer.
+   * (without it only the session's own transcript is read). `shown(sessionId, calls)` reads the screen once and resolves `{ call, signature }` when the
+   * dialog on it is the own dialog of exactly one of `calls` (dialog-reader.js `readAny`), else undefined: with several open calls it is the only
+   * way to tell which one the CLI asks about. Every dependency may reject: a failed read refuses the answer.
    */
-  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined, readable = () => true, cliVersion = () => undefined, open }) {
+  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined, shown = async () => undefined, readable = () => true, cliVersion = () => undefined, open }) {
     this.channel = channel;
     this.open = open || {
       list: async (sessionId) => ({ calls: openCalls(await channel.records(sessionId)), complete: true }),
@@ -32,6 +34,7 @@ class AnswerGateway {
     this.enabled = enabled;
     this.needs = needs;
     this.signature = signature;
+    this.shown = shown;
     this.readable = readable;
     this.cliVersion = cliVersion;
     this.ledger = new Map();
@@ -55,10 +58,12 @@ class AnswerGateway {
     const situation = hint.classify(raw);
     if (situation === 'none') return { ok: false, reason: 'notWaiting' };
     if (!hint.agrees(situation, pre.kind) || raw.waitingFor !== pre.waitingFor || raw.status !== 'waiting') return { ok: false, reason: 'kind' };
-    // Exactly one call of the whole session, sub-agents included, may be open: with two the CLI's prompt cannot be told apart.
+    // One open call of the whole session, sub-agents included, is the prompt. With several, only the screen tells them apart: the dialog on it
+    // must be the own dialog of exactly one of them (read again for every pre-flight), else no key at all.
     const { calls, complete } = await this.open.list(sessionId, { since: raw.startedAt || 0 });
-    const [call] = calls;
-    if (!complete || calls.length !== 1 || !sameCall(call, pre)) return { ok: false, reason: 'call' };
+    const seen = complete && calls.length > 1 ? await this.whichShown(sessionId, calls) : undefined;
+    const call = calls.length === 1 ? calls[0] : seen && seen.call;
+    if (!complete || !call || !sameCall(call, pre)) return { ok: false, reason: 'call' };
     // Which request is open, from the CLI's own job file. A line that is missing, unreadable or of another shape means "not identified": Esc may still go, nothing that grants may.
     let needsLine;
     try {
@@ -67,8 +72,8 @@ class AnswerGateway {
       needsLine = undefined;
     }
     // The screen is read last, and only for the pre-flight that is followed by the write (`fresh`): every key needs it, Esc included.
-    let signature;
-    if (pre.signed || fresh) {
+    let signature = seen && seen.signature;
+    if (!seen && (pre.signed || fresh)) {
       try {
         signature = await this.signature(sessionId, call);
       } catch {
@@ -76,6 +81,7 @@ class AnswerGateway {
       }
       if (fresh && (!signature || signature.tool !== call.name)) return { ok: false, reason: 'screen' };
     }
+    if (seen && (!signature || signature.tool !== call.name)) return { ok: false, reason: 'screen' };
     const identified = hint.needsConfirms(needsLine, call, this.cliVersion()) || hint.signatureConfirms(signature, call);
     if (pre.identified && !identified) return { ok: false, reason: 'identity' };
     if (pre.signed && digitFor(signature, pre.label) !== pre.digit) return { ok: false, reason: 'signature' };
@@ -84,7 +90,26 @@ class AnswerGateway {
     return { ok: true, jobId: row.jobId, identified };
   }
 
-  /** The read-only check that enables a card's buttons: the same pre-flight with no key. Writes nothing, attaches nothing. */
+  /** For a card: which of several open `calls` the dialog on the screen asks about, `{ call, signature }`, or undefined. Off with the setting. */
+  which(sessionId, calls) {
+    if (!this.enabled() || !Array.isArray(calls) || calls.length < 2) return Promise.resolve(undefined);
+    return this.whichShown(sessionId, calls);
+  }
+
+  /** `{ call, signature }` of the one call of `calls` whose own dialog the screen shows, or undefined (none, two, or a read that failed). */
+  async whichShown(sessionId, calls) {
+    try {
+      const seen = await this.shown(sessionId, calls);
+      return seen && seen.call && seen.signature && calls.includes(seen.call) ? seen : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The read-only check that enables a card's buttons: the same pre-flight with no key. Writes nothing; with several open calls it reads the screen
+   * (a read-only attach at the session's own size, as `offer` does).
+   */
   check(sessionId, card) {
     if (!card || !Object.prototype.hasOwnProperty.call(KINDS, card.kind) || !card.callId || !card.fingerprint) return Promise.resolve({ ok: false, reason: 'call' });
     const pre = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, identified: false, signed: false };

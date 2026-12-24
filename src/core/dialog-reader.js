@@ -14,6 +14,24 @@ function dialogReader({ cliVersion, versions = SIGNED_VERSIONS, platform = proce
   const lookAt = sessionScreen({ ...screen, platform });
   return {
     supported,
+    /**
+     * `{ call, signature }` when the screen of `sessionId` shows the own dialog of exactly one of `calls`, else undefined: a frame that matches two
+     * calls (the same command twice) is no answer, and the look goes on until one frame names one call or the look ends. O(calls) per frame.
+     */
+    async readAny(sessionId, calls) {
+      if (!Array.isArray(calls) || !calls.length || !supported()) return undefined;
+      return lookAt(sessionId, (live) => {
+        const options = { cwd: live.row.cwd || live.cwd };
+        return (rows, cols) => {
+          const matched = [];
+          for (const call of calls) {
+            const signature = matchDialog(rows, cols, call, options);
+            if (signature) matched.push({ call, signature });
+          }
+          return matched.length === 1 ? matched[0] : undefined;
+        };
+      });
+    },
     /** The matched signature of `call` in `sessionId`, or undefined. */
     async read(sessionId, call) {
       if (!call || !supported()) return undefined;

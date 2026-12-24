@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - A session never gets a second chat tab: opening it from the list, Search, Switch Session or the "needs input" notification shows the tab it already has, also a tab a window reload restored that was not looked at yet, and the tab of its job after its id changed; a second tab that exists already closes and the other one is shown.
 - The "waiting for you" card no longer lists, or claims a wait for, calls that simply run: a call the approval hook answered and a command or sub-agent that was never asked are left out, and a call whose hook request ran out is the one shown.
+- A waiting session with several calls open gets Allow and Deny on its card when the dialog on its screen is the own dialog of exactly one of them (the dialog signatures, read again right before the key); two calls with the same dialog, or a screen that shows none, still give no key.
 - Open terminal shows the session in a terminal of its own at the size of the terminal panel: it no longer shows Familiar's hidden attach, which kept the size the session had before and drew the session smaller.
 - Chat panel `/` menu: your own skills and the folder's commands are listed in a new chat and in a stopped session too, not only while a session runs. As before, only in a trusted window and for a folder open in it.
 - Chat panel: `/resume` and `/continue` open the list of all your sessions (Switch Session), and the one you pick opens in a chat tab. They opened the History of the current chat.

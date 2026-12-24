@@ -22,7 +22,7 @@ const BASH = { command: 'echo famspike-hello > out1.txt' };
 const NEEDS_BASH = 'approve Bash: echo famspike-hello > out1.txt';
 
 /** The pretend CLI. `onKey(key, world)` reacts to a written key; `rowReads` counts listings so a scenario can change the world between reads. */
-function setup({ raw = WAITING, records = [use('t1', 'Bash', BASH)], onKey, needs = async () => NEEDS_BASH, signature = shownDialog, enabled, jobId = 'aa000001', version = '2.1.348' } = {}) {
+function setup({ raw = WAITING, records = [use('t1', 'Bash', BASH)], onKey, needs = async () => NEEDS_BASH, signature = shownDialog, shown, enabled, jobId = 'aa000001', version = '2.1.348' } = {}) {
   const clock = { t: T0 };
   const world = { raw: { ...raw }, records: [...records], jobId, rowReads: 0, onRow: undefined, rowFails: false };
   const log = { writes: [], opened: 0, disposed: 0, at: [] };
@@ -48,7 +48,7 @@ function setup({ raw = WAITING, records = [use('t1', 'Bash', BASH)], onKey, need
     sleep: async (ms) => { clock.t += ms; },
     timers: { set: () => 1, clear: () => undefined },
   });
-  const gateway = new AnswerGateway({ channel, enabled, needs, signature, cliVersion: () => version });
+  const gateway = new AnswerGateway({ channel, enabled, needs, signature, shown, cliVersion: () => version });
   return { channel, gateway, world, log, clock };
 }
 
@@ -508,4 +508,56 @@ test('B5: the screen is read once per key, after the attach, and never by the ch
   assert.equal(seen.length, 0);
   await gateway.answer(SID, card, ONCE);
   assert.deepEqual(seen, [1]);
+});
+
+// ---------- several open calls: the screen names the one (2026-12-25) ----------
+
+const OTHER = { command: 'sleep 300' };
+const SEVERAL = [use('t2', 'Bash', OTHER), use('t1', 'Bash', BASH)];
+/** A screen that shows the own dialog of the call with id `id` (the fake of dialog-reader.js readAny), recording each read. */
+const screenOf = (id, reads = []) => async (sessionId, calls) => {
+  reads.push(calls.map((c) => c.id));
+  const call = calls.find((c) => c.id === id);
+  return call && { call, signature: { tool: call.name, request: call.input.command, options: [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }] } };
+};
+
+test('several: the call whose dialog the screen shows is checked and answered; the screen is read again right before the key', async () => {
+  const reads = [];
+  const { gateway, log } = setup({ records: SEVERAL, shown: screenOf('t1', reads), needs: async () => undefined, onKey: takes('t1') });
+  const check = await gateway.check(SID, cardOf('t1', 'Bash', BASH));
+  assert.deepEqual(check, { ok: true, jobId: 'aa000001', identified: true });
+  assert.equal(log.opened, 0, 'the check writes nothing and opens no input terminal');
+  assert.deepEqual(await gateway.which(SID, SEVERAL.map((r) => ({ ...r.message.content[0], kind: 'permission' }))).then((x) => x && x.call.id), 't1');
+  const out = await gateway.answer(SID, cardOf('t1', 'Bash', BASH), ONCE);
+  assert.equal(out.status, 'answered');
+  assert.deepEqual(log.writes, ['1']);
+  assert.ok(reads.length >= 4, `the screen is read for every pre-flight (${reads.length})`);
+});
+
+test('several: a card of the other call, a screen that names none, a read that fails, or the setting off: 0 bytes', async () => {
+  const other = setup({ records: SEVERAL, shown: screenOf('t1') });
+  assert.equal((await other.gateway.check(SID, cardOf('t2', 'Bash', OTHER))).reason, 'call');
+  assert.equal((await other.gateway.answer(SID, cardOf('t2', 'Bash', OTHER), { choice: 'no' })).reason, 'call');
+  assert.deepEqual(other.log.writes, []);
+  const none = setup({ records: SEVERAL, shown: async () => undefined });
+  assert.equal((await none.gateway.answer(SID, cardOf('t1', 'Bash', BASH), { choice: 'no' })).reason, 'call');
+  const broken = setup({ records: SEVERAL, shown: async () => { throw new Error('no screen'); } });
+  assert.equal((await broken.gateway.answer(SID, cardOf('t1', 'Bash', BASH), { choice: 'no' })).reason, 'call');
+  // A screen reader that names a call that is not one of the open calls is not believed.
+  const stranger = setup({ records: SEVERAL, shown: async () => ({ call: { id: 't1', name: 'Bash', input: BASH }, signature: { tool: 'Bash', request: BASH.command, options: [] } }) });
+  assert.equal((await stranger.gateway.check(SID, cardOf('t1', 'Bash', BASH))).reason, 'call');
+  const off = setup({ records: SEVERAL, shown: screenOf('t1'), enabled: () => false });
+  assert.equal(await off.gateway.which(SID, [{ id: 't1' }, { id: 't2' }]), undefined);
+  for (const t of [none, broken, stranger, off]) assert.deepEqual(t.log.writes, []);
+});
+
+test('several: the screen moves to the other call between the check and the key: 0 bytes', async () => {
+  let reads = 0;
+  const moving = async (sessionId, calls) => {
+    reads += 1;
+    return screenOf(reads <= 1 ? 't1' : 't2')(sessionId, calls);
+  };
+  const { gateway, log } = setup({ records: SEVERAL, shown: moving });
+  assert.equal((await gateway.answer(SID, cardOf('t1', 'Bash', BASH), { choice: 'no' })).reason, 'call');
+  assert.deepEqual(log.writes, []);
 });

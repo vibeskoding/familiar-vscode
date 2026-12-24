@@ -105,7 +105,7 @@ class WaitingCards {
       }
       const calls = kept;
       const needs = await this.needs(sessionId).catch(() => undefined);
-      const found = waitingRequest.pick({ situation, calls, complete, needs, narrowed: calls.length < listed.calls.length });
+      const found = await this.onScreen(sessionId, situation, listed.calls, waitingRequest.pick({ situation, calls, complete, needs, narrowed: calls.length < listed.calls.length }));
       // A plan approval the transcript does not hold yet is shown from the plan file, for review only.
       const unrecorded = situation === 'permission' && complete && !found.calls.length && String(needs).trim() === hint.PLAN_LINE;
       const plan = unrecorded ? await this.plan(sessionId).catch(() => undefined) : undefined;
@@ -148,6 +148,16 @@ class WaitingCards {
     if (!rec.before) rec.before = new Set(calls.map((c) => c.id));
     const evidence = this.evidence(rec);
     return evidence && evidence.covered ? candidates(calls, evidence.asked, rec.before) : calls;
+  }
+
+  /**
+   * Several calls are open: the dialog on the screen may be the own dialog of exactly one of them (dialog signatures, read by the gateway), and
+   * then the card is that call's, checked like any other before a button comes on. Anything else leaves `found` as it is: no key.
+   */
+  async onScreen(sessionId, situation, calls, found) {
+    if (found.why !== 'several' || !this.enabled() || typeof this.gateway.which !== 'function') return found;
+    const seen = await this.gateway.which(sessionId, calls).catch(() => undefined);
+    return seen && seen.call && hint.agrees(situation, seen.call.kind) ? { call: seen.call, calls: found.calls } : found;
   }
 
   /** The card of the call that was picked, else the notice that lists what is open. */

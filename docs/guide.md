@@ -109,7 +109,7 @@ The tooltip of a row names the status, the location, the session it was forked f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 64 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 67 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|

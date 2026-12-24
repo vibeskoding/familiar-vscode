@@ -22,6 +22,7 @@ A path in the text that exists is a link. **What is shown differs from what is c
 | Clicked | `file.open { path, line?, col? }` with the path exactly as written. The page never builds an absolute path. |
 | Copied | The text the transcript wrote. The link keeps it in `data-orig`; the copy handler and the selection toolbar (Copy, Quote, Side question) put it back for every fully selected link. Copy as Markdown reads the transcript, so it is already the original. |
 | Tooltip | The absolute path (a relative one joined to the session folder, lexically) and the line; after a hover, a symlink's real target joins it. |
+| Copy link (owner, 2026-12-24) | A found path or a web address shows one floating copy button at its end on hover (after 250 ms) or focus (`src/webview/link-copy.js`, the selection toolbar's surface). It copies the absolute path with `:line` (`:line:col`), or the address in `data-url`, never the label; its tooltip names the target. It never opens anything. Tab from the link reaches it, Tab again goes on past the link, Shift+Tab or Esc goes back; Ctrl or Cmd+C on a focused link with nothing selected copies the target. The link's `data-vscode-context` gives the webview context menu Copy Link (address), or Copy Path and Copy Relative Path (path inside the session folder only), next to VS Code's own Cut, Copy and Paste. |
 
 ## Where a path is linked
 

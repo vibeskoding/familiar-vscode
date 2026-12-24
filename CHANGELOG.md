@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Copy link in the chat panel, the plan review tab and the preview tab: hovering or focusing a web address or a file path shows a small copy button at its end. It copies the real address (its tooltip shows it, so a label that names another site is visible) or the absolute path with its line, shows the check mark like the other Copy buttons, and never opens the link. Tab from the link reaches it; Ctrl+C (Cmd+C on a Mac) on a focused link copies it too. Right-click on a link adds **Copy Link**, or **Copy Path** and **Copy Relative Path**, next to Cut, Copy and Paste (new commands `familiar.copyLink`, `familiar.copyLinkPath`, `familiar.copyLinkRelativePath`; 67 commands and 26 settings in total).
+
 ### Changed
 
 - The chat panel's message box, the pinned prompt, the selection toolbar and the small menus over the text draw a faint hairline in Familiar's orange with a soft shadow, a step stronger while the box has focus, in place of the red or blue edge of the permission mode; the mode stays visible through its label and shield. The pinned prompt is frosted glass: the conversation shows softly through it. High contrast themes keep a solid border, an opaque fill and no blur.

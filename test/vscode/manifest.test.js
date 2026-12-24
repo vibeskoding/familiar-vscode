@@ -28,10 +28,29 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 64 commands and 26 settings', () => {
-  assert.equal(commandIds.length, 64);
-  assert.equal(new Set(commandIds).size, 64, 'command ids are unique');
+test('the manifest has 67 commands and 26 settings', () => {
+  assert.equal(commandIds.length, 67);
+  assert.equal(new Set(commandIds).size, 67, 'command ids are unique');
   assert.equal(settingKeys.length, 26);
+});
+
+test('a link of a Familiar page adds Copy Link, or Copy Path and Copy Relative Path, to the webview context menu and keeps its Cut, Copy and Paste', () => {
+  const ours = "webviewId =~ /^familiar\\.(panel|planReview|preview)$/";
+  assert.deepEqual(contributes.menus['webview/context'], [
+    { command: 'familiar.copyLink', when: `${ours} && webviewSection == 'familiarLinkUrl'`, group: '9_familiar@1' },
+    { command: 'familiar.copyLinkPath', when: `${ours} && webviewSection == 'familiarLinkFile'`, group: '9_familiar@1' },
+    { command: 'familiar.copyLinkRelativePath', when: `${ours} && webviewSection == 'familiarLinkFile' && familiarCopyRelative`, group: '9_familiar@2' },
+  ]);
+  const titles = Object.fromEntries(contributes.commands.map((c) => [c.command, c.title]));
+  assert.deepEqual([titles['familiar.copyLink'], titles['familiar.copyLinkPath'], titles['familiar.copyLinkRelativePath']], ['Copy Link', 'Copy Path', 'Copy Relative Path']);
+  // They need the context of a right-clicked link, so the Command Palette never lists them.
+  for (const id of ['familiar.copyLink', 'familiar.copyLinkPath', 'familiar.copyLinkRelativePath']) {
+    assert.deepEqual(contributes.menus.commandPalette.filter((e) => e.command === id), [{ command: id, when: 'false' }]);
+  }
+  // The page never hides the webview's own items.
+  for (const source of ['link-copy.js', 'transcript.js', 'plan-review.js', 'preview.js']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'src', 'webview', source), 'utf8'), /preventDefaultContextMenuItems/);
+  }
 });
 
 test('the only default keybinding is Find (Ctrl+F, Cmd+F on a Mac) for History, while a Familiar tab is active and has the focus; no webview brings its own find', () => {

@@ -153,6 +153,21 @@
     ],
     "commands": [
       {
+        "command": "familiar.copyLink",
+        "title": "Copy Link",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.copyLinkPath",
+        "title": "Copy Path",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.copyLinkRelativePath",
+        "title": "Copy Relative Path",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.openDrawingPreview",
         "title": "Open Preview",
         "category": "Familiar",
@@ -927,7 +942,36 @@
           "group": "familiar@1"
         }
       ],
+      "webview/context": [
+        {
+          "command": "familiar.copyLink",
+          "when": "webviewId =~ /^familiar\\.(panel|planReview|preview)$/ && webviewSection == 'familiarLinkUrl'",
+          "group": "9_familiar@1"
+        },
+        {
+          "command": "familiar.copyLinkPath",
+          "when": "webviewId =~ /^familiar\\.(panel|planReview|preview)$/ && webviewSection == 'familiarLinkFile'",
+          "group": "9_familiar@1"
+        },
+        {
+          "command": "familiar.copyLinkRelativePath",
+          "when": "webviewId =~ /^familiar\\.(panel|planReview|preview)$/ && webviewSection == 'familiarLinkFile' && familiarCopyRelative",
+          "group": "9_familiar@2"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "familiar.copyLink",
+          "when": "false"
+        },
+        {
+          "command": "familiar.copyLinkPath",
+          "when": "false"
+        },
+        {
+          "command": "familiar.copyLinkRelativePath",
+          "when": "false"
+        },
         {
           "command": "familiar.openDrawingPreview",
           "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw)$/"

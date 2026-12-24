@@ -9,6 +9,7 @@ const { createRenderer } = require('./markdown');
 const { createCodeBlocks } = require('./code-block');
 const { watchCodeSize } = require('./code-size');
 const { createCopier } = require('./copy-feedback');
+const { createLinkCopy } = require('./link-copy');
 const { createCopyMenu } = require('./copy-menu');
 const { createBlockCopy } = require('./block-copy');
 const { markdownInto } = require('./long-text');
@@ -283,6 +284,7 @@ doc.addEventListener('keydown', (event) => {
 });
 
 const copier = createCopier({ t, clip: (text) => post('clip', { text }) });
+createLinkCopy({ t, copier, root }).listen(new AbortController().signal);
 /** The buttons the Markdown renderer draws in the plan: copy a code block or a table. */
 const handlers = {
   ...createBlockCopy({ t, copier, menu: createCopyMenu(), renderMarkdown }).actions,

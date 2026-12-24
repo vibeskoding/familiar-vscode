@@ -502,9 +502,9 @@ test('@ mentions: typing @ and a name asks the host; the answer fills the list; 
   t.type('see @pa', 7);
   const asked = t.posted('composer.mention');
   assert.deepEqual([asked.length, asked[0].query], [1, 'pa']);
-  t.host({ v: V, type: 'composer.mentions', seq: asked[0].seq + 99, items: [{ path: 'stale.js', dir: false }] });
+  t.host({ v: V, type: 'composer.mentions', seq: asked[0].seq + 99, items: [{ path: 'stale.js', dir: false, name: 'stale.js', hint: '' }] });
   assert.equal(t.el('pop').hidden, true);
-  t.host({ v: V, type: 'composer.mentions', seq: asked[0].seq, items: [{ path: 'src/parser.js', dir: false }, { path: 'src', dir: true }, 'junk', { path: 5 }] });
+  t.host({ v: V, type: 'composer.mentions', seq: asked[0].seq, items: [{ path: 'src/parser.js', dir: false, name: 'parser.js', hint: 'src' }, { path: 'src', dir: true, name: 'src', hint: '' }, 'junk', { path: 5 }, { path: 'x', name: '' }] });
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.deepEqual(rows.map((r) => r.children[1].textContent), ['parser.js', 'src'], 'the name is the label');
   assert.deepEqual(rows.map((r) => r.children[2].textContent), ['src', ''], 'the folder is the muted hint');
@@ -519,7 +519,7 @@ test('@ mentions: no match says so; an email address and @terminal: do not ask t
   t.type('@zz');
   const seq = t.posted('composer.mention')[0].seq;
   t.host({ v: V, type: 'composer.mentions', seq, items: [] });
-  assert.match(t.el('pop').textContent, /No match/);
+  assert.match(t.el('pop').textContent, /No matching files/);
   t.clear();
   t.type('mail me@example.com');
   t.type('@terminal:x');
@@ -1310,10 +1310,10 @@ test('nothing the page does by itself can start a text with !: a quote, a mentio
   assert.ok(!t.el('text').value.trimStart().startsWith('!'));
   assert.equal(t.posted('composer.send').length, 0, 'a quote never sends');
   t.type('see ');
-  t.host({ v: V, type: 'composer.mentions', seq: 1, items: [{ path: '!weird', dir: false }] });
+  t.host({ v: V, type: 'composer.mentions', seq: 1, items: [{ path: '!weird', dir: false, name: '!weird', hint: '' }] });
   t.type('@we', 3);
   const seq = t.posted('composer.mention').at(-1).seq;
-  t.host({ v: V, type: 'composer.mentions', seq, items: [{ path: '!weird.js', dir: false }] });
+  t.host({ v: V, type: 'composer.mentions', seq, items: [{ path: '!weird.js', dir: false, name: '!weird.js', hint: '' }] });
   t.key('Enter');
   assert.equal(t.el('text').value, '@!weird.js ');
   assert.equal(t.el('box').dataset.shell, 'false');
@@ -1384,11 +1384,11 @@ test('a path with a space is inserted as a quoted mention, a plain one as it is,
   const t = load();
   live(t);
   t.type('see @my', 7);
-  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'my docs/a b.txt', dir: false }] });
+  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'my docs/a b.txt', dir: false, name: 'a b.txt', hint: 'my docs' }] });
   t.key('Enter');
   assert.equal(t.el('text').value, 'see @"my docs/a b.txt" ');
   t.type('@pl', 3);
-  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'plain', dir: true }] });
+  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'plain', dir: true, name: 'plain', hint: '' }] });
   t.key('Enter');
   assert.equal(t.el('text').value, '@plain/');
 });
@@ -1471,16 +1471,6 @@ test('where the screen can be read every mode of the session is offered; a waiti
   t.host(SESSION({ mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto'], modeAny: true, waiting: true }));
   t.el('mode').emit('click');
   assert.deepEqual(rows().map((r) => r.children[2].textContent), ['Asks before edits and commands', 'Answer the waiting prompt first', 'Answer the waiting prompt first', 'Answer the waiting prompt first', 'Only in a session started with Bypass']);
-});
-
-test('@ mentions: a folder with a trailing slash is named by its last segment, a lone slash and a bare name keep their text', () => {
-  const t = load();
-  live(t);
-  t.type('@s');
-  const seq = t.posted('composer.mention')[0].seq;
-  t.host({ v: V, type: 'composer.mentions', seq, items: [{ path: 'src/core/', dir: true }, { path: 'a', dir: false }, { path: '/', dir: true }] });
-  const rows = t.el('pop').querySelectorAll('[role="option"]');
-  assert.deepEqual(rows.map((r) => [r.children[1].textContent, r.children[2].textContent]), [['core', 'src'], ['a', ''], ['/', '']]);
 });
 
 // ---------- the queue: send now (Ctrl+Enter) and take back (Up from the first line) ----------

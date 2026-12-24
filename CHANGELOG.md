@@ -106,6 +106,7 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 
 ### Fixed
 
+- Chat panel: `@` lists only the files and folders of the session's folder and of the folders added to it, not of the window's workspace. Each row has its glyph, its name and its short folder; files open in the editor and used last come first, dot files after the rest, typing matches fuzzily, and an empty result says so. The empty first row and the list of parent folders are gone.
 - Chat panel: the token count of the working line moves while the turn thinks or runs a tool, on any CLI version (Linux and macOS). Claude Code shows no count while the reply text streams and records one only when a block is finished, so the line holds the last figure then. A figure read from the screen is written as Claude Code writes it (`3.4k`).
 - Chat panel: the effort level you choose stays. The slider can be dragged, and the chosen level shows as applying (or queued) until Claude Code is seen to take it; a level changed while a turn runs no longer snaps back to the old one, and the panel says that it applies from your next message. When it cannot be applied, the old level returns and a line says why.
 - Chat panel: once a card is answered the focus goes to the message box, never to the next card, and a held key or the second click of a double click answers nothing, so no request is approved without being read.

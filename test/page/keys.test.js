@@ -47,6 +47,11 @@ const press = (page, target, init) => page.evaluate(`(() => {
 })()`);
 const popOpen = (page) => page.evaluate("!document.getElementById('cmp-pop').hidden");
 const types = (page) => page.sent.map((m) => m.type);
+/** Opening the Command menu asks the host for the current command list (G-06, slash-menu.test.js), and nothing else; the record is then cleared. */
+function menuAsked(page) {
+  assert.deepEqual(types(page), ['composer.commandsWanted'], 'opening the menu only asks for the command list');
+  page.sent.length = 0;
+}
 
 test('Ctrl+K and Cmd+K open the Command menu from the box and from the page, and toggle it shut; other chords do not', { skip }, async () => {
   const page = await open();
@@ -101,6 +106,7 @@ test('Esc closes the top overlay first: an open popover, then nothing else; a di
   const page = await open({ working: true });
   try {
     await press(page, '#cmp-text', { key: 'k', ctrlKey: true });
+    menuAsked(page);
     await press(page, 'body', { key: 'Escape' });
     assert.equal(await popOpen(page), false);
     assert.deepEqual(types(page), [], 'the first Esc only closed the menu');
@@ -251,6 +257,7 @@ test('in a popover Space runs the highlighted row when focus is on a row, but ty
     assert.equal(await popOpen(page), false);
     page.sent.length = 0;
     await press(page, '#cmp-text', { key: 'k', ctrlKey: true });
+    menuAsked(page);
     assert.equal(await press(page, '.cmp-filter', { key: ' ' }), false, 'the filter keeps its space');
     assert.deepEqual(types(page), []);
   } finally {

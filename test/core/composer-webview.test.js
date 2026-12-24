@@ -575,12 +575,12 @@ test('the page never asks for a confirmation and never sends one: a step posts o
   assert.ok(t.posted('composer.mode').every((m) => !('confirmed' in m)));
 });
 
-test('after a Shift+Tab the footer says the mode is unknown, every row says to send a message, and the border is neutral', () => {
+test('after a Shift+Tab the footer says the mode is unknown, every row says to send a message, and the focused border is the plain focus edge', () => {
   const t = load();
   t.host(SESSION({ mode: null, modePending: true, modeNext: null }));
   assert.deepEqual([t.el('mode').hidden, t.el('mode-name').textContent], [false, 'Mode unknown']);
   t.el('text').focus();
-  assert.equal(t.el('box').dataset.border, 'neutral');
+  assert.equal(t.el('box').dataset.border, 'focus');
   t.el('mode').emit('click');
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.ok(rows.every((r) => r.attrs['aria-disabled'] === 'true'));

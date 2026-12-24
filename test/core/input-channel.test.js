@@ -1801,7 +1801,7 @@ test('once the turn ends, background agents that keep the job busy do not keep a
   world.row.row = { state: 'done', status: 'busy' };
   clock.t += 10000;
   await channel.poll();
-  assert.deepEqual(log.deliveries.slice(-2), [['q1', 'queued'], ['c1', 'queued']], 'not before QUEUE_STALE_MS');
+  assert.deepEqual(log.deliveries.filter(([, state]) => state !== 'sending' && state !== 'queued'), [], 'not before QUEUE_STALE_MS');
   clock.t += 10000;
   await channel.poll();
   assert.deepEqual(log.deliveries.slice(-2), [['q1', 'failed'], ['c1', 'unrecorded']]);

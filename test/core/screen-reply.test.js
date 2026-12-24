@@ -94,7 +94,7 @@ test('a screen that starts with chrome is not taken for the rest of a reply', as
 });
 
 test('the summary of a thinking block is never reply text; a reply that only mentions a summary still is', async () => {
-  assert.equal(await textOf(f.screen([f.said('Satu test gagal, bukan bug. Saya perbaiki, lalu commit. · summary')])), null);
+  assert.equal(await textOf(f.screen([f.said('Satu test gagal, lalu commit. · summary')])), null);
   assert.equal(await textOf(f.screen([f.said('A first line of the thought,'), f.more('then the last one. · summary')])), null);
   assert.equal(await textOf(f.screen([f.said('The summary is ready.')])), 'The summary is ready.');
   assert.equal(await textOf(f.screen([f.said('Read the · summary field')])), 'Read the · summary field');

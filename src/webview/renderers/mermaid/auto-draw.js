@@ -12,7 +12,8 @@ const MAX_LINKS = 80;
 /** `a & b --> c & d` makes a link per pair, so a few are all that stays small. */
 const MAX_AMPERSANDS = 8;
 /** What a small diagram does not use: directives, front matter, node data, control and line separator characters. */
-const NOT_PLAIN = [/%%\{/, /^\s*---/, /@\{/, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/,
+// Any `@`: the library rewrites a line, which can join an `@` to the `{` of node data.
+const NOT_PLAIN = [/%%\{/, /^\s*---/, /@/, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/,
   // Types whose numbers or dates set the work, not their length.
   /^[^\S\r\n]*(?:gantt|packet|block)/im];
 /** A link between two things, in any of the types' spellings. */

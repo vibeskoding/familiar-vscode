@@ -49,6 +49,10 @@ test('every source a review timed or slipped past a guard waits', () => {
   const tasks = many(200, (i) => `  T${i} :t${i}, 2026-01-01, 3000d`);
   for (const source of [
     bomb,
+    // The library drops the last `;` of a line that reads like a style, which joins `@` and `{`.
+    'flowchart LR\n  B["style:#"] --> A@;{ a: &x [1], label: [*x] }',
+    'flowchart LR\n  B["classDef x:#"] --> A@;{ a: &x [1], label: [*x] }',
+    'flowchart LR\n  a["mail@x.example"]',
     'flowchart LR\n  A@%%{wrap}%%{ a: &x [1], b: [*x] }',
     'flowchart LR\n  A@%%{a: b{ a: &x [1], b: [*x] }',
     '%%{init: {"a": "\u2028"}}%%\ngantt\n  excludes weekends',

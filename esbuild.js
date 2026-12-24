@@ -16,7 +16,10 @@ const WEBVIEW_OUT = path.join('dist', 'webview');
 const WEBVIEW_TARGET = 'chrome124';
 const FORMATS_DIR = path.join('src', 'webview', 'renderers');
 const formatFolders = () => fs.readdirSync(FORMATS_DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-/** What a format adds to the build, from its own build.js: `{ copy: [[from, name]], licenses: [[name, file]] }`, both optional. */
+/**
+ * What a format adds to the build, from its own build.js: `{ copy: [[from, name, rewrite?]], licenses: [[name, file]] }`, both optional.
+ * `rewrite(text)` returns the text to write, or throws to fail the build.
+ */
 const formatBuilds = () => formatFolders().map((name) => path.resolve(FORMATS_DIR, name, 'build.js')).filter((file) => fs.existsSync(file)).map((file) => require(file));
 const LICENSE_FILES = [
   ['marked', 'node_modules/marked/LICENSE'],
@@ -51,7 +54,11 @@ function formatStyles() {
 function copyAssets() {
   fs.mkdirSync(WEBVIEW_OUT, { recursive: true });
   const builds = formatBuilds();
-  for (const [from, name] of builds.flatMap((b) => b.copy || [])) fs.copyFileSync(from, path.join(WEBVIEW_OUT, name));
+  for (const [from, name, rewrite] of builds.flatMap((b) => b.copy || [])) {
+    const out = path.join(WEBVIEW_OUT, name);
+    if (rewrite) fs.writeFileSync(out, rewrite(fs.readFileSync(from, 'utf8')));
+    else fs.copyFileSync(from, out);
+  }
   fs.writeFileSync(path.join(WEBVIEW_OUT, 'renderers.css'), formatStyles());
   const licenses = [...LICENSE_FILES, ...builds.flatMap((b) => b.licenses || [])];
   const text = licenses.map(([name, file]) => `===== ${name} =====\n${fs.readFileSync(file, 'utf8').trim()}\n`).join('\n');

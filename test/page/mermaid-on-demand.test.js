@@ -64,6 +64,9 @@ const CHAIN = many(25, (i) => `a${i + 1}: &a${i + 1} [*a${i}, *a${i}]`);
 const BOMBS = {
   'front matter': ['---', 'x0: &a0 {flowchart: 1}', ...many(25, (i) => `x${i + 1}: &a${i + 1} {flowchart: *a${i}, sequence: *a${i}}`), 'config: *a25', 'title: *a25', '---', 'flowchart LR', '  a --> b'],
   'node data behind a directive': ['flowchart LR', `  A@%%{wrap}%%{ a0: &a0 [1, 1], ${CHAIN.join(', ')}, label: [%%{a: zzz*a25] }`],
+  // The library drops the last `;` of a line that reads like a style, so `@;{` becomes node data after every check of the text.
+  'node data a style rewrite makes': ['flowchart LR', `  B["style:#"] --> A@;{ a0: &a0 [1, 1], ${CHAIN.join(', ')}, label: [*a25] }`],
+  'node data a classDef rewrite makes': ['flowchart LR', `  B["classDef x:#"] --> A@;{ a0: &a0 [1, 1], ${CHAIN.join(', ')}, label: [*a25] }`],
 };
 
 for (const [where, bomb] of Object.entries(BOMBS)) {
@@ -76,8 +79,8 @@ for (const [where, bomb] of Object.entries(BOMBS)) {
       await page.waitFor("document.querySelector('figure.diagram .diagram-toggle')", { what: 'the block' });
       assert.equal(await page.evaluate("document.querySelector('figure.diagram .diagram-toggle').textContent"), 'Draw diagram');
       await page.evaluate("document.querySelector('figure.diagram .diagram-toggle').click(), true");
-      await page.waitFor("document.querySelector('.diagram-status[data-state=\"error\"]')", { what: 'the refusal' });
-      assert.match(await page.evaluate("document.querySelector('.diagram-status').textContent"), /Diagram error: YAML anchors and aliases are not drawn/);
+      await page.waitFor("document.querySelector('.diagram-status[data-state=\"error\"]')", { what: 'the refusal of the YAML loader' });
+      assert.match(await page.evaluate("document.querySelector('.diagram-status').textContent"), /Diagram error: YAML aliases are not drawn/);
       assert.equal(await page.evaluate("Boolean(document.querySelector('figure.diagram img'))"), false);
       const longest = await page.evaluate('Math.max(0, ...window.__long)');
       assert.ok(longest < LONG_TASK_MS, `a task of ${longest} ms`);

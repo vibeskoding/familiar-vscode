@@ -102,9 +102,9 @@ body:has(#cmp-box[data-drop="true"]) {
 }
 
 /* The header's fade would wash out the top half of the pinned prompt, which floats just under the header, or of a code header stuck there: while
-   either shows, the header keeps its divider and drops the fade. */
-.panel:has(#tx-pinned:not([hidden])) .header::after,
-.panel:has(#tx-scroller[data-stuck]) .header::after {
+   either shows, the header keeps its divider and drops the fade. The page marks the header (code-block.js `watchStuck`); a :has() on the panel
+   for this restyled the whole panel on every row the list added. */
+.header[data-covered]::after {
   content: none;
 }
 

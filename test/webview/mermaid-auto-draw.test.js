@@ -72,6 +72,40 @@ test('every source a review timed or slipped past a guard waits', () => {
   ]) manual(source);
 });
 
+test('font size styling waits, however it is spelled; other text styling is drawn', () => {
+  const flow = 'flowchart LR\n  a[Read] --> b';
+  for (const source of [
+    `${flow}\n  style a font-size:300px`, `${flow}\n  classDef big font-size:300px\n  class a big`, `${flow}\n  classDef default FONT-SIZE : 12px`,
+    `${flow}\n  linkStyle 0 font-size:300px`, `${flow}\n  style a fill:#fff,font:300px serif`, `${flow}; style a font-size:300px`,
+    `${flow}\n  style a font-size/**/:300px`, `${flow}\n  style a font-size\\ :300px`, `${flow}\n  style a font-siz\\65 :300px`,
+    `${flow}\n  style a f\\6f nt-size:300px`, `${flow}; classDef x f/**/ont-size:300px`, 'classDiagram\n  class A\n  style A font-size:300px',
+  ]) manual(source);
+  for (const source of [
+    `${flow}\n  style a font-weight:bold,font-style:italic,font-family:monospace`,
+    `${flow}\n  classDef hot fill:#f9f,stroke:#333,stroke-width:4px,color:#000\n  class a hot`,
+    `${flow}\n  style a stroke-dasharray: 5 5`, `${flow}\n  style a stroke-dasharray:5\\,5,stroke-width:2.5px`, `${flow}\n  linkStyle 0 stroke-dasharray:3px 3px;`,
+    'flowchart LR\n  a["pick a font size"] --> b["C:\\temp"]',
+  ]) auto(source);
+});
+
+test('a dash pattern that is not plain pixels waits: dashes under a pixel on a thick border take seconds to paint', () => {
+  const flow = 'flowchart LR\n  a --> b';
+  for (const value of ['0.001 0.001', '.001', '5 0.001', '5\\,0.001', '1e-3', '0.001px', 'calc(1px / 900)', 'var(--x)', '0#46;001']) {
+    manual(`${flow}\n  classDef default stroke-width:300px,stroke-dasharray:${value}\n  class a default`);
+  }
+});
+
+test('a few tags or line breaks in labels are drawn, more wait: 10 drawn, 11 waiting', () => {
+  const labelled = (mark, n) => `flowchart LR\n  a["${`x${mark}`.repeat(n)}"] --> b`;
+  for (const mark of ['<br>', '<BR/>', '<br />', '<b>', '</i>', '<<br>', '\\n']) {
+    auto(labelled(mark, 10), `10 of ${mark}`);
+    manual(labelled(mark, 11), `11 of ${mark}`);
+  }
+  manual(`sequenceDiagram\n${many(11, () => '  A->>B: one<br/>two').join('\n')}`);
+  auto(`flowchart TD\n${many(8, (i) => `  n${i}["Step ${i}<br/>detail"] --> n${i + 1}`).join('\n')}`, 'an ordinary two-line labelled chart');
+  auto('classDiagram\n  class A {\n    <<interface>>\n  }\n  A <|-- B\n  C <--> D\n  E : List~int~ x\n  F : a < b', 'arrows are not tags, and an annotation or two is within the few');
+});
+
 test('the rule is linear in a hostile source', () => {
   const from = performance.now();
   for (const source of ['\n'.repeat(1000000), ' '.repeat(1000000), `${' \n'.repeat(1000)}${'-'.repeat(900)}`, '%%'.repeat(1000000)]) drawsOnDemand(source);

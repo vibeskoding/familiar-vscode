@@ -196,6 +196,10 @@ test('no size limit: a flowchart of 250 nodes and a source of 150,000 characters
   assert.ok(huge.length > 150000 && huge.length < 200000, 'below the length at which a reply is cut for display');
   const { page, done } = await open(reply(nodes, huge));
   try {
+    // 250 nodes would hold the page: they are drawn when the reader asks (mermaid-on-demand.test.js).
+    await page.waitFor("document.querySelectorAll('figure.diagram .diagram-toggle').length === 2", { what: 'both blocks' });
+    assert.equal(await page.evaluate("document.querySelector('figure.diagram .diagram-toggle').textContent"), 'Draw diagram');
+    await page.evaluate("document.querySelector('figure.diagram .diagram-toggle').click(), true");
     await drawn(page, 2);
     assert.equal(await count(page, '.diagram-status[data-state="error"], .diagram-status[data-state="gated"]'), 0);
   } finally {

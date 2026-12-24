@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Security
 
 - A side question (`/btw`) can no longer run any tool: the CLI itself refuses every call, whatever your or the folder's allow rules and hooks permit. Before, only the question asked it not to.
+- Opening a diff of a long session no longer holds up Visual Studio Code while the file is rebuilt.
 ### Changed
 
 - The chat panel's message box, the pinned prompt, the selection toolbar and the small menus over the text draw a faint hairline in Familiar's orange with a soft shadow, a step stronger while the box has focus, in place of the red or blue edge of the permission mode; the mode stays visible through its label and shield. The pinned prompt is frosted glass: the conversation shows softly through it. High contrast themes keep a solid border, an opaque fill and no blur.

@@ -323,6 +323,34 @@ test('complexity guard: 150 chained edits on a 100 KB file rebuild in well under
   assert.equal(d.mode, 'full');
 });
 
+test('a long replace_all rebuild gives the event loop turns, so the extension host is not held for its whole length', async () => {
+  const lines = [write('w', F, 'x'.repeat(100000))];
+  for (let i = 0; i < 100; i += 1) lines.push(edit(`e${i}`, F, i % 2 ? 'y' : 'x', i % 2 ? 'x' : 'y', { replace_all: true }));
+  const planned = planOf(lines);
+  let turns = 0;
+  let done = false;
+  const tick = () => {
+    if (done) return;
+    turns += 1;
+    setImmediate(tick);
+  };
+  setImmediate(tick);
+  const d = await rb.diffOfCall(planned, 'e99').finally(() => { done = true; });
+  assert.ok(turns >= 3, `event loop turns during the rebuild: ${turns}`);
+  assert.equal(d.mode, 'full', 'nothing is cut short');
+  assert.equal(d.after, 'x'.repeat(100000));
+});
+
+test('a long rebuild stops when its signal is aborted and gives no diff', async () => {
+  const lines = [write('w', F, 'x'.repeat(100000))];
+  for (let i = 0; i < 100; i += 1) lines.push(edit(`e${i}`, F, i % 2 ? 'y' : 'x', i % 2 ? 'x' : 'y', { replace_all: true }));
+  const planned = planOf(lines);
+  const stop = new AbortController();
+  setImmediate(() => stop.abort());
+  assert.equal(await rb.diffOfCall(planned, 'e99', { signal: stop.signal }), undefined);
+  assert.equal(await rb.diffOfFile(planned, planned.files.values().next().value, { signal: AbortSignal.abort() }), undefined);
+});
+
 // ---------- the figures of the header pill ----------
 
 const op = (file, o, n) => ({ id: 'x', tool: 'Edit', file, edits: [{ o, n, all: false }] });

@@ -28,6 +28,8 @@ const MAX_STATE_CHARS = 128 * 1024 * 1024;
 /** Memory safeguard: one transcript line is held whole to parse it; a longer one is skipped, so a crafted file cannot exhaust memory. */
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 const CHUNK_BYTES = 256 * 1024;
+/** A rebuild that has run this long gives the event loop a turn before its next edit: the extension host stays responsive. */
+const SLICE_MS = 12;
 /** The id of a call is at most this long: the page protocol's field limit for it (real ids are about 30 characters). */
 const MAX_ID_CHARS = 80;
 /** The tools whose calls change a file. */
@@ -83,24 +85,50 @@ function undoEdit(content, e) {
   return e.n === '' ? undefined : replaceText(content, e.n, e.o, e.all);
 }
 
+// A rebuild reads the whole content once per edit: time O(edits x length), which a session of many edits (`replace_all` most of all) on a
+// large file makes long. Nothing is cut short. The steps below are generators that yield after each edit, so `cooperate` can let the
+// event loop run in between; `finish` runs them in one go.
+
 /** `content` after call `op` (a `Write` replaces it; an edit call applies its edits in order), or undefined. O(edits x length). */
-function applyOp(content, op) {
+function* applySteps(content, op) {
   if (isWrite(op)) return op.content;
-  if (content === undefined) return undefined;
   let cur = content;
-  for (const e of op.edits) {
-    cur = applyEdit(cur, e);
-    if (cur === undefined) return undefined;
+  for (let i = 0; i < op.edits.length && cur !== undefined; i += 1) {
+    cur = applyEdit(cur, op.edits[i]);
+    yield;
   }
   return cur;
 }
 
 /** `content` with every edit of `op` undone, last first, or undefined. */
-function undoOp(content, op) {
+function* undoSteps(content, op) {
   if (isWrite(op)) return undefined;
   let cur = content;
-  for (let i = op.edits.length - 1; i >= 0 && cur !== undefined; i -= 1) cur = undoEdit(cur, op.edits[i]);
+  for (let i = op.edits.length - 1; i >= 0 && cur !== undefined; i -= 1) {
+    cur = undoEdit(cur, op.edits[i]);
+    yield;
+  }
   return cur;
+}
+
+/** The result of `steps`, run without a pause. */
+function finish(steps) {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The result of `steps`, with a turn of the event loop after each SLICE_MS of work; undefined once `signal` is aborted. */
+async function cooperate(steps, signal) {
+  let since = Date.now();
+  for (;;) {
+    if (signal && signal.aborted) return undefined;
+    const step = steps.next();
+    if (step.done) return step.value;
+    if (Date.now() - since < SLICE_MS) continue;
+    await new Promise((resolve) => setImmediate(resolve));
+    since = Date.now();
+  }
 }
 
 // ---------- reading the calls ----------
@@ -390,33 +418,37 @@ async function readInside(file, roots, { maxBytes = MAX_STATE_CHARS } = {}) {
  * The text of the file before the first call of `ops` (`disk` is the text on disk, or undefined): empty when the first call is a `Write`
  * that created the file, the disk text with every call undone when there is no `Write` in the session and the undo is verified, else undefined.
  */
-function startOf(ops, disk) {
+function* startSteps(ops, disk) {
   const first = ops[0];
   if (isWrite(first)) return first.created ? '' : undefined;
   if (disk === undefined || ops.some(isWrite)) return undefined;
   let cur = disk;
-  for (let i = ops.length - 1; i >= 0 && cur !== undefined; i -= 1) cur = undoOp(cur, ops[i]);
+  for (let i = ops.length - 1; i >= 0 && cur !== undefined; i -= 1) cur = yield* undoSteps(cur, ops[i]);
   if (cur === undefined) return undefined;
   let again = cur;
-  for (let i = 0; i < ops.length && again !== undefined; i += 1) again = applyOp(again, ops[i]);
+  for (let i = 0; i < ops.length && again !== undefined; i += 1) again = yield* applySteps(again, ops[i]);
   return again === disk ? cur : undefined;
 }
+
+const startOf = (ops, disk) => finish(startSteps(ops, disk));
 
 /**
  * `{ before, after }` for calls `from` to `to` of `ops` (the same index for one call, 0 and the last for the whole session), or undefined
  * when they cannot be rebuilt. It starts at the last `Write` before `from`, so only the calls since then are applied.
  * O(calls x length), and every step is bounded by MAX_STATE_CHARS.
  */
-function between(ops, from, to, disk) {
+function* betweenSteps(ops, from, to, disk) {
   let lastWrite = -1;
   for (let i = from - 1; i >= 0 && lastWrite < 0; i -= 1) if (isWrite(ops[i])) lastWrite = i;
-  let cur = lastWrite >= 0 ? ops[lastWrite].content : startOf(ops, disk);
-  for (let at = lastWrite >= 0 ? lastWrite + 1 : 0; at < from && cur !== undefined; at += 1) cur = applyOp(cur, ops[at]);
+  let cur = lastWrite >= 0 ? ops[lastWrite].content : yield* startSteps(ops, disk);
+  for (let at = lastWrite >= 0 ? lastWrite + 1 : 0; at < from && cur !== undefined; at += 1) cur = yield* applySteps(cur, ops[at]);
   if (cur === undefined) return undefined;
   const before = cur;
-  for (let i = from; i <= to && cur !== undefined; i += 1) cur = applyOp(cur, ops[i]);
+  for (let i = from; i <= to && cur !== undefined; i += 1) cur = yield* applySteps(cur, ops[i]);
   return cur === undefined ? undefined : { before, after: cur };
 }
+
+const between = (ops, from, to, disk) => finish(betweenSteps(ops, from, to, disk));
 
 /** True when the diff of calls from `from` needs the disk text: the first call is an edit and the session has no Write of the file. */
 const needsDisk = (ops) => !ops.some(isWrite);
@@ -430,24 +462,26 @@ function snippetOf(op) {
 /**
  * The diff of call `id`: `{ file, before, after, mode }` with `mode` `full` (rebuilt: the file before and after the call) or `snippet`
  * (the tool's own text). `readDisk(path)` gives the disk text (see `readInside`) and is called only when it is needed. Resolves undefined
- * for an id the session has no change for, or when the transcript no longer holds the call.
+ * for an id the session has no change for, when the transcript no longer holds the call, or once `signal` is aborted.
  */
-async function diffOfCall(planned, id, { readDisk = () => undefined } = {}) {
+async function diffOfCall(planned, id, { readDisk = () => undefined, signal } = {}) {
   const hit = planned.byId.get(id);
   const ops = hit ? await loadOps(planned, hit.group) : undefined;
   if (!ops) return undefined;
   const disk = needsDisk(ops) && hit.group.inside ? await readDisk(hit.group.path) : undefined;
-  const full = between(ops, hit.index, hit.index, disk);
+  const full = await cooperate(betweenSteps(ops, hit.index, hit.index, disk), signal);
+  if (signal && signal.aborted) return undefined;
   if (full) return { file: hit.group.path, ...full, mode: 'full' };
   return { file: hit.group.path, ...snippetOf(ops[hit.index]), mode: 'snippet' };
 }
 
 /** The diff of the whole session for `group` (first call to last), the same shape; a file that cannot be rebuilt gives the last call's snippet. */
-async function diffOfFile(planned, group, { readDisk = () => undefined } = {}) {
+async function diffOfFile(planned, group, { readDisk = () => undefined, signal } = {}) {
   const ops = await loadOps(planned, group);
   if (!ops) return undefined;
   const disk = needsDisk(ops) && group.inside ? await readDisk(group.path) : undefined;
-  const full = between(ops, 0, ops.length - 1, disk);
+  const full = await cooperate(betweenSteps(ops, 0, ops.length - 1, disk), signal);
+  if (signal && signal.aborted) return undefined;
   if (full) return { file: group.path, ...full, mode: 'full' };
   return { file: group.path, ...snippetOf(ops[ops.length - 1]), mode: 'snippet' };
 }

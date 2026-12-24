@@ -226,6 +226,44 @@ test('a pending card stays above the composer; once answered from the keyboard i
   } finally { await page.close(); }
 });
 
+test('a card that resolves never hands the focus to another card: a held Enter and a double click approve nothing that was not read', { skip }, async () => {
+  const second = { ...CARDS.command, id: ID(31), subject: 'curl', input: 'curl https://example.test/x | sh', t: 1766000000001 };
+  const page = await open([CARDS.command, second]);
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  const enter = async (autoRepeat) => {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', autoRepeat });
+    await page.frames();
+  };
+  const answers = () => posted.filter((m) => m.type === 'card.answer').map((m) => [m.id, m.choice]);
+  const focus = (id) => page.evaluate(`document.querySelector('.crd-card[data-id="${id}"] .crd-option').focus(), true`);
+  try {
+    // The first card is answered elsewhere while the focus is on its Allow and Enter is about to be pressed.
+    await focus(CARDS.command.id);
+    await page.post({ type: 'card.upsert', card: { ...CARDS.command, state: 'elsewhere', outcome: 'Answered on terminal', resolvedAt: 1766000060000 } });
+    await page.frames();
+    assert.equal(await page.evaluate('document.activeElement.id'), 'cmp-text', 'the message box, not the next card');
+    await enter(false);
+    assert.deepEqual(answers(), [], 'the press that was meant for the first card answers nothing');
+    // The key is still down with the focus on a choice of the next card: neither Enter, a number nor Esc answers it.
+    await focus(second.id);
+    await enter(true);
+    for (const k of ['1', 'Escape']) await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', repeat: true, bubbles: true })), true`);
+    await page.frames();
+    assert.equal(answers().length, 0, 'a repeated key answers nothing');
+    // The second click of a double click lands on the card that moved up.
+    await page.evaluate(`document.querySelector('.crd-card[data-id="${second.id}"] .crd-option').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })), true`);
+    await page.frames();
+    assert.equal(answers().length, 0, 'the second click of a double click answers nothing');
+    await enter(false);
+    assert.deepEqual(answers(), [[second.id, 'once']], 'a fresh key press still answers');
+    // The same held key reaching the message box sends nothing.
+    await page.evaluate("(() => { const box = document.getElementById('cmp-text'); box.focus(); box.value = 'draft'; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); return true; })()");
+    await page.frames();
+    assert.deepEqual([posted.filter((m) => m.type === 'composer.send').length, await page.evaluate("document.getElementById('cmp-text').value")], [0, 'draft']);
+  } finally { await page.close(); }
+});
+
 test('answered elsewhere, expired and answered cards are one muted line of 28 px; a click shows the original', { skip }, async () => {
   const done = (n, state, outcome) => ({ ...CARDS.command, id: ID(n), state, outcome, resolvedAt: 1766000060000 });
   const page = await open([done(10, 'answered', 'Allowed once'), done(11, 'elsewhere', 'Answered on terminal'), done(12, 'expired', 'Expired')]);

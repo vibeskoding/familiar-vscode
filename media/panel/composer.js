@@ -1565,6 +1565,8 @@
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
+      // A held Enter sends once: the box may get the focus with the key already down (a card was just answered).
+      if (event.repeat) return;
       if (event.ctrlKey || event.metaKey) sendNow();
       else send();
     } else if (event.key === 'Escape' && !session.working && isShell()) {

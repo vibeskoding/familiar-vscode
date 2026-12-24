@@ -88,7 +88,8 @@
   const text = (value) => (typeof value === 'string' ? value : '');
   const button = (label, cls, onClick, attrs) => {
     const node = h('button', { cls, text: label, attrs: { type: 'button', ...attrs } });
-    node.addEventListener('click', onClick);
+    // The second click of a double click can land on the card that moved into the place of the first: it presses nothing.
+    node.addEventListener('click', (event) => { if (!(event.detail > 1)) onClick(); });
     return node;
   };
 
@@ -535,14 +536,18 @@
     refresh();
     if (!held) return;
     if (!moved) focusBack(node, held);
-    else focusNext();
+    // The focused card left for the popup. Never to another card: a second press there would answer a request nobody read.
+    else byId('cmp-text')?.focus();
   }
 
-  /** The focused card left for the popup: the next card to answer takes the focus, else the message box. */
-  function focusNext() {
-    const control = el.list.querySelector('button:not(.crd-fold), input, textarea');
-    const target = control || byId('cmp-text');
-    if (target) target.focus();
+  /** The keys that answer a card. A key still held when its card goes answers nothing on the next one; typing in a note repeats as usual. O(1). */
+  function dropHeldKey(event) {
+    if (!event.repeat || !/^(?:Enter|Escape| |[1-9])$/.test(event.key)) return;
+    const { tagName, type } = event.target;
+    const typing = tagName === 'TEXTAREA' || (tagName === 'INPUT' && type === 'text');
+    if (typing && event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
@@ -806,6 +811,7 @@
     const node = event.target.closest('.crd-card');
     if (node) saveDraft(node);
   };
+  el.list.addEventListener('keydown', dropHeldKey, true);
   el.list.addEventListener('input', onDraft);
   el.list.addEventListener('change', onDraft);
   el.list.addEventListener('scroll', refresh);

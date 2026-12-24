@@ -237,6 +237,7 @@ class PanelComposer {
       .on('composer.reuse', (e, m) => this.reuse(e, m))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
+      .on('composer.commandsWanted', (e) => this.freshCommands(e))
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
@@ -847,6 +848,20 @@ class PanelComposer {
     } finally {
       composer.loadingCommands = false;
     }
+  }
+
+  /**
+   * The `/` menu opened: the folder's list is asked again, so a skill or command added since the tab was opened is in the menu. The page
+   * draws the list it has meanwhile and nothing waits for this; the registry keeps it to one run per folder.
+   */
+  async freshCommands(entry) {
+    const composer = this.state(entry);
+    const folder = entry.state.cwd;
+    if (!folder || folder !== composer.commandsFolder) return this.loadCommands(entry);
+    const list = await this.input.commands(folder, { refresh: true });
+    if (!list || entry.disposed || entry.state.cwd !== folder) return undefined;
+    composer.registry = list.names;
+    return this.postCommands(entry);
   }
 
   // ---------- delivery ----------

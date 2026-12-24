@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const { Terminal } = require('@xterm/headless');
 const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
+const { commandStamp } = require('../core/command-stamp');
 const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
@@ -137,7 +138,7 @@ class PanelInput {
     this.sizeOf = sizeOf;
     this.sizeWatchMs = sizeWatchMs;
     this.available = true;
-    this.registry = new CommandRegistry(claudePath, { runner });
+    this.registry = new CommandRegistry(claudePath, { runner, stamp: (cwd) => commandStamp(cwd, this.configDir) });
     this.closed = new WeakSet();
     this.tails = new Map();
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
@@ -268,12 +269,13 @@ class PanelInput {
   /**
    * The commands and skills of folder `cwd`, read without a model turn and without a session; undefined when they cannot be read. The probe
    * runs the CLI in that folder (its hooks and MCP servers start), so it runs only in a trusted window and for a folder that passes the same
-   * rule as the diff count (E2, panel-trust); otherwise nothing is spawned and the static lists stand in.
+   * rule as the diff count (E2, panel-trust); otherwise nothing is spawned and the static lists stand in. `refresh` (the `/` menu opened)
+   * reads the list again when a skill or command folder changed since.
    */
-  async commands(cwd) {
+  async commands(cwd, { refresh = false } = {}) {
     const trust = panelTrust.folderTrust(cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
     if (trust !== panelTrust.TRUSTED) return undefined;
-    return this.registry.commands(cwd).catch(() => undefined);
+    return (refresh ? this.registry.refresh(cwd) : this.registry.commands(cwd)).catch(() => undefined);
   }
 
   /** What a typed text is (see `check`): no command is refused, so no list is needed here. */

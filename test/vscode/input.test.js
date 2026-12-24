@@ -174,6 +174,22 @@ test('the command probe never runs in Restricted Mode or for a folder that is no
   assert.deepEqual(calls, [], 'the runner was never called');
 });
 
+test('a refresh reads the list again when a skill was added to the config folder since, and only then', async () => {
+  let runs = 0;
+  const t = setup({ runner: async () => { runs += 1; return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: [`run-${runs}`] }); } });
+  try {
+    await t.input.commands(DOCS);
+    await t.input.commands(DOCS, { refresh: true });
+    assert.equal(runs, 1, 'nothing changed: no run');
+    const skill = path.join(t.configDir, 'skills', 'added');
+    fs.mkdirSync(skill, { recursive: true });
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '# added');
+    assert.ok((await t.input.commands(DOCS, { refresh: true })).names.has('run-2'));
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('chats of one folder that ask at the same time share one run', async () => {
   let runs = 0;
   const t = setup({ runner: async () => { runs += 1; return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['ccrew-cleanup'] }); } });

@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - Chat panel `/` menu: your own skills and the folder's commands are listed in a new chat and in a stopped session too, not only while a session runs. As before, only in a trusted window and for a folder open in it.
+- Chat panel: `/resume` and `/continue` open the list of all your sessions (Switch Session), and the one you pick opens in a chat tab. They opened the History of the current chat.
+- Chat panel `/` menu: a skill or command you add while a chat is open is listed the next time the menu opens, without reopening the tab.
+- Chat panel: the Decisions button was built with the name "undefined" until its first decision arrived.
 
 ## [2.0.0] - 2026-12-24
 

@@ -76,6 +76,8 @@ const INBOUND = Object.freeze({
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
+  // The `/` menu opened: the list of commands and skills is read again where it may have changed.
+  'composer.commandsWanted': {},
   'composer.cacheTtl': { ttl: { enum: ['5m', '1h'] } },
   'composer.terminal': {},
   // Close the screen a slash command left open; the host reads the screen before it sends Esc.
@@ -104,8 +106,8 @@ const OUTBOUND = Object.freeze({
   },
   // A view that takes a moment to read: the page shows its frame with placeholder rows until the `command.view` of the same `seq` arrives.
   'command.loading': { seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } } },
-  // Open one of the page's own controls (the pickers, History, the context card).
-  'command.open': { target: { enum: ['model', 'effort', 'history', 'focus', 'context', 'mode'] } },
+  // Open one of the page's own controls (the pickers, Focus view, the context card, the mode menu).
+  'command.open': { target: { enum: ['model', 'effort', 'focus', 'context', 'mode'] } },
   'composer.session': {
     claudePanel: { optional: { nullable: { shape: { where: { enum: ['here', 'other'] }, tab: 'boolean' } } } }, sendContinues: { optional: 'boolean' },
     blocked: { optional: { nullable: { enum: RESUME_BLOCKS } } }, canTakeOver: { optional: 'boolean' },

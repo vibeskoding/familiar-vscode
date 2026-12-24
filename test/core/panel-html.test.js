@@ -200,3 +200,10 @@ test('the header has the session folder button and the git tags in place of the 
   assert.doesNotMatch(page, /hdr-ctx/, 'the context figure left the header: the composer ring is the one place');
   assert.doesNotMatch(page, /id="title" title=/, 'the heading has no tooltip: it is not drawn');
 });
+
+// G-12 (2026-12-24): the hidden Decisions button was built with the label and tooltip "undefined".
+test('the Decisions button is named from the digest strings while it is still hidden; nothing on the page reads "undefined"', () => {
+  const page = html();
+  assert.match(page, /id="decisions" aria-label="Decisions" title="Decisions"/);
+  assert.doesNotMatch(page, /="undefined"|>undefined</);
+});

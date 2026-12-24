@@ -252,6 +252,43 @@ test('a listing that is still running holds no send', async () => {
   }
 });
 
+// G-06 (2026-12-24): a skill added after the tab was opened appeared only after the tab was reopened.
+test('opening the / menu reads the folder again, and a skill added meanwhile appears in the open tab', async () => {
+  const input = makeInput();
+  const asked = [];
+  let names = ['init'];
+  input.commands = async (folder, options = {}) => {
+    asked.push([folder, options.refresh === true]);
+    return { names: new Set(names), terminal: new Set() };
+  };
+  const { t, panel } = await open(input);
+  try {
+    await waitFor(() => panel.got('composer.commands').some((m) => m.names.includes('init')), 'the first list');
+    names = ['init', SKILL];
+    panel.send({ v: 1, type: 'composer.commandsWanted' });
+    await waitFor(() => listed(panel), 'the added skill');
+    assert.deepEqual(asked, [[DOCS, false], [DOCS, true]]);
+    names = ['init'];
+    panel.send({ v: 1, type: 'composer.commandsWanted' });
+    await waitFor(() => !panel.got('composer.commands').at(-1).names.includes(SKILL), 'the removed skill leaves');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the read an open / menu asks for holds no send', async () => {
+  const input = makeInput();
+  input.commands = () => new Promise(() => {});
+  const { t, panel } = await open(input);
+  try {
+    panel.send({ v: 1, type: 'composer.commandsWanted' });
+    panel.send({ v: 1, type: 'composer.send', text: `/${SKILL}`, clientId: 'c1', attachments: [] });
+    await waitFor(() => input.sent.includes(`/${SKILL}`), 'the send');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('every row of the table is covered here or acts in the page', () => {
   const page = ['attach', 'mention', 'shell', 'bookmarks', 'model', 'effort', 'slash', 'focus', 'signin'];
   const host = ['export', 'clear', 'agents', 'digest', 'btw', 'workflows', 'fallback', 'terminal', 'extSettings', 'help', 'report'];

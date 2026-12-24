@@ -8,6 +8,7 @@ const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
 const { bootCss, bootScript, bootMarkup } = require('./panel-boot');
 const cardCopy = require('./card-copy');
+const digestCopy = require('./digest-copy');
 const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
 const { sprite, spareIcons, usedIcons, use } = require('./composer-icons');
@@ -161,7 +162,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
   });
   // Ours: the decision digest (questions that wait for the user, decisions made for them). Hidden until the host counts at least one; it takes no room while hidden.
   const decisions = iconButton({
-    id: 'decisions', icon: 'decisions', label: t('digest.menu'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
+    id: 'decisions', icon: 'decisions', label: digestCopy.COPY['digest.menu'], extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
   }).replace('</button>', '<span class="dec-badge" aria-hidden="true" hidden></span></button>');
   const history = iconButton({
     id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',

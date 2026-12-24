@@ -288,3 +288,19 @@ test('a menu opened before the host\'s rows arrived draws them when they come', 
     await page.close();
   }
 });
+
+// G-06: the host reads the folder's list again only when it is told the menu opened.
+test('each opening of the menu, by its button or a typed /, asks the host for the current command list', { skip }, async () => {
+  const { page, sent } = await open();
+  const asked = () => sent.filter((m) => m.type === 'composer.commandsWanted').length;
+  try {
+    await openMenu(page);
+    assert.equal(asked(), 1);
+    await press(page, 'Escape');
+    await type(page, '/');
+    await type(page, 'fam');
+    assert.equal(asked(), 2, 'filtering an open menu asks nothing more');
+  } finally {
+    await page.close();
+  }
+});

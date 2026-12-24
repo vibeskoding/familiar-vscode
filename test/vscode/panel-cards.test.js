@@ -545,8 +545,30 @@ hookTest('the turn stopped or was interrupted: every open card expires and its w
     for (const end = Date.now() + 5000; !(sim.cancelled(a) && sim.cancelled(b)) && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.ok(sim.cancelled(a) && sim.cancelled(b));
     assert.equal(sim.last(a).outcome, 'Expired');
+    assert.deepEqual([a, b, term].map((id) => sim.last(id).expiry), ['The turn stopped before an answer', 'The turn stopped before an answer', 'The turn stopped before an answer'], 'the entry says why');
     sim.dispose();
   }
+});
+
+hookTest('a denial by the CLI expires the open card without claiming that the turn stopped', async () => {
+  const sim = setup();
+  await sim.start();
+  const id = await sim.request('Bash', { command: 'a' });
+  await sim.event('PermissionDenied');
+  assert.deepEqual([sim.last(id).state, sim.last(id).expiry], ['expired', 'Closed before an answer was confirmed. If the session still asks, answer where it runs']);
+  sim.dispose();
+});
+
+hookTest('a request file replaced before the answer was written expires with "changed": nothing was sent', async () => {
+  const sim = setup();
+  await sim.start();
+  const id = await sim.request('Bash', { command: 'ls' });
+  sim.cards.spool.answer = () => Promise.reject(Object.assign(new Error('changed'), { code: 'CHANGED' }));
+  await sim.send('card.answer', { id, choice: 'once' });
+  await settle();
+  assert.deepEqual([sim.last(id).state, sim.last(id).expiry], ['expired', 'The request changed or closed, so your answer was not sent']);
+  assert.deepEqual(fs.readdirSync(sim.paths.decDir), [], 'nothing written');
+  sim.dispose();
 });
 
 hookTest('how the hook ended decides the line: timeout, lease and term expire; decided by someone else is "elsewhere"; our own cancel is not an expiry twice', async () => {
@@ -556,6 +578,7 @@ hookTest('how the hook ended decides the line: timeout, lease and term expire; d
   for (const reason of ['timeout', 'lease', 'term', 'decided', 'cancelled']) ids.push([reason, await sim.request('Bash', { command: reason })]);
   for (const [reason, id] of ids) await sim.consume(id, reason);
   assert.deepEqual(ids.map(([, id]) => sim.last(id).state), ['expired', 'expired', 'expired', 'elsewhere', 'expired']);
+  assert.deepEqual(ids.map(([, id]) => sim.last(id).expiry), ['No answer within 10 minutes. If the session still asks, answer where it runs', 'Closed before an answer was confirmed. If the session still asks, answer where it runs', 'Closed before an answer was confirmed. If the session still asks, answer where it runs', undefined, 'Closed before an answer was confirmed. If the session still asks, answer where it runs'], 'only the timeout is a cause the card names');
   sim.dispose();
 });
 
@@ -568,6 +591,7 @@ hookTest('a request file that vanishes with no end event expires after the grace
   assert.equal(sim.last(id).state, 'pending');
   sim.life.fire(GONE_GRACE_MS);
   assert.equal(sim.last(id).state, 'expired');
+  assert.equal(sim.last(id).expiry, 'Closed before an answer was confirmed. If the session still asks, answer where it runs', 'no end event: no cause is claimed');
   sim.dispose();
 });
 
@@ -642,6 +666,7 @@ hookTest('a decision written but never taken (the hook is gone) reads Expired, n
   fs.rmSync(sim.paths.req(id));
   await sim.cards.spool.scan();
   assert.equal(sim.last(id).state, 'expired', 'the decision file is still there: nobody took it');
+  assert.equal(sim.last(id).expiry, 'Closed before an answer was confirmed. If the session still asks, answer where it runs');
   sim.dispose();
 });
 

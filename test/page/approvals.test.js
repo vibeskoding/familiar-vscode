@@ -42,6 +42,7 @@ const STATES = {
   noSpool: { state: 'off', route: 'nospool', keys: true },
   keysOff: { state: 'watching', route: 'hook', keys: false },
   bypass: { state: 'watching', route: 'bypass', keys: true },
+  bypassPending: { state: 'pending', route: 'bypass', keys: true },
 };
 
 async function open(width, approvals = STATES.watching, { diff = DIFF } = {}) {
@@ -139,6 +140,7 @@ const WORDS = {
   noSpool: { lines: [C['card.appr.r.nospool']], buttons: [] },
   keysOff: { lines: [C['card.appr.s.watching'], C['card.appr.keys']], buttons: ['Open settings'] },
   bypass: { lines: [C['card.notice.bypass']], buttons: [] },
+  bypassPending: { lines: [C['card.appr.s.pending']], buttons: [] },
 };
 
 for (const [name, words] of Object.entries(WORDS)) {
@@ -269,7 +271,7 @@ test('no strip above the composer: the old "allow Familiar" notice is gone in ev
       assert.equal(await page.evaluate("document.body.textContent.includes('once you allow Familiar')"), false);
     }
     await page.post({ type: 'card.init', notice: 'bypass' });
-    assert.equal(await page.evaluate("document.getElementById('crd-notice').textContent"), 'No approvals needed in this mode');
+    assert.equal(await page.evaluate("document.getElementById('crd-notice').textContent"), 'Bypass mode: Claude Code rarely asks, but a request can still appear here');
   } finally {
     await page.close();
   }

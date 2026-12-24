@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: `/resume` and `/continue` open the list of all your sessions (Switch Session), and the one you pick opens in a chat tab. They opened the History of the current chat.
 - Chat panel `/` menu: a skill or command you add while a chat is open is listed the next time the menu opens, without reopening the tab.
 - Chat panel: the Decisions button was built with the name "undefined" until its first decision arrived.
+- Chat panel approvals: an opened entry of the approvals history now starts with its outcome and time ("Allowed once", "Expired") instead of the request's question ("Run this command?"), so it no longer looks like a request with its buttons missing. An expired entry says why in one line: no answer within 10 minutes, the turn stopped, the request changed, or that it closed before an answer was confirmed. In bypass mode the note no longer says that no approvals are needed (hooks or the CLI can still ask), and the header's approvals popover says a request is waiting whenever one is.
 
 ### Security
 

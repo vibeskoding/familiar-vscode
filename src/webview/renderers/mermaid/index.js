@@ -4,7 +4,7 @@
 // reaches the page. The theme comes from the design tokens (diagram-theme.js). The box and its states are the shared shell's.
 const { createDrawer, isDark, SECURE_KEYS, CACHE_ENTRIES } = require('./view');
 const { naturalSize } = require('../../diagram-zoom');
-const { drawsOnDemand } = require('./cost');
+const { drawsOnDemand } = require('./auto-draw');
 
 const drawers = new WeakMap();
 const drawerOf = (env) => {
@@ -21,7 +21,7 @@ module.exports = {
     themed: true,
     role: 'img',
     size: naturalSize,
-    // Nothing is refused: a diagram that would hold the page is drawn when the reader asks for it (cost.js).
+    // Only a small plain diagram is drawn by itself; any other one when the reader asks for it (auto-draw.js).
     onDemand: drawsOnDemand,
     strings: {
       aria: 'code.mermaid.aria', showPreview: 'code.mermaid.showDiagram', showSource: 'code.mermaid.showSource', drawing: 'code.mermaid.drawing', draw: 'code.mermaid.draw',

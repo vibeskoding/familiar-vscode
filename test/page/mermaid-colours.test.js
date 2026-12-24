@@ -43,6 +43,9 @@ test('a gantt chart is drawn with the measured dark colours, again with the ligh
   page.onMessage = stand.attach(page);
   try {
     await browser.load(page);
+    // A gantt chart is never drawn by itself (mermaid/auto-draw.js): the reader asks for it.
+    await page.waitFor("document.querySelector('figure.diagram .diagram-toggle')", { what: 'the block' });
+    await page.evaluate("document.querySelector('figure.diagram .diagram-toggle').click(), true");
     await page.waitFor("document.querySelector('figure.diagram .diagram-box img')", { what: 'the gantt chart', ms: 30000 });
     const svgOf = () => page.evaluate("decodeURIComponent(document.querySelector('figure.diagram .diagram-box img').src.split(',')[1])");
     const dark = await svgOf();

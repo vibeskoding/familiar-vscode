@@ -76,7 +76,7 @@ module.exports = {
 | Content is untrusted | build elements with `h()` (`webview/dom.js`) and text nodes, or return an image `data:` URL; no `innerHTML`, no library HTML in the page |
 | No network, no script | the policy is `default-src 'none'`; widen only in `src/core/render-csp.js`, with a security review |
 | No size cap | the context window is the only limit: page rows ("Show all"), use `inSlices` (`queue.js`), never refuse or truncate |
-| No freeze | a drawing that is one long synchronous task starts at the source when large: `preview.onDemand(source)` and `strings.draw` (Mermaid: `mermaid/cost.js`) |
+| No freeze | a drawing that is one long synchronous task starts at the source unless it is surely small: `preview.onDemand(source)` and `strings.draw` (Mermaid: `mermaid/auto-draw.js`) |
 | Approved text is verbatim | a plan is drawn by `createRenderer(t, { verbatim: true })` (`markdown-verbatim.js`): no format, Markdown extension or file link unless the format says `verbatim: true` |
 | Never block | heavy libraries load with `env.loadAsset`; jobs run through `env.queue` (the shell does), one at a time, on screen, idle |
 | Libraries | bundled and offline, two candidates compared, licence in `build.js` |

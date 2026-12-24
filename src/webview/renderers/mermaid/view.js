@@ -5,7 +5,7 @@ const { extendOptions, recolourAnchors, clearFishboneHead } = require('./theme')
 const { fitSelfMessages } = require('./bounds');
 const { fitActorFigures } = require('./actor');
 const { placeNumbers } = require('./numbers');
-const { withoutAliases } = require('./safe');
+const { refusalOf } = require('./refusal');
 
 /** Configuration keys that a diagram's own `%%{init}%%` directive or front matter must not change: the page's choices stay. */
 const SECURE_KEYS = Object.freeze(['secure', 'securityLevel', 'startOnLoad', 'fontSize', 'maxTextSize', 'maxEdges', 'suppressErrorRendering', 'htmlLabels', 'flowchart', 'sequence', 'themeCSS', 'themeVariables', 'fontFamily', 'theme', 'look', 'dompurifyConfig']);
@@ -55,10 +55,11 @@ function createDrawer({ load, body = document.body }) {
     const mermaid = globalThis.mermaid;
     if (!mermaid) throw new Error('diagram library missing');
     mermaid.initialize({ ...options, secure: [...SECURE_KEYS] });
-    const safe = withoutAliases(source);
-    await mermaid.parse(safe);
+    const refused = refusalOf(source);
+    if (refused) throw new Error(refused);
+    await mermaid.parse(source);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const { svg } = await mermaid.render(`familiar-diagram-${counter += 1}`, safe);
+    const { svg } = await mermaid.render(`familiar-diagram-${counter += 1}`, source);
     const sequence = fitSelfMessages(placeNumbers(fitActorFigures(svg)));
     const url = svgUrl(clearFishboneHead(recolourAnchors(sequence, read)));
     cache.set(key, url);

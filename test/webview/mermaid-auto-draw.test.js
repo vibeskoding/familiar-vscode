@@ -1,0 +1,75 @@
+'use strict';
+// Only a small plain Mermaid diagram is drawn by itself (renderers/mermaid/auto-draw.js); everything else shows its source with a
+// "Draw diagram" button. No cost is predicted from the text: a source either fits the one rule or waits for the reader.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { drawsOnDemand } = require('../../src/webview/renderers/mermaid/auto-draw');
+
+const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const lines = (head, n, f) => [head, ...many(n, f)].join('\n');
+const manual = (source, why) => assert.equal(drawsOnDemand(source), true, why || JSON.stringify(source.slice(0, 120)));
+const auto = (source, why) => assert.equal(drawsOnDemand(source), false, why || JSON.stringify(source.slice(0, 120)));
+const group = (p, n) => many(n, (i) => `${p}${i}`).join(' & ');
+
+test('a small plain diagram of any other type is drawn by itself', () => {
+  for (const source of [
+    'flowchart LR\n  a[Read] --> b{OK?}\n  b -->|yes| c\n  %% a comment\n  c -.-> a', 'sequenceDiagram\n  A->>B: hi\n  B-->>A: ok', 'classDiagram\n  A <|-- B\n  A : +int x',
+    'stateDiagram-v2\n  [*] --> S\n  S --> [*]', 'erDiagram\n  A ||--o{ B : has', 'pie\n  "a" : 125000', 'mindmap\n  root\n    a\n    b', 'flowchart LR\n  a & b --> c & d', '',
+  ]) auto(source);
+});
+
+test('at the limit drawn, one over it waiting: lines, statements, characters, the longest line, links and ampersands', () => {
+  auto(lines('flowchart TD', 49, (i) => `  n${i}`), '50 lines');
+  manual(lines('flowchart TD', 50, (i) => `  n${i}`), '51 lines');
+  manual(`flowchart TD; ${many(50, (i) => `n${i}`).join('; ')}`, 'statements on one line');
+  const sized = (chars) => {
+    const body = `pie\n${many(10, (i) => `"${'x'.repeat(280)}${i}" : 1`).join('\n')}`;
+    return `${body}\n${' '.repeat(chars - body.length - 1)}`;
+  };
+  auto(sized(3000), '3000 characters');
+  manual(sized(3001), '3001 characters');
+  auto(`flowchart TD\n${'x'.repeat(300)}`, 'a line of 300');
+  manual(`flowchart TD\n${'x'.repeat(301)}`, 'a line of 301');
+  auto(`flowchart TD\n${many(4, () => `  a${'-->a'.repeat(20)}`).join('\n')}`, '80 links');
+  manual(`flowchart TD\n${many(4, () => `  a${'-->a'.repeat(20)}`).join('\n')}\n  a-->a`, '81 links');
+  auto(`flowchart TD\n  ${group('a', 5)} --> ${group('b', 5)}`, '8 ampersands');
+  manual(`flowchart TD\n  ${group('a', 5)} --> ${group('b', 6)}`, '9 ampersands');
+});
+
+test('a source that is not plain waits, however small', () => {
+  for (const source of [
+    '%%{init: {"theme": "x"}}%%\nflowchart LR\n  a-->b', 'flowchart LR\n  a-->b %%{wrap}%%', '---\ntitle: x\n---\nflowchart LR\n  a-->b', '  \n\ufeff---\ntitle: x\n---\ngraph LR',
+    'flowchart LR\n  A@{ shape: rect }', 'gantt\n  A :1d', '  GANTT\n  Excludes weekends', '\u00a0gantt\n  A :1d', 'packet-beta\n0-7: "a"', '%% c\npacket\n+8: "b"', 'block-beta\n  a b', 'block\n  a',
+    ...['\u2028', '\u2029', '\u0000', '\u001b', '\u007f', '\u0085', '\u000b'].map((c) => `flowchart LR\n  a["x${c}y"]`),
+  ]) manual(source);
+});
+
+test('every source a review timed or slipped past a guard waits', () => {
+  const bomb = ['---', 'x0: &a0 {flowchart: 1}', ...many(25, (i) => `x${i + 1}: &a${i + 1} {flowchart: *a${i}, sequence: *a${i}}`), 'config: *a25', '---', 'flowchart LR', '  a --> b'].join('\n');
+  const tasks = many(200, (i) => `  T${i} :t${i}, 2026-01-01, 3000d`);
+  for (const source of [
+    bomb,
+    'flowchart LR\n  A@%%{wrap}%%{ a: &x [1], b: [*x] }',
+    'flowchart LR\n  A@%%{a: b{ a: &x [1], b: [*x] }',
+    '%%{init: {"a": "\u2028"}}%%\ngantt\n  excludes weekends',
+    '%%{init: {"packet": {"bits\\u0050erRow": 1}}}%%\npacket-beta\n0-9999: "x"',
+    'packet-beta\n0-\n200000: "x"',
+    lines('packet-beta', 21, () => '+500: "f"'),
+    ['gantt', '  excludes weekends', ...tasks].join('\n'),
+    ['gantt', '  EXCLUDES weekends', ...tasks.slice(0, 10)].join('\n'),
+    lines('sequenceDiagram', 299, (i) => `  A${i}->>B${i}:x`),
+    ['graph LR', ...many(199, (i) => `  n${i} --> n${i + 1}`), ...many(300, (i) => `  n${i % 200} --> n${(i * 37 + 11) % 200}`)].join('\n'),
+    `flowchart TD\n  ${group('a', 30)} --> ${group('b', 30)}`,
+    `flowchart TD\n  ${group('a', 30).replace(/&/g, '&amp;')} --> b`,
+    `flowchart TD\n  ${many(300, (i) => `n${i}`).join(' --> ')}`,
+    `classDiagram\n  class A["${'word '.repeat(600)}"]`,
+    lines('classDiagram', 300, (i) => `  C${i} <|-- C${i + 1}`),
+    'block-beta\n  a space:100000 b',
+  ]) manual(source);
+});
+
+test('the rule is linear in a hostile source', () => {
+  const from = performance.now();
+  for (const source of ['\n'.repeat(1000000), ' '.repeat(1000000), `${' \n'.repeat(1000)}${'-'.repeat(900)}`, '%%'.repeat(1000000)]) drawsOnDemand(source);
+  assert.ok(performance.now() - from < 500);
+});

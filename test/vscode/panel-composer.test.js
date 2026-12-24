@@ -1730,6 +1730,69 @@ test('auto-compact window: saved under the model in the user settings by the har
   }
 });
 
+test('auto-compact switch: off in the user settings is said and switched on only on the page\'s click, by the hardened writer; a managed file or a variable is named and never written', async () => {
+  const input = makeInput();
+  input.state.records = [reply()];
+  const { t, panel } = await open({ input });
+  const names = ['DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  for (const n of names) delete process.env[n];
+  try {
+    const managed = tempDir('test-managed-');
+    t.panels.composer.managedDir = managed;
+    const entry = t.panels.entries.get(sid(1));
+    const file = path.join(t.configDir, 'settings.json');
+    fs.mkdirSync(t.configDir, { recursive: true });
+    const before = '{\n  "model": "opus",\n  "autoCompactEnabled": false,\n  "autoCompactWindow": 150000\n}\n';
+    fs.writeFileSync(file, before);
+    const last = () => panel.got('composer.session').at(-1);
+    const results = () => panel.got('composer.autoCompactResult');
+    const turn = async (on) => {
+      const count = results().length;
+      panel.send({ v: 1, type: 'composer.autoCompact', on });
+      await waitFor(() => results().length > count, `the answer to ${on}`);
+      const { on: asked, ok, text } = results().at(-1);
+      return { on: asked, ok, text };
+    };
+    await t.panels.composer.refresh(entry);
+    assert.deepEqual(last().autoCompact, { on: false, source: 'user', name: null, canToggle: true, scale: 'context', at: null });
+    assert.equal(last().tokens.limit, 200000, 'off: the ring reads against the context, not the 150k window');
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'reading never writes');
+    assert.deepEqual(await turn(true), { on: true, ok: true, text: '' });
+    assert.equal(fs.readFileSync(file, 'utf8'), before.replace('false', 'true'), 'only the switch changed, in place');
+    assert.equal(fs.readFileSync(`${file}.familiar-bak`, 'utf8'), before, 'a first copy');
+    await waitFor(() => last().autoCompact.on === true, 'the footer reads the switch again');
+    assert.deepEqual([last().autoCompact.scale, last().tokens.limit], ['window', 150000], 'on: the ring reads against the window');
+    const onText = fs.readFileSync(file, 'utf8');
+    assert.equal((await turn(true)).ok, true, 'already on: answered, nothing written');
+    assert.equal(fs.readFileSync(file, 'utf8'), onText);
+
+    fs.writeFileSync(path.join(managed, 'managed-settings.json'), JSON.stringify({ autoCompactEnabled: false }));
+    await t.panels.composer.refresh(entry);
+    assert.deepEqual(last().autoCompact, { on: false, source: 'managed', name: null, canToggle: false, scale: 'context', at: null });
+    assert.deepEqual([(await turn(true)).ok, fs.readFileSync(file, 'utf8')], [false, onText], 'managed decides: the user file is not written');
+    fs.rmSync(path.join(managed, 'managed-settings.json'));
+
+    process.env.DISABLE_AUTO_COMPACT = '1';
+    await t.panels.composer.refresh(entry);
+    assert.deepEqual([last().autoCompact.on, last().autoCompact.source, last().autoCompact.name, last().autoCompact.canToggle], [false, 'env', 'DISABLE_AUTO_COMPACT', false]);
+    assert.equal((await turn(true)).ok, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), onText, 'a variable decides: nothing written');
+    delete process.env.DISABLE_AUTO_COMPACT;
+
+    fs.writeFileSync(file, '{ // comment\n "autoCompactEnabled": true }');
+    await t.panels.composer.refresh(entry);
+    assert.equal(last().autoCompact.canToggle, false, 'a file that is not plain JSON is not offered');
+    assert.equal(input.calls.send.length, 0, 'nothing is typed into the session');
+  } finally {
+    for (const n of names) {
+      if (saved[n] === undefined) delete process.env[n];
+      else process.env[n] = saved[n];
+    }
+    t.cleanup();
+  }
+});
+
 test('cache lifetime: the choice is written to the CLI user settings with the hardened writer; the footer reports the setting; nothing is typed into the session', async () => {
   const { t, panel, input, entry } = await open({ setup: { cli: () => ({ ok: true, version: '2.1.353' }) } });
   try {

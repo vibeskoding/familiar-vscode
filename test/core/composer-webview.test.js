@@ -448,6 +448,69 @@ test('auto-compact window: a size of the user\'s own is checked before it is pos
   assert.equal(t.el('pop').querySelectorAll('.cmp-win-apply').length, 0, 'nothing to apply after a failure');
 });
 
+const AUTO = (extra = {}) => ({ on: true, source: 'default', name: null, canToggle: true, scale: 'context', at: null, ...extra });
+const autoRow = (t) => t.el('pop').querySelectorAll('.cmp-auto-state')[0];
+const toggle = (t) => t.el('pop').querySelectorAll('.cmp-auto-toggle')[0];
+
+test('auto-compact switch: off in the user settings says so in one line with Turn On; the click posts once and is answered; the window is not shown as in effect', () => {
+  const t = load();
+  t.host(SESSION({ tokens: { used: 940000, limit: 1000000 }, compactWindow: WINDOW({ value: 700000, source: 'user', saved: '700k' }), autoCompact: AUTO({ on: false, source: 'user' }) }));
+  t.el('ring').emit('click');
+  assert.equal(autoRow(t).textContent, 'Auto-compact is off (your user settings)');
+  assert.deepEqual([toggle(t).textContent, toggle(t).className.includes('cmp-pop-button'), toggle(t).getAttribute('aria-describedby')], ['Turn On', true, 'cmp-auto-state']);
+  assert.match(winText(t), /94% of the model's context \(1M\)/, '100% is the model\'s context while nothing compacts');
+  assert.match(winText(t), /Not used while auto-compact is off/);
+  assert.doesNotMatch(winText(t), /In effect: 700k/);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-choices')[0].dataset.off, 'true', 'the window\'s choice is drawn as not in effect');
+  assert.equal(t.posted('composer.autoCompact').length, 0, 'nothing is asked before the click');
+  toggle(t).focus();
+  toggle(t).emit('click');
+  assert.deepEqual(t.posted('composer.autoCompact'), [{ type: 'composer.autoCompact', on: true }]);
+  assert.equal(toggle(t).getAttribute('aria-disabled'), 'true');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-auto-status')[0].textContent, 'Saving…');
+  toggle(t).emit('click');
+  assert.equal(t.posted('composer.autoCompact').length, 1, 'one ask at a time');
+  t.host({ v: V, type: 'composer.autoCompactResult', on: true, ok: false, text: 'The settings file could not be written' });
+  assert.equal(t.el('pop').querySelectorAll('.cmp-auto-status')[0].textContent, 'The settings file could not be written');
+  assert.equal(toggle(t).getAttribute('aria-disabled'), 'false', 'it can be tried again');
+  toggle(t).emit('click');
+  t.host({ v: V, type: 'composer.autoCompactResult', on: true, ok: true, text: '' });
+  assert.equal(t.el('pop').querySelectorAll('.cmp-auto-status')[0].textContent, '');
+  t.host(SESSION({ tokens: { used: 658000, limit: 700000 }, compactWindow: WINDOW({ value: 700000, source: 'user', saved: '700k' }), autoCompact: AUTO({ source: 'user', scale: 'window' }) }));
+  assert.equal(autoRow(t).textContent, 'Auto-compact is on');
+  assert.deepEqual([toggle(t).textContent, toggle(t).className.includes('cmp-auto-quiet')], ['Turn Off', true], 'on: Turn Off, quietly, in the same place');
+  assert.equal(t.page.active, toggle(t), 'the focus stays on the switch');
+  assert.match(winText(t), /94% of your auto-compact window \(700k\)/);
+  assert.match(winText(t), /658k of 700k tokens$|658k of 700k tokens[^·]/, 'no trigger when the documentation gives none');
+  assert.match(winText(t), /In effect: 700k, from your user settings/);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-choices')[0].dataset.off, undefined);
+  toggle(t).emit('click');
+  assert.deepEqual(t.posted('composer.autoCompact').at(-1), { type: 'composer.autoCompact', on: false });
+});
+
+test('auto-compact switch: a variable, managed settings or a project file is named with no switch; on and not switchable is one quiet line; the documented trigger is said', () => {
+  const t = load();
+  const show = (auto) => t.host(SESSION({ tokens: { used: 500000, limit: 1000000 }, compactWindow: WINDOW({ value: 1000000, source: 'user', saved: '1m' }), autoCompact: AUTO(auto) }));
+  show({ on: false, source: 'env', name: 'DISABLE_AUTO_COMPACT', canToggle: false });
+  t.el('ring').emit('click');
+  for (const [auto, text] of [[{ on: false, source: 'env', name: 'DISABLE_AUTO_COMPACT', canToggle: false }, 'Auto-compact is off (DISABLE_AUTO_COMPACT)'],
+    [{ on: false, source: 'env', name: 'DISABLE_COMPACT', canToggle: false }, 'Auto-compact is off (DISABLE_COMPACT)'],
+    [{ on: false, source: 'managed', canToggle: false }, 'Auto-compact is off (managed settings)'],
+    [{ on: false, source: 'project', canToggle: false }, 'Auto-compact is off (this project\'s shared settings)'],
+    [{ on: false, source: 'local', canToggle: false }, 'Auto-compact is off (this project\'s local settings)'],
+    [{ on: true, source: 'project', canToggle: false }, 'Auto-compact is on']]) {
+    show(auto);
+    assert.equal(autoRow(t).textContent, text);
+    assert.equal(t.el('pop').querySelectorAll('.cmp-auto-toggle').length, 0, `${text}: no switch`);
+  }
+  show({ scale: 'context', at: 967000 });
+  assert.match(winText(t), /50% of the model's context \(1M\)/);
+  assert.match(winText(t), /500k of 1M tokens · compacts near 967k/);
+  t.host(SESSION({ tokens: { used: 100000, limit: 200000 }, compactWindow: WINDOW() }));
+  assert.equal(t.el('pop').querySelectorAll('.cmp-auto-row').length, 0, 'a host that says nothing about the switch: no line');
+  assert.match(winText(t), /50% of context used/);
+});
+
 test('auto-compact window: an override above the user file is said; a saved custom size shows in the field; no model, no choice; /autocompact opens it', () => {
   const t = load();
   t.host(SESSION({ tokens: { used: 100000, limit: 300000 }, compactWindow: WINDOW({ value: 300000, source: 'managed', saved: '500k', override: 'managed' }) }));

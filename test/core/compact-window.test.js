@@ -78,6 +78,9 @@ test('payloadOf and limitFor: sizes as the command writes them; the ring reads a
   assert.deepEqual(win.limitFor(tokens, { value: 150000 }, 'some-gateway-alias'), { used: 120000, limit: 150000 });
   assert.equal(win.limitFor(tokens, { value: null }, MODEL), tokens, 'auto');
   assert.equal(win.limitFor(null, { value: 400000 }, MODEL), null);
+  assert.equal(win.limitFor(tokens, { value: 400000 }, MODEL, false), tokens, 'auto-compact off: nothing compacts, the limit stays the context');
+  assert.deepEqual(win.limitFor(tokens, { value: 400000 }, MODEL, true), { used: 120000, limit: 400000 });
+  assert.deepEqual([win.contextOf(tokens, MODEL), win.contextOf(tokens, 'some-gateway-alias'), win.contextOf(null, MODEL)], [1000000, tokens.limit, undefined]);
 });
 
 test('inEffect: managed file and drop-ins in name order, project files only in a trusted folder, the user file, and the variable', async () => {

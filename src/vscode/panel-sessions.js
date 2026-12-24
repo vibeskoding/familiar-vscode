@@ -69,8 +69,8 @@ class PanelSessions {
       }
     }
     if (!folder || this.life.disposed) return;
-    // Agent view off: no background session can start, so the session starts in a terminal of that folder (extension.js `starter`).
-    if (typeof this.starter.off === 'function' && this.starter.off()) {
+    // Agent view off in that folder: no background session can start, so the session starts in a terminal there (extension.js `starter`).
+    if (await this.agentViewOff(folder)) {
       await this.starter.fallback(folder);
       return;
     }
@@ -89,9 +89,18 @@ class PanelSessions {
     this.panels.attachDraft(draft, result);
   }
 
-  /** Retry of a failed start. */
+  /** True when agent view is off in `folder` (the starter says; a test starter without the check says no). */
+  async agentViewOff(folder) {
+    return typeof this.starter.off === 'function' && await this.starter.off(folder);
+  }
+
+  /** Retry of a failed start; while agent view is off there, the terminal again, never another `--bg` that is refused the same way. */
   async retryStart(draft) {
     if (!draft.startError || !draft.state.draftId || !this.starter.available) return;
+    if (await this.agentViewOff(draft.state.cwd)) {
+      await this.starter.fallback(draft.state.cwd);
+      return;
+    }
     this.panels.restartDraft(draft);
     await this.startDraft(draft);
   }
@@ -136,7 +145,11 @@ class PanelSessions {
     const { FAILURES } = panelNewchat;
     if (result.reason === FAILURES.folder) this.panels.failDraft(draft, panelCopy.copy('new.err.folder'));
     else if (result.reason === FAILURES.unlisted) this.panels.failDraft(draft, panelCopy.copy('new.err.unlisted'));
-    else if (result.reason === FAILURES.cli) this.panels.failDraft(draft, panelCopy.copy('new.err.cli', { reason: cliMessage(result.error) }));
+    else if (result.reason === FAILURES.cli && typeof this.starter.refused === 'function' && this.starter.refused(draft.state.cwd, result.error)) {
+      // Agent view refused it in this folder: say so, and open the session in a terminal there instead of a Retry that would be refused again.
+      this.panels.failDraft(draft, panelCopy.copy('new.err.agentView'));
+      this.starter.fallback(draft.state.cwd);
+    } else if (result.reason === FAILURES.cli) this.panels.failDraft(draft, panelCopy.copy('new.err.cli', { reason: cliMessage(result.error) }));
   }
 
   // ---------- following a session ----------

@@ -38,18 +38,18 @@
 
 You need Visual Studio Code 1.94 or newer and the [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in. Nothing else: no extra account, no server. It works next to the official Claude Code extension, which is optional.
 
-## Background sessions
+## Agent view (background sessions)
 
-Familiar runs each chat of its panel as a Claude Code background session, the kind `claude agents` (agent view) lists. That is what lets a chat keep running after its tab closes, several run at once, and you chat and approve requests from the panel.
+Familiar runs each chat of its panel as a Claude Code background session, the kind Claude Code's agent view (`claude agents`) lists. That is what lets a chat keep running after its tab closes, several run at once, and you chat and approve requests from the panel.
 
-They can be off: `disableAgentView` in a Claude Code settings file, the `CLAUDE_CODE_DISABLE_AGENT_VIEW` variable, managed settings from your organization, or a CLI older than 2.1.139. The **Background** section then says which, and who can change it.
+Agent view can be off: `disableAgentView` in a Claude Code settings file (yours, or a workspace folder's `.claude/settings.json` or `settings.local.json`), the `CLAUDE_CODE_DISABLE_AGENT_VIEW` variable, managed settings from your organization, or a CLI older than 2.1.139. The **Background** section then says which, and who can change it.
 
 | | |
 |---|---|
 | **Still works** | Projects, Search, bookmarks and every transcript. **Open in Terminal** continues a chat as a normal `claude --resume` session; **New Session** opens in a terminal. |
-| **Needs them** | Sending from the chat panel, approval cards, Stop, Restart, Dismiss, Show Recent Output, Rename and moving a session. Each says why in one line. |
-| **Turn On** | Offered only when the switch is in your own `~/.claude/settings.json`. On your click Familiar writes `"disableAgentView": false` there and nothing else, after a backup (`settings.json.familiar-bak`). |
-| **Keep Them Off** | Remembered: the card shrinks to one line. **Familiar: Set Up Background Sessions** brings the choice back. |
+| **Needs it** | Sending from the chat panel, approval cards, Stop, Restart, Dismiss, Show Recent Output, Rename and moving a session. Each says why in one line. |
+| **Turn On Agent View** | Offered only when the switch is in your own `~/.claude/settings.json` and Familiar can edit it safely. On your click it writes `"disableAgentView": false` there and nothing else, after a backup (`settings.json.familiar-bak`). A file that is a link out of the Claude Code folder, or starts with a byte order mark, is opened for you instead. |
+| **Keep It Off** | Remembered in every window: the card shrinks to one line. **Familiar: Set Up Agent View** brings the choice back. |
 
 ## See it
 

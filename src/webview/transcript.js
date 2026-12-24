@@ -338,7 +338,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       list.scrollToIndex(item.i);
       el.scroller.focus({ preventScroll: true });
     });
-    const wrap = h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar);
+    const wrap = h('div', { class: 'pinned-wrap' }, bar);
     el.pinned.replaceChildren(wrap);
     el.pinned.hidden = false;
     const label = bar.querySelector('.pinned-text');

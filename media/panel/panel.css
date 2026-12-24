@@ -65,7 +65,8 @@ textarea {
   pointer-events: none;
 }
 
-/* The pinned prompt brings its own opaque edge: the header's fade would wash out its top half. */
+/* The header's fade would wash out the top half of the pinned prompt, which floats just under the header: while it shows, the header keeps its
+   divider and drops the fade. */
 .panel:has(#tx-pinned:not([hidden])) .header::after {
   content: none;
 }

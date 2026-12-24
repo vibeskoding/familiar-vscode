@@ -42,6 +42,7 @@ const { safeUrl } = require('../core/panel-links');
 const { watchCodeSize } = require('./code-size');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
+const lineHeight = require('../core/line-height');
 const foldText = require('../core/chat-fold');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
@@ -760,6 +761,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
+    // The chat line height changed: the scaled tokens go on the root, over the stylesheet's (the default clears them); the list measures again.
+    'panel.lineHeight': (msg) => {
+      const root = document.documentElement.style;
+      const values = lineHeight.lineTokens(msg.percent / 100);
+      for (const name of lineHeight.SCALED) root.removeProperty(`--familiar-${name}`);
+      for (const [name, value] of Object.entries(values)) root.setProperty(`--familiar-${name}`, value);
+      list.refreshAll();
+    },
     'file.paths': (msg) => {
       gesture.setMultiCursor(msg.multiCursor);
       files.setPaths(msg);

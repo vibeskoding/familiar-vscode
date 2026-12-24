@@ -1406,7 +1406,7 @@ button[data-act$='copy'][data-state='fade'] svg {
 .working,
 .compacting-row {
   box-sizing: content-box;
-  min-height: var(--familiar-target-min);
+  min-height: var(--familiar-tx-row-pitch);
   padding-block: var(--familiar-tx-group-gap) 0;
 }
 
@@ -1429,12 +1429,12 @@ button[data-act$='copy'][data-state='fade'] svg {
 
 .tx-item.user + .tx-item:is(.group, .notice, .note),
 .tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > :is(.working, .compacting-row):first-child {
-  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2));
+  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-tx-row-pitch) - var(--familiar-tx-quiet-size)) / 2));
 }
 
 .tx-item:is(.group, .notice, .note) + .tx-item.user,
 .tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .tx-item.pending:first-child {
-  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2);
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-tx-row-pitch) - var(--familiar-tx-quiet-size)) / 2);
 }
 
 .group-head {
@@ -2030,7 +2030,7 @@ span.del {
 .notice-line {
   display: flex;
   align-items: center;
-  min-height: var(--familiar-target-min);
+  min-height: var(--familiar-tx-row-pitch);
   gap: var(--familiar-tx-system-gap);
 }
 

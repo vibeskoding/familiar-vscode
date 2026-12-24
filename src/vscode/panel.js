@@ -18,6 +18,7 @@ const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
 const panelProtocol = require('../core/panel-protocol');
+const lineHeight = require('../core/line-height');
 const panelTrust = require('../core/panel-trust');
 const { BookmarkReader } = require('../core/bookmark-reader');
 const { Bookmarks } = require('../core/bookmarks');
@@ -78,6 +79,9 @@ const unavailableStarter = Object.freeze({ available: false, start: async () => 
 const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
 
 /** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
+/** The chat line height setting, a number in range or the default. */
+const lineHeightSetting = () => lineHeight.normalize(vscode.workspace.getConfiguration('familiar').get('chatLineHeight'));
+
 class Entry {
   constructor(key, panel, state) {
     this.key = key;
@@ -332,6 +336,12 @@ class ChatPanels {
       this.events,
       this.stream,
       vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),
+      // The chat line height applies to every open panel at once (a page opened later builds with it).
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (!e.affectsConfiguration('familiar.chatLineHeight')) return;
+        const message = panelProtocol.message('panel.lineHeight', { percent: Math.round(lineHeightSetting() * 100) });
+        for (const entry of this.entries.values()) this.post(entry, message);
+      }),
       this.sessionEvents.subscribe((event) => this.onSessionEvent(event)),
       // ---- E3 ----
     ];
@@ -652,6 +662,7 @@ class ChatPanels {
       reserveApprovals: true,
       starting: Boolean(state.draftId && !state.sessionId),
       csp: renderCsp(),
+      lineHeight: lineHeightSetting(),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
   }

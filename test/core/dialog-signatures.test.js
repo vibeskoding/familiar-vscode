@@ -1,6 +1,6 @@
 'use strict';
-// The dialog signatures against screens captured from CLI 2.1.348 (test/fixtures/dialogs-2.1.348.json, rows as the product's reader gives
-// them), and every way a screen can look like a dialog without being the one of the call.
+// The dialog signatures against screens captured from CLI 2.1.348 and 2.1.357 (test/fixtures/dialogs-<version>.json, rows as the product's
+// reader gives them), and every way a screen can look like a dialog without being the one of the call.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { matchDialog, SIGNED_VERSIONS } = require('../../src/core/dialog-signatures');
@@ -31,7 +31,7 @@ test('each captured dialog matches its own call, with the option numbers on the 
   assert.deepEqual(numbers, { bash: '1234', bashlong: '1234', read: '123', fetch: '123', write: '123', plan: '123', question: '123' });
   assert.equal(match('bash').options[0].label, 'Yes');
   assert.equal(match('question').options[2].free, true);
-  assert.deepEqual(SIGNED_VERSIONS, ['2.1.348']);
+  assert.deepEqual(SIGNED_VERSIONS, ['2.1.348', '2.1.357']);
 });
 
 test('no screen matches the call of another screen', () => {
@@ -114,4 +114,29 @@ test('a sub-agent\'s dialog names its agent: it matches only a sub-agent\'s call
   assert.ok(match('bash', titled, sub));
   assert.equal(match('bash', titled, own), undefined);
   assert.equal(match('bash', SCREENS.bash, sub), undefined);
+});
+
+const NEWER = require('../fixtures/dialogs-2.1.357.json');
+const newer = (screen, call = NEWER[screen].call) => {
+  const { rows, cols, agent } = NEWER[screen];
+  return matchDialog(rows, cols, { ...call, ...(agent && call === NEWER[screen].call ? { agentId: 'a1' } : {}) }, { cwd: `/w/${screen}` });
+};
+
+test('2.1.357: each captured dialog matches its own call, with the option numbers on the screen', () => {
+  const numbers = Object.fromEntries(Object.keys(NEWER).map((screen) => [screen, newer(screen) && newer(screen).options.map((o) => o.n).join('')]));
+  assert.deepEqual(numbers, {
+    bash: '1234', read: '123', fetch: '123', write: '123', plan: '123', question: '123', bashml: '1234', subagent: '1234', prefix: '1234',
+    compound: '1234', outside: '1234',
+  });
+});
+
+test('2.1.357: no screen matches the call of another screen, as the session\'s own call or a sub-agent\'s', () => {
+  for (const shown of Object.keys(NEWER)) {
+    for (const [asked, { call }] of Object.entries(NEWER)) {
+      if (shown === asked) continue;
+      for (const each of [{ ...call }, { ...call, agentId: 'a1' }]) assert.equal(newer(shown, each), undefined, `${asked} on the screen of ${shown}`);
+    }
+  }
+  const sub = { ...NEWER.subagent.call };
+  assert.equal(matchDialog(NEWER.subagent.rows, NEWER.subagent.cols, sub, { cwd: '/w/subagent' }), undefined, 'a sub-agent\'s dialog is not the session\'s own');
 });

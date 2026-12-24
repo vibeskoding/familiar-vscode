@@ -8,7 +8,7 @@ const path = require('path');
 const { oneLine } = require('./waiting-hint');
 
 /** The CLI versions whose dialogs the contract test has passed on. A new release is added only after it passes there. */
-const SIGNED_VERSIONS = Object.freeze(['2.1.348']);
+const SIGNED_VERSIONS = Object.freeze(['2.1.348', '2.1.357']);
 
 // With background agents running, the footer also offers to stop them.
 const AMEND_FOOTER = /^tab to amend(?: · ctrl\+x ctrl\+k twice to stop background agents)? · esc to cancel$/;

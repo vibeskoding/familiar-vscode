@@ -65,3 +65,24 @@ test('with the cursor on the editable row a digit would be typed into it: that r
   assert.equal(match().options[1].free, true);
   assert.equal(rememberOption(match()), undefined);
 });
+
+test('2.1.357: on the captured screens, only the rows seen to hold on the real CLI are offered', () => {
+  const screens = require('../fixtures/dialogs-2.1.357.json');
+  const offered = Object.fromEntries(Object.entries(screens).map(([name, { rows, cols, call, agent }]) => {
+    const found = rememberOption(matchDialog(rows, cols, { ...call, ...(agent ? { agentId: 'a1' } : {}) }, { cwd: `/w/${name}` }));
+    return [name, found ? `${found.n} ${found.label}${found.local ? ' [local]' : ''}` : null];
+  }));
+  assert.deepEqual(offered, {
+    bash: null,
+    read: '2 Yes, allow reading from /etc during this session',
+    fetch: "2 Yes, and don't ask again for example.com [local]",
+    write: null,
+    plan: null,
+    question: null,
+    bashml: "2 Yes, and don't ask again for echo one * and echo two * commands in /w/bashml",
+    subagent: null,
+    prefix: '2 Yes, and don’t ask again for: python3 * [local]',
+    compound: "2 Yes, and don't ask again for python3 -c 'print(1)' and node -e 'console.log(2)' commands in /w/compound",
+    outside: null,
+  });
+});

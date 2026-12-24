@@ -4,7 +4,7 @@ const path = require('path');
 const vscode = require('vscode');
 const notify = require('./notify');
 const { host, ids, model, sources, tasks, text, trash, util } = require('../core');
-const { cliMessage, jobCwd } = require('./cli');
+const { cliMessage } = require('./cli');
 const { queuedLine } = require('../core/session-events');
 
 const RESTORE = 'Restore';
@@ -83,7 +83,8 @@ function restoreFailure(e) {
 
 /**
  * The deletion flow. `deps`: agents (AgentsSource), handing (Set of the sessions this window is opening or moving: `Handoff.handing`),
- * acquireLock(sessionId) (the cross-window session lock: a release function, or undefined when another window holds it), cwdFor(s), runClaude(args, cwd), confirm(message, detail, button) (one question, true
+ * acquireLock(sessionId) (the cross-window session lock: a release function, or undefined when another window holds it), jobRemoved(id) (a job
+ * folder is about to leave: not an outside dismiss), confirm(message, detail, button) (one question, true
  * only when the button was chosen), stopJob(row) (stops a job and waits for it to end), forget(s) (drop groups and archive marks),
  * refresh(), and optionally claim(s) (cancels a waiting Dismiss) and queuedOf(sessionId) (the messages held for its chat tab).
  */
@@ -107,19 +108,6 @@ class Deletion {
     }
   }
 
-  /**
-   * Remove the (already stopped) background rows of one session from the agent view. `claude rm` also deletes a job's own
-   * worktree, a folder, so it runs only for a job whose state.json was read and runs without isolation (`bgIsolation` absent
-   * or `none`); any other job, or one whose state cannot be read, is left to the trash move, which takes its job folder.
-   * Delete never deletes a folder. A job runs from the home folder when its folder is gone.
-   */
-  async removeRows(rows) {
-    for (const r of rows.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
-      if (!await sources.jobSharesFolder(host.configDir(), r.id)) continue;
-      await this.deps.runClaude(['rm', r.id], await jobCwd(this.deps.cwdFor(r))).catch(() => undefined);
-    }
-  }
-
   /** True while any process of the session is alive; asked by `executeDelete` right before it moves files. */
   /**
    * True when a process of `sessionId` runs now. With `freshness.startedAfter` (after a stop) the listing must begin at this
@@ -133,7 +121,7 @@ class Deletion {
   /**
    * Delete `s`. While it runs in a chat panel, a terminal or another window it is refused. While it runs only as background
    * jobs Familiar can stop, one question ("Stop and Delete") covers the stop and the delete. Otherwise: show the dry run,
-   * confirm, remove its stopped row, move the files, offer Restore.
+   * confirm, move the files (its stopped row goes with its job folder), offer Restore.
    */
   async run(s) {
     const title = model.labelOf(s);
@@ -166,7 +154,7 @@ class Deletion {
     const details = [this.queuedNote([s]), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE].filter(Boolean);
     if (!await this.deps.confirm(`Delete "${title}"?`, details.join('\n'), DELETE)) return;
     if (this.deps.claim) await this.deps.claim(s);
-    await this.execute(s, rows, plan, title);
+    await this.execute(s, plan, title);
   }
 
   /** The line about the queued messages of the sessions to delete, or undefined. O(sessions). */
@@ -233,7 +221,7 @@ class Deletion {
       return;
     }
     const after = await this.afterStop(s, title, { rows, plan }, Date.now());
-    if (after) await this.execute(s, after.rows, after.plan, title, { startedAfter: after.stoppedAt });
+    if (after) await this.execute(s, after.plan, title, { startedAfter: after.stoppedAt });
     else this.deps.refresh();
   }
 
@@ -293,17 +281,21 @@ class Deletion {
     return trashLine(files, plan.trashRoot);
   }
 
-  /** Remove the stopped rows, move the files, forget the groups and marks of `s`; throws when it cannot (the caller reports it). */
-  async deleteOne(s, rows, plan, title, freshness = {}) {
-    await this.removeRows(rows);
+  /**
+   * Move the files, forget the groups and marks of `s`; throws when it cannot (the caller reports it). Moving a job's folder is what takes
+   * its row out of the agent view (CLI 2.1.357, checked 2026-12-25), so `claude rm` never runs here: it erases the folder, `tmp/` included,
+   * and Delete erases nothing. O(items).
+   */
+  async deleteOne(s, plan, title, freshness = {}) {
+    if (this.deps.jobRemoved) for (const item of plan.items.filter((i) => i.kind === 'job')) this.deps.jobRemoved(path.basename(item.from));
     const done = await trash.executeDelete(plan, { isRunning: () => this.isRunning(s.sessionId, freshness), title });
     this.deps.forget(s);
     return done;
   }
 
-  async execute(s, rows, plan, title, freshness = {}) {
+  async execute(s, plan, title, freshness = {}) {
     try {
-      const done = await this.deleteOne(s, rows, plan, title, freshness);
+      const done = await this.deleteOne(s, plan, title, freshness);
       this.offerRestore(s, title, done);
     } catch (e) {
       notify.error(`Delete failed: ${cliMessage(e)}`);
@@ -452,13 +444,13 @@ class Deletion {
   /** The failure text of one item of `deleteAll` (undefined when its files moved): a stopped one is planned again from `fresh` first. */
   async deleteStopped(i, failures, fresh, stoppedAt) {
     if (failures.has(i)) return failures.get(i);
-    let { rows, plan } = i;
+    let { plan } = i;
     if (i.running.length) {
       const checked = await this.replan(i.s, i.title, i, fresh.get(i.s.sessionId) || []);
       if (checked.problem) return `"${i.title}" is stopped but was not deleted: ${checked.problem}`;
-      ({ rows, plan } = checked);
+      ({ plan } = checked);
     }
-    return this.deleteOne(i.s, rows, plan, i.title, { maxAgeMs: RECENT_LIST_MS, startedAfter: i.running.length ? stoppedAt : undefined }).then(() => undefined, (e) => cliMessage(e));
+    return this.deleteOne(i.s, plan, i.title, { maxAgeMs: RECENT_LIST_MS, startedAfter: i.running.length ? stoppedAt : undefined }).then(() => undefined, (e) => cliMessage(e));
   }
 
   /** The dry run without any message; undefined when the session cannot be planned. */

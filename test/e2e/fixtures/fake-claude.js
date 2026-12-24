@@ -80,6 +80,12 @@ function agentViewRefusal(verb, rest) {
   return undefined;
 }
 
+/** The CLI lists a job from its folder: a fixture row whose folder was moved away is gone from the listing (CLI 2.1.357, checked 2026-12-25). */
+function isListed(row) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  return !row.hasJobFolder || !configDir || fs.existsSync(path.join(configDir, 'jobs', row.id));
+}
+
 function main() {
   const [verb, ...rest] = args;
   if (isWork) return sessionWork(rest);
@@ -90,7 +96,7 @@ function main() {
   }
   // A version Familiar was tested with, so the startup probe shows no "untested version" notice over the screens under test.
   if (verb === '--version') return process.stdout.write('2.1.353 (Claude Code)\n');
-  if (verb === 'agents' && rest.includes('--json')) return process.stdout.write(`${JSON.stringify(read().sessions)}\n`);
+  if (verb === 'agents' && rest.includes('--json')) return process.stdout.write(`${JSON.stringify(read().sessions.filter(isListed))}\n`);
   if (verb === '--bg') return startNew(rest);
   if (verb === '--resume') return resume(rest);
   if (!['stop', 'rm', 'attach'].includes(verb)) return fail(`unsupported command: ${args.join(' ')}`);

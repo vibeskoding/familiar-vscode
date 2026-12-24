@@ -46,8 +46,7 @@ function setup(options = {}) {
       if (lockTaken) return undefined;
       return async () => { calls.order.push('unlock'); calls.filesAtUnlock.push(fs.existsSync(transcript)); };
     },
-    cwdFor: (s) => s.cwd,
-    runClaude: async (args) => { calls.claude.push(args); return ''; },
+    jobRemoved: (id) => calls.order.push(`removed ${id}`),
     confirm: async (message, detail, button) => { calls.confirm.push({ message, detail, button }); return confirmAnswer; },
     stopJob: async (r) => { calls.claude.push(['stop', r.id]); calls.order.push('stop'); return onStop(r); },
     claim: async () => { calls.order.push('claim'); },
@@ -133,7 +132,6 @@ test('a session that runs as a background job and anywhere else is refused: Stop
 test('Delete on a running background job asks once, then cancels a waiting Remove, stops the job, lists again and deletes', async () => {
   const t = setup();
   try {
-    // Its state says it runs in the session's folder (no worktree of its own), so the stopped row is removed with claude rm.
     fs.mkdirSync(path.join(t.configDir, 'jobs', JOB_ID), { recursive: true });
     fs.writeFileSync(path.join(t.configDir, 'jobs', JOB_ID, 'state.json'), JSON.stringify({ sessionId: SESSION_ID, cwd: t.cwd, bgIsolation: 'none' }));
     const running = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd, state: 'blocked' };
@@ -149,9 +147,9 @@ test('Delete on a running background job asks once, then cancels a waiting Remov
     assert.match(ask.detail, /file\(s\) move to/);
     assert.match(ask.detail, /transcript/);
     assert.doesNotMatch(ask.detail, /Still busy/, 'an idle job loses nothing');
-    assert.deepEqual(t.calls.order, ['claim', 'lock', 'stop', 'unlock'], 'the waiting Remove is cancelled before the stop; the session is locked until the files moved');
+    assert.deepEqual(t.calls.order, ['claim', 'lock', 'stop', `removed ${JOB_ID}`, 'unlock'], 'the waiting Remove is cancelled before the stop; the session is locked until the files moved');
     assert.equal(filesAtStop, true, 'nothing is deleted before the job has stopped');
-    assert.deepEqual(t.calls.claude, [['stop', JOB_ID], ['rm', JOB_ID]], 'stop, then the stopped row is removed');
+    assert.deepEqual(t.calls.claude, [['stop', JOB_ID]], 'only the stop: the row leaves with its job folder');
     assert.ok(listings.length >= 2, 'a fresh listing after the stop');
     assert.equal(t.exists(t.transcript), false);
     assert.deepEqual(t.calls.forgotten, [SESSION_ID]);
@@ -163,7 +161,7 @@ test('Delete on a running background job asks once, then cancels a waiting Remov
   }
 });
 
-test('the listing and the plan are taken again after the stop: a job that vanished while stopping neither fails the delete nor gets a claude rm', async () => {
+test('the listing and the plan are taken again after the stop: a job that vanished while stopping does not fail the delete', async () => {
   const t = setup();
   try {
     const jobDir = path.join(t.configDir, 'jobs', JOB_ID);
@@ -174,7 +172,7 @@ test('the listing and the plan are taken again after the stop: a job that vanish
     t.setStop(() => { fs.rmSync(jobDir, { recursive: true }); return true; });
     await t.deletion.run(t.session);
     assert.deepEqual(messages(t, 'error'), [], 'the plan of the first listing would have named the vanished job folder');
-    assert.deepEqual(t.calls.claude, [['stop', JOB_ID]], 'no rm for a job the fresh listing no longer has');
+    assert.deepEqual(t.calls.claude, [['stop', JOB_ID]]);
     assert.equal(t.exists(t.transcript), false);
   } finally {
     t.cleanup();
@@ -386,23 +384,29 @@ test('confirmed delete moves the files, forgets the row and offers Restore; pres
   }
 });
 
-test('a stopped background row is removed from the agent view, never stopped, when the session is deleted', async () => {
+test('a stopped background job leaves with its folder, never stopped, and Restore brings back its scratch files', async () => {
   const t = setup();
   try {
-    // Its state says it runs in the session's folder (no worktree of its own), so claude rm cannot delete a folder.
-    fs.mkdirSync(path.join(t.configDir, 'jobs', JOB_ID), { recursive: true });
-    fs.writeFileSync(path.join(t.configDir, 'jobs', JOB_ID, 'state.json'), JSON.stringify({ sessionId: SESSION_ID, cwd: t.cwd, bgIsolation: 'none' }));
+    const jobDir = path.join(t.configDir, 'jobs', JOB_ID);
+    fs.mkdirSync(path.join(jobDir, 'tmp'), { recursive: true });
+    fs.writeFileSync(path.join(jobDir, 'state.json'), JSON.stringify({ sessionId: SESSION_ID, cwd: t.cwd, bgIsolation: 'none' }));
+    fs.writeFileSync(path.join(jobDir, 'tmp', 'notes.txt'), 'scratch');
     t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, cwd: t.cwd }]);
     await t.deletion.run(t.session);
-    assert.deepEqual(t.calls.claude, [['rm', JOB_ID]]);
+    assert.deepEqual(t.calls.claude, [], 'no CLI command: `claude rm` would erase tmp/ before it reached the trash');
+    assert.deepEqual(t.calls.order.filter((o) => o.startsWith('removed')), [`removed ${JOB_ID}`], 'the watcher is told, so it is no outside dismiss');
     assert.equal(t.exists(t.transcript), false);
-    assert.equal(fs.existsSync(path.join(t.configDir, 'jobs', JOB_ID)), false, 'the job folder went to the trash');
+    assert.equal(fs.existsSync(jobDir), false, 'the job folder went to the trash');
+    const { trash } = require(path.join(REPO, 'src', 'core'));
+    const [entry] = await trash.listTrash({ configDir: t.configDir });
+    await t.deletion.restore(entry);
+    assert.equal(fs.readFileSync(path.join(jobDir, 'tmp', 'notes.txt'), 'utf8'), 'scratch');
   } finally {
     t.cleanup();
   }
 });
 
-test('a stopped background row without a readable state is not given to claude rm (it could own a worktree); its files still go', async () => {
+test('a stopped background row without a job folder gets no CLI command either; its files still go', async () => {
   const t = setup();
   try {
     t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, cwd: t.cwd }]);

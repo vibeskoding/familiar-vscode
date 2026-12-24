@@ -128,7 +128,7 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
     await running;
   });
 
-  it('the inline Delete of a stopped session asks once; yes deletes it, calls rm for its stopped job and nothing else', async () => {
+  it('the inline Delete of a stopped session asks once; yes deletes it and runs no CLI command', async () => {
     // No polling: a redraw between reading a button's place and clicking it would send the click to the row.
     await session.withoutPolling(async () => {
       await session.expand('Background', 'beta');
@@ -141,12 +141,12 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
       await waitFor('the session to leave Background', async () => !((await session.rows('Background')) || []).some((r) => r.text.includes(NOTES.name)));
       const done = await questionWith(`Deleted "${NOTES.name}"`);
       assert.deepEqual(done.buttons.map((b) => b.label), ['Restore']);
-      assert.deepEqual(calls(), [['rm', NOTES.id]], 'the stopped job is removed from the agent view; nothing is stopped, restarted or opened');
+      assert.deepEqual(calls(), [], 'the stopped job leaves with its folder; nothing is stopped, removed, restarted or opened');
       assert.ok(inTrash(NOTES.sessionId), 'the conversation is in Familiar\'s trash');
     });
   });
 
-  it('the inline Delete of a running session asks "Stop and Delete"; nothing stops before the answer, then it stops, deletes and removes the row', async () => {
+  it('the inline Delete of a running session asks "Stop and Delete"; nothing stops before the answer, then it stops and deletes, and the row leaves', async () => {
     session.addBackground(LIVE);
     await session.settle();
     await session.withoutPolling(async () => {
@@ -158,10 +158,10 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
       assert.deepEqual(calls(), [], 'nothing is stopped before the answer');
       assert.ok(await session.clickNoticeButton(text, 'Stop and Delete'));
       await waitFor('the session to leave Background', async () => !((await session.rows('Background')) || []).some((r) => r.text.includes(LIVE.name)));
-      // The row leaves Background as soon as the job is stopped and removed; the files move after that. The notice marks the end of the delete.
+      // The row leaves Background when the job folder has moved; the notice marks the end of the delete.
       const done = await questionWith(`Deleted "${LIVE.name}"`);
       assert.deepEqual(done.buttons.map((b) => b.label), ['Restore']);
-      assert.deepEqual(calls(), [['stop', LIVE.id], ['rm', LIVE.id]]);
+      assert.deepEqual(calls(), [['stop', LIVE.id]]);
       assert.ok(inTrash(LIVE.sessionId), 'the conversation is in Familiar\'s trash');
     });
   });

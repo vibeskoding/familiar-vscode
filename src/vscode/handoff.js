@@ -2,7 +2,7 @@
 // Opening a session and moving it between the chat panel, the background and a terminal.
 const vscode = require('vscode');
 const notify = require('./notify');
-const { host, ids, model, sources, target: folderTarget, tasks, text } = require('../core');
+const { host, ids, model, sources, target: folderTarget, tasks, text, 'resume-copy': resumeCopy } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, isTrusted, requireTrust } = require('./cli');
 const switches = require('./switches');
@@ -370,7 +370,8 @@ class Handoff {
     }
     try {
       if (!id) {
-        const out = await this.deps.runClaude(backgroundArgs(s, s.name || s.title), s.cwd);
+        const name = await this.nameForResume(s, s.name || s.title, await this.deps.agents.list().catch(() => []));
+        const out = await this.deps.runClaude(backgroundArgs(s, name), s.cwd);
         id = model.attachIdFrom(out) || String(s.sessionId).slice(0, 8);
       }
       if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
@@ -488,6 +489,11 @@ class Handoff {
     }
   }
 
+  /** `name` for `--resume <id> --bg`, or none while the CLI keeps a job record of the session: any flag then starts a copy (resume-copy.js). */
+  async nameForResume(s, name, rows) {
+    return await resumeCopy.hasJobRecord(rows, s.sessionId, host.configDir()) ? '' : name;
+  }
+
   /**
    * True when job `id`, the one `--resume <sessionId> --bg` named, holds another session: the CLI could not continue in place and started a
    * copy. It says so on stderr (CLI 2.1.348, checked 2026-12-23), which is not read here, so the listing decides. One listing, O(rows).
@@ -528,7 +534,7 @@ class Handoff {
       if (reopened) return 'tab';
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
       const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
-      const out = await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
+      const out = await runClaude(backgroundArgs(s, await this.nameForResume(s, s.name || label, now), prompt), s.cwd);
       if (await this.isCopy(model.attachIdFrom(out), s.sessionId)) return 'copy';
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {

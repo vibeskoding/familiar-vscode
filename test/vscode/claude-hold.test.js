@@ -3,6 +3,8 @@
 // a tab title alone never makes a session held or a tab ours to close. Fake editor and scratch folders only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { handoffs, SESSION_ID } = require('./handoff-fixture');
 const { FakeTabInputWebview } = require('./fake-vscode');
 const { DEAD_PID } = require('./folders-fixture');
@@ -205,3 +207,42 @@ for (const status of ['waiting', undefined]) {
     }
   });
 }
+
+// Real CLI 2.1.348 and 2.1.357 (spike, 2026-12-24): a session that has a job record keeps its saved options, so `--resume <id> --bg` with any
+// flag starts an empty copy under a new id, and with no flag continues the session itself.
+const RECORD_ID = SESSION_ID.slice(0, 8);
+const NO_FLAGS = ['--resume', SESSION_ID, '--bg'];
+const stoppedJob = (w) => ({ kind: 'background', id: RECORD_ID, sessionId: SESSION_ID, cwd: w.session.cwd, state: 'done', name: 'Chat' });
+
+function record(id, job) {
+  const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'jobs', id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(job));
+}
+
+for (const [name, prepare] of [
+  ['listed as a stopped job', (w) => w.rows.push(stoppedJob(w))],
+  ['on disk only, not listed', () => record(RECORD_ID, { sessionId: SESSION_ID, state: 'done' })],
+  ['listed under another job id', (w) => w.rows.push({ ...stoppedJob(w), id: 'bbbbbbbb' })],
+]) {
+  test(`a session with a job record (${name}) is continued with no flag at all, so under its own id`, async () => {
+    const w = world();
+    try {
+      prepare(w);
+      assert.deepEqual(await w.hold.continueHere(w.session), { ok: true });
+      assert.deepEqual(w.started, [NO_FLAGS]);
+    } finally {
+      w.cleanup();
+    }
+  });
+}
+
+test('a session with no job record keeps its name: there are no saved options to keep', async () => {
+  const w = world();
+  try {
+    assert.deepEqual(await w.hold.continueHere(w.session), { ok: true });
+    assert.deepEqual(w.started, [[...NO_FLAGS, '--name=Chat']]);
+  } finally {
+    w.cleanup();
+  }
+});

@@ -223,9 +223,11 @@ function activate(context) {
   // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
   const starter = {
     available: true,
-    // While agent view is off a new session cannot run in the background: it starts in a terminal of the chosen folder instead.
-    off: agentViewState.isOff,
+    // While agent view is off in the chosen folder a new session cannot run in the background: it starts in a terminal there instead.
+    off: (folder) => agentViewState.isOffAt(folder),
     fallback: (folder) => startInTerminal(folder),
+    // A `--bg` that agent view refused although the folder's files said nothing: that folder is off for a while, and the card says so.
+    refused: (folder, error) => agentView.noteRefusal(folder, error),
     start: (cwd, isCancelled, args) => panelNewchat.startSession({
       cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectoryWithin, sleep: (ms) => life.sleep(ms), isCancelled,
     }),
@@ -328,7 +330,7 @@ function activate(context) {
       data.setSessions(await agents.list({ maxAgeMs }));
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
       removals.settle(startedAt - maxAgeMs, data.sessions);
-      await agentView.observe();
+      await agentView.observe(undefined, { startedAt });
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       announceWaiting();
@@ -339,7 +341,7 @@ function activate(context) {
       await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && model.hasPid(s)));
       first = false;
     } catch (e) {
-      if (await agentView.observe(e)) {
+      if (await agentView.observe(e, { startedAt })) {
         // Agent view is off: nothing is listed, and the Background card says why instead of an error row (agent-view.js).
         data.setSessions([]);
         providers.background.error = providers.projects.notice = undefined;
@@ -468,7 +470,7 @@ function activate(context) {
   // ---------- expand / collapse all ----------
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
   // Agent view (background sessions) on or off, from every agents poll; its card, the chat tab's line and the guarded commands follow it.
-  const agentView = new agentViewState.AgentView({ context, configDir: host.configDir(), life, setContext, refresh: () => { forceFresh = true; tick(); } });
+  const agentView = new agentViewState.AgentView({ context, configDir: host.configDir(), life, setContext, folders, trusted: isTrusted, refresh: () => { forceFresh = true; tick(); } });
   const syncExpandContext = () => EXPAND_VIEWS.forEach((v) => setContext(`familiar.expanded.${v}`, providers[v].expandedOr()));
   // The Group/Ungroup menu items and the toggle button follow this key.
   const syncGroupingContext = () => setContext(CUSTOM_GROUPING_CONTEXT, groupByMode() === GROUP_CUSTOM);
@@ -518,9 +520,12 @@ function activate(context) {
    */
   const openNewInFamiliar = (folder) => panels.openNew(folder);
   /** A new interactive session in a terminal of `folder`: what New Session does while agent view is off. */
+  let terminalStarts = 0;
   const startInTerminal = (folder) => {
-    status('Background sessions are off, so the new session runs in a terminal.');
-    return terminals.open(`new:${Date.now()}`, `claude · ${path.basename(folder || '') || 'new'}`, [], folder);
+    status('Agent view is off here, so the new session runs in a terminal.');
+    // Its own key each time: two clicks within one millisecond are two sessions, not one terminal shown twice.
+    terminalStarts += 1;
+    return terminals.open(`new:${Date.now()}:${terminalStarts}`, `claude · ${path.basename(folder || '') || 'new'}`, [], folder);
   };
   const pickSaved = async () => {
     const items = data.projects.filter((x) => ids.isSessionId(x.sessionId)).map((s) => ({ label: model.labelOf(s), description: model.describe(s), s }));
@@ -1152,10 +1157,13 @@ function activate(context) {
     return fn(...args);
   };
   const titles = new Map((((context.extension && context.extension.packageJSON) || {}).contributes || {}).commands?.map((c) => [c.command, c.title]) || []);
-  const guarded = (id, fn) => (AGENT_VIEW_COMMANDS.has(id) ? (...args) => {
-    if (!agentViewState.isOff()) return fn(...args);
+  // The state where the command acts: the session's folder when it names one (a folder's own settings can turn agent view off), else the home folder's.
+  const guarded = (id, fn) => (AGENT_VIEW_COMMANDS.has(id) ? async (...args) => {
+    const s = args[0] && args[0].session;
+    const here = await agentViewState.offAt(s && typeof s.cwd === 'string' ? s.cwd : undefined);
+    if (!agentViewState.isOffState(here)) return fn(...args);
     if (id === 'familiar.attach') return continueInTerminal(...args);
-    return agentView.refuseIfOff(titles.get(id) || id);
+    return agentView.refuse(titles.get(id) || id, here.state);
   } : fn);
   for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, guarded(id, fn))));
   context.subscriptions.push(

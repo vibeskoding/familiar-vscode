@@ -544,11 +544,12 @@ class Handoff {
   async toBackground(s, label, wasBusy, { explicit = false } = {}) {
     const { life, tick } = this.deps;
     if (!switches.isOfficialPanelOn() && !explicit) return;
-    // With agent view off nothing can run in the background: a closed chat simply ends, as it does without Familiar (no error per closed tab).
-    if (agentView.isOff() || !isTrusted() || this.handing.has(s.sessionId)) return;
+    if (!isTrusted() || this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     let release;
     try {
+      // With agent view off (here or in the session's folder) nothing can run in the background: a closed chat simply ends, as it does without Familiar.
+      if (await agentView.isOffAt(s.cwd)) return;
       release = await this.deps.acquireLock(s.sessionId);
       if (!release) {
         status(`"${s.name || label}" is already being continued in Background by another window`);
@@ -572,7 +573,7 @@ class Handoff {
       }
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
-      notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
+      if (!agentView.refusedBy(s.cwd, e, `Keeping "${s.name || label}" in Background`)) notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
     } finally {
       if (release) await release();
       this.finish(s.sessionId);

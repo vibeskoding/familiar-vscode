@@ -8,7 +8,14 @@
 // https://code.claude.com/docs/en/settings.md (precedence: managed, then local, project, user). The CLI's own words were checked on 2.1.357 and
 // 2.1.138 in a throwaway HOME (2026-12-25): with the setting `'claude agents --json' is disabled by the 'disableAgentView' setting.`, with the
 // variable `... is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.` (both exit 1, also for `--bg`, `attach`, `logs`, `stop`, `rm`, `respawn`);
-// 2.1.138 says `error: unknown option '--json'` and `'--bg' is not enabled. If this is unexpected, retry in a moment.`
+// 2.1.138 says `error: unknown option '--json'` and `'--bg' is not enabled. If this is unexpected, retry in a moment.` The CLI follows a linked
+// settings file and reads one with a byte order mark; it ignores one that is not plain JSON (comments) and a string "true"; it reads the project
+// files of the working folder only, not of a folder above it (2.1.357, 2026-12-25, also checked by QA).
+const fs = require('fs');
+const path = require('path');
+const claudeSettings = require('./claude-settings');
+const compactWindow = require('./compact-window');
+
 const SETTING = 'disableAgentView';
 const ENV = 'CLAUDE_CODE_DISABLE_AGENT_VIEW';
 /** The first CLI version with agent view (agent-view.md, "Version history"). */
@@ -26,12 +33,15 @@ const PATTERNS = Object.freeze([
 
 /**
  * The states the views and the chat tab tell apart (the `familiar.agentView` context key holds one): `on`; `offUser`, turned off in the user settings
- * file, which Familiar may change on the user's click; `offFile`, turned off by another settings file (local or project scope, or an `env` block),
- * which Familiar never writes; `offManaged`, by managed settings, or by a source Familiar cannot read (an MDM profile, server-managed settings);
- * `offEnv`, by the variable in the environment Visual Studio Code was started in; `old`, a CLI from before agent view; `gated`, a CLI that says it is
- * not enabled yet.
+ * file, which Familiar may change on the user's click (a plain JSON file it can write safely); `offFile`, turned off by a file Familiar does not
+ * write (a project or local file, an `env` block, a user file that is a link out of the Claude Code folder or starts with a byte order mark);
+ * `offManaged`, by a managed settings document that says so; `offUnknown`, the CLI names the setting but no file Familiar can read holds it (an MDM
+ * profile, server-managed settings, a file it cannot read); `offEnv`, by the variable in the environment Visual Studio Code was started in; `old`, a
+ * CLI from before agent view; `gated`, a CLI that says it is not enabled yet.
  */
-const STATES = Object.freeze({ on: 'on', offUser: 'offUser', offFile: 'offFile', offManaged: 'offManaged', offEnv: 'offEnv', old: 'old', gated: 'gated' });
+const STATES = Object.freeze({
+  on: 'on', offUser: 'offUser', offFile: 'offFile', offManaged: 'offManaged', offUnknown: 'offUnknown', offEnv: 'offEnv', old: 'old', gated: 'gated',
+});
 
 /** The reason in a failed CLI call (an Error whose message is the CLI's stderr, or the text), or undefined when it is another failure. O(n). */
 function reasonOf(failure) {
@@ -45,52 +55,114 @@ const OFF_VALUES = new Set(['1', 'true', 'yes']);
 const envTurnsOff = (value) => typeof value === 'string' && OFF_VALUES.has(value.trim().toLowerCase());
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const BOM = '\ufeff';
 
 /**
- * Which settings file decides, given `layers` highest first (`[{ scope, file?, json }]`, scope `managed`, `local`, `project` or `user`; `json` the
- * parsed file, undefined when missing or unreadable). The first layer that holds a boolean `disableAgentView` decides, as the CLI orders them
- * (checked 2.1.357: a project `false` over a user `true` keeps agent view on). `{ setting: { scope, file, off } | undefined, envBlock: { scope, file } | undefined }`. O(layers).
+ * One settings file as the CLI reads it: a link is followed (to anywhere: reading is safe, writing is the writer's own rule), a byte order mark is
+ * dropped, a file that is not plain JSON is ignored. Bounded like every settings read (claude-settings.js `boundedText`: size, a regular file, a
+ * time limit). `{ json, link, bom }`, `json` undefined when missing or unreadable. Never throws. O(file size).
+ */
+async function readSettingsFile(file) {
+  const link = await fs.promises.lstat(file).then((st) => st.isSymbolicLink(), () => false);
+  try {
+    const target = link ? await fs.promises.realpath(file) : file;
+    const text = await claudeSettings.boundedText(target);
+    const bom = text.startsWith(BOM);
+    const json = JSON.parse(bom ? text.slice(BOM.length) : text);
+    return { json: isObject(json) ? json : undefined, link, bom };
+  } catch {
+    return { json: undefined, link, bom: false };
+  }
+}
+
+/**
+ * The layers the CLI reads in working folder `cwd`, highest first: the managed documents of `managedDir`, then `cwd`'s `.claude/settings.local.json`
+ * and `.claude/settings.json` (only when `trusted`; never the user file twice when `cwd` is the home folder), then the user file of `configDir`.
+ * Each `{ scope, file, json, link, bom, writable }`; `writable` (user file only): Familiar's safe writer can change it in place (no byte order mark,
+ * not a link out of the Claude Code folder). Reads only. O(files).
+ */
+async function readLayers({ configDir, cwd, trusted = false, managedDir }) {
+  const user = path.join(configDir, 'settings.json');
+  const own = cwd && trusted ? [['local', path.join(cwd, '.claude', 'settings.local.json')], ['project', path.join(cwd, '.claude', 'settings.json')]] : [];
+  const [managed, ...files] = await Promise.all([
+    compactWindow.managedDocs(managedDir).catch(() => []),
+    ...own.filter(([, file]) => path.resolve(file) !== path.resolve(user)).map(async ([scope, file]) => ({ scope, file, ...await readSettingsFile(file) })),
+    readSettingsFile(user).then(async (read) => ({ scope: 'user', file: user, ...read, writable: !read.bom && Boolean(await claudeSettings.targetOf(user, configDir)) })),
+  ]);
+  // A later managed document wins over an earlier one, so the last is looked at first.
+  return [...managed.slice().reverse().map((json) => ({ scope: 'managed', json })), ...files];
+}
+
+/**
+ * Which settings file decides, given `layers` highest first. The first layer that holds a boolean `disableAgentView` decides, as the CLI orders
+ * them (checked 2.1.357: a project `false` over a user `true` keeps agent view on). `{ setting: { scope, file, off, writable } | undefined, envBlock:
+ * { scope, file } | undefined }`. O(layers).
  */
 function sourcesOf(layers) {
   let setting;
   let envBlock;
-  for (const { scope, file, json } of layers || []) {
+  for (const { scope, file, json, writable } of layers || []) {
     if (!isObject(json)) continue;
-    if (!setting && typeof json[SETTING] === 'boolean') setting = { scope, file, off: json[SETTING] };
+    if (!setting && typeof json[SETTING] === 'boolean') setting = { scope, file, off: json[SETTING], writable: writable === true };
     if (!envBlock && isObject(json.env) && envTurnsOff(json.env[ENV])) envBlock = { scope, file };
   }
   return { setting, envBlock };
 }
 
+/** The state a file that decides `off` stands for: the user's own writable file can be turned on; managed is the administrator's; any other is to open. */
+function stateOfSetting(setting) {
+  if (setting.scope === 'managed') return { state: STATES.offManaged };
+  if (setting.scope === 'user' && setting.writable) return { state: STATES.offUser, file: setting.file };
+  return { state: STATES.offFile, file: setting.file };
+}
+
 /**
  * The state for a CLI `reason` (undefined: the listing worked) and the `layers` of the folder the listing ran in. `{ state, file? }`: `file` is the
- * settings file to open for `offFile` (undefined when Familiar does not know it). O(layers).
+ * settings file to open (undefined when Familiar does not know it). "Managed" needs a managed document that says so; else the source is unknown. O(layers).
  */
 function decide({ reason, layers }) {
   if (!reason) return { state: STATES.on };
   if (reason === REASONS.old) return { state: STATES.old };
   if (reason === REASONS.gated) return { state: STATES.gated };
   const { setting, envBlock } = sourcesOf(layers);
-  if (reason === REASONS.env) return envBlock && envBlock.scope !== 'managed' ? { state: STATES.offFile, file: envBlock.file } : { state: envBlock ? STATES.offManaged : STATES.offEnv };
-  if (!setting || !setting.off || setting.scope === 'managed') return { state: STATES.offManaged };
-  return setting.scope === 'user' ? { state: STATES.offUser, file: setting.file } : { state: STATES.offFile, file: setting.file };
+  if (reason === REASONS.env) {
+    if (!envBlock) return { state: STATES.offEnv };
+    return envBlock.scope === 'managed' ? { state: STATES.offManaged } : { state: STATES.offFile, file: envBlock.file };
+  }
+  return setting && setting.off ? stateOfSetting(setting) : { state: STATES.offUnknown };
+}
+
+/**
+ * The state in working folder `cwd` from its own `layers` (readLayers with that `cwd`) and the `global` state of the home folder listing. Only a
+ * project or local file of `cwd` changes the answer: `true` there turns agent view off in that folder; `false` there turns it back on over a user
+ * `true` (only then: an environment variable or managed settings still win). Anything else is the global state. O(layers).
+ */
+function decideFolder({ layers, global }) {
+  const { setting, envBlock } = sourcesOf(layers);
+  if (envBlock && (envBlock.scope === 'local' || envBlock.scope === 'project')) return { state: STATES.offFile, file: envBlock.file };
+  if (!setting || (setting.scope !== 'local' && setting.scope !== 'project')) return global;
+  if (setting.off) return { state: STATES.offFile, file: setting.file };
+  return global.state === STATES.offUser ? { state: STATES.on } : global;
 }
 
 const isOff = (state) => Boolean(state) && state !== STATES.on;
 /** Only a switch in the user settings file is Familiar's to change, and only on the user's click. */
 const canTurnOn = (state) => state === STATES.offUser;
 
-/** One line per state for notifications and status messages; the views' longer card text lives in package.json (viewsWelcome). */
+/** One line per state for notifications and status messages; the cards' text lives in package.json (viewsWelcome). */
 const WHY = Object.freeze({
-  [STATES.offUser]: 'Background sessions are off in your Claude Code settings.',
-  [STATES.offFile]: 'A Claude Code settings file turns background sessions off.',
-  [STATES.offManaged]: "Your organization's Claude Code settings turn background sessions off.",
-  [STATES.offEnv]: `The ${ENV} variable turns background sessions off.`,
-  [STATES.old]: `Your Claude Code CLI is older than background sessions (${FIRST_VERSION}).`,
-  [STATES.gated]: 'Claude Code says background sessions are not enabled yet.',
+  [STATES.offUser]: 'Agent view is off in your Claude Code user settings.',
+  [STATES.offFile]: 'A Claude Code settings file turns agent view off.',
+  [STATES.offManaged]: "Your organization's managed settings turn agent view off.",
+  [STATES.offUnknown]: 'Claude Code says agent view is off, but Familiar cannot find the setting.',
+  [STATES.offEnv]: `The ${ENV} variable turns agent view off.`,
+  [STATES.old]: `Your Claude Code CLI is older than agent view (${FIRST_VERSION}).`,
+  [STATES.gated]: 'Claude Code says agent view is not enabled yet.',
 });
 
 /** The line that says why `what` cannot run while agent view is off in `state`. */
-const refusal = (what, state) => `${what} needs background sessions. ${WHY[state] || WHY[STATES.offManaged]}`;
+const refusal = (what, state) => `${what} needs Claude Code's agent view. ${WHY[state] || WHY[STATES.offUnknown]}`;
 
-module.exports = { SETTING, ENV, FIRST_VERSION, REASONS, STATES, WHY, reasonOf, envTurnsOff, sourcesOf, decide, isOff, canTurnOn, refusal };
+module.exports = {
+  SETTING, ENV, FIRST_VERSION, REASONS, STATES, WHY, reasonOf, envTurnsOff, readSettingsFile, readLayers, sourcesOf, decide, decideFolder, isOff, canTurnOn, refusal,
+};

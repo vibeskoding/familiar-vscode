@@ -43,8 +43,8 @@ async function conversationOf(sessionId, cwd, configDir) {
  * user; code.claude.com/docs/en/permissions, checked on CLI 2.1.348 and 2.1.357).
  */
 async function resumePlan({ sessionId, cwd, configDir, listed }) {
-  // Agent view off: nothing can continue in the background, whatever an older listing said.
-  if (agentView.isOff()) return { cwd, blocked: agentView.isKeptOff() ? 'agentViewKept' : 'agentView' };
+  // Agent view off in this folder: nothing can continue in the background, whatever an older listing said.
+  if (await agentView.isOffAt(cwd)) return { cwd, blocked: agentView.isKeptOff() ? 'agentViewKept' : 'agentView' };
   if (!listed) return { cwd, blocked: 'cli' };
   const found = await conversationOf(sessionId, cwd, configDir);
   const folder = found.conversation && Boolean(found.cwd) && await host.isDirectoryWithin(found.cwd, FOLDER_CHECK_MS);

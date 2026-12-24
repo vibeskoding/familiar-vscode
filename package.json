@@ -141,37 +141,42 @@
       },
       {
         "view": "familiar.background",
-        "contents": "Background sessions are off in your Claude Code user settings.\nWith them on, chats keep running after their tab closes, several run at once, and you chat and approve in the Familiar panel.\n[Turn On Background Sessions](command:familiar.agentViewTurnOn)\n[Keep Them Off](command:familiar.agentViewKeepOff)\nWithout them, Projects, Search and transcripts still work, and Open in Terminal continues a chat.\nTurn On changes only disableAgentView there, after a backup.",
+        "contents": "Agent view is off in your Claude Code user settings.\nTurn it on to keep chats running after their tab closes.\n[Turn On Agent View](command:familiar.agentViewTurnOn)\n[Keep It Off](command:familiar.agentViewKeepOff)",
         "when": "familiar.agentView == offUser && !familiar.agentViewKeptOff"
       },
       {
         "view": "familiar.background",
-        "contents": "A Claude Code settings file turns background sessions off. Familiar does not change that file: remove disableAgentView (or CLAUDE_CODE_DISABLE_AGENT_VIEW) there.\nWith them on, chats keep running after their tab closes, several run at once, and you chat and approve in the Familiar panel.\n[Open That File](command:familiar.agentViewOpenFile)\n[Keep Them Off](command:familiar.agentViewKeepOff)\nWithout them, Projects, Search and transcripts still work, and Open in Terminal continues a chat.",
+        "contents": "A Claude Code settings file turns agent view off.\nRemove disableAgentView there to keep chats running after their tab closes.\n[Open That File](command:familiar.agentViewOpenFile)\n[Keep It Off](command:familiar.agentViewKeepOff)",
         "when": "familiar.agentView == offFile && !familiar.agentViewKeptOff"
       },
       {
         "view": "familiar.background",
-        "contents": "Managed Claude Code settings from your organization turn background sessions off. Only an administrator can turn them on.\nWithout them, Projects, Search and transcripts still work, and Open in Terminal continues a chat.\n[Keep Them Off](command:familiar.agentViewKeepOff)",
+        "contents": "Your organization's managed settings turn agent view off.\nOnly an administrator can turn it on.\n[Keep It Off](command:familiar.agentViewKeepOff)",
         "when": "familiar.agentView == offManaged && !familiar.agentViewKeptOff"
       },
       {
         "view": "familiar.background",
-        "contents": "The CLAUDE_CODE_DISABLE_AGENT_VIEW environment variable turns background sessions off. Remove it where Visual Studio Code gets its environment, then restart Visual Studio Code.\nWith them on, chats keep running after their tab closes, several run at once, and you chat and approve in the Familiar panel.\n[Keep Them Off](command:familiar.agentViewKeepOff)\nWithout them, Projects, Search and transcripts still work, and Open in Terminal continues a chat.",
+        "contents": "Claude Code says agent view is off, but Familiar cannot find the setting.\nCheck disableAgentView in your Claude Code settings files.\n[Open User Settings](command:familiar.agentViewOpenFile)\n[Refresh](command:familiar.refresh)\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == offUnknown && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "The CLAUDE_\u200bCODE_\u200bDISABLE_\u200bAGENT_\u200bVIEW variable turns agent view off.\nRemove it and restart Visual Studio Code to keep chats running after their tab closes.\n[Keep It Off](command:familiar.agentViewKeepOff)",
         "when": "familiar.agentView == offEnv && !familiar.agentViewKeptOff"
       },
       {
         "view": "familiar.background",
-        "contents": "Your Claude Code CLI is older than background sessions, which need version 2.1.139 or later. Update Claude Code (claude update), then refresh.\nWith them on, chats keep running after their tab closes, several run at once, and you chat and approve in the Familiar panel.\n[Refresh](command:familiar.refresh)\n[Keep Them Off](command:familiar.agentViewKeepOff)\nWithout them, Projects, Search and transcripts still work, and Open in Terminal continues a chat.",
+        "contents": "Your Claude Code CLI is older than agent view (2.1.139).\nRun claude update, then refresh, to keep chats running after their tab closes.\n[Refresh](command:familiar.refresh)\n[Keep It Off](command:familiar.agentViewKeepOff)",
         "when": "familiar.agentView == old && !familiar.agentViewKeptOff"
       },
       {
         "view": "familiar.background",
-        "contents": "Claude Code says background sessions are not enabled yet. Try again in a moment, or update Claude Code.\n[Refresh](command:familiar.refresh)\n[Keep Them Off](command:familiar.agentViewKeepOff)\nWithout them, Projects, Search and transcripts still work, and Open in Terminal continues a chat.",
+        "contents": "Claude Code says agent view is not enabled yet.\nTry again in a moment, or update Claude Code.\n[Refresh](command:familiar.refresh)\n[Keep It Off](command:familiar.agentViewKeepOff)",
         "when": "familiar.agentView == gated && !familiar.agentViewKeptOff"
       },
       {
         "view": "familiar.background",
-        "contents": "Background sessions are off. Projects, Search and transcripts still work, and Open in Terminal continues a chat.\n[Set Up Background Sessions](command:familiar.agentViewSetUp)",
+        "contents": "Agent view is off. Open in Terminal still continues a chat.\n[Set Up Agent View](command:familiar.agentViewSetUp)",
         "when": "familiar.agentViewOff && familiar.agentViewKeptOff"
       },
       {
@@ -431,22 +436,22 @@
       },
       {
         "command": "familiar.agentViewSetUp",
-        "title": "Set Up Background Sessions",
+        "title": "Set Up Agent View",
         "category": "Familiar"
       },
       {
         "command": "familiar.agentViewTurnOn",
-        "title": "Turn On Background Sessions",
+        "title": "Turn On Agent View",
         "category": "Familiar"
       },
       {
         "command": "familiar.agentViewKeepOff",
-        "title": "Keep Background Sessions Off",
+        "title": "Keep Agent View Off",
         "category": "Familiar"
       },
       {
         "command": "familiar.agentViewOpenFile",
-        "title": "Open the Settings File That Turns Background Sessions Off",
+        "title": "Open the Settings File That Turns Agent View Off",
         "category": "Familiar"
       },
       {
@@ -1126,7 +1131,7 @@
         },
         {
           "command": "familiar.agentViewOpenFile",
-          "when": "familiar.agentView == offFile"
+          "when": "familiar.agentView == offFile || familiar.agentView == offUnknown"
         },
         {
           "command": "familiar.group.stop",
@@ -1487,8 +1492,8 @@
           },
           {
             "id": "familiar.step.agentView",
-            "title": "Turn on background sessions",
-            "description": "Familiar runs each chat as a Claude Code background session, and they are off on this computer.\n[Set Up Background Sessions](command:familiar.agentViewSetUp)",
+            "title": "Turn on agent view",
+            "description": "Familiar runs each chat as a Claude Code background session (agent view), which is off on this computer.\n[Set Up Agent View](command:familiar.agentViewSetUp)",
             "media": {
               "markdown": "media/walkthrough/03b-background-sessions.md"
             },

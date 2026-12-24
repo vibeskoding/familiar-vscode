@@ -119,4 +119,5 @@ test('many names on a few lines wait for the button, up to 400 words draw by the
   const states = (perLine) => `stateDiagram-v2\n${Array.from({ length: 10 }, (_, l) => Array.from({ length: perLine }, (_, i) => `s${l}_${i}`).join(' ')).join('\n')}`;
   require('node:assert').strictEqual(drawsOnDemand(states(20)), false);
   require('node:assert').strictEqual(drawsOnDemand(states(93)), true);
+  require('node:assert').strictEqual(drawsOnDemand(`stateDiagram-v2\n${Array.from({ length: 10 }, () => Array.from({ length: 90 }, (_, i) => '!'.repeat(1 + (i % 3))).join(' ')).join('\n')}`), true);
 });

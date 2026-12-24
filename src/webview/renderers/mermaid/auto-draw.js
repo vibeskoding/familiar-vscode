@@ -38,7 +38,9 @@ function drawsOnDemand(source) {
   const statements = lines.length + count(text, /;(?=[^\r\n]*\S)/g);
   return statements > MAX_STATEMENTS || lines.some((line) => line.length > MAX_LINE_CHARS)
     || count(text, LINK) > MAX_LINKS || count(text, /&/g) > MAX_AMPERSANDS
-    || count(text, BREAK) > MAX_BREAKS || count(text, /[\p{L}\p{N}_]+/gu) > MAX_WORDS;
+    || count(text, BREAK) > MAX_BREAKS
+    // Names as the library separates them (space) and as punctuation separates them.
+    || count(text, /\S+/g) > MAX_WORDS || count(text, /[\p{L}\p{N}_]+/gu) > MAX_WORDS;
 }
 
 module.exports = { drawsOnDemand };

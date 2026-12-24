@@ -148,7 +148,8 @@
       el.panel.style.setProperty(bar === header ? '--familiar-hdr-h' : '--familiar-cmp-h', `${px}px`);
       return true;
     };
-    for (const bar of [header, dock]) set(bar, bar.getBoundingClientRect().height);
+    // No height is read here: that would lay the whole page out inside this script's task (59 ms on a hosted macOS runner, over the 50 ms of a long
+    // task). The observer reports each bar once when it starts to watch it, after the frame's own layout and before the first paint.
     const watch = new ResizeObserver((entries) => {
       let changed = false;
       for (const entry of entries) changed = set(entry.target, entry.borderBoxSize[0].blockSize) || changed;

@@ -311,6 +311,15 @@ const SIZES = Object.freeze({
   // A dark theme's shadow barely shows on a dark page, so there the fill keeps this share of the widget colour and takes the rest from the text
   // colour: one step lighter than the page (Dark Modern: #202020 to #353535). A light page shows the shadow and keeps the plain widget colour.
   'float-keep': '88%',
+  // The soft edge (owner, 2026-12-24): the composer box, the pinned prompt and the floating surfaces over the text draw a hairline of Familiar's
+  // orange (the activity colour) at this share, the rest transparent; the box takes the stronger share while it has focus. High contrast keeps the
+  // solid theme border.
+  'edge-rest-share': '30%',
+  'edge-focus-share': '55%',
+  // The pinned prompt is frosted glass: its fill keeps this share of the bubble colour and the text that scrolls under it shows through, blurred by
+  // this radius, so the bubble's own text stays readable (bottom-edge.test.js measures its contrast over the text below). Opaque in high contrast.
+  'frost-keep': '78%',
+  'frost-blur': '10px',
   // A row of the session menu: 7 above and below its line, 32 high as every menu row.
   'menu-row-pad-y': '7px',
   // The empty and failed states of the transcript: their title a step above the body.

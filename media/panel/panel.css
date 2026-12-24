@@ -38,18 +38,23 @@ textarea {
   font-size: var(--familiar-font-size);
 }
 
-/* The composer box's edge colour: neutral, the focus colour in auto mode, the danger colour with permissions bypassed, the drop colour while a file is
-   dragged over it. It is set on the body, so the pinned prompt and the small floating surfaces (the selection toolbar, the copy menu, which lies on the
+/* The composer box's edge colour: a faint hairline of Familiar's orange in every permission mode (the mode shows through its label and shield), a
+   step stronger while the box has focus, the drop colour while a file is dragged over it; the solid theme border and the focus colour in high
+   contrast. It is set on the body, so the pinned prompt and the small floating surfaces (the selection toolbar, the copy menu, which lies on the
    body, and the inline notice) draw the same edge as the box at all times (owner, 2026-12-24). */
 body {
+  --cmp-edge: color-mix(in srgb, var(--familiar-activity) var(--familiar-edge-rest-share), transparent);
+}
+
+body:has(#cmp-box[data-border="focus"]) {
+  --cmp-edge: color-mix(in srgb, var(--familiar-activity) var(--familiar-edge-focus-share), transparent);
+}
+
+body.vscode-high-contrast {
   --cmp-edge: var(--familiar-cmp-border);
 }
 
-body:has(#cmp-box[data-border="danger"]) {
-  --cmp-edge: var(--familiar-cmp-bypass-border);
-}
-
-body:has(#cmp-box[data-border="accent"]) {
+body.vscode-high-contrast:has(#cmp-box[data-border="focus"]) {
   --cmp-edge: var(--familiar-focus);
 }
 
@@ -58,12 +63,13 @@ body:has(#cmp-box[data-drop="true"]) {
 }
 
 @media (forced-colors: active) {
-  body {
+  body,
+  body.vscode-high-contrast {
     --cmp-edge: ButtonText;
   }
 
-  body:has(#cmp-box[data-border="danger"]),
-  body:has(#cmp-box[data-border="accent"]) {
+  body:has(#cmp-box[data-border="focus"]),
+  body.vscode-high-contrast:has(#cmp-box[data-border="focus"]) {
     --cmp-edge: Highlight;
   }
 }

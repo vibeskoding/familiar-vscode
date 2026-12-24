@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- The chat panel's message box, the pinned prompt, the selection toolbar and the small menus over the text draw a faint hairline in Familiar's orange with a soft shadow, a step stronger while the box has focus, in place of the red or blue edge of the permission mode; the mode stays visible through its label and shield. The pinned prompt is frosted glass: the conversation shows softly through it. High contrast themes keep a solid border, an opaque fill and no blur.
+
 ## [2.0.0] - 2026-12-24
 
 **Meet the Familiar chat panel.** Open any session in the window you are in, whatever its folder, chat with it, and close the tab while it keeps working. A session held by the Claude Code panel opens to read. No command, setting or view id of 1.x is removed or renamed; the major version marks the changed behaviour below. 64 commands and 26 settings in total (12 commands and 13 settings added since 1.0.1).

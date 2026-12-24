@@ -60,7 +60,8 @@
   overflow-wrap: anywhere;
 }
 
-/* The box: input fill and border, radius 8; the border follows the mode while the box has focus (FC-CMP-10, LC-217). */
+/* The box: input fill, a faint hairline of Familiar's orange that is a step stronger while the box has focus (panel.css; owner, 2026-12-24), and a
+   soft two-layer shadow; high contrast draws the solid theme border and no shadow. */
 .cmp-box {
   position: relative;
   box-sizing: border-box;
@@ -72,6 +73,12 @@
   border: var(--familiar-divider-width) solid var(--cmp-edge, var(--familiar-cmp-border));
   border-radius: var(--familiar-cmp-radius);
   background: color-mix(in srgb, var(--familiar-cmp-input-bg) var(--familiar-cmp-fill-share), var(--familiar-bg));
+  box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
+}
+
+/* High contrast: a theme there has no shadow colour; the solid border alone is the box's edge. */
+body.vscode-high-contrast .cmp-box {
+  box-shadow: none;
 }
 
 .cmp-chips {

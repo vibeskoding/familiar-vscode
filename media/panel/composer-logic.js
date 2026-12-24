@@ -143,11 +143,10 @@
     return { send: 'off', stop: sendable ? 'enabled' : 'disabled', queue: hasText ? (ok ? 'enabled' : 'disabled') : 'off' };
   }
 
-  /** FC-CMP-10 (0.3, LC-217): in bypass the border is danger-coloured while the box has focus, auto the same with the accent; neutral otherwise. */
-  function borderOf(mode, focused) {
-    if (!focused) return 'neutral';
-    if (mode === 'bypassPermissions') return 'danger';
-    return mode === 'auto' ? 'accent' : 'neutral';
+  /** The box's edge state (owner, 2026-12-24, in place of the mode colour of FC-CMP-10): Familiar's orange, a step stronger while the box has focus.
+   *  The permission mode shows through its label and shield, never through the edge. */
+  function borderOf(focused) {
+    return focused ? 'focus' : 'rest';
   }
 
   /** FC-CMP-14: the copy key of the warning for `percent` (0 to 100), or '' under the first threshold. */

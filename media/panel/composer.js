@@ -462,7 +462,7 @@
   }
 
   function renderBorder() {
-    el.box.dataset.border = logic.borderOf(session.mode, focused);
+    el.box.dataset.border = logic.borderOf(focused);
     el.box.dataset.working = String(session.working);
   }
 

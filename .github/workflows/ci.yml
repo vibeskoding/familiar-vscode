@@ -1,5 +1,5 @@
 # CI: runs on every push and pull request to main (and on demand).
-# On ubuntu, macos and windows it installs dependencies from the lockfile, runs
+# On ubuntu and windows (macOS: ci-macos.yml) it installs dependencies from the lockfile, runs
 # lint (if the project defines one) and the tests, then packages the extension
 # as a .vsix and uploads it as a 14-day artifact so a build can be inspected or
 # side-loaded. It never publishes anything.
@@ -29,13 +29,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     # A hang guard, not a target: the page tests drive Chrome one file at a time, and the Windows runners are the slowest.
     timeout-minutes: 40
-    # Owner, 2026-12-24, for 2.0.0: only the Ubuntu leg holds a release. The macOS and Windows legs still run and report;
-    # making them required again is a 2.0.1 item.
+    # Owner, 2026-12-24, for 2.0.0: only the Ubuntu leg holds a release. The Windows leg still runs and reports (macOS is in
+    # ci-macos.yml); making them required again is a 2.0.1 item.
     continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         # Same shell on every OS, so the steps below are identical.
@@ -106,8 +106,8 @@ jobs:
   # Host with a fake claude CLI and a fake ~/.claude, and the tests read what the sidebar draws. Nothing is published
   # and no real Claude Code session or account is involved.
   # Required: Ubuntu (pinned and the 1.94.0 floor) and Windows (pinned). Reported but not failing the run
-  # (continue-on-error): the moving `stable` VS Code build, since a new VS Code release can break a selector, and macOS
-  # (owner, 2026-12-24, for 2.0.0: hosted macOS runners were often not available; required again in 2.0.1).
+  # (continue-on-error): the moving `stable` VS Code build, since a new VS Code release can break a selector. macOS runs in
+  # ci-macos.yml (owner, 2026-12-24, for 2.0.0: hosted macOS runners were often not available).
   # Each E2E step has a timeout shorter than the job's, so a hung window fails the step and the logs are still uploaded.
   e2e:
     name: End-to-end (${{ matrix.os }}, VS Code ${{ matrix.vscode }})
@@ -120,7 +120,6 @@ jobs:
         include:
           # `pinned` is PINNED_VSCODE in test/e2e/version.js: the build the selectors were written against.
           - { os: ubuntu-latest, vscode: pinned, experimental: false }
-          - { os: macos-latest, vscode: pinned, experimental: true }
           - { os: windows-latest, vscode: pinned, experimental: false }
           # The oldest VS Code Familiar claims to support (`engines.vscode` in package.json): a blocking leg so the floor stays true.
           - { os: ubuntu-latest, vscode: '1.94.0', experimental: false }
@@ -221,3 +220,4 @@ jobs:
     with:
       # Moving it: edit here, and the README "Tested with" line.
       version: 2.1.353
+      os: '["ubuntu-latest","windows-latest"]'

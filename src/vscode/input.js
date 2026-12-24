@@ -126,9 +126,9 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
 class PanelInput {
   /**
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
-   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
+   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -158,6 +158,7 @@ class PanelInput {
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
       onDelivery,
       onStep,
+      showAttach,
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });

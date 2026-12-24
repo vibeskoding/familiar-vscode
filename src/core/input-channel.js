@@ -102,11 +102,13 @@ class InputChannel {
    * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel.
    * `keepWhileWorking`: keep a terminal that cannot change another client (POSIX: it has the session's size and closes itself when that changes) while its session runs a turn, so Stop writes Esc
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
+   * `showAttach({ sessionId, jobId, cwd, row })` shows the user's own attach of the job (a terminal at the size of the editor's terminal, which
+   * follows it) and resolves `{ isClosed() }`, or undefined when none opened; without it the hidden attach itself is shown.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
-  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, now = Date.now,
+  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, showAttach, now = Date.now,
     keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, onDelivery, onStep };
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, onDelivery, onStep, showAttach };
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -793,8 +795,18 @@ class InputChannel {
     return 'sent';
   }
 
-  /** Show the session's terminal because the user asked for it (Open in terminal): it is kept until the user closes it. Resolves `shown`, `noLive` or `failed`. */
-  reveal(sessionId) {
+  /**
+   * Show the session's terminal because the user asked for it (Open in terminal): it is kept until the user closes it. Resolves `shown`, `noLive` or `failed`.
+   * With `showAttach` it is the user's own attach: the hidden one keeps the size the session had when it attached (attach-plan.js) and, shown,
+   * would draw the CLI at that size in the user's terminal. The hidden attach goes first, unless an operation is using it, so the user's
+   * attach is the last client and the session takes its size; a later hidden attach takes that size again and changes nothing on screen.
+   */
+  async reveal(sessionId) {
+    if (typeof this.deps.showAttach === 'function') {
+      const row = await this.row(sessionId).catch(() => undefined);
+      if (!row || !row.jobId) return 'noLive';
+      return await this.showOwn(sessionId, row) ? 'shown' : 'failed';
+    }
     return this.using(sessionId, async () => {
       const got = await this.ensure(sessionId);
       if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
@@ -890,23 +902,35 @@ class InputChannel {
     return 'open';
   }
 
+  /** Show the user's own attach of `row`'s job; the hidden one of the session goes first unless an operation holds it. The handle, or undefined. */
+  async showOwn(sessionId, row) {
+    if (!this.holds.get(sessionId)) {
+      this.unwatch(sessionId);
+      this.drop(sessionId);
+    }
+    return Promise.resolve(this.deps.showAttach({ sessionId, jobId: row.jobId, cwd: row.cwd, row: row.row })).catch(() => undefined);
+  }
+
   /**
    * DV-3: show the session's terminal until its dialog is closed, the user closes the terminal, or STEP_MAX_MS passes. The listing is read
    * every STEP_POLL_MS and then every STEP_BACKOFF_MS. The terminal is not hidden afterwards (hiding closes the user's whole terminal panel);
    * it is disposed when the send ends, unless the dialog is still open (STEP_MAX_MS passed), when it stays for the user.
    */
   async terminalStep(sessionId, entry) {
-    entry.terminal.show();
+    const own = typeof this.deps.showAttach === 'function' ? await this.showOwn(sessionId, this.known.get(sessionId) || { jobId: entry.jobId }) : undefined;
+    const shown = own || entry.terminal;
+    if (!own) entry.terminal.show();
     this.deps.onStep(sessionId, 'shown', entry.screen);
     const end = this.now() + STEP_MAX_MS;
     let wait = STEP_POLL_MS;
     try {
-      while (!this.disposed && this.now() < end && !entry.terminal.isClosed()) {
+      while (!this.disposed && this.now() < end && !shown.isClosed()) {
         if (!isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }))) return 'terminal';
         await this.sleep(wait);
         wait = Math.min(STEP_BACKOFF_MS, wait * 2);
       }
-      entry.pinned = true;
+      // The user's own attach stays open by itself; only a hidden one shown in its place is kept for them.
+      if (!own) entry.pinned = true;
     } finally {
       this.deps.onStep(sessionId, 'returned');
     }

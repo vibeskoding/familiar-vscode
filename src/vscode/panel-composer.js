@@ -27,6 +27,8 @@ const logic = require('../core/composer-logic');
 const menu = require('../core/composer-menu');
 const { route } = require('../core/command-routes');
 const mentions = require('../core/composer-mentions');
+const addedDirs = require('../core/added-dirs');
+const ids = require('../core/ids');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
 const modeScreen = require('../core/mode-screen');
@@ -54,7 +56,8 @@ const HOLDER_LIVE_AGE_MS = 5000;
 const LIVE_SHARE_MS = 1000;
 const INDEX_TTL_MS = 30000;
 const COMMANDS_RETRY_MS = 60000;
-const EXCLUDE = '**/{node_modules,.git,dist,out,build,.cache,.venv,__pycache__}/**';
+/** How long `@` waits for a folder that is still being read before it answers with what it has. */
+const MENTION_WAIT_MS = 150;
 const HELP_URL = 'https://code.claude.com/docs';
 const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
@@ -1759,21 +1762,62 @@ class PanelComposer {
 
   // ---------- @ mentions ----------
 
-  /** The workspace's files and folders as mention paths, read once and kept for INDEX_TTL_MS per session folder. O(files * depth) on a refresh. */
-  async index(entry) {
-    const cwd = folderOf(entry) || this.folders()[0];
-    const hit = this.indexes.get(cwd);
-    if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit;
-    const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE).catch(() => []) : [];
-    const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath));
-    const value = { at: this.clock(), files, dirs: mentions.foldersOf(files) };
-    this.indexes.set(cwd, value);
-    return value;
+  /** The folders `@` searches: the session's own and the ones added to it (never the rest of the window's workspace). */
+  async mentionRoots(entry) {
+    const cwd = folderOf(entry);
+    if (!cwd) return [];
+    const composer = this.state(entry);
+    composer.dirLog = composer.dirLog || new addedDirs.DirLog();
+    const file = typeof this.panels.transcriptOf === 'function' ? await this.panels.transcriptOf(entry).catch(NOOP) : undefined;
+    const added = await addedDirs.listDirs({ log: composer.dirLog, file, cwd: entry.state.cwd, jobId: entry.state.jobId, configDir: this.configDir }).catch(() => []);
+    return [cwd, ...added.map((row) => row.path).filter((dir) => ids.isAbsolutePath(dir) && !ids.isInside(dir, cwd))];
   }
 
+  /** The reading of `root` (composer-mentions.js `readFolder`), kept INDEX_TTL_MS; an older one is stopped and read again. */
+  folderIndex(root) {
+    const hit = this.indexes.get(root);
+    if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit.read;
+    if (hit) hit.read.stopped = true;
+    const read = mentions.readFolder(root, this.readdir ? { readdir: this.readdir } : {});
+    this.indexes.set(root, { at: this.clock(), read });
+    return read;
+  }
+
+  /** What the readings of `roots` hold now, as search entries: the added folders are written absolute and shown from their own name. O(entries). */
+  mentionEntries(roots, reads) {
+    const out = [];
+    roots.forEach((root, i) => {
+      for (const { rel, dir } of reads[i].entries) {
+        out.push(i === 0 ? { path: rel, shown: rel, dir } : { path: path.join(root, rel), shown: `${path.basename(root)}/${rel}`, dir });
+      }
+    });
+    return out;
+  }
+
+  /**
+   * Answer the page's `@`: at once when the folders are read, else after MENTION_WAIT_MS with what is known (`pending`), and again when they are,
+   * unless a newer question came meanwhile.
+   */
   async mention(entry, msg) {
-    const { files, dirs } = await this.index(entry);
-    this.panels.post(entry, panelProtocol.message('composer.mentions', { seq: msg.seq, items: mentions.search(files, dirs, msg.query) }));
+    const composer = this.state(entry);
+    composer.mentionSeq = msg.seq;
+    const roots = await this.mentionRoots(entry);
+    const reads = roots.map((root) => this.folderIndex(root));
+    const unfinished = () => reads.some((read) => !read.finished);
+    const done = Promise.all(reads.map((read) => read.done));
+    if (unfinished()) {
+      let timer;
+      await Promise.race([done, new Promise((resolve) => { timer = nodeTimers.setTimeout(resolve, MENTION_WAIT_MS); })]);
+      nodeTimers.clearTimeout(timer);
+    }
+    const answer = () => {
+      if (entry.disposed || composer.mentionSeq !== msg.seq) return;
+      const recent = this.editor.recentFiles().map((file) => mentions.mentionPath(roots[0], file));
+      const items = mentions.search(this.mentionEntries(roots, reads), msg.query, { recent });
+      this.panels.post(entry, panelProtocol.message('composer.mentions', { seq: msg.seq, items, pending: unfinished() }));
+    };
+    answer();
+    if (unfinished()) done.then(answer).catch(NOOP);
   }
 
   // ---------- teardown ----------
@@ -1784,6 +1828,7 @@ class PanelComposer {
     this.editor.dispose();
     this.stopTracking();
     this.queue.dispose();
+    for (const { read } of this.indexes.values()) read.stopped = true;
     for (const entry of this.panels.entries.values()) {
       this.stopTimer(entry);
       clearTimeout(this.state(entry).growTimer);

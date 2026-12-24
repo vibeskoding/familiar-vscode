@@ -1207,6 +1207,19 @@
 }
 
 /* Every part of a menu row stays on its one line: an empty value cell beside a label that spans it opened a second line and lifted the label. */
+/* The files of `@` keep a column for their glyph, which the command rows do not have; the folder gives way before the name. */
+.cmp-pop[data-kind="wide"] .cmp-list.cmp-files {
+  column-gap: var(--familiar-cmp-pop-gap);
+  grid-template-columns: 0 var(--familiar-cmp-icon) minmax(0, max-content) minmax(0, 1fr) auto 0;
+  padding-block: var(--familiar-cmp-row-inset);
+}
+
+.cmp-pop[data-kind="wide"] .cmp-files .cmp-row > svg {
+  width: var(--familiar-cmp-icon);
+  visibility: visible;
+  color: var(--familiar-muted);
+}
+
 .cmp-pop[data-kind="wide"] .cmp-row > *,
 .cmp-pop[data-kind="wide"] .cmp-row::before,
 .cmp-pop[data-kind="wide"] .cmp-row::after {

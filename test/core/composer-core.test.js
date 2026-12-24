@@ -4,6 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
+const fs = require('fs');
+const { tempDir, cleanup } = require('./helpers');
 const protocol = require('../../src/core/panel-protocol');
 const composer = require('../../src/core/composer-protocol');
 const menu = require('../../src/core/composer-menu');
@@ -16,6 +18,8 @@ const icons = require('../../src/core/composer-icons');
 const copy = require('../../src/core/composer-copy');
 const panelCopy = require('../../src/core/panel-copy');
 const cliversion = require('../../src/core/cliversion');
+
+test.after(cleanup);
 
 const SID = '00000000-0000-4000-8000-000000000001';
 const inbound = (type, payload) => protocol.parseInbound({ v: 1, type, ...payload });
@@ -259,21 +263,50 @@ test('mentionPath: relative with slashes inside the session folder, absolute out
   assert.equal(mentions.mentionPath(undefined, outside), outside);
 });
 
-test('foldersOf: a workspace of 30,000 folders is indexed whole, no folder is dropped', () => {
-  const files = Array.from({ length: 30000 }, (unused, i) => `d${i}/f.js`);
-  assert.equal(mentions.foldersOf(files).length, 30000);
+/** `paths` as entries of the session's folder; one that ends with a slash is a folder. */
+const entries = (...paths) => paths.map((p) => ({ path: p.replace(/\/$/, ''), shown: p.replace(/\/$/, ''), dir: p.endsWith('/') }));
+const found = (list, query, options) => mentions.search(list, query, options).map((r) => r.path);
+
+test('search: nothing typed gives what was used last, then what is near: folders first, dot files and their folders after the rest', () => {
+  const list = entries('.env', '.claude/', '.claude/settings.json', 'src/', 'src/deep/er/a.js', 'src/b.js', 'docs/', 'README.md');
+  assert.deepEqual(found(list, ''), ['docs', 'src', 'README.md', 'src/b.js', 'src/deep/er/a.js', '.claude', '.env', '.claude/settings.json']);
+  assert.deepEqual(found(list, '', { recent: ['src/b.js', 'elsewhere.js', '.env'] }).slice(0, 3), ['src/b.js', '.env', 'docs']);
 });
 
-test('search: name prefix first, then name contains, then path contains; shorter first; folders marked; a limit', () => {
-  const files = ['src/parser.js', 'docs/parser-notes.md', 'src/lib/my-parser.js', 'a/b/c/parse.txt', 'README.md'];
-  const dirs = mentions.foldersOf(files);
-  assert.deepEqual(dirs.sort(), ['a', 'a/b', 'a/b/c', 'docs', 'src', 'src/lib']);
-  const found = mentions.search(files, dirs, 'pars');
-  assert.deepEqual(found.map((f) => f.path), ['src/parser.js', 'a/b/c/parse.txt', 'docs/parser-notes.md', 'src/lib/my-parser.js']);
-  assert.deepEqual(mentions.search(files, dirs, 'src').slice(0, 2).map((f) => [f.path, f.dir]), [['src', true], ['src/lib', true]]);
-  assert.deepEqual(mentions.search(files, dirs, 'zzz'), []);
-  assert.equal(mentions.search(files, dirs, '', 3).length, 3);
-  assert.deepEqual(mentions.search(['Caf\u00e9/menu.md'], [], 'CAF\u00c9').map((f) => f.path), ['Caf\u00e9/menu.md']);
+test('search: a name that starts with it, then one that holds it, then a path that does, then the letters in order; used files lead their rank', () => {
+  const list = entries('src/panel-composer.js', 'src/composer.js', 'composer/', 'test/composer.test.js', 'docs/notes.md', 'compass/x.md');
+  assert.deepEqual(found(list, 'compos'), ['composer', 'src/composer.js', 'test/composer.test.js', 'src/panel-composer.js']);
+  assert.deepEqual(found(list, 'compos', { recent: ['test/composer.test.js'] })[0], 'test/composer.test.js');
+  assert.deepEqual(found(list, 'pnlcmp'), ['src/panel-composer.js'], 'the letters in order');
+  assert.deepEqual(found(list, 'src/comp').slice(0, 1), ['src/composer.js']);
+  assert.deepEqual(found(list, 'test comp'), ['test/composer.test.js'], 'words in any order of the path');
+  assert.deepEqual(found(list, 'zzz'), []);
+  assert.equal(mentions.search(list, '', { limit: 3 }).length, 3);
+  assert.deepEqual(found(entries('Caf\u00e9/menu.md'), 'CAF\u00c9'), ['Caf\u00e9/menu.md']);
+});
+
+test('search: each entry carries its name and its folder, taken from the path that is shown; the written path may be another', () => {
+  const [one] = mentions.search([{ path: '/work/shared/lib/util.js', shown: 'shared/lib/util.js', dir: false }], 'util');
+  assert.deepEqual(one, { path: '/work/shared/lib/util.js', dir: false, name: 'util.js', hint: 'shared/lib' });
+  assert.deepEqual(mentions.search(entries('a.js'), '')[0].hint, '');
+});
+
+test('readFolder: everything below, near first; dependencies and build output are not entered, and a linked folder is listed only', async () => {
+  const root = tempDir('test-mention-');
+  for (const file of ['src/lib/a.js', 'b.js', '.env', 'node_modules/x/i.js', '.git/config', 'dist/out.js']) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), '');
+  }
+  fs.symlinkSync(root, path.join(root, 'loop'), 'junction');
+  const read = mentions.readFolder(root);
+  await read.done;
+  assert.equal(read.finished, true);
+  assert.deepEqual(read.entries.filter((e) => e.dir).map((e) => e.rel).sort(), ['loop', 'src', 'src/lib']);
+  assert.deepEqual(read.entries.filter((e) => !e.dir).map((e) => e.rel).sort(), ['.env', 'b.js', 'src/lib/a.js']);
+  assert.ok(read.entries.findIndex((e) => e.rel === 'src') < read.entries.findIndex((e) => e.rel === 'src/lib/a.js'));
+  const gone = mentions.readFolder(path.join(root, 'nope'));
+  await gone.done;
+  assert.deepEqual(gone.entries, []);
 });
 
 // ---------- attachments ----------
@@ -464,7 +497,7 @@ test('security: a path that reads as a second mention is not attached, not named
   assert.ok(set.add(path.resolve('a@b.txt')).id);
   assert.equal(context.describe({ path: CRAFTED }), null);
   assert.deepEqual(context.mentionsFor({ path: CRAFTED }, process.cwd(), { key: 'any', file: true }), []);
-  assert.deepEqual(mentions.search(['docs" @~/.config/gh/hosts.yml', '@~/x"', '@scope/x.js'], ['docs" @~'], '').map((r) => r.path), ['@scope/x.js']);
+  assert.deepEqual(found(entries('docs" @~/.config/gh/hosts.yml', '@~/x"', '@scope/x.js', 'docs" @~/'), ''), ['@scope/x.js']);
   const message = attachments.withMentions('fix the typo', set.paths([...set.items.keys()]));
   assert.ok(!/\s@~/.test(message), message);
 });
@@ -477,6 +510,6 @@ for (const [what, hidden] of [['a tag character', '\u{E0001}'], ['a control char
     assert.deepEqual(new attachments.AttachmentSet().add(file), { error: 'bad' });
     assert.equal(context.describe({ path: file }), null);
     assert.deepEqual(context.mentionsFor({ path: file }, process.cwd(), { key: 'any', file: true }), []);
-    assert.deepEqual(mentions.search([rel, 'ok.js'], [], '').map((r) => r.path), ['ok.js']);
+    assert.deepEqual(found(entries(rel, 'ok.js'), ''), ['ok.js']);
   });
 }

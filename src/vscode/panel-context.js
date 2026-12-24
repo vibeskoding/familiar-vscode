@@ -4,6 +4,8 @@
 const vscode = require('vscode');
 
 const COALESCE_MS = 80;
+/** How many files used in an editor are remembered for `@`, the last first: a list of habits, not of content. */
+const RECENT_FILES = 200;
 
 /** The setting `familiar.composer.<name>`, read on every use; on unless it is the boolean `false`. */
 const enabled = (name) => vscode.workspace.getConfiguration('familiar').get(`composer.${name}`) !== false;
@@ -27,6 +29,7 @@ class EditorContext {
   constructor(listener) {
     this.listener = listener;
     this.last = undefined;
+    this.recent = [];
     this.timer = undefined;
     this.subscriptions = [];
     const { window, workspace } = vscode;
@@ -40,8 +43,19 @@ class EditorContext {
   }
 
   seen(editor, notify = true) {
-    if (editor && editor.document && editor.document.uri.scheme === 'file') this.last = editor;
+    if (editor && editor.document && editor.document.uri.scheme === 'file') {
+      this.last = editor;
+      const file = editor.document.uri.fsPath;
+      this.recent = [file, ...this.recent.filter((other) => other !== file)].slice(0, RECENT_FILES);
+    }
     if (notify) this.changed();
+  }
+
+  /** The files `@` offers first: those used in an editor, the last first, then the other open tabs. O(files + tabs). */
+  recentFiles() {
+    const groups = (vscode.window.tabGroups && vscode.window.tabGroups.all) || [];
+    const open = groups.flatMap((group) => group.tabs.map((tab) => tab.input && tab.input.uri)).filter((uri) => uri && uri.scheme === 'file').map((uri) => uri.fsPath);
+    return [...new Set([...this.recent, ...open])];
   }
 
   changed() {

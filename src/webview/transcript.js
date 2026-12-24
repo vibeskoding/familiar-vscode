@@ -231,6 +231,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
    */
   function fitBubble(node) {
     fitQuotes(node);
+    fitNotice(node);
     const bubble = node.querySelector('.bubble');
     const text = bubble && bubble.querySelector('.bubble-text');
     if (!text) return;
@@ -243,6 +244,23 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!many) bubble.classList.remove('expanded');
     const chev = bubble.querySelector('.bubble-chev');
     if (chev) chev.hidden = !many;
+  }
+
+  /**
+   * A notice is one line: when its text does not fit (an ellipsis), the line and its chevron open it; one that fits and has no detail has neither.
+   * An open notice keeps its chevron to close. O(1) per notice: one width read.
+   */
+  function fitNotice(node) {
+    if (!node.classList.contains('notice') && !node.classList.contains('one-line')) return;
+    if (node.hasAttribute('data-detail') || node.classList.contains('open')) return;
+    const toggle = node.querySelector('.notice-toggle');
+    if (!toggle) return;
+    const cut = [...node.querySelectorAll('.note-text')].some((text) => text.scrollWidth > text.clientWidth + 1);
+    toggle.hidden = !cut;
+    const line = node.querySelector('.notice-line');
+    if (!line) return;
+    if (cut) line.dataset.act = 'notice';
+    else delete line.dataset.act;
   }
 
   /** What the reader opened by a change of the drawn nodes alone is opened again on a fresh copy of the item, then its bubble is fitted. */

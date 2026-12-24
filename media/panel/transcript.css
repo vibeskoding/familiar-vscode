@@ -2039,6 +2039,29 @@ span.del {
   height: var(--familiar-tx-system-glyph);
 }
 
+/* One line, cut with an ellipsis; the chevron shows the whole text (owner, 2026-12-25). Open, the text wraps and stays selectable. */
+.tx-item:is(.notice, .one-line) .note-text {
+  flex: 0 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tx-item:is(.notice, .one-line).open .note-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tx-item.notice.open .notice-line,
+.tx-item.one-line.open {
+  align-items: flex-start;
+}
+
+/* A failed notice or an error note: the error glyph (an exclamation mark in a triangle) in the theme's error colour. */
+.notice-error {
+  color: var(--familiar-error);
+}
+
 .notice-status {
   flex: none;
   white-space: nowrap;

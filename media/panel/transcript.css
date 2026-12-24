@@ -1405,6 +1405,21 @@ button[data-act$='copy'][data-state='fade'] svg {
   padding-top: var(--familiar-tx-group-gap);
 }
 
+/* Prompt to answer and quiet row to the next prompt: the turn-end gap from the ink. The prompt's time row and a quiet row's room around its 13 px
+   text count toward it; the half leading of a body line is (20 - 14) / 2. */
+.tx-item.user + .tx-item.reply {
+  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-tx-body-line) - var(--familiar-chat-font-size)) / 2));
+}
+
+.tx-item.user + .tx-item:is(.group, .notice) {
+  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2));
+}
+
+.tx-item:is(.group, .notice) + .tx-item.user,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice):last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2);
+}
+
 .group-head {
   display: flex;
   align-items: center;
@@ -1536,7 +1551,7 @@ span.del {
 }
 
 /* A finished open group: header centre to first row centre 25, one row pitch and the rows gap (LC-201 measured 31.0 on the looser scale before 2026-12-25). */
-.tx-item.group[data-state="done"] .group-head {
+.tx-item.group[data-state="done"] .group-head[aria-expanded="true"] {
   margin-block-end: var(--familiar-tx-group-rows-gap);
 }
 

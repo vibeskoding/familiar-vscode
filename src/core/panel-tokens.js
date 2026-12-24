@@ -139,6 +139,9 @@ const SIZES = Object.freeze({
   'tx-reply-gap': '8px',
   'tx-group-gap': '6px',
   'tx-turn-gap': '32px',
+  // The space seen between the last thing of a turn (text, a quiet row) and the next prompt, and between a prompt and what answers it: two paragraph
+  // gaps (owner, 2026-12-25), measured from the ink, so a row's own room around its text counts toward it.
+  'tx-turn-end-gap': '16px',
   // A user bubble right after another one (no measured value, ours): 7, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
   // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
   'tx-user-gap': '7px',
@@ -249,8 +252,9 @@ const SIZES = Object.freeze({
   // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
   'tx-action-gap': '3px',
   'tx-time-gap': '9px',
-  // The row under a user bubble (Rewind, time): a 16 px glyph and 2 px of room each side, its room always reserved (owner, 2026-12-23).
-  'tx-user-row': '20px',
+  // The row under a user bubble (the time; Rewind moved beside the bubble), its room always reserved (owner, 2026-12-23): one line of the 11 px time,
+  // 12 since 2026-12-25 so the bubble sits close to its reply.
+  'tx-user-row': '12px',
   // LC-240: at the end of the scroll the last reply's glyph centre is 61 above the composer top; the end clear of 45 gives 12.5 + 45 = 57.5, so the row adds 3.5.
   'tx-action-end-extra': '3.5px',
   // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text.

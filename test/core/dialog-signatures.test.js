@@ -110,7 +110,7 @@ test('a sub-agent\'s dialog names its agent: it matches only a sub-agent\'s call
   const stop = titled.rows.findLast((r) => r.text.includes('tab to amend'));
   stop.text = stop.text.replace('tab to amend', 'tab to amend · ctrl+x ctrl+k twice to stop background agents');
   const own = CALLS.bash;
-  const sub = { ...own, agentId: 'a1' };
+  const sub = { ...own, agentId: 'a1', agent: 'general-purpose' };
   assert.ok(match('bash', titled, sub));
   assert.equal(match('bash', titled, own), undefined);
   assert.equal(match('bash', SCREENS.bash, sub), undefined);
@@ -119,7 +119,7 @@ test('a sub-agent\'s dialog names its agent: it matches only a sub-agent\'s call
 const NEWER = require('../fixtures/dialogs-2.1.357.json');
 const newer = (screen, call = NEWER[screen].call) => {
   const { rows, cols, agent } = NEWER[screen];
-  return matchDialog(rows, cols, { ...call, ...(agent && call === NEWER[screen].call ? { agentId: 'a1' } : {}) }, { cwd: `/w/${screen}` });
+  return matchDialog(rows, cols, { ...call, ...(agent && call === NEWER[screen].call ? { agentId: 'a1', agentLabels: ['Write sub.txt', 'general-purpose'] } : {}) }, { cwd: `/w/${screen}` });
 };
 
 test('2.1.357: each captured dialog matches its own call, with the option numbers on the screen', () => {

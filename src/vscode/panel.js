@@ -437,6 +437,23 @@ class ChatPanels {
     return [...this.entries.values()].find((e) => !e.disposed && e.state.sessionId && e.state.jobId === jobId);
   }
 
+  /** Show the tab this window has of `sessionId` (a restored one included); undefined, and nothing opens, when it has none. */
+  async revealExisting(sessionId) {
+    if (!ids.isSessionId(sessionId)) return undefined;
+    const known = this.rowsOf(new Set([sessionId])).get(sessionId) || [];
+    const rows = known.length ? known : [{ sessionId }];
+    const jobId = panelFollow.jobIdOf(rows);
+    const title = panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session');
+    const entry = this.tabOf(sessionId, jobId) || await this.reviveTabOf(sessionId, jobId, title);
+    return entry ? this.reveal(entry) : undefined;
+  }
+
+  /** True when the tab of `sessionId` is on screen in this window. O(1). */
+  isVisible(sessionId) {
+    const entry = this.entries.get(sessionId);
+    return Boolean(entry && !entry.disposed && entry.panel.visible);
+  }
+
   /** Bring `entry`'s tab to the front with the focus, follow its job when it moved on, and read its figures again. */
   reveal(entry) {
     entry.panel.reveal(undefined, false);

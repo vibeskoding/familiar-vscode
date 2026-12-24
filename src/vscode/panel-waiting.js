@@ -10,7 +10,7 @@ const card = require('../core/card-model');
 const { openCalls, hasResult, fingerprint } = require('../core/pending-call');
 const hint = require('../core/waiting-hint');
 const waitingRequest = require('../core/waiting-request');
-const { candidates } = require('../core/hook-asked');
+const { likelyAsking } = require('../core/hook-asked');
 
 /** A pre-flight that cannot confirm yet (the transcript may lag the dialog by a moment) is tried this often before the card says "Not confirmed". */
 const CHECK_TRIES = 3;
@@ -97,15 +97,11 @@ class WaitingCards {
     try {
       const listed = await this.open.list(sessionId, { since });
       const { complete } = listed;
-      const kept = this.runningOut(rec, listed.calls);
-      if (!kept.length && listed.calls.length) {
-        // Every open call runs (the hook answered it or was never asked): the listing still says "waiting" for a moment; no card claims it.
-        for (const item of this.openOf(rec).filter((c) => c.state !== 'sending')) await this.retire(rec, item);
-        return;
-      }
-      const calls = kept;
       const needs = await this.needs(sessionId).catch(() => undefined);
-      const found = waitingRequest.pick({ situation, calls, complete, needs, narrowed: calls.length < listed.calls.length });
+      // Every open call stays listed; the hook's evidence only puts the one it points at first, to be named (security review KN-1).
+      const calls = this.pointedFirst(rec, listed.calls);
+      const narrowed = calls !== listed.calls;
+      const found = await this.onScreen(sessionId, situation, listed.calls, waitingRequest.pick({ situation, calls, complete, needs, narrowed }));
       // A plan approval the transcript does not hold yet is shown from the plan file, for review only.
       const unrecorded = situation === 'permission' && complete && !found.calls.length && String(needs).trim() === hint.PLAN_LINE;
       const plan = unrecorded ? await this.plan(sessionId).catch(() => undefined) : undefined;
@@ -141,13 +137,24 @@ class WaitingCards {
   }
 
   /**
-   * The open calls without those that run, in a session the approval hook covers (hook-asked.js); all of them otherwise. The calls open at the
-   * first look of this tab are remembered: their requests may have come and gone before this window watched. O(calls).
+   * `calls` with the one call the approval hook's evidence points at as asking (hook-asked.js) first, in a session the hook covers; `calls`
+   * itself when there is no such single call. O(calls).
    */
-  runningOut(rec, calls) {
-    if (!rec.before) rec.before = new Set(calls.map((c) => c.id));
+  pointedFirst(rec, calls) {
     const evidence = this.evidence(rec);
-    return evidence && evidence.covered ? candidates(calls, evidence.asked, rec.before) : calls;
+    if (!evidence || !evidence.covered || calls.length < 2) return calls;
+    const pointed = likelyAsking(calls, evidence.asked);
+    return pointed.length === 1 ? [pointed[0], ...calls.filter((c) => c !== pointed[0])] : calls;
+  }
+
+  /**
+   * Several calls are open: the dialog on the screen may be the own dialog of exactly one of them (dialog signatures, read by the gateway), and
+   * then the card is that call's, checked like any other before a button comes on. Anything else leaves `found` as it is: no key.
+   */
+  async onScreen(sessionId, situation, calls, found) {
+    if (found.why !== 'several' || !this.enabled() || typeof this.gateway.which !== 'function') return found;
+    const seen = await this.gateway.which(sessionId, calls).catch(() => undefined);
+    return seen && seen.call && hint.agrees(situation, seen.call.kind) ? { call: seen.call, calls: found.calls } : found;
   }
 
   /** The card of the call that was picked, else the notice that lists what is open. */

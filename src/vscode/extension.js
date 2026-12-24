@@ -44,6 +44,8 @@ const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { contextText } = require('../core/link-copy');
 const { handleRequest } = require('./requests');
+const { NeedsNotice } = require('./needs-notice');
+const { NoticeClaims, safeFolder } = require('../core/notice-owner');
 const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
@@ -84,6 +86,9 @@ function indexLimits() {
   const bounded = Number.isFinite(mb) ? Math.min(Math.max(mb, INDEX_MB.min), INDEX_MB.max) : INDEX_MB.fallback;
   return { maxBytes: bounded * MIB };
 }
+
+/** True when this window has the focus of the operating system (`window.state`). */
+const windowFocused = () => Boolean(vscode.window.state && vscode.window.state.focused);
 
 /** URI of folder `p` on the same machine as this window (local or remote); `p` must be absolute. */
 function folderUri(p) {
@@ -149,6 +154,7 @@ function activate(context) {
   const groupByMode = () => (cfg().get('background.groupBy') === GROUP_CUSTOM ? GROUP_CUSTOM : GROUP_FOLDER);
   let waiting = new Set();
   let first = true;
+  let heartbeatReady = false;
 
   const data = {
     sessions: [],
@@ -230,7 +236,8 @@ function activate(context) {
   });
   const panels = new ChatPanels({
     sessionEvents, goneReason: (state) => sessionWatch.goneReason(state),
-    context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
+    // A tab opened or closed: the views mark it, and the other windows learn at once where the session is now (needs-notice.js).
+    context, life, data, folders, onChange: () => { redraw(); beatSoon(); }, input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
   });
@@ -275,11 +282,8 @@ function activate(context) {
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
-    if (first || !cfg().get('notify')) return;
-    for (const s of fresh) {
-      notify.attention(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
-        .then((c) => { if (c === 'Open' && !life.disposed) handoff.open(s); });
-    }
+    // One window tells, and leads to the tab where the session already is, in this window or another (needs-notice.js).
+    needsNotice.announce(first ? [] : fresh, waiting).catch(() => undefined);
   };
 
   let forceFresh = false;
@@ -441,7 +445,8 @@ function activate(context) {
         throw Object.assign(new Error('the start key of this window cannot be read'), { code: NO_START_KEY });
       }
       if (!life.disposed) {
-        await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
+        // What the other windows need to tell where a session is: its tabs here, the focus, the first folder (needs-notice.js).
+        await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs(), sessions: panels.openIds(), focused: windowFocused(), folder: folders()[0] });
         heartbeat.status = 'ok';
       }
     } catch (e) {
@@ -454,6 +459,11 @@ function activate(context) {
   function beat() {
     return beater.beat();
   }
+  /** A beat outside the poll; before the heartbeat exists (tabs restored during activation) the first poll's beat carries it. */
+  function beatSoon() {
+    if (heartbeatReady) beat();
+  }
+  heartbeatReady = true;
 
   // ---------- expand / collapse all ----------
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
@@ -575,8 +585,36 @@ function activate(context) {
   };
 
   const requestDeps = {
-    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.open(s),
+    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.open(s), reveal: (sessionId) => panels.revealExisting(sessionId),
   };
+
+  const needsNotice = new NeedsNotice({
+    pid: process.pid,
+    others: () => registry.others(process.pid),
+    focused: () => windowFocused(),
+    openIds: () => panels.openIds(),
+    isVisible: (sessionId) => panels.isVisible(sessionId),
+    claims: new NoticeClaims(path.join(context.globalStorageUri.fsPath, 'notices')),
+    enabled: () => cfg().get('notify') !== false,
+    stillWaits: (key) => waiting.has(key),
+    show: (message, button) => notify.attention(message, button),
+    open: (s) => handoff.open(s),
+    revealHere: (sessionId) => panels.revealExisting(sessionId),
+    isLive: (win) => host.sameProcess(win.pid, win.startKey),
+    // The folders this window knows: its own and those of the listed sessions; any other must exist here, checked within a bound.
+    safeFolder: (folder) => safeFolder(folder, {
+      known: [...folders(), ...data.sessions.map((r) => r.cwd)],
+      isDirectory: (dir) => host.isDirectoryWithin(dir),
+    }),
+    revealIn: async (win, s) => {
+      if (win.folder) await inFolderWindow(win.folder, { action: 'reveal', sessionId: s.sessionId });
+      else notify.info(`"${text.forNotice(model.labelOf(s))}" is open in another window that has no folder open; switch to that window to answer it.`);
+    },
+    status,
+    labelOf: (s) => text.forNotice(model.labelOf(s)),
+    summaryOf: (s) => text.forNotice(s.summary),
+    life,
+  });
 
   /** Requests from other windows are ignored in Restricted Mode and picked up after trust is granted. */
   const consumePending = async () => {
@@ -1126,7 +1164,10 @@ function activate(context) {
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),
     vscode.window.tabGroups.onDidChangeTabs((e) => tabs.onTabs(e)),
-    vscode.window.onDidChangeWindowState((w) => { if (w.focused) consumePending(); }),
+    vscode.window.onDidChangeWindowState((w) => {
+      if (w.focused) consumePending();
+      beat();
+    }),
     // The bullet images depend on the theme (status-icons.js).
     vscode.window.onDidChangeActiveColorTheme(() => redraw()),
     vscode.workspace.onDidChangeConfiguration(onConfigChanged),

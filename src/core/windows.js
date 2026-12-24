@@ -31,6 +31,18 @@ function validInterval(value) {
  * The entry `{ pid, startKey, at[, intervalMs] }`, or undefined when `e` is not a valid heartbeat at `now`. A heartbeat
  * expires after `max(ttlMs, 3 x its own intervalMs)`: a window that polls rarely is not declared dead after a few seconds.
  */
+/** What a window may say about itself besides being alive: the sessions it has a chat tab of, whether it has the focus, its first folder. */
+const MAX_SESSIONS = 30;
+const MAX_FOLDER_CHARS = 1024;
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function extrasOf(e) {
+  const out = {};
+  if (Array.isArray(e.sessions) && e.sessions.length <= MAX_SESSIONS && e.sessions.every((s) => typeof s === 'string' && SESSION_ID.test(s))) out.sessions = e.sessions;
+  if (typeof e.focused === 'boolean') out.focused = e.focused;
+  if (typeof e.folder === 'string' && e.folder.length <= MAX_FOLDER_CHARS && path.isAbsolute(e.folder) && !/[\u0000-\u001f]/.test(e.folder)) out.folder = e.folder;
+  return out;
+}
+
 function validWindow(e, now, ttlMs) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return undefined;
   if (!Number.isSafeInteger(e.pid) || e.pid < 2) return undefined;
@@ -38,7 +50,8 @@ function validWindow(e, now, ttlMs) {
   const intervalMs = validInterval(e.intervalMs);
   const lifetime = Math.max(ttlMs, MISSED_BEATS * (intervalMs || 0));
   if (typeof e.at !== 'number' || !Number.isFinite(e.at) || e.at <= now - lifetime || e.at > now + FUTURE_SLACK_MS) return undefined;
-  return intervalMs === undefined ? { pid: e.pid, startKey: e.startKey, at: e.at } : { pid: e.pid, startKey: e.startKey, at: e.at, intervalMs };
+  const base = intervalMs === undefined ? { pid: e.pid, startKey: e.startKey, at: e.at } : { pid: e.pid, startKey: e.startKey, at: e.at, intervalMs };
+  return { ...base, ...extrasOf(e) };
 }
 
 /** A heartbeat from its JSON text: the valid, unexpired entry, else undefined. Errors never carry the input. */
@@ -78,9 +91,9 @@ class WindowRegistry {
    * `intervalMs` is how often this window beats (it keeps the entry alive for 3 intervals, at least `ttlMs`).
    */
   async beat(info) {
-    const { pid, startKey, intervalMs } = info || {};
+    const { pid, startKey, intervalMs, sessions, focused, folder } = info || {};
     const now = this.clock();
-    const entry = validWindow({ pid, startKey, intervalMs, at: now }, now, this.ttlMs);
+    const entry = validWindow({ pid, startKey, intervalMs, at: now, sessions, focused, folder }, now, this.ttlMs);
     if (!entry) throw new Error('Invalid window entry');
     await fs.promises.mkdir(this.dir, { recursive: true, mode: DIR_MODE });
     if (!await isOwnFolder(this.dir)) throw Object.assign(new Error('The window folder is a link or not yours; it is not used'), { code: 'EUNSAFEFOLDER' });

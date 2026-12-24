@@ -131,6 +131,8 @@ class PanelCards {
       ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request),
       evidence: (rec) => ({ covered: this.watchAll === 'on' || rec.covered === true, asked: this.asked.of(rec.sessionId) }),
     }) : undefined;
+    // Among several open calls a key that grants needs every other call settled by the hook, by tool_use id (answer-gateway.js, review KR-1).
+    if (answers && answers.gateway && typeof answers.gateway.setEvidence === 'function') answers.gateway.setEvidence((sessionId, callIds) => this.asked.settled(sessionId, callIds));
   }
 
   /** Everything of the cards lives under one folder of the extension's own storage. */

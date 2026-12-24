@@ -565,8 +565,10 @@ body:has(#cmp-box[data-drop="true"]) {
   flex: 1 1 auto;
   min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 calc(var(--familiar-ui-row-inset) - var(--familiar-scrollbar-width));
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: auto;
   list-style: none;
 }
 
@@ -575,7 +577,10 @@ body:has(#cmp-box[data-drop="true"]) {
   align-items: center;
   gap: var(--familiar-history-gap);
   box-sizing: border-box;
-  padding: var(--familiar-dgs-row-pad-y) var(--familiar-agt-pad);
+  min-height: var(--familiar-ui-row-height);
+  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
+  border-radius: var(--familiar-history-row-radius);
+  line-height: var(--familiar-tx-body-line);
   cursor: pointer;
 }
 
@@ -1008,7 +1013,7 @@ body:has(#cmp-box[data-drop="true"]) {
   display: flex;
   align-items: baseline;
   gap: var(--familiar-history-gap);
-  padding: 0 var(--familiar-history-gap) var(--familiar-history-pad);
+  padding: 0 var(--familiar-ui-row-pad-x) var(--familiar-history-pad);
 }
 
 .todo-pop-title {
@@ -1026,7 +1031,10 @@ body:has(#cmp-box[data-drop="true"]) {
 }
 
 .todo-pop .todo-item {
-  padding: 0 var(--familiar-history-gap);
+  box-sizing: border-box;
+  min-height: var(--familiar-ui-row-height);
+  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
+  line-height: var(--familiar-tx-body-line);
   border-radius: var(--familiar-history-row-radius);
 }
 
@@ -1070,7 +1078,7 @@ code {
   box-sizing: border-box;
   overflow-y: auto;
   width: max-content;
-  padding: var(--familiar-history-pad);
+  padding: var(--familiar-ui-row-inset);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);
   background: var(--familiar-widget-bg);
@@ -1084,7 +1092,10 @@ code {
 }
 
 .smn-item {
-  padding: var(--familiar-menu-row-pad-y) var(--familiar-history-gap);
+  box-sizing: border-box;
+  min-height: var(--familiar-ui-row-height);
+  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
+  line-height: var(--familiar-tx-body-line);
   border: 0;
   border-radius: var(--familiar-history-row-radius);
   background: transparent;

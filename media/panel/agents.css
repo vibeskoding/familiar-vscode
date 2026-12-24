@@ -1966,7 +1966,7 @@ body.vscode-high-contrast .dgs-card {
   display: flex;
   flex-direction: column;
   gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-ui-space-s) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
+  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width)) var(--familiar-ui-space-l);
 }
 
 .rw-body .rw-note {

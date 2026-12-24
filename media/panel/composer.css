@@ -1692,13 +1692,15 @@ body.vscode-high-contrast .cmp-box {
 .qi-body {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-qi-gap);
-  padding: var(--familiar-cmp-pad-x);
+  gap: var(--familiar-ui-space-m);
+  /* The body is the dialog's scroller (agt-scroll keeps the gutter on both edges): the padding is the inset less that gutter. */
+  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width)) var(--familiar-ui-space-l);
 }
 
 .qi-label {
   color: var(--familiar-muted);
-  font-size: var(--familiar-qi-state-size);
+  font-size: var(--familiar-ui-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .qi-field {
@@ -1706,9 +1708,9 @@ body.vscode-high-contrast .cmp-box {
   width: 100%;
   min-height: calc(6 * var(--familiar-cmp-line));
   max-height: 50vh;
-  padding: var(--familiar-qi-gap) var(--familiar-cmp-pad-x);
+  padding: var(--familiar-ui-input-pad-y) var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
-  border-radius: var(--familiar-cmp-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: var(--familiar-cmp-input-bg);
   color: var(--familiar-fg);
   font: inherit;

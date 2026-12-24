@@ -66,6 +66,7 @@ async function open(width) {
   await page.post({ type: 'composer.session', ...composerSession() });
   await page.post(protocol.message('report.enabled', { on: true }));
   await page.frames();
+  page.stand = stand;
   return page;
 }
 
@@ -123,6 +124,11 @@ for (const width of [320, 600]) {
         const title = await page.evaluate("(() => { const s = getComputedStyle(document.querySelector('.cv-layer .cv-title')); return [s.fontSize, s.fontWeight]; })()");
         assert.deepEqual(title, ['14px', '600'], 'the title role');
       }
+      await page.post({ type: 'transcript.rewindAsk', epoch: page.stand.session.epoch, item: 0, text: 'Fix the cookie.', later: 1, edits: true, ready: true });
+      await page.waitFor("document.querySelector('.rw-layer .rw-quote')", { what: 'the rewind confirmation' });
+      const quote = await insets(page, '.rw-layer .cv-dialog', '.rw-quote');
+      equal(quote, 'rewind confirmation');
+      assert.ok(quote.every(([l]) => Math.abs(l - 12) <= EPS), `the message 12 from the edge: ${JSON.stringify(quote)}`);
     } finally {
       await page.close();
     }
@@ -192,6 +198,42 @@ for (const width of [320, 600]) {
       const items = await insets(page, '.dgs-pop', '.dgs-item');
       equal(items, 'decisions');
       assert.ok(items.every(([l]) => Math.abs(l - 12) <= EPS), `items 12 from both edges: ${JSON.stringify(items)}`);
+    } finally {
+      await page.close();
+    }
+  });
+  test(`at ${width}: the session menu, History, the task list, Bookmarks and the queued-message editor keep equal insets`, { skip }, async () => {
+    const page = await open(width);
+    const click = (q) => page.evaluate(`document.querySelector(${JSON.stringify(q)}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })), true`);
+    try {
+      await click('#session-menu-button');
+      await page.waitFor("!document.getElementById('session-menu').hidden", { what: 'the menu' });
+      const menu = await insets(page, '#session-menu', '.smn-item');
+      equal(menu, 'session menu');
+      assert.ok(menu.every(([l]) => Math.abs(l - 6) <= EPS), `menu rows 6 from the edge: ${JSON.stringify(menu)}`);
+      await click('#session-menu-button');
+      await click('#history');
+      await page.waitFor("document.querySelectorAll('.history-option').length > 0", { what: 'the History rows' });
+      equal(await insets(page, '#history-pop', '.history-option'), 'History');
+      await click('#history');
+      await page.post({ type: 'transcript.todos', todos: [{ id: 'a', text: 'Read the code', active: '', state: 'done' }, { id: 'b', text: 'Fix it', active: 'Fixing it', state: 'active' }] });
+      await page.frames();
+      await click('#todo');
+      await page.waitFor("document.querySelectorAll('.todo-pop .todo-item').length === 2", { what: 'the task rows' });
+      equal(await insets(page, '.todo-pop', '.todo-item'), 'task list');
+      await click('#todo');
+      await click('#bookmark');
+      await page.post({ type: 'bookmarks.rows', scope: 'this', rev: 1, total: 2, rows: [{ ref: 'r1', first: 'The cookie had no SameSite', state: 'ok', title: 'Login fix', time: '10:02' }, { ref: 'r2', first: 'Added a test', state: 'ok', title: 'Login fix', time: '10:09' }] });
+      await page.waitFor("document.querySelectorAll('.bm-row').length === 2", { what: 'the bookmark rows' });
+      equal(await insets(page, '#pane', '.bm-row'), 'Bookmarks');
+      await click('#bookmark');
+      await page.post({ type: 'queue.items', items: [{ id: 'q1', text: 'held message', files: [] }] });
+      await page.waitFor("document.querySelector('.qi-edit')", { what: 'the queued item' });
+      await click('.qi-edit');
+      await page.waitFor("document.querySelector('.qi-dialog .qi-field')", { what: 'the editor' });
+      const field = await insets(page, '.qi-dialog', '.qi-field');
+      equal(field, 'queued-message editor');
+      assert.ok(field.every(([l]) => Math.abs(l - 12) <= EPS), `the field 12 from the edge: ${JSON.stringify(field)}`);
     } finally {
       await page.close();
     }

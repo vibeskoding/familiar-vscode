@@ -118,11 +118,12 @@ const SIZES = Object.freeze({
   'bm-scope-row': '36px',
   'bm-scope-height': '24px',
   'bm-small-size': '12px',
-  'bm-row-inset-start': '9.5px',
-  'bm-row-inset-end': '13px',
-  'bm-row-height': '27px',
+  // Rows 6 from both edges of the pane with their text 12 in, 28 high on the 32 pitch (docs/ui-standard.md: equal insets; it was 9.5 and 13).
+  'bm-row-inset-start': 'var(--familiar-ui-row-inset)',
+  'bm-row-inset-end': 'var(--familiar-ui-row-inset)',
+  'bm-row-height': 'var(--familiar-ui-row-height)',
   'bm-row-pitch': '32px',
-  'bm-row-pad': '7px',
+  'bm-row-pad': 'var(--familiar-ui-row-pad-x)',
   'bm-row-radius': '4px',
   'bm-twoline-height': '44px',
   'bm-twoline-pitch': '48px',
@@ -333,7 +334,7 @@ const SIZES = Object.freeze({
   'pop-width': '520px',
   'pop-margin': '8px',
   'pop-gap': '4px',
-  'todo-pop-pad': '8px',
+  'todo-pop-pad': 'var(--familiar-ui-row-inset)',
   'todo-mark-dot': '6px',
   'todo-mark-dot-inset': '3px',
   'tx-todo-row': '22px',
@@ -346,8 +347,9 @@ const SIZES = Object.freeze({
   'history-search-height': '41px',
   'history-pad': '4px',
   'history-gap': '8px',
-  'history-radius': '10px',
-  'history-row-radius': '5px',
+  // Every popover and dialog of the panel has the standard's surface and row radius (docs/ui-standard.md section 3).
+  'history-radius': 'var(--familiar-ui-radius)',
+  'history-row-radius': 'var(--familiar-ui-control-radius)',
   'history-shadow': '0 4px 16px',
   // The floating surfaces that lie over the text (the selection toolbar, the inline notice, the copy menu): a tight contact shadow under a wide
   // soft one, so they read as lifted off the page and not as one more box in it (ours).

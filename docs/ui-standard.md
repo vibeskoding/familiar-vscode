@@ -36,7 +36,7 @@ Scale: **2, 4, 8, 12, 16, 24 px**. Anything else needs a reason in the token com
 
 **Equal insets.** In every popup, menu, dialog and pane, rows, dividers and controls sit the same distance from the left and the right
 edge, with and without a scrollbar: the scroller uses `scrollbar-gutter: stable both-edges` and a padding of the inset less the 5 px gutter.
-Row highlights are inset 4 from both edges; row text starts 12 from both edges.
+Row highlights are inset 6 from both edges (the 5 px gutter plus 1); row text starts 12 from both edges.
 
 ## 3. Surfaces: dialog, popover, menu, pane
 - One radius: **8** for every floating surface and every code box; **4** for controls, rows, chips and tags; 12 only for message bubbles.
@@ -48,7 +48,7 @@ Row highlights are inset 4 from both edges; row text starts 12 from both edges.
   3. **Body**: 12 inset all round, blocks 8 apart, sections 12 apart.
   4. **Footer** (only when there are actions): 8 above, 12 sides and bottom, buttons right-aligned 8 apart, primary rightmost, secondary to
      its left, at most one primary. A divider above it only when the body scrolls.
-- Menus and pickers: no title row unless they hold a filter; 4 padding; rows as in section 5.
+- Menus and pickers: no title row unless they hold a filter; rows as in section 5.
 - A pane (Bookmarks) keeps the panel column margins and the same title row, body and row rules.
 
 ## 4. Controls
@@ -69,7 +69,7 @@ Row highlights are inset 4 from both edges; row text starts 12 from both edges.
 tooltip or the docs. Never two helper paragraphs in one surface.
 
 ## 5. List and timeline rows
-- One-line row: 28 high (Body on 20, 4 above and below), padding 0 8 inside a 4 inset (text 12 from the edge), radius 4.
+- One-line row: 28 high (Body on 20, 4 above and below), padding 0 6 inside a 6 inset (text 12 from the edge), radius 4.
 - Two-line row: title (Body) and one Small line, 4 + 20 + 16 + 4 = 44. Secondary facts (time, count, status) go right-aligned on the title
   row in Small, not on a line of their own.
 - Timeline (rewind, history): number column right-aligned, Small, tabular figures; 1 px rail; **8 from number to rail and 8 from rail to
@@ -84,8 +84,7 @@ style: "Decided for you (59)". Never a divider directly under a heading; the div
 One box for every code surface: fenced blocks, diffs, tool input and output, approval-card commands, source views (CSV, TSV, JSON,
 Mermaid, draw.io, Excalidraw, notebooks), Report Issue diagnostics and preview, code in the plan review and preview tabs.
 - Box: radius 8, 1 px `widget.border`, fill `textCodeBlock.background`, text padding 8 12, Mono 12.25 / 18, 5 px scrollbars.
-- Height: at most **10 lines** (180 px of text). Longer content is cut with "Show N more lines" (Quiet action) under the box; opened, the box
-  grows and has no inner vertical scroll. Long lines scroll sideways unless Wrap is on.
+- Height: no line cap on fenced blocks (owner, 2026-12-25: the 10-line limit is off for now). Long lines scroll sideways unless Wrap is on.
 - Header row (fences and rendered blocks alike): 28 high, the language or format label at the left (Small, muted, 12 inset), the action
   group at the right: 24 icon buttons, 4 apart, in the order Copy, Wrap, Source / Preview toggle, Open. Rendered blocks use the same toggle
   icon, not an underlined "Show source" link. Markdown tables show the same group at the same top-right spot.
@@ -129,11 +128,11 @@ Mermaid, draw.io, Excalidraw, notebooks), Report Issue diagnostics and preview, 
 | Bookmarks pane | Insets 9.5 / 13; rows 27 on a 32 pitch; scope toggle 24 high; buttons 24 high | Equal insets; 28 rows; segmented control and buttons of section 4 |
 | Question and permission cards | Card radius 12; buttons 25 high radius 5; native 13 px radios; title at line-height normal; command box 12.5 / 16 | Radius 8; buttons 26 / 4; 16 px radios; code box of section 7 |
 | Selection toolbar | Buttons 22 high radius 5, surface radius 10 | Icon or text buttons of section 4; radius 8 |
-| Fenced code blocks | Line 19; header 32 to 33 high; no 10-line cap (a 22-line block shows whole); icon buttons 25 radius 5 | Mono 12.25 / 18; header 28; 10-line cap with "Show N more lines"; 24 icon buttons |
+| Fenced code blocks | Line 19; header 32 to 33 high; icon buttons 25 radius 5 | Mono 12.25 / 18; header 28; 24 icon buttons |
 | Rendered blocks (CSV, TSV, JSON, Mermaid, draw.io, Excalidraw) | No header or format label; an underlined "Show source" text link beside two icons; data cells 12.5 / 20; source view 12.5 / 16 | Header row and action group of section 7; Mono role in cells and source |
 | Markdown tables | Copy and expand icons outside the table's right edge | Action group at the table's top-right corner |
 | Tool rows (Edit, Write diffs) | Diff lines fill edge to edge with no box, radius or border; mono 12.5 / 16 | Code box of section 7 |
-| Tool rows (Bash, Read output) | Box radius 5, padding 6 11, sans 13 / 20 around mono 12.5 / 16; cap 12 lines of 16 | Code box; 10-line cap |
+| Tool rows (Bash, Read output) | Box radius 5, padding 6 11, sans 13 / 20 around mono 12.5 / 16 | Code box of section 7 |
 | Plan review tab | Code 12.25 / 19; message box mono 14 / normal; comment buttons 24 high; footer textarea radius 6 | Section 4 and 7 values |
 | Preview and image viewer tabs | Toolbar buttons 24 high with 14 px text at line-height normal | Buttons of section 4 |
 | Composer chips and footer | Text 12 / normal | Small role on 16 |

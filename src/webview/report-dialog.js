@@ -3,7 +3,8 @@
 // screenshots (with a box to black out parts), the diagnostics and the preview of the whole issue. The host builds every text
 // (src/core/report.js); this script draws, and sends nothing but what the user sees. It also turns any `[data-report]` button
 // into the way in, and reports the page's own unexpected errors as catalogue codes (the host keeps no message).
-const { h } = require('./dom');
+const { h, markup } = require('./dom');
+const { svg } = require('../core/panel-icons');
 const { createModal } = require('./modal');
 const { FEATURES } = require('../core/report-features');
 const { COPY } = require('../core/report-copy');
@@ -183,7 +184,10 @@ function mountReport({ root, post, protocol, standalone = false }) {
     const status = h('p', { class: 'rpt-status', role: 'status' });
     const clear = button('', COPY.clear, () => post('report.clear', { width: root.clientWidth }));
     const send = button('rpt-primary', COPY.submit, submit);
-    const close = button('rpt-close', COPY.close, () => modal.hide());
+    // The close control of the standard's title row: an icon button named by its label (docs/ui-standard.md section 3).
+    const close = h('button', { type: 'button', class: 'rpt-close', 'aria-label': COPY.close, title: COPY.close });
+    close.append(markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
+    close.addEventListener('click', () => modal.hide());
     const dialog = h('div', { class: 'rpt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rpt-title', tabindex: '-1' },
       h('div', { class: 'rpt-head' }, h('h2', { class: 'rpt-title', id: 'rpt-title', text: COPY.title }), close),
       h('div', { class: 'rpt-body' },

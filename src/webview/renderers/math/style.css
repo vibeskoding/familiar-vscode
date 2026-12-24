@@ -3,6 +3,8 @@
 
 .math-tex {
   font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

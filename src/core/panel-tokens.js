@@ -16,9 +16,8 @@ const SIZES = Object.freeze({
   // Code (OD-21, LC-345 amendment, owner 2026-12-22: "by eye it must be the same"): the editor's own code font first, then the fixed stack. On the owner's machines both are
   // DejaVu Sans Mono. The host variable is the one documented exception to "no host font in a stack"; where it is absent the fallback list stands in for it.
   'font-mono': `var(--vscode-editor-font-family, ${MONO_STACK}), ${MONO_STACK}`,
-  // The editor's own size and line height, for source, JSON and table views.
+  // The editor's own size: mono text is never drawn larger than it (min() with tx-code-size in the source, JSON and table views).
   'editor-font-size': 'var(--vscode-editor-font-size, 14px)',
-  'editor-line': '1.4',
   // Body size (LC-TYPE-04, spec-font 2026-12-22): 14 on a 21 pitch (LC-030), no longer the host's 13.
   'font-size': '14px',
   'chat-font-size': '14px',
@@ -26,6 +25,40 @@ const SIZES = Object.freeze({
   'focus-width': '1px',
   // The smallest target of a control (WCAG 2.5.8, 24 x 24): a text button shorter than this gets it by padding that its negative margin takes back.
   'target-min': '24px',
+  // ---- UI standard (docs/ui-standard.md, owner 2026-12-25: one look for every popup, dialog, pane and code box) ----
+  // Type roles. A line height that follows the body line is written as that token, so it moves with the transcript's line setting.
+  'ui-title-size': '14px',
+  'ui-title-weight': '600',
+  'ui-small-size': '12px',
+  'ui-small-line': '16px',
+  // Spacing scale 2, 4, 8, 12, 16, 24: the inset of every floating surface is 12, rows highlight 4 in from both edges with text 12 in.
+  'ui-space-xs': '2px',
+  'ui-space-s': '4px',
+  'ui-space-m': '8px',
+  'ui-space-l': '12px',
+  'ui-space-xl': '16px',
+  'ui-space-xxl': '24px',
+  // One radius for surfaces and code boxes, one for controls, rows, chips and tags.
+  'ui-radius': '8px',
+  'ui-control-radius': '4px',
+  // Controls: buttons, inputs and selects 26 high; icon buttons 24 with a 16 glyph; checkboxes and radios 16; chips 18.
+  'ui-control-height': '26px',
+  'ui-button-pad-x': '12px',
+  'ui-input-pad-x': '8px',
+  'ui-input-pad-y': '4px',
+  'ui-icon-button': '24px',
+  'ui-icon': '16px',
+  'ui-check': '16px',
+  'ui-chip-height': '18px',
+  'ui-chip-pad-x': '6px',
+  // Rows: one line 28 (20 + 4 + 4), two lines 44; a row's highlight 6 in from both edges (the 5 px scrollbar gutter kept on both edges plus 1) and its
+  // text 6 further in, so 12 from the edge; the rail of a timeline 8 from the numbers and 8 from the text.
+  'ui-row-inset': '6px',
+  'ui-row-pad-x': '6px',
+  'ui-row-height': '28px',
+  'ui-row-pad-y': '4px',
+  'ui-row-two': '44px',
+  'ui-rail-gap': '8px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
   // The one reading column of header, transcript and composer (owner, 2026-12-23, UI overhaul): capped at 720, about 100 characters of the 14 px body; below
@@ -155,10 +188,10 @@ const SIZES = Object.freeze({
   // Inline code, in em of the text around it. The page refits it to the editor's font (code-size.js: 0.87 of the body x-height, at most 0.87em); this is
   // the value until then.
   'tx-inline-code-size': '0.84em',
-  'tx-code-line': '16px',
-  // A fenced code block (ours, owner 2026-12-23: the look of common chat apps): a line pitch of 1.55 of the code size, the padding of its text, and
-  // the header row with the language and the buttons. The tool rows and diffs keep `tx-code-line`.
-  'tx-fence-line': '19px',
+  // The one mono line (docs/ui-standard.md section 1, owner 2026-12-25: mono must be consistent everywhere): the body's ratio (20 / 14) on the code
+  // size, for fenced blocks, tool rows, diffs, source views, data cells, cards, command views and Report Issue alike. Replaces 16 (tool rows) and 19 (fences).
+  'tx-code-line': '18px',
+  // A fenced code block (ours, owner 2026-12-23: the look of common chat apps): the padding of its text and the header row with the language and the buttons.
   'tx-fence-pad-x': '12px',
   'tx-fence-pad-y': '10px',
   'tx-fence-head': '32px',

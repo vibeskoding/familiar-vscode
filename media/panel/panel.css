@@ -1148,45 +1148,61 @@ code {
   background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
 }
 
+/* Manage Directory: a dialog of the UI standard (docs/ui-standard.md section 3; owner 2026-12-25: "made without thinking, no standard"): a title row
+   with the close control, one-line rows 4 in from both edges with their text 12 in, a one-line hint and a footer with the primary button rightmost. */
 .dirs-dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-history-gap);
   box-sizing: border-box;
   width: min(100%, var(--familiar-pop-width));
   max-height: 100%;
-  padding: var(--familiar-history-gap);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
-  border-radius: var(--familiar-history-radius);
+  border-radius: var(--familiar-ui-radius);
   background: var(--familiar-widget-bg);
   color: var(--familiar-widget-fg, var(--familiar-fg));
   box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
 }
 
 .dirs-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
 }
 
 .dirs-title {
   margin: 0;
-  font-size: inherit;
+  font-size: var(--familiar-ui-title-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-tx-body-line);
+}
+
+.dirs-head .icon-button {
+  width: var(--familiar-ui-icon-button);
+  height: var(--familiar-ui-icon-button);
+  border-radius: var(--familiar-ui-control-radius);
 }
 
 .dirs-list {
   min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 calc(var(--familiar-ui-row-inset) - var(--familiar-scrollbar-width));
   overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: auto;
   list-style: none;
 }
 
 .dirs-row {
   display: flex;
   align-items: center;
-  gap: var(--familiar-history-gap);
-  padding: var(--familiar-history-pad) 0;
+  gap: var(--familiar-ui-space-m);
+  box-sizing: border-box;
+  min-height: var(--familiar-ui-row-height);
+  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
+  line-height: var(--familiar-tx-body-line);
 }
 
 .dirs-path {
@@ -1201,21 +1217,30 @@ code {
 .dirs-hint {
   margin: 0;
   color: var(--familiar-muted);
-  font-size: var(--familiar-dgs-small-size);
+  font-size: var(--familiar-ui-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
+/* A tag of the standard: a faint tint, no edge. */
 .dirs-note {
   flex: none;
-  padding-inline: var(--familiar-history-pad);
-  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
-  border-radius: var(--familiar-history-row-radius);
+  padding-inline: var(--familiar-ui-chip-pad-x);
+  border-radius: var(--familiar-ui-control-radius);
+  background: color-mix(in srgb, var(--familiar-muted) var(--familiar-header-tag-tint), transparent);
+  line-height: var(--familiar-ui-chip-height);
+}
+
+.dirs-hint {
+  padding: var(--familiar-ui-space-s) var(--familiar-ui-space-l) 0;
 }
 
 .dirs-actions {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--familiar-history-gap);
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-l);
 }
 
 .dirs-dialog:focus {
@@ -1577,19 +1602,20 @@ body:not([data-report="on"]) .report-link {
   display: none;
 }
 
+/* Report Issue: a dialog of the UI standard (docs/ui-standard.md; owner 2026-12-25: "made without thinking"): title row with an icon close control,
+   a body that scrolls on thin bars with equal insets, inputs 26 high on a 4 radius, the preview a code box, the footer with the primary rightmost. */
 .rpt-dialog {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-history-gap);
   box-sizing: border-box;
   width: min(100%, var(--familiar-rpt-width));
   max-height: 100%;
-  padding: var(--familiar-history-gap);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
-  border-radius: var(--familiar-history-radius);
+  border-radius: var(--familiar-ui-radius);
   background: var(--familiar-widget-bg);
   color: var(--familiar-widget-fg, var(--familiar-fg));
   box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  line-height: var(--familiar-tx-body-line);
   text-align: start;
 }
 
@@ -1604,30 +1630,64 @@ body:not([data-report="on"]) .report-link {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--familiar-history-gap);
+  gap: var(--familiar-ui-space-m);
 }
 
 .rpt-head {
+  flex: none;
+  flex-wrap: nowrap;
   justify-content: space-between;
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
 }
 
 .rpt-actions {
+  flex: none;
   justify-content: flex-end;
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
 }
 
 .rpt-title {
   margin: 0;
-  font-size: inherit;
+  font-size: var(--familiar-ui-title-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-tx-body-line);
+}
+
+.rpt-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-ui-icon-button);
+  height: var(--familiar-ui-icon-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-ui-control-radius);
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.rpt-close:hover {
+  background: var(--familiar-hover);
+}
+
+.rpt-close .glyph,
+.rpt-close svg {
+  display: block;
+  width: var(--familiar-ui-icon);
+  height: var(--familiar-ui-icon);
 }
 
 .rpt-body {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-history-gap);
+  gap: var(--familiar-ui-space-m);
   min-height: 0;
   overflow: auto;
-  padding: var(--familiar-focus-width);
-  scrollbar-color: var(--familiar-scrollbar-thumb) transparent;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: auto;
+  padding: var(--familiar-focus-width) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
 }
 
 .rpt-body > * {
@@ -1638,7 +1698,7 @@ body:not([data-report="on"]) .report-link {
 .rpt-field {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-history-pad);
+  gap: var(--familiar-ui-space-s);
   min-width: 0;
 }
 
@@ -1646,41 +1706,106 @@ body:not([data-report="on"]) .report-link {
   margin: 0;
 }
 
-.rpt-label {
-  font-weight: 600;
+.rpt-muted,
+.rpt-field > p.rpt-muted {
+  font-size: var(--familiar-ui-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .rpt-input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  min-height: var(--familiar-ui-control-height);
+  padding: var(--familiar-ui-input-pad-y) var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-input-border, var(--familiar-pill-border));
-  border-radius: var(--familiar-history-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: var(--familiar-input-bg);
   color: var(--familiar-input-fg);
   font: inherit;
+  line-height: var(--familiar-ui-small-line);
   resize: vertical;
+  scrollbar-color: auto;
+}
+
+textarea.rpt-input {
+  line-height: var(--familiar-tx-body-line);
+}
+
+select.rpt-input {
+  height: var(--familiar-ui-control-height);
+  padding-block: 0;
 }
 
 .rpt-input:disabled {
   opacity: var(--familiar-disabled-opacity);
 }
 
-.rpt-mono {
+.rpt-mono,
+textarea.rpt-mono {
   font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
+/* The preview is a code box of the standard (section 7). */
 .rpt-preview {
   box-sizing: border-box;
   max-height: 16em;
   margin: 0;
   overflow: auto;
-  padding: var(--familiar-history-gap);
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-l);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
-  border-radius: var(--familiar-history-radius);
+  border-radius: var(--familiar-ui-radius);
+  background: var(--familiar-code-bg);
+  scrollbar-color: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The lines between the body and the footer keep the dialog's inset. */
+.rpt-dialog > .rpt-public,
+.rpt-dialog > .rpt-status {
+  margin: var(--familiar-ui-space-m) var(--familiar-ui-space-l) 0;
+}
+
+.rpt-check input {
+  width: var(--familiar-ui-check);
+  height: var(--familiar-ui-check);
+  margin: 0;
+}
+
+/* Thin bars on every scroller of the dialog: 5 wide, a rounded thumb, no track, no buttons. */
+.rpt-body::-webkit-scrollbar,
+.rpt-input::-webkit-scrollbar,
+.rpt-preview::-webkit-scrollbar,
+.dirs-list::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.rpt-body::-webkit-scrollbar-track,
+.rpt-input::-webkit-scrollbar-track,
+.rpt-preview::-webkit-scrollbar-track,
+.dirs-list::-webkit-scrollbar-track,
+.rpt-body::-webkit-scrollbar-corner,
+.rpt-input::-webkit-scrollbar-corner,
+.rpt-preview::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.rpt-body::-webkit-scrollbar-button,
+.rpt-input::-webkit-scrollbar-button,
+.rpt-preview::-webkit-scrollbar-button {
+  display: none;
+}
+
+.rpt-body::-webkit-scrollbar-thumb,
+.rpt-input::-webkit-scrollbar-thumb,
+.rpt-preview::-webkit-scrollbar-thumb,
+.dirs-list::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
 }
 
 .rpt-images {
@@ -1712,7 +1837,9 @@ body:not([data-report="on"]) .report-link {
 .rpt-warning {
   color: var(--familiar-fg);
   border-inline-start: var(--familiar-focus-width) solid var(--familiar-warning);
-  padding-inline-start: var(--familiar-history-gap);
+  padding-inline-start: var(--familiar-ui-space-m);
+  font-size: var(--familiar-ui-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .rpt-public {
@@ -1730,11 +1857,13 @@ body:not([data-report="on"]) .report-link {
   display: none;
 }
 
+/* Buttons of the standard: 26 high, 12 at the sides, 4 radius, a 1 px edge; the primary is filled and edged in its own colour. */
 .rpt-btn {
-  min-height: var(--familiar-header-button-size);
-  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  box-sizing: border-box;
+  min-height: var(--familiar-ui-control-height);
+  padding: 0 var(--familiar-ui-button-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
-  border-radius: var(--familiar-history-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: var(--familiar-rpt-button-bg);
   color: var(--familiar-rpt-button-fg);
   font: inherit;
@@ -1742,7 +1871,7 @@ body:not([data-report="on"]) .report-link {
 }
 
 .rpt-primary {
-  border-color: var(--familiar-rpt-contrast);
+  border-color: var(--familiar-rpt-primary-bg);
   background: var(--familiar-rpt-primary-bg);
   color: var(--familiar-rpt-primary-fg);
 }
@@ -1753,6 +1882,7 @@ body:not([data-report="on"]) .report-link {
 }
 
 .rpt-btn:focus-visible,
+.rpt-close:focus-visible,
 .rpt-input:focus-visible,
 .rpt-preview:focus-visible,
 .rpt-check input:focus-visible {

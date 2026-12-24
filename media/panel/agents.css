@@ -184,13 +184,20 @@
 /* ----- body ----- */
 
 .agt-scroll {
-  /* The gutter is reserved so the right column never moves when a scrollbar appears; the ends below take its width back. */
+  /* Equal insets with or without a scrollbar (docs/ui-standard.md section 2): the gutter is kept on both edges and every inset below takes its width
+     back on both sides, so nothing moves when a bar appears and the left and right edges match. */
+  --agt-start: calc(var(--familiar-agt-band-start) - var(--familiar-agt-scroll-width));
   --agt-end: calc(var(--familiar-agt-band-end) - var(--familiar-agt-scroll-width));
+  --agt-task-start: calc(var(--familiar-agt-task-band-start) - var(--familiar-agt-scroll-width));
+  --agt-sec-start: calc(var(--familiar-agt-section-inset-start) - var(--familiar-agt-scroll-width));
+  --agt-pad-start: calc(var(--familiar-agt-pad) - var(--familiar-agt-scroll-width));
   --agt-pad-end: calc(var(--familiar-agt-pad-end) - var(--familiar-agt-scroll-width));
+  --agt-tree-shift: calc(-1 * var(--familiar-agt-scroll-width));
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: auto;
 }
 
 .agt-scroll::-webkit-scrollbar-button,
@@ -221,7 +228,7 @@
 
 .agt-view-detail,
 .agt-view-trace {
-  padding: var(--familiar-agt-divider-gap) var(--agt-pad-end) var(--familiar-agt-pad) var(--familiar-agt-pad);
+  padding: var(--familiar-agt-divider-gap) var(--agt-pad-end) var(--familiar-agt-pad) var(--agt-pad-start);
 }
 
 .agt-empty {
@@ -255,9 +262,9 @@
   display: flex;
   gap: var(--familiar-agt-text-gap);
   box-sizing: border-box;
-  width: calc(100% - var(--familiar-agt-band-start) - var(--agt-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
+  width: calc(100% - var(--agt-start) - var(--agt-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
   min-height: var(--familiar-agt-row-height);
-  margin-inline: calc(var(--familiar-agt-band-start) + var(--agt-depth) * var(--familiar-agt-tree-step)) var(--agt-end);
+  margin-inline: calc(var(--agt-start) + var(--agt-depth) * var(--familiar-agt-tree-step)) var(--agt-end);
   padding-block: calc((var(--familiar-agt-row-height) - var(--familiar-agt-line)) / 2);
   padding-inline: var(--familiar-agt-mark-pad) var(--familiar-agt-chevron-pad);
   border: 0;
@@ -363,7 +370,7 @@
   display: flex;
   min-height: var(--familiar-agt-row-height);
   margin: 0;
-  margin-inline-start: var(--familiar-agt-section-inset-start);
+  margin-inline-start: var(--agt-sec-start);
   color: var(--familiar-agt-muted-ink);
 }
 
@@ -383,8 +390,8 @@
 }
 
 .agt-item[data-kind="main"] .agt-row {
-  margin-inline-start: var(--familiar-agt-band-start);
-  width: calc(100% - var(--familiar-agt-band-start) - var(--agt-end));
+  margin-inline-start: var(--agt-start);
+  width: calc(100% - var(--agt-start) - var(--agt-end));
 }
 
 /* The tree: a 1 px line at 21.8 from the left drops from the main row, with a short curved tick to each child's dot. */
@@ -392,7 +399,7 @@
   content: "";
   position: absolute;
   inset-block: calc(-1 * var(--familiar-agt-row-gap)) 0;
-  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-depth) * var(--familiar-agt-tree-step));
+  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-agt-scroll-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-agt-tree);
 }
 
@@ -404,7 +411,7 @@
   content: "";
   position: absolute;
   inset-block-start: calc(var(--familiar-agt-title-centre) - var(--familiar-agt-gap));
-  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-depth) * var(--familiar-agt-tree-step));
+  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-agt-scroll-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
   width: var(--familiar-agt-tick-width);
   height: var(--familiar-agt-gap);
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-agt-tree);
@@ -416,7 +423,7 @@
   margin: 0;
   padding: var(--familiar-agt-section-gap) 0 var(--familiar-agt-gap-small);
   margin-block-start: var(--familiar-agt-gap);
-  margin-inline: var(--familiar-agt-section-inset-start) var(--agt-pad-end);
+  margin-inline: var(--agt-sec-start) var(--agt-sec-start);
   border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
   font-size: var(--familiar-agt-text-size);
   font-weight: normal;
@@ -424,8 +431,8 @@
 }
 
 .agt-list-tasks .agt-row {
-  margin-inline-start: var(--familiar-agt-task-band-start);
-  width: calc(100% - var(--familiar-agt-task-band-start) - var(--agt-end));
+  margin-inline-start: var(--agt-task-start);
+  width: calc(100% - var(--agt-task-start) - var(--agt-end));
   padding-inline-start: var(--familiar-agt-task-mark-pad);
 }
 
@@ -650,7 +657,8 @@ body.vscode-high-contrast .agt-prompt {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-agt-small-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .agt-output:empty {
@@ -867,15 +875,16 @@ body.vscode-high-contrast .agt-prompt {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--familiar-dgs-button-gap);
-  padding: var(--familiar-dgs-row-pad-y) var(--familiar-dgs-button-gap) var(--familiar-dgs-row-pad-y) var(--familiar-agt-pad);
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
 }
 
 .dgs-pop-title {
   flex: none;
   margin: 0;
-  font-size: inherit;
-  font-weight: 600;
+  font-size: var(--familiar-ui-title-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-tx-body-line);
 }
 
 .dgs-summary-line {
@@ -912,12 +921,15 @@ body.vscode-high-contrast .agt-prompt {
   background: var(--familiar-dgs-primary-hover);
 }
 
+/* Equal insets with or without a scrollbar: the 5 px gutter is kept on both edges and the padding is the inset less it (docs/ui-standard.md section 2). */
 .dgs-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-inline: var(--familiar-agt-pad);
-  padding-block-end: var(--familiar-dgs-row-pad-y);
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: auto;
+  padding-inline: calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
+  padding-block-end: var(--familiar-ui-space-l);
 }
 
 .dgs-scroll::-webkit-scrollbar {
@@ -929,12 +941,19 @@ body.vscode-high-contrast .agt-prompt {
   background: var(--familiar-scrollbar-thumb);
 }
 
+/* A section heading of the standard (owner 2026-12-25: "Decided for you" was too tight): 12 above, 4 below, and no divider under it; dividers only
+   part the items of its list. */
 .dgs-section {
-  margin: var(--familiar-dgs-row-gap) 0 0;
+  margin: var(--familiar-ui-space-l) 0 var(--familiar-ui-space-s);
   padding: 0;
   color: var(--familiar-muted);
-  font-size: var(--familiar-dgs-small-size);
-  font-weight: 400;
+  font-size: var(--familiar-ui-small-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-ui-small-line);
+}
+
+.dgs-list > .dgs-item:first-child {
+  border-block-start-color: transparent;
 }
 
 .dgs-item {
@@ -971,7 +990,7 @@ body.vscode-high-contrast .agt-prompt {
   flex: 0 1 auto;
   min-width: 0;
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-dgs-id-size);
+  font-size: var(--familiar-tx-code-size);
   color: var(--familiar-muted);
 }
 
@@ -1110,19 +1129,19 @@ body.vscode-high-contrast .agt-prompt {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--familiar-dgs-button-gap);
-  padding-block-end: var(--familiar-dgs-row-pad-y);
-  padding-inline: var(--familiar-agt-pad);
+  gap: var(--familiar-ui-space-m);
+  padding-block-end: var(--familiar-ui-space-s);
+  padding-inline: var(--familiar-ui-space-l);
 }
 
 .dgs-query {
   flex: 1 1 auto;
   box-sizing: border-box;
   min-width: 0;
-  min-height: var(--familiar-target-min);
-  padding: 0 var(--familiar-dgs-button-gap);
+  min-height: var(--familiar-ui-control-height);
+  padding: 0 var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
-  border-radius: var(--familiar-dgs-button-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: var(--familiar-dgs-input-bg);
   color: var(--familiar-dgs-input-fg);
   font: inherit;
@@ -1235,7 +1254,8 @@ body.vscode-high-contrast .agt-prompt {
   background: var(--familiar-dgs-chip-bg);
   color: var(--familiar-dgs-chip-fg);
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-dgs-small-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .dgs-summary {
@@ -1384,11 +1404,6 @@ body.vscode-high-contrast .dgs-card {
   unicode-bidi: isolate;
 }
 
-.dgs-scroll {
-  padding-inline: var(--familiar-agt-pad);
-  padding-block-end: var(--familiar-agt-pad);
-}
-
 /* ----- the view of a slash command (command-view.js; tokens in src/core/command-tokens.js) -----
    The Agents popup's shell with a title row (a tinted tile, the view's name and its command, one line under it), an optional filter field, rows on
    one pitch (a leading glyph or number, label and muted second line, chips or a value at the end, a meter under it), choice groups, and a footer
@@ -1400,7 +1415,6 @@ body.vscode-high-contrast .dgs-card {
   align-items: flex-start;
   gap: var(--familiar-cv-title-gap);
   padding: var(--familiar-cv-head-pad-y) var(--familiar-cv-head-pad-x);
-  border-block-end: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
 
 .cv-tile-slot {
@@ -1415,7 +1429,6 @@ body.vscode-high-contrast .dgs-card {
   width: var(--familiar-cv-tile);
   height: var(--familiar-cv-tile);
   border-radius: var(--familiar-cv-tile-radius);
-  background: color-mix(in srgb, var(--cv-hue) var(--familiar-cv-tile-tint), transparent);
   color: var(--cv-hue);
 }
 
@@ -1439,7 +1452,8 @@ body.vscode-high-contrast .dgs-card {
   margin: 0;
   font-size: var(--familiar-agt-title-size);
   font-weight: var(--familiar-agt-title-weight);
-  line-height: var(--familiar-cv-tile);
+  line-height: var(--familiar-agt-title-line);
+  padding-block: calc((var(--familiar-cv-tile) - var(--familiar-agt-title-line)) / 2);
   color: var(--familiar-agt-title-ink);
 }
 
@@ -1454,9 +1468,9 @@ body.vscode-high-contrast .dgs-card {
   background: color-mix(in srgb, var(--familiar-agt-text-ink) var(--familiar-cv-chip-tint), transparent);
   color: var(--familiar-agt-muted-ink);
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-cv-hint-size);
+  font-size: var(--familiar-tx-code-size);
   font-weight: normal;
-  line-height: var(--familiar-cv-chip-height);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .cv-sub {
@@ -1486,8 +1500,8 @@ body.vscode-high-contrast .dgs-card {
   align-items: center;
   gap: var(--familiar-cv-row-pad-x);
   height: var(--familiar-cv-search-height);
-  margin: var(--familiar-cv-body-pad) var(--familiar-cv-body-pad) 0;
-  padding: 0 var(--familiar-cv-row-pad-x);
+  margin: var(--familiar-ui-space-s) var(--familiar-ui-space-l) 0;
+  padding: 0 var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-cv-search-border);
   border-radius: var(--familiar-cv-search-radius);
   background: var(--familiar-cv-search-bg);
@@ -1520,7 +1534,7 @@ body.vscode-high-contrast .dgs-card {
 }
 
 .cv-body {
-  padding: var(--familiar-cv-body-pad);
+  padding: var(--familiar-cv-body-pad) var(--familiar-cv-body-pad-x);
 }
 
 /* More rows below the visible ones: the last visible row fades out at the edge instead of being cut by it (command-view.js sets the flag). */
@@ -1585,7 +1599,7 @@ body.vscode-high-contrast .dgs-card {
 .cv-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: var(--familiar-cv-row-gap);
+  column-gap: var(--cv-gap, var(--familiar-cv-row-gap));
   align-items: center;
   box-sizing: border-box;
   width: 100%;
@@ -1640,9 +1654,11 @@ body.vscode-high-contrast .dgs-card {
   font-variant-numeric: tabular-nums;
 }
 
-/* /rewind as a timeline: a rail between the numbers and the messages, from the current point at the top down to the first message. */
+/* /rewind as a timeline: a rail between the numbers and the messages, from the current point at the top down to the first message, ui-rail-gap
+   from both (docs/ui-standard.md section 5). */
 .cv-row:has(> .cv-number),
 .cv-row:has(> .cv-now) {
+  --cv-gap: calc(2 * var(--familiar-ui-rail-gap));
   position: relative;
 }
 
@@ -1651,7 +1667,7 @@ body.vscode-high-contrast .dgs-card {
   content: "";
   position: absolute;
   inset-block: 0;
-  inset-inline-start: calc(var(--familiar-cv-row-pad-x) + var(--familiar-cv-number-width) + var(--familiar-cv-row-gap) / 2);
+  inset-inline-start: calc(var(--familiar-cv-row-pad-x) + var(--familiar-cv-number-width) + var(--familiar-ui-rail-gap));
   width: var(--familiar-divider-width);
   background: var(--familiar-agt-border);
 }
@@ -1670,7 +1686,7 @@ body.vscode-high-contrast .dgs-card {
   position: relative;
   width: var(--familiar-cv-now-dot);
   height: var(--familiar-cv-now-dot);
-  margin-inline-end: calc(-1 * (var(--familiar-cv-row-gap) + var(--familiar-cv-now-dot)) / 2);
+  margin-inline-end: calc(-1 * var(--familiar-ui-rail-gap) - var(--familiar-cv-now-dot) / 2);
   border-radius: 50%;
   background: var(--familiar-cv-info);
   box-shadow: 0 0 0 var(--familiar-cv-dot-ring) var(--familiar-agt-surface);
@@ -1701,7 +1717,8 @@ body.vscode-high-contrast .dgs-card {
 
 .cv-row[data-mono] .cv-label {
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-cv-hint-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .cv-row[data-current] .cv-label {
@@ -1710,6 +1727,8 @@ body.vscode-high-contrast .dgs-card {
 
 .cv-row[data-mono-value] .cv-value {
   font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .cv-row[data-tone="error"] .cv-label {
@@ -1885,6 +1904,7 @@ body.vscode-high-contrast .dgs-card {
 .cv-empty .cv-tile {
   width: var(--familiar-cv-empty-tile);
   height: var(--familiar-cv-empty-tile);
+  background: color-mix(in srgb, var(--cv-hue) var(--familiar-cv-tile-tint), transparent);
 }
 
 .cv-empty-text {
@@ -1932,9 +1952,8 @@ body.vscode-high-contrast .dgs-card {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--familiar-cmp-footer-gap);
-  padding: var(--familiar-cv-foot-pad) var(--familiar-cv-head-pad-x);
-  border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-cv-foot-pad) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
 }
 
 .cv-foot[hidden] {
@@ -1946,8 +1965,8 @@ body.vscode-high-contrast .dgs-card {
 .rw-body {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-cv-empty-gap);
-  padding: var(--familiar-cv-head-pad-y) var(--familiar-cv-head-pad-x);
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-s) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
 }
 
 .rw-body .rw-note {
@@ -1986,12 +2005,13 @@ body.vscode-high-contrast .dgs-card {
   padding: 0;
 }
 
+/* A choice is a row of the standard: the radio is its mark, so the chosen one is not tinted or framed as well (docs/ui-standard.md section 4). */
 .rw-body .rw-choice {
   box-sizing: border-box;
   min-height: var(--familiar-cv-row-min);
+  margin-inline: calc(-1 * var(--familiar-cv-row-pad-x));
   padding: var(--familiar-cv-row-pad-y) var(--familiar-cv-row-pad-x);
   border-radius: var(--familiar-cv-row-radius);
-  box-shadow: inset 0 0 0 var(--familiar-divider-width) var(--familiar-agt-border);
   color: var(--familiar-agt-text-ink);
   font-size: var(--familiar-cv-label-size);
   cursor: pointer;
@@ -2001,16 +2021,13 @@ body.vscode-high-contrast .dgs-card {
   background: var(--familiar-agt-hover);
 }
 
-.rw-body .rw-choice:has(input:checked) {
-  background: color-mix(in srgb, var(--familiar-cv-info) var(--familiar-cv-choice-tint), transparent);
-  box-shadow: inset 0 0 0 var(--familiar-divider-width) var(--familiar-cv-info);
-}
-
 .rw-body .rw-choice.off {
   cursor: default;
 }
 
 .rw-choice input {
+  width: var(--familiar-ui-check);
+  height: var(--familiar-ui-check);
   margin: 0;
   accent-color: var(--familiar-cv-info);
 }

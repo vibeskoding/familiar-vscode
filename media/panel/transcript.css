@@ -861,7 +861,7 @@ body.vscode-high-contrast .pinned-bar {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-/* ----- code surfaces (size from --familiar-tx-code-size, pitch fixed at 16; a fenced block has its own, --familiar-tx-fence-line) ----- */
+/* ----- code surfaces (one mono size and line: --familiar-tx-code-size on --familiar-tx-code-line, docs/ui-standard.md) ----- */
 
 .code-text,
 .md code,
@@ -945,7 +945,7 @@ figure.code .code-body code,
 figure.doc .code-body,
 figure.doc .code-body code {
   color: var(--familiar-code-text);
-  line-height: var(--familiar-tx-fence-line);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .code-body:focus-visible {

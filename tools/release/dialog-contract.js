@@ -165,7 +165,10 @@ async function runCase(kind, context) {
   try {
     const row = await until(() => rows().find((r) => r.name === name && r.status === 'waiting'), WAIT_TRIES, POLL_MS);
     if (!row) return 'the session never waited';
-    const wrong = wrongCli(JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'jobs', row.id, 'state.json'), 'utf8')), version);
+    // The CLI adds its version to the job file a moment after the job appears.
+    const stateOf = () => JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'jobs', row.id, 'state.json'), 'utf8'));
+    const state = await until(() => (stateOf().cliVersion ? stateOf() : undefined), 15, POLL_MS);
+    const wrong = wrongCli(state || {}, version);
     if (wrong) return wrong;
     attach = typingAttach(bin, row.id, cwd, env);
     await sleep(ATTACH_MS);

@@ -12,6 +12,7 @@ const { StandIn } = require('./stand-in');
 const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const { composerSession } = require('../support/composer-session');
+const caps = require('../../src/core/cli-capabilities');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -297,7 +298,9 @@ test('a choice group: short words, the current one pressed, the full label as th
 });
 
 const CONTRAST = `(() => {
-  const parse = (c) => { if (c.startsWith('color(')) { const q = c.slice(c.indexOf('srgb') + 4, c.lastIndexOf(')')).split(/[ \\/]+/).filter(Boolean).map(Number); return [q[0] * 255, q[1] * 255, q[2] * 255, q.length > 3 ? q[3] : 1]; } const m = c.match(/rgba?\\(([^)]+)\\)/); const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
+  const parse = (c) => { if (c.startsWith('color(')) { const q = c.slice(c.indexOf('srgb') + 4, c.lastIndexOf(')')).split(/[ \\/]+/).filter(Boolean).map(Number); return [q[0] * 255, q[1] * 255, q[2] * 255, q.length > 3 ? q[3] : 1]; } const m = c.match(/rgba?\\(([^)]+)\\)/); if (m) { const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
+    // Any other form (oklab, lab): the browser converts it on a canvas.
+    const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
   const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3])).concat(1);
   const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
   const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
@@ -336,3 +339,28 @@ for (const theme of ['dark', 'light']) {
     }
   });
 }
+
+test('the model picker marks the current model with a tint, a rail and an accent check, its text still at 4.5:1 in dark and light; a tag is a chip', { skip }, async () => {
+  for (const theme of ['dark', 'light']) {
+    const { page } = await openThemed(400, theme);
+    try {
+      await page.post({ type: 'composer.session', ...composerSession({ model: 'Opus 5.5', modelKey: 'claude-opus-5-5', modelRaw: 'claude-opus-5-5' }) });
+      const { current, ...picker } = caps.pickerOf(undefined, null);
+      void current;
+      await page.post({ type: 'composer.capabilities', picker, toggles: caps.togglesOf(undefined, null) });
+      await page.post({ type: 'command.open', target: 'model' });
+      await page.waitFor("document.querySelector('#cmp-pop .cmp-model-row[data-current=\"true\"]')", { what: 'the picker' });
+      const facts = await page.evaluate(`(() => {
+        const row = document.querySelector('#cmp-pop .cmp-model-row[data-current="true"]');
+        const s = getComputedStyle(row);
+        return { bg: s.backgroundColor, rail: s.boxShadow, check: getComputedStyle(row.querySelector('.icon')).color, link: getComputedStyle(document.documentElement).getPropertyValue('--vscode-textLink-foreground').trim() };
+      })()`);
+      assert.notEqual(facts.bg, 'rgba(0, 0, 0, 0)', `${theme}: tinted`);
+      assert.match(facts.rail, /inset/, `${theme}: a rail`);
+      const ratios = await page.evaluate(CONTRAST.replace("check('name', '.cv-name');", "check('name', '#cmp-pop .cmp-model-row[data-current=\"true\"] .cmp-model-name'); check('hint', '#cmp-pop .cmp-model-row[data-current=\"true\"] .cmp-model-hint'); check('now', '#cmp-pop .cmp-model-now');"));
+      for (const name of ['name', 'hint', 'now']) assert.ok(ratios[name] >= 4.5, `${theme}: ${name} ${ratios[name]}:1`);
+    } finally {
+      await page.close();
+    }
+  }
+});

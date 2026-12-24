@@ -1090,7 +1090,18 @@
   column-gap: var(--familiar-cmp-pop-gap);
   height: auto;
   min-height: var(--familiar-cmp-row-height-model);
-  padding: 4px var(--familiar-cmp-model-check-pad) 6px var(--familiar-cmp-pop-gap);
+  padding: var(--familiar-cv-row-pad-y) var(--familiar-cmp-model-check-pad) var(--familiar-cv-row-pad-y) var(--familiar-cmp-pop-gap);
+  border-radius: var(--familiar-cv-row-radius);
+}
+
+/* The current model reads at a glance (command views, 2026-12-24): a tint of the accent, a rail at its start and the check in the accent. */
+.cmp-model-row[data-current="true"] {
+  background: color-mix(in srgb, var(--familiar-cv-info) var(--familiar-cv-choice-tint), transparent);
+  box-shadow: inset var(--familiar-cv-quote-rail) 0 0 var(--familiar-cv-info);
+}
+
+.cmp-model-row[data-current="true"][aria-selected="true"] {
+  background: color-mix(in srgb, var(--familiar-cv-info) var(--familiar-cv-tile-tint), transparent);
 }
 
 .cmp-model-row::before,
@@ -1104,7 +1115,7 @@
   align-items: baseline;
   gap: var(--familiar-cmp-pop-gap);
   min-width: 0;
-  line-height: 20px;
+  line-height: var(--familiar-cv-label-line);
 }
 
 .cmp-model-name {
@@ -1116,12 +1127,19 @@
 
 .cmp-model-row[data-current="true"] .cmp-model-name {
   color: var(--familiar-cmp-title-checked);
+  font-weight: var(--familiar-cv-heading-weight);
 }
 
+/* A tag such as Latest is a chip, as in the command views. */
 .cmp-model-tag {
   flex: none;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-cmp-small-size);
+  align-self: center;
+  padding: 0 var(--familiar-cv-chip-pad);
+  border-radius: var(--familiar-cv-chip-radius);
+  background: color-mix(in srgb, var(--familiar-fg) var(--familiar-cv-chip-tint), transparent);
+  color: var(--familiar-fg);
+  font-size: var(--familiar-cv-chip-size);
+  line-height: var(--familiar-cv-chip-height);
 }
 
 .cmp-model-hint {
@@ -1137,9 +1155,22 @@
 .cmp-model-now {
   grid-column: 1;
   grid-row: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cv-chip-pad);
+  margin-block-start: var(--familiar-cv-chip-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);
   line-height: 1.3;
+}
+
+.cmp-model-now::before {
+  content: "";
+  flex: none;
+  width: var(--familiar-cv-dot);
+  height: var(--familiar-cv-dot);
+  border-radius: 50%;
+  background: var(--familiar-cv-info);
 }
 
 .cmp-model-row > .icon,
@@ -1147,6 +1178,10 @@
   grid-column: 2;
   grid-row: 1;
   color: var(--familiar-cmp-title-checked);
+}
+
+.cmp-model-row[data-current="true"] > .icon {
+  color: var(--familiar-cv-info);
 }
 
 .cmp-model-head {
@@ -1265,9 +1300,30 @@
   min-width: 0;
 }
 
+/* The share used reads in the title colour on one line; the figures under it are muted (command views, 2026-12-24). */
+.cmp-ctx-figures > :first-child {
+  color: var(--familiar-cmp-title-checked);
+  white-space: nowrap;
+}
+
 .cmp-ctx-head .cmp-pop-button {
   flex: none;
   white-space: nowrap;
+  border-color: transparent;
+  background: var(--familiar-rpt-button-bg);
+  color: var(--familiar-rpt-button-fg);
+}
+
+.cmp-ctx-head .cmp-pop-button:not([aria-disabled="true"]):hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-ctx-head ~ .cmp-bar {
+  background: color-mix(in srgb, var(--familiar-fg) var(--familiar-cv-meter-track-tint), transparent);
+}
+
+.cmp-ctx-head ~ .cmp-bar .cmp-bar-fill {
+  border-radius: inherit;
 }
 
 /* While a compaction runs the ring turns (the arc keeps its share); motion.css owns the animation. */

@@ -424,6 +424,22 @@ test('D-1: scrolling away and a rebuilt page (a tab hidden and shown again) lose
   }
 });
 
+test('a message of the host handled between the reader\'s scroll and its scroll event does not pull the view back to the end', { skip }, async () => {
+  const t = longTranscript(40);
+  const { page, stand, done } = await open(t, { height: 600 });
+  try {
+    await new Promise((r) => setTimeout(r, 400));
+    await stand.idle();
+    // One task, as when the message is already waiting: scroll up, then the host's delivery state for a message being sent, which follows the end.
+    const out = await page.evaluate(`(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = Math.floor(s.scrollHeight * 0.4); const at = s.scrollTop;
+      window.dispatchEvent(new MessageEvent('message', { data: { v: ${browser.PROTOCOL}, type: 'queue.items', items: [] } }));
+      window.familiarTranscript.setFocus(false); window.familiarTranscript.setCompacting(true); return { at, after: s.scrollTop }; })()`);
+    assert.equal(out.after, out.at, 'the view stays where the reader put it');
+  } finally {
+    await done();
+  }
+});
+
 test('live tail: a turn appended while the view follows the end stays in view and is announced; scrolled up, the view stays put, the new-content dot shows and the button returns to the end', { skip }, async () => {
   const t = longTranscript(40);
   const { page, stand, done } = await open(t, { height: 600 });

@@ -38,6 +38,8 @@ class VirtualList {
     this.drawn = new Map();
     this.asked = new Set();
     this.stick = true;
+    // The scroll position the list last saw or left the view at while stuck to the end (see `catchUp`).
+    this.endTop = 0;
     this.scheduled = false;
     this.saving = undefined;
     this.syncing = false;
@@ -143,8 +145,23 @@ class VirtualList {
       this.stick = stick;
       this.onStick(stick);
     }
+    if (stick) this.endTop = this.scroller.scrollTop;
     this.schedule();
     this.saveSoon();
+  }
+
+  /**
+   * A scroll moves the view before its event says so, and a message of the host can be handled in between: a reader who has moved up from the end is taken
+   * at their word now, before anything follows the end again. Call it before the page is changed. O(1).
+   */
+  catchUp() {
+    if (this.stick && this.scroller.scrollTop < this.endTop - 1) this.onScrolled();
+  }
+
+  /** Put the view at the very end and remember where that is. */
+  toBottom() {
+    this.scroller.scrollTop = this.scroller.scrollHeight;
+    this.endTop = this.scroller.scrollTop;
   }
 
   distanceFromEnd() {
@@ -153,7 +170,7 @@ class VirtualList {
 
   scrollToEnd() {
     this.syncing = true;
-    this.scroller.scrollTop = this.scroller.scrollHeight;
+    this.toBottom();
     this.syncing = false;
     this.stick = true;
     this.onStick(true);
@@ -256,7 +273,7 @@ class VirtualList {
     this.spacer.style.height = `${this.fen.total}px`;
     // The view's position is read again only when this pass moved it past what is known: a read after the writes above forces a layout of its own.
     const moved = this.holdItem() | this.followArrival();
-    if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
+    if (this.stick) this.toBottom();
     if (moved || this.stick) seen = this.scroller.scrollTop;
     this.syncing = false;
     this.request(missing, firstVisible);
@@ -287,6 +304,7 @@ class VirtualList {
     // The browser clamps a position past the end without a scroll event: the view is at the end again, stuck to it.
     if (this.distanceFromEnd() <= STICK_PX) {
       this.stick = true;
+      this.endTop = this.scroller.scrollTop;
       this.onStick(true);
     }
     return 1;
@@ -330,7 +348,7 @@ class VirtualList {
     if (!changed) return;
     this.syncing = true;
     this.spacer.style.height = `${this.fen.total}px`;
-    if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
+    if (this.stick) this.toBottom();
     else if (shiftAbove) this.scroller.scrollTop += shiftAbove;
     this.syncing = false;
     this.schedule();

@@ -1,6 +1,6 @@
 # Privacy
 
-Describes Familiar 2.0.0. Familiar has **no telemetry** and makes **no network calls of its own**.
+Describes Familiar 2.0.1. Familiar has **no telemetry** and makes **no network calls of its own**.
 
 ## What Familiar reads
 

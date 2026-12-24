@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { tempDir, cleanup } = require('./helpers');
-const { commandStamp } = require('../../src/core/command-stamp');
+const { commandStamp, TIMED_OUT } = require('../../src/core/command-stamp');
 
 test.after(cleanup);
 
@@ -175,4 +175,144 @@ test('settings are read for the folder only; nothing above the workspace folder,
   await holds(at, () => write(project(at.repo, 'commands', 'up.md')), 'a command above, with no stop', { stops: [] });
   await changes(at, () => write(project(at.cwd, 'settings.json'), plugins({ 'x@y': true })), 'settings of the folder itself');
   await changes(at, () => write(project(at.repo, 'commands', 'up2.md')), 'a command of the workspace folder itself');
+});
+
+// No link leads to a network share: on Windows the look itself sends the user's credentials. The Windows rules run on every platform with
+// `path.win32` and a fake file system that records every path it is asked about (as test/core/safe-path.test.js does).
+const win = path.win32;
+const EVIL = /^[\\/]{2}(?:\?[\\/]UNC[\\/])?evil|^\\\?\?\\UNC\\evil/i;
+const WIN = { configDir: 'C:\\c', home: 'C:\\Users\\u', stops: ['C:\\r', 'C:\\Users\\u'], cwd: 'C:\\r\\app' };
+
+/** `tree` maps a path to `{ dir: true }`, `{ file: text, mtime }` or `{ link: target }`. */
+function fakeFs(tree) {
+  const asked = [];
+  const look = (name) => {
+    asked.push(name);
+    const node = tree[name] || (win.parse(name).root === name ? { dir: true } : undefined);
+    if (!node) throw Object.assign(new Error(name), { code: 'ENOENT' });
+    return node;
+  };
+  const stats = (node) => ({ isDirectory: () => Boolean(node.dir), isFile: () => node.file !== undefined, isSymbolicLink: () => node.link !== undefined, mtimeMs: node.mtime || 1 });
+  const follow = (name) => {
+    let at = name;
+    let node = look(at);
+    while (node.link !== undefined) {
+      at = win.resolve(win.dirname(at), node.link);
+      node = look(at);
+    }
+    return node;
+  };
+  const promises = {
+    lstat: async (name) => stats(look(name)),
+    stat: async (name) => stats(follow(name)),
+    readlink: async (name) => look(name).link,
+    realpath: async (name) => { look(name); return name; },
+    opendir: async (name) => {
+      if (!follow(name).dir) throw Object.assign(new Error(name), { code: 'ENOTDIR' });
+      const children = Object.keys(tree).filter((key) => win.dirname(key) === name && key !== name);
+      return (async function* entries() {
+        for (const key of children) yield { name: win.basename(key), ...stats(tree[key]) };
+      })();
+    },
+  };
+  /** As the bounded reader: a link is refused without being followed. */
+  const readText = async (name) => {
+    const node = look(name);
+    if (node.file === undefined) throw Object.assign(new Error(name), { code: node.link === undefined ? 'ENOTFILE' : 'ELOOP' });
+    return node.file;
+  };
+  return { fsApi: { promises }, readText, evil: () => asked.filter((name) => EVIL.test(name)) };
+}
+
+const winStamp = (tree, options = {}) => {
+  const f = fakeFs(tree);
+  return commandStamp(options.cwd || WIN.cwd, WIN.configDir, { stops: WIN.stops, home: WIN.home, fsApi: f.fsApi, p: win, readText: f.readText, ...options })
+    .then((stamp) => ({ stamp, evil: f.evil() }));
+};
+
+/** `tree` without `key` and everything below it. */
+const without = (tree, key) => Object.fromEntries(Object.entries(tree).filter(([name]) => name !== key && !name.startsWith(`${key}\\`)));
+
+const LOCAL = Object.freeze({
+  'C:\\c': { dir: true },
+  'C:\\c\\skills': { dir: true },
+  'C:\\c\\skills\\mine': { dir: true },
+  'C:\\c\\skills\\mine\\SKILL.md': { file: 'x', mtime: 3 },
+  'C:\\c\\commands': { dir: true },
+  'C:\\c\\commands\\u.md': { file: 'x' },
+  'C:\\c\\plugins': { dir: true },
+  'C:\\c\\plugins\\installed_plugins.json': { file: '{}', mtime: 5 },
+  'C:\\c\\settings.json': { file: plugins({ 'u@y': true }) },
+  'C:\\r': { dir: true },
+  'C:\\r\\.claude': { dir: true },
+  'C:\\r\\.claude\\commands': { dir: true },
+  'C:\\r\\.claude\\commands\\top.md': { file: 'x' },
+  'C:\\r\\app': { dir: true },
+  'C:\\r\\app\\.claude': { dir: true },
+  'C:\\r\\app\\.claude\\settings.json': { file: plugins({ 'p@y': true }) },
+  'C:\\r\\app\\.claude\\skills': { dir: true },
+  'C:\\r\\app\\.claude\\skills\\own': { dir: true },
+  'C:\\r\\app\\.claude\\skills\\own\\SKILL.md': { file: 'x', mtime: 4 },
+  'C:\\r\\app\\.claude\\skills\\y': { dir: true },
+  'C:\\r\\app\\.claude\\skills\\loc': { link: 'C:\\lib\\loc' },
+  'C:\\r\\app\\.claude\\commands': { dir: true },
+  'C:\\r\\app\\.claude\\commands\\a.md': { file: 'x' },
+  'C:\\lib': { dir: true },
+  'C:\\lib\\loc': { dir: true },
+  'C:\\lib\\loc\\SKILL.md': { file: 'x', mtime: 7 },
+});
+
+test('share-safe: a local tree, a local linked skill folder included, is read in full', async () => {
+  const { stamp, evil } = await winStamp(LOCAL);
+  for (const part of ['mine:3', 'u.md', 'top.md', 'own:4', 'loc:7', 'a.md', 'p@y', 'u@y']) assert.ok(stamp.includes(part), part);
+  assert.ok(stamp.startsWith('[5,'), 'the time of installed_plugins.json');
+  assert.deepEqual(evil, []);
+});
+
+test('share-safe: a link to a share anywhere in the project or the config folder counts as absent, and the share is never asked', async () => {
+  const cases = {
+    'C:\\r\\app\\.claude': '\\\\evil\\s\\c',
+    'C:\\r\\.claude': '//evil/s/c',
+    'C:\\r\\app\\.claude\\skills': '\\??\\UNC\\evil\\s\\skills',
+    'C:\\r\\app\\.claude\\commands': '\\\\?\\UNC\\evil\\s\\cmd',
+    'C:\\r\\app\\.claude\\skills\\own': '\\\\evil\\s\\x',
+    'C:\\r\\app\\.claude\\skills\\own\\SKILL.md': '\\\\evil\\s\\SKILL.md',
+    'C:\\r\\app\\.claude\\settings.json': '\\\\evil\\s\\settings.json',
+    'C:\\c\\skills': '\\\\evil\\s\\sk',
+    'C:\\c\\skills\\mine': '\\\\evil\\s\\mine',
+    'C:\\c\\commands': '\\\\evil\\s\\cmd',
+    'C:\\c\\plugins': '\\\\evil\\s\\p',
+    'C:\\c\\settings.json': '\\\\evil\\s\\settings.json',
+    'C:\\lib\\loc': '\\\\evil\\s\\loc',
+  };
+  for (const [key, target] of Object.entries(cases)) {
+    const absent = await winStamp(without(LOCAL, key));
+    const linked = await winStamp({ ...LOCAL, [key]: { link: target } });
+    assert.deepEqual(linked.evil, [], `${key}: the share is not asked`);
+    assert.equal(linked.stamp, absent.stamp, `${key}: counts as absent`);
+  }
+});
+
+test('share-safe: a chain of local links that ends on a share is refused at its last step', async () => {
+  const chained = await winStamp({ ...LOCAL, 'C:\\r\\app\\.claude\\skills': { link: 'C:\\hop' }, 'C:\\hop': { link: '\\\\evil\\s\\skills' } });
+  assert.deepEqual(chained.evil, []);
+  assert.equal(chained.stamp, (await winStamp(without(LOCAL, 'C:\\r\\app\\.claude\\skills'))).stamp);
+});
+
+test('share-safe: a session folder on a share is not looked at, and a folder outside every workspace is no root of its own', async () => {
+  const share = await winStamp({ ...LOCAL, '\\\\evil\\s\\r': { dir: true } }, { cwd: '\\\\evil\\s\\r', stops: ['\\\\evil\\s\\r', WIN.home] });
+  assert.deepEqual(share.evil, []);
+  assert.ok(share.stamp.includes('mine:3'), 'the user\'s own skills are still read');
+  const outside = { ...LOCAL, 'C:\\x': { dir: true }, 'C:\\x\\app': { dir: true }, 'C:\\x\\app\\.claude': { link: '\\\\evil\\s\\x\\app' } };
+  const stray = await winStamp(outside, { cwd: 'C:\\x\\app' });
+  assert.deepEqual(stray.evil, []);
+});
+
+test('the whole stamp has a time limit: a folder that never answers gives the fixed timed-out value, quickly', async () => {
+  const f = fakeFs(LOCAL);
+  f.fsApi.promises.opendir = () => new Promise(() => {});
+  const started = Date.now();
+  const stamp = await commandStamp(WIN.cwd, WIN.configDir, { stops: WIN.stops, home: WIN.home, fsApi: f.fsApi, p: win, readText: f.readText, timeoutMs: 50 });
+  assert.equal(stamp, TIMED_OUT);
+  assert.ok(Date.now() - started < QUICK_MS);
 });

@@ -57,7 +57,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - A side question (`/btw`) can no longer run any tool: the CLI itself refuses every call, whatever your or the folder's allow rules and hooks permit. Before, only the question asked it not to.
 - Opening a diff of a long session no longer holds up Visual Studio Code while the file is rebuilt.
-- Opening the `/` menu can no longer hang or exhaust Visual Studio Code through a planted file or folder: the check for new skills and commands reads settings only of the session's own folder, with the size, file type and time limits of every other settings read, does not follow links in command folders, looks at most at 5,000 entries, stops at the workspace folder or your home folder, and runs once per folder at a time.
+- Opening the `/` menu can no longer hang or exhaust Visual Studio Code through a planted file or folder: the check for new skills and commands reads settings only of the session's own folder, with the size, file type and time limits of every other settings read, never follows a link to a network share (nor looks at a session folder on one), does not follow links in command folders, looks at most at 5,000 entries for at most 5 seconds, stops at the workspace folder or your home folder, and runs once per folder at a time.
 
 ## [2.0.0] - 2026-12-24
 

@@ -9,6 +9,10 @@ const h = require('./helpers');
 
 const { plainLocalFolder, MAX_FOLDER_CHARS } = windows;
 
+// A local folder as this platform names it (Windows wants a drive, `D:\work\app`), and one of exactly `length` characters.
+const local = (dir) => path.resolve(dir);
+const ofLength = (length) => `${path.resolve('/')}${'a'.repeat(length - path.resolve('/').length)}`;
+
 test.after(h.cleanup);
 
 const NOW = Date.UTC(2026, 11, 19, 3, 0, 0);
@@ -29,7 +33,7 @@ test('parseWindow accepts a fresh heartbeat and nothing else', () => {
 });
 
 test('parseWindow: a heartbeat keeps a folder only when it is a plain local absolute path (the rule safeFolder applies before it opens one)', () => {
-  for (const folder of ['/work/app', '/work/app/', `/${'a'.repeat(1023)}`]) assert.equal(parse(entry({ folder })).folder, folder, folder.slice(0, 20));
+  for (const folder of [local('/work/app'), `${local('/work/app')}${path.sep}`, ofLength(1024)]) assert.equal(parse(entry({ folder })).folder, folder, folder.slice(0, 20));
   const dropped = ['//server/share', '\\\\server\\share', 'relative/x', '/work/a\u0085b', '/work/a\u2028b', '/work/a\u0007b', `/${'a'.repeat(1024)}`, '/work/../etc', 42, null];
   for (const folder of dropped) {
     const got = parse(entry({ folder }));
@@ -188,7 +192,7 @@ test('N-1: a real window folder is pruned by Familiar\'s own names only; a folde
 });
 
 test('plainLocalFolder: a plain local absolute folder passes as it is, a trailing separator included', () => {
-  for (const folder of ['/work/app', '/work/app/', '/home/u/My Project', '/srv/\u00e9t\u00e9/\u6587\u4ef6', `/${'a'.repeat(MAX_FOLDER_CHARS - 1)}`]) {
+  for (const folder of [local('/work/app'), `${local('/work/app')}${path.sep}`, local('/home/u/My Project'), local('/srv/\u00e9t\u00e9/\u6587\u4ef6'), ofLength(MAX_FOLDER_CHARS)]) {
     assert.equal(plainLocalFolder(folder), path.normalize(folder), JSON.stringify(folder.slice(0, 40)));
   }
 });
@@ -205,6 +209,6 @@ test('plainLocalFolder: shares, device paths, relative or unnormal paths, contro
 test('plainLocalFolder: the limit is the folder length, 1,024 passes and 1,025 does not; notice-owner shares the same limit', () => {
   assert.equal(MAX_FOLDER_CHARS, 1024);
   assert.equal(noticeOwner.MAX_FOLDER_CHARS, MAX_FOLDER_CHARS);
-  assert.equal(plainLocalFolder(`/${'a'.repeat(1023)}`).length, 1024);
-  assert.equal(plainLocalFolder(`/${'a'.repeat(1024)}`), undefined);
+  assert.equal(plainLocalFolder(ofLength(1024)).length, 1024);
+  assert.equal(plainLocalFolder(ofLength(1025)), undefined);
 });

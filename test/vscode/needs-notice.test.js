@@ -14,10 +14,12 @@ const { waitFor } = require('./harness');
 test.after(cleanup);
 
 const SID = '00000000-0000-4000-8000-0000000000a1';
+// A local folder as this platform names it (Windows wants a drive).
+const local = (dir) => path.resolve(dir);
 const ROW = { sessionId: SID, name: 'dev/vk/familiar-mobile', summary: 'approve Bash: ls' };
 
 /** Two windows of one machine: `a` and `b`, with their own tabs and focus, beating into one shared folder. */
-function machine({ live = () => true, folderOk = (f) => f, folderA = '/work/vibeskoding' } = {}) {
+function machine({ live = () => true, folderOk = (f) => f, folderA = local('/work/vibeskoding') } = {}) {
   const shared = tempDir('test-needs-notice-');
   const registry = new WindowRegistry(path.join(shared, 'windows.json'));
   const claims = new NoticeClaims(path.join(shared, 'notices'));
@@ -36,7 +38,7 @@ function machine({ live = () => true, folderOk = (f) => f, folderA = '/work/vibe
     win.beat = () => registry.beat({ pid, startKey: `k${pid}`, intervalMs: 5000, sessions: [...win.tabs], focused: win.focused, folder });
     return win;
   };
-  return { a: make(4101, folderA), b: make(4102, '/work/familiar-vscode'), claims, shared };
+  return { a: make(4101, folderA), b: make(4102, local('/work/familiar-vscode')), claims, shared };
 }
 
 /** Both windows see the session start to wait, as their polls would. */
@@ -69,7 +71,7 @@ test('the tab is in window A, the user is in window B: only B tells, names A, an
   assert.equal(m.b.shown[0].button, GO);
   assert.match(m.b.shown[0].text, /needs input: approve Bash: ls\. It is open in another window \(vibeskoding\)\./);
   await waitFor(() => m.b.asked.length === 1, 'the request to window A');
-  assert.deepEqual(m.b.asked, [{ to: 4101, folder: '/work/vibeskoding', sessionId: SID }]);
+  assert.deepEqual(m.b.asked, [{ to: 4101, folder: local('/work/vibeskoding'), sessionId: SID }]);
   assert.deepEqual(m.b.opened, [], 'never a second tab');
 });
 
@@ -153,13 +155,13 @@ test('claims: two windows that both think they tell: one wins; a claim of a wind
 
 test('registry: a heartbeat carries the tabs, the focus and the folder; malformed ones are dropped, the beat itself stays valid', async () => {
   const registry = new WindowRegistry(path.join(tempDir('test-needs-reg-'), 'windows.json'));
-  await registry.beat({ pid: 5001, startKey: 'k', intervalMs: 5000, sessions: [SID], focused: true, folder: '/work/x' });
+  await registry.beat({ pid: 5001, startKey: 'k', intervalMs: 5000, sessions: [SID], focused: true, folder: local('/work/x') });
   await registry.beat({ pid: 5002, startKey: 'k', intervalMs: 5000, sessions: ['not-an-id'], focused: 'yes', folder: 'relative/x' });
   const seen = await registry.others(1);
   const byPid = Object.fromEntries(seen.map((w) => [w.pid, w]));
   assert.deepEqual(byPid[5001].sessions, [SID]);
   assert.equal(byPid[5001].focused, true);
-  assert.equal(byPid[5001].folder, '/work/x');
+  assert.equal(byPid[5001].folder, local('/work/x'));
   assert.equal(byPid[5002].sessions, undefined);
   assert.equal(byPid[5002].focused, undefined);
   assert.equal(byPid[5002].folder, undefined);
@@ -213,7 +215,8 @@ test('safeFolder: a plain local absolute folder that exists or is known; never a
   const real = tempDir('test-needs-folder-');
   const exists = async (dir) => dir === real;
   assert.equal(await safeFolder(real, { isDirectory: exists }), real);
-  assert.equal(await safeFolder('/work/known', { known: ['/work/known'] }), '/work/known');
+  const known = local('/work/known');
+  assert.equal(await safeFolder(known, { known: [known] }), known);
   const refused = [
     '//server/share/x', '\\\\server\\share', '/??/C:/x', 'relative/x', './x', '', '/work/../etc', '/work/a\u0000b', '/work/a\nb', '/work/a\u202eb',
     `/${'a'.repeat(MAX_FOLDER_CHARS)}`, undefined, null, 42, ['/work/known'], { toString: () => '/work/known' },

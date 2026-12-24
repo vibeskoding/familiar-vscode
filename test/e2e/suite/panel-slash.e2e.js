@@ -60,8 +60,9 @@ describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {
   async function closeScreen(command, row) {
     await waitFor('the screen to open', () => screenOpen(row), { timeoutMs: SEND_BOUND_MS });
     const shown = await waitFor('the session\'s own terminal in front', () => {
+      // By this session's name: the active terminal can still be the one an earlier test left, already disposed.
       const front = vscode.window.activeTerminal;
-      return front && front.name.startsWith(OWN_ATTACH) ? front : undefined;
+      return front && front.name === `${OWN_ATTACH}${row.name}` && front.exitStatus === undefined ? front : undefined;
     }, { timeoutMs: SEND_BOUND_MS });
     await waitFor('the reason', async () => (await notice(page)).startsWith(`${command} opened a screen`), { timeoutMs: SEND_BOUND_MS });
     shown.sendText(ESC, false);

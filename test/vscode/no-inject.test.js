@@ -203,7 +203,10 @@ test('P8 a needs-input notification whose Open button is pressed opens only the 
     await waitFor(() => t.stub.calls.length >= 1, 'the first listing');
     t.rows.push(job(1, { cwd: other, state: 'blocked', status: 'waiting', pid: DEAD_PID, waitingFor: 'dialog open' }));
     await t.command('familiar.refresh');
-    await waitFor(() => t.run.fake.state.panels.length === 1, 'the Familiar panel opened');
+    await waitFor(() => t.run.fake.state.panels.length === 1, 'the Familiar panel opened').catch((error) => {
+      // What the window said and ran instead (a failure seen on the Windows runner only).
+      throw new Error(`${error.message}: ${JSON.stringify({ info: t.messages('info'), warning: t.messages('warning'), error: t.messages('error'), calls: t.stub.calls })}`);
+    });
     assert.deepEqual(t.started(), []);
     assert.deepEqual(t.run.fake.state.opened, []);
     assert.deepEqual(t.run.fake.state.terminals, []);

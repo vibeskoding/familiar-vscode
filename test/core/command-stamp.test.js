@@ -312,7 +312,10 @@ test('the whole stamp has a time limit: a folder that never answers gives the fi
   const f = fakeFs(LOCAL);
   f.fsApi.promises.opendir = () => new Promise(() => {});
   const started = Date.now();
-  const stamp = await commandStamp(WIN.cwd, WIN.configDir, { stops: WIN.stops, home: WIN.home, fsApi: f.fsApi, p: win, readText: f.readText, timeoutMs: 50 });
+  // The deadline's timer does not hold a process open, and this folder never answers: the test holds it.
+  const hold = setInterval(() => {}, QUICK_MS);
+  const stamp = await commandStamp(WIN.cwd, WIN.configDir, { stops: WIN.stops, home: WIN.home, fsApi: f.fsApi, p: win, readText: f.readText, timeoutMs: 50 })
+    .finally(() => clearInterval(hold));
   assert.equal(stamp, TIMED_OUT);
   assert.ok(Date.now() - started < QUICK_MS);
 });

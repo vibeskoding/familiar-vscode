@@ -107,14 +107,38 @@ function serverOf(name, raw, scope) {
 /** The CLI keeps its state file beside the default config folder, and inside one that was moved. */
 const stateFile = (configDir, home = os.homedir(), p = path) => (p.resolve(configDir) === p.join(home, '.claude') ? p.join(home, '.claude.json') : p.join(configDir, '.claude.json'));
 
-/** The MCP servers the settings name for this folder: user, local (state file) and project (.mcp.json, trusted only). */
-async function mcpServers({ configDir, cwd, trusted = false, fsApi = fs, p = path, home = os.homedir() }) {
+const namesIn = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
+
+/**
+ * The approval of each server of a project's .mcp.json as the settings files hold it (settings-reference.md, read 2026-12-24): a name in any
+ * `disabledMcpjsonServers` is rejected, whatever approves it; else `enableAllProjectMcpServers: true` or a name in any `enabledMcpjsonServers` approves it;
+ * else it waits for the CLI's approval dialog. `(name) => 'rejected' | 'approved' | 'pending'`. O(entries) to build, O(1) per name.
+ */
+function approvalOf(files) {
+  const rejected = new Set();
+  const approved = new Set();
+  let all = false;
+  for (const { json } of files) {
+    if (!json) continue;
+    for (const name of namesIn(json.disabledMcpjsonServers)) rejected.add(name);
+    for (const name of namesIn(json.enabledMcpjsonServers)) approved.add(name);
+    if (json.enableAllProjectMcpServers === true) all = true;
+  }
+  return (name) => (rejected.has(name) ? 'rejected' : all || approved.has(name) ? 'approved' : 'pending');
+}
+
+/**
+ * The MCP servers the settings name for this folder: user, local (state file) and project (.mcp.json, trusted only). `files` are the settings files
+ * (`settingsFiles`); a project server carries its `approval` from them. Whether a server connected is known only to the running CLI and is not read.
+ */
+async function mcpServers({ configDir, cwd, trusted = false, files = [], fsApi = fs, p = path, home = os.homedir() }) {
   const [kept] = await filesWithin([stateFile(configDir, home, p)], [configDir, home], { fsApi, p });
   const state = kept && await readObject(kept, STATE_MAX_BYTES);
   const project = state && isObject(state.projects) && cwd && isObject(state.projects[cwd]) ? state.projects[cwd] : {};
   const [shared] = await projectFiles(cwd, trusted, ['.mcp.json'], { fsApi, p, home });
   const sources = [['user', state && state.mcpServers], ['local', project.mcpServers], ['project', shared && ((await readObject(shared)) || {}).mcpServers]];
-  return sources.flatMap(([scope, servers]) => (isObject(servers) ? Object.entries(servers).map(([name, raw]) => serverOf(name, raw, scope)) : []));
+  const approval = approvalOf(files);
+  return sources.flatMap(([scope, servers]) => (isObject(servers) ? Object.entries(servers).map(([name, raw]) => ({ ...serverOf(name, raw, scope), ...(scope === 'project' ? { approval: approval(name) } : {}) })) : []));
 }
 
 /** `[{ scope, file, keys: [{ key, value }] }]`: `value` is null for a setting that is only named. */

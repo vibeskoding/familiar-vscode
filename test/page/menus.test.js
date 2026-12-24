@@ -150,7 +150,7 @@ test('the @ list: the file name is the label, its folder the muted hint, a folde
   const page = await open();
   try {
     await page.evaluate("(() => { const t = document.getElementById('cmp-text'); t.focus(); t.value = '@p'; t.setSelectionRange(2, 2); t.dispatchEvent(new Event('input', { bubbles: true })); })(), true");
-    await page.post({ type: 'composer.mentions', seq: 1, items: [{ path: 'src/parser.js', dir: false }, { path: 'media/pic.png', dir: false }, { path: 'src', dir: true }, { path: 'README.md', dir: false }] });
+    await page.post({ type: 'composer.mentions', seq: 1, items: [{ path: 'src/parser.js', dir: false, name: 'parser.js', hint: 'src' }, { path: 'media/pic.png', dir: false, name: 'pic.png', hint: 'media' }, { path: 'src', dir: true, name: 'src', hint: '' }, { path: 'README.md', dir: false, name: 'README.md', hint: '' }] });
     await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the file list' });
     const rows = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].map((r) => [r.children[1].textContent, r.children[2].textContent, r.querySelector('use').getAttribute('href')])");
     assert.deepEqual(rows, [['parser.js', 'src', '#ci-file'], ['pic.png', 'media', '#ci-file-media'], ['src', '', '#ci-folder'], ['README.md', '', '#ci-file']]);

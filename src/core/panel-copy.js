@@ -484,7 +484,7 @@ const WEBVIEW_KEYS = Object.freeze([
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['rew.', 'trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.', 'queue.', 'render.']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['rew.', 'trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.', 'queue.', 'render.', 'cv.']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

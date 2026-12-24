@@ -14,7 +14,8 @@ const { route } = require('../core/command-routes');
 const { classify, CLASS } = require('../core/input-commands');
 const { firstLine } = require('../core/rewind-screen');
 const capabilities = require('../core/cli-capabilities');
-const { copy } = require('../core/panel-copy');
+const { copy, COPY } = require('../core/panel-copy');
+const { shortTime, fullTime } = require('../core/chat-history');
 const { isTrusted } = require('./cli');
 
 /** The sizes the CLI's own /autocompact slider offers. */
@@ -24,10 +25,29 @@ const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', history: 
 const SHOWN_CHARS = 2000;
 /** Views that act on a session that has run: a chat that is still starting says so instead. */
 const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']);
+/** The name and glyph of each view (command-view.js draws only glyphs it knows). */
+const META = Object.freeze({
+  rewind: ['rewind', 'cv-rewind'], mcp: ['mcp', 'cv-plug'], hooks: ['hooks', 'cv-hook'], config: ['config', 'cv-sliders'], permissions: ['permissions', 'shield-check'],
+  usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'], autocompact: ['autocompact', 'cv-compress'],
+  fast: ['fast', 'cv-forward'], copy: ['copy', 'copy'], context: ['context', 'cv-gauge'], terminal: ['terminal', 'terminal'],
+});
+/** A view that is not drawn this long after the command shows its frame with placeholder rows meanwhile (ms). */
+const LOADING_AFTER_MS = 150;
+const TONES = Object.freeze({ allow: 'ok', ask: 'warn', deny: 'error' });
+const APPROVAL_TONES = Object.freeze({ approved: 'ok', rejected: 'error', pending: 'warn' });
 
 const short = (file, home = os.homedir()) => (file === home || file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
 const tokens = (n) => (n >= 1000000 && n % 100000 === 0 ? `${n / 1000000}m` : `${Math.round(n / 1000)}k`);
 const cut = (text) => String(text).slice(0, SHOWN_CHARS);
+const metaOf = (view) => (META[view] ? { heading: copy(`cmd.title.${META[view][0]}`), icon: META[view][1] } : {});
+/** A permission mode by its name in the panel, or as the file writes it when the panel has no name for it. */
+const modeName = (mode) => (Object.prototype.hasOwnProperty.call(COPY, `mode.${mode}`) ? copy(`mode.${mode}`) : mode);
+/** The scope of a settings file as a badge of a row. */
+const scopeChip = (scope) => ({ text: copy(`cmd.scope.short.${scope}`), tone: 'scope' });
+/** The context row: the figures as text, and the meter the page draws from them. */
+const contextRow = (usage) => (usage
+  ? { label: copy('cmd.context.used'), value: copy('cmd.context.figures', { used: tokens(usage.used), limit: tokens(usage.limit) }), meter: { used: usage.used, limit: usage.limit } }
+  : { label: copy('cmd.context.used'), value: copy('cmd.unknown') });
 
 class PanelCommands {
   /**
@@ -65,19 +85,49 @@ class PanelCommands {
   }
 
   async open(entry, name, view) {
-    if (NEEDS_SESSION.has(view) && this.starting(entry)) return this.show(entry, name, { note: copy('cmd.starting') });
-    if (view === 'context' && !this.facts(entry).tokens) return this.show(entry, name, { note: copy('cmd.context.none') });
+    if (NEEDS_SESSION.has(view) && this.starting(entry)) return this.show(entry, name, { note: copy('cmd.starting'), icon: 'info' });
+    if (view === 'context' && !this.facts(entry).tokens) return this.show(entry, name, { note: copy('cmd.context.none'), ...metaOf('context') });
     if (PAGE_TARGETS[view]) return this.post(entry, protocol.message('command.open', { target: PAGE_TARGETS[view] }));
     if (view === 'agents' || view === 'tasks') return this.composer.eventAction(entry, menu.find('agents'), 'agents', view === 'tasks' ? 'tasks' : '');
     if (view === 'changes') return this.openChanges(entry);
     if (view === 'export') return this.composer.exportSession(entry);
     if (view === 'addDir') return this.pickFolder(entry);
-    if (view === 'copy') return this.show(entry, name, { note: copy('cmd.copy') });
-    return this.show(entry, name, await this[view](entry));
+    if (view === 'copy') return this.show(entry, name, { note: copy('cmd.copy'), ...metaOf('copy') });
+    return this.read(entry, name, view);
   }
 
-  /** Post the view of `/name`: `{ note?, sections?, buttons? }`, where a row or a button may carry a `run` that the host keeps. */
-  show(entry, name, { note, sections = [], buttons = [] }) {
+  /**
+   * Read the view `view` and show it. When the reading takes longer than LOADING_AFTER_MS the page shows the view's frame meanwhile; a reading
+   * that fails then shows the failure in that frame, and otherwise goes to the caller (a note under the box, as before).
+   */
+  async read(entry, name, view) {
+    this.seq += 1;
+    const seq = this.seq;
+    const meta = metaOf(view);
+    let loading = false;
+    const timer = setTimeout(() => {
+      loading = true;
+      this.post(entry, protocol.message('command.loading', { seq, title: `/${name}`, ...meta }));
+    }, LOADING_AFTER_MS);
+    let body;
+    try {
+      body = await this[view](entry);
+    } catch (err) {
+      if (!loading) throw err;
+      body = { note: copy('cmd.failed', { command: `/${name}` }), tone: 'error' };
+    } finally {
+      clearTimeout(timer);
+    }
+    // A newer command was shown meanwhile: this one is not drawn over it.
+    if (this.seq !== seq) return undefined;
+    return this.show(entry, name, { ...meta, ...body }, seq);
+  }
+
+  /**
+   * Post the view of `/name`: `{ note?, sections?, buttons?, heading?, icon?, tone? }`, where a row or a button may carry a `run` that the host
+   * keeps. `seq` is the number a loading frame of the same view already showed.
+   */
+  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone }, seq) {
     const actions = [];
     const keep = (thing) => {
       const { run, ...shown } = thing;
@@ -85,9 +135,13 @@ class PanelCommands {
       actions.push(run);
       return { ...shown, action: actions.length - 1 };
     };
-    this.seq += 1;
-    const message = { seq: this.seq, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep), ...(note ? { note } : {}) };
-    this.views.set(entry, { seq: this.seq, actions });
+    if (seq === undefined) this.seq += 1;
+    const id = seq === undefined ? this.seq : seq;
+    const message = {
+      seq: id, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep),
+      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}),
+    };
+    this.views.set(entry, { seq: id, actions });
     this.post(entry, protocol.message('command.view', message));
   }
 
@@ -116,7 +170,7 @@ class PanelCommands {
 
   terminalOnly(entry, name, why) {
     const note = this.starting(entry) ? `${copy(`cmd.why.${why}`)}. ${copy('cmd.starting')}` : copy(`cmd.why.${why}`);
-    this.show(entry, name, { note, buttons: [this.inTerminal(entry, name)] });
+    this.show(entry, name, { note, buttons: [this.inTerminal(entry, name)], ...metaOf('terminal') });
   }
 
   /** The folder the session works in now, and whether its project files may be read. */
@@ -149,23 +203,33 @@ class PanelCommands {
     const tx = entry.tx;
     const prompts = tx && tx.inited ? await tx.session.prompts() : [];
     const { epoch } = tx ? tx.session : {};
-    const rows = prompts.map(({ item, text }) => ({ label: cut(firstLine(text)), run: () => this.rewinder.ask(entry, { epoch, item }) }));
-    return { note: copy(rows.length ? 'cmd.rewind.pick' : 'cmd.rewind.none'), sections: [{ rows }] };
+    const now = Date.now();
+    const rows = prompts.map(({ item, text, at }, k) => ({
+      label: cut(firstLine(text)), n: prompts.length - k, ...(at ? { time: shortTime(at, now), tip: fullTime(at) } : {}), run: () => this.rewinder.ask(entry, { epoch, item }),
+    }));
+    // The point the conversation is at: where a rewind starts from, never a target.
+    const current = { label: copy('cmd.rewind.now'), hint: copy('cmd.rewind.nowHint'), current: true, chips: [{ text: copy('cmd.rewind.current'), tone: 'info' }] };
+    return { note: copy(rows.length ? 'cmd.rewind.pick' : 'cmd.rewind.none'), sections: [{ rows: rows.length ? [current, ...rows] : [] }] };
   }
 
   async autocompact(entry) {
     const { modelRaw, tokens: usage, model } = this.facts(entry);
     const held = data.autocompactOf(await data.settingsFiles(await this.folder(entry)), modelRaw);
     const window = (value) => (value === undefined ? copy('cmd.autocompact.auto') : tokens(value));
+    const now = held.model !== undefined ? held.model : held.all;
     const rows = [
-      { label: model ? copy('cmd.autocompact.model', { model }) : copy('cmd.autocompact.thisModel'), value: window(held.model !== undefined ? held.model : held.all) },
+      { label: model ? copy('cmd.autocompact.model', { model }) : copy('cmd.autocompact.thisModel'), value: window(now) },
       ...(held.all === undefined ? [] : [{ label: copy('cmd.autocompact.all'), value: tokens(held.all) }]),
-      ...(usage ? [{ label: copy('cmd.context.used'), value: copy('cmd.context.figures', { used: tokens(usage.used), limit: tokens(usage.limit) }) }] : []),
+      ...(usage ? [contextRow(usage)] : []),
     ];
+    const group = copy('cmd.autocompact.window');
     return {
       note: copy('cmd.autocompact.note'),
       sections: [{ rows }],
-      buttons: WINDOWS.map((size) => ({ label: size === 'auto' ? copy('cmd.autocompact.setAuto') : copy('cmd.autocompact.set', { size }), run: () => this.composer.runCommand(entry, `autocompact ${size}`) })),
+      buttons: WINDOWS.map((size) => ({
+        label: size === 'auto' ? copy('cmd.autocompact.setAuto') : copy('cmd.autocompact.set', { size }), short: size === 'auto' ? copy('cmd.autocompact.auto') : size, group,
+        current: size === 'auto' ? now === undefined : now !== undefined && tokens(now) === size, run: () => this.composer.runCommand(entry, `autocompact ${size}`),
+      })),
     };
   }
 
@@ -176,15 +240,13 @@ class PanelCommands {
     const unavailable = caps && caps.fast && !caps.fast.available;
     const rows = [{ label: copy('menu.fast'), value: typeof state === 'boolean' ? copy(state ? 'cmd.on' : 'cmd.off') : copy('cmd.unknown') }];
     if (unavailable) return { note: copy(caps.fast.reason ? 'menu.fast.account' : 'menu.fast.model'), sections: [{ rows }] };
-    return { sections: [{ rows }], buttons: ['on', 'off'].map((v) => ({ label: copy(`cmd.fast.${v}`), run: () => this.composer.runCommand(entry, `fast ${v}`) })) };
+    const group = copy('menu.fast');
+    return { sections: [{ rows }], buttons: ['on', 'off'].map((v) => ({ label: copy(`cmd.fast.${v}`), short: copy(`cmd.${v}`), group, current: typeof state === 'boolean' && state === (v === 'on'), run: () => this.composer.runCommand(entry, `fast ${v}`) })) };
   }
 
   async usage(entry) {
     const { tokens: usage, model } = this.facts(entry);
-    const rows = [
-      { label: copy('cmd.model'), value: model || copy('cmd.unknown') },
-      { label: copy('cmd.context.used'), value: usage ? copy('cmd.context.figures', { used: tokens(usage.used), limit: tokens(usage.limit) }) : copy('cmd.unknown') },
-    ];
+    const rows = [{ label: copy('cmd.model'), value: model || copy('cmd.unknown') }, contextRow(usage)];
     return { note: copy('cmd.usage.note'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'usage', 'cmd.usage.open')] };
   }
 
@@ -192,18 +254,19 @@ class PanelCommands {
     const facts = this.facts(entry);
     const { cwd } = await this.folder(entry);
     const value = (v) => v || copy('cmd.unknown');
+    const row = ([key, v, extra = {}]) => ({ label: copy(key), value: value(v), ...(v ? extra : {}) });
     const rows = [
       ['cmd.model', facts.model], ['cmd.effort', facts.effort], ['cmd.mode', facts.mode && copy(`mode.${facts.mode}`)],
-      ['cmd.context.used', facts.tokens && copy('cmd.context.figures', { used: tokens(facts.tokens.used), limit: tokens(facts.tokens.limit) })],
-      ['cmd.folder', cwd && short(cwd)], ['cmd.session', entry.state.sessionId], ['cmd.cli', facts.agentVersion], ['cmd.extension', facts.version],
-    ].map(([key, v]) => ({ label: copy(key), value: value(v) }));
+    ].map(row).concat([contextRow(facts.tokens)], [
+      ['cmd.folder', cwd && short(cwd), { monoValue: true }], ['cmd.session', entry.state.sessionId, { monoValue: true }], ['cmd.cli', facts.agentVersion, { monoValue: true }], ['cmd.extension', facts.version, { monoValue: true }],
+    ].map(row));
     return { note: copy('cmd.status.note'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'status', 'cmd.status.open')] };
   }
 
   async help() {
     const snapshot = this.composer.snapshot();
     const commands = snapshot ? snapshot.commands : [];
-    const rows = commands.map((c) => ({ label: `/${c.name}`, hint: cut(c.description || '') }));
+    const rows = commands.map((c) => ({ label: `/${c.name}`, hint: cut(c.description || ''), mono: true }));
     return { note: copy(rows.length ? 'cmd.help.note' : 'cmd.help.none'), sections: [{ rows }] };
   }
 
@@ -212,8 +275,13 @@ class PanelCommands {
     const files = await data.settingsFiles(at);
     const { rules, modes } = data.permissionsOf(files);
     const { mode } = this.facts(entry);
-    const now = [{ label: copy('cmd.mode'), value: mode ? copy(`mode.${mode}`) : copy('cmd.unknown') }, ...modes.map((m) => ({ label: copy('cmd.permissions.default', { scope: copy(`cmd.scope.${m.scope}`) }), value: m.mode }))];
-    const sections = ['allow', 'ask', 'deny'].map((kind) => ({ heading: copy(`cmd.permissions.${kind}`), rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), value: copy(`cmd.scope.${r.scope}`) })) }));
+    const now = [
+      { label: copy('cmd.mode'), value: mode ? copy(`mode.${mode}`) : copy('cmd.unknown'), icon: 'shield-check' },
+      ...modes.map((m) => ({ label: copy('cmd.permissions.default', { scope: copy(`cmd.scope.${m.scope}`) }), value: modeName(m.mode) })),
+    ];
+    const sections = ['allow', 'ask', 'deny'].map((kind) => ({
+      heading: copy(`cmd.permissions.${kind}`), tone: TONES[kind], rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)] })),
+    }));
     return {
       note: copy(rules.length ? 'cmd.permissions.note' : 'cmd.permissions.none'),
       sections: [{ rows: now }, ...sections],
@@ -224,29 +292,34 @@ class PanelCommands {
   async memory(entry) {
     const at = await this.folder(entry);
     const files = await data.memoryFiles(at);
-    const rows = files.map(({ kind, file }) => ({ label: short(file), hint: copy(`cmd.memory.${kind}`), run: this.openFile(entry, at, file) }));
+    const rows = files.map(({ kind, file }) => ({ label: short(file), hint: copy(`cmd.memory.${kind}`), icon: 'file', mono: true, run: this.openFile(entry, at, file) }));
     return { note: copy(rows.length ? 'cmd.memory.note' : 'cmd.memory.none'), sections: [{ rows }] };
   }
 
   async mcp(entry) {
-    const servers = await data.mcpServers(await this.folder(entry));
-    const rows = servers.map((s) => ({ label: s.name, value: s.transport, hint: [copy(`cmd.scope.${s.scope}`), s.target].filter(Boolean).join(' · ') }));
+    const at = await this.folder(entry);
+    const servers = await data.mcpServers({ ...at, files: await data.settingsFiles(at) });
+    const rows = servers.map((s) => ({
+      label: s.name, hint: s.target, icon: s.transport === 'stdio' ? 'cv-server' : 'globe',
+      chips: [{ text: s.transport }, ...(s.approval ? [{ text: copy(`cmd.mcp.${s.approval}`), tone: APPROVAL_TONES[s.approval] }] : []), scopeChip(s.scope)],
+    }));
     return { note: copy(rows.length ? 'cmd.mcp.note' : 'cmd.mcp.none'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'mcp', 'cmd.mcp.open')] };
   }
 
   async hooks(entry) {
     const at = await this.folder(entry);
     const files = await data.settingsFiles(at);
-    const rows = data.hooksOf(files).map((h) => ({ label: h.event, value: h.types.join(', '), hint: [copy(`cmd.scope.${h.scope}`), h.matcher].filter(Boolean).join(' · ') }));
+    const rows = data.hooksOf(files).map((h) => ({ label: h.event, hint: h.matcher, icon: 'cv-hook', chips: [...h.types.map((type) => ({ text: type })), scopeChip(h.scope)] }));
     return { note: copy(rows.length ? 'cmd.hooks.note' : 'cmd.hooks.none'), sections: [{ rows }], buttons: this.openButtons(entry, at, files) };
   }
 
   async config(entry) {
     const at = await this.folder(entry);
     const files = await data.settingsFiles(at);
+    const hidden = { text: copy('cmd.config.hidden'), icon: 'cv-lock', tone: 'muted' };
     const sections = data.configOf(files).map(({ scope, keys }) => ({
       heading: copy(`cmd.scope.${scope}`),
-      rows: keys ? keys.map(({ key, value }) => ({ label: key, value: value === null ? copy('cmd.config.hidden') : value })) : [{ label: copy('cmd.config.unreadable') }],
+      rows: keys ? keys.map(({ key, value }) => (value === null ? { label: key, mono: true, chips: [hidden] } : { label: key, mono: true, value })) : [{ label: copy('cmd.config.unreadable'), icon: 'error', tone: 'error' }],
     }));
     return { note: copy(files.length ? 'cmd.config.note' : 'cmd.config.none'), sections, buttons: this.openButtons(entry, at, files) };
   }

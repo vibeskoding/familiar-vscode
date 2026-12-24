@@ -139,7 +139,7 @@ test('the mention row keeps the list the @ asks for: the reply opens it and Ente
     await openMenu(page);
     await click(page, '#cmp-opt-mention');
     const asked = sent.find((m) => m.type === 'composer.mention');
-    await page.post({ type: 'composer.mentions', seq: asked.seq, items: [{ path: 'src/a.js', dir: false }] });
+    await page.post({ type: 'composer.mentions', seq: asked.seq, items: [{ path: 'src/a.js', dir: false, name: 'a.js', hint: 'src' }] });
     await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the file list' });
     await press(page, 'Enter');
     assert.equal(await value(page), '@src/a.js ');

@@ -696,8 +696,9 @@ const sqTokens = require('./sq-tokens');
 const agentsTokens = require('./agents-tokens');
 const diagramTokens = require('./diagram-tokens');
 const digestTokens = require('./digest-tokens');
+const commandTokens = require('./command-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS, ...diagramTokens.SIZES, ...diagramTokens.COLOURS, ...digestTokens.SIZES, ...digestTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS, ...diagramTokens.SIZES, ...diagramTokens.COLOURS, ...digestTokens.SIZES, ...digestTokens.COLOURS, ...commandTokens.SIZES, ...commandTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 

@@ -97,7 +97,13 @@ const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
 /** Host to webview. The `object` entries are built by the host from its own tables. */
 const OUTBOUND = Object.freeze({
   // The view of a command: `rows` of a section and `buttons` carry `action`, the number the page posts back; the host owns what it does.
-  'command.view': { seq: { int: [0, 1e9] }, title: { string: 200 }, note: { optional: { string: 2000 } }, sections: { array: 'object', max: MAX_MENU_SECTIONS }, buttons: { array: 'object', max: MAX_MENU_SECTIONS } },
+  // `heading` is the view's name beside the command, `icon` the name of its glyph (the page draws only names it knows), `tone` marks a view that failed.
+  'command.view': {
+    seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } }, tone: { optional: { enum: ['error'] } },
+    note: { optional: { string: 2000 } }, sections: { array: 'object', max: MAX_MENU_SECTIONS }, buttons: { array: 'object', max: MAX_MENU_SECTIONS },
+  },
+  // A view that takes a moment to read: the page shows its frame with placeholder rows until the `command.view` of the same `seq` arrives.
+  'command.loading': { seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } } },
   // Open one of the page's own controls (the pickers, History, the context card).
   'command.open': { target: { enum: ['model', 'effort', 'history', 'focus', 'context', 'mode'] } },
   'composer.session': {
@@ -129,7 +135,7 @@ const OUTBOUND = Object.freeze({
   'composer.thumb': { id: { string: MAX_ID_CHARS }, mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
   // The picture behind `[Image #n]` of a waiting bubble, for a page that does not hold its thumbnail (a reload, an item the host held).
   'input.picture': { clientId: { string: MAX_CLIENT_ID_CHARS }, n: { int: [0, 1e9] }, mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
-  'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
+  'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS }, pending: { optional: 'boolean' } },
   // The outcome of one `composer.cacheTtl`: the lifetime asked for and whether the settings file holds it now; the reason of a failure is the notice that came before.
   'composer.cacheTtlResult': { ttl: { enum: ['5m', '1h'] }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close'] } } },

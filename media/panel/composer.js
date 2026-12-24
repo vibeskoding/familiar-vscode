@@ -1378,31 +1378,31 @@
     post('composer.mention', { seq: mentionSeq, query });
   }
 
-  /** `a/b/c.js` to `{ name: 'c.js', parent: 'a/b' }`; a path without a slash has no parent; a folder's trailing slash is not part of its name. */
-  function splitPath(raw) {
-    const path = raw.replace(/\/+$/, '') || raw;
-    const at = path.lastIndexOf('/');
-    return at < 0 ? { name: path, parent: '' } : { name: path.slice(at + 1) || path, parent: path.slice(0, at) };
-  }
-
   /** The file's glyph: the extension host exposes no file icon theme to a page, so the codicon of its kind (folder, picture, file). */
   function mentionIcon(item) {
     if (item.dir) return 'folder';
     return IMAGE_EXTENSION.test(item.path) ? 'file-media' : 'file';
   }
 
-  function showMentions(items) {
+  /** The host's entries, each with its glyph, its name and its folder; `pending` while the folder is still being read (more will come). */
+  function showMentions(items, pending) {
     if (!mentionState) return;
+    // The same question answered again keeps the row the arrows were on.
+    const held = popKind === 'mention' && mentionState.answered ? options()[active] : undefined;
     openPop('mention');
-    const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mention.aria') } });
+    mentionState.answered = true;
+    const list = h('ul', { cls: 'cmp-list cmp-files', attrs: { role: 'listbox', 'aria-label': t('cmp.mention.aria') } });
+    let keep = 0;
     for (const item of items) {
-      if (!isObject(item) || typeof item.path !== 'string') continue;
-      const { name, parent } = splitPath(item.path);
-      list.append(row({ id: `m${list.children.length}`, iconName: mentionIcon(item), label: name, hint: parent, run: () => chooseMention(item) }));
+      if (!isObject(item) || typeof item.path !== 'string' || typeof item.name !== 'string' || !item.name) continue;
+      const node = row({ id: `m${list.children.length}`, iconName: mentionIcon(item), label: item.name, hint: typeof item.hint === 'string' ? item.hint : '', run: () => chooseMention(item) });
+      node.dataset.path = item.path;
+      if (held && held.dataset.path === item.path) keep = list.children.length;
+      list.append(node);
     }
-    if (!list.children.length) list.append(h('li', { cls: 'cmp-note-row', text: t('cmp.mention.none'), attrs: { role: 'presentation' } }));
+    if (!list.children.length) list.append(h('li', { cls: 'cmp-note-row', text: t(pending ? 'cmp.mention.reading' : 'cmp.mention.none'), attrs: { role: 'presentation' } }));
     el.pop.replaceChildren(list);
-    setActive(0);
+    setActive(keep);
   }
 
   function chooseMention(item) {
@@ -1926,7 +1926,7 @@
       if (typeof msg.id === 'string' && typeof msg.mime === 'string' && typeof msg.data === 'string') makeThumb(msg.id, msg.mime, msg.data);
     },
     'composer.mentions': (msg) => {
-      if (mentionState && msg.seq === mentionState.seq && Array.isArray(msg.items)) showMentions(msg.items);
+      if (mentionState && msg.seq === mentionState.seq && Array.isArray(msg.items)) showMentions(msg.items, msg.pending === true);
     },
     'composer.notice': (msg) => {
       if (msg.tone === 'error') {

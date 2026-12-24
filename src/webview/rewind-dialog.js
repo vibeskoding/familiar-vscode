@@ -14,17 +14,21 @@ function mountRewind({ root, post, t, announce }) {
   let dialog;
   let asked;
 
+  // The command views' frame (command-view.js): a title row with the rewind glyph, the content, the buttons in a footer.
   function build() {
-    const title = h('h2', { class: 'agt-title', id: 'rw-title', text: t('rew.title') });
-    const close = h('button', { type: 'button', class: 'icon-button agt-close', 'aria-label': t('rew.close'), title: t('rew.close') });
+    const title = h('h2', { class: 'cv-title', id: 'rw-title' }, h('span', { class: 'cv-name', text: t('rew.title') }));
+    const close = h('button', { type: 'button', class: 'icon-button agt-close cv-close', 'aria-label': t('rew.close'), title: t('rew.close') });
     close.append(markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
-    const body = h('div', { class: 'agt-scroll qi-body' });
-    const box = h('div', { class: 'agt-dialog qi-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rw-title', tabindex: '-1' }, h('div', { class: 'agt-head' }, title, close), body);
+    const tile = markup(h('span', { class: 'cv-tile', 'aria-hidden': 'true', 'data-hue': 'blue' }), svg('cv-rewind'));
+    const body = h('div', { class: 'agt-scroll cv-body rw-body' });
+    const foot = h('div', { class: 'cv-foot', hidden: true });
+    const box = h('div', { class: 'agt-dialog qi-dialog cv-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rw-title', tabindex: '-1' },
+      h('div', { class: 'cv-head' }, tile, h('div', { class: 'cv-titles' }, title), close), body, foot);
     const layer = h('div', { class: 'agt-layer rw-layer', hidden: true }, box);
     root.append(layer);
     const modal = createModal({ root, layer, dialog: box, fallback: () => document.getElementById('cmp-text'), onHide: () => { asked = undefined; } });
     close.addEventListener('click', () => modal.hide());
-    return { modal, body, box };
+    return { modal, body, box, foot };
   }
 
   const button = (key, extra, run) => {
@@ -32,7 +36,11 @@ function mountRewind({ root, post, t, announce }) {
     node.addEventListener('click', run);
     return node;
   };
-  const buttons = (...nodes) => h('div', { class: 'qi-buttons' }, ...nodes);
+  /** The footer holds `nodes`, the buttons of the step shown. */
+  const buttons = (...nodes) => {
+    dialog.foot.replaceChildren(...nodes);
+    dialog.foot.hidden = false;
+  };
   const quoteOf = (text) => h('blockquote', { class: 'rw-quote', text: text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS)}…` : text });
 
   /** The reason, and the way out: the CLI's own dialog in the terminal. */
@@ -41,8 +49,8 @@ function mountRewind({ root, post, t, announce }) {
       post('composer.terminal');
       dialog.modal.hide();
     });
-    dialog.body.replaceChildren(quoteOf(asked.text), h('p', { class: 'rw-note', role: 'alert', text: t(`rew.${result}`) }),
-      buttons(button('rew.close', '', () => dialog.modal.hide()), terminal));
+    dialog.body.replaceChildren(quoteOf(asked.text), h('p', { class: 'rw-note rw-alert', role: 'alert', text: t(`rew.${result}`) }));
+    buttons(button('rew.close', '', () => dialog.modal.hide()), terminal);
     terminal.focus();
   }
 
@@ -56,9 +64,9 @@ function mountRewind({ root, post, t, announce }) {
     const radio = ([value, needsEdits]) => {
       const off = needsEdits && !edits;
       const input = h('input', { type: 'radio', name: 'rw-choice', value, checked: value === 'conversation', disabled: off });
-      return h('label', { class: `rw-choice${off ? ' off' : ''}` }, input, h('span', { text: t(`rew.${value}`) }));
+      return h('label', { class: `rw-choice${off ? ' off' : ''}` }, input, h('span', { class: 'rw-choice-text', text: t(`rew.${value}`) }));
     };
-    const choices = h('fieldset', { class: 'rw-choices' }, h('legend', { text: t('rew.choice') }), CHOICES.map(radio));
+    const choices = h('fieldset', { class: 'rw-choices' }, h('legend', { class: 'rw-legend', text: t('rew.choice') }), CHOICES.map(radio));
     const note = h('p', { class: 'rw-note', text: t(edits ? 'rew.code.note' : 'rew.code.none') });
     const cancel = button('rew.cancel', '', () => dialog.modal.hide());
     const confirm = button('rew.confirm', ' dgs-rec', () => {
@@ -71,8 +79,9 @@ function mountRewind({ root, post, t, announce }) {
       dialog.box.focus();
       post('transcript.rewindRun', { epoch, item, choice: value });
     });
-    dialog.body.replaceChildren(h('p', { class: 'rw-note', text: t('rew.message') }), quoteOf(text),
-      h('p', { class: 'rw-note', text: laterText(later) }), choices, note, buttons(cancel, confirm));
+    dialog.body.replaceChildren(h('p', { class: 'rw-note rw-lead', text: t('rew.message') }), quoteOf(text),
+      h('p', { class: 'rw-note', text: laterText(later) }), choices, note);
+    buttons(cancel, confirm);
     cancel.focus();
   }
 

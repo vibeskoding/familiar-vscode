@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, tempDir } = require('../core/helpers');
 const { Transcript } = require('../core/transcript-fixture');
 const { setup, sid, DOCS } = require('./panel-fixture');
 
@@ -644,32 +644,115 @@ test('closing the panel keeps the files the host wrote: a sent message names the
 
 // ---------- mentions ----------
 
-test('mention: the workspace files ranked for the query, as paths relative to the session folder; the answer carries the request number', async () => {
-  const { t, panel } = await open();
+/** A session folder with `files`, and a composer of a session in it. The window's own folder is another one. */
+async function mentionSetup(files, extra = {}) {
+  const folder = tempDir('test-mention-');
+  for (const file of files) {
+    fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+    fs.writeFileSync(path.join(folder, file), '');
+  }
+  const input = makeInput();
+  const t = setup({ input, ...extra });
+  const panel = await t.open(1, { cwd: folder });
+  const entry = t.panels.entries.get(sid(1));
+  let seq = 0;
+  const ask = async (query) => {
+    const before = panel.got('composer.mentions').length;
+    seq += 1;
+    panel.send({ v: 1, type: 'composer.mention', seq, query });
+    await waitFor(() => panel.got('composer.mentions').length > before, 'the answer');
+    return panel.got('composer.mentions').at(-1);
+  };
+  return { t, panel, entry, folder, ask };
+}
+
+test('mention: only the session folder, as relative paths with a name and a folder; dot files are not first, nothing is empty', async () => {
+  const { t, ask } = await mentionSetup(['.env', 'src/parser.js', 'docs/notes.md', 'README.md', 'node_modules/p/i.js']);
   try {
-    const files = ['src/parser.js', 'docs/notes.md', 'README.md'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
-    t.fake.vscode.workspace.findFiles = async () => files;
-    panel.send({ v: 1, type: 'composer.mention', seq: 7, query: 'pars' });
-    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
-    assert.deepEqual(panel.got('composer.mentions')[0], { v: 1, type: 'composer.mentions', seq: 7, items: [{ path: 'src/parser.js', dir: false }] });
-    panel.send({ v: 1, type: 'composer.mention', seq: 8, query: 'docs' });
-    await waitFor(() => panel.got('composer.mentions').length > 1, 'the second answer');
-    assert.deepEqual(panel.got('composer.mentions')[1].items.map((i) => i.path), ['docs', 'docs/notes.md']);
+    t.fake.vscode.workspace.findFiles = async () => [t.fake.vscode.Uri.file('/home/someone/other/a.js')];
+    const all = await ask('');
+    assert.deepEqual(all.items.map((i) => i.path), ['docs', 'src', 'README.md', 'docs/notes.md', 'src/parser.js', '.env']);
+    assert.deepEqual(all.items.at(-2), { path: 'src/parser.js', dir: false, name: 'parser.js', hint: 'src' });
+    assert.equal(all.pending, false);
+    assert.deepEqual((await ask('pars')).items.map((i) => i.path), ['src/parser.js']);
+    assert.deepEqual((await ask('nothing-like-this')).items, []);
   } finally {
     t.cleanup();
   }
 });
 
-test('mention: no workspace search or a failing one gives an empty list, never an error', async () => {
-  const { t, panel } = await open();
+test('mention: the folders added to the session are searched too, written as absolute paths and shown from the folder name', async () => {
+  const added = path.join(tempDir('test-mention-added-'), 'shared');
+  fs.mkdirSync(path.join(added, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(added, 'lib', 'util.js'), '');
+  const { t, ask } = await mentionSetup(['a.js']);
   try {
-    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: 'a' });
-    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
-    assert.deepEqual(panel.got('composer.mentions')[0].items, []);
-    t.fake.vscode.workspace.findFiles = async () => { throw new Error('boom'); };
-    t.panels.composer.indexes.clear();
-    panel.send({ v: 1, type: 'composer.mention', seq: 2, query: 'a' });
-    await waitFor(() => panel.got('composer.mentions').length > 1, 'the second answer');
+    fs.mkdirSync(t.configDir, { recursive: true });
+    fs.writeFileSync(path.join(t.configDir, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: [added] } }));
+    const items = (await ask('util')).items;
+    assert.deepEqual(items, [{ path: path.join(added, 'lib', 'util.js'), dir: false, name: 'util.js', hint: 'shared/lib' }]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: the folders a project\'s settings add are searched only in a trusted workspace that holds the session folder', async () => {
+  const added = path.join(tempDir('test-mention-project-'), 'shared');
+  fs.mkdirSync(added, { recursive: true });
+  fs.writeFileSync(path.join(added, 'util.js'), '');
+  const { t, ask, folder } = await mentionSetup(['a.js']);
+  try {
+    fs.mkdirSync(path.join(folder, '.claude'));
+    fs.writeFileSync(path.join(folder, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: [added] } }));
+    const found = async () => (await ask('util')).items.map((i) => i.path);
+    assert.deepEqual(await found(), [], 'the session folder is not open here');
+    t.fake.state.folders = [folder];
+    t.fake.state.trusted = false;
+    assert.deepEqual(await found(), [], 'an untrusted workspace');
+    t.fake.state.trusted = true;
+    assert.deepEqual(await found(), [path.join(added, 'util.js')]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: files open in the editor and used last come first', async () => {
+  const { t, ask, folder } = await mentionSetup(['a.js', 'm.js', 'z.js']);
+  try {
+    t.fake.state.tabGroups.push({ tabs: [{ input: { uri: t.fake.vscode.Uri.file(path.join(folder, 'z.js')) } }] });
+    assert.deepEqual((await ask('')).items.map((i) => i.path), ['z.js', 'a.js', 'm.js']);
+    t.panels.composer.editor.seen({ document: { uri: t.fake.vscode.Uri.file(path.join(folder, 'm.js')) } }, false);
+    assert.deepEqual((await ask('')).items.map((i) => i.path), ['m.js', 'z.js', 'a.js']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: a folder that is slow to read answers at once with what it has, says so, and again when it is read', async () => {
+  const { t, panel } = await mentionSetup(['a.js', 'sub/b.js']);
+  try {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    t.panels.composer.readdir = async (dir, options) => {
+      if (dir.endsWith('sub')) await gate;
+      return fs.promises.readdir(dir, options);
+    };
+    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: 'js' });
+    await waitFor(() => panel.got('composer.mentions').length === 1, 'the first answer');
+    assert.deepEqual([panel.got('composer.mentions')[0].pending, panel.got('composer.mentions')[0].items.map((i) => i.path)], [true, ['a.js']]);
+    release();
+    await waitFor(() => panel.got('composer.mentions').length === 2, 'the whole folder');
+    assert.deepEqual([panel.got('composer.mentions')[1].pending, panel.got('composer.mentions')[1].items.map((i) => i.path)], [false, ['a.js', 'sub/b.js']]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: a session folder that cannot be read gives an empty list, never an error', async () => {
+  const { t, ask } = await mentionSetup([]);
+  try {
+    t.panels.composer.readdir = async () => { throw new Error('boom'); };
+    assert.deepEqual((await ask('a')).items, []);
   } finally {
     t.cleanup();
   }
@@ -949,13 +1032,9 @@ test('forty pasted images in one tick are all attached (housekeeping, not a limi
 });
 
 test('mention: files and folders whose path holds a space or an @ are offered like any other', async () => {
-  const { t, panel } = await open();
+  const { t, ask } = await mentionSetup(['src/a.js', 'my docs/b.js', 'x@.env']);
   try {
-    const files = ['src/a.js', 'my docs/b.js', 'x@.env'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
-    t.fake.vscode.workspace.findFiles = async () => files;
-    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: '' });
-    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
-    assert.deepEqual(panel.got('composer.mentions')[0].items.map((i) => i.path).sort(), ['my docs', 'my docs/b.js', 'src', 'src/a.js', 'x@.env']);
+    assert.deepEqual((await ask('')).items.map((i) => i.path).sort(), ['my docs', 'my docs/b.js', 'src', 'src/a.js', 'x@.env']);
   } finally {
     t.cleanup();
   }

@@ -130,6 +130,11 @@
       "type": "boolean",
       "scope": "machine"
     },
+    "familiar.chatLineHeight": {
+      "type": "number",
+      "minimum": 1.2,
+      "maximum": 1.8
+    },
     "familiar.claudePath": {
       "type": "string",
       "scope": "machine"

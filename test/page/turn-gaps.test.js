@@ -48,6 +48,10 @@ const CASES = [
   { name: 'a tool row that ends the turn', build: (t) => { t.user('one'); t.text('Looking.'); ran(t); t.user('PROMPT'); t.text('Next.'); } },
   { name: 'a tool row, the prompt sent mid-turn', build: (t) => { t.user('one'); t.text('Looking.'); ran(t); t.midTurn('PROMPT'); ran(t); t.text('Done.'); } },
   { name: 'a notice', build: (t) => { t.user('one'); t.text('Started.'); t.add('user', { message: { role: 'user', content: TASK } }); t.user('PROMPT'); t.text('Next.'); } },
+  // A message typed here while the turn runs: a waiting bubble in the tail, under whatever the turn drew last.
+  { name: 'a tool row, the prompt waiting in the tail', send: true, build: (t) => { t.user('one'); t.text('Looking.'); ran(t); } },
+  { name: 'reply text with its action row, the prompt waiting in the tail', send: true, build: (t) => { t.user('one'); t.text('An answer.'); } },
+  { name: 'a notice, the prompt waiting in the tail', send: true, build: (t) => { t.user('one'); t.text('Started.'); t.add('user', { message: { role: 'user', content: TASK } }); } },
   { name: 'a slash command and its output', build: (t) => {
     t.user('one'); t.text('Sure.');
     t.add('user', { message: { role: 'user', content: '<command-name>/output-style</command-name>\n<command-message>output-style</command-message>\n<command-args></command-args>' } });
@@ -59,6 +63,7 @@ const CASES = [
 /** The gap from the last ink above the bubble whose text is PROMPT to its top, and from its bottom to the first ink below it (none: null). */
 const MEASURE = `(() => {
   const bubble = [...document.querySelectorAll('.tx-item.user .bubble')].find((b) => b.textContent.includes('PROMPT'));
+  // Other bubbles are ink by their fill.
   if (!bubble) return { missing: true };
   const own = bubble.closest('.tx-item');
   const b = bubble.getBoundingClientRect();
@@ -75,13 +80,18 @@ const MEASURE = `(() => {
     const r = svg.getBoundingClientRect();
     if (r.height > 0) ink.push({ top: r.top, bottom: r.bottom, what: svg.closest('[class]').className });
   }
+  for (const other of document.querySelectorAll('.tx-item.user .bubble')) {
+    if (other === bubble) continue;
+    const r = other.getBoundingClientRect();
+    ink.push({ top: r.top, bottom: r.bottom, what: 'bubble' });
+  }
   const above = ink.filter((r) => r.bottom <= b.top + 0.5).sort((x, y) => y.bottom - x.bottom)[0];
   const below = ink.filter((r) => r.top >= b.bottom - 0.5).sort((x, y) => x.top - y.top)[0];
   return { above: above ? +(b.top - above.bottom).toFixed(1) : null, aboveWhat: above && above.what, below: below ? +(below.top - b.bottom).toFixed(1) : null, belowWhat: below && below.what,
     before: own.previousElementSibling && own.previousElementSibling.className };
 })()`;
 
-async function measure(build) {
+async function measure(build, send = false) {
   const t = new Transcript();
   build(t);
   const file = path.join(tempDir('test-turn-gap-'), 's.jsonl');
@@ -90,6 +100,12 @@ async function measure(build) {
   page.onMessage = new StandIn({ file }).attach(page);
   try {
     await browser.load(page);
+    if (send) {
+      await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 1", { what: 'the items' });
+      await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sending', 'PROMPT'), true");
+      await page.frames();
+      await page.evaluate("document.querySelectorAll('.pending').forEach((e) => e.getAnimations().forEach((a) => a.finish())), true");
+    }
     await page.waitFor("[...document.querySelectorAll('.tx-item.user .bubble')].some((b) => b.textContent.includes('PROMPT'))", { what: 'the measured bubble' });
     await page.frames();
     return await page.evaluate(MEASURE);
@@ -98,9 +114,9 @@ async function measure(build) {
   }
 }
 
-for (const { name, build } of CASES) {
+for (const { name, build, send } of CASES) {
   test(`the visible gap above a user bubble after ${name} is ${GAP}, and the same below it`, { skip }, async () => {
-    const m = await measure(build);
+    const m = await measure(build, send);
     const label = JSON.stringify(m);
     assert.ok(Math.abs(m.above - GAP) <= TOLERANCE, `above: ${label}`);
     assert.ok(m.below === null || Math.abs(m.below - GAP) <= TOLERANCE, `below: ${label}`);

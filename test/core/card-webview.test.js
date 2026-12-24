@@ -136,7 +136,9 @@ function load() {
   const doc = { focused: undefined };
   const make = (tag) => new Node(tag, doc);
   const ids = {};
-  for (const id of ['crd', 'crd-notice', 'crd-list', 'crd-bar', 'crd-bar-text', 'crd-review', 'crd-live']) ids[id] = make('div');
+  for (const id of ['crd', 'crd-notice', 'crd-list', 'crd-bar', 'crd-bar-text', 'crd-review', 'crd-live', 'cmp-log', 'cmp-log-count', 'crd-log', 'crd-history', 'crd-log-empty', 'cmp-text']) ids[id] = make('div');
+  ids['cmp-log'].hidden = true;
+  ids['crd-log'].hidden = true;
   ids.crd.hidden = true;
   ids['crd-bar'].hidden = true;
   ids['crd-notice'].hidden = true;
@@ -145,7 +147,8 @@ function load() {
   const windowListeners = {};
   const context = {
     document: { getElementById: (id) => ids[id] || null, createElement: make, createElementNS: (ns, tag) => make(tag), createTextNode: (data) => Object.assign(make('#text'), { data }) },
-    window: { addEventListener: (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); }, familiarPanel: { protocol: V, post: (type, payload) => posted.push({ ...payload, type }), placePopover: () => {}, opened: () => {} }, familiarCardLogic: LOGIC },
+    Event: class { constructor(type) { this.type = type; } },
+    window: { dispatchEvent: () => true, addEventListener: (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); }, familiarPanel: { protocol: V, post: (type, payload) => posted.push({ ...payload, type }), placePopover: () => {}, opened: () => {} }, familiarCardLogic: LOGIC },
     JSON, Object, Array, String, Number, Date, Math,
   };
   vm.runInNewContext(SOURCE, context, { filename: 'cards.js' });
@@ -153,6 +156,7 @@ function load() {
   const list = ids['crd-list'];
   return {
     ids, posted, host, list, doc,
+    history: ids['crd-history'],
     init: (notice = 'none') => host({ v: V, type: 'card.init', notice }),
     upsert: (card) => host({ v: V, type: 'card.upsert', card }),
     cards: () => list.children,
@@ -276,20 +280,21 @@ test('answered, answered elsewhere and expired cards collapse to one line; a cli
   for (const [n, state, outcome] of [[1, 'answered', 'Allowed once'], [2, 'elsewhere', 'Answered on phone'], [3, 'expired', 'Expired']]) {
     page.upsert(permission(n));
     page.upsert(permission(n, { state, outcome, resolvedAt: 1766000060000 }));
-    const done = page.list.children.find((c) => c.attrs['data-id'] === ID(n));
+    const done = page.history.children.find((c) => c.attrs['data-id'] === ID(n));
     assert.equal(done.byClass('crd-outcome')[0].textContent, outcome);
     assert.equal(done.byClass('crd-subject')[0].textContent, 'ls');
     assert.equal(done.byClass('crd-line')[0].attrs.title, 'Show this request');
     assert.deepEqual(done.byClass('crd-card'), []);
   }
-  const line = page.list.children[0].byClass('crd-line')[0];
+  assert.equal(page.list.children.length, 0, 'none of them stays above the composer');
+  const line = page.history.children[0].byClass('crd-line')[0];
   line.click();
-  const open = page.list.children[0];
+  const open = page.history.children[0];
   assert.equal(open.byClass('crd-line')[0].attrs['aria-expanded'], 'true');
   assert.equal(open.byClass('crd-input')[0].textContent, 'echo aU+202Eb');
   assert.deepEqual(open.byClass('crd-option'), [], 'read-only: nothing to press');
   open.byClass('crd-line')[0].click();
-  assert.deepEqual(page.list.children[0].byClass('crd-card'), []);
+  assert.deepEqual(page.history.children[0].byClass('crd-card'), []);
   assert.equal(page.posted.length, 0);
 });
 
@@ -297,8 +302,8 @@ test('a collapsed card never becomes pending again', () => {
   const page = load();
   page.upsert(permission(1, { state: 'answered', outcome: 'Denied' }));
   page.upsert(permission(1, { state: 'pending' }));
-  // The host never sends this; the page draws what it is told, but the one card is replaced in place, not duplicated.
-  assert.equal(page.list.children.length, 1);
+  // The host never sends this; the page draws what it is told, but the one card moves back, not duplicated.
+  assert.equal(page.list.children.length + page.history.children.length, 1);
 });
 
 test('the Needs you bar: hidden while the pending card is in view, shown with a count when one is out of view; Review scrolls to the oldest and focuses its first choice', () => {
@@ -335,7 +340,7 @@ test('a resolved card out of view does not raise the bar', () => {
   const page = load();
   page.list.clientHeight = 100;
   page.upsert(permission(1, { state: 'expired', outcome: 'Expired' }));
-  page.list.children[0].offsetTop = 900;
+  page.history.children[0].offsetTop = 900;
   page.host({ v: V, type: 'card.notice', notice: 'none' });
   assert.equal(page.bar.hidden, true);
 });
@@ -449,24 +454,42 @@ test('a large card says how much is not shown, keeps Allow off until the host re
   assert.equal(page.article(1).byClass('crd-option')[0].disabled, false, 'Allow is on once the full text was opened');
 });
 
-test('the notice line: only the bypass words remain; the old "allow Familiar" strip is gone, and the region hides when there is nothing', () => {
+test('the mode note lives in the popup: the region above the composer stays hidden, the button shows while there is a note or history', () => {
   const page = load();
+  const button = page.ids['cmp-log'];
   page.init('hookoff');
   assert.equal(page.ids['crd-notice'].hidden, true, 'the removed notice is an unknown one: none');
   assert.equal(page.ids['crd-notice'].textContent, '');
-  assert.equal(page.region.hidden, true);
+  assert.deepEqual([page.region.hidden, button.hidden], [true, true]);
   page.init('bypass');
   assert.equal(page.ids['crd-notice'].hidden, false);
   assert.equal(page.ids['crd-notice'].textContent, 'No approvals needed in this mode');
-  assert.equal(page.region.hidden, false);
+  assert.deepEqual([page.region.hidden, button.hidden], [true, false], 'the note alone takes no room above the composer');
+  assert.equal(page.ids['cmp-log-count'].hidden, true, 'a standing mode note is no news');
   page.upsert(permission(1));
-  assert.equal(page.ids['crd-notice'].hidden, true);
+  assert.equal(page.region.hidden, false, 'a card to answer is drawn above the composer');
+  page.upsert(permission(1, { state: 'answered', outcome: 'Allowed once' }));
+  assert.deepEqual([page.region.hidden, button.hidden, page.ids['cmp-log-count'].textContent, button.attrs['aria-label']], [true, false, '1', 'Approvals, 1 new']);
+  button.click();
+  assert.deepEqual([page.ids['crd-log'].hidden, button.attrs['aria-expanded'], page.ids['cmp-log-count'].hidden], [false, 'true', true], 'seen once opened');
+  button.click();
+  assert.deepEqual([page.ids['crd-log'].hidden, button.attrs['aria-label']], [true, 'Approvals']);
   page.init('none');
-  assert.equal(page.region.hidden, true);
+  assert.deepEqual([page.region.hidden, button.hidden], [true, true]);
   page.host({ v: V, type: 'card.notice', notice: 'bypass' });
   assert.equal(page.ids['crd-notice'].textContent, 'No approvals needed in this mode');
   page.host({ v: V, type: 'card.notice', notice: 'evil' });
-  assert.equal(page.region.hidden, true, 'an unknown notice is none');
+  assert.equal(button.hidden, true, 'an unknown notice is none');
+});
+
+test('the key storage that did not answer marks the button with a dot until the popup is opened', () => {
+  const page = load();
+  page.init('nokey');
+  const count = page.ids['cmp-log-count'];
+  assert.deepEqual([page.ids['cmp-log'].hidden, count.hidden, count.textContent], [false, false, '']);
+  page.ids['cmp-log'].click();
+  page.ids['cmp-log'].click();
+  assert.equal(count.hidden, true);
 });
 
 test('a page with no approvals button (the stand-in has none) takes the state message without throwing, and a message of the wrong shape is ignored', () => {

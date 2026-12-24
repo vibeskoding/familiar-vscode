@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'ring-arc', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'log', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -478,7 +478,8 @@
     el.queue.dataset.short = 'false';
     el['tasks-label'].textContent = tasksLabel();
     el.tasks.style.display = '';
-    for (const [name, node] of [['add', el.add], ['tasks', el.tasks], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
+    el.log.style.display = '';
+    for (const [name, node] of [['add', el.add], ['tasks', el.tasks], ['agents', el.agents], ['mode', el.mode], ['log', el.log], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
     for (const [name, node] of Object.entries(movable)) widths[name] = node.hidden ? 0 : node.offsetWidth;
@@ -508,6 +509,12 @@
         el.more.dataset.moved = [...moved, ...(el.tasks.hidden ? [] : ['tasks'])].join(' ');
       },
       () => { el.queue.dataset.short = 'true'; },
+      () => {
+        if (el.log.hidden) return;
+        el.log.style.display = 'none';
+        el.more.hidden = false;
+        el.more.dataset.moved = [...el.more.dataset.moved.split(' ').filter(Boolean), 'log'].join(' ');
+      },
     ];
     for (const step of steps) {
       if (!(el.footer.scrollWidth > el.footer.clientWidth)) break;
@@ -1248,6 +1255,8 @@
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
       tasks: () => row({ id: 'more-tasks', label: t('cmp.tasks.aria', { n: tasksCount() }), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
+      // The popup belongs to the card script; its button is pressed for it.
+      log: () => row({ id: 'more-log', iconName: 'pass', label: el.log.title, run: () => { closePop(false); el.log.click(); } }),
     };
     for (const name of moved) list.append(entries[name]());
     el.pop.replaceChildren(list);
@@ -1998,6 +2007,8 @@
     else if (popKind === 'ttl') placeAbove(el.clock);
   });
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
+  // The card script shows or hides its button in the footer: the row is measured again.
+  window.addEventListener('familiar:footer', () => layoutFooter());
 
   /** For the transcript: quote selected lines into the box (FC-CMP-13), the caret on the line below them, and focus it. */
   window.familiarComposer = Object.freeze({

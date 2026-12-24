@@ -71,6 +71,8 @@ const COPY = Object.freeze({
   'cmp.stop': 'Stop',
   'cmp.queue': 'Queue',
   'cmp.more': 'More options',
+  'cmp.log': 'Approvals',
+  'cmp.log.empty': 'No answered requests yet',
   'cmp.chip.remove': 'Remove attachment',
   'cmp.chip.view': 'View image',
   'cmp.chip.gone': '{name}: file no longer available',

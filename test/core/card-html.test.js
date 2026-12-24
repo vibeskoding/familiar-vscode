@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { buildHtml } = require('../../src/core/panel-html');
 const { cardHtml, copyBlock, jsonForPage } = require('../../src/core/card-html');
+const { composerHtml } = require('../../src/core/composer-html');
+const composerCopy = require('../../src/core/composer-copy');
 const cardCopy = require('../../src/core/card-copy');
 const cardTokens = require('../../src/core/card-tokens');
 const tokens = require('../../src/core/panel-tokens');
@@ -33,10 +35,14 @@ test('without card addresses the page still builds, and an address that could le
 
 test('the region has every element cards.js looks up, once each, and is hidden until there is something to show', () => {
   const html = cardHtml((key) => cardCopy.webviewCopy()[key]);
-  for (const id of ['crd', 'crd-notice', 'crd-list', 'crd-bar', 'crd-bar-text', 'crd-review', 'crd-live']) {
-    assert.equal([...html.matchAll(new RegExp(`id="${id}"`, 'g'))].length, 1, id);
-    assert.ok(js.includes(`'${id}'`), `cards.js looks up ${id}`);
+  const composer = composerHtml((key) => composerCopy.COPY[key] || key);
+  for (const [markup, ids] of [[html, ['crd', 'crd-list', 'crd-bar', 'crd-bar-text', 'crd-review', 'crd-live']], [composer, ['cmp-log', 'cmp-log-count', 'crd-log', 'crd-notice', 'crd-history', 'crd-log-empty']]]) {
+    for (const id of ids) {
+      assert.equal([...markup.matchAll(new RegExp(`id="${id}"`, 'g'))].length, 1, id);
+      assert.ok(js.includes(`'${id}'`), `cards.js looks up ${id}`);
+    }
   }
+  assert.doesNotMatch(composer, /\sstyle\s*=/i);
   assert.match(html, /<section class="crd" id="crd"[^>]*hidden>/);
   assert.match(html, /id="crd-bar"[^>]*hidden/);
   assert.match(html, /role="status" aria-live="polite"/);

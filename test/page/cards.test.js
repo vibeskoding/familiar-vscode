@@ -173,19 +173,74 @@ test('question and plan cards follow the same layout: header, numbered choices, 
   } finally { await plan.close(); }
 });
 
+test('nothing stays above the composer but a card to answer: the mode note and the answered requests are in the popup of a composer button', { skip }, async () => {
+  const done = (n, state, outcome) => ({ ...CARDS.command, id: ID(n), state, outcome, resolvedAt: 1766000000000 + n * 1000 });
+  const page = await open([]);
+  const shown = (selector) => page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); return Boolean(e) && e.getClientRects().length > 0; })()`);
+  const above = () => page.evaluate("(() => { const box = document.getElementById('cmp-box').getBoundingClientRect(); return [...document.querySelectorAll('.crd, .crd *')].filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.width > 0 && r.bottom <= box.top + 1; }).map((e) => e.className); })()");
+  const badge = () => page.evaluate("(() => { const n = document.getElementById('cmp-log-count'); return n.hidden ? null : n.textContent; })()");
+  try {
+    assert.equal(await shown('#cmp-log'), false, 'nothing to show: no button');
+    await page.post({ type: 'card.notice', notice: 'bypass' });
+    await page.frames();
+    assert.deepEqual(await above(), [], 'the mode note is not above the composer');
+    assert.equal(await shown('#cmp-footer #cmp-log'), true, 'the button is in the composer row');
+    assert.equal(await badge(), null, 'a standing mode note is no news');
+    await page.post({ type: 'card.upsert', card: done(10, 'answered', 'Allowed once') });
+    await page.post({ type: 'card.upsert', card: done(11, 'stale', 'This request is no longer open') });
+    await page.frames();
+    assert.deepEqual(await above(), [], 'no history line above the composer');
+    assert.equal(await badge(), '2');
+    assert.equal(await page.evaluate("document.getElementById('cmp-log').getAttribute('aria-label')"), 'Approvals, 2 new');
+    assert.equal(await shown('#crd-log'), false);
+    await page.evaluate("document.getElementById('cmp-log').click(), true");
+    await page.frames();
+    assert.equal(await shown('#crd-log'), true);
+    assert.equal(await page.evaluate("document.getElementById('cmp-log').getAttribute('aria-expanded')"), 'true');
+    assert.equal(await page.evaluate("document.querySelector('#crd-log #crd-notice').textContent"), 'No approvals needed in this mode');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#crd-log .crd-outcome')].map((e) => e.textContent)"), ['This request is no longer open', 'Allowed once'], 'newest first');
+    assert.equal(await badge(), null, 'seen once opened');
+    const fit = await page.evaluate("(() => { const p = document.getElementById('crd-log').getBoundingClientRect(); return p.top >= 0 && p.left >= 0 && p.right <= window.innerWidth && p.bottom <= document.getElementById('cmp-footer').getBoundingClientRect().bottom; })()");
+    assert.equal(fit, true, 'the popup is inside the panel, above the composer row');
+    await page.evaluate("document.querySelector('#crd-log .crd-line').click(), true");
+    await page.frames();
+    assert.equal(await shown('#crd-log .crd-readonly'), true, 'a row opens the request it answered');
+    await shot(page, 'log');
+    await page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
+    await page.frames();
+    assert.equal(await shown('#crd-log'), false, 'Esc closes it');
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-log');
+  } finally { await page.close(); }
+});
+
+test('a pending card stays above the composer; once answered from the keyboard it moves to the popup and the focus goes to the message box', { skip }, async () => {
+  const page = await open([CARDS.command]);
+  try {
+    assert.equal(await page.evaluate("document.querySelector('#crd-list .crd-card') !== null && document.getElementById('crd').hidden === false"), true);
+    await page.evaluate("document.querySelector('.crd-option').focus(), true");
+    await page.post({ type: 'card.upsert', card: { ...CARDS.command, state: 'answered', outcome: 'Allowed once', resolvedAt: 1766000060000 } });
+    await page.frames();
+    assert.equal(await page.evaluate("document.getElementById('crd').hidden"), true);
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-text');
+    assert.equal(await page.evaluate("document.querySelector('.crd-live').textContent"), 'Allowed once rm -rf build', 'still announced');
+  } finally { await page.close(); }
+});
+
 test('answered elsewhere, expired and answered cards are one muted line of 28 px; a click shows the original', { skip }, async () => {
   const done = (n, state, outcome) => ({ ...CARDS.command, id: ID(n), state, outcome, resolvedAt: 1766000060000 });
   const page = await open([done(10, 'answered', 'Allowed once'), done(11, 'elsewhere', 'Answered on terminal'), done(12, 'expired', 'Expired')]);
   try {
     const muted = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--vscode-descriptionForeground')");
     assert.equal(muted.trim(), DARK['--vscode-descriptionForeground']);
+    await page.evaluate("document.getElementById('cmp-log').click(), true");
+    await page.frames();
     const lines = await page.evaluate("[...document.querySelectorAll('.crd-line')].map((e) => ({ h: e.getBoundingClientRect().height, c: getComputedStyle(e).color, g: e.querySelector('use').getAttribute('href'), t: e.textContent }))");
     assert.equal(lines.length, 3);
     for (const line of lines) {
       assert.equal(line.h, 28);
       assert.equal(line.c, 'rgb(152, 152, 153)', 'muted colour: the fixed #989899 of a dark theme (SR-04)');
     }
-    assert.deepEqual(lines.map((l) => l.g), ['#ci-check', '#ci-info', '#ci-history']);
+    assert.deepEqual(lines.map((l) => l.g), ['#ci-history', '#ci-info', '#ci-check']);
     assert.equal(await page.evaluate("document.querySelectorAll('.crd-card').length"), 0, 'collapsed: no open card');
     await shot(page, 'lifecycle');
     await page.evaluate("document.querySelectorAll('.crd-line')[2].click(), true");

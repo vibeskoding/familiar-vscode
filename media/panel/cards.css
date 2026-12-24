@@ -1,4 +1,4 @@
-/* Familiar chat panel: the card region above the composer (contract FC-CRD-01, 07, 09 to 12).
+/* Familiar chat panel: the card region above the composer and the popup that keeps the answered requests (contract FC-CRD-01, 07, 09 to 12).
    Only the custom properties of src/core/panel-tokens.js and src/core/card-tokens.js are used: no literal colour, no literal measure. */
 
 .crd {
@@ -10,13 +10,82 @@
   padding-bottom: var(--familiar-crd-gap);
 }
 
+/* The popup of the composer's approvals button: the mode note and the answered requests, above the composer box. */
+.crd-log {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(var(--familiar-cmp-pop-gap) + 100%);
+  inset-inline: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-crd-gap);
+  /* The list scrolls inside: half the panel, so the header stays in view. */
+  max-height: 50vh;
+  padding: var(--familiar-crd-pad);
+  overflow-y: auto;
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.crd-log[hidden] {
+  display: none;
+}
+
+.crd-log:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-log-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.crd-log > * {
+  flex: none;
+}
+
+.crd-log-empty {
+  margin: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-history {
+  display: flex;
+  flex-direction: column;
+}
+
+.cmp-log {
+  position: relative;
+}
+
+/* How many answered requests the popup has not shown yet; with none but a new warning, a dot. */
+.cmp-log-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: var(--familiar-ses-drift-dot);
+  min-height: var(--familiar-ses-drift-dot);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+  font-size: var(--familiar-crd-log-count-size);
+  line-height: var(--familiar-crd-log-count-line);
+  text-align: center;
+}
+
+.cmp-log-count:not(:empty) {
+  padding: 0 var(--familiar-crd-log-count-pad);
+}
+
 .crd-notice {
   display: flex;
   align-items: center;
   gap: var(--familiar-crd-notice-gap);
   margin: 0;
-  /* The glyph's left edge is 12 inside the box's left edge (LC-245). */
-  padding: 0 var(--familiar-cmp-pad-x);
+  padding: 0 var(--familiar-crd-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
   line-height: var(--familiar-crd-notice-line);
@@ -31,11 +100,6 @@
 
 .crd-notice-text {
   min-width: 0;
-}
-
-/* While the strip shows, its bottom edge is 6 above the composer box (LC-245). */
-.crd[data-notice="true"] {
-  padding-bottom: var(--familiar-crd-notice-clear);
 }
 
 .crd-list::-webkit-scrollbar,

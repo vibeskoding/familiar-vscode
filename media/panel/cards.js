@@ -11,6 +11,8 @@
   const { post } = shared;
   const byId = (id) => document.getElementById(id);
   const el = { region: byId('crd'), notice: byId('crd-notice'), list: byId('crd-list'), bar: byId('crd-bar'), barText: byId('crd-bar-text'), review: byId('crd-review'), live: byId('crd-live') };
+  /** The composer's button and popup that hold what needs no answer: the mode note and the answered requests. */
+  const log = { button: byId('cmp-log'), count: byId('cmp-log-count'), pop: byId('crd-log'), history: byId('crd-history'), empty: byId('crd-log-empty') };
   const COPY = JSON.parse((byId('familiar-card-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
   const KINDS = ['permission', 'question', 'plan', 'notice'];
@@ -514,17 +516,33 @@
     if (typeof held.start === 'number') target.setSelectionRange(held.start, held.end);
   }
 
+  /** A card to answer is drawn above the composer; an answered one is one line in the popup, the newest on top. */
   function draw(entry) {
     const open = OPEN_STATES.includes(entry.card.state);
     const held = focusIn(entry.node);
     const node = open ? openCard(entry.card) : collapsed(entry);
     if (open) restoreDraft(node, entry.card.id);
     else dropDraft(entry.card.id);
-    if (entry.node) entry.node.replaceWith(node);
-    else el.list.append(node);
+    const moved = Boolean(entry.node) && entry.drawnOpen !== open;
+    if (entry.node && !moved) entry.node.replaceWith(node);
+    else {
+      if (entry.node) entry.node.remove();
+      if (open) el.list.append(node);
+      else log.history.prepend(node);
+    }
     entry.node = node;
-    if (held) focusBack(node, held);
+    entry.drawnOpen = open;
     refresh();
+    if (!held) return;
+    if (!moved) focusBack(node, held);
+    else focusNext();
+  }
+
+  /** The focused card left for the popup: the next card to answer takes the focus, else the message box. */
+  function focusNext() {
+    const control = el.list.querySelector('button:not(.crd-fold), input, textarea');
+    const target = control || byId('cmp-text');
+    if (target) target.focus();
   }
 
   /** True when `node` shows in the list's visible part; a list with no height (hidden, not laid out) says yes, so no bar rises on a guess. */
@@ -532,9 +550,8 @@
 
   let noticeWords = '';
 
-  /** The waiting strip: an info glyph and the text (LC-245), built only while it shows, so the page holds none of it at rest. */
+  /** The mode note: an info glyph and the text, built only while there is one, so the page holds none of it at rest. */
   function showNotice(words) {
-    el.region.setAttribute('data-notice', String(words !== ''));
     if (noticeWords === words) return;
     noticeWords = words;
     el.notice.textContent = '';
@@ -547,9 +564,12 @@
 
   function refresh() {
     const all = [...entries.values()];
-    el.region.hidden = !all.length && notice === 'none';
-    el.notice.hidden = notice === 'none' || all.some((e) => OPEN_STATES.includes(e.card.state));
-    showNotice(NOTICES[notice] && !el.notice.hidden ? t(NOTICES[notice]) : '');
+    const done = all.filter((e) => !OPEN_STATES.includes(e.card.state)).map((e) => e.card.id);
+    el.region.hidden = done.length === all.length;
+    el.notice.hidden = !NOTICES[notice];
+    showNotice(el.notice.hidden ? '' : t(NOTICES[notice]));
+    log.empty.hidden = done.length > 0;
+    refreshLog(done);
     const bar = logic.needsBar(all.map((e) => ({ pending: OPEN_STATES.includes(e.card.state), inView: !e.node || visible(e.node) })));
     el.bar.hidden = !bar.show;
     el.barText.textContent = bar.waiting >= 2 ? t('need.bar.n', { n: bar.waiting }) : t('need.bar');
@@ -603,6 +623,65 @@
     entries.clear();
     notice = next;
     refresh();
+  }
+
+  // ---------- the composer's approvals button and its popup ----------
+
+  const seenBefore = shared.api?.getState()?.logSeen;
+  /** What the popup showed the last time it was open: the answered requests and the note; kept across a page rebuild. */
+  let seen = new Set(list(seenBefore?.ids));
+  let seenNotice = text(seenBefore?.notice);
+  let logOpen = false;
+
+  /** The button shows while there is a note or an answered request; the count is what the popup has not shown yet, the dot a new warning. O(done). */
+  function refreshLog(done) {
+    if (!log.button) return;
+    if (logOpen && (done.some((id) => !seen.has(id)) || seen.size !== done.length || seenNotice !== notice)) {
+      seen = new Set(done);
+      seenNotice = notice;
+      shared.remember?.({ logSeen: { ids: done, notice } });
+    }
+    const fresh = done.filter((id) => !seen.has(id)).length;
+    const warning = notice === 'nokey' && seenNotice !== notice;
+    const name = fresh ? t('card.log.new', { n: fresh }) : t('card.log.name');
+    log.button.setAttribute('aria-label', name);
+    log.button.title = name;
+    log.count.hidden = !fresh && !warning;
+    log.count.textContent = fresh ? String(fresh) : '';
+    const hidden = !logOpen && !done.length && notice === 'none';
+    if (log.button.hidden === hidden) return;
+    log.button.hidden = hidden;
+    window.dispatchEvent(new Event('familiar:footer'));
+  }
+
+  const logPopup = { isOpen: () => logOpen, close: () => closeLog(false), contains: (node) => log.pop.contains(node) || log.button.contains(node) };
+
+  function openLog() {
+    shared.opened(logPopup);
+    logOpen = true;
+    log.pop.hidden = false;
+    log.button.setAttribute('aria-expanded', 'true');
+    refresh();
+    (log.history.querySelector('button') || log.pop).focus();
+  }
+
+  function closeLog(restoreFocus) {
+    if (!logOpen) return;
+    logOpen = false;
+    log.pop.hidden = true;
+    log.button.setAttribute('aria-expanded', 'false');
+    refresh();
+    if (restoreFocus) log.button.focus();
+  }
+
+  if (log.button) {
+    log.button.addEventListener('click', () => (logOpen ? closeLog(true) : openLog()));
+    log.pop.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeLog(true);
+    });
   }
 
   // ---------- the approvals button of the header ----------

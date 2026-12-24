@@ -27,7 +27,9 @@ const SIZES = Object.freeze({
   'crd-gap': '8px',
   // LC-245: the waiting strip is 16 to 18 high, a 12 glyph 6 before its text, its bottom edge 6 above the composer box, its glyph 12 inside the box's left edge.
   'crd-notice-gap': '6px',
-  'crd-notice-clear': '6px',
+  'crd-log-count-size': '9px',
+  'crd-log-count-line': '11px',
+  'crd-log-count-pad': '2px',
   'crd-notice-line': '16px',
   'crd-option-height': '25px',
   'crd-small-size': '12px',

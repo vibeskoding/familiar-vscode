@@ -30,6 +30,7 @@ function composerHtml(t) {
       ${button({ id: 'cmp-agents', icon: '', label: t('cmp.agents'), cls: 'cmp-chip cmp-agents', extra: ' hidden', text: '<span class="cmp-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="cmp-label" id="cmp-agents-label"></span>' })}
       ${button({ id: 'cmp-model', icon: '', label: t('cmp.model'), cls: 'cmp-chip cmp-model', extra: ' aria-haspopup="true"', text: '<span class="cmp-model-name" id="cmp-model-name"></span><span class="cmp-model-effort" id="cmp-model-effort"></span>' })}
       <span class="cmp-spacer"></span>
+      ${button({ id: 'cmp-log', icon: 'pass', label: t('cmp.log'), cls: 'cmp-btn cmp-log', extra: ' hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="crd-log"', text: '<span class="cmp-log-count" id="cmp-log-count" aria-hidden="true" hidden></span>' })}
       <button type="button" class="cmp-clock" id="cmp-clock" hidden aria-haspopup="true" aria-label="${esc(t('cmp.ttl.title'))}">${use('clock')}<span class="cmp-clock-text" id="cmp-clock-text"></span></button>
       ${button({ id: 'cmp-mode', icon: 'shield', label: t('cmp.mode.aria'), cls: 'cmp-chip cmp-mode', extra: ' hidden aria-haspopup="true"', text: use('shield-off', 'icon icon-off') + '<span class="cmp-mode-name" id="cmp-mode-name"></span><span class="cmp-mode-short" id="cmp-mode-short"></span>' })}
       ${button({ id: 'cmp-more', icon: 'ellipsis', label: t('cmp.more'), extra: ' hidden aria-haspopup="true"' })}
@@ -38,6 +39,12 @@ function composerHtml(t) {
       ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
+    <div class="crd-log" id="crd-log" role="dialog" aria-label="${esc(t('cmp.log'))}" tabindex="-1" hidden>
+      <p class="crd-log-title">${esc(t('cmp.log'))}</p>
+      <p class="crd-notice" id="crd-notice" hidden></p>
+      <div class="crd-history" id="crd-history"></div>
+      <p class="crd-log-empty" id="crd-log-empty">${esc(t('cmp.log.empty'))}</p>
+    </div>
   </div>
 </footer>`;
 }

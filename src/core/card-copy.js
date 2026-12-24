@@ -99,6 +99,8 @@ const COPY = Object.freeze({
   'card.appr.r.nokey': 'Not watched: this window has no signing key, so answer where the session runs.',
   'card.appr.r.nospool': 'Not watched: this window is not listening for requests yet, so answer where the session runs.',
   'card.notice.bypass': 'No approvals needed in this mode', // ours
+  'card.log.name': 'Approvals', // ours
+  'card.log.new': 'Approvals, {n} new', // ours
   'card.region.aria': 'Requests waiting for you', // ours
   'card.src.waiting': 'Read from the session. Answering sends the key for you', // ours
   'card.src.unverified': 'Familiar cannot confirm which request is open, so it offers only Deny. Deny stops the request that is open now', // ours
@@ -128,7 +130,7 @@ const COPY = Object.freeze({
 const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'card.screen.close', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
-  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.auto', 'card.plan.autoEdits', 'card.plan.autoBypass', 'card.plan.revise', 'card.plan.feedback', 'card.plan.note', 'card.plan.comments', 'card.plan.preview', 'card.plan.toolong', 'card.plan.nofeedback', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.large.title', 'card.large.open',
+  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.auto', 'card.plan.autoEdits', 'card.plan.autoBypass', 'card.plan.revise', 'card.plan.feedback', 'card.plan.note', 'card.plan.comments', 'card.plan.preview', 'card.plan.toolong', 'card.plan.nofeedback', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.log.name', 'card.log.new', 'card.large.title', 'card.large.open',
   'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.r.elsewhereNoKeys', 'card.appr.r.terminalsOff',
   'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.r.nokey', 'card.appr.r.nospool', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',
   'card.appr.all.on', 'card.appr.all.editor', 'card.appr.all.familiar', 'card.appr.all.stale', 'card.appr.all.disabled', 'card.appr.all.blocked', 'card.appr.all.unsafe', 'card.appr.all.what', 'card.appr.watchAll', 'card.appr.renewAll', 'card.appr.stopAll',

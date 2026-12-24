@@ -1621,8 +1621,8 @@ button.gtag:hover {
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font-family: inherit;
   font-size: var(--familiar-dgs-small-size);
   line-height: normal;
@@ -1631,7 +1631,7 @@ button.gtag:hover {
 }
 
 .mini-button:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .mini-button:focus-visible {

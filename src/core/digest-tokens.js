@@ -23,12 +23,6 @@ const SIZES = Object.freeze({
 });
 
 const COLOURS = Object.freeze({
-  'dgs-primary-bg': 'var(--vscode-button-background)',
-  'dgs-primary-fg': 'var(--vscode-button-foreground)',
-  'dgs-primary-hover': 'var(--vscode-button-hoverBackground)',
-  'dgs-secondary-bg': 'var(--vscode-button-secondaryBackground)',
-  'dgs-secondary-fg': 'var(--vscode-button-secondaryForeground)',
-  'dgs-secondary-hover': 'var(--vscode-button-secondaryHoverBackground)',
   'dgs-outline': 'var(--vscode-button-border, var(--vscode-widget-border))',
   'dgs-contrast': 'var(--vscode-contrastActiveBorder, transparent)',
   'dgs-contrast-border': 'var(--vscode-contrastBorder, transparent)',

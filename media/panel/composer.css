@@ -482,7 +482,7 @@ body.vscode-high-contrast .cmp-box {
   padding: 0;
   border-radius: var(--familiar-cmp-action-radius);
   background: var(--familiar-cmp-activity);
-  color: var(--familiar-cmp-button-fg);
+  color: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-action .icon {
@@ -945,7 +945,7 @@ body.vscode-high-contrast .cmp-box {
   width: var(--familiar-cmp-slider-thumb);
   height: var(--familiar-cmp-slider-thumb);
   border-radius: 50%;
-  background: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-fg);
   transform: translateY(-50%);
 }
 
@@ -986,7 +986,7 @@ body.vscode-high-contrast .cmp-box {
 .cmp-switch[data-on="true"]::before {
   width: var(--familiar-cmp-switch-thumb);
   height: var(--familiar-cmp-switch-thumb);
-  background: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-switch[data-on="unknown"] {
@@ -1304,12 +1304,12 @@ body.vscode-high-contrast .cmp-box {
   display: inline-flex;
   align-items: center;
   gap: var(--familiar-cmp-pop-gap);
-  background: var(--familiar-cmp-button-bg);
-  color: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-ctx-head .cmp-compact-button:not([aria-disabled="true"]):hover {
-  background: var(--familiar-cmp-button-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
 .cmp-ctx-head .cmp-compact-button[data-state="queued"],
@@ -1446,7 +1446,7 @@ body.vscode-high-contrast .cmp-box {
 }
 
 .cmp-win-field[data-current="true"] {
-  border-color: var(--familiar-dgs-primary-bg);
+  border-color: var(--familiar-ui-btn-primary-bg);
 }
 
 .cmp-win-field[aria-invalid="true"] {

@@ -876,14 +876,14 @@ body.vscode-high-contrast .agt-prompt {
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: 0;
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
   font: inherit;
   cursor: pointer;
 }
 
 .dgs-new:hover {
-  background: var(--familiar-dgs-primary-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
 /* Equal insets with or without a scrollbar: the 5 px gutter is kept on both edges and the padding is the inset less it (docs/ui-standard.md section 2). */
@@ -1055,8 +1055,8 @@ body.vscode-high-contrast .agt-prompt {
   padding: 0 var(--familiar-dgs-act-pad);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font: inherit;
   font-size: var(--familiar-dgs-small-size);
   line-height: normal;
@@ -1066,7 +1066,7 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-more:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .dgs-more:focus-visible {
@@ -1149,8 +1149,8 @@ body.vscode-high-contrast .agt-prompt {
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font: inherit;
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -1158,7 +1158,7 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-btn:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .dgs-btn[aria-disabled="true"] {
@@ -1167,13 +1167,13 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-rec {
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
   border-color: var(--familiar-dgs-contrast);
 }
 
 .dgs-rec:hover {
-  background: var(--familiar-dgs-primary-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
 .dgs-outline {

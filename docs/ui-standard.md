@@ -138,3 +138,22 @@ Mermaid, draw.io, Excalidraw, notebooks), Report Issue diagnostics and preview, 
 | Plan review tab | Code 12.25 / 19; message box mono 14 / normal; comment buttons 24 high; footer textarea radius 6 | Section 4 and 7 values | Done 19f1de2b, daa59aea |
 | Preview and image viewer tabs | Toolbar buttons 24 high with 14 px text at line-height normal | Buttons of section 4 | Done daa59aea |
 | Composer chips and footer | Text 12 / normal; chips radius 5, 6 apart, opaque fill, 10.5 / 6.5 above and below; footer 5 left, 6 right; Send radius 6 | Small role on 16; chips of section 4 (24 high to hold the thumbnail); equal insets; radius 4 | Done fix/ui-rest |
+
+## 10. Implementation
+Each rule above is declared once; a view adds the shared class and keeps only what differs (its layout, its own colours). Plan and status:
+[ui-reuse-plan.md](ui-reuse-plan.md).
+
+| Rule | Shared unit | Where |
+|---|---|---|
+| Scrollbar (section 4) | page-wide `::-webkit-scrollbar*` and `html { scrollbar-color: auto }` | "UI primitives" block at the top of `media/panel/panel.css`; the same block in `media/panel/diagram-viewer.css` for the viewer and plan review tabs |
+| Title row (section 3) | `.ui-head`, `.ui-title` | panel.css UI primitives |
+| Icon button, close (sections 3, 4) | `.ui-icon-button`; `closeButton({ label, cls })` and `glyph(name, cls)` | panel.css; `src/webview/glyph.js` |
+| Text button (section 4) | `.ui-btn`, `.ui-btn-primary`; colours `ui-btn-bg`, `-fg`, `-hover`, `-border`, `ui-btn-primary-bg`, `-fg`, `-hover` | panel.css; `src/core/panel-tokens.js`. The viewer tabs keep the one `.dgv-button` of diagram-viewer.css |
+| Footer (section 3) | `.ui-foot` | panel.css |
+| Section heading (section 6) | `.ui-section` | panel.css |
+| One-line row (section 5) | `.ui-row` | panel.css |
+| Numbers | `--familiar-ui-*` tokens; a surface token that means the same value names its `ui-*` token | `src/core/panel-tokens.js` and the other `*-tokens.js` |
+
+Guard: `test/core/ui-reuse.test.js` (part of `npm run test:unit`) fails when a view declares its own scrollbar, Title role, close button,
+glyph helper, mono size or line, a private copy of a `ui-*` number, its own button colour or a new segmented control.
+`test/core/ui-reuse-baseline.json` lists what is left, each with its reason; a count may only go down.

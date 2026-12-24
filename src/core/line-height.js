@@ -11,8 +11,8 @@ const MAX = 1.8;
 /** The body size the multiple applies to (the token table's, LC-TYPE-04). */
 const BODY_PX = Number.parseFloat(tokens.SIZES['font-size']);
 
-/** Text line pitches: whole pixels, so a clamp of N lines cuts on a line boundary. */
-const LINES = Object.freeze(['tx-body-line', 'tx-quote-line', 'tx-fence-line', 'tx-code-line', 'tx-note-line', 'tx-path-line']);
+/** Text line pitches: whole pixels, so a clamp of N lines cuts on a line boundary. `tx-code-line` is the one mono line of every code surface (docs/ui-standard.md). */
+const LINES = Object.freeze(['tx-body-line', 'tx-quote-line', 'tx-code-line', 'tx-note-line', 'tx-path-line']);
 /** Vertical gaps and paddings of the transcript, scaled with the lines. */
 const GAPS = Object.freeze(['tx-para-gap', 'tx-leadin-gap', 'tx-heading-gap', 'tx-after-heading', 'tx-list-gap', 'tx-reply-gap', 'tx-group-gap', 'tx-turn-gap',
   'tx-turn-end-gap', 'tx-user-gap', 'tx-user-row', 'tx-quote-gap', 'tx-quote-pad-y', 'tx-table-after-gap', 'tx-cell-pad-y', 'tx-th-pad-y', 'tx-bubble-pad-y',

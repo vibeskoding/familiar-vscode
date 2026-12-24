@@ -51,13 +51,13 @@ const SIZES = Object.freeze({
   'ui-check': '16px',
   'ui-chip-height': '18px',
   'ui-chip-pad-x': '6px',
-  // Rows: one line 28 (20 + 4 + 4), two lines 44; a row's highlight 6 in from both edges (the 5 px scrollbar gutter kept on both edges plus 1) and its
+  // Rows: one line 28 (the body line + 4 + 4, so it follows familiar.chatLineHeight), two lines 44; a row's highlight 6 in from both edges (the 5 px scrollbar gutter kept on both edges plus 1) and its
   // text 6 further in, so 12 from the edge; the rail of a timeline 8 from the numbers and 8 from the text.
   'ui-row-inset': '6px',
   'ui-row-pad-x': '6px',
-  'ui-row-height': '28px',
+  'ui-row-height': 'calc(var(--familiar-tx-body-line) + 2 * var(--familiar-ui-row-pad-y))',
   'ui-row-pad-y': '4px',
-  'ui-row-two': '44px',
+  'ui-row-two': 'calc(var(--familiar-tx-body-line) + var(--familiar-ui-small-line) + 2 * var(--familiar-ui-row-pad-y))',
   'ui-rail-gap': '8px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',

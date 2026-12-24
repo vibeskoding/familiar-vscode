@@ -659,7 +659,8 @@ test('a click on the sticky prompt scrolls to its message and no older prompt is
     await scrollTo(page, secondTop + 200);
     await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
     await page.evaluate(`${BAR}.click(), true`);
-    await page.waitFor(`Math.abs(document.getElementById('tx-scroller').scrollTop - ${secondTop}) <= 1`, { what: 'the view at the message' });
+    // Where the message is now: rows above it are measured as they are drawn, so the offset read when the page opened may have moved since.
+    await page.waitFor(`Math.abs(document.getElementById('tx-scroller').scrollTop - ${SECOND_TOP}) <= 1`, { what: 'the view at the message' });
     await page.waitFor(`!${BAR} || ${BAR}.getBoundingClientRect().bottom <= document.querySelector('.header').getBoundingClientRect().bottom`, { what: 'no bar over the message' });
     assert.equal(await page.evaluate('document.activeElement.id'), 'tx-scroller', 'focus does not fall to the page');
   } finally {

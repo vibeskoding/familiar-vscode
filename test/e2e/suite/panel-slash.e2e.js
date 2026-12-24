@@ -13,11 +13,12 @@ const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
 
 const SEND_BOUND_MS = 25000;
-const TERMINAL = 'Familiar input';
+// The screen is shown in the user's own attach of the session (extension.js `showAttach`, the terminal Open in Terminal uses), not in the hidden
+// "Familiar input" one, whose size is the session's when it attached (owner report, 2026-12-25).
+const OWN_ATTACH = 'claude · ';
 const ESC = '\u001b';
 
 const notice = (page) => page.inner((d) => d.getElementById('cmp-notice').innerText.trim());
-const inputTerminal = () => vscode.window.terminals.find((t) => t.name === TERMINAL);
 const pasted = (text) => frames().filter((f) => f.frame === 'paste' && f.text === text);
 const screenOpen = (row) => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.some((s) => s.id === row.id && s.waitingFor === 'dialog open');
 /** The open view of a command: it is titled by the view's name (core/composer-copy.js `cmd.title.*`) and then the command itself. */
@@ -55,12 +56,15 @@ describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {
     return page;
   }
 
-  /** The terminal of the command's screen is in front and the panel says why; Esc there closes it. */
+  /** The session's own terminal is in front with the command's screen and the panel says why; Esc there closes it. */
   async function closeScreen(command, row) {
     await waitFor('the screen to open', () => screenOpen(row), { timeoutMs: SEND_BOUND_MS });
-    await waitFor('the terminal in front', () => vscode.window.activeTerminal && vscode.window.activeTerminal.name === TERMINAL, { timeoutMs: SEND_BOUND_MS });
+    const shown = await waitFor('the session\'s own terminal in front', () => {
+      const front = vscode.window.activeTerminal;
+      return front && front.name.startsWith(OWN_ATTACH) ? front : undefined;
+    }, { timeoutMs: SEND_BOUND_MS });
     await waitFor('the reason', async () => (await notice(page)).startsWith(`${command} opened a screen`), { timeoutMs: SEND_BOUND_MS });
-    inputTerminal().sendText(ESC, false);
+    shown.sendText(ESC, false);
     await waitFor('the screen to close', () => !screenOpen(row), { timeoutMs: SEND_BOUND_MS });
   }
 

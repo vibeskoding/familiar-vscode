@@ -352,7 +352,12 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
 
   /** Opens an old session (no job runs it), sends `text`, and checks that it was continued once under its own id and then got the text. */
   async function continuesOnSend(row, text, args) {
-    seed(row, basicConversation);
+    // The title is in the transcript too: a session `claude agents` does not list is named from it, and the tab is found by that name.
+    // Without it the name was the first prompt once the saved conversations had been read again, and the old name before (CI, 1.94).
+    seed(row, (t) => {
+      basicConversation(t);
+      t.aiTitle(row.name);
+    });
     page = await PanelPage.open(row);
     await page.wait('the transcript', (d) => d.getElementById('cmp-text') && d.body.textContent.includes('SameSite'));
     await page.setText(text);

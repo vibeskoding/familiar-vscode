@@ -268,7 +268,7 @@ test('Delete All Sessions… on a Projects folder says the folder stays, deletes
   }
 });
 
-test('Delete never runs claude rm for a job with a worktree of its own (that would delete the folder); other jobs are removed', async () => {
+test('Delete runs no CLI command for any job, with or without a worktree of its own: the job folders go to the trash', async () => {
   const t = window({ answers: ['Delete'] });
   try {
     const project = t.dir('worktree-project');
@@ -282,8 +282,8 @@ test('Delete never runs claude rm for a job with a worktree of its own (that wou
     }
     const folder = { section: 'projects', path: project, label: 'worktree-project', sessions: [1, 2].map((n) => ({ kind: 'background', id: `ab12cd0${n}`, sessionId: sid(n), cwd: project, title: `S${n}` })) };
     await t.command('familiar.group.delete', { folder });
-    assert.deepEqual(t.stub.jobCalls(), [['rm', 'ab12cd02']], 'only the job without a worktree');
-    assert.equal(fs.existsSync(path.join(jobs, 'ab12cd01')), false, 'the worktree job folder went to the trash');
+    assert.deepEqual(t.stub.jobCalls(), [], '`claude rm` would erase a job folder, or delete a worktree');
+    for (const id of ['ab12cd01', 'ab12cd02']) assert.equal(fs.existsSync(path.join(jobs, id)), false, 'the job folder went to the trash');
   } finally {
     t.cleanup();
   }

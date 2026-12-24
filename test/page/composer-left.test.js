@@ -208,7 +208,7 @@ test('the context pie at 0, 1, 50, 87, 97 and 100 %: the arc is the share, purpl
   }
 });
 
-test('the context popover at 320 and 600 px: the figures and Compact now share one row, the bar is under them, nothing leaves the panel; a running turn leaves the button enabled and says it queues', { skip }, async () => {
+test('the context popover at 320 and 600 px: the figures and Compact now share one row, the bar is under them, nothing leaves the panel; a running turn leaves the button enabled and the line under it says it queues', { skip }, async () => {
   for (const width of [320, 600]) {
     for (const working of [false, true]) {
       const page = await open(width, { tokens: { used: 977000, limit: 1000000 }, working });
@@ -218,7 +218,7 @@ test('the context popover at 320 and 600 px: the figures and Compact now share o
         const g = await page.evaluate(`(() => {
           const r = (s) => document.querySelector(s).getBoundingClientRect();
           const pop = r('#cmp-pop'); const fig = r('.cmp-ctx-figures'); const btn = r('.cmp-pop-button'); const bar = r('.cmp-bar'); const b = document.querySelector('.cmp-pop-button');
-          return { popL: pop.left, popR: pop.right, vw: innerWidth, figT: fig.top, figR: fig.right, btnL: btn.left, btnT: btn.top, btnB: btn.bottom, btnH: btn.height, btnW: btn.width, barT: bar.top, disabled: b.getAttribute('aria-disabled'), title: b.title, text: document.getElementById('cmp-pop').innerText };
+          return { popL: pop.left, popR: pop.right, vw: innerWidth, figT: fig.top, figR: fig.right, btnL: btn.left, btnT: btn.top, btnB: btn.bottom, btnH: btn.height, btnW: btn.width, barT: bar.top, disabled: b.getAttribute('aria-disabled'), hint: document.querySelector('.cmp-compact-hint').innerText, described: b.getAttribute('aria-describedby'), fg: getComputedStyle(b).color, bg: getComputedStyle(b).backgroundColor, text: document.getElementById('cmp-pop').innerText };
         })()`);
         const at = `${width}px, working ${working}`;
         assert.ok(g.popL >= 0 && g.popR <= g.vw, `the popover stays inside the panel (${at}): ${g.popL}..${g.popR} of ${g.vw}`);
@@ -227,7 +227,9 @@ test('the context popover at 320 and 600 px: the figures and Compact now share o
         assert.ok(g.barT >= Math.max(g.btnB, g.figT) - 1, `the bar is under the row (${at})`);
         assert.ok(g.btnH <= 30 && g.btnW <= 140, `the button is compact (${at}): ${g.btnW} by ${g.btnH}`);
         assert.equal(g.disabled, 'false', `never disabled by a turn (${at})`);
-        assert.equal(g.title, working ? 'Queued: runs when the turn ends' : '');
+        assert.match(g.hint, working ? /waits in the queue and runs when this turn ends/ : /^Summarises the conversation so far to free up context/);
+        assert.equal(g.described, 'cmp-compact-hint', 'the line is the button\'s description');
+        assert.notEqual(g.bg, 'rgba(0, 0, 0, 0)', `a filled button, not a link (${at})`);
         assert.doesNotMatch(g.text, /Wait for the turn to end/);
         assert.match(g.text, /97% of context used/);
         assert.match(g.text, /977k of 1M tokens/);
@@ -238,15 +240,81 @@ test('the context popover at 320 and 600 px: the figures and Compact now share o
   }
 });
 
-test('the context ring while compacting: shown below its threshold, turning, still under reduced motion', { skip }, async () => {
+// The busy ring (owner, 2026-12-24): the running mark of the session list, three quarters bright arc and a dim quarter, in the running orange of each theme kind.
+const BUSY = [['vscode-dark', 'rgb(242, 123, 33)'], ['vscode-light', 'rgb(184, 90, 0)'], ['vscode-high-contrast', 'rgb(242, 123, 33)'], ['vscode-high-contrast vscode-high-contrast-light', 'rgb(184, 90, 0)']];
+const BUSY_STATE = `(() => { const r = document.getElementById('cmp-ring'); const part = (s) => r.querySelector(s); const style = (s) => getComputedStyle(part(s));
+  return { hidden: r.hidden, state: r.dataset.compacting, name: r.getAttribute('aria-label'), anim: getComputedStyle(part('.cmp-ring-svg')).animationName,
+    spin: [style('.cmp-ring-spin').display, style('.cmp-ring-spin').stroke], track: [style('.cmp-ring-track').stroke, style('.cmp-ring-track').strokeOpacity],
+    pie: [style('.cmp-ring-fill').display, style('.cmp-ring-arc').display], share: (100 * part('.cmp-ring-spin').getTotalLength()) / part('.cmp-ring-track').getTotalLength() }; })()`;
+
+test('the context ring while compacting: the busy mark at 75:25 in the running orange of every theme kind, shown below its threshold, turning, still under reduced motion', { skip }, async () => {
   for (const reduced of [false, true]) {
     const page = await open(900, { tokens: { used: 20000, limit: 200000 }, compacting: true });
     try {
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+      for (const [kind, orange] of BUSY) {
+        await page.evaluate(`document.body.className = ${JSON.stringify(kind)}, true`);
+        await page.frames();
+        const ring = await page.evaluate(BUSY_STATE);
+        const at = `${kind}, reduced ${reduced}`;
+        assert.deepEqual([ring.hidden, ring.state, ring.name], [false, 'true', 'Compacting conversation'], at);
+        assert.equal(ring.anim, reduced ? 'none' : 'mo-ring-turn', at);
+        assert.deepEqual([ring.spin, ring.track, ring.pie], [['inline', orange], [orange, '0.3'], ['none', 'none']], at);
+        assert.ok(Math.abs(ring.share - 75) < 1, `the bright arc is ${ring.share} % of the circle (${at})`);
+      }
+      await page.evaluate("document.getElementById('cmp-ring').click(), true");
       await page.frames();
-      const ring = await page.evaluate("(() => { const r = document.getElementById('cmp-ring'); const s = getComputedStyle(r.querySelector('.cmp-ring-svg')); return { hidden: r.hidden, state: r.dataset.compacting, name: r.getAttribute('aria-label'), anim: s.animationName }; })()");
-      assert.deepEqual([ring.hidden, ring.state, ring.name], [false, 'true', 'Compacting conversation']);
-      assert.equal(ring.anim, reduced ? 'none' : 'mo-ring-turn');
+      const button = await page.evaluate("(() => { const b = document.querySelector('.cmp-compact-button'); const s = getComputedStyle(b.querySelector('.cmp-busy-ring')); return { text: b.innerText, busy: b.getAttribute('aria-busy'), anim: s.animationName, opacity: getComputedStyle(b.querySelector('.cmp-busy-track')).strokeOpacity }; })()");
+      assert.deepEqual(button, { text: 'Compacting…', busy: 'true', anim: reduced ? 'none' : 'mo-ring-turn', opacity: '0.3' });
+      assert.deepEqual(await page.evaluate('window.__errors'), []);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+// The auto-compact window of the context popover (owner, 2026-12-24): reachable by keyboard only, typed sizes checked before anything is posted, nothing
+// outside the panel at 320 px.
+const WINDOW = { value: null, source: 'default', model: 'claude-opus-5-5', saved: null, all: null, override: null, writable: true };
+const key = async (page, name, code, vk, text) => {
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: vk, ...(text ? { text } : {}) });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: vk });
+};
+
+test('the window choice at 320 and 600 px: inside the panel, by keyboard only; a typed size is checked before it is posted, a letter typed there does not close it', { skip }, async () => {
+  for (const width of [320, 600]) {
+    const page = await open(width, { tokens: { used: 120000, limit: 400000 }, compactWindow: WINDOW });
+    const posted = [];
+    page.onMessage = (m) => posted.push(m);
+    try {
+      await page.post({ type: 'command.open', target: 'window' });
+      await page.frames();
+      const layout = await page.evaluate(`(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect();
+        const parts = [...document.querySelectorAll('#cmp-pop .cmp-win-option, #cmp-pop .cmp-win-field, #cmp-pop .cmp-win-save, #cmp-pop .cmp-compact-button')].map((n) => n.getBoundingClientRect());
+        return { pop: [pop.left, pop.right], vw: innerWidth, inside: parts.every((r) => r.left >= pop.left - 0.5 && r.right <= pop.right + 0.5 && r.width > 0), focused: document.activeElement.innerText,
+          pressed: [...document.querySelectorAll('#cmp-pop .cmp-win-option[aria-pressed="true"]')].map((n) => n.innerText.trim()), group: document.querySelector('.cmp-win-choices').getAttribute('aria-labelledby') }; })()`);
+      assert.ok(layout.pop[0] >= 0 && layout.pop[1] <= layout.vw, `the popover stays inside the panel at ${width}`);
+      assert.ok(layout.inside, `every control is inside the popover at ${width}`);
+      assert.deepEqual([layout.focused.trim(), layout.pressed, layout.group], ['Auto', ['Auto'], 'cmp-win-title'], '/autocompact focuses the current size');
+      // Tab from Auto through the four sizes to the field, type a size below the minimum: refused here, nothing posted.
+      for (let i = 0; i < 5; i += 1) await key(page, 'Tab', 'Tab', 9);
+      assert.equal(await page.evaluate("document.activeElement.className"), 'cmp-win-field');
+      await page.send('Input.insertText', { text: '90k' });
+      await key(page, 'Enter', 'Enter', 13, '\r');
+      await page.frames();
+      const refused = await page.evaluate("({ error: document.querySelector('.cmp-win-error').innerText, invalid: document.querySelector('.cmp-win-field').getAttribute('aria-invalid'), value: document.querySelector('.cmp-win-field').value, open: !document.getElementById('cmp-pop').hidden, focused: document.activeElement.className })");
+      assert.deepEqual(refused, { error: 'The CLI needs at least 100k tokens', invalid: 'true', value: '90k', open: true, focused: 'cmp-win-field' });
+      assert.equal(posted.filter((m) => m.type === 'composer.compactWindow').length, 0);
+      await page.evaluate("document.querySelector('.cmp-win-field').select(), true");
+      await page.send('Input.insertText', { text: '500k' });
+      await key(page, 'Enter', 'Enter', 13, '\r');
+      await page.frames();
+      assert.deepEqual(posted.filter((m) => m.type === 'composer.compactWindow').map((m) => m.size), ['500k']);
+      assert.equal(await page.evaluate("document.querySelector('.cmp-win-status').innerText"), 'Saving…');
+      await key(page, 'Escape', 'Escape', 27);
+      await page.frames();
+      assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), true, 'Escape leaves the field and closes');
+      assert.deepEqual(await page.evaluate('window.__errors'), []);
     } finally {
       await page.close();
     }

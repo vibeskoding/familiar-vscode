@@ -622,6 +622,7 @@ const FIXED = Object.freeze({
     'agt-divider': '#2E2F30',
     'done-ink': '#5FB983', // a done state of a reply action (bookmarked, copied): the same green as a finished agent
     'cmp-pie': '#8B6CF0',
+    'cmp-busy': '#F27B21',
     'agt-idle': '#8B6CF0',
     'agt-running': '#F27B21',
     'agt-input': '#EBC000',
@@ -670,6 +671,7 @@ const FIXED = Object.freeze({
     activity: '#BA6C00',
     'crd-accent': '#8A6D00',
     'cmp-pie': '#6A45D9',
+    'cmp-busy': '#B85A00',
     'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8A6D00', 'agt-done': '#1E7A32', 'agt-killed': '#C62828', 'agt-archived': '#6B6B6B',
     'inline-code-text': '#880E4F', // Material pink 900: over 7:1 on the chip tint
     'path-ink': '#004D40', // Material teal 900: over 7:1 on the chip tint
@@ -680,6 +682,7 @@ const FIXED = Object.freeze({
   'body.vscode-high-contrast:not(.vscode-high-contrast-light)': Object.freeze({
     // The context pie is the idle purple here too (docs/status-icons.md: the dark value, and in the light kind the light one).
     'cmp-pie': '#8B6CF0',
+    'cmp-busy': '#F27B21',
     'inline-code-text': '#F8BBD0', // Material pink 100
     'path-ink': '#A7FFEB', // Material teal A100
     'url-ink': '#90CAF9', // Material blue 200
@@ -696,6 +699,7 @@ const FIXED = Object.freeze({
   'body.vscode-high-contrast-light': Object.freeze({
     // The context pie is the idle purple here too (docs/status-icons.md: the dark value, and in the light kind the light one).
     'cmp-pie': '#6A45D9',
+    'cmp-busy': '#B85A00',
     'inline-code-text': '#880E4F', // Material pink 900
     'path-ink': '#004D40', // Material teal 900
     'url-ink': '#0D47A1', // Material blue 900

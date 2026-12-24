@@ -1,5 +1,5 @@
 'use strict';
-// What the read-only views of /permissions, /hooks, /mcp, /config, /autocompact and /memory show (no `vscode` import). Reads only; nothing
+// What the read-only views of /permissions, /hooks, /mcp, /config and /memory show (no `vscode` import). Reads only; nothing
 // is ever written. Nothing that can hold a secret leaves this module: no `env` or header value, no token, no command line, no URL path or
 // query. A permission rule, a matcher and a name go through the report's redaction. Project files are read only for a trusted folder and
 // never through a link that leaves it (claude-settings.js, safe-path.js). O(files + entries), every file bounded.
@@ -152,23 +152,6 @@ function configOf(files) {
   return files.map(({ scope, file, json }) => ({ scope, file, keys: json ? Object.keys(json).map((key) => ({ key: clean(key), value: shown(key, json[key]) })) : undefined }));
 }
 
-const windowOf = (value) => (Number.isInteger(value) && value > 0 ? value : undefined);
-
-/**
- * The auto-compact window the settings hold for `model`: the last file that sets it for this model, else the last that sets one for every
- * model (`{ model?, all? }`, tokens). The environment of the session is not read.
- */
-function autocompactOf(files, model) {
-  const out = {};
-  for (const { json } of files) {
-    if (!json) continue;
-    const own = isObject(json.modelSettings) && model && isObject(json.modelSettings[model]) ? windowOf(json.modelSettings[model].autoCompactWindow) : undefined;
-    if (own !== undefined) out.model = own;
-    if (windowOf(json.autoCompactWindow) !== undefined) out.all = json.autoCompactWindow;
-  }
-  return out;
-}
-
 /** The CLI's folder name for a project path. */
 const projectSlug = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
@@ -196,4 +179,4 @@ async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = pa
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }
 
-module.exports = { settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, autocompactOf, memoryFiles, stateFile, projectSlug };
+module.exports = { settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };

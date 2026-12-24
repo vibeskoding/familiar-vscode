@@ -564,7 +564,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'notice') el = notice(item);
     // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
-    else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button', 'data-act': 'compact-now', text: t('trn.compactNow') }) : undefined,
+    else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button compact-now-button', 'data-act': 'compact-now', title: t('trn.compactNow.hint'), text: t('trn.compactNow') }) : undefined,
       h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'), item.unread ? h('span', { class: 'note-text', text: unsupportedText(item.unread) }) : undefined);
     else if (item.k === 'large') {

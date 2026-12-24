@@ -113,17 +113,15 @@ test('a terminal-only command opens nothing until its button is clicked, and wri
   }
 });
 
-test('/autocompact shows the window and types a size only on the click, once', async () => {
-  const { t, panel, input } = await open();
+test('/autocompact opens the window choice of the context popover: no view, nothing typed, no settings written', async () => {
+  const { t, panel, input, configDir } = await open();
   try {
+    const before = fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8');
     ask(panel, 'autocompact');
-    await waitFor(() => views(panel).length === 1, 'the view');
-    assert.match(views(panel)[0].note, /saves it in your user settings/);
-    assert.deepEqual(input.sent, []);
-    click(panel, views(panel)[0], 'Save 200k to settings');
-    click(panel, views(panel)[0], 'Save 400k to settings');
-    await waitFor(() => input.sent.length > 0, 'the command');
-    assert.deepEqual(input.sent, ['/autocompact 200k']);
+    await waitFor(() => panel.got('command.open').length === 1, 'the popover');
+    assert.deepEqual(panel.got('command.open').map((m) => m.target), ['window']);
+    assert.deepEqual([views(panel).length, input.sent], [0, []]);
+    assert.equal(fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8'), before, 'opening it never writes');
   } finally {
     t.cleanup();
   }

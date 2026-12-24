@@ -345,13 +345,15 @@ button[data-act$='copy'] svg {
   animation: mo-wave-slide var(--familiar-mo-dur-wave) linear infinite;
 }
 
-.cmp-ring[data-compacting="true"] .cmp-ring-svg {
+.cmp-ring[data-compacting="true"] .cmp-ring-svg,
+.cmp-busy-ring {
   animation: mo-ring-turn var(--familiar-mo-dur-ring) linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .compacting-row .rule .wave-fill,
-  .cmp-ring[data-compacting="true"] .cmp-ring-svg {
+  .cmp-ring[data-compacting="true"] .cmp-ring-svg,
+  .cmp-busy-ring {
     animation: none;
   }
 }

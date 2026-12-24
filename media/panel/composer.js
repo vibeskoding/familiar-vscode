@@ -9,7 +9,7 @@
   if (!shared || !logic) return;
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
-  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'ring-arc', 'model', 'model-name', 'model-effort',
+  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'ring-arc', 'ring-spin', 'model', 'model-name', 'model-effort',
     'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'log', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
@@ -18,8 +18,14 @@
   const NOTICE_MS = 6000;
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
-  const PICKER_KINDS = ['mode', 'model', 'ttl'];
+  const PICKER_KINDS = ['mode', 'model', 'ttl', 'ctx'];
   const TTLS = ['5m', '1h'];
+  /** The window sizes the context popover offers besides a number of the user's own, as the CLI's command writes them (compact-window.js PRESETS). */
+  const WINDOW_PRESETS = ['auto', '200k', '400k', '600k', '1m'];
+  /** The window choice made in the open context popover: `{ size, pending, apply }`, then `{ size, ok, error, apply }`. */
+  let winSave = null;
+  /** What the user typed in the window field and why it was refused, kept while the popover is drawn again. */
+  let winDraft = { text: '', error: '', touched: false };
   /** The choice made in the open cache lifetime popover: `{ ttl, pending }`, then `{ ttl, ok, error }`. */
   let ttlSave = null;
   /** How long a switch the user just chose is drawn while the host has said nothing about it. */
@@ -39,7 +45,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, compactQueued: false, compactWindow: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -401,12 +407,14 @@
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
     el.ring.dataset.compacting = String(Boolean(session.compacting));
-    el.ring.hidden = !(session.compacting && percent !== undefined) && !logic.ringVisible(percent, session.ringAt);
+    // While a compaction runs the ring is the busy mark at any share, the figures known or not.
+    el.ring.hidden = !session.compacting && !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const label = session.compacting ? t('cmp.ctx.compacting') : withContextNote(t('cmp.ctx.aria', { pct: percent }), percent);
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
-    const paths = logic.piePaths(percent);
+    el['ring-spin'].setAttribute('d', session.compacting ? logic.busyArc() : '');
+    const paths = logic.piePaths(percent === undefined ? 0 : percent);
     el['ring-fill'].setAttribute('d', paths.wedge);
     el['ring-arc'].setAttribute('d', paths.arc);
   }
@@ -702,7 +710,7 @@
     el.pop.removeAttribute('style');
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
     el.pop.hidden = false;
-    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : kind === 'ttl' ? 'cmp.ttl.title' : 'cmp.menu.aria'));
+    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : kind === 'ttl' ? 'cmp.ttl.title' : kind === 'ctx' ? 'cmp.ctx.compact' : 'cmp.menu.aria'));
   }
 
   const options = () => [...el.pop.querySelectorAll('[role="option"]')];
@@ -1205,32 +1213,191 @@
     setActive(keep && before >= 0 ? before : Math.max(0, checked));
   }
 
-  function openCtxMenu() {
-    if (!session.tokens) return;
-    const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
-    // A session update draws an open popover again: the focus is taken only on the first open, or back when it was inside.
-    const takeFocus = popKind !== 'ctx' || el.pop.contains(document.activeElement);
+  /**
+   * The context popover: the share in use and the figures beside Compact now, the bar, one line that says what the button does or why it cannot, and the
+   * auto-compact window (the size in effect, where it comes from, Auto and the common sizes, a size of the user's own). A session update draws it again: the
+   * control that had the focus keeps it (the typed size and the caret too); a first open focuses Compact now, or the window choice for `/autocompact`.
+   */
+  function openCtxMenu(focusOn) {
+    const fresh = popKind !== 'ctx';
+    if (fresh) {
+      winSave = null;
+      winDraft = { text: '', error: '', touched: false };
+    }
+    const focused = !fresh && el.pop.contains(document.activeElement) ? document.activeElement : undefined;
+    const caret = focused && typeof focused.selectionStart === 'number' ? [focused.selectionStart, focused.selectionEnd] : undefined;
+    const keyOf = new Map();
+    const keyed = (key, node) => { keyOf.set(key, node); node.ctxKey = key; return node; };
     openPop('ctx', true);
-    const block = logic.compactBlocked({ live: session.live, readOnly: session.readOnly });
-    const fill = h('div', { cls: 'cmp-bar-fill' });
-    fill.style.width = `${percent}%`;
-    // The button sits beside the figures (owner, 2026-12-22). It is never disabled by a running turn: the host queues `/compact` as a visible item that runs when the turn ends.
-    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.compactNow');
-    const button = h('button', { cls: 'cmp-pop-button', text: label, attrs: { type: 'button', 'aria-disabled': String(Boolean(block) || session.compacting) } });
-    if (session.working && !block && !session.compacting) button.title = t('cmp.ctx.queued');
+    const compact = compactParts(keyed);
+    el.pop.replaceChildren(...compact.parts, ...windowParts(keyed));
+    // Filled after the region is in the page, so a screen reader announces the change.
+    const status = el.pop.querySelector('.cmp-win-status');
+    if (status) status.textContent = windowStatus();
+    const key = focused ? focused.ctxKey : fresh ? (focusOn === 'window' ? 'win-current' : 'compact') : undefined;
+    const target = keyOf.get(key) || (key === 'win-current' ? keyOf.get('win-field') : undefined);
+    if (!target) return;
+    target.focus();
+    if (caret && typeof target.setSelectionRange === 'function') target.setSelectionRange(caret[0], caret[1]);
+  }
+
+  /** Compact now in one of its states: `ready`, `after` (a turn runs: it waits in the queue), `queued`, `running`, `off` (with why). */
+  function compactState() {
+    if (logic.compactBlocked({ live: session.live, readOnly: session.readOnly })) return 'off';
+    if (session.compacting) return 'running';
+    if (session.compactQueued) return 'queued';
+    return session.working ? 'after' : 'ready';
+  }
+
+  /** The busy ring of the status icon, small, for the button of a compaction that runs: the arc turns over its dim track (still under reduced motion). */
+  function busyRing() {
+    const svg = document.createElementNS(SVG, 'svg');
+    for (const [name, value] of [['class', 'cmp-busy-ring'], ['width', '14'], ['height', '14'], ['viewBox', '0 0 17 17'], ['aria-hidden', 'true'], ['focusable', 'false']]) svg.setAttribute(name, value);
+    const track = document.createElementNS(SVG, 'circle');
+    for (const [name, value] of [['class', 'cmp-busy-track'], ['cx', '8.5'], ['cy', '8.5'], ['r', '7.5'], ['fill', 'none']]) track.setAttribute(name, value);
+    const arc = document.createElementNS(SVG, 'path');
+    for (const [name, value] of [['class', 'cmp-busy-arc'], ['d', logic.busyArc()], ['fill', 'none']]) arc.setAttribute(name, value);
+    svg.append(track, arc);
+    return svg;
+  }
+
+  function compactParts(keyed) {
+    const state = compactState();
+    const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
+    const label = h('span', { text: t(state === 'running' ? 'cmp.ctx.compacting.short' : state === 'queued' ? 'cmp.ctx.compact.queuedLabel' : 'cmp.ctx.compactNow') });
+    const off = state === 'off' || state === 'running' || state === 'queued';
+    const button = keyed('compact', h('button', { cls: 'cmp-pop-button cmp-compact-button', attrs: { type: 'button', 'data-state': state, 'aria-disabled': String(off), 'aria-describedby': 'cmp-compact-hint' } },
+      [state === 'running' ? busyRing() : icon('cv-compress'), label]));
+    if (state === 'running') button.setAttribute('aria-busy', 'true');
+    // Never disabled by a running turn: the host queues `/compact` as a visible item that runs when the turn ends (owner rule, 2026-12-22).
     button.addEventListener('click', () => {
-      if (block || session.compacting) return;
+      if (off) return;
       post('composer.compact');
       closePop(true);
     });
-    const figures = h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
-      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
-    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar' }, [fill])];
-    const note = logic.contextNote(percent);
-    if (note) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(note) }));
-    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
-    el.pop.replaceChildren(...parts);
-    if (takeFocus) button.focus();
+    const holder = session.holder || t('cmp.readonly.unknown');
+    const why = state === 'off' ? (session.readOnly ? t('cmp.ctx.compact.held', { client: holder }) : t('cmp.ctx.compact.noLive')) : t(`cmp.ctx.compact.${state}`);
+    const hint = h('p', { cls: 'cmp-compact-hint', text: why, attrs: { id: 'cmp-compact-hint' } });
+    hint.dataset.state = state;
+    const figures = percent === undefined
+      ? h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.unknown') })])
+      : h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
+        h('div', { cls: 'cmp-row-hint', text: t(windowNumber() ? 'cmp.ctx.figures.window' : 'cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
+    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button])];
+    if (percent !== undefined) {
+      const fill = h('div', { cls: 'cmp-bar-fill' });
+      fill.style.width = `${percent}%`;
+      parts.push(h('div', { cls: 'cmp-bar' }, [fill]));
+      const note = logic.contextNote(percent);
+      if (note) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(note) }));
+    }
+    parts.push(hint);
+    return { parts };
+  }
+
+  /** True when the limit of the figures is a window of a known size (the ring reads "how close to compacting"). */
+  const windowNumber = () => Boolean(session.compactWindow && Number.isInteger(session.compactWindow.value));
+  /** A window for the eye: `Auto` or `400k`. */
+  const windowWord = (value) => (Number.isInteger(value) ? logic.formatCount(value) : t('cmp.win.auto'));
+  /** A size as the command writes it (`auto`, `400k`), for a size the settings hold: the button it matches is the current one. */
+  const sizeKey = (text) => {
+    const parsed = typeof text === 'string' ? logic.parseWindowSize(text) : { ok: false };
+    return parsed.ok ? logic.windowArg(parsed.value) : null;
+  };
+
+  /** The size the user settings hold for this model (or for every model), `auto` when nothing is saved and nothing else decides; after a save, the saved one. */
+  function chosenWindow(win) {
+    if (winSave && winSave.ok) return winSave.size;
+    return sizeKey(win.saved) || sizeKey(win.all) || (win.source === 'default' ? 'auto' : null);
+  }
+
+  /** The window part of the context popover. */
+  function windowParts(keyed) {
+    const win = session.compactWindow;
+    const now = win ? t('cmp.win.now', { size: windowWord(win.value), from: t(`cmp.win.from.${win.source}`) }) : t('cmp.win.unknown');
+    const parts = [h('div', { cls: 'cmp-win-rule', attrs: { 'aria-hidden': 'true' } }),
+      h('div', { cls: 'cmp-ttl-head' }, [h('p', { cls: 'cmp-ttl-title', text: t('cmp.win.title'), attrs: { id: 'cmp-win-title' } }), h('p', { cls: 'cmp-ttl-now', text: now })]),
+      h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.hint') })];
+    if (!win || !win.writable) {
+      if (win) parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.noModel') }));
+      return parts;
+    }
+    const pending = Boolean(winSave && winSave.pending);
+    const chosen = chosenWindow(win);
+    const group = h('div', { cls: 'cmp-win-choices', attrs: { role: 'group', 'aria-labelledby': 'cmp-win-title', 'aria-busy': String(pending) } });
+    for (const size of WINDOW_PRESETS) {
+      const current = size === chosen;
+      const word = size === 'auto' ? t('cmp.win.auto') : windowWord(logic.parseWindowSize(size).value);
+      const node = h('button', { cls: 'cmp-win-option', attrs: { type: 'button', 'aria-pressed': String(current), 'aria-disabled': String(pending) } }, current ? [icon('check'), h('span', { text: word })] : [h('span', { text: word })]);
+      if (current) node.dataset.current = 'true';
+      node.addEventListener('click', () => chooseWindow(size));
+      group.append(current ? keyed('win-current', node) : keyed(`win-${size}`, node));
+    }
+    parts.push(group);
+    // A saved size that is not one of the buttons shows in the field, so the user sees it and can change it.
+    if (!winDraft.touched && chosen && !WINDOW_PRESETS.includes(chosen)) winDraft = { ...winDraft, text: chosen };
+    const field = keyed('win-field', h('input', { cls: 'cmp-win-field', attrs: { type: 'text', inputmode: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: t('cmp.win.custom.placeholder'), 'aria-label': t('cmp.win.custom.aria'), 'aria-invalid': String(Boolean(winDraft.error)), 'aria-describedby': 'cmp-win-error' } }));
+    field.value = winDraft.text;
+    field.addEventListener('input', () => {
+      winDraft = { text: field.value, error: '', touched: true };
+      field.setAttribute('aria-invalid', 'false');
+      const error = el.pop.querySelector('.cmp-win-error');
+      if (error) error.textContent = '';
+    });
+    field.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      chooseWindow(field.value);
+    });
+    const save = keyed('win-save', h('button', { cls: 'cmp-pop-button cmp-win-save', text: t('cmp.win.save'), attrs: { type: 'button', 'aria-disabled': String(pending) } }));
+    save.addEventListener('click', () => chooseWindow(field.value));
+    if (chosen && !WINDOW_PRESETS.includes(chosen)) field.dataset.current = 'true';
+    parts.push(h('div', { cls: 'cmp-win-custom' }, [h('span', { cls: 'cmp-win-custom-label', text: t('cmp.win.custom'), attrs: { 'aria-hidden': 'true' } }), field, save]),
+      h('p', { cls: 'cmp-win-error', text: winDraft.error, attrs: { id: 'cmp-win-error' } }));
+    if (win.override) parts.push(h('p', { cls: 'cmp-ttl-note cmp-win-over', text: t(`cmp.win.over.${win.override}`, { size: windowWord(win.value) }) }));
+    parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.scope', { model: session.model || win.model }) }));
+    const status = h('p', { cls: 'cmp-ttl-status cmp-win-status', attrs: { role: 'status' } });
+    if (winSave && !winSave.pending) status.dataset.tone = winSave.error ? 'error' : 'info';
+    parts.push(status);
+    // The CLI reads per-model settings when a session starts (settings.md, "When edits take effect"): a live session takes the size from its own command.
+    if (winSave && winSave.ok && !winSave.apply && session.live && !session.readOnly && !win.override) {
+      const apply = keyed('win-apply', h('button', { cls: 'link-button cmp-win-apply', text: t('cmp.win.apply', { size: winSave.size }), attrs: { type: 'button' } }));
+      apply.addEventListener('click', () => chooseWindow(winSave.size, true));
+      parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.live') }), apply);
+    }
+    return parts;
+  }
+
+  /** What the status line says about the last window choice. */
+  function windowStatus() {
+    if (!winSave) return '';
+    if (winSave.pending) return t('cmp.win.saving');
+    if (winSave.error) return winSave.error;
+    return t(winSave.apply ? 'cmp.win.applied' : 'cmp.win.saved', { size: winSave.size });
+  }
+
+  /** Check the size here first (the host checks again), then the host saves it in the user settings and answers; `apply` also runs `/autocompact` in the session. */
+  function chooseWindow(text, apply = false) {
+    if (winSave && winSave.pending) return;
+    const parsed = logic.parseWindowSize(text);
+    if (!parsed.ok) {
+      winDraft = { text: String(text), error: t(`cmp.win.bad.${parsed.reason}`), touched: true };
+      openCtxMenu();
+      return;
+    }
+    const size = logic.windowArg(parsed.value);
+    winDraft = { ...winDraft, error: '' };
+    winSave = { size, pending: true, apply };
+    post('composer.compactWindow', apply ? { size, apply: true } : { size });
+    openCtxMenu();
+  }
+
+  /** The answer to the open popover's own window choice. A failure is said here, so the note under the box that said it first is taken down. */
+  function showWindowResult(msg) {
+    if (popKind !== 'ctx' || !winSave || !winSave.pending || msg.size !== winSave.size) return;
+    winSave = { size: msg.size, ok: msg.ok === true, apply: winSave.apply, error: msg.ok === true ? '' : String(msg.text) };
+    if (!winSave.ok) notice('', 'info');
+    openCtxMenu();
   }
 
   /** The cache lifetime popover: the lifetime now, one control with the two the CLI accepts and what each costs, and the scope; read-only when the choice is not offered. */
@@ -1329,8 +1496,13 @@
     setActive(0);
   }
 
+  /** True for a text field of a popover's own (the window size), whose keys are typing. */
+  const isPopField = (node) => Boolean(node) && typeof node.className === 'string' && node.className.split(' ').includes('cmp-win-field') && el.pop.contains(node);
+
   /** Keys inside a popover: arrows move, Enter (or Space off a text field) runs, Tab and Escape leave. */
   function popKey(event) {
+    // A text field of the popover (the window size) keeps its keys; Escape and Tab still leave.
+    if (isPopField(event.target) && event.key !== 'Escape' && event.key !== 'Tab') return;
     // Typing on a picker (not in a field of its own) means the person is writing: it closes, and the character goes to the box.
     if (PICKER_TYPING_CLOSES.includes(popKind) && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       closePop(false);
@@ -1455,6 +1627,7 @@
     if (target === 'model' || target === 'effort') openPicker(target);
     else if (target === 'focus') toggleFocusView();
     else if (target === 'context') openCtxMenu();
+    else if (target === 'window') openCtxMenu('window');
     else if (target === 'mode') openModeMenu();
   }
 
@@ -1850,6 +2023,7 @@
       if (waitChanged) notice('', 'info');
     },
     'composer.cacheTtlResult': showTtlResult,
+    'composer.compactWindowResult': showWindowResult,
     'header.dir': (msg) => {
       headerDir = isObject(msg.dir) && typeof msg.dir.name === 'string' && typeof msg.dir.parent === 'string' && typeof msg.dir.full === 'string' ? { parent: msg.dir.parent, name: msg.dir.name, full: msg.dir.full } : null;
       renderHeaderDir();

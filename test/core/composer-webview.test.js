@@ -303,7 +303,7 @@ test('the footer shows model and effort, the mode name, the agents chip (singula
   assert.equal(t.el('ring').title, '50% of context used');
 });
 
-test('the context popover: figures left, a compact Compact now beside them, the bar under; never blocked by a running turn (it queues), off only when not live', () => {
+test('the context popover: figures left, Compact now beside them, the bar under, one line that says what the button does; each state says where it stands', () => {
   const t = load();
   t.host(SESSION({ tokens: { used: 168000, limit: 200000 } }));
   t.el('ring').emit('click');
@@ -313,44 +313,163 @@ test('the context popover: figures left, a compact Compact now beside them, the 
   const head = t.el('pop').querySelectorAll('.cmp-ctx-head')[0];
   assert.deepEqual([...head.children].map((c) => c.className.split(' ')[0]), ['cmp-ctx-figures', 'cmp-pop-button'], 'the button is beside the figures, in the same row');
   assert.equal(t.el('pop').children[1].className.split(' ')[0], 'cmp-bar', 'the bar is under the row');
-  const button = t.el('pop').querySelectorAll('.cmp-pop-button')[0];
-  assert.equal(button.getAttribute('aria-disabled'), 'false');
-  assert.equal(button.title || '', '');
-  button.emit('click');
+  const state = () => {
+    const button = t.el('pop').querySelectorAll('.cmp-compact-button')[0];
+    const hint = t.el('pop').querySelectorAll('.cmp-compact-hint')[0];
+    return { label: button.textContent, state: button.getAttribute('data-state'), off: button.getAttribute('aria-disabled'), busy: button.getAttribute('aria-busy') || '', hint: hint.textContent, described: button.getAttribute('aria-describedby') === hint.getAttribute('id'), glyph: button.children[0].getAttribute('class') };
+  };
+  assert.deepEqual(state(), { label: 'Compact now', state: 'ready', off: 'false', busy: '', hint: 'Summarises the conversation so far to free up context. The session goes on from the summary.', described: true, glyph: 'icon' });
+  assert.equal(t.page.active, t.el('pop').querySelectorAll('.cmp-compact-button')[0], 'the first open focuses the button');
+  t.el('pop').querySelectorAll('.cmp-compact-button')[0].emit('click');
   assert.equal(t.posted('composer.compact').length, 1);
   assert.equal(t.el('pop').hidden, true);
-  // While a turn works the button is not disabled; its tooltip says it queues; no "Wait for the turn to end" line exists.
+  // A running turn never disables it: it queues; the line says so before the click.
   t.host(SESSION({ working: true, tokens: { used: 168000, limit: 200000 } }));
   t.el('ring').emit('click');
+  assert.deepEqual([state().label, state().state, state().off, state().hint], ['Compact now', 'after', 'false', 'The session is working: compaction waits in the queue and runs when this turn ends.']);
   assert.doesNotMatch(t.el('pop').textContent, /Wait for the turn to end/);
-  const busy = t.el('pop').querySelectorAll('.cmp-pop-button')[0];
-  assert.equal(busy.getAttribute('aria-disabled'), 'false');
-  assert.equal(busy.title, 'Queued: runs when the turn ends');
-  busy.emit('click');
+  t.el('pop').querySelectorAll('.cmp-compact-button')[0].emit('click');
   assert.equal(t.posted('composer.compact').length, 2);
-  t.host(SESSION({ live: false, tokens: { used: 168000, limit: 200000 } }));
+  t.host(SESSION({ working: true, compactQueued: true, tokens: { used: 168000, limit: 200000 } }));
   t.el('ring').emit('click');
-  assert.match(t.el('pop').textContent, /Not available in this session/);
-  t.el('pop').querySelectorAll('.cmp-pop-button')[0].emit('click');
+  assert.deepEqual([state().label, state().state, state().off], ['Queued', 'queued', 'true']);
+  assert.match(state().hint, /remove it there to cancel/);
+  t.el('pop').querySelectorAll('.cmp-compact-button')[0].emit('click');
+  assert.equal(t.posted('composer.compact').length, 2, 'a queued compaction is not queued twice');
+  t.host(SESSION({ live: false, tokens: { used: 168000, limit: 200000 } }));
+  assert.deepEqual([state().state, state().off, state().hint], ['off', 'true', 'Unavailable: this session is not running. Send a message to continue it first.'], 'an open popover follows the session');
+  t.el('pop').querySelectorAll('.cmp-compact-button')[0].emit('click');
   assert.equal(t.posted('composer.compact').length, 2);
+  t.host(SESSION({ readOnly: true, holder: 'the Claude Code panel', tokens: { used: 168000, limit: 200000 } }));
+  assert.equal(state().hint, 'Unavailable: the Claude Code panel has this session open. Compact it there.');
 });
 
-test('compacting: the ring shows even below its threshold with the compacting state and name; the transcript is told; the popover button waits', () => {
+test('compacting: the ring is the busy mark (three quarters bright) at any share, the transcript is told; the button shows the same ring and waits', () => {
   const t = load();
   const calls = [];
   t.window.familiarTranscript = { setCompacting: (on) => calls.push(['compacting', on]), setContextLimit: (n) => calls.push(['limit', n]) };
   t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, ringAt: 50 }));
   assert.equal(t.el('ring').hidden, true, 'below the threshold');
+  assert.equal(t.el('ring-spin').getAttribute('d') || '', '');
   t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, ringAt: 50, compacting: true }));
   assert.equal(t.el('ring').hidden, false);
   assert.equal(t.el('ring').dataset.compacting, 'true');
   assert.equal(t.el('ring').getAttribute('aria-label'), 'Compacting conversation');
+  assert.equal(t.el('ring-spin').getAttribute('d'), 'M8.5 1A7.5 7.5 0 1 1 1 8.5');
   assert.deepEqual(calls.slice(-2), [['limit', 200000], ['compacting', true]]);
+  t.host(SESSION({ tokens: null, compacting: true }));
+  assert.equal(t.el('ring').hidden, false, 'unknown figures: the busy mark still shows');
   t.el('ring').emit('click');
-  assert.equal(t.el('pop').querySelectorAll('.cmp-pop-button')[0].textContent, 'Compacting conversation');
-  assert.equal(t.el('pop').querySelectorAll('.cmp-pop-button')[0].getAttribute('aria-disabled'), 'true');
+  const button = t.el('pop').querySelectorAll('.cmp-compact-button')[0];
+  assert.deepEqual([button.textContent, button.getAttribute('aria-disabled'), button.getAttribute('aria-busy'), button.children[0].getAttribute('class')], ['Compacting…', 'true', 'true', 'cmp-busy-ring']);
+  assert.match(t.el('pop').textContent, /Context use shows after the next reply/);
   t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, ringAt: 50, compacting: false }));
   assert.equal(t.el('ring').hidden, true, 'back below the threshold once it ends');
+});
+
+const WINDOW = (extra = {}) => ({ value: null, source: 'default', model: 'claude-haiku-5-5', saved: null, all: null, override: null, writable: true, ...extra });
+const winText = (t) => t.el('pop').textContent;
+const options = (t) => t.el('pop').querySelectorAll('.cmp-win-option');
+const pressed = (t) => options(t).filter((o) => o.getAttribute('aria-pressed') === 'true').map((o) => o.textContent);
+
+test('auto-compact window: the size in effect and where from; Auto and the presets post the size; the saved one is pressed; the answer is said', () => {
+  const t = load();
+  t.host(SESSION({ tokens: { used: 100000, limit: 200000 }, compactWindow: WINDOW() }));
+  t.el('ring').emit('click');
+  assert.match(winText(t), /Auto-compact window/);
+  assert.match(winText(t), /In effect: Auto, tuned for the model/);
+  assert.deepEqual(options(t).map((o) => o.textContent), ['Auto', '200k', '400k', '600k', '1M']);
+  assert.deepEqual(pressed(t), ['Auto'], 'nothing saved: Auto is what applies');
+  assert.match(winText(t), /saved for Haiku 5\.5 in your user settings, where \/autocompact saves it/);
+  options(t)[2].emit('click');
+  assert.deepEqual(t.posted('composer.compactWindow'), [{ type: 'composer.compactWindow', size: '400k' }]);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-status')[0].textContent, 'Saving…');
+  options(t)[3].emit('click');
+  assert.equal(t.posted('composer.compactWindow').length, 1, 'one save at a time');
+  t.host({ v: V, type: 'composer.compactWindowResult', size: '400k', ok: true, text: '' });
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-status')[0].textContent, 'Saved 400k');
+  assert.deepEqual(pressed(t), ['400k']);
+  // A live session keeps its window until the command applies it there: the offer names the command.
+  const apply = t.el('pop').querySelectorAll('.cmp-win-apply')[0];
+  assert.equal(apply.textContent, 'Apply to this session (/autocompact 400k)');
+  apply.emit('click');
+  assert.deepEqual(t.posted('composer.compactWindow')[1], { type: 'composer.compactWindow', size: '400k', apply: true });
+  t.host({ v: V, type: 'composer.compactWindowResult', size: '400k', ok: true, text: '' });
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-status')[0].textContent, 'Saved 400k and sent /autocompact 400k to this session');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-apply').length, 0);
+  // The session reads the file again: the figures read against the window.
+  t.host(SESSION({ tokens: { used: 100000, limit: 400000 }, compactWindow: WINDOW({ value: 400000, source: 'user', saved: '400k' }) }));
+  assert.match(winText(t), /100k of 400k tokens before compacting/);
+  assert.match(winText(t), /In effect: 400k, from your user settings/);
+});
+
+test('auto-compact window: a size of the user\'s own is checked before it is posted; the typed text and the focus stay through a session update', () => {
+  const t = load();
+  t.host(SESSION({ tokens: { used: 100000, limit: 200000 }, compactWindow: WINDOW() }));
+  t.el('ring').emit('click');
+  const field = () => t.el('pop').querySelectorAll('.cmp-win-field')[0];
+  const error = () => t.el('pop').querySelectorAll('.cmp-win-error')[0].textContent;
+  const enter = () => {
+    const event = { key: 'Enter', target: field(), defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    field().emit('keydown', event);
+    t.el('pop').emit('keydown', event);
+    return event;
+  };
+  for (const [typed, message] of [['90k', 'The CLI needs at least 100k tokens'], ['lots', 'Type a size such as 500k, 1M or 250000'], ['', 'Type a size, such as 500k'], ['2000M', 'Type at most 1,000,000,000 tokens']]) {
+    field().focus();
+    field().value = typed;
+    field().emit('input');
+    assert.equal(enter().defaultPrevented, true);
+    assert.equal(error(), message, typed);
+    assert.equal(field().getAttribute('aria-invalid'), 'true');
+    assert.equal(field().value, typed, 'the typed text stays');
+  }
+  assert.equal(t.posted('composer.compactWindow').length, 0, 'nothing invalid reaches the host');
+  field().focus();
+  field().value = '25';
+  field().emit('input');
+  assert.equal(error(), '', 'typing clears the message');
+  assert.equal(field().getAttribute('aria-invalid'), 'false');
+  t.el('pop').emit('keydown', { key: 'x', target: field(), preventDefault() {}, stopPropagation() {} });
+  assert.equal(t.el('pop').hidden, false, 'a letter typed in the field does not close the popover');
+  field().value = '250';
+  field().emit('input');
+  field().setSelectionRange(2, 2);
+  t.host(SESSION({ tokens: { used: 110000, limit: 200000 }, compactWindow: WINDOW() }));
+  assert.equal(field().value, '250', 'a session update keeps what was typed');
+  assert.equal(t.page.active, field(), 'and the focus');
+  assert.deepEqual([field().selectionStart, field().selectionEnd], [2, 2], 'and the caret');
+  enter();
+  assert.deepEqual(t.posted('composer.compactWindow'), [{ type: 'composer.compactWindow', size: '250k' }], 'a bare 250 means thousands, as in the command');
+  t.host({ v: V, type: 'composer.compactWindowResult', size: '250k', ok: false, text: 'The settings file is not plain JSON, so it was left as it is' });
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-status')[0].textContent, 'The settings file is not plain JSON, so it was left as it is');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-apply').length, 0, 'nothing to apply after a failure');
+});
+
+test('auto-compact window: an override above the user file is said; a saved custom size shows in the field; no model, no choice; /autocompact opens it', () => {
+  const t = load();
+  t.host(SESSION({ tokens: { used: 100000, limit: 300000 }, compactWindow: WINDOW({ value: 300000, source: 'managed', saved: '500k', override: 'managed' }) }));
+  t.el('ring').emit('click');
+  assert.match(winText(t), /In effect: 300k, from managed settings/);
+  assert.match(winText(t), /Managed settings set 300k and win over your user settings, so a size saved here does not apply/);
+  assert.deepEqual(pressed(t), [], 'the saved 500k is not a preset');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-win-field')[0].value, '500k');
+  t.host(SESSION({ tokens: { used: 100000, limit: 250000 }, compactWindow: WINDOW({ value: 250000, source: 'env', override: 'env' }) }));
+  assert.match(winText(t), /An environment variable of this editor sets 250k, which wins over every setting/);
+  for (const scope of ['project', 'local']) {
+    t.host(SESSION({ tokens: { used: 1, limit: 200000 }, compactWindow: WINDOW({ value: 200000, source: scope, override: scope }) }));
+    assert.match(winText(t), scope === 'local' ? /This project's local settings set 200k, which win over your user settings/ : /This project's shared settings set 200k, which win over your user settings/);
+  }
+  t.host(SESSION({ tokens: { used: 1, limit: 200000 }, compactWindow: WINDOW({ model: null, writable: false }) }));
+  assert.equal(options(t).length, 0);
+  assert.match(winText(t), /has not named its model yet/);
+  t.host(SESSION({ tokens: null, compactWindow: WINDOW({ saved: '1m' }) }));
+  t.el('pop').emit('keydown', { key: 'Escape', target: t.el('pop'), preventDefault() {}, stopPropagation() {} });
+  assert.equal(t.el('pop').hidden, true);
+  t.host({ v: V, type: 'command.open', target: 'window' });
+  assert.equal(t.el('pop').hidden, false, 'the popover opens without figures too');
+  assert.deepEqual(pressed(t), ['1M']);
+  assert.equal(t.page.active, options(t)[4], '/autocompact focuses the window choice');
 });
 
 test('a failed compaction notice stays with a Compact now button that asks the host again', () => {

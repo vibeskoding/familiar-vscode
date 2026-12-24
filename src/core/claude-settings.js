@@ -266,6 +266,18 @@ function queued(options, task) {
 }
 const write = (options) => queued(options, () => writeNow(options));
 
+/**
+ * A `rewrite` backup that keeps the first copy beside the file, as `write` does: `settings.json.familiar-bak`, 0600, created only when none exists
+ * (O_EXCL: an existing file or link of that name is never replaced or followed). Resolves the copy's path.
+ */
+async function firstCopy(text, file) {
+  const copy = file + BACKUP_SUFFIX;
+  await fs.promises.writeFile(copy, text, { mode: FILE_MODE, flag: 'wx' }).catch((err) => {
+    if (err.code !== 'EEXIST') throw err;
+  });
+  return copy;
+}
+
 /** One try of `rewrite`: see there. */
 async function rewriteOnce({ configDir, change, backup }) {
   const file = await targetOf(path.join(configDir, FILE), configDir);
@@ -283,7 +295,7 @@ async function rewriteOnce({ configDir, change, backup }) {
   if (next.reason) return { ok: false, reason: next.reason };
   if (next.out === undefined) return { ok: true, changed: false, file };
   try {
-    const saved = text === undefined ? undefined : await backup(text);
+    const saved = text === undefined ? undefined : await backup(text, file);
     if (next.out === null) {
       if (!await unchanged(file, text)) return { ok: false, reason: 'changed' };
       await fs.promises.unlink(file);
@@ -300,7 +312,7 @@ async function rewriteOnce({ configDir, change, backup }) {
 /**
  * Change the whole user settings file under the rules of `write` (same link rule, bounds, atomic replace, compare before the rename, one writer at a
  * time). `change(text, file)` (text undefined: no file) returns `{ out }` (the new text, null to remove the file, undefined to leave it) or
- * `{ reason }` to refuse. `backup(text)` saves the old bytes before any change and resolves where. Resolves `{ ok, changed, file, backup }` or `{ ok: false, reason }`.
+ * `{ reason }` to refuse. `backup(text, file)` saves the old bytes before any change and resolves where (`firstCopy` keeps them beside the file, as `write` does). Resolves `{ ok, changed, file, backup }` or `{ ok: false, reason }`.
  */
 function rewrite(options) {
   return queued(options, async () => {
@@ -313,4 +325,4 @@ function rewrite(options) {
   });
 }
 
-module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, boundedText, targetOf, indentOf, read, write, rewrite };
+module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, BACKUP_SUFFIX, boundedText, targetOf, indentOf, read, write, rewrite, firstCopy };

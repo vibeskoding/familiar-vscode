@@ -56,12 +56,8 @@ test('project files are read only for a trusted folder', async () => {
   assert.deepEqual((await data.memoryFiles(at)).map((f) => f.kind), ['auto']);
 });
 
-test('the auto-compact window of the model wins over the one for every model; memory files are those that exist', async () => {
+test('memory files are those that exist', async () => {
   const at = { ...tree(), trusted: true };
-  const files = await data.settingsFiles(at);
-  assert.deepEqual(data.autocompactOf(files, 'claude-x'), { model: 500000, all: 300000 });
-  assert.deepEqual(data.autocompactOf(files, 'other'), { all: 300000 });
-  assert.deepEqual(data.autocompactOf([], 'x'), {});
   const memory = await data.memoryFiles(at);
   assert.ok(memory.some((m) => m.kind === 'project' && m.file === path.join(at.cwd, 'CLAUDE.md')));
   assert.ok(memory.some((m) => m.kind === 'auto'));

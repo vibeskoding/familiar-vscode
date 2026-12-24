@@ -260,6 +260,7 @@ const COPY = Object.freeze({
   'trn.compact.tip.before': '{when} ({utc}) · {before} tokens before',
   'trn.compact.tip.time': '{when} ({utc})',
   'trn.compactNow': 'Compact now',
+  'trn.compactNow.hint': 'Summarises the conversation so far to free up context, then you can send again',
   'trn.compacting': 'Compacting conversation…',
   'trn.live': 'Reply being written',
   'trn.compact.show': 'Show the summary',

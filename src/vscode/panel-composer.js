@@ -14,6 +14,7 @@ const reuse = require('../core/reuse-message');
 const messageCopy = require('../core/message-copy');
 const { splitImageMentions } = require('../core/message-images');
 const claudeSettings = require('../core/claude-settings');
+const compactWindow = require('../core/compact-window');
 const autoCompact = require('../core/auto-compact');
 const { isWaiting } = require('../core/input-channel');
 const { createClaims } = require('../core/auto-compact-claims');
@@ -201,6 +202,8 @@ class PanelComposer {
     this.claims = createClaims(claimsDir);
     /** How long the CLI gets to compact by itself before Familiar does (a property so a test can shorten it). */
     this.autoCompactDelayMs = autoCompact.DEFAULT_DELAY_MS;
+    /** Where an administrator's settings live on this platform (read only; a property so a test points it at its own folder). */
+    this.managedDir = compactWindow.MANAGED_DIRS[process.platform] || null;
     this.hiddenPollMs = TRACK_MS;
     this.clock = clock;
     this.handled = new Set();
@@ -240,6 +243,7 @@ class PanelComposer {
       .on('composer.commandsWanted', (e) => this.freshCommands(e))
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
+      .on('composer.compactWindow', (e, msg) => this.setCompactWindow(e, msg))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('composer.closeScreen', (e) => this.closeScreen(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
@@ -565,6 +569,11 @@ class PanelComposer {
     if (payload.ultracode === null && typeof composer.flags.ultracode === 'boolean') payload.ultracode = composer.flags.ultracode;
     payload.ttlSetting = composer.flags.promptCacheTtl || null;
     payload.ttlLocked = session.cacheTtlLocked(process.env);
+    // The auto-compact window for this model and where it comes from; the ring's share follows a window of a known size. Only the host's own variable is read.
+    const window = await compactWindow.inEffect({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd), rawModel, env: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, managedDir: this.managedDir });
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    payload.compactWindow = compactWindow.payloadOf(window);
+    payload.tokens = compactWindow.limitFor(payload.tokens, window, rawModel);
     if (!holder) composer.takeover = false;
     await this.readHeld(composer, sessionId, holder, holderAgeMs === undefined ? maxAgeMs : holderAgeMs);
     if (this.disposed || entry.disposed || !entry.ready) return;
@@ -586,6 +595,7 @@ class PanelComposer {
     payload.working = payload.working && payload.live;
     composer.records = records;
     payload.compacting = await this.autoCompactStep(entry, records, payload);
+    payload.compactQueued = composer.auto.phase === 'compacting' && Boolean(composer.auto.queued);
     if (this.disposed || entry.disposed || !entry.ready) return;
     this.settleEffort(composer, sessionId, records, payload);
     composer.facts = payload;
@@ -1434,6 +1444,33 @@ class PanelComposer {
     const failure = result.ok ? '' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
     if (failure) this.note(entry, failure);
     this.panels.post(entry, panelProtocol.message('composer.cacheTtlResult', { ttl, ok: result.ok, text: failure ? copy(failure) : '' }));
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /**
+   * The auto-compact window the user picked or typed in the context popover (`size` as the page sent it), saved only on that click or Enter: read again
+   * here, then written for the session's model by compact-window.js `save` (the user settings, as `/autocompact` saves it). With `apply`, `/autocompact
+   * <size>` also goes to the live session (queued behind a running turn), which applies it there now: the CLI reads `modelSettings` when a session
+   * starts (settings.md, "When edits take effect", read 2026-12-24). The page is answered with `composer.compactWindowResult`, then the footer is read again.
+   */
+  async setCompactWindow(entry, { size, apply }) {
+    const facts = this.state(entry).facts || {};
+    const window = facts.compactWindow;
+    const parsed = compactWindow.parseSize(size);
+    let failure = '';
+    if (!parsed.ok) failure = `cmp.win.bad.${parsed.reason}`;
+    else if (!window || !window.writable || !window.model) failure = 'cmp.win.note.model';
+    else {
+      const result = await compactWindow.save({ configDir: this.configDir, model: window.model, value: parsed.value });
+      if (!result.ok) failure = result.reason === 'model' ? 'cmp.win.note.model' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
+    }
+    if (failure) this.note(entry, failure);
+    this.panels.post(entry, panelProtocol.message('composer.compactWindowResult', { size: String(size).slice(0, 40), ok: !failure, text: failure ? copy(failure) : '' }));
+    if (!failure && apply === true && facts.live && !facts.readOnly) {
+      const line = `autocompact ${compactWindow.commandArg(parsed.value)}`;
+      if (facts.working) await this.queueVisible(entry, `/${line}`);
+      else await this.runCommand(entry, line);
+    }
     this.refresh(entry).catch(NOOP);
   }
 

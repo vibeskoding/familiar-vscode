@@ -20,7 +20,6 @@ const SIZES = Object.freeze({
   'agt-pad': 'var(--familiar-ui-space-l)',
   'agt-pad-end': 'var(--familiar-ui-space-l)',
   // Title row and header (LC-323, LC-324, LC-328).
-  'agt-title-size': 'var(--familiar-ui-title-size)',
   'agt-title-weight': 'var(--familiar-ui-title-weight)',
   'agt-title-line': 'var(--familiar-tx-body-line)',
   'agt-title-line-wrap': 'var(--familiar-tx-body-line)',

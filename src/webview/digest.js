@@ -8,8 +8,8 @@
 // Live: the host pushes `digest.items` while it is open. Rows never move under the pointer: an arrival waits behind the "N new" button (DialogModel), a
 // state change patches the row where it is. Rows are drawn SECTION_PAGE (50) per section, "Show more" adds a page; nothing is dropped. One shared timer
 // (30 s) refreshes the ages while it is open. Time: O(rows drawn) per update.
-const { h, markup } = require('./dom');
-const { svg } = require('../core/panel-icons');
+const { h } = require('./dom');
+const { closeButton } = require('./glyph');
 const { createRowKit, newRowUi } = require('./digest-row');
 const view = require('../core/digest-view');
 const { words: queryWords, foldLoose } = require('../core/chat-fold');
@@ -106,12 +106,12 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
   }
 
   function build() {
-    const title = h('h2', { class: 'dgs-pop-title', id: 'digest-title', text: t('digest.title') });
+    const title = h('h2', { class: 'ui-title dgs-pop-title', id: 'digest-title', text: t('digest.title') });
     const summary = h('p', { class: 'dgs-summary-line', id: 'digest-summary' });
-    const close = h('button', { type: 'button', class: 'icon-button dgs-close', 'aria-label': t('digest.close'), title: t('digest.close') }, markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
+    const close = closeButton({ label: t('digest.close'), cls: 'icon-button dgs-close' });
     // The "N new" button sits in the head's own row, so showing it moves no row (AC-9); it follows the close cross in the tab order.
     const bar = h('button', { type: 'button', class: 'dgs-new', 'data-act': 'show-new', hidden: true });
-    const head = h('div', { class: 'dgs-pop-head' }, title, summary, close, bar);
+    const head = h('div', { class: 'ui-head dgs-pop-head' }, title, summary, close, bar);
     const empty = h('div', { class: 'dgs-empty', hidden: true }, h('p', { class: 'dgs-empty-title', text: t('digest.empty.title') }), h('p', { class: 'dgs-muted', text: t('digest.empty.body') }));
     const loading = h('p', { class: 'dgs-loading', role: 'status', text: t('digest.loading') });
     const parts = {};

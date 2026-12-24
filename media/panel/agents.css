@@ -83,10 +83,11 @@
   border-block-end: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
 
+/* The queued-message editor (queue.js) takes this title too, without .ui-title: the Title role stays declared here until it moves (reuse plan, B). */
 .agt-title {
   margin: 0;
   padding-inline-end: var(--familiar-agt-icon-hit);
-  font-size: var(--familiar-agt-title-size);
+  font-size: var(--familiar-ui-title-size);
   font-weight: var(--familiar-agt-title-weight);
   line-height: var(--familiar-agt-title-line);
   color: var(--familiar-agt-title-ink);
@@ -131,6 +132,8 @@
   inset-block-start: calc(var(--familiar-agt-title-top) + (var(--familiar-agt-title-line) - var(--familiar-agt-mark)) / 2);
 }
 
+/* The queued-message editor (queue.js) builds its close without .ui-icon-button, so the button geometry stays declared here until it moves
+   (reuse plan, B); the other closes and Back carry .ui-icon-button as well. */
 .agt-close,
 .agt-back {
   position: absolute;
@@ -848,20 +851,8 @@ body.vscode-high-contrast .agt-prompt {
   display: none;
 }
 
-.dgs-pop-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
-}
-
 .dgs-pop-title {
   flex: none;
-  margin: 0;
-  font-size: var(--familiar-ui-title-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-tx-body-line);
 }
 
 .dgs-summary-line {
@@ -1417,10 +1408,6 @@ body.vscode-high-contrast .dgs-card {
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--familiar-cv-chip-pad);
-  margin: 0;
-  font-size: var(--familiar-agt-title-size);
-  font-weight: var(--familiar-agt-title-weight);
-  line-height: var(--familiar-agt-title-line);
   padding-block: calc((var(--familiar-cv-tile) - var(--familiar-agt-title-line)) / 2);
   color: var(--familiar-agt-title-ink);
 }
@@ -1455,10 +1442,7 @@ body.vscode-high-contrast .dgs-card {
 
 .cv-head .cv-close {
   position: static;
-  flex: none;
   margin: 0;
-  width: var(--familiar-cv-tile);
-  height: var(--familiar-cv-tile);
 }
 
 /* The filter field of a long list. */

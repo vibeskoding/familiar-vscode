@@ -992,7 +992,9 @@ figure.doc[data-view='source'] > .doc-preview {
   display: none;
 }
 
-.icon-button {
+/* The transcript's action button, at the action pitch. A title row's close (.ui-icon-button, panel.css UI primitives) keeps its 24 px: the
+   :where() adds no specificity, so every rule that sized .icon-button before still does. */
+.icon-button:where(:not(.ui-icon-button)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;

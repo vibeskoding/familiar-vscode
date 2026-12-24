@@ -38,6 +38,55 @@ html {
   background: var(--familiar-scrollbar-thumb-active);
 }
 
+/* Title row (section 3): 8 above and below, 12 at the left, 8 at the right to the 24 px close; the title in the Title role. */
+.ui-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
+}
+
+.ui-title {
+  margin: 0;
+  font-size: var(--familiar-ui-title-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-tx-body-line);
+}
+
+/* Icon button (section 4): 24 x 24, a 16 glyph, radius 4, the toolbar hover. Built by glyph.js closeButton() for every close of a title row.
+   The transcript's .icon-button (25 px action pitch, transcript.css) leaves it alone. */
+.ui-icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-ui-icon-button);
+  height: var(--familiar-ui-icon-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-ui-control-radius);
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.ui-icon-button:hover {
+  background: var(--familiar-hover);
+}
+
+.ui-icon-button .glyph,
+.ui-icon-button > svg {
+  display: block;
+  width: var(--familiar-ui-icon);
+  height: var(--familiar-ui-icon);
+}
+
+.ui-icon-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
+}
+
 html,
 body {
   height: 100%;
@@ -1049,7 +1098,7 @@ body:has(#cmp-box[data-drop="true"]) {
 }
 
 .todo-pop-title {
-  font-weight: 600;
+  font-weight: var(--familiar-ui-title-weight);
 }
 
 .todo-pop-count {
@@ -1198,25 +1247,7 @@ code {
 }
 
 .dirs-head {
-  flex: none;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
-}
-
-.dirs-title {
-  margin: 0;
-  font-size: var(--familiar-ui-title-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-tx-body-line);
-}
-
-.dirs-head .icon-button {
-  width: var(--familiar-ui-icon-button);
-  height: var(--familiar-ui-icon-button);
-  border-radius: var(--familiar-ui-control-radius);
 }
 
 .dirs-list {
@@ -1656,7 +1687,6 @@ body:not([data-report="on"]) .report-link {
   outline: none;
 }
 
-.rpt-head,
 .rpt-actions,
 .rpt-row,
 .rpt-check {
@@ -1667,49 +1697,13 @@ body:not([data-report="on"]) .report-link {
 }
 
 .rpt-head {
-  flex: none;
-  flex-wrap: nowrap;
   justify-content: space-between;
-  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
 }
 
 .rpt-actions {
   flex: none;
   justify-content: flex-end;
   padding: var(--familiar-ui-space-m) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
-}
-
-.rpt-title {
-  margin: 0;
-  font-size: var(--familiar-ui-title-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-tx-body-line);
-}
-
-.rpt-close {
-  display: grid;
-  place-items: center;
-  flex: none;
-  box-sizing: border-box;
-  width: var(--familiar-ui-icon-button);
-  height: var(--familiar-ui-icon-button);
-  padding: 0;
-  border: 0;
-  border-radius: var(--familiar-ui-control-radius);
-  background: transparent;
-  color: var(--familiar-icon);
-  cursor: pointer;
-}
-
-.rpt-close:hover {
-  background: var(--familiar-hover);
-}
-
-.rpt-close .glyph,
-.rpt-close svg {
-  display: block;
-  width: var(--familiar-ui-icon);
-  height: var(--familiar-ui-icon);
 }
 
 .rpt-body {
@@ -1879,7 +1873,6 @@ textarea.rpt-mono {
 }
 
 .rpt-btn:focus-visible,
-.rpt-close:focus-visible,
 .rpt-input:focus-visible,
 .rpt-preview:focus-visible,
 .rpt-check input:focus-visible {

@@ -7,6 +7,7 @@
 // with placeholder rows first (`command.loading`); a frame the user closed is not reopened by its view.
 const { h, markup } = require('./dom');
 const { createModal } = require('./modal');
+const { closeButton } = require('./glyph');
 const { svg, ICONS } = require('../core/panel-icons');
 
 const isAction = (value) => Number.isInteger(value);
@@ -43,12 +44,11 @@ function mountCommandView({ root, post, t }) {
   let shown = -1;
 
   function build() {
-    const titleRow = h('h2', { class: 'cv-title', id: 'cv-title' });
+    const titleRow = h('h2', { class: 'ui-title cv-title', id: 'cv-title' });
     const sub = h('p', { class: 'cv-sub', id: 'cv-note' });
     const titles = h('div', { class: 'cv-titles' }, titleRow, sub);
     const icon = h('span', { class: 'cv-tile-slot' });
-    const close = h('button', { type: 'button', class: 'icon-button agt-close cv-close', 'aria-label': t('cv.close'), title: t('cv.close') });
-    close.append(markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
+    const close = closeButton({ label: t('cv.close'), cls: 'icon-button agt-close cv-close' });
     const filter = h('div', { class: 'cv-filter', hidden: true });
     const body = h('div', { class: 'agt-scroll cv-body' });
     const foot = h('div', { class: 'cv-foot', hidden: true });

@@ -12,13 +12,10 @@ const SIZES = Object.freeze({
   // LC-161: title row 36 high, title 13 px weight 600 at 12; buttons 26 square, glyph 16, 4 apart, 6 from the edge.
   // The title row of the standard (docs/ui-standard.md section 3): 8 above and below a 24 close control, the title in the Title role.
   'sq-title-height': 'calc(2 * var(--familiar-ui-space-m) + var(--familiar-ui-icon-button))',
-  'sq-title-size': 'var(--familiar-ui-title-size)',
   'sq-title-weight': 'var(--familiar-ui-title-weight)',
   'sq-title-pad': 'var(--familiar-ui-space-l)',
-  'sq-button-size': 'var(--familiar-ui-icon-button)',
   'sq-button-gap': '4px',
   'sq-button-inset': 'var(--familiar-ui-space-m)',
-  'sq-icon-size': 'var(--familiar-ui-icon)',
   // LC-162: body padding 12; question 13 px weight 600; answer 6 below it; 16 between exchanges; earlier ones at 60 % in 28 high buttons.
   'sq-body-pad': '12px',
   'sq-text-size': 'var(--familiar-font-size)',

@@ -520,10 +520,13 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
         : item.summary || t('trn.notice.output.empty');
     const state = item.status === 'failed' ? 'failed' : item.status === 'stopped' || item.status === 'killed' ? 'stopped' : 'done';
     const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
-    const line = h('div', { class: 'notice-line', 'data-act': item.detail ? 'notice' : undefined }, icon('info'), h('span', { class: 'note-text', text }),
+    // One line (owner, 2026-12-25): a text that does not fit ends in an ellipsis and gets the chevron (transcript.js `fitNotice`), which shows it whole.
+    // A failed notice shows the error glyph in the error colour, named for a screen reader; the text itself is always in the page.
+    const glyph = state === 'failed' ? markup(h('span', { class: 'glyph notice-error', role: 'img', 'aria-label': noticeStatus(item.status) }), svg('warning')) : icon('info');
+    const line = h('div', { class: 'notice-line', 'data-act': item.detail || open ? 'notice' : undefined }, glyph, h('span', { class: 'note-text', text }),
       item.status ? h('span', { class: 'notice-status', 'data-state': state, text: `\u00b7 ${noticeStatus(item.status)}` }) : undefined,
-      item.detail ? h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', 'aria-expanded': String(open), 'aria-label': `${text}${item.status ? `, ${noticeStatus(item.status)}` : ''}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
-    const wrap = h('div', { class: 'tx-item notice', 'data-variant': item.variant }, line);
+      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', hidden: !(item.detail || open), 'aria-expanded': String(open), 'aria-label': `${text}${item.status ? `, ${noticeStatus(item.status)}` : ''}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
+    const wrap = h('div', { class: `tx-item notice${open ? ' open' : ''}`, 'data-variant': item.variant, 'data-detail': item.detail ? '' : undefined }, line);
     if (open && item.detail) wrap.append(h('pre', { class: 'block notice-detail code-text', text: item.detail }));
     return wrap;
   }
@@ -533,6 +536,20 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
 
   function note(cls, glyph, text, action, ...more) {
     return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action, ...more);
+  }
+
+  /**
+   * A note row on one line, like a notice (owner, 2026-12-25): the chevron after its text opens it whole when it does not fit (transcript.js
+   * `fitNotice`); an error shows the error glyph, an exclamation mark, in the error colour and named for a screen reader.
+   */
+  function oneLine(el, item) {
+    const open = ui.openGroups.has(`n${item.i}`);
+    el.classList.add('one-line');
+    if (open) el.classList.add('open');
+    if (item.k === 'error') el.querySelector('.glyph').replaceWith(markup(h('span', { class: 'glyph notice-error', role: 'img', 'aria-label': t('trn.notice.status.failed') }), svg('warning')));
+    const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
+    const text = [...el.querySelectorAll('.note-text')].pop();
+    text.after(h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', hidden: !open, 'aria-expanded': String(open), 'aria-label': `${el.querySelector('.note-text').textContent}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
   }
 
   /**
@@ -570,6 +587,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }), ...largeBody(item, item.rec, item.size));
     } else el = note('unsupported', 'info', unsupportedText(item.type));
+    if (item.k === 'error' || item.k === 'interrupted' || item.k === 'unsupported') oneLine(el, item);
     el.dataset.i = String(item.i);
     el.dataset.k = item.k;
     return el;

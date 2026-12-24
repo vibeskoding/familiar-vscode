@@ -135,5 +135,6 @@ test('a character reference waits for the button', () => {
   const assert = require('node:assert');
   assert.strictEqual(drawsOnDemand('classDiagram\n  class A["&dollar;&dollar;x&dollar;&dollar;<b></b>"]'), true);
   assert.strictEqual(drawsOnDemand('flowchart TD\n  a["&#36;&#36;x&#x24;&#x24;"]'), true);
+  assert.strictEqual(drawsOnDemand('flowchart TD\n  a["&#36&#36x&#36&#36<b></b>"]'), true);
   assert.strictEqual(drawsOnDemand('flowchart TD\n  a["this & that; then"] --> b'), false);
 });

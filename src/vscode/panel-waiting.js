@@ -20,6 +20,8 @@ const CHECK_RETRY_MS = 200;
  */
 const KEYS = Object.freeze({ permission: ['once', 'no'], plan: ['revise'], question: ['skip'] });
 const DENY_ONLY = Object.freeze(['no']);
+/** Allow once, the dialog's own "don't ask again" row (only when the screen shows one, gateway `offer`), Deny. */
+const WITH_ALWAYS = Object.freeze(['once', 'always', 'no']);
 /** Reasons that say the prompt is no longer the one the card shows. */
 const DEFINITIVE = new Set(['notWaiting', 'kind', 'call', 'noLive', 'session']);
 
@@ -142,6 +144,9 @@ class WaitingCards {
     const result = await this.gateway.check(item.sessionId, this.ident(item));
     if (item.state !== 'checking') return;
     if (result.ok) {
+      // Looked for before the buttons come on, so no button moves under the pointer or changes its number.
+      await this.lookForAlways(item, result.identified);
+      if (item.state !== 'checking') return;
       this.identify(item, result.identified);
       this.move(rec, item, 'pending');
     } else if (DEFINITIVE.has(result.reason) && result.reason !== 'call') {
@@ -164,13 +169,24 @@ class WaitingCards {
     const result = await this.gateway.check(item.sessionId, this.ident(item));
     if (item.state !== 'pending') return;
     if (!result.ok && DEFINITIVE.has(result.reason)) await this.retire(rec, item);
-    else if (result.ok && this.identify(item, result.identified)) this.push(rec, item);
+    else if (result.ok) {
+      await this.lookForAlways(item, result.identified);
+      if (item.state === 'pending' && this.identify(item, result.identified)) this.push(rec, item);
+    }
+  }
+
+  /** Read the screen once per card for a "don't ask again" row, only for a permission card that offers Allow. A failed read offers none. */
+  async lookForAlways(item, identified) {
+    if (!identified || item.dialog !== 'permission' || item.why === 'screen' || item.always !== undefined || !this.gateway.offer) return;
+    item.always = null;
+    item.always = (await this.gateway.offer(item.sessionId, this.ident(item), { since: item.since }).catch(() => undefined)) || null;
   }
 
   /** Allow is offered only while the open request is positively identified (the job file may lag a moment behind the dialog, so a later read can add it, and an earlier one can take it away). True when the keys changed. */
   identify(item, identified) {
     if (item.dialog !== 'permission' || item.why === 'screen') return false;
-    const keys = identified ? KEYS.permission : DENY_ONLY;
+    const allow = item.always ? WITH_ALWAYS : KEYS.permission;
+    const keys = identified ? allow : DENY_ONLY;
     if (keys === item.keys) return false;
     Object.assign(item, { keys, unverified: !identified });
     return true;
@@ -200,7 +216,8 @@ class WaitingCards {
     if (item.state !== 'pending' || !item.keys.includes(msg.choice) || card.grantLocked(item, msg.choice)) return;
     item.attempted = msg.choice;
     this.move(rec, item, 'sending');
-    await this.apply(rec, item, await this.gateway.answer(item.sessionId, this.ident(item), { choice: msg.choice }).catch(() => ({ status: 'failed' })));
+    const choice = msg.choice === 'always' ? { choice: 'always', label: item.always.label, digit: item.always.n } : { choice: msg.choice };
+    await this.apply(rec, item, await this.gateway.answer(item.sessionId, this.ident(item), choice).catch(() => ({ status: 'failed' })));
   }
 
   /**
@@ -232,6 +249,11 @@ class WaitingCards {
       Object.assign(item, { keys: [], why: 'screen', unverified: false });
       this.move(rec, item, 'checking');
       this.move(rec, item, 'pending');
+    } else if (result.status === 'refused' && result.reason === 'signature' && item.attempted === 'always') {
+      // The row is no longer the one the card showed: the card goes back without it, and nothing was written.
+      item.always = null;
+      this.move(rec, item, 'checking');
+      await this.settle(rec, item, 0);
     } else if (result.status === 'refused' && result.reason === 'identity') {
       this.identify(item, false);
       this.move(rec, item, 'checking');

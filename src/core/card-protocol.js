@@ -10,7 +10,7 @@ const approvals = require('./approvals');
 const CARD_ID_CHARS = 40;
 /** What the card region says when no card is open: nothing, "no approvals needed" (the mode asks for none) or "approvals are unavailable" (no signing key). */
 const NOTICES = Object.freeze(['none', 'bypass', 'nokey']);
-const CHOICES = Object.freeze(['once', 'session', 'no', 'tell', 'approve', 'auto', 'revise', 'feedback', 'skip', 'answer']);
+const CHOICES = Object.freeze(['once', 'session', 'always', 'no', 'tell', 'approve', 'auto', 'revise', 'feedback', 'skip', 'answer']);
 const MAX_PICKS_CHARS = 40;
 const MAX_OTHERS_CHARS = 4 * (hook.LIMITS.NOTE_CHARS + 8);
 

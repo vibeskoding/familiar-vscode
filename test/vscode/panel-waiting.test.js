@@ -20,12 +20,13 @@ const IDLE = { kind: 'background', pid: 5, status: 'idle', state: 'blocked' };
 const use = (id, name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
 const result = (id) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
 
-function setup({ records = [use('t1', 'Bash', BASH)], enabled = true, check, answer, needs, plan } = {}) {
+function setup({ records = [use('t1', 'Bash', BASH)], enabled = true, check, answer, needs, plan, offer } = {}) {
   const world = { records: [...records], enabled, checks: [], answers: [], identified: true };
   const pushed = [];
   const timers = [];
   const rec = { entry: { state: { cwd: '/w', sessionId: SID } }, store: new card.CardStore(), timers: new Map(), sessionId: SID, disposed: false };
   const gateway = {
+    offer,
     check: async (sessionId, ident) => {
       world.checks.push({ sessionId, ident });
       return check ? check(world, ident) : { ok: true, jobId: 'aa000001', identified: world.identified };
@@ -546,4 +547,56 @@ test('a card that names no permission request leaves no row when it closes, howe
       assert.equal(pushed.at(-1).state, 'dropped', `${name}: the page is told`);
     }
   }
+});
+
+// ---------- "don't ask again" on the key route ----------
+
+const ROW = { n: 2, label: 'Yes, and don’t ask again for: echo *', local: true };
+
+test('"always" is offered only when the dialog on the screen shows such a row, with its words and where they are saved', async () => {
+  const none = setup({ offer: async () => undefined });
+  none.waiting.consider(none.rec, [WAITING]);
+  await none.settle();
+  assert.deepEqual(only(none.rec)[0].keys, ['once', 'no']);
+
+  const shown = setup({ offer: async () => ROW });
+  shown.waiting.consider(shown.rec, [WAITING]);
+  await shown.settle();
+  assert.deepEqual(shown.pushed.map((p) => p.state), ['checking', 'pending'], 'the buttons appear together: no number moves under the pointer');
+  const [item] = only(shown.rec);
+  assert.deepEqual(item.keys, ['once', 'always', 'no']);
+  assert.equal(card.present(item).always, `Always allow in this project, only for you (.claude/settings.local.json):\n${ROW.label}`);
+  await shown.waiting.answer(shown.rec, item, { choice: 'always' });
+  assert.deepEqual(shown.world.answers[0].choice, { choice: 'always', label: ROW.label, digit: 2 });
+  assert.equal(card.present(item).outcome, 'Allowed, not to be asked again');
+});
+
+test('"always" is not looked for while Allow is not offered, and goes when the request is no longer identified', async () => {
+  let asked = 0;
+  const { rec, waiting, settle, world } = setup({ offer: async () => { asked += 1; return ROW; } });
+  world.identified = false;
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  assert.deepEqual([only(rec)[0].keys, asked], [['no'], 0]);
+  assert.equal(card.present(only(rec)[0]).always, undefined);
+  world.identified = true;
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  assert.deepEqual([only(rec)[0].keys, asked], [['once', 'always', 'no'], 1]);
+  world.identified = false;
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  assert.deepEqual(only(rec)[0].keys, ['no']);
+});
+
+test('a row that is gone at the click leaves Allow once and Deny', async () => {
+  let shown = ROW;
+  const { rec, waiting, settle } = setup({ offer: async () => shown, answer: () => ({ status: 'refused', reason: 'signature' }) });
+  waiting.consider(rec, [WAITING]);
+  await settle();
+  const [item] = only(rec);
+  shown = undefined;
+  await waiting.answer(rec, item, { choice: 'always' });
+  await settle();
+  assert.deepEqual([item.state, item.keys], ['pending', ['once', 'no']]);
 });

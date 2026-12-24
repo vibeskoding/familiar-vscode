@@ -435,6 +435,35 @@
   min-width: 0;
 }
 
+/* "Always allow" lists the CLI's rule, each on its own line: nothing of it is cut, a long rule wraps. */
+.crd-option[data-key="always"],
+.crd-btn[data-key="always"] {
+  /* The number stays beside the first line of a long rule. */
+  align-items: flex-start;
+  max-width: 100%;
+  padding-block: calc(var(--familiar-crd-gap) / 2);
+}
+
+.crd-option[data-key="always"] .crd-option-label,
+.crd-btn[data-key="always"] .crd-option-label {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A rule too long for the card's room: the card grows and the list scrolls all of it; the request above keeps its own scroll. */
+.crd-card.crd-long {
+  max-height: none;
+}
+
+.crd-card.crd-long > .crd-scroll {
+  max-height: calc(var(--familiar-crd-region-max-height) / 2);
+}
+
+.crd-card.crd-long > .crd-options,
+.crd-card.crd-long > .crd-actions {
+  position: static;
+}
+
 /* The Esc hint at the right of the decline row. */
 .crd-esc {
   flex: none;

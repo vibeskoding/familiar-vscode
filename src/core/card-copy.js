@@ -12,6 +12,13 @@ const COPY = Object.freeze({
   'card.opt.session': 'Allow and edit freely for this session',
   'card.opt.no': 'Deny',
   'card.opt.tell': 'Deny and say what to do instead…',
+  // The CLI's own "don't ask again" proposal (ours): where it is remembered, then each rule or folder (src/core/permission-rules.js).
+  'card.always.session': 'Allow for the rest of this session, without asking again:',
+  'card.always.local': 'Always allow in this project, only for you (.claude/settings.local.json):',
+  'card.always.project': 'Always allow in this project, for everyone who uses it (.claude/settings.json):',
+  'card.always.user': 'Always allow in all your projects (~/.claude/settings.json):',
+  'card.always.folder': 'access to the folder {path}',
+  'card.always.every': 'every use of {tool}',
   'card.esc': 'Esc',
   'card.keys': 'Press {range} to choose', // ours
   'card.details': 'Details', // ours
@@ -46,6 +53,7 @@ const COPY = Object.freeze({
   'card.state.sending': 'Sending…',
   'card.state.once': 'Allowed once',
   'card.state.session': 'Allowed for this session',
+  'card.state.always': 'Allowed, not to be asked again', // ours
   'card.state.no': 'Denied',
   'card.state.tell': 'Denied with a note',
   'card.state.answer': 'Answered',

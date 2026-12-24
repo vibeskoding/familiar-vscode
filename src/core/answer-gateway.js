@@ -4,7 +4,7 @@
 // gateway plans one key from the closed table, runs the pre-flight against the live session (twice, the second time right before the byte),
 // and in that second one requires the screen to show that call's own dialog (B5, dialog-signatures.js), lets the channel write it once, and confirms from the transcript or the row. It never receives text of the page or of the session as bytes.
 // Every refusal writes 0 bytes. Complexity: O(records in the transcript tail) per pre-flight; the ledger holds at most MAX_LEDGER cards.
-const { KINDS, ALLOW_LABEL, planAnswer, digitFor } = require('./answer-keys');
+const { KINDS, ALLOW_LABEL, planAnswer, digitFor, rememberOption } = require('./answer-keys');
 const { openCalls, hasResult, sameCall } = require('./pending-call');
 const hint = require('./waiting-hint');
 
@@ -89,6 +89,19 @@ class AnswerGateway {
     if (!card || !Object.prototype.hasOwnProperty.call(KINDS, card.kind) || !card.callId || !card.fingerprint) return Promise.resolve({ ok: false, reason: 'call' });
     const pre = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, identified: false, signed: false };
     return this.preflight(sessionId, pre, { maxAgeMs: CHECK_AGE_MS });
+  }
+
+  /**
+   * The "don't ask again" row that the dialog on the screen shows for card `card`'s own call, as `{ n, label, local }` (answer-keys.js
+   * `rememberOption`), or undefined: another open call, a screen that does not match, or no such row. Reads the screen; writes nothing.
+   */
+  async offer(sessionId, card, { since = 0 } = {}) {
+    if (!this.enabled() || !card || card.kind !== 'permission') return undefined;
+    const { calls, complete } = await this.open.list(sessionId, { since });
+    const [call] = calls;
+    if (!complete || calls.length !== 1 || !sameCall(call, card)) return undefined;
+    const signature = await this.signature(sessionId, call);
+    return signature && signature.tool === call.name ? rememberOption(signature) : undefined;
   }
 
   /** True once the prompt of `callId` is gone: its result is in the transcript, or the row no longer waits. A failed read is never proof. */

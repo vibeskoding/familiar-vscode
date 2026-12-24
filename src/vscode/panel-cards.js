@@ -35,7 +35,7 @@ const GONE_GRACE_MS = 1000;
 const STALE_FOLDER_MS = 14 * 24 * 60 * 60 * 1000;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const BYPASS = 'bypassPermissions';
-const PERMISSION_CHOICES = Object.freeze(['once', 'session', 'no', 'tell']);
+const PERMISSION_CHOICES = Object.freeze(['once', 'session', 'always', 'no', 'tell']);
 const PLAN_CHOICES = Object.freeze(['approve', 'auto', 'revise', 'feedback']);
 /** The CLI's first plan option by the mode it switches to: the mode's name and effect in the question, and the outcome line. */
 const AUTO_CHOICE = Object.freeze({

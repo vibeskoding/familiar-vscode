@@ -142,7 +142,7 @@
   }
 
   /** True while a large card's grants (Allow, Approve) must stay off: its full text was not opened yet. */
-  const locked = (card, key) => isObject(card.large) && card.large.locked === true && ['once', 'session', 'approve', 'auto'].includes(key);
+  const locked = (card, key) => isObject(card.large) && card.large.locked === true && ['once', 'session', 'always', 'approve', 'auto'].includes(key);
 
   function rowsBlock(rows, more, cls) {
     const block = h('div', { cls, attrs: { tabindex: '0' } });
@@ -247,7 +247,11 @@
           note.field.focus();
         } else choose(card, node, option.key);
       }, { 'data-key': option.key });
-      item.append(h('span', { cls: 'crd-num', text: String(index + 1) }), h('span', { cls: 'crd-option-label', text: option.label }));
+      // The words of "always" hold the CLI's rule text: drawn like the request, with hidden characters shown.
+      const label = h('span', { cls: 'crd-option-label' });
+      if (option.key === 'always') fill(label, option.label);
+      else label.textContent = option.label;
+      item.append(h('span', { cls: 'crd-num', text: String(index + 1) }), label);
       if (option.key === 'no') {
         item.append(h('kbd', { cls: 'crd-esc', text: t('card.esc'), attrs: { 'aria-hidden': 'true' } }));
         item.setAttribute('aria-keyshortcuts', 'Escape');
@@ -375,11 +379,16 @@
       if (!isObject(q)) continue;
       out.push(h('p', { cls: 'crd-meta', text: text(q.question) }), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => h('li', { text: isObject(o) ? text(o.label) : '' }))));
     }
-    const keys = list(card.keys).filter((key) => Object.prototype.hasOwnProperty.call(KEY_LABELS, key));
+    // "always" has no label of its own: it is the dialog's row, as the host sends it.
+    const keys = list(card.keys).filter((key) => (key === 'always' ? text(card.always) !== '' : Object.prototype.hasOwnProperty.call(KEY_LABELS, key)));
+    // Esc is the key that grants nothing: never Allow once, never "always".
+    const deny = keys.find((key) => key !== 'once' && key !== 'always');
     const buttons = keys.map((key) => {
-      const item = button(t(KEY_LABELS[key]), key === 'once' ? 'crd-btn crd-primary' : 'crd-btn', () => choose(card, node, key), { 'data-key': key });
+      const item = button(key === 'always' ? '' : t(KEY_LABELS[key]), key === 'once' ? 'crd-btn crd-primary' : 'crd-btn', () => choose(card, node, key), { 'data-key': key });
+      // One span: the parts of a text with hidden characters must flow as text, not as columns of the button.
+      if (key === 'always') item.append(fill(h('span', { cls: 'crd-option-label' }), card.always));
       item.disabled = busy || locked(card, key);
-      if (key !== 'once') item.setAttribute('aria-keyshortcuts', 'Escape');
+      if (key === deny) item.setAttribute('aria-keyshortcuts', 'Escape');
       return item;
     });
     // With no Allow here, the terminal is the other way to answer.
@@ -389,7 +398,6 @@
     // "Review plan" sits with the plan rows above; a card with no key says in its own line why.
     if (card.kind === 'plan' && keys.length) out.push(h('p', { cls: 'crd-hint crd-nofeedback', text: t('card.plan.nofeedback') }));
     node.addEventListener('keydown', (event) => {
-      const deny = keys.find((key) => key !== 'once');
       if (event.key === 'Escape' && deny && idle(node, busy)) choose(card, node, deny);
     });
     return out;
@@ -406,6 +414,13 @@
     return out;
   }
 
+  /** The words of "always" (of a hook card's option, or of the row of a card read from the session). */
+  const alwaysWords = (card) => text(card.always) || text((list(card.options).find((o) => isObject(o) && o.key === 'always') || {}).label);
+  /** A long rule: the card then grows and the list scrolls it whole, so no part of the rule is covered or cut. */
+  const LONG_CHARS = 400;
+  const LONG_LINES = 6;
+  const isLong = (card) => alwaysWords(card).length > LONG_CHARS || alwaysWords(card).split('\n').length > LONG_LINES;
+
   /** The card as the user answers it (pending, sending, or not sent). */
   function openCard(card) {
     const busy = card.state !== 'pending';
@@ -419,6 +434,7 @@
     const press = parts.findIndex((part) => /\bcrd-(options|actions|note)\b/.test(part.className));
     const at = press < 0 ? parts.length : press;
     node.append(header, h('div', { cls: 'crd-scroll' }, parts.slice(0, at)), ...parts.slice(at));
+    if (isLong(card)) node.classList.add('crd-long');
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
       node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card)), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'approvals', 'data-report-code': 'card.failed', 'aria-label': 'Report this problem' } })]));
     }

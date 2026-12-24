@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - Copy link in the chat panel, the plan review tab and the preview tab: hovering or focusing a web address or a file path shows a small copy button at its end. It copies the real address (its tooltip shows it, so a label that names another site is visible) or the absolute path with its line, shows the check mark like the other Copy buttons, and never opens the link. Tab from the link reaches it; Ctrl+C (Cmd+C on a Mac) on a focused link copies it too. Right-click on a link adds **Copy Link**, or **Copy Path** and **Copy Relative Path**, next to Cut, Copy and Paste (new commands `familiar.copyLink`, `familiar.copyLinkPath`, `familiar.copyLinkRelativePath`; 67 commands and 26 settings in total).
+- The panel's `/permissions` view lists the session's directories, like the Workspace section of the CLI: the working folder and every added directory with where it comes from. A click shows the folder, and **Add directory** opens the folder picker. Nothing is written to a settings file.
 
 ### Changed
 

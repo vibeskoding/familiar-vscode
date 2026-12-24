@@ -12,13 +12,21 @@ const PLAIN_INFO = /^[\w+#.-]{0,20}$/;
 const PLAIN_BOLD = /^\*\*(?=[\p{L}\p{N}`"'([])[^/\\*]*(?<=[\p{L}\p{N}:.?!)\]`"'])\*\*$/u;
 /** The closing `#` marks of a heading line, which Markdown drops. */
 const CLOSING_MARKS = /[ \t]#+[ \t]*$/;
-const CELL_BREAK = /(?<!\\)\|/;
+/** marked takes a pipe as escaped after an odd number of backslashes, and then takes one backslash from the cell it draws. */
+const BACKSLASHED_PIPE = /\\\|/;
 
-/** The cells of one table line as GFM counts them. O(length). */
-const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(CELL_BREAK).length;
+/** The cells of a table line in which no backslash stands before a pipe: every pipe then ends a cell. O(length). */
+const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').length;
 
-/** True when a body line of the table holds more cells than its header: GFM would drop the surplus. O(length of the table). */
-const dropsCells = (token) => token.raw.trim().split('\n').slice(2).some((line) => cellsOf(line) > token.header.length);
+/**
+ * False only when the drawn table surely holds everything its source holds: no backslash before a pipe (the count of cells would depend on
+ * the parser's reading, and a backslash would go), one row per body line and no line with more cells than the header. O(length of the table).
+ */
+function dropsText(token) {
+  if (BACKSLASHED_PIPE.test(token.raw)) return true;
+  const body = token.raw.replace(/\n+$/, '').split('\n').slice(2);
+  return body.length !== token.rows.length || body.some((line) => cellsOf(line) > token.header.length);
+}
 
 /** `html` with any hidden character that is still in it as a visible token (the source was made visible; this holds whatever a parser decodes). */
 const seal = (html) => html.replace(HIDDEN, (c) => `&lt;U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}&gt;`);
@@ -59,7 +67,7 @@ function verbatimExtension(escapeHtml) {
         return `<h${token.depth}>${this.parser.parseInline(token.tokens)}${escapeHtml(closing[0])}</h${token.depth}>\n`;
       },
       html: (token) => (token.block ? asWritten(token.text) : false),
-      table: (token) => (dropsCells(token) ? asWritten(token.raw) : false),
+      table: (token) => (dropsText(token) ? asWritten(token.raw) : false),
     },
   };
 }

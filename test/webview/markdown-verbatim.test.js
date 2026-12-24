@@ -55,6 +55,19 @@ test('a table with more cells than its header is shown as written; a long table 
   assert.doesNotMatch(render(long), /class="extra"|table-more/);
 });
 
+test('a backslash before a pipe: the table is shown as written, so no cell is dropped and no backslash taken', () => {
+  for (const marks of [1, 2, 3, 4]) {
+    const slashes = '\\'.repeat(marks);
+    for (const table of [`| a | b |\n|---|---|\n| x ${slashes}| y | rm hidden |`, `| a |\n|---|\n| x${slashes}| rm hidden |`, `| a | b |\n|---|---|\n| grep x${slashes}|y | z |`,
+      `| h${slashes}|i | b |\n|---|---|\n| 1 | 2 |`, `> | a |\n> |---|\n> | x ${slashes}| rm hidden |`]) {
+      for (const line of table.replace(/^> /gm, '').split('\n')) has(table, line);
+      assert.doesNotMatch(render(table), /<table>/, table);
+    }
+  }
+  assert.match(render('| a | b |\n|---|---|\n| C:\\tmp | 2 |\n\nafter'), /<table>/, 'a backslash that stands before no pipe leaves the table a table');
+  assert.match(render('| a | b |\n|---|---|\n| 1 |\n| 2 | |\n'), /<table>/, 'short rows and empty cells fit');
+});
+
 test('the marks of a command survive: tildes, asterisks, underscores, backslashes and single line breaks', () => {
   has('copy ~/a to ~/b', 'copy ~/a to ~/b');
   has('rm *.js *.ts', 'rm *.js *.ts');

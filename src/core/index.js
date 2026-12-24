@@ -40,6 +40,7 @@ module.exports = {
   'watch-all': require('./watch-all'),
   'program-safety': require('./program-safety'),
   'cli-capabilities': require('./cli-capabilities'),
+  'cli-features': require('./cli-features'),
   'cli-screens': require('./cli-screens'),
   'clip-answer': require('./clip-answer'),
   cliversion: require('./cliversion'),

@@ -11,6 +11,8 @@
 // its other rows are indented by two; the input box is two full-width rules around a `❯` row; the status row starts in column 0.
 // The screen is as large as the session's terminal at that moment, so it can be short: see stitch.
 
+const { restoreTables } = require('./screen-tables');
+
 const RULE = /^─{20,}/;
 const MARKER = '●';
 const PROMPT = '❯';
@@ -26,6 +28,10 @@ const STATUS = /…\s*\(\d+(?:m \d+)?s\b/;
  * reply text: the transcript draws thinking as its own row.
  */
 const THINKING_SUMMARY = /(?:^|\s)· summary$/;
+/** A fragment of the CLI's status or hint lines (a spinner frame, a hint), drawn in the indent of a reply: never reply text. `· summary` is left to THINKING_SUMMARY, which drops the whole block. */
+const FRAGMENT = /^\s*· (?!summary$)\S/;
+/** A tool row whose marker is between blinks, with the time it has run (`Pause for 6 seconds · 3s`, seen 2.1.357). */
+const TOOL_TIMED = / · \d+(?:m \d+)?s$/;
 /** A warning of the CLI, drawn above the input box in the indent of a reply. */
 const WARNING = /^\s*⚠/;
 /** The CLI draws its notices below a stretch of empty rows; rendered Markdown never has this many in a row. */
@@ -187,7 +193,7 @@ function inputBoxTop(rows, width) {
 
 /** True where the reply block ends: the status row, a right-aligned notice, the CLI's secondary text. */
 function endsBlock(row, width) {
-  if (row.indent < 2 || row.indent > width / 3 || STATUS.test(row.text) || WARNING.test(row.text)) return true;
+  if (row.indent < 2 || row.indent > width / 3 || STATUS.test(row.text) || WARNING.test(row.text) || FRAGMENT.test(row.text)) return true;
   return row.tone === 'grey' && !row.text.trimStart().startsWith('⎿');
 }
 
@@ -275,9 +281,12 @@ function tokenCount(text) {
   return Math.round(parseFloat(text.replace(/,/g, '')) * unit);
 }
 
+const isChrome = (line) => TOOL_SUMMARY.test(line) || TOOL_TIMED.test(line);
+
 /**
- * The reply being written on this screen, `width` columns wide: `{ lines, text }` (`lines` as drawn, to pass back as `previous`), or null
- * when the screen does not say so with confidence. `textWidth` is narrower than `width` while a side pane is open (readScreen).
+ * The reply being written on this screen, `width` columns wide: `{ lines, text, held }` (`lines` as drawn, to pass back as `previous`), or
+ * null when the screen does not say so with confidence. `text` is Markdown again where the CLI drew a table (screen-tables.js); `held` says
+ * that it stops before a drawing that could not be read back. `textWidth` is narrower than `width` while a side pane is open (readScreen).
  */
 function parseReply(rows, width, previous, textWidth = width) {
   const end = inputBoxTop(rows, width);
@@ -286,11 +295,14 @@ function parseReply(rows, width, previous, textWidth = width) {
   if (marker.kind === 'none') return null;
   const lines = marker.kind === 'at' ? collect(rows, marker.index + 1, end, textWidth, [rows[marker.index].text.slice(2)]) : stitch(rows, end, textWidth, previous);
   if (!lines) return null;
-  while (lines.length && (!lines[lines.length - 1] || TOOL_SUMMARY.test(lines[lines.length - 1].trim()))) lines.pop();
+  while (lines.length && (!lines[lines.length - 1] || isChrome(lines[lines.length - 1].trim()))) lines.pop();
   const first = (lines[0] || '').trim();
-  if (!first || TOOL_CALL.test(first) || TOOL_SUMMARY.test(first) || lines.some((line) => DIALOG.test(line))) return null;
+  if (!first || TOOL_CALL.test(first) || isChrome(first) || lines.some((line) => DIALOG.test(line))) return null;
   if (THINKING_SUMMARY.test(lines[lines.length - 1].trim())) return null;
-  return { lines, text: unwrap(lines, textWidth) };
+  // The block's lines are drawn from column 2, so a line that reaches `textWidth - 2` columns was broken at the screen's edge.
+  const restored = restoreTables(lines, textWidth - 2);
+  const text = unwrap(restored.lines, textWidth).replace(/\s+$/, '');
+  return text ? { lines, text, held: restored.held } : null;
 }
 
 module.exports = { readScreen, PANE_ROWS, parseReply, parseStatus, tokenCount };

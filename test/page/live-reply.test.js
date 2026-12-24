@@ -219,3 +219,20 @@ test('a held line is never lost: a lone pipe line and a half table appear when n
     await page.close();
   }
 });
+
+test('a table the screen still draws is one quiet line under the text, gone once the table or its record comes', { skip }, async () => {
+  const { page, preview, record } = await open();
+  try {
+    const QUIET = `(() => { const live = document.querySelector('.tx-live'); return live && { said: live.dataset.held || null, drawn: getComputedStyle(live, '::after').content, text: live.textContent }; })()`;
+    await page.post(protocol.message('transcript.preview', { text: 'The zebra table:', held: true }));
+    await page.frames();
+    assert.deepEqual(await page.evaluate(QUIET), { said: 'Writing a table…', drawn: '"Writing a table…"', text: 'The zebra table:' });
+    await preview('The zebra table:\n\n| a | b |\n|---|---|\n| 1 | 2 |');
+    assert.equal((await page.evaluate(QUIET)).said, null);
+    await page.post(protocol.message('transcript.preview', { text: 'The zebra table:', held: true }));
+    await record('The zebra table:\n\n| a | b |\n|---|---|\n| 1 | 2 |');
+    assert.equal(await page.evaluate(QUIET), null);
+  } finally {
+    await page.close();
+  }
+});

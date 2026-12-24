@@ -133,7 +133,7 @@ for (const width of [320, 900]) {
       // The block's top goes 40 px under the top of the list, where the pinned prompt floats.
       const under = "(() => { const s = document.getElementById('tx-scroller'); s.scrollTop += document.querySelector('figure.code').getBoundingClientRect().top - s.getBoundingClientRect().top - 40; return true; })()";
       await page.evaluate(under);
-      await page.waitFor("parseFloat(document.getElementById('tx-scroller').style.getPropertyValue('--familiar-pinned-h')) > 0", { what: 'the pinned prompt' });
+      await page.waitFor("!document.getElementById('tx-pinned').hidden", { what: 'the pinned prompt' });
       await page.frames();
       const on = await page.evaluate(LAYOUT);
       assert.ok(on.lines > 1, 'the line wrapped');
@@ -202,6 +202,82 @@ for (const width of [320, 900]) {
   });
 }
 
+/** Where a stuck header of `selector` sits against the top edge of the list (the pinned prompt's sticky edge, just under the panel header), what
+ * shows just above it, whether each of its visible buttons is the thing under the pointer at its centre, and whether the pinned prompt shows. */
+const STUCK = (selector) => `(() => { const f = document.querySelector('${selector}'); const head = f.querySelector(':scope > .code-head'); const pinned = document.getElementById('tx-pinned');
+  const edge = pinned.getBoundingClientRect().top; const h = head.getBoundingClientRect(); const wrap = pinned.querySelector('.pinned-wrap'); const style = getComputedStyle(wrap);
+  const buttons = [...head.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button') === b; });
+  const above = document.elementFromPoint(h.left + h.width / 2, edge - 1);
+  return { gap: Math.round((h.top - edge) * 10) / 10, cardAbove: Boolean(above && f.contains(above)) || (f.getBoundingClientRect().top < h.top - 0.5 && h.top > edge + 0.5), buttons, bubble: style.visibility === 'visible' && style.opacity === '1', pinnedShown: !pinned.hidden, scrollTop: document.getElementById('tx-scroller').scrollTop }; })()`;
+const settle = async (page) => {
+  await page.frames();
+  await page.evaluate("Promise.all(document.getAnimations().map((a) => a.finished)).then(() => true)");
+  await page.frames();
+};
+const shot = async (page, name) => {
+  if (!process.env.FAMILIAR_SHOTS_DIR) return;
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+};
+const TALL_EMAIL = `Subject: Status\n\n${Array.from({ length: 30 }, (_, n) => `Paragraph ${n} of the note.`).join('\n\n')}`;
+const TALL_CODE = Array.from({ length: 60 }, (_, n) => `const line${n} = ${n};`).join('\n');
+
+for (const [kind, fence, selector] of [['code block', `\`\`\`js\n${TALL_CODE}\n\`\`\``, 'figure.code'], ['document card', `\`\`\`email\n${TALL_EMAIL}\n\`\`\``, 'figure.doc']]) {
+  for (const width of [320, 900]) {
+    test(`${width} px: a tall ${kind}'s stuck header sits flush at the top of the list, the pinned prompt steps aside and comes back, nothing moves`, { skip }, async () => {
+      const filler = 'Filler paragraph.\n\n';
+      const { page, done } = await open(`${filler.repeat(20)}${fence}\n\n${filler.repeat(30)}`, { width, height: 520, states: {}, block: selector });
+      try {
+        // The code fill of a real theme (the harness sets none), so the screenshots show what the owner sees.
+        await page.evaluate("(() => { document.documentElement.style.setProperty('--vscode-textCodeBlock-background', '#2b2b2b'); return true; })()");
+        await page.waitFor(`document.querySelector('${selector}').hasAttribute('data-tall')`, { what: 'the tall block' });
+        const into = (offset) => `(() => { const s = document.getElementById('tx-scroller'); s.scrollTop += document.querySelector('${selector}').getBoundingClientRect().top - document.getElementById('tx-pinned').getBoundingClientRect().top + ${offset}; return true; })()`;
+        await page.evaluate(into(200));
+        await page.waitFor("!document.getElementById('tx-pinned').hidden", { what: 'the pinned prompt' });
+        await settle(page);
+        await shot(page, `stuck-${selector.split('.')[1]}-${width}`);
+        const stuck = await page.evaluate(STUCK(selector));
+        assert.deepEqual({ gap: stuck.gap, cardAbove: stuck.cardAbove, covered: stuck.buttons.includes(false), bubble: stuck.bubble, pinnedShown: stuck.pinnedShown },
+          { gap: 0, cardAbove: false, covered: false, bubble: false, pinnedShown: true }, JSON.stringify(stuck));
+        assert.ok(stuck.buttons.length >= 2, 'the header has its buttons');
+        // Scrolled past the block: the header is released and the bubble is back, clickable; stepping aside moved nothing.
+        const height = await page.evaluate(`document.querySelector('${selector}').getBoundingClientRect().height`);
+        await page.evaluate(into(height + 80));
+        await settle(page);
+        const back = await page.evaluate(STUCK(selector));
+        assert.equal(back.bubble, true, JSON.stringify(back));
+        const onBubble = await page.evaluate("(() => { const r = document.querySelector('.pinned-bar').getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.pinned-bar') !== null; })()");
+        assert.equal(onBubble, true, 'the bubble takes the pointer again');
+        const before = back.scrollTop;
+        await page.evaluate(into(200));
+        await settle(page);
+        const again = await page.evaluate(STUCK(selector));
+        await page.evaluate(into(height + 80));
+        await settle(page);
+        assert.deepEqual([again.bubble, again.gap, (await page.evaluate(STUCK(selector))).scrollTop], [false, 0, before], 'the same scroll lands at the same place');
+      } finally {
+        await done();
+      }
+    });
+  }
+}
+
+test('reduced motion: the pinned prompt steps aside and back at once', { skip }, async () => {
+  const filler = 'Filler paragraph.\n\n';
+  const { page, done } = await open(`${filler.repeat(20)}\`\`\`js\n${TALL_CODE}\n\`\`\`\n\n${filler.repeat(30)}`, { height: 520, states: {} });
+  try {
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop += document.querySelector('figure.code').getBoundingClientRect().top - s.getBoundingClientRect().top + 200; return true; })()");
+    await page.waitFor("!document.getElementById('tx-pinned').hidden", { what: 'the pinned prompt' });
+    await page.frames();
+    const durations = await page.evaluate("getComputedStyle(document.querySelector('.pinned-wrap')).transitionDuration.split(', ')");
+    assert.ok(durations.every((d) => d === '0s'), durations.join());
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.pinned-wrap')).visibility"), 'hidden');
+  } finally {
+    await done();
+  }
+});
+
 test('a drawn format has Wrap only on its source view (on by default); the source shows every line; the preview has none and follows the width', { skip }, async () => {
   const rows = ['a,b', ...Array.from({ length: 40 }, (_, n) => `${n},${'long '.repeat(n === 3 ? 60 : 1)}`)].join('\n');
   const { page, done } = await open(`\`\`\`csv\n${rows}\n\`\`\``, { width: 420, height: 900, states: {}, block: 'figure.rnd' });
@@ -256,10 +332,11 @@ function longTurns(lines) {
   return t;
 }
 
-/** Where the header of `selector` is, against its block, the view and the pinned prompt. */
+/** Where the header of `selector` is, against its block, the top edge of the list (under the panel header) and the pinned prompt. */
 const HEADER = (selector) => `(() => { const f = document.querySelector('${selector}'); const r = (e) => e.getBoundingClientRect(); const pinned = document.querySelector('.tx-pinned');
-  const bar = !pinned.hidden && pinned.querySelector('.pinned-bar');
-  return { head: r(f.querySelector('.code-head')).top - r(f).top, under: r(f.querySelector('.code-head')).top - (bar ? r(bar).bottom : r(document.getElementById('tx-scroller')).top), below: r(f).bottom - r(f.querySelector('.code-head')).bottom, pinned: Boolean(bar), shifted: r(document.getElementById('tx-rows')).top - r(document.querySelector('.tx-spacer')).top > 1000 }; })()`;
+  const s = document.getElementById('tx-scroller'); const bar = !pinned.hidden && pinned.querySelector('.pinned-bar');
+  return { head: r(f.querySelector('.code-head')).top - r(f).top, under: r(f.querySelector('.code-head')).top - (r(s).top + parseFloat(getComputedStyle(s).paddingTop)), below: r(f).bottom - r(f.querySelector('.code-head')).bottom, pinned: Boolean(bar),
+    aside: Boolean(bar) && s.hasAttribute('data-stuck'), shifted: r(document.getElementById('tx-rows')).top - r(document.querySelector('.tx-spacer')).top > 1000 }; })()`;
 /** Put the top of `selector` this far under the top of the view (negative: above it). */
 const PLACE = (selector, at) => `(() => { const s = document.getElementById('tx-scroller'); s.scrollTop += document.querySelector('${selector}').getBoundingClientRect().top - s.getBoundingClientRect().top - (${at}); return true; })()`;
 
@@ -280,12 +357,12 @@ for (const [kind, lines] of [['short', 1], ['tall', 25]]) {
         const free = await page.evaluate(HEADER(selector));
         assert.equal(free.shifted, true, 'the list has moved its rows');
         assert.ok(Math.abs(free.head) <= 1.5, `${selector} free: ${JSON.stringify(free)}`);
-        // Its top just above the view, under the pinned prompt: a tall block keeps its header below the prompt, a short one keeps it at its own top.
+        // Its top just above the view: a tall block keeps its header flush at the top of the list and the pinned prompt steps aside; a short one keeps it at its own top.
         await page.evaluate(PLACE(selector, -20));
         await new Promise((r) => setTimeout(r, 150));
         const past = await page.evaluate(HEADER(selector));
         if (kind === 'short') assert.ok(Math.abs(past.head) <= 1.5, `${selector} short: ${JSON.stringify(past)}`);
-        else assert.ok(past.under >= -1 && past.under <= 40 && past.below >= -0.5 && past.head > 1.5, `${selector} stuck: ${JSON.stringify(past)}`);
+        else assert.ok(Math.abs(past.under) <= 1 && past.below >= -0.5 && past.head > 1.5 && past.aside === past.pinned, `${selector} stuck: ${JSON.stringify(past)}`);
       }
       // At the end of the conversation the prompt of this turn may be in view and nothing is pinned.
       await page.evaluate(PLACE('figure.doc', 120));

@@ -1,9 +1,10 @@
 'use strict';
 // The buttons of a code block's and a document card's header, for every surface that draws Markdown: Wrap (soft wrap, on by default), Open in
 // Editor (an untitled document; nothing is run or written) and, on a card, the switch between preview and source. Wrap is also the button of the
-// source view of a drawn format (renderers/shell.js). Every line of a block is shown; the header of a tall block sticks under the pinned prompt.
-// What the reader chose is kept by the block's key, so a redrawn row shows it again. Copy is block-copy.js. O(1) per click and per resize;
-// O(changed nodes) per change.
+// source view of a drawn format (renderers/shell.js). Every line of a block is shown; the header of a tall block sticks flush at the top of the
+// list, and the pinned prompt steps aside while one is there. What the reader chose is kept by the block's key, so a redrawn row shows it again.
+// Copy is block-copy.js. O(1) per click, per resize and per block entering or leaving the top of the list; O(changed nodes) per change; O(tall
+// blocks drawn) when the list or the pinned prompt changes size.
 const { SIZES } = require('../core/panel-tokens');
 
 const BLOCKS = 'figure.code, figure.rnd, figure.doc';
@@ -15,12 +16,15 @@ const TALL_PX = STICKY_LINES * parseInt(SIZES['tx-fence-line'], 10);
 /** The Wrap button of a block itself, not of a code block inside its preview. */
 const OWN_WRAP = ':scope > .code-head [data-code="wrap"], :scope > .rnd-actions [data-code="wrap"]';
 
-/** Mark every headed block that appears under `root`, or grows or shrinks, as tall or not, until `signal` aborts. */
-function watchTall(root, signal) {
+/** Mark every headed block that appears under `root`, or grows or shrinks, as tall or not, until `signal` aborts; `onTall(figure, tall)` hears each
+ * mark (false for a block that left the page). */
+function watchTall(root, signal, onTall) {
   const sizes = new ResizeObserver((entries) => {
     for (const { target, contentRect } of entries) {
+      const tall = target.isConnected && contentRect.height > TALL_PX;
       if (!target.isConnected) sizes.unobserve(target);
-      else target.toggleAttribute('data-tall', contentRect.height > TALL_PX);
+      else target.toggleAttribute('data-tall', tall);
+      onTall(target, tall);
     }
   });
   const changes = new MutationObserver((records) => {
@@ -38,6 +42,68 @@ function watchTall(root, signal) {
     changes.disconnect();
     sizes.disconnect();
   }, { once: true });
+}
+
+/**
+ * Mark `scroller` with `data-stuck` while a tall block of the list crosses the band at the top of the list that the pinned prompt floats over (one
+ * pixel when no prompt is pinned): its header is stuck there, or passes under the prompt on its way. The stylesheet then steps the prompt aside, so
+ * it never covers the header's buttons, and brings it back once the block has gone. Returns `track(figure, tall)` for watchTall.
+ */
+function watchStuck(scroller, pinned, signal) {
+  const tall = new Set();
+  const crossing = new Set();
+  let band;
+
+  const update = (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting && target.isConnected) crossing.add(target);
+      else crossing.delete(target);
+    }
+    scroller.toggleAttribute('data-stuck', crossing.size > 0);
+  };
+
+  /** A new band for the current size of the list and of the pinned prompt: the observer's root margin is fixed, so it is rebuilt. */
+  const measure = () => {
+    if (band) band.disconnect();
+    crossing.clear();
+    const top = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+    const wrap = pinned.firstElementChild;
+    const height = Math.max(1, pinned.hidden || !wrap ? 0 : wrap.offsetHeight);
+    const below = Math.max(0, scroller.clientHeight - top - height);
+    band = new IntersectionObserver(update, { root: scroller, rootMargin: `${-top}px 0px ${-below}px 0px` });
+    for (const figure of tall) band.observe(figure);
+    if (!tall.size) scroller.removeAttribute('data-stuck');
+  };
+
+  const sizes = new ResizeObserver(measure);
+  const observeSizes = () => {
+    sizes.disconnect();
+    sizes.observe(scroller);
+    if (pinned.firstElementChild) sizes.observe(pinned.firstElementChild);
+  };
+  const swapped = new MutationObserver(() => {
+    observeSizes();
+    measure();
+  });
+  observeSizes();
+  swapped.observe(pinned, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+  measure();
+  signal.addEventListener('abort', () => {
+    band.disconnect();
+    sizes.disconnect();
+    swapped.disconnect();
+    scroller.removeAttribute('data-stuck');
+  }, { once: true });
+
+  return (figure, isTall) => {
+    if (isTall && !tall.has(figure) && scroller.contains(figure)) {
+      tall.add(figure);
+      band.observe(figure);
+    } else if (!isTall && tall.delete(figure)) {
+      band.unobserve(figure);
+      update([{ target: figure, isIntersecting: false }]);
+    }
+  };
 }
 
 /** `post(type, body)` is the host channel, `t(key)` the copy lookup, `pinned` and `scroller` the list's pinned prompt and scroll area (a page without a list has none). */
@@ -90,21 +156,8 @@ function createCodeBlocks({ post, t, pinned, scroller }) {
         const button = event.target.closest && event.target.closest('button[data-code]');
         if (button) act(button);
       }, { signal });
-      watchTall(document.body, signal);
-      if (!pinned) return;
-      // The pinned prompt floats over the top of the list: a stuck header sits under it, not behind it.
-      const watcher = new ResizeObserver(() => scroller.style.setProperty('--familiar-pinned-h', `${pinned.hidden || !pinned.firstElementChild ? 0 : pinned.firstElementChild.offsetHeight}px`));
-      watcher.observe(pinned);
-      const swapped = new MutationObserver(() => {
-        watcher.disconnect();
-        watcher.observe(pinned);
-        if (pinned.firstElementChild) watcher.observe(pinned.firstElementChild);
-      });
-      swapped.observe(pinned, { childList: true, attributes: true, attributeFilter: ['hidden'] });
-      signal.addEventListener('abort', () => {
-        watcher.disconnect();
-        swapped.disconnect();
-      }, { once: true });
+      const track = pinned ? watchStuck(scroller, pinned, signal) : () => {};
+      watchTall(document.body, signal, track);
     },
   };
 }

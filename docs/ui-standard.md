@@ -86,8 +86,9 @@ Mermaid, draw.io, Excalidraw, notebooks), Report Issue diagnostics and preview, 
 - Box: radius 8, 1 px `widget.border`, fill `textCodeBlock.background`, text padding 8 12, Mono 12.25 / 18, 5 px scrollbars.
 - Height: no line cap on fenced blocks (owner, 2026-12-25: the 10-line limit is off for now). Long lines scroll sideways unless Wrap is on.
 - Header row (fences and rendered blocks alike): 28 high, the language or format label at the left (Small, muted, 12 inset), the action
-  group at the right: 24 icon buttons, 4 apart, in the order Copy, Wrap, Source / Preview toggle, Open. Rendered blocks use the same toggle
-  icon, not an underlined "Show source" link. Markdown tables show the same group at the same top-right spot.
+  group at the right: 24 icon buttons, 4 apart, the last one 8 from the edge (its glyph 12 in). Rendered blocks put the Source / Preview
+  toggle first in that group as a quiet action (Small, muted, no underline until hovered). Markdown tables keep the same 24 px buttons beside
+  their top-right corner, shown on hover and focus, so a table gets no extra header row.
 - Tool boxes (Bash, Read, Edit, Write) and approval-card commands: the same box without a header; the command is the first line after `$`.
 - Diffs: Mono 12.25 / 18 in the box, a 2-character `+` / `-` gutter, `diffEditor.*` line fills.
 - Inline code: the fitted size of section 1, a 4 radius tint, padding 0 2, no border.

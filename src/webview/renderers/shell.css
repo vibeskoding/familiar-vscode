@@ -1,33 +1,30 @@
 /* The "Source | Preview" box of every drawn format (shell.js). Its measures are the diagram box's (FC-TRN-26, rows LC-279 to LC-285). */
 
+/* A drawn format is a code box of the standard (its edge, radius and fill come from transcript.css): the header row of a fenced block with the
+   format at the left and Show source, Expand and Copy at the right, then the drawing or the source 8 and 12 in. */
 figure.rnd {
   position: relative;
   box-sizing: border-box;
-  margin-inline: 0;
-  padding: var(--familiar-dg-pad-top) 0 var(--familiar-dg-pad-bottom);
-  border: var(--familiar-dg-border-width) solid var(--familiar-dg-border);
-  border-radius: var(--familiar-dg-radius);
-  background: var(--familiar-dg-bg);
+  padding: 0 0 var(--familiar-ui-space-l);
 }
 
-/* The three actions sit inside the top padding, at the right: Show source, Expand, Copy. */
-.rnd-actions {
-  position: absolute;
-  top: var(--familiar-dg-action-top);
-  inset-inline-end: var(--familiar-dg-action-right);
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-dg-action-gap);
+figure.rnd > .rnd-actions {
+  gap: var(--familiar-ui-space-s);
+  margin-block-end: var(--familiar-ui-space-l);
 }
 
+/* Show source and Show preview: a quiet action of the standard (Small, muted, no underline until hovered), the first of the actions. */
 .rnd-toggle {
-  margin-inline-end: var(--familiar-dg-link-gap);
-  color: var(--familiar-dg-action);
-  font-size: var(--familiar-dg-link-size);
-  text-decoration: underline;
-  text-decoration-color: var(--familiar-dg-underline);
-  text-underline-offset: var(--familiar-dg-underline-offset);
+  margin-inline: auto var(--familiar-ui-space-s);
   margin-block: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-ui-small-size);
+  line-height: var(--familiar-ui-small-line);
+  text-decoration: none;
+}
+
+.rnd-toggle:hover {
+  text-decoration: underline;
 }
 
 .rnd-icon {
@@ -76,7 +73,7 @@ figure.rnd[data-view="preview"] .rnd-source {
 
 figure.rnd .rnd-source {
   margin: 0;
-  padding: 0 var(--familiar-dg-side-pad);
+  padding: 0 var(--familiar-tx-fence-pad-x);
   overflow-x: auto;
   text-align: start;
 }

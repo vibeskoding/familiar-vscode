@@ -107,6 +107,36 @@ for (const width of [320, 600]) {
     }
   });
 
+  test(`at ${width}: fenced blocks, drawn formats and tool bodies are one box with one header row: label left, 24 px actions right`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.evaluate("(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded=false]')) g.click(); return true; })()");
+      await page.waitFor("document.querySelector('.row-line[data-act] .chev')", { what: 'the tool row' });
+      await page.evaluate("(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()");
+      await page.waitFor("document.querySelector('.row .block') && document.querySelector('figure.code .code-head') && document.querySelector('figure.rnd > .rnd-actions')", { what: 'the code surfaces' });
+      const m = await page.evaluate(`(() => {
+        const look = (q) => { const n = document.querySelector(q); const s = getComputedStyle(n); return [s.borderTopLeftRadius, s.borderTopColor, s.backgroundColor]; };
+        const head = (q) => { const h = document.querySelector(q); const r = h.getBoundingClientRect(); const lab = h.querySelector('.code-lang').getBoundingClientRect();
+          const buttons = [...h.querySelectorAll('.icon-button')].filter((b) => !b.hidden && b.getClientRects().length); const last = buttons[buttons.length - 1].getBoundingClientRect();
+          return { h: Math.round(r.height), label: Math.round(lab.left - r.left), end: Math.round(r.right - last.right), sizes: [...new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().width) + 'x' + Math.round(b.getBoundingClientRect().height)))] }; };
+        return { boxes: [look('figure.code'), look('figure.rnd'), look('.row .block')], fence: head('figure.code .code-head'), drawn: head('figure.rnd > .rnd-actions'), toggle: getComputedStyle(document.querySelector('figure.rnd .rnd-toggle')).textDecorationLine };
+      })()`);
+      assert.deepEqual(m.boxes[1], m.boxes[0], 'a drawn format has the box of a fenced block');
+      assert.deepEqual(m.boxes[2], m.boxes[0], 'a tool body has the box of a fenced block');
+      assert.equal(m.boxes[0][0], '8px');
+      for (const [name, g] of [['fenced block', m.fence], ['drawn format', m.drawn]]) {
+        assert.equal(g.h, 28, `${name}: the header row is 28 high`);
+        assert.ok(Math.abs(g.label - 12) <= 1, `${name}: the label 12 in (${g.label})`);
+        // The last button ends 8 from the edge, so its 16 glyph ends 12 from it, as the label starts 12 in.
+        assert.ok(Math.abs(g.end - 8) <= 1, `${name}: the last action 8 from the edge (${g.end})`);
+        assert.deepEqual(g.sizes, ['24x24'], `${name}: 24 px actions`);
+      }
+      assert.equal(m.toggle, 'none', 'Show source is a quiet action, not an underlined link');
+    } finally {
+      await page.close();
+    }
+  });
+
   test(`at ${width}: /rewind keeps its rail 8 from the numbers and 8 from the text, and its rows equal insets with a scrollbar and without`, { skip }, async () => {
     const page = await open(width);
     try {

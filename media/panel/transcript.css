@@ -911,21 +911,26 @@ code.inline {
   margin: 0;
 }
 
+/* One box for every code surface (docs/ui-standard.md section 7): fenced blocks, documents, drawn formats and tool bodies share the radius, the
+   edge and the fill; fenced blocks and drawn formats share one header row with the label at the left and the actions at the right. */
 figure.code,
-figure.doc {
+figure.doc,
+figure.rnd {
   margin-inline: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-code-radius);
   background: var(--familiar-code-bg);
 }
 
-.code-head {
+.code-head,
+figure.rnd > .rnd-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--familiar-tx-chip-pad-x);
+  box-sizing: border-box;
   min-height: var(--familiar-tx-fence-head);
-  padding-inline: var(--familiar-tx-fence-pad-x) var(--familiar-tx-chip-pad-x);
+  padding-inline: var(--familiar-tx-fence-pad-x) var(--familiar-ui-space-m);
   border-bottom: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
   /* A light wash of the text colour sets the header apart; the fills under it are opaque, so a translucent theme colour never lets the code show through. */
@@ -975,7 +980,17 @@ figure.doc[data-tall] .code-head {
 .code-actions {
   display: flex;
   flex: none;
+  gap: var(--familiar-ui-space-s);
   margin-inline-start: auto;
+}
+
+/* The actions of a code surface are icon buttons of the standard: 24 square, a 16 glyph, 4 rounded, 4 apart. */
+.code-actions > .icon-button,
+figure.rnd > .rnd-actions > .icon-button,
+.table-tools > .icon-button {
+  width: var(--familiar-ui-icon-button);
+  height: var(--familiar-ui-icon-button);
+  border-radius: var(--familiar-ui-control-radius);
 }
 
 .code-wrap[aria-pressed='true'] {
@@ -1776,13 +1791,14 @@ span.del {
 
 /* ----- bodies of rows (LC-206 to LC-214) ----- */
 
+/* A tool body is a code box of the standard: the radius, edge and fill of a fenced block, its text 8 and 12 in. */
 .block {
   box-sizing: border-box;
   margin: 0 0 0 var(--familiar-tx-label-start);
-  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-card-border);
-  border-radius: var(--familiar-tx-block-radius);
-  background: var(--familiar-card-bg);
+  padding: var(--familiar-tx-fence-pad-y) var(--familiar-tx-fence-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-code-radius);
+  background: var(--familiar-code-bg);
   overflow: hidden;
 }
 
@@ -1790,8 +1806,7 @@ span.del {
   margin-block-end: var(--familiar-tx-block-gap);
 }
 
-.block.msg,
-.block.diff {
+.block.msg {
   background: var(--familiar-msg-bg);
 }
 

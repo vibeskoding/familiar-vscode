@@ -198,8 +198,9 @@ const SIZES = Object.freeze({
   'tx-code-line': '18px',
   // A fenced code block (ours, owner 2026-12-23: the look of common chat apps): the padding of its text and the header row with the language and the buttons.
   'tx-fence-pad-x': '12px',
-  'tx-fence-pad-y': '10px',
-  'tx-fence-head': '32px',
+  'tx-fence-pad-y': '8px',
+  // The one header row of every code surface (docs/ui-standard.md section 7): a 24 icon button with 2 above and below.
+  'tx-fence-head': 'calc(var(--familiar-ui-icon-button) + 2 * var(--familiar-ui-space-xs))',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',

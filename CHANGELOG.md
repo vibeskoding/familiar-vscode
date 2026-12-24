@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel Decisions: "Waiting for you" and "Decided for you" are section headings with room under them and no divider right below.
 - Chat panel Manage Directory and Report Issue follow the standard dialog: a title row with an icon close button (Report Issue had a "Close" text button), rows and fields as far from both edges, 26 px inputs and buttons on a 4 px radius, the Primary tag without an edge, and thin scrollbars instead of the wide native ones.
 - Chat panel popovers, menus and panes (the session menu, History, the task list, Bookmarks, the side question, the queued-message editor, the Agents window): rows, fields and dividers sit as far from the right edge as from the left, with or without a scrollbar; rows are 28 px with their text 12 px in, and every popup has the same 8 px corner.
+- Chat panel code: fenced blocks, drawn formats (CSV, TSV, JSON, Mermaid, draw.io, Excalidraw and the others), tool output, diffs and approval-card commands are one box with the same corner, edge and fill. Fenced blocks and drawn formats share one 28 px header with the language or format at the left and 24 px actions at the right; "Show source" is a quiet action in that row instead of an underlined link over the drawing.
 
 ### Fixed
 

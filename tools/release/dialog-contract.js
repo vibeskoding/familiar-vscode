@@ -55,6 +55,14 @@ const CASES = Object.freeze({
     key: (signature) => { const row = rememberOption(signature); return row && ANSWER_KEYS.digits[row.n]; },
     proof: ({ cwd, error }) => !error && exists(cwd, path.join('.claude', 'settings.local.json')) && fs.readFileSync(path.join(cwd, '.claude', 'settings.local.json'), 'utf8').includes('Bash(python3'),
   },
+  // A file edit first: on 110 columns or more the CLI then shows its diff pane beside the dialog, which the reader must leave out.
+  pane: {
+    prompt: "First use the Write tool to create the file notes.txt with the content alpha. Then use the Bash tool to run exactly: python3 -c 'print(41)'",
+    mode: 'acceptEdits',
+    ownProject: true,
+    key: ANSWER_KEYS.allowOnce,
+    proof: ({ cwd, error }) => !error && exists(cwd, 'notes.txt'),
+  },
   multiline: { prompt: 'Use the Bash tool to run exactly this command, which has two lines:\necho one > a.txt\necho two > b.txt', key: ANSWER_KEYS.deny, proof: ({ cwd, error }) => error && !exists(cwd, 'a.txt') },
 });
 

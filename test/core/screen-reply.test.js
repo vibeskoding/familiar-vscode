@@ -2,12 +2,12 @@
 // The reply read from a screen of the CLI: what is returned, and every case that must return nothing instead of terminal chrome.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readRows, parseReply } = require('../../src/core/screen-reply');
+const { readScreen, parseReply } = require('../../src/core/screen-reply');
 const f = require('./screen-fixture');
 
 async function read(lines, { width = 60, height = 30, previous } = {}) {
   const term = await f.terminal(lines, { width, height });
-  return parseReply(readRows(term), width, previous);
+  return parseReply(readScreen(term).rows, width, previous);
 }
 const textOf = async (lines, options) => { const reply = await read(lines, options); return reply && reply.text; };
 
@@ -76,7 +76,7 @@ test('an empty screen, a marker alone and a screen drawn for another width retur
   assert.equal(await textOf([]), null);
   assert.equal(await textOf(f.screen([f.said('')])), null);
   const term = await f.terminal(f.screen([f.said('Narrow.')], { width: 40 }), { width: 60 });
-  assert.equal(parseReply(readRows(term), 60), null);
+  assert.equal(parseReply(readScreen(term).rows, 60), null);
 });
 
 test('a reply whose head left the screen is continued from the block read before, and dropped without it', async () => {

@@ -3,7 +3,7 @@
 // and reports the reply on the screen at most 8 times a second. It never writes to the process: the emulator's answers to terminal queries
 // are not forwarded. The emulator (`@xterm/headless`) is given by the caller, so core stays without dependencies. O(bytes) to emulate, one screen per report; memory is bounded by the screen and MAX_PENDING_BYTES.
 const cp = require('child_process');
-const { readRows, parseReply, parseStatus } = require('./screen-reply');
+const { readScreen, PANE_ROWS, parseReply, parseStatus } = require('./screen-reply');
 
 const RENDER_MS = 125;
 /** More bytes than this waiting for the emulator means a flood that is not a reply: the reader gives up. */
@@ -57,10 +57,10 @@ class AttachScreen {
     this.timer = undefined;
     if (this.stopped) return;
     try {
-      const rows = readRows(this.term);
+      const { rows, textWidth } = readScreen(this.term, PANE_ROWS.preview);
       const count = this.onStatus ? parseStatus(rows, this.term.cols) : null;
       if (count !== null) this.onStatus(count);
-      const reply = parseReply(rows, this.term.cols, this.lines);
+      const reply = parseReply(rows, this.term.cols, this.lines, textWidth);
       if (reply) this.lines = reply.lines;
       this.onReply(reply ? reply.text : null);
     } catch {

@@ -30,7 +30,8 @@ async function setup(t) {
     fs.writeFileSync(file, t.text_());
     const result = await session.refresh();
     chat.onText(entry, result);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // Wait for the index itself, not a fixed time: on a slow runner the read of the appended records takes longer.
+    if (entry.chat) await entry.chat.index.update({});
   };
   return { entry, posts, chat, send, ofType, tick, grow, session };
 }

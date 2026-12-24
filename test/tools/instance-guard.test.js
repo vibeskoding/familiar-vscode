@@ -26,6 +26,15 @@ async function until(condition, what) {
 }
 
 const alive = (pid) => processes().some((entry) => entry.pid === pid);
+
+/** End `pid` if it still runs: it can end between the listing and the kill. */
+function endIfRunning(pid) {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch (err) {
+    if (err.code !== 'ESRCH') throw err;
+  }
+}
 const using = (profile) => instanceOf(processes(), marker(profile));
 const gone = (profile) => until(() => using(profile).size === 0 && !fs.existsSync(profile), `the instance of ${profile} to end`);
 
@@ -40,7 +49,7 @@ async function killLauncher(t, { kind, signal, underRunner = false }) {
   await until(() => fs.existsSync(report), 'the instance to start');
   const [profile, holder] = fs.readFileSync(report, 'utf8').split('\n');
   // A killed runner leaves its test file's process behind (that is the case under test): this test ends it.
-  t.after(() => { if (alive(Number(holder))) process.kill(Number(holder), 'SIGKILL'); });
+  t.after(() => endIfRunning(Number(holder)));
   const extra = [];
   if (kind === 'window') {
     await until(() => fs.existsSync(`${report}.child`), 'the child of the window');

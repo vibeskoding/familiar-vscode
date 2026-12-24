@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-23
+## [2.0.0] - 2026-12-24
 
 **Meet the Familiar chat panel.** Open any session in the window you are in, whatever its folder, chat with it, and close the tab while it keeps working. A session held by the Claude Code panel opens to read. No command, setting or view id of 1.x is removed or renamed; the major version marks the changed behaviour below. 64 commands and 26 settings in total (12 commands and 13 settings added since 1.0.1).
 
@@ -131,7 +131,6 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 - Chat panel: the header of a code block no longer slides over its code near the pinned prompt, which cut wrapped lines and hid the scrollbar. Paths in code are underlined only under the pointer, with keyboard focus or while Ctrl or Cmd is held.
 - Chat panel: a message that ends with a picture or a file is sent. It could stay unsent in the session's input box, because Enter picked the CLI's file completion for the last `@path`.
 - Chat panel: tables, diagrams, data tables and display math start at the left edge with the text instead of being centred, and a table's copy button stands beside it without adding height.
-- Chat panel `/` menu: a command whose screen only the terminal shows (Rewind, MCP, Plugins, Hooks, Memory, Permissions, Sandbox, Usage, Status) now opens the terminal and says why. It used to report "could not be sent" and leave the screen open where nobody saw it. Behind a running turn the command is said to be queued, and the terminal opens when the turn ends.
 - Chat panel `/` menu: it no longer stays empty when opened before its rows arrived, "Mention file from this project" shows its file list again, "Slash commands" lists every command (no cap) without touching the draft, and a typed `/filter` no longer stays in the box after a row runs.
 - Typed `/model`, `/effort`, `/focus`, `/export` and `/tasks` open the panel's own control instead of a terminal screen.
 - `/clear` is typed once and no longer reported as failed, and the first message after Stop is no longer swallowed by a command the CLI put back into its input box (`/compact`).

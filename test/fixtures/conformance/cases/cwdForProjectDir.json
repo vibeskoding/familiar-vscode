@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "function": "cwdForProjectDir",
+  "description": "The working directory a project folder name belongs to, chosen among candidate cwds by encoding; optional case folding (third argument, default false).",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"extractCwds and cwdForProjectDir\"",
+    "familiar-vscode (MIT) at 7e25a67 test/core/model-paths.test.js \"B1: cwdForProjectDir\""
+  ],
+  "cases": [
+    {
+      "id": "nested-cwd",
+      "input": [
+        "-w-repo--cache-x-y",
+        [
+          "/w/repo",
+          "/w/repo/.cache/x_y",
+          "C:\\Users\\x"
+        ]
+      ],
+      "expect": {
+        "ok": "/w/repo/.cache/x_y"
+      }
+    },
+    {
+      "id": "plain-cwd",
+      "input": [
+        "-w-repo",
+        [
+          "/w/repo",
+          "/w/repo/.cache/x_y"
+        ]
+      ],
+      "expect": {
+        "ok": "/w/repo"
+      }
+    },
+    {
+      "id": "no-match",
+      "input": [
+        "-w-other",
+        [
+          "/w/repo",
+          "/w/repo/.cache/x_y"
+        ]
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "empty-list",
+      "input": [
+        "-w-repo",
+        []
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "first-wins-on-collision",
+      "description": "two cwds with one encoding: the first in list order",
+      "input": [
+        "-w-a-b",
+        [
+          "/w/a.b",
+          "/w/a-b"
+        ]
+      ],
+      "expect": {
+        "ok": "/w/a.b"
+      }
+    },
+    {
+      "id": "case-sensitive-default",
+      "input": [
+        "c--Users-x-p",
+        [
+          "C:\\Users\\x\\p"
+        ]
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "fold-lower-name",
+      "input": [
+        "c--Users-x-p",
+        [
+          "C:\\Users\\x\\p"
+        ],
+        true
+      ],
+      "expect": {
+        "ok": "C:\\Users\\x\\p"
+      }
+    },
+    {
+      "id": "fold-upper-name",
+      "input": [
+        "C--Users-x-p",
+        [
+          "c:\\Users\\x\\p"
+        ],
+        true
+      ],
+      "expect": {
+        "ok": "c:\\Users\\x\\p"
+      }
+    },
+    {
+      "id": "fold-no-false-positive",
+      "input": [
+        "C--Users-x-p",
+        [
+          "C:\\Users\\x\\p2"
+        ],
+        true
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "fold-posix",
+      "input": [
+        "-w-repo",
+        [
+          "/w/other",
+          "/W/Repo"
+        ],
+        true
+      ],
+      "expect": {
+        "ok": "/W/Repo"
+      }
+    },
+    {
+      "id": "fold-false-explicit",
+      "input": [
+        "-w-repo",
+        [
+          "/W/Repo"
+        ],
+        false
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "wrong-type-fold-is-false",
+      "description": "only JSON true folds case; the number 1 does not",
+      "input": [
+        "-w-repo",
+        [
+          "/W/Repo"
+        ],
+        1
+      ],
+      "expect": {
+        "ok": null
+      }
+    }
+  ]
+}

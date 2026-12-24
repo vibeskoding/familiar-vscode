@@ -79,7 +79,7 @@ test('a symlink to a folder is accepted and /cd gets its real path, not the link
   }
 });
 
-test('Move to Folder… > Browse… goes through the same check', async () => {
+test('Change Directory… > Browse… goes through the same check', async () => {
   const t = window({ quickPick: (list) => list.find((i) => i.browse), openDialog: () => t.picked });
   try {
     const a = t.dir('proj-a');

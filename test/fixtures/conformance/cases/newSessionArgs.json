@@ -1,0 +1,231 @@
+{
+  "schema": 1,
+  "function": "newSessionArgs",
+  "description": "argv (after `claude`) that starts a background session: `--bg [--name <n>] -- <prompt>`. Text never becomes a flag.",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"argv builders never let text become a flag\""
+  ],
+  "cases": [
+    {
+      "id": "name-and-flag-like-prompt",
+      "input": [
+        "-x",
+        " n "
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=n",
+          "--",
+          "-x"
+        ]
+      }
+    },
+    {
+      "id": "no-name",
+      "input": [
+        "--dangerously-skip-permissions"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "--dangerously-skip-permissions"
+        ]
+      }
+    },
+    {
+      "id": "empty-prompt-keeps-separator",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          ""
+        ]
+      }
+    },
+    {
+      "id": "blank-name-is-omitted",
+      "input": [
+        "p",
+        "   "
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "null-name-is-omitted",
+      "input": [
+        "p",
+        null
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-is-cleaned",
+      "input": [
+        "p",
+        "a\nb‮c"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=a bc",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "prompt-verbatim-multiline",
+      "description": "the prompt is passed through unchanged",
+      "input": [
+        "line1\nline2  x"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "line1\nline2  x"
+        ]
+      }
+    },
+    {
+      "id": "name-with-inner-dash-ok",
+      "input": [
+        "p",
+        "a-b"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=a-b",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-dash-is-kept",
+      "description": "verified on the real CLI 2.1.348: --name=-x is one argument and sets the name intact",
+      "input": [
+        "p",
+        "--dangerously-skip-permissions"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=--dangerously-skip-permissions",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-dash-after-trim-is-kept",
+      "input": [
+        "p",
+        "  -p"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=-p",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-with-equals-is-one-element",
+      "description": "only the first = splits flag from value, so the rest of the name may hold =",
+      "input": [
+        "p",
+        "a=b=c"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=a=b=c",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-starting-with-equals-is-kept",
+      "input": [
+        "p",
+        "=x"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name==x",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-300-characters-is-passed-in-full",
+      "description": "no cap: the CLI itself keeps the first 200",
+      "input": [
+        "p",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-control-and-bidi-are-still-cleaned",
+      "input": [
+        "p",
+        "\u001b[31m‮evil⁩\u0007"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=[31mevil",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-with-spaces-is-one-element",
+      "input": [
+        "p",
+        "my  long   name"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=my long name",
+          "--",
+          "p"
+        ]
+      }
+    }
+  ]
+}

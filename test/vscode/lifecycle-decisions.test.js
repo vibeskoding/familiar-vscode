@@ -12,12 +12,12 @@ test('Q1: with familiar.otherFolderOpen = currentWindow a session of another fol
   try {
     const other = t.dir('other');
     t.write(other, sid(1));
-    await t.command('familiar.open', { session: { sessionId: sid(1), cwd: other, title: 'Saved' } });
+    await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd: other, title: 'Saved' } });
     await waitFor(() => t.run.fake.state.terminals.length === 1, 'the terminal');
     const notice = t.messages('info').find((m) => /opens in a terminal/.test(m.message));
     assert.ok(notice, 'a notice');
     assert.match(notice.message, /"Saved" belongs to .*other, which is not open in this window/);
-    assert.deepEqual(notice.items, ['Move to This Project', 'Move to Folder…']);
+    assert.deepEqual(notice.items, ['Move to This Project', 'Change Directory…']);
   } finally {
     t.cleanup();
   }

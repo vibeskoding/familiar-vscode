@@ -10,6 +10,7 @@ const { describe, it, before, beforeEach, afterEach, after } = require('node:tes
 const vscode = require('vscode');
 const session = require('../lib/session');
 const workbench = require('../lib/workbench');
+const { PALETTE } = require('../../../tools/status-icons/generate');
 const { waitFor } = require('../lib/wait');
 
 const MAX_INLINE_ICONS = 5;
@@ -24,6 +25,7 @@ const F10 = 121;
 const HOME = 36;
 // A job that waits for the user: its bullet is the yellow one, the weakest colour of the set on a light background.
 const WAITING = { id: 'f6a7b8c9', sessionId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', folder: 'alpha', name: 'Waiting for an answer', state: 'working', status: 'waiting', alive: true, ageMs: 60000, detail: 'Needs you', reply: 'Which option?' };
+const cssRgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 const titleOf = (command) => session.MANIFEST.contributes.commands.find((c) => c.command === command).title;
 
 /** True when the window draws context menus natively (macOS always; Linux and Windows with a native title bar): they are not in the page. */
@@ -128,7 +130,7 @@ describe('Accessibility of the views', () => {
       drawn.projects = await hoverTitle(cdp, 'Projects');
       drawn.background = await hoverTitle(cdp, 'Background');
       await setUser('familiar', 'background.groupBy', 'custom');
-      await waitFor('custom groups', async () => ((await session.rows('Background')) || []).some((r) => /Ungrouped/.test(r.text)));
+      await waitFor('custom groups (no group yet: no folder rows)', async () => !((await session.rows('Background')) || []).some((r) => r.text.startsWith('beta')));
       drawn.custom = await hoverTitle(cdp, 'Background');
       await setUser('familiar', 'background.groupBy', undefined);
       for (const [view, labels] of Object.entries(drawn)) {
@@ -238,17 +240,27 @@ describe('Accessibility of the views', () => {
       await waitFor('Projects rows', async () => ((await rowsOf(cdp, 'Projects')) || []).length > 3);
       for (const [theme, bodyClass] of Object.entries(THEMES)) {
         await setUser('workbench', 'colorTheme', theme);
-        const measured = await waitFor(`the ${theme} theme`, () => cdp.evaluate((cls) => {
+        const measure = () => cdp.evaluate((cls) => {
           const classes = ['vs', 'vs-dark', 'hc-black', 'hc-light'].filter((c) => document.querySelector('.monaco-workbench').classList.contains(c));
           if (classes.length !== 1 || classes[0] !== cls) return undefined;
           const sidebar = getComputedStyle(document.querySelector('.part.sidebar')).backgroundColor;
           const bullets = [...document.querySelectorAll('.part.sidebar .monaco-list-row')].map((r) => {
             const icon = r.querySelector('.custom-view-tree-node-item-icon');
-            return icon ? { text: r.innerText.replace(/\s+/g, ' ').trim(), color: getComputedStyle(icon).color } : null;
+            const image = icon && /status\/([a-z-]+)-(light|dark)\.svg/.exec(getComputedStyle(icon).backgroundImage);
+            return image ? { text: r.innerText.replace(/\s+/g, ' ').trim(), name: image[1], variant: image[2] } : null;
           }).filter(Boolean);
           return bullets.length ? { sidebar, bullets } : undefined;
-        }, bodyClass));
-        for (const { text, color } of measured.bullets) {
+        }, bodyClass);
+        await waitFor(`the ${theme} theme`, measure);
+        // A theme can change which image a bullet shows, and the views redraw a moment after the window takes the theme.
+        await waitFor(`the bullets of the ${theme} theme`, async () => {
+          const now = await measure();
+          return Boolean(now) && now.bullets.every(({ name, variant }) => contrast(cssRgb(PALETTE[variant][name.split('-').pop()]), now.sidebar) >= MIN_NON_TEXT_CONTRAST);
+        }).catch(() => undefined);
+        const measured = await measure();
+        for (const { text, name, variant } of measured.bullets) {
+          // A bullet is an image: its colour is the one of the status that ends its file name.
+          const color = cssRgb(PALETTE[variant][name.split('-').pop()]);
           const ratio = contrast(color, measured.sidebar);
           assert.ok(ratio >= MIN_NON_TEXT_CONTRAST, `${theme}: the bullet of "${text}" is ${color} on ${measured.sidebar}: ${ratio.toFixed(2)}:1`);
         }

@@ -1,5 +1,5 @@
 'use strict';
-// Drag and drop of session rows onto folders, and Move to Folder…, through the fake editor.
+// Drag and drop of session rows onto folders, and Change Directory…, through the fake editor.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -22,6 +22,17 @@ async function drop(t, rows, target, view = 'background') {
   const transfer = dataTransfer();
   controller.handleDrag(rows.map((session) => ({ session })), transfer);
   await controller.handleDrop(target, transfer);
+}
+
+/** Make every listing of the stand-in CLI take `ms` (the window's cleanup puts the real `host.run` back). */
+function slowListings(ms) {
+  const { host } = require('../../src/core');
+  const real = host.run;
+  host.run = async (file, args, opts) => {
+    const out = await real(file, args, opts);
+    if (args[0] === 'agents') await delay(ms);
+    return out;
+  };
 }
 
 /** Two projects with two sessions and one, plus a session of this window's folder (a top-level row: that folder has no node). */
@@ -60,18 +71,24 @@ test('dragging puts only the ids of session rows in the transfer', () => {
   }
 });
 
-test('parseSessionIds keeps only distinct valid session ids of a JSON array, at most 500', () => {
-  assert.deepEqual(parseSessionIds(JSON.stringify([sid(1), sid(1), 'x', 5, null, '../etc', sid(2)]), 500), [sid(1), sid(2)]);
-  for (const bad of ['', 'not json', '{"a":1}', '"x"', 'null', '5']) assert.deepEqual(parseSessionIds(bad, 500), [], bad);
+test('parseSessionIds keeps only distinct valid session ids of a JSON array, however many', () => {
+  assert.deepEqual(parseSessionIds(JSON.stringify([sid(1), sid(1), 'x', 5, null, '../etc', sid(2)])), [sid(1), sid(2)]);
+  for (const bad of ['', 'not json', '{"a":1}', '"x"', 'null', '5']) assert.deepEqual(parseSessionIds(bad), [], bad);
   const many = Array.from({ length: 600 }, (_, i) => `0d7c1f2e-3a4b-4c5d-8e6f-${String(i).padStart(12, '0')}`);
-  assert.equal(parseSessionIds(JSON.stringify(many), 500).length, 500);
+  assert.equal(parseSessionIds(JSON.stringify(many)).length, 600, 'a drop of 600 sessions keeps all 600');
+  assert.equal(parseSessionIds(JSON.stringify(many), 500).length, 500, 'a caller may still ask for fewer');
 });
 
 test('a drop on a row of this window\'s folder (it has no folder node) moves every dragged session there after one question that names the count, the sources and the target', async () => {
-  const t = window({ answers: ['Move'] });
+  // A listing takes a while, as the CLI's does: the moves that run together then share one, so the count of listings does not depend on
+  // whether an instant one ended before the next move asked for its own.
+  const t = window({ answers: ['Move'], listingMs: 100 });
   try {
     const { a, b } = projects(t);
     await ready(t);
+    // A listing takes a while, as the CLI's does: the moves that run together then share one, so the count below does not depend on
+    // whether an instant listing ended before the next move asked for its own.
+    slowListings(100);
     const roots = await t.view('background').options.treeDataProvider.getChildren();
     assert.equal(roots.some((n) => n.folder && n.folder.path === FOLDER), false, 'no folder node for this window\'s folder');
     const group = roots.find((n) => n.session && n.session.sessionId === sid(9));
@@ -180,7 +197,7 @@ test('only panel or terminal sessions: one warning in the session\'s own words a
     await drop(t, [t.rows.at(-1)], { folder: { path: a } });
     assert.equal(warnings(t).length, 1);
     assert.match(warnings(t)[0].message, /"In panel" is open in a chat panel of this window\. Close it there first/);
-    assert.equal(warnings(t)[0].items.length, 0, 'a message, not the question');
+    assert.deepEqual(warnings(t)[0].items, ['Report'], 'a message, not the question');
   } finally {
     t.cleanup();
   }
@@ -330,16 +347,16 @@ test('a session moved into a folder of this window shows under it in Projects an
     assert.equal(row.session.cwd, FOLDER);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), false, 'and no longer under the old one');
     t.panelAccepts('Chat 1');
-    await t.command('familiar.open', { session: { ...row.session, title: 'Chat 1', name: 'Chat 1' } });
+    await t.command('familiar.openInChatPanel', { session: { ...row.session, title: 'Chat 1', name: 'Chat 1' } });
     assert.deepEqual(t.run.fake.state.opened, [`vscode://anthropic.claude-code/open?session=${sid(1)}`]);
   } finally {
     t.cleanup();
   }
 });
 
-// ---------- Move to Folder… ----------
+// ---------- Change Directory… ----------
 
-test('Move to Folder… offers this window\'s folders, the other folders of the sessions and Browse…, never the session\'s own folder', async () => {
+test('Change Directory… offers this window\'s folders, the other folders of the sessions and Browse…, never the session\'s own folder', async () => {
   let items;
   const t = window({ quickPick: (list) => { items = list; return undefined; } });
   try {
@@ -355,7 +372,7 @@ test('Move to Folder… offers this window\'s folders, the other folders of the 
   }
 });
 
-test('Move to Folder… never opens the session: not for another folder, not for a folder of this window', async () => {
+test('Change Directory… never opens the session: not for another folder, not for a folder of this window', async () => {
   const t = window({ quickPick: (list) => list.find((i) => i.folder === t.target) });
   try {
     const { a, b } = projects(t);
@@ -378,7 +395,7 @@ test('Move to Folder… never opens the session: not for another folder, not for
   }
 });
 
-test('Move to Folder… > Browse… takes the folder from the folder dialog; cancelling the dialog changes nothing', async () => {
+test('Change Directory… > Browse… takes the folder from the folder dialog; cancelling the dialog changes nothing', async () => {
   let asked;
   const t = window({ quickPick: (list) => list.find((i) => i.browse), openDialog: (options) => { asked = options; return t.picked; } });
   try {
@@ -397,7 +414,7 @@ test('Move to Folder… > Browse… takes the folder from the folder dialog; can
   }
 });
 
-test('Move to Folder… refuses a session open in a chat panel', async () => {
+test('Change Directory… refuses a session open in a chat panel', async () => {
   const t = window();
   try {
     const { a } = projects(t);

@@ -1,0 +1,2807 @@
+/* Familiar chat panel: the transcript (layout contract LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235).
+   Only the custom properties of src/core/panel-tokens.js are used: no literal colour, and no literal measure for a contract value.
+   Code text takes its size from --familiar-tx-code-size (0.875 of the body). */
+
+.column {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.transcript {
+  position: relative;
+  /* Keeps the pinned prompt's z-index inside the transcript: the header, its history popover and the panes always draw above it. */
+  isolation: isolate;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sr-only,
+.todo-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tx-status {
+  position: absolute;
+  inset: calc(var(--familiar-hdr-h, var(--familiar-header-height)) + var(--familiar-tx-status-pad)) var(--familiar-column-margin) calc(var(--familiar-cmp-h, 0px) + var(--familiar-tx-status-pad));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--familiar-muted);
+  pointer-events: none;
+}
+
+.tx-status[hidden] {
+  display: none;
+}
+
+.status-title {
+  font-weight: 600;
+}
+
+.tx-scroller {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* The list keeps the view in place itself (heights above it change, rows stay in the DOM): the browser's own scroll anchoring would correct a second time. */
+  overflow-anchor: none;
+  /* Body text follows the host's chat font settings (LC-030). Assumption: these variables may be missing in older hosts (engine 1.94
+     minimum, not verified); the editor font is then the fallback. */
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-chat-font-size);
+  color: var(--familiar-text);
+  line-height: var(--familiar-tx-body-line);
+  /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
+  scrollbar-gutter: stable both-edges;
+  /* An opaque fill that scrolls with the contents (`local`): Chrome draws subpixel (LCD) text in a scrolling layer only when that layer is known to be opaque; with no
+     fill the transcript's text fell back to greyscale (at a device pixel ratio of 2, 0 of 5,570 ink pixels with a colour fringe against 0.57 with it), thinner and
+     lighter than the header and the composer (N-86). The fill is the panel's own. */
+  background: var(--familiar-bg) local;
+  /* The header and the dock float over the list: the paddings keep the first and the last line clear of them, and scroll-padding keeps a focused or revealed element clear too. */
+  padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+  scroll-padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+}
+
+/* The thumb travels only between the bars, so it is never under one. */
+.tx-scroller::-webkit-scrollbar-track {
+  margin-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+}
+
+/* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
+.tx-scroller::-webkit-scrollbar,
+.table-scroll::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.tx-scroller::-webkit-scrollbar-button,
+.table-scroll::-webkit-scrollbar-button {
+  display: none;
+}
+
+.tx-scroller::-webkit-scrollbar-thumb,
+.table-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.tx-scroller::-webkit-scrollbar-thumb:hover,
+.table-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+.tx-scroller::-webkit-scrollbar-thumb:active {
+  background: var(--familiar-scrollbar-thumb-active);
+}
+
+.code-body::-webkit-scrollbar {
+  height: var(--familiar-scrollbar-width);
+}
+
+.code-body::-webkit-scrollbar-button,
+.code-body::-webkit-scrollbar-corner {
+  display: none;
+}
+
+.code-body::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.code-body::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+.tx-scroller:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The scroller keeps a scrollbar's width free on both sides, so the column takes that much less margin: its edges are the header's and the composer's. */
+.tx-spacer,
+.tx-tail {
+  position: relative;
+  box-sizing: border-box;
+  width: min(var(--familiar-column-max), calc(100% - 2 * (var(--familiar-column-margin) - var(--familiar-scrollbar-width))));
+  margin-inline: auto;
+}
+
+/* Clear space under the last item, at the end of the scroll (LC-043, LC-240). */
+.tx-tail {
+  padding-bottom: var(--familiar-tx-end-clear);
+}
+
+/* The rows layer is moved by its `top` (list.js): sticky headers inside it need its real position. Never add will-change here (render spike R5). */
+.tx-rows {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+}
+
+/* Stuck prompt (FC-TRN-16, LC-263 to LC-265): the user's own bubble held at the top, right-aligned on the column, hugging its text up to the
+   bubble cap, one line until its chevron opens it (UI overhaul). A zero-height sticky anchor, so showing or hiding it never moves the rows. Only
+   the bubble floats (owner, 2026-12-24): no band and no divider behind it, so the conversation stays in view and scrolls under and beside it; its
+   own fill is opaque and a soft shadow lifts it off the text below. The next prompt's item pushes the wrap out as it arrives, so it is gone when a
+   jump to that prompt lands. */
+.tx-pinned {
+  position: sticky;
+  /* The sticky edge is the scroller's content edge, which the header-height padding already puts under the header. */
+  top: 0;
+  z-index: 2;
+  height: 0;
+}
+
+.pinned-wrap {
+  position: relative;
+  box-sizing: border-box;
+  width: min(var(--familiar-column-max), calc(100% - 2 * (var(--familiar-column-margin) - var(--familiar-scrollbar-width))));
+  margin-inline: auto;
+  padding-block: var(--familiar-tx-pinned-top);
+  transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100%)));
+  /* The wrap spans the column: only the bubble and its chevron take the pointer, so the text beside the bubble can still be clicked and selected. */
+  pointer-events: none;
+}
+
+.pinned-wrap > * {
+  pointer-events: auto;
+}
+
+/* While a tall block's header is stuck at the top of the list, or passes under the bubble on its way there, the bubble steps aside (code-block.js
+   sets data-stuck): it never covers that header's buttons, and it comes back once the block has gone. Only its look changes, so nothing moves; a
+   focused bubble stays. The fade is in motion.css. */
+.tx-scroller[data-stuck] .pinned-wrap:not(:focus-within) {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.tx-scroller[data-stuck] .pinned-wrap:not(:focus-within) > * {
+  pointer-events: none;
+}
+
+.pinned-bar {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: var(--familiar-tx-bubble-max);
+  margin-inline-start: auto;
+  /* The composer box's edge, in its current colour (panel.css; the widget border on a page with no composer); the padding gives the border's width back, so the bubble keeps its size. */
+  padding: calc(var(--familiar-tx-bubble-pad-y) - var(--familiar-divider-width)) calc(var(--familiar-tx-bubble-pad-x) - var(--familiar-divider-width));
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--cmp-edge, var(--familiar-widget-border));
+  border-radius: var(--familiar-tx-bubble-radius);
+  /* The bubble fill laid over the panel fill, so a translucent theme colour never lets the text below show through. */
+  background: linear-gradient(var(--familiar-bubble-bg), var(--familiar-bubble-bg)), var(--familiar-bg);
+  color: var(--familiar-muted);
+  font: inherit;
+  font-size: var(--familiar-tx-quiet-size);
+  text-align: start;
+  cursor: pointer;
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+/* High contrast: a theme there has no shadow colour; the border alone is the bubble's edge. */
+body.vscode-high-contrast .pinned-bar {
+  box-shadow: none;
+}
+
+.pinned-bar:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.pinned-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--familiar-tx-pinned-lines);
+}
+
+/* Only a cut prompt has the chevron: its own button, over the bubble's end, that opens the prompt in place. */
+.pinned-bar.clamped {
+  padding-inline-end: calc(var(--familiar-tx-action-pitch) + var(--familiar-tx-note-gap) - var(--familiar-divider-width));
+}
+
+.pinned-wrap > .pinned-chev {
+  position: absolute;
+  inset-inline-end: var(--familiar-tx-pinned-chev-end);
+  bottom: var(--familiar-tx-pinned-chev-bottom);
+  color: var(--familiar-ref-muted);
+}
+
+.pinned-chev[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+
+.pinned-bar.open .pinned-text {
+  -webkit-line-clamp: var(--familiar-tx-pinned-open-lines);
+}
+
+.pinned-bar.open .pinned-rest {
+  white-space: normal;
+}
+
+.tx-item {
+  box-sizing: border-box;
+  /* A block of its own: a margin of the last child stays inside the item, so the height the list measures is the height the item takes. */
+  display: flow-root;
+}
+
+.tx-item.placeholder {
+  min-height: var(--familiar-tx-row-pitch);
+}
+
+/* ----- user bubble (LC-033, LC-045, LC-046) ----- */
+
+.tx-item.user {
+  --familiar-tx-user-pad: var(--familiar-tx-turn-gap);
+  position: relative;
+  padding-top: var(--familiar-tx-user-pad);
+}
+
+/* The 38 is the gap from a reply to a bubble. A sent message already holds the room of its row below its bubble, which is the whole gap to a
+   bubble that follows it (the next one, or the first waiting one: the tail is a sibling of the rows). Waiting bubbles are 10 apart. */
+.tx-item.user:not(.pending) + .tx-item.user,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  --familiar-tx-user-pad: var(--familiar-tx-note-gap);
+}
+
+.tx-item.user.pending + .tx-item.user {
+  --familiar-tx-user-pad: var(--familiar-tx-user-gap);
+}
+
+/* A reply's action row has its own room, so it counts toward the turn gap (LC-038). */
+.tx-item.user.after-actions,
+.tx-spacer:has(.tx-rows > .tx-item.reply.acted:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-gap) - var(--familiar-tx-action-gap) - var(--familiar-tx-action-pitch));
+}
+
+.tx-item.reply {
+  position: relative;
+}
+
+.bubble {
+  position: relative;
+  box-sizing: border-box;
+  width: fit-content;
+  /* The room left of the widest bubble holds Rewind and Copy at every width. */
+  max-width: min(var(--familiar-tx-bubble-max), 100% - var(--familiar-tx-user-gutter));
+  margin-inline-start: auto;
+  padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
+  border-radius: var(--familiar-tx-bubble-radius);
+  background: var(--familiar-bubble-bg);
+  color: var(--familiar-bubble-ink);
+}
+
+.bubble-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bubble.clampable:not(.expanded) .bubble-text {
+  display: -webkit-box;
+  overflow: hidden;
+  padding-inline-end: var(--familiar-tx-chev-clear);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.bubble-chev[hidden] {
+  display: none;
+}
+
+.bubble-chev {
+  position: absolute;
+  inset-inline-end: var(--familiar-tx-chev-end);
+  bottom: var(--familiar-tx-chev-bottom);
+}
+
+.bubble-chev svg {
+  width: var(--familiar-tx-chev-size);
+  height: var(--familiar-tx-chev-size);
+}
+
+.mention {
+  padding: var(--familiar-tx-mention-pad-y) var(--familiar-tx-mention-pad-x);
+  border-radius: var(--familiar-tx-mention-radius);
+  background: var(--familiar-mention-bg);
+  color: var(--familiar-mention-text);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.bubble-text.slash {
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-inline-code-size);
+  font-weight: var(--familiar-tx-slash-weight);
+}
+
+/* Quote lines of the user's own text (bubble, waiting bubble, pinned prompt), drawn like a reply quote: an accent bar with rounded corners, a light
+   wash, smaller muted text. The `>` is kept for Copy but not drawn. */
+.user-quote,
+.pinned-quote {
+  display: block;
+  margin: var(--familiar-tx-quote-gap) 0;
+  padding: var(--familiar-tx-quote-pad-y) var(--familiar-tx-quote-pad-x);
+  border-inline-start: 3px solid var(--familiar-link);
+  border-radius: var(--familiar-tx-quote-radius);
+  /* A wash of the text colour: a step off the bubble fill in every theme. */
+  background: color-mix(in srgb, var(--familiar-fg) 6%, transparent);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-quote-size);
+  line-height: var(--familiar-tx-quote-line);
+}
+
+.user-quote.head {
+  margin-top: 0;
+}
+
+.user-quote.tail {
+  margin-bottom: 0;
+}
+
+.quote-body {
+  overflow: hidden;
+  max-height: calc(var(--familiar-tx-quote-lines) * var(--familiar-tx-quote-line));
+}
+
+.user-quote.open > .quote-body {
+  max-height: none;
+}
+
+.quote-more {
+  /* Not a block: a block here would add an empty line to a copied selection. It still stands on its own line, after the block of the quote. */
+  display: inline-block;
+  vertical-align: top;
+  user-select: none;
+  min-height: var(--familiar-target-min);
+  margin-bottom: calc(-1 * var(--familiar-tx-quote-pad-y));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Its words are not the message's: drawn from an attribute, they are no part of the bubble's text, so a selection and Copy never hold them. */
+.quote-more::after {
+  content: attr(data-label);
+}
+
+.quote-more[hidden] {
+  display: none;
+}
+
+.quote-more:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* A collapsed bubble: the line clamp does not count lines inside a box that clips, so the quote stops clipping and the clamp takes its lines. */
+.bubble.clampable:not(.expanded) .quote-body {
+  overflow: visible;
+  max-height: none;
+}
+
+.bubble.clampable:not(.expanded) .quote-more {
+  display: none;
+}
+
+/* A collapsed bubble that begins with a quote shows one line of the quote and one of the reply, not two lines of what was quoted. */
+.bubble.clampable:not(.expanded) .bubble-text:has(> .user-quote.head:not(.tail)) {
+  display: block;
+  max-height: calc(var(--familiar-tx-quote-line) + 2 * var(--familiar-tx-quote-pad-y) + var(--familiar-tx-quote-gap) + 1lh);
+}
+
+.bubble.clampable:not(.expanded) .user-quote.head:not(.tail) > .quote-body {
+  overflow: hidden;
+  max-height: var(--familiar-tx-quote-line);
+}
+
+.quote-mark {
+  font-size: 0;
+  /* Or its own line box would push the text of the line down and space the quoted lines wider than the others. */
+  line-height: 0;
+}
+
+.pinned-quote,
+.pinned-rest {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The pinned bar is one line a part, and no more parts than its two lines. */
+.pinned-text:has(> .pinned-quote) {
+  display: block;
+}
+
+.pinned-text > .pinned-quote,
+.pinned-text > .pinned-rest {
+  margin-block: 0;
+}
+
+.pinned-text > .pinned-quote + .pinned-rest {
+  margin-top: var(--familiar-tx-quote-gap);
+}
+
+.pinned-text > .pinned-rest + .pinned-quote {
+  margin-top: var(--familiar-tx-quote-gap);
+}
+
+.pinned-text > .pinned-quote ~ :nth-child(n+3),
+.pinned-text > .pinned-rest ~ :nth-child(n+3) {
+  display: none;
+}
+
+/* Attachment chips (LC-035): a thumbnail box and a 12 px muted label, the row 8 clear of the text. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-tx-chip-pad-x);
+  margin-bottom: var(--familiar-tx-chips-gap);
+}
+
+/* The attachment chip is a button (it opens the picture larger): reset the button look, only on a button, so the inline-code chip of a table cell keeps its own padding. */
+/* (:where keeps the specificity of a bare class, so the rules of `.chip` below win.) */
+:where(button).chip {
+  padding-block: 0;
+  padding-inline-start: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chip-pad-x);
+  height: var(--familiar-tx-chip-row-height);
+  padding-inline: var(--familiar-tx-chip-inset) var(--familiar-tx-chip-pad-x);
+  /* The text box breaks anywhere to fit; a chip must not shrink under its thumbnail and label (they overlapped). */
+  overflow-wrap: normal;
+  white-space: nowrap;
+  border-radius: var(--familiar-tx-chip-radius);
+  background: var(--familiar-bg);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.thumb {
+  flex: none;
+  width: var(--familiar-tx-thumb-w);
+  height: var(--familiar-tx-thumb-h);
+  border-radius: var(--familiar-tx-chip-radius);
+  background: var(--familiar-code-bg);
+}
+
+.thumb-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+/* A chip inside the text sits on the text line like a word. */
+.chip:is(button):hover {
+  background: var(--familiar-hover);
+}
+
+.chip:is(button):focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* An attached file that is no picture: its name; one that is gone takes the error colour beside the words that say so. */
+.chip.fchip {
+  max-width: 100%;
+  padding-inline-start: var(--familiar-tx-chip-pad-x);
+}
+
+.chip.fchip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip.fchip[data-state='missing'] {
+  color: var(--familiar-error);
+}
+
+.chip.inline {
+  vertical-align: middle;
+  margin-inline: 1px;
+}
+
+.msg-time {
+  display: block;
+  margin-top: var(--familiar-tx-time-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-tiny-size);
+  text-align: end;
+  opacity: 0;
+}
+
+/* The time, under its own bubble and right-aligned, in a row whose room the message always holds, so nothing moves when it shows and it never
+   touches the next block. */
+.tx-item.user {
+  --familiar-tx-user-gutter: calc(2 * var(--familiar-tx-action-pitch) + var(--familiar-tx-note-gap));
+  position: relative;
+  padding-bottom: var(--familiar-tx-user-row);
+}
+
+/* A waiting message has its delivery line there instead. */
+.tx-item.user.pending {
+  padding-bottom: 0;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  height: var(--familiar-tx-user-row);
+}
+
+.user-row .msg-time {
+  margin: 0;
+  color: var(--familiar-ref-muted);
+  font-size: var(--familiar-tx-small-size);
+  line-height: var(--familiar-tx-user-row);
+}
+
+.tx-item:hover > .user-row > .msg-time,
+.bubble:focus-visible ~ .user-row > .msg-time,
+.bubble:has(:focus-visible) ~ .user-row > .msg-time {
+  opacity: 1;
+}
+
+.delivery {
+  margin-top: var(--familiar-tx-note-gap);
+  line-height: var(--familiar-tx-note-line);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-tiny-size);
+  text-align: end;
+}
+
+.delivery:empty {
+  display: none;
+}
+
+.delivery[data-state="failed"] {
+  color: var(--familiar-error);
+}
+
+/* A message the agent has not started on yet shows grey (docs: "Sent and queued messages show in gray until Claude starts responding"). */
+.tx-item.user.pending .bubble-text {
+  color: var(--familiar-muted);
+}
+
+/* ----- reply text (LC-030 to LC-032, LC-047) ----- */
+
+.tx-item.reply {
+  padding-top: var(--familiar-tx-reply-gap);
+}
+
+/* The reply being written: the screen's text as it is, set like the reply that replaces it; its tables are drawn as tables (live-tail.js). */
+.tx-live {
+  padding-top: var(--familiar-tx-reply-gap);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A table inside it wraps like one of a reply, not like the screen's text. */
+.tx-live > .md {
+  margin-block: var(--familiar-tx-para-gap);
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+.tx-live > .md:first-child {
+  margin-top: 0;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md .table,
+.md figure {
+  margin-block: var(--familiar-tx-para-gap) 0;
+}
+
+.md strong,
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  color: var(--familiar-text-strong);
+  font-weight: 600;
+}
+
+.md p.lead-in:not(:first-child) {
+  margin-block-start: var(--familiar-tx-leadin-gap);
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin-block: var(--familiar-tx-heading-gap) 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: var(--familiar-tx-heading-line);
+}
+
+/* A heading belongs to what follows it. */
+.md :is(h1, h2, h3, h4, h5, h6) + :is(p, ul, ol, blockquote, .table, figure) {
+  margin-block-start: var(--familiar-tx-after-heading);
+}
+
+/* Heading scale in em of the body size: it follows the chat font size and never drops below the body. */
+.md h1 {
+  font-size: var(--familiar-tx-heading-xl);
+}
+
+.md h2 {
+  font-size: var(--familiar-tx-heading-lg);
+}
+
+.md h3 {
+  font-size: var(--familiar-tx-heading-md);
+}
+
+.md ul,
+.md ol {
+  padding-inline-start: var(--familiar-tx-list-indent);
+}
+
+.md ul {
+  list-style: disc outside;
+}
+
+.md ul ul {
+  list-style-type: circle;
+}
+
+.md ul ul ul {
+  list-style-type: square;
+}
+
+.md li + li,
+.md li > ul,
+.md li > ol {
+  margin-top: var(--familiar-tx-list-gap);
+}
+
+/* The quote's bar sits on the column edge (the browser's own blockquote margin indented it 40). */
+.md blockquote {
+  margin-inline: 0;
+  padding-inline-start: var(--familiar-tx-bubble-pad-x);
+  border-inline-start: 3px solid var(--familiar-quote-border);
+  color: var(--familiar-muted);
+}
+
+.md ol ol {
+  list-style-type: lower-alpha;
+}
+
+.md ol ol ol {
+  list-style-type: lower-roman;
+}
+
+/* A loose list puts its text in paragraphs: they keep the list's own gap, not the paragraph gap. */
+.md li > p {
+  margin-block: 0;
+}
+
+.md li > p + p {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
+.md li > pre,
+.md li > figure,
+.md li > .table {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
+/* Task list: the box replaces the bullet and hangs in the marker column. */
+.md li.task {
+  list-style: none;
+}
+
+.task-box {
+  box-sizing: border-box;
+  width: var(--familiar-tx-small-size);
+  height: var(--familiar-tx-small-size);
+  margin: 0 var(--familiar-tx-chip-pad-x) 0 calc(-1 * (var(--familiar-tx-small-size) + var(--familiar-tx-chip-pad-x)));
+  vertical-align: baseline;
+  accent-color: var(--familiar-link);
+}
+
+.md blockquote > :first-child {
+  margin-block-start: 0;
+}
+
+.md blockquote blockquote {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
+.md hr {
+  margin-block: var(--familiar-tx-leadin-gap) 0;
+  border: 0;
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+}
+
+.image-alt {
+  color: var(--familiar-muted);
+  font-style: italic;
+}
+
+/* Footnotes: a raised number, and the notes under the reply in the small size. */
+.fn-ref {
+  line-height: 0;
+  font-size: var(--familiar-tx-small-size);
+}
+
+.fn-ref .link {
+  text-decoration: none;
+}
+
+.md .footnotes {
+  margin-block-start: var(--familiar-tx-leadin-gap);
+  padding-block-start: var(--familiar-tx-para-gap);
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.footnotes ol {
+  margin: 0;
+  padding-inline-start: var(--familiar-tx-list-indent);
+}
+
+.footnotes li:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.footnotes li p {
+  display: inline;
+}
+
+.link,
+.file-link,
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--familiar-target-min);
+  min-inline-size: var(--familiar-target-min);
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-link);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.md .link {
+  text-decoration: underline;
+  text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+.link:hover,
+.file-link:hover,
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.link:focus-visible,
+.file-link:focus-visible,
+.link-button:focus-visible,
+.icon-button:focus-visible,
+.bubble:focus-visible,
+.group-head:focus-visible,
+.seg:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* ----- code surfaces (size from --familiar-tx-code-size, pitch fixed at 16; a fenced block has its own, --familiar-tx-fence-line) ----- */
+
+.code-text,
+.md code,
+.md pre,
+.diff-row code,
+.kvbox .out,
+.cmd .out {
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
+}
+
+/* Inline code is text: it starts where the sentence reaches it, breaks anywhere it must and the punctuation after it stays with it. Each line it
+   covers carries its own faint fill (owner, 2026-12-23: the colour tells code apart, the box stays in the background; no border). Not scoped to
+   `.md`: the renderer's chip also sits in surfaces with their own wrapper (decisions popover and cards). */
+code.inline {
+  display: inline;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  margin-inline-start: var(--familiar-tx-chip-gap);
+  padding-inline: var(--familiar-tx-inline-chip-pad-x);
+  border-radius: var(--familiar-tx-chip-radius);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--familiar-inline-code-text);
+  overflow-wrap: anywhere;
+  /* The chip adds no height to its line, whatever the ascent and descent of the editor's font. */
+  line-height: var(--familiar-tx-chip-line);
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-inline-code-size);
+  font-weight: var(--familiar-tx-inline-code-weight);
+}
+
+/* Chrome places a fragment of a wrapped chip up to its cloned end padding past the line box: the line keeps that room free. */
+.md p,
+.md li {
+  padding-inline-end: var(--familiar-tx-inline-chip-pad-x);
+}
+
+/* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
+.md li,
+.md blockquote {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.md pre {
+  margin: 0;
+}
+
+figure.code,
+figure.doc {
+  margin-inline: 0;
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-code-radius);
+  background: var(--familiar-code-bg);
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-tx-chip-pad-x);
+  min-height: var(--familiar-tx-fence-head);
+  padding-inline: var(--familiar-tx-fence-pad-x) var(--familiar-tx-chip-pad-x);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
+  /* A light wash of the text colour sets the header apart; the fills under it are opaque, so a translucent theme colour never lets the code show through. */
+  background: linear-gradient(color-mix(in srgb, var(--familiar-fg) 4%, transparent), color-mix(in srgb, var(--familiar-fg) 4%, transparent)),
+    linear-gradient(var(--familiar-code-bg), var(--familiar-code-bg)), var(--familiar-bg);
+}
+
+.code-body {
+  padding: var(--familiar-tx-fence-pad-y) var(--familiar-tx-fence-pad-x);
+  border-radius: 0 0 var(--familiar-tx-code-radius) var(--familiar-tx-code-radius);
+  overflow-x: auto;
+  tab-size: 4;
+}
+
+figure.code .code-body,
+figure.code .code-body code,
+figure.doc .code-body,
+figure.doc .code-body code {
+  color: var(--familiar-code-text);
+  line-height: var(--familiar-tx-fence-line);
+}
+
+.code-body:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* A tall block keeps its header in view while it scrolls, flush at the top of the list (the scroller's content edge, under the panel header), so
+   nothing of the block shows above it; the pinned prompt steps aside meanwhile (code-block.js, .tx-pinned below). A sticky header on a short block
+   that sits near the pinned prompt would be pushed down over its own code. */
+figure.code[data-tall] .code-head,
+figure.doc[data-tall] .code-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.code-lang {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-actions {
+  display: flex;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.code-wrap[aria-pressed='true'] {
+  background: var(--familiar-pressed);
+}
+
+figure.code.wrap .code-body,
+figure.code.wrap .code-body code,
+figure.doc.wrap .code-body,
+figure.doc.wrap .code-body code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A document card (renderers/document): the same header as a code block, then the rendered text in the body font on the panel fill, or its source
+   on the code fill. */
+figure.doc[data-view='preview'] {
+  background: var(--familiar-bg);
+}
+
+
+.doc-preview {
+  padding: var(--familiar-tx-fence-pad-y) var(--familiar-tx-fence-pad-x);
+  overflow-x: auto;
+}
+
+.doc-preview > :first-child {
+  margin-top: 0;
+}
+
+.doc-preview > :last-child {
+  margin-bottom: 0;
+}
+
+.doc-view {
+  margin-block: 0;
+  margin-inline-end: var(--familiar-tx-chip-pad-x);
+  font-size: var(--familiar-tx-small-size);
+}
+
+figure.doc[data-view='preview'] > .doc-source,
+figure.doc[data-view='preview'] .code-wrap,
+figure.doc[data-view='source'] > .doc-preview {
+  display: none;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--familiar-tx-action-pitch);
+  height: var(--familiar-tx-action-pitch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-header-button-radius);
+  background: none;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: var(--familiar-hover);
+}
+
+.glyph {
+  display: inline-flex;
+}
+
+/* A code block's text is never bold, whatever a token class would ask. */
+.code-body code,
+.code-body code * {
+  font-weight: var(--familiar-tx-inline-code-weight);
+}
+
+/* ----- tables (LC-039, FC-TRN-25) ----- */
+
+/* The box is as wide as the table and centred in the message. The table lays out by content (auto layout): a column never gets less than
+   its longest unbreakable word, a short column keeps its natural width and the free width goes to the long-text columns. Long code,
+   paths and addresses break anywhere. A table that still does not fit gives up room in steps (table-fit.js). Only a table that does not fit even then scrolls inside its box; the transcript never scrolls sideways. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.table table {
+  width: auto;
+  min-width: min-content;
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: var(--familiar-divider-width) solid var(--familiar-table-border);
+  border-radius: var(--familiar-tx-table-radius);
+  background: var(--familiar-table-fill);
+  color: var(--familiar-table-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--familiar-tx-cell-pad-y) var(--familiar-tx-cell-pad-x);
+  border-top: var(--familiar-divider-width) solid var(--familiar-table-divider);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+/* A chip in a cell is inline text: it wraps with the cell, each line with its own fill, and never adds to the row's height. */
+.table code.inline {
+  display: inline;
+  max-width: none;
+  margin-block: 0;
+  padding: 0 var(--familiar-tx-cell-chip-pad-x);
+  /* An inline fill is as high as the font; a border on top of it would reach past the text box of the line. */
+  border: 0;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.table .fpath,
+.table .link,
+.table .file-link {
+  overflow-wrap: anywhere;
+}
+
+/* A link in a cell wraps like the text around it (an inline link needs no 24 px target of its own). */
+.table .link,
+.table .file-link {
+  display: inline;
+  min-block-size: 0;
+  min-inline-size: 0;
+  margin-block: 0;
+}
+
+.table thead th {
+  padding-block: var(--familiar-tx-th-pad-y);
+  border-top: 0;
+  color: var(--familiar-table-head-text);
+  font-weight: 600;
+  vertical-align: bottom;
+}
+
+.table tbody tr:first-child td {
+  border-top-color: var(--familiar-table-head-divider);
+}
+
+.table .align-left {
+  text-align: start;
+}
+
+.table .align-center {
+  text-align: center;
+}
+
+.table .align-right {
+  text-align: end;
+}
+
+/* A column of long code gets a readable share: it can wrap anywhere, so auto layout would otherwise hand its room to prose. Only a
+   short chip is inside `nb`, so a direct child is a long one. */
+.table:not(.narrow) td:has(> code.inline) {
+  min-width: var(--familiar-tx-cell-path-width);
+}
+
+/* The steps of a table that does not fit (table-fit.js). First tighter cells, and names and paths break at a slash or hyphen. */
+.table.snug th,
+.table.snug td {
+  padding-inline: var(--familiar-tx-chip-pad-x);
+}
+
+.table.snug .nb {
+  white-space: normal;
+}
+
+/* The last resort before scrolling. The floor keeps a column from becoming one letter wide. */
+.table.squeeze th,
+.table.squeeze td {
+  min-width: var(--familiar-tx-cell-min-width);
+  overflow-wrap: anywhere;
+}
+
+/* Every block starts at the left edge of the message, with the text. The copy button stands beside the table's top right corner, in a
+   column of its own: it costs no height and never covers a cell. The action line below takes a row under the table only. */
+.md .table {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content;
+  justify-content: start;
+  align-items: start;
+}
+
+.md .table + * {
+  margin-block-start: var(--familiar-tx-table-after-gap);
+}
+
+/* Copy and its menu, one pair side by side on the header row of that column (as in the header of a code block). They show on hover or focus
+   within, and stay shown where there is no hover; the column is always there, so nothing moves. */
+.table-tools {
+  grid-area: 1 / 2;
+  display: flex;
+}
+
+/* Where the second button beside the table would squeeze its columns (table-fit.js), the pair stands above the table's right end instead. */
+.md .table.tools-above {
+  grid-template-columns: minmax(0, max-content);
+}
+
+.table.tools-above > .table-tools {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+
+.table.tools-above > .table-scroll {
+  grid-row: 2;
+}
+
+.table-tools > .icon-button {
+  opacity: 0;
+}
+
+.table:hover .table-tools > .icon-button,
+.table:focus-within .table-tools > .icon-button,
+.table-tools > .icon-button[data-state] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .table-tools > .icon-button {
+    opacity: 1;
+  }
+}
+
+/* "Show all rows" stays in the flow under the table. */
+.table-actions {
+  grid-column: 1;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--familiar-tx-chip-pad-x);
+  font-size: var(--familiar-tx-small-size);
+}
+
+/* A short hyphenated or slashed word (an id such as Q-D1) never breaks at its hyphen; the renderer marks only words of 24 characters or fewer. */
+.nb {
+  white-space: nowrap;
+}
+
+/* ----- response actions (LC-048) ----- */
+
+.actions-row {
+  display: flex;
+  align-items: center;
+  /* Glyph centres one pitch apart: the buttons are one pitch wide and touch; the first glyph's edge sits on the column edge.
+     The gap above the glyphs is padding, not margin: it belongs to the row's own box, so the pointer crossing it still hovers the row
+     (a margin was a dead strip that dropped the hover between the text and the icons). */
+  padding-top: var(--familiar-tx-action-gap);
+  margin-inline-start: calc((var(--familiar-tx-action-glyph) - var(--familiar-tx-action-pitch)) / 2);
+}
+
+/* The parts fade, not the row: a bookmarked reply keeps its green bookmark in view at rest. They linger for a moment after the pointer
+   leaves (the discrete pointer-events switch waits with them), so a diagonal move toward the icons does not lose them. */
+.actions-row > * {
+  opacity: 0;
+}
+
+.actions-row .icon-button,
+.actions-row .msg-time {
+  color: var(--familiar-ref-muted);
+}
+
+.actions-row .msg-time {
+  margin: 0;
+  margin-inline-start: auto;
+  font-size: var(--familiar-tx-small-size);
+}
+
+/* The row is always in the flow, shown or not: its room is reserved, so it is never drawn over what follows and nothing moves on hover. */
+.tx-item.reply:has(> .actions-row.always) {
+  padding-bottom: var(--familiar-tx-action-end-extra);
+}
+
+.actions-row:not(.always) {
+  pointer-events: none;
+}
+
+/* ----- Rewind and Copy at the left of the user bubble (LC-037, FC-TRN-11; side by owner request 2026-12-23) ----- */
+
+/* The same small buttons as a reply's row, centred on the bubble's left edge. The gap to the bubble is padding, so the pointer crossing it
+   keeps the hover. */
+.user-tools {
+  display: flex;
+  position: absolute;
+  inset-inline-end: 100%;
+  top: 50%;
+  translate: 0 -50%;
+  padding-inline-end: var(--familiar-tx-note-gap);
+}
+
+.user-tools .icon-button {
+  color: var(--familiar-ref-muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Shown on hover of the message and for the keyboard (:focus-visible, never :focus: a click leaves focus on the button and must not pin it);
+   at rest they take no clicks. */
+.tx-item:hover .user-tools .icon-button,
+.bubble:focus-visible .user-tools .icon-button,
+.user-tools:has(:focus-visible) .icon-button,
+.user-tools .icon-button[data-state] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* The ring is the contract's focus style, drawn inside the button, and only for the keyboard; a mouse click leaves none. */
+.user-tools .icon-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.user-tools .icon-button:focus-visible {
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.tx-item:hover .user-tools .rewind[aria-disabled="true"],
+.user-tools .rewind[aria-disabled="true"]:focus-visible {
+  cursor: default;
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.actions-row.always,
+.tx-item:hover > .actions-row,
+.actions-row:focus-within {
+  pointer-events: auto;
+}
+
+.actions-row.always > *,
+.tx-item:hover > .actions-row > *,
+.actions-row:focus-within > *,
+.actions-row > [data-state] {
+  opacity: 1;
+}
+
+/* A bookmarked reply shows its bookmark in the done green at rest, and it takes clicks there. */
+.actions-row .bookmark.on {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.actions-row .bookmark[aria-pressed="true"] {
+  color: var(--familiar-done-ink);
+}
+
+/* Feedback of a click, on every Copy button: the glyph is a check in the done green for a moment and then fades out and back; a failed copy shows
+   the error colour. */
+button[data-act$='copy'][data-state='ok'] {
+  color: var(--familiar-done-ink);
+}
+
+button[data-act$='copy'][data-state='fail'] {
+  color: var(--familiar-error);
+}
+
+button[data-act$='copy'][data-state='fade'] svg {
+  opacity: 0;
+}
+
+/* The row of a reply stays in view while one of its menus is open. */
+.actions-row:has([aria-expanded='true']) > * {
+  opacity: 1;
+}
+
+/* The menu of the other copy formats (copy-menu.js places it). */
+.copy-menu {
+  position: fixed;
+  z-index: calc(var(--familiar-dock-layer) + var(--familiar-hdr-layer));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: max-content;
+  padding: var(--familiar-history-pad);
+  border-radius: var(--familiar-history-radius);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+}
+
+.copy-menu-item {
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: 0;
+  border-radius: var(--familiar-history-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.copy-menu-item:hover,
+.copy-menu-item:focus-visible {
+  background: var(--familiar-hover);
+}
+
+.copy-menu-item:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.bookmark .solid,
+.bookmark.on .outline {
+  display: none;
+}
+
+.bookmark.on .solid {
+  display: inline-flex;
+}
+
+/* ----- tool-call group (LC-140 to LC-144, LC-200 to LC-206) ----- */
+
+/* A group sits close to what it follows: its own row is 29 high around one quiet line. */
+.tx-item.group {
+  padding-top: var(--familiar-tx-group-gap);
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--familiar-tx-group-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-tx-block-radius);
+  background: none;
+  color: var(--familiar-muted);
+  font: inherit;
+  font-size: var(--familiar-tx-quiet-size);
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The work of a turn is quiet and the answer is loud: the header of a group lifts to the text colour only when it is pointed at, focused or open. */
+.group-head:hover,
+.group-head:focus-visible,
+.group-head[aria-expanded="true"] {
+  color: var(--familiar-fg);
+}
+
+.group-rows {
+  font-size: var(--familiar-tx-quiet-size);
+}
+
+.mark,
+.dot {
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--familiar-green);
+}
+
+.mark {
+  width: var(--familiar-tx-group-mark);
+  height: var(--familiar-tx-group-mark);
+  margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
+  background: var(--familiar-green);
+}
+
+.mark.warn,
+.dot[data-state="blocked"] {
+  background: var(--familiar-blocked);
+}
+
+/* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
+.mark[data-state="running"],
+.mark[data-state="waiting"] {
+  width: var(--familiar-tx-group-ring);
+  height: var(--familiar-tx-group-ring);
+  margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2);
+  border: var(--familiar-tx-group-ring-stroke) solid var(--familiar-activity);
+  background: none;
+}
+
+.dot[data-state="running"],
+.dot[data-state="waiting"] {
+  background: var(--familiar-activity);
+}
+
+.sentence {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.figs {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The counts carry their own " · " lead; a preserved space keeps it at the start of the box (a collapsed one reads "agent· 1 running"). */
+.suffix {
+  flex: none;
+  white-space: pre;
+}
+
+.figs {
+  display: inline-flex;
+  gap: 5px;
+  margin-inline-start: 4px;
+  font-size: var(--familiar-tx-small-size);
+}
+
+/* The figures `+2 −1`, spans: a diff row carries `add` and `del` too, and its text keeps the colour of code. */
+span.add {
+  color: var(--familiar-added);
+}
+
+span.del {
+  color: var(--familiar-removed);
+}
+
+.blocked-count {
+  color: var(--familiar-blocked);
+}
+
+.group-chev {
+  flex: none;
+  margin-inline-start: var(--familiar-tx-chevron-gap);
+}
+
+/* Straight after the sentence the glyph sits 10 away (LC-140); after the figures and the counts 6 (LC-200). */
+.sentence + .group-chev {
+  margin-inline-start: var(--familiar-tx-chevron-gap-text);
+}
+
+.group-chev svg {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+/* A group of thoughts only (LC-215): rests as a thinking row, a grey dot and muted text, no chevron until it is hovered, focused or open. */
+.group-head.think-only .sentence {
+  color: var(--familiar-muted);
+}
+
+.group-head.think-only .mark[data-state="done"] {
+  background: var(--familiar-think-dot);
+}
+
+.group-head.think-only[aria-expanded="false"]:not(:hover):not(:focus-visible) .group-chev {
+  display: none;
+}
+
+/* A finished open group: header centre to first row centre 31.0 (LC-201); a running one with agent rows gets 27.4 from the row pitch (LC-140). */
+.tx-item.group[data-state="done"] .group-head {
+  margin-block-end: var(--familiar-tx-group-rows-gap);
+}
+
+.group-rows {
+  position: relative;
+}
+
+.group-rows::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--familiar-tx-group-mark-center);
+  border-inline-start: var(--familiar-divider-width) solid var(--familiar-timeline-rule);
+}
+
+.row {
+  position: relative;
+}
+
+/* A running agent or background command: a disc with a lighter halo, 12 across, on a tighter pitch, 25.6 (LC-142). */
+.row[data-kind="agent"] .row-line,
+.row[data-state="running"][data-bg] .row-line {
+  min-height: var(--familiar-tx-agent-pitch);
+  padding-block: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
+}
+
+.row[data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  top: calc(var(--familiar-tx-agent-pitch) / 2 - var(--familiar-tx-dot) / 2);
+}
+
+.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  box-shadow: 0 0 0 calc((var(--familiar-tx-agent-mark) - var(--familiar-tx-dot)) / 2) color-mix(in srgb, var(--familiar-activity) 30%, transparent);
+}
+
+.row-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--familiar-tx-desc-gap);
+  box-sizing: border-box;
+  min-height: var(--familiar-tx-row-pitch);
+  padding-inline-start: var(--familiar-tx-label-start);
+  padding-block: calc((var(--familiar-tx-row-pitch) - var(--familiar-tx-body-line)) / 2);
+}
+
+.row-line[data-act] {
+  cursor: pointer;
+}
+
+/* One line at every width: the text parts give way with an ellipsis, the trailing items (link, count, figures, chevron) keep their size and never wrap. */
+.row-line .link-button,
+.row-line .icon-button,
+.row-line .meta,
+.row-line .figs,
+.row-line .tally {
+  flex: none;
+  white-space: nowrap;
+}
+
+.row[data-kind="agent"] .meta {
+  margin-inline-start: auto;
+}
+
+.row-line .file-link {
+  flex: 0 1 auto;
+  min-width: var(--familiar-target-min);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row .dot {
+  position: absolute;
+  inset-inline-start: calc(var(--familiar-tx-dot-center) - var(--familiar-tx-dot) / 2);
+  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-dot) / 2);
+  width: var(--familiar-tx-dot);
+  height: var(--familiar-tx-dot);
+}
+
+.dot[data-state="failed"] {
+  background: var(--familiar-error);
+}
+
+.dot[data-state="stopped"] {
+  background: var(--familiar-muted);
+}
+
+.dot[data-state="think"] {
+  background: var(--familiar-think-dot);
+}
+
+.dot[data-state="stopped"] {
+  background: none;
+  border: var(--familiar-divider-width) solid var(--familiar-muted);
+}
+
+.muted {
+  color: var(--familiar-muted);
+}
+
+.kind {
+  flex: none;
+}
+
+.desc {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.desc.whole {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--familiar-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.path-line {
+  margin-inline-start: var(--familiar-tx-label-start);
+  line-height: var(--familiar-tx-path-line);
+}
+
+.meta {
+  display: inline-flex;
+  color: var(--familiar-meta);
+  flex: none;
+  align-self: center;
+  align-items: baseline;
+  gap: var(--familiar-tx-meta-gap);
+  font-size: var(--familiar-tx-small-size);
+}
+
+/* The chevron follows the last text (10 to the glyph after text, 6 after the meta, as in the group header, LC-140 and LC-200), the row stays the click target; a row with no meta draws none, and only the blocked badge keeps the column edge (LC-209). */
+.meta:empty {
+  display: none;
+}
+
+.meta:empty + .chev {
+  margin-inline-start: calc(var(--familiar-tx-chevron-gap-text) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap));
+}
+
+.row[data-state="blocked"] .meta {
+  margin-inline-start: auto;
+}
+
+.meta .muted,
+.tally {
+  color: var(--familiar-meta);
+  white-space: nowrap;
+}
+
+.chev {
+  align-self: center;
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
+  margin-inline: calc(var(--familiar-tx-chevron-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+}
+
+.badge {
+  box-sizing: border-box;
+  width: var(--familiar-tx-badge-width);
+  height: var(--familiar-tx-badge-height);
+  padding-inline: var(--familiar-tx-badge-pad);
+  text-align: center;
+  border-radius: var(--familiar-tx-block-radius-lg);
+  background: var(--familiar-blocked-fill);
+  color: var(--familiar-blocked);
+  font-size: var(--familiar-tx-small-size);
+  line-height: var(--familiar-tx-badge-height);
+}
+
+/* The badge of a blocked call replaces the meta and the chevron (LC-209): the toggle stays for the keyboard, out of the line and unseen until focused. */
+.chev.ghost {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-action-pitch) / 2);
+  opacity: 0;
+}
+
+.chev.ghost:focus-visible {
+  opacity: 1;
+}
+
+.collapse {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chevron-gap);
+  margin-inline-start: var(--familiar-tx-group-text-start);
+  color: var(--familiar-muted);
+}
+
+.collapse svg {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+  transform: rotate(180deg);
+}
+
+/* ----- bodies of rows (LC-206 to LC-214) ----- */
+
+.block {
+  box-sizing: border-box;
+  margin: 0 0 0 var(--familiar-tx-label-start);
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-card-border);
+  border-radius: var(--familiar-tx-block-radius);
+  background: var(--familiar-card-bg);
+  overflow: hidden;
+}
+
+.row > .block {
+  margin-block-end: var(--familiar-tx-block-gap);
+}
+
+.block.msg,
+.block.diff {
+  background: var(--familiar-msg-bg);
+}
+
+.block.diff {
+  padding: 0;
+}
+
+.cmd-line {
+  display: flex;
+  gap: var(--familiar-tx-chip-pad-x);
+}
+
+.prompt {
+  flex: none;
+  color: var(--familiar-muted);
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
+}
+
+.cmd-line code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cmd .out {
+  margin: var(--familiar-tx-chip-pad-x) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cmd .out.clipped {
+  max-height: calc(12 * var(--familiar-tx-code-line));
+  overflow: hidden;
+}
+
+.hook {
+  margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  background: var(--familiar-hook-bg);
+}
+
+.msg-foot {
+  margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border-top: var(--familiar-divider-width) solid var(--familiar-card-border);
+  background: var(--familiar-code-bg);
+  overflow-wrap: anywhere;
+}
+
+.msg-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--familiar-tx-block-gap) var(--familiar-tx-label-start);
+}
+
+.msg-glyph svg {
+  width: var(--familiar-tx-action-glyph);
+  height: var(--familiar-tx-action-glyph);
+}
+
+.hook-box {
+  padding: 0;
+  background: var(--familiar-hook-bg);
+}
+
+.hook-box .hook {
+  margin: 0;
+}
+
+.cmd .out.err {
+  color: var(--familiar-error);
+}
+
+.cmd .shell-label {
+  margin-top: var(--familiar-tx-chip-pad-x);
+}
+
+.exit-state {
+  margin-top: var(--familiar-tx-chip-pad-x);
+  color: var(--familiar-error);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.block.result,
+.block.kvbox {
+  background: var(--familiar-widget-bg);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 var(--familiar-tx-block-pad-x);
+  margin: 0;
+}
+
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.kvbox .out {
+  margin: var(--familiar-tx-chip-pad-x) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kvbox .out.clipped {
+  max-height: calc(12 * var(--familiar-tx-code-line));
+  overflow: hidden;
+}
+
+.diff-row {
+  display: flex;
+  min-width: 0;
+}
+
+.diff-row.add {
+  background: var(--familiar-diff-add);
+}
+
+.diff-row.del {
+  background: var(--familiar-diff-del);
+}
+
+.diff-row.add .mk {
+  color: var(--familiar-added);
+}
+
+.diff-row.del .mk {
+  color: var(--familiar-diff-del-mark);
+}
+
+.diff-row .ln {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(var(--familiar-tx-gutter-pad) + var(--familiar-tx-gutter-number));
+  padding-inline-start: var(--familiar-tx-gutter-pad);
+  color: var(--familiar-line-number);
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
+}
+
+.diff-row .mk {
+  flex: none;
+  width: calc(var(--familiar-tx-gutter-marker) - 1ch);
+  text-align: center;
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
+}
+
+.diff-row code {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding-inline: 0 var(--familiar-tx-block-pad-x);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-row:not(.add):not(.del) code {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.diff-row.add .word {
+  background: var(--familiar-diff-add-word);
+}
+
+.diff-row.del .word {
+  background: var(--familiar-diff-del-word);
+}
+
+.word {
+  color: inherit;
+}
+
+.diff-more {
+  padding: var(--familiar-tx-chip-pad-x) var(--familiar-tx-gutter-pad);
+  font-size: var(--familiar-tx-small-size);
+}
+
+/* ----- dividers, notes, working line, latest button ----- */
+
+.tx-item.compact {
+  padding-top: var(--familiar-tx-turn-gap);
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-divider-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.divider .rule {
+  flex: 1 1 auto;
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+}
+
+.compact .summary {
+  margin: var(--familiar-tx-chip-pad-x) 0 0;
+  max-height: calc(11.4 * var(--familiar-tx-body-line));
+  overflow: auto;
+  background: var(--familiar-widget-bg);
+}
+
+.tx-item.note,
+.user-unread {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-chip-pad-x);
+  min-height: var(--familiar-tx-group-height);
+  padding-top: var(--familiar-tx-leadin-gap);
+  color: var(--familiar-muted);
+}
+
+/* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
+   10 above and below, at the column left; the status word is plain muted text (an error colour when it failed), the detail folds under it. */
+.tx-item.notice {
+  padding-block: var(--familiar-tx-system-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.notice-line {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-system-gap);
+}
+
+.notice-line .icon {
+  width: var(--familiar-tx-system-glyph);
+  height: var(--familiar-tx-system-glyph);
+}
+
+.notice-status {
+  flex: none;
+  white-space: nowrap;
+}
+
+.notice-status[data-state="failed"] {
+  color: var(--familiar-error);
+}
+
+.notice-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.notice-toggle .icon {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+.notice-toggle:hover {
+  color: var(--familiar-fg);
+}
+
+.notice-toggle:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* The line is the click target (the button in it is the one tab stop and the name); a line without a body is no target. */
+.notice-line[data-act],
+.divider[data-act] {
+  cursor: pointer;
+}
+
+/* Keyboard focus on the toggle rings the whole line, as a group header is ringed (LC-200). */
+.row-line:has(.chev:focus-visible),
+.notice-line:has(.notice-toggle:focus-visible) {
+  border-radius: var(--familiar-tx-block-radius);
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.row-line:has(.chev:focus-visible) .chev:focus-visible,
+.notice-line:has(.notice-toggle:focus-visible) .notice-toggle:focus-visible {
+  outline: 0;
+}
+
+.tx-item.note.large {
+  flex-wrap: wrap;
+}
+
+.tx-item.note.large .large-text {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 0;
+}
+
+.notice-detail {
+  margin: var(--familiar-tx-system-gap) 0 0 calc(var(--familiar-tx-system-glyph) + var(--familiar-tx-system-gap));
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-block-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: calc(var(--familiar-tx-notice-detail-rows) * var(--familiar-tx-code-line));
+  overflow: auto;
+}
+
+.sys-note {
+  margin-inline-start: var(--familiar-tx-label-start);
+  padding-block: var(--familiar-tx-chip-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.tx-item.note.error .glyph {
+  color: var(--familiar-error);
+}
+
+.note-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tx-item.note .link-button {
+  margin-inline-start: auto;
+}
+
+.working {
+  display: flex;
+  align-items: center;
+  /* Work in progress is quiet like a tool row; the mark's colour carries it. */
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-quiet-size);
+  /* The same room above as between other blocks, whatever stands there (a bubble, a reply, its icons, a tool group, nothing). */
+  padding-block: var(--familiar-tx-block-gap) var(--familiar-tx-working-gap);
+}
+
+.working .verb {
+  min-width: 0;
+  margin-inline-start: var(--familiar-tx-working-gap);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The seconds tick in a slot of fixed width with equal-width digits, so nothing beside it moves. */
+.working .tokens {
+  flex: none;
+  margin-inline-start: var(--familiar-tx-working-elapsed-gap);
+  color: var(--familiar-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.working .elapsed {
+  flex: none;
+  min-width: var(--familiar-tx-working-elapsed-slot);
+  margin-inline-start: var(--familiar-tx-working-elapsed-gap);
+  color: var(--familiar-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dots {
+  display: inline-flex;
+  flex: none;
+  justify-content: space-between;
+  width: var(--familiar-tx-working-mark);
+}
+
+.dots i {
+  /* The pulse is in motion.css. */
+  width: var(--familiar-tx-working-dot);
+  height: var(--familiar-tx-working-dot);
+  border-radius: 50%;
+  background: var(--familiar-activity);
+}
+
+kbd {
+  padding: 0 var(--familiar-tx-chip-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-kbd-border);
+  border-radius: var(--familiar-tx-chip-radius);
+  background: var(--familiar-kbd-bg);
+  color: var(--familiar-kbd-fg);
+  font: inherit;
+}
+
+.md-fallback {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.more-calls {
+  padding-inline-start: var(--familiar-tx-label-start);
+  min-height: var(--familiar-tx-row-pitch);
+  line-height: var(--familiar-tx-row-pitch);
+}
+
+.row-diff {
+  order: 1;
+  align-self: center;
+  margin-inline-end: calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
+  opacity: 0;
+}
+
+/* The open-in-editor button is drawn after the chevron (the chevron follows the text), the tab order is unchanged. */
+/* A blocked row keeps no room for it, so every pill ends on the column edge (LC-209); the button stays for the keyboard, left of the hidden toggle. */
+.row[data-state="blocked"] .row-diff {
+  position: absolute;
+  inset-inline-end: var(--familiar-tx-action-pitch);
+  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-action-pitch) / 2);
+  margin: 0;
+}
+
+.row-diff + .chev {
+  margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
+}
+
+.row:hover .row-diff,
+.row:focus-within .row-diff,
+.row-diff:focus-visible {
+  opacity: 1;
+}
+
+.tx-item.shell {
+  padding-top: var(--familiar-tx-turn-gap);
+}
+
+.shell-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-chip-pad-x);
+  margin-bottom: var(--familiar-tx-chip-pad-x);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.shell-head .msg-time {
+  margin-inline-start: auto;
+}
+
+.tx-item.shell .block {
+  margin-inline-start: 0;
+}
+
+.shell-part {
+  margin-top: var(--familiar-tx-chip-pad-x);
+}
+
+.shell-label {
+  font-size: var(--familiar-tx-small-size);
+}
+
+button.shell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chevron-gap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--familiar-tx-small-size);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.shell-label .icon {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+button.shell-label:hover {
+  color: var(--familiar-fg);
+}
+
+button.shell-label:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.shell-part.err .out {
+  color: var(--familiar-error);
+}
+
+/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's edge in its current
+   colour (panel.css; owner, 2026-12-24: the widget border blended in) and a two-layer shadow, so they never read as part of the table or code under
+   them. A dark page hides a shadow, so there the fill is lifted. A page with no composer keeps the widget edge. */
+.tx-selbar,
+.tx-notice,
+.copy-menu {
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--cmp-edge, var(--familiar-float-border));
+  background: var(--familiar-float-bg);
+  box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
+}
+
+body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-menu) {
+  background: color-mix(in srgb, var(--familiar-float-bg) var(--familiar-float-keep), var(--familiar-fg));
+}
+
+.tx-selbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--familiar-sel-layer);
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-sel-button-gap);
+  box-sizing: border-box;
+  height: var(--familiar-sel-height);
+  padding: var(--familiar-sel-pad);
+  border-radius: var(--familiar-cmp-pop-radius);
+  color: var(--familiar-fg);
+  font-size: var(--familiar-tx-small-size);
+  white-space: nowrap;
+  transform-origin: var(--familiar-sel-caret-x, 50%) 100%;
+}
+
+.tx-selbar[hidden] {
+  display: none;
+}
+
+/* The caret: a turned square in the bar's own fill and edge, half outside it, pointing at the selection (down from above it, up from below it).
+   Its inner half covers the bar's edge where the two meet; the buttons are drawn over it. */
+.tx-selbar::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: var(--familiar-sel-caret-x, 50%);
+  box-sizing: border-box;
+  width: var(--familiar-sel-caret);
+  height: var(--familiar-sel-caret);
+  border: inherit;
+  border-top-color: transparent;
+  border-left-color: transparent;
+  background: inherit;
+  translate: -50% -50%;
+  rotate: 45deg;
+}
+
+.tx-selbar[data-side="below"] {
+  transform-origin: var(--familiar-sel-caret-x, 50%) 0;
+}
+
+.tx-selbar[data-side="below"]::before {
+  top: 0;
+  rotate: -135deg;
+}
+
+.tx-selbar[data-side="inside"]::before {
+  display: none;
+}
+
+.tx-selbar-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-sel-button-gap);
+  height: 100%;
+  padding: 0 var(--familiar-sel-button-pad);
+  border: 0;
+  border-radius: var(--familiar-tx-block-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tx-selbar-btn:hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.tx-selbar-btn:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.tx-selbar-glyph {
+  display: inline-flex;
+  color: var(--familiar-muted);
+}
+
+@container (max-width: 360px) {
+  .tx-selbar-label {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .tx-selbar {
+    border-color: ButtonText;
+  }
+
+  .tx-selbar::before {
+    display: none;
+  }
+}
+
+.tx-latest {
+  position: absolute;
+  left: var(--familiar-tx-column-centre, 50%);
+  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-cmp-h, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--familiar-tx-scroll-button);
+  height: var(--familiar-tx-scroll-button);
+  margin-left: calc(-1 * var(--familiar-tx-scroll-button) / 2);
+  padding: 0;
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: 50%;
+  /* One opaque circle (the popovers' surface): the toolbar hover and pressed colours are translucent, so they are laid over it as an image and the text under the
+     button never shows through (owner bug: the hover fill alone let the transcript through). */
+  background-color: var(--familiar-cmp-pop-bg);
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+/* The button never lies on readable text, and no band of plain background lies between the last line and the composer (owner, 2026-12-24): the list
+   keeps its own bottom fade, which ends at the dock's top edge, and only a soft disc around the button is cleared, so the lines beside it run down to
+   the fade. The disc is opaque to a half gap past the button's edge and fades out over the next gap and a half. Only paint, no layout, so the scroll
+   position never moves. */
+.transcript:has(> .tx-latest:not([hidden]))::after {
+  --clear: calc(var(--familiar-tx-scroll-button) + 4 * var(--familiar-tx-scroll-gap));
+  content: '';
+  position: absolute;
+  z-index: 2;
+  left: var(--familiar-tx-column-centre, 50%);
+  bottom: calc(var(--familiar-cmp-h, 0px) + var(--familiar-tx-scroll-gap) + var(--familiar-tx-scroll-button) / 2 - var(--clear) / 2);
+  width: var(--clear);
+  height: var(--clear);
+  margin-left: calc(-1 * var(--clear) / 2);
+  background: radial-gradient(circle closest-side, var(--familiar-bg) calc(var(--familiar-tx-scroll-button) / 2 + var(--familiar-tx-scroll-gap) / 2), transparent);
+  pointer-events: none;
+}
+
+.tx-latest {
+  z-index: 3;
+}
+
+.tx-latest:hover {
+  background-image: linear-gradient(var(--familiar-hover), var(--familiar-hover));
+}
+
+.tx-latest:active {
+  background-image: linear-gradient(var(--familiar-pressed), var(--familiar-pressed));
+}
+
+.tx-latest:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
+}
+
+.tx-dot {
+  position: absolute;
+  top: calc(50% - var(--familiar-tx-new-dot-dy) - var(--familiar-tx-new-dot) / 2);
+  inset-inline-end: calc(50% - var(--familiar-tx-new-dot-dx) - var(--familiar-tx-new-dot) / 2);
+  width: var(--familiar-tx-new-dot);
+  height: var(--familiar-tx-new-dot);
+  border-radius: 50%;
+  background: var(--familiar-activity);
+}
+
+/* ----- plan block (FC-CRD-04): the plan the model submitted, drawn like the plan review card (same surface, radius and padding) ----- */
+.plan-block {
+  box-sizing: border-box;
+  margin-block: var(--familiar-tx-block-gap);
+  padding: var(--familiar-crd-pad);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.plan-block[data-outcome="waiting"] {
+  border-color: var(--familiar-crd-accent);
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  margin-block-end: var(--familiar-crd-gap);
+}
+
+.plan-title {
+  font-weight: 600;
+}
+
+.plan-outcome {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.plan-block[data-outcome="approved"] .plan-outcome {
+  color: var(--familiar-crd-added);
+}
+
+.plan-open {
+  flex: none;
+}
+
+/* The feedback the user sent back with "Send feedback", as written, under the plan it answered. */
+.plan-feedback {
+  margin-top: var(--familiar-crd-gap);
+  padding-top: var(--familiar-crd-gap);
+  border-top: var(--familiar-divider-width) solid var(--familiar-divider);
+}
+
+.plan-feedback-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.plan-text {
+  overflow-wrap: anywhere;
+}
+
+/* Task list: the list a task-list row opens and the header popover shows (ours; the popover itself is in panel.css). */
+.todo-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--familiar-tx-working-gap);
+  min-height: var(--familiar-tx-todo-row);
+}
+
+.todo-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--familiar-tx-todo-mark);
+  height: var(--familiar-tx-todo-mark);
+  margin-top: calc((var(--familiar-tx-todo-row) - var(--familiar-tx-todo-mark)) / 2);
+  border: var(--familiar-tx-todo-ring) solid var(--familiar-muted);
+  border-radius: 50%;
+}
+
+.todo-item[data-state="active"] .todo-mark {
+  border-color: var(--familiar-activity);
+}
+
+.todo-item[data-state="done"] .todo-mark {
+  border-color: var(--familiar-green);
+  color: var(--familiar-green);
+}
+
+.todo-mark .glyph {
+  display: inline-flex;
+  width: 100%;
+  height: 100%;
+}
+
+.todo-text {
+  min-width: 0;
+  line-height: var(--familiar-tx-todo-row);
+  overflow-wrap: anywhere;
+}
+
+.todo-item[data-state="done"] .todo-text {
+  color: var(--familiar-muted);
+  text-decoration: line-through;
+}
+
+.todo-block {
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-block-radius);
+  background: var(--familiar-widget-bg);
+}
+
+/* Session-level states (src/webview/session-states.js): the welcome, the starting and loading lines, the deleted state, and the slot above
+   the composer (read-only line, live-switch line, deleted box; LC-189, LC-190). Colours and measures come from session-tokens.js only. */
+.tx-status .status-title,
+.tx-status .status-body {
+  font-size: var(--familiar-ses-text-size);
+}
+
+/* The title of an empty or failed state is the one strong line of an empty page. */
+.tx-status .status-title {
+  color: var(--familiar-text-strong);
+  font-size: var(--familiar-status-title-size);
+}
+
+.tx-status .ses-art {
+  margin-bottom: var(--familiar-ses-art-gap);
+  color: var(--familiar-ses-muted);
+  stroke-width: var(--familiar-ses-art-stroke);
+}
+
+.tx-status .status-body {
+  margin-top: var(--familiar-ses-text-gap);
+}
+
+.ses-line {
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-retry {
+  margin-top: var(--familiar-ses-button-gap);
+}
+
+.tx-status .ses-glyph {
+  margin-bottom: var(--familiar-ses-glyph-gap);
+}
+
+.ses-sentence {
+  margin-bottom: var(--familiar-ses-button-gap);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-button {
+  box-sizing: border-box;
+  height: var(--familiar-ses-button-height);
+  padding: 0 var(--familiar-ses-button-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-ses-border);
+  border-radius: var(--familiar-ses-button-radius);
+  background: transparent;
+  color: var(--familiar-ses-fg);
+  font-family: inherit;
+  font-size: var(--familiar-ses-small-size);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ses-button:hover {
+  background: var(--familiar-ses-button-hover);
+}
+
+.ses-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-ses-focus);
+  outline-offset: var(--familiar-focus-width);
+}
+
+.ses-link {
+  margin-top: var(--familiar-ses-link-gap);
+  padding: 0;
+  border: 0;
+  color: var(--familiar-ses-link);
+  text-decoration: underline;
+}
+
+.ses-link:hover {
+  background: transparent;
+}
+
+.composer-region[data-slot]:not([data-slot="composer"]):not([data-slot="held"]):not([data-slot="blocked"]) .cmp-box {
+  display: none;
+}
+
+.ses-slot {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--familiar-ses-slot-gap);
+  min-height: var(--familiar-ses-slot-height);
+  padding: calc(var(--familiar-ses-slot-pad) / 2) var(--familiar-ses-slot-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-ses-border);
+  border-radius: var(--familiar-ses-slot-radius);
+  color: var(--familiar-ses-muted);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-slot[hidden] {
+  display: none;
+}
+
+.ses-slot .ses-glyph {
+  flex: none;
+}
+
+.ses-slot-text {
+  display: flex;
+  flex: 1 1 12em;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ses-slot-note {
+  font-size: var(--familiar-ses-small-size);
+}
+
+.ses-slot .ses-button {
+  margin-inline-start: auto;
+}
+
+.ses-slot .ses-button + .ses-button {
+  margin-inline-start: 0;
+}
+
+@media (forced-colors: active) {
+  .ses-slot,
+  .ses-button {
+    border-color: ButtonText;
+  }
+}
+
+/* ----- links: three looks that cannot be confused. Plain inline code is a chip in its own colour with no underline; a local path the host found
+   (file-links.js) is teal with a dotted underline; an internet address is blue with a solid underline and an arrow. A link opens only with the
+   modifier or the keyboard (link-gesture.js), so the pointer and the stronger underline show while the modifier is held. ----- */
+a.link[data-url],
+a.code-url,
+.fpath,
+.file-link {
+  -webkit-user-drag: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+body a.link[data-url],
+body a.code-url[data-url] {
+  color: var(--familiar-url-ink);
+  cursor: auto;
+  text-decoration: underline solid;
+  text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+/* The arrow of an address that leaves the editor; the empty alternative keeps it out of the accessible name, and generated text is never copied. */
+a.link[data-url]::after {
+  content: '\2197' / '';
+}
+
+.fpath[data-linked],
+code.inline.fpath[data-linked],
+.mention.fpath[data-linked],
+.file-link {
+  color: var(--familiar-path-ink);
+  cursor: auto;
+  text-decoration: underline dotted;
+  text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+body.link-mod a.link[data-url]:hover,
+body.link-mod a.code-url:hover,
+body.link-mod .fpath[data-linked]:hover,
+body.link-mod .file-link:hover {
+  cursor: pointer;
+  text-decoration-style: solid;
+  text-decoration-thickness: 2px;
+}
+
+body:not(.link-mod) .file-link:hover {
+  text-decoration-style: dotted;
+}
+
+.fpath:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* Code keeps its paths quiet: the colour marks them, the underline shows on the pointed or focused one and, while the modifier is held, on all. */
+.code-body .fpath[data-linked] {
+  text-decoration-line: none;
+}
+
+.code-body .fpath[data-linked]:hover,
+.code-body .fpath[data-linked]:focus-visible,
+body.link-mod .code-body .fpath[data-linked] {
+  text-decoration-line: underline;
+}
+
+/* The inline notice of a path that is gone, not created yet or refused: not a dialog, over the bottom of the list, dismissed by its button or Esc. */
+.tx-notice {
+  position: absolute;
+  inset-inline: var(--familiar-tx-scroll-gap);
+  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-cmp-h, 0px));
+  z-index: var(--familiar-sel-layer);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-sel-button-gap);
+  box-sizing: border-box;
+  padding: var(--familiar-sel-pad) var(--familiar-sel-button-pad);
+  border-radius: var(--familiar-cmp-pop-radius);
+  color: var(--familiar-fg);
+  font-size: var(--familiar-tx-small-size);
+  overflow-wrap: anywhere;
+}
+
+.tx-notice[hidden] {
+  display: none;
+}
+
+.tx-notice-close {
+  flex: none;
+}
+
+/* ----- the wavy compaction divider and the row shown while a compaction runs (owner, 2026-12-22) ----- */
+.divider.wavy,
+.compacting-row {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-divider-gap);
+  color: var(--familiar-wave);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.divider.wavy .rule,
+.compacting-row .rule {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--familiar-tx-wave-height);
+  border: 0;
+  overflow: hidden;
+  opacity: var(--familiar-tx-wave-opacity);
+}
+
+.divider.wavy .rule .wave,
+.compacting-row .rule .wave {
+  display: block;
+  width: 100%;
+  height: var(--familiar-tx-wave-height);
+}
+
+.divider.wavy .label,
+.compacting-row .label {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compacting-row {
+  padding-block: var(--familiar-tx-system-pad);
+}
+
+/* A huge code block is laid out chunk by chunk, near the view only; a chunk is as wide as its longest line. */
+.code-chunk {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  content-visibility: auto;
+}
+
+figure.code.wrap .code-chunk {
+  width: auto;
+}
+
+/* A collapsed long prompt shows the start of its first part only. */
+.bubble.clampable:not(.expanded) .long-part ~ .long-part {
+  display: none;
+}

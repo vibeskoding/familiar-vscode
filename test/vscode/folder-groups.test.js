@@ -152,7 +152,9 @@ test('the toggle buttons switch the setting and the context key, and the tree fo
     await t.command('familiar.groupByCustom.background');
     assert.equal(t.run.fake.state.userSettings['familiar.background.groupBy'], 'custom');
     assert.equal(t.run.fake.state.executed.filter((e) => e[0] === 'setContext' && e[1] === GROUPING_CONTEXT).at(-1)[2], true);
-    assert.deepEqual((await t.view('background').getChildren()).map((n) => n.label), ['Ungrouped']);
+    const flat = await t.view('background').getChildren();
+    assert.ok(flat.every((n) => n.session), 'no group of the user\'s own: no Ungrouped node');
+    assert.equal(flat.length, 6);
     await t.command('familiar.groupByFolder.background');
     assert.equal(t.run.fake.state.userSettings['familiar.background.groupBy'], 'folder');
     assert.equal(t.run.fake.state.executed.filter((e) => e[0] === 'setContext' && e[1] === GROUPING_CONTEXT).at(-1)[2], false);
@@ -324,7 +326,7 @@ test('rows and folder groups carry a label for screen readers that starts with t
     const roots = await t.settled('background', 2);
     assert.equal(roots.some((n) => n.label === path.basename(FOLDER)), false, 'this window\'s folder has no node in a one-folder window');
     const other = roots.find((n) => n.label === 'proj-a');
-    assert.equal(other.accessibilityInformation.label, `proj-a, other folder, 2 sessions: 1 stopped, 1 working, ${t.projectA}`);
+    assert.equal(other.accessibilityInformation.label, `proj-a, other folder, 2 sessions: 1 killed, 1 running, ${t.projectA}`);
     const row = roots[0];
     assert.equal(row.session.name, 'Chat 1', 'the top-level row of this window\'s folder comes first');
     assert.equal(row.accessibilityInformation.role, 'treeitem');

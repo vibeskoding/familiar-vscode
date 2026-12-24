@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Describes Familiar 0.1.1.
+Get back to work fast: find the symptom, follow the steps. Describes Familiar 2.0.0.
 
 ## The `claude` CLI is not found
 
@@ -15,15 +15,19 @@ Familiar shows "Claude Code CLI not found. Install Claude Code or set familiar.c
 
 Run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no background sessions or does not support them. Familiar needs `claude agents` and `claude --bg`.
 
-## The chat panel refuses a session
+## The Claude Code panel refuses a session
 
-The panel only resumes sessions of the folder open in its window, and cannot open a running session.
+That panel only resumes sessions of the folder open in its window, and cannot open a running session. The quickest way out is to click the session: the Familiar panel opens any folder.
 
-- Run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once the panel has refused the session).
-- Or use **Attach to Terminal**.
-- For a session of another folder, click it and choose **Move to This Project** in the notification to continue it in this window's chat panel (or **Open Its Project** for its own window), or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+To keep using the Claude Code panel:
 
-## "already runs" when I open a chat
+- Turn on `familiar.officialPanel.enabled`, then run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once that panel has refused the session).
+- Or use **Open in Terminal**.
+- For a session of another folder, use **Move to This Project**, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+
+## "already runs" when I open a chat in the chat panel or a terminal
+
+Open in Familiar's own panel never says this: a session held by a terminal or another program opens read-only. The notice comes from **Retry in Chat Panel** and **Open in Terminal**.
 
 `"<name>" already runs (pid N) in a terminal or in a window Familiar cannot identify, so it is not opened a second time`: the chat has a live process that is not in this window's chat panel and not in a window Familiar recognises. A second process on the same conversation would fork it, so Familiar starts nothing.
 
@@ -37,13 +41,13 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 - "is open in a chat panel": close the chat tab of that session in this or the other window, then move it.
 - "is running in a terminal": close the terminal session, then move it.
 - A running background session asks before it is stopped; declining leaves it as it was. A session that is working or still has background tasks running is not stopped by a click, Move or Stop All: it stays alive (attached in a terminal) and is skipped and counted.
-- "is waiting for you to approve the folder": Claude Code asks to trust the new folder. Use **Attach to Terminal** and approve.
+- "is waiting for you to approve the folder": Claude Code asks to trust the new folder. Use **Open in Terminal** and approve.
 - "/cd failed": Claude Code refused (for example the target already has that session). Its message is shown; nothing was changed.
 - "did not move within 20 s": Claude Code did not list the session in the new folder in time. Check `claude agents` in a terminal.
 
 ## A session left Background
 
-Claude Code can stop a background session and resume it in a chat panel on its own. The row stays in Background as a chat-panel row (blue bullet), and the session is also under **Chat Panel** in Projects, in this window or in another one. If the move ended background agents or shell commands, Familiar says so once: `"<name>" is now open in the chat panel of this window; 2 background tasks it was running were stopped`.
+Claude Code can stop a background session and resume it in a chat panel on its own. The row stays in Background as a chat-panel row, and the session is also under **Chat Panel** in Projects, in this window or in another one. If the move ended background agents or shell commands, Familiar says so once: `"<name>" is now open in the chat panel of this window; 2 background tasks it was running were stopped`.
 
 ## I removed a session from Background by mistake
 
@@ -71,7 +75,7 @@ Familiar reads only regular transcript files, and does not follow a link for the
 
 ## Restricted Mode
 
-In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, the version check at startup (`claude --version`), Stop, Kill, Dismiss and Delete. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
+In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, the version check at startup (`claude --version`), Stop, Kill, Dismiss and Delete. Disabled: New Session, New Session in Folder, Open in Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
 
 ## Search uses too much memory
 
@@ -80,6 +84,15 @@ Lower `familiar.searchIndexMaxMB` (default 64, range 8 to 1024). It applies at o
 ## A row shows less detail than expected
 
 Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not document. If its shape changes, rows fall back. Report it with your Claude Code version.
+
+## Report a problem
+
+**Familiar: Report Issue** opens a dialog with the problems Familiar recorded on this machine (cause and effect only, the
+last 7 days at most), your optional notes and screenshots, and a preview. **Open GitHub issue** opens the prefilled page;
+you submit it yourself. A report too long for a link is put on your clipboard: paste it into the issue. Screenshots are
+not uploaded by the link: Familiar saves them to a folder, and you drag them into the issue. In a remote window that folder
+is on the remote machine, and the dialog shows its path. Set `familiar.reportIssue.enabled` to `false` to switch
+recording and every report button off.
 
 ## Still stuck
 

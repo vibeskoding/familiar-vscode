@@ -6,6 +6,7 @@
 // Before it runs, a removal is checked against a fresh listing: if the session is in use again, nothing is removed.
 const notify = require('./notify');
 const { ids, model } = require('../core');
+const { REASONS, queuedLine } = require('../core/session-events');
 
 const KEY_PREFIX = 'familiar.removal.';
 /** Workspace state: the removals this window wrote (key -> deadline), so only that window offers Restore again after a reload. */
@@ -44,7 +45,7 @@ function validEntry(e, now) {
  * The pending removals of this window. `deps`: life (Lifecycle: every timer goes through it), memento (global state), local
  * (workspace state), runJob(verb, id, cwd), list() (a fresh agents listing), lock(sessionId) (the cross-process session lock:
  * a release function, or undefined when another process holds it), refresh() (asks for a fresh listing), redraw(),
- * describe(error), status(text), and optionally windowMs and now(). `claude rm` runs from the home folder (it names its job by
+ * describe(error), status(text), and optionally events (SessionEvents), queuedOf(sessionId), windowMs and now(). `claude rm` runs from the home folder (it names its job by
  * id), never from the session's folder, whatever the workspace trust. Time and space of `load` are O(K) for K keys of the
  * extension; everything else is O(jobs of one session).
  *
@@ -168,13 +169,23 @@ class Removals {
     await Promise.resolve(this.deps.local.update(LOCAL_KEY, { ...this.written(), [entry.key]: entry.dueAt })).catch(() => undefined);
     this.load();
     this.deps.redraw();
+    this.publishGone(entry, { purge: false });
     this.offer(entry);
+  }
+
+  publishGone(entry, options) {
+    if (this.deps.events) this.deps.events.gone(entry.sessionId, REASONS.dismissed, options);
+  }
+
+  publishBack(entry) {
+    if (this.deps.events) this.deps.events.back(entry.sessionId);
   }
 
   /** The notification with the Restore button. Its click is checked against the stored deadline, never trusted on its own. */
   offer(entry) {
     const { life } = this.deps;
-    Promise.resolve(notify.info(`Dismissed "${entry.title}" from Background.`, RESTORE))
+    const queued = queuedLine(this.deps.queuedOf ? this.deps.queuedOf(entry.sessionId) : 0);
+    Promise.resolve(notify.info([`Dismissed "${entry.title}" from Background.`, queued].filter(Boolean).join(' '), RESTORE))
       .then((choice) => (choice === RESTORE && !life.disposed ? this.restore(entry) : undefined))
       .catch(() => undefined);
   }
@@ -187,6 +198,7 @@ class Removals {
       return;
     }
     await this.drop(current);
+    this.publishBack(current);
     this.deps.status(`restored "${current.title}" in Background`);
   }
 
@@ -264,6 +276,7 @@ class Removals {
     if (verdict.skip) {
       this.settling.delete(key);
       this.deps.status(verdict.skip);
+      this.publishBack(entry);
       this.deps.redraw();
       this.deps.refresh();
       return;
@@ -278,6 +291,8 @@ class Removals {
     }
     task.failure = failures[0];
     task.doneAt = this.now();
+    if (task.failure) this.publishBack(entry);
+    else this.publishGone(entry, { purge: true });
     this.deps.refresh();
   }
 
@@ -296,7 +311,8 @@ class Removals {
     const row = rows.find((r) => r.kind === 'background');
     if (!row) return { jobs: [] };
     // A process that simply ended since (no pid now) is safe to remove; only another live process or job means "in use again".
-    if (row.id !== entry.jobs[0] || (row.pid && (row.pid !== entry.pid || row.startKey !== entry.startKey))) {
+    // Fails closed: a pid that is present but unreadable (not a positive integer) is not "ended", so the row stays.
+    if (row.id !== entry.jobs[0] || (row.pid && (!model.hasPid(row) || row.pid !== entry.pid || row.startKey !== entry.startKey))) {
       return { skip: `"${entry.title}" is in use again, so it stays in Background` };
     }
     const present = new Set([row.id, ...(row.hiddenJobs || [])]);

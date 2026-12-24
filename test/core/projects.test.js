@@ -237,7 +237,11 @@ test('M4: file scans run at most 8 at a time across all project folders', async 
   assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
 });
 
-test('L-7: one cap over the whole listing keeps the newest transcripts; rows keep a one-line prompt of at most 200 characters', async () => {
+test('the listing has no cap unless a test sets one: every transcript is listed', () => {
+  assert.equal(new projects.ProjectsSource({ configDir: '/nonexistent' }).maxFiles, Infinity);
+});
+
+test('L-7: the test seam maxFiles keeps the newest transcripts; rows keep a one-line prompt of at most 200 characters', async () => {
   const f = fixture();
   const folders = ['a', 'b', 'c'].map((n) => path.join(repo, n));
   folders.forEach((cwd, k) => { for (let i = 1; i <= 60; i += 1) f.write(cwd, k * 100 + i, [first(cwd, `p${k}-${i}`)], T0 + (i * 3 + k) * 1000); });
@@ -488,4 +492,32 @@ test('a listing of more than one chunk of rows gives every row once, in the same
   assert.ok(marks[total - 1] - marks[0] >= 2, `620 rows are 3 chunks: the loop ran ${marks[total - 1] - marks[0]} times between the first and the last row`);
   assert.deepEqual(cold.map((r) => r.firstPrompt), cold.map((r) => `prompt ${Number(r.sessionId.slice(-12))}`));
   assert.deepEqual(await new projects.ProjectsSource({ configDir: h.tempDir() }).list([repo]), []);
+});
+
+test('listAll: the sessions of every folder, whether or not it lies under an open folder; the roots filter of list is unchanged', async () => {
+  const { write, src } = fixture();
+  const elsewhere = path.join(h.REPO, 'work', 'elsewhere');
+  write(repo, 1, [first(repo, 'in repo')]);
+  write(elsewhere, 2, [first(elsewhere, 'in another folder')]);
+  const source = src();
+  assert.deepEqual((await source.list([repo])).map((r) => r.sessionId), [uuid(1)]);
+  assert.deepEqual((await src().listAll()).map((r) => r.sessionId).sort(), [uuid(1), uuid(2)]);
+});
+
+test('listAll: a transcript without a working folder, a non-transcript name and an empty config folder give no row and no error', async () => {
+  const { cfg, write, src } = fixture();
+  assert.deepEqual(await src().listAll(), [], 'no projects folder at all');
+  write(repo, 3, [{ type: 'summary' }]);
+  fs.writeFileSync(path.join(cfg, 'projects', model.encodeProjectDir(repo), 'notes.txt'), 'x');
+  assert.deepEqual(await src().listAll(), []);
+});
+
+test('listAll: bounded by maxFiles, newest first, and concurrent calls share one run', async () => {
+  const { write, src } = fixture();
+  for (let n = 1; n <= 5; n += 1) write(repo, n, [first(repo, `s${n}`)], T0 + n * 1000);
+  const small = new projects.ProjectsSource({ configDir: src().configDir, maxFiles: 3 });
+  assert.deepEqual((await small.listAll()).map((r) => r.sessionId).sort(), [uuid(3), uuid(4), uuid(5)], 'the newest three');
+  const source = src();
+  const [a, b] = await Promise.all([source.listAll(), source.listAll()]);
+  assert.equal(a, b, 'the same run');
 });

@@ -1,0 +1,3271 @@
+{
+  "schema": 1,
+  "function": "digestBlock",
+  "description": "Finds the familiar-digest block or blocks of an assistant reply, reads each one, and falls back to a numbered \"Decided for you\" list: { items, invalid, skipped, notes, source }.",
+  "source": [
+    "familiar-vscode (MIT) branch feat/digest-core, tip b1ea243: test/fixtures/digest/{parse,schema,vectors}.json and src/core/digest-*.js, spec docs/chat-panel/design/decision-digest.md and digest-vectors.md",
+    "cases without a vsc origin are decisions of this corpus (FORMAT.md, \"Digest\"); their expectations are written from the rules and checked against the reference"
+  ],
+  "cases": [
+    {
+      "id": "fence-exact-info-string",
+      "description": "fence exact info string",
+      "input": [
+        "Text before.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n\nAfter."
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "fence-with-trailing-spaces-in-info",
+      "description": "fence with trailing spaces in info",
+      "input": [
+        "```familiar-digest  \n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "tilde-fence",
+      "description": "tilde fence",
+      "input": [
+        "~~~familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n~~~"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "four-backtick-fence",
+      "description": "four backtick fence",
+      "input": [
+        "````familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n````"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "fence-indented-three-spaces",
+      "description": "fence indented three spaces",
+      "input": [
+        "   ```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n   ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "fence-indented-four-spaces-is-code-not-a-fence",
+      "description": "fence indented four spaces is code, not a fence",
+      "input": [
+        "    ```familiar-digest\n    {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n    ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "info-string-case-differs",
+      "description": "info string case differs",
+      "input": [
+        "```Familiar-Digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "info-string-with-suffix",
+      "description": "info string with suffix",
+      "input": [
+        "```familiar-digest2\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "info-string-with-a-second-word",
+      "description": "info string with a second word",
+      "input": [
+        "```familiar-digest extra\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "info-string-json",
+      "description": "info string json",
+      "input": [
+        "```json\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "block-inside-a-longer-fence-is-text",
+      "description": "block inside a longer fence is text",
+      "input": [
+        "````markdown\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n````"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "block-inside-a-tilde-fence-is-text",
+      "description": "block inside a tilde fence is text",
+      "input": [
+        "~~~text\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n~~~"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "closing-fence-shorter-than-the-opening-does-not-close",
+      "description": "closing fence shorter than the opening does not close",
+      "input": [
+        "````familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "unclosed-fence",
+      "description": "unclosed fence",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "closing-fence-with-text-after-it-does-not-close",
+      "description": "closing fence with text after it does not close",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n``` x\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "backtick-info-string-holding-a-backtick-is-not-a-fence",
+      "description": "backtick info string holding a backtick is not a fence",
+      "input": [
+        "```familiar-digest`x\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "version-2-block",
+      "description": "version 2 block",
+      "input": [
+        "```familiar-digest\n{\"v\":2,\"items\":[]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "version",
+              "version": 2
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "unreadable-block",
+      "description": "unreadable block",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "invalid"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "two-blocks-with-the-same-key-keep-none-of-its-items",
+      "description": "two blocks with the same key keep none of its items",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"first\"}]}\n```\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"second\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [
+            {
+              "index": -1,
+              "field": "key",
+              "reason": "duplicate"
+            },
+            {
+              "index": -1,
+              "field": "key",
+              "reason": "duplicate"
+            }
+          ],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "bad-block-and-good-block",
+      "description": "bad block and good block",
+      "input": [
+        "```familiar-digest\nnope\n```\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "invalid"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "crlf-line-endings",
+      "description": "crlf line endings",
+      "input": [
+        "```familiar-digest\r\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\r\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "fence-wins-over-the-list",
+      "description": "fence wins over the list",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[]}\n```\n\nDecided for you\n1. a thing"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "unreadable-fence-also-wins-over-the-list",
+      "description": "unreadable fence also wins over the list",
+      "input": [
+        "```familiar-digest\nnope\n```\n\nDecided for you\n1. a thing"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "invalid"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "heuristic-plain-heading",
+      "description": "heuristic plain heading",
+      "input": [
+        "Some text\n\nDecided for you\n1. Use Mermaid\n2. Keep the table\n\nAfter."
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:2",
+              "n": 2,
+              "text": "Keep the table",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-heading-with-hashes",
+      "description": "heuristic heading with hashes",
+      "input": [
+        "Some text\n\n## Decided for you\n1. Use Mermaid\n\nAfter."
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-bold-heading",
+      "description": "heuristic bold heading",
+      "input": [
+        "Some text\n\n**Decided for you**\n1. Use Mermaid\n\nAfter."
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-colon-heading",
+      "description": "heuristic colon heading",
+      "input": [
+        "Some text\n\nDecided for you:\n1. Use Mermaid\n\nAfter."
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-case-insensitive",
+      "description": "heuristic case insensitive",
+      "input": [
+        "Some text\n\nDECIDED FOR YOU\n1. Use Mermaid\n\nAfter."
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-item-markers",
+      "description": "heuristic item markers",
+      "input": [
+        "Some text\n\nDecided for you\n1. one\n#2 two\n3) three\n4: four\n\nAfter."
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "one",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:2",
+              "n": 2,
+              "text": "two",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:3",
+              "n": 3,
+              "text": "three",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:4",
+              "n": 4,
+              "text": "four",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-stops-at-a-blank-line",
+      "description": "heuristic stops at a blank line",
+      "input": [
+        "Decided for you\n1. one\n\n2. two"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "one",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-stops-at-a-line-that-does-not-match",
+      "description": "heuristic stops at a line that does not match",
+      "input": [
+        "Decided for you\n1. one\nplain\n2. two"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "one",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-number-zero-skipped",
+      "description": "heuristic number zero skipped",
+      "input": [
+        "Decided for you\n0. zero\n1. one"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "one",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-ten-digit-number-ends-the-list",
+      "description": "heuristic ten digit number ends the list",
+      "input": [
+        "Decided for you\n1. one\n1234567890. big\n3. three"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "one",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-repeated-number-last-wins",
+      "description": "heuristic repeated number last wins",
+      "input": [
+        "Decided for you\n1. old\n1. new"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "new",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-never-makes-a-question",
+      "description": "heuristic never makes a question",
+      "input": [
+        "Decided for you\n1. Should we use Mermaid? Options: yes, no"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Should we use Mermaid? Options: yes, no",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-phrase-inside-a-sentence",
+      "description": "heuristic phrase inside a sentence",
+      "input": [
+        "The things Decided for you are below.\n1. one"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-heading-with-extra-words",
+      "description": "heuristic heading with extra words",
+      "input": [
+        "Decided for you today\n1. one"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-not-read-inside-a-code-fence",
+      "description": "heuristic not read inside a code fence",
+      "input": [
+        "```\nDecided for you\n1. one\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-list-inside-a-code-fence-after-the-heading",
+      "description": "heuristic list inside a code fence after the heading",
+      "input": [
+        "Decided for you\n```\n1. one\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-heading-in-a-code-fence-list-after-it",
+      "description": "heuristic heading in a code fence list after it",
+      "input": [
+        "~~~\nDecided for you\n~~~\n1. one"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-text-keeps-unsafe-characters-for-display",
+      "description": "heuristic text keeps unsafe characters for display",
+      "input": [
+        "Decided for you\n1. a\u202eb"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a\u202eb",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "a-fence-indented-two-spaces-under-a-list-item-is-a-fence-and-is-read",
+      "description": "a fence indented two spaces under a list item is a fence and is read",
+      "input": [
+        "- item\n\n  ```familiar-digest\n  {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n  ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": true,
+                  "safe": true
+                },
+                {
+                  "label": "no",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            },
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "Use Mermaid",
+              "undoable": true,
+              "choice": "Mermaid"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "a-fence-inside-a-block-quote-is-not-read-documented-limit",
+      "description": "a fence inside a block quote is not read (documented limit)",
+      "input": [
+        "> ```familiar-digest\n> {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n> ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "heuristic-item-text-keeps-trailing-unicode-white-space-out",
+      "description": "heuristic item text keeps trailing Unicode white space out",
+      "input": [
+        "Decided for you\n1. Use A\u00a0\u3000"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Use A",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "heuristic-a-line-holding-u-2028-is-not-an-item-the-dot-does-not-match-it-the-list-ends-there",
+      "description": "heuristic: a line holding U+2028 is not an item (the dot does not match it), the list ends there",
+      "input": [
+        "Decided for you\n1. Use A\u2028continues"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "no-marker-at-all",
+      "description": "no marker at all",
+      "input": [
+        "Just a reply with `code` and\n```js\nlet a = 1;\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "empty-text",
+      "description": "empty text",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-in-the-block-is-an-invalid-note",
+      "description": "an object with the same name twice: the block is not read and the note says invalid",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[],\"items\":[]}\n```\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "invalid"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-in-one-block-keeps-the-other-block",
+      "description": "block one repeats a name, block two is fine: only block two is read",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":1,\"v\":1,\"items\":[]}\n```\n\nReply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "invalid"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "empty-block-body-is-invalid",
+      "description": "an opening and a closing fence with nothing between",
+      "input": [
+        "```familiar-digest\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "invalid"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "whitespace-only-block-body-is-invalid",
+      "description": "a blank line between the fences",
+      "input": [
+        "```familiar-digest\n\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "invalid"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "block-body-of-a-float-version-is-read",
+      "description": "v 1.0 in a block",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":1.0,\"items\":[]}\n```\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "block-with-version-2-point-0-gives-a-version-note",
+      "description": "v 2.0 in a block",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":2.0,\"items\":[]}\n```\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "version",
+              "version": 2
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "three-blocks-give-three-notes-in-order",
+      "description": "open, version and invalid blocks give one note each, in the order of the blocks; a good one is read",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":2,\"items\":[]}\n```\n\nReply.\n\n```familiar-digest\nnope\n```\n\nReply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```\n\n```familiar-digest\n{\"v\":1"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "version",
+              "version": 2
+            },
+            {
+              "status": "invalid"
+            },
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "fence-indented-three-spaces-after-a-list-item-is-read",
+      "description": "a fence indented three spaces under \"- item\" is a fence",
+      "input": [
+        "- item\n   ```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n   ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "fence-indented-four-spaces-under-a-list-item-is-code",
+      "description": "four spaces: an indented code block, not a fence",
+      "input": [
+        "1. step\n\n    ```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n    ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "fence-indented-four-spaces-under-a-list-item-is-code-even-with-the-closing-fence",
+      "description": "both fence lines at four spaces",
+      "input": [
+        "- step\n\n    ```familiar-digest\n    {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n    ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "fence-inside-a-block-quote-is-not-read",
+      "description": "a quote marker before the fence",
+      "input": [
+        "> ```familiar-digest\n> {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n> ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "fence-inside-a-quoted-list-is-not-read",
+      "description": "a quote marker and a list marker before the fence",
+      "input": [
+        "> - ```familiar-digest\n>   {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n>   ```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "fence-inside-a-list-item-on-the-marker-line-is-not-read",
+      "description": "the fence opens on the same line as the list marker",
+      "input": [
+        "- ```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "fence-indented-with-a-tab-is-not-read",
+      "description": "a tab is not one of the three spaces",
+      "input": [
+        "\t```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "fence-indented-with-a-no-break-space-is-not-read",
+      "description": "U+00A0 is not a space for the fence indent",
+      "input": [
+        "\u00a0```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "closing-fence-indented-with-a-tab-does-not-close",
+      "description": "a tab before the closing fence: the block never closes",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n\t```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "closing-fence-with-a-tab-after-it-closes",
+      "description": "blanks and tabs after the closing fence are allowed",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```\t "
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "closing-fence-with-a-no-break-space-after-it-does-not-close",
+      "description": "U+00A0 after the closing fence is text",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```\u00a0"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "info-string-with-trailing-no-break-space-is-the-tag",
+      "description": "the info string is trimmed with the white space set of the corpus",
+      "input": [
+        "```familiar-digest\u00a0\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "info-string-with-leading-ideographic-space-is-the-tag",
+      "description": "U+3000 between the fence and the tag is trimmed",
+      "input": [
+        "```\u3000familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "info-string-with-a-trailing-zero-width-space-is-not-the-tag",
+      "description": "U+200B is not white space: another info string",
+      "input": [
+        "```familiar-digest\u200b\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "info-string-with-a-trailing-next-line-is-not-the-tag",
+      "description": "U+0085 is not white space",
+      "input": [
+        "```familiar-digest\u0085\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "opening-fence-line-with-a-line-separator-is-not-a-fence",
+      "description": "U+2028 inside the opening line: the dot of the opening pattern does not cross it",
+      "input": [
+        "```familiar-digest\u2028\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "opening-fence-line-with-a-paragraph-separator-is-not-a-fence",
+      "description": "U+2029 inside the opening line",
+      "input": [
+        "```familiar-digest\u2029x\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "opening-fence-line-with-a-next-line-inside-is-an-ordinary-info-string",
+      "description": "U+0085 inside the info string is just a character; the tag does not match",
+      "input": [
+        "```familiar-digest\u0085x\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "backtick-fence-closed-by-tildes-is-open",
+      "description": "a backtick fence is closed by backticks only",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n~~~"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "tilde-fence-closed-by-backticks-is-open",
+      "description": "a tilde fence is closed by tildes only",
+      "input": [
+        "~~~familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [
+            {
+              "status": "open"
+            }
+          ],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "longer-closing-fence-closes",
+      "description": "a closing fence may be longer",
+      "input": [
+        "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n``````"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "text-after-the-opening-tag-with-a-tilde-fence-can-hold-backticks",
+      "description": "only a backtick fence forbids a backtick in its info string",
+      "input": [
+        "~~~familiar-digest`\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n~~~"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "lone-carriage-return-line-endings",
+      "description": "a line ends at CR alone",
+      "input": [
+        "```familiar-digest\r{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\r```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "mixed-line-endings",
+      "description": "CRLF, LF and CR in one reply",
+      "input": [
+        "text\r\n```familiar-digest\r{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```\r\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "json-string-with-a-raw-next-line-inside-a-block-is-read",
+      "description": "U+0085 inside a JSON string is an ordinary character: not a line end",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"a\u0085b\"}]}\n```\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "a\u0085b",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "block-text-holding-a-line-separator-keeps-it",
+      "description": "U+2028 inside a JSON string of the block is kept",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"a\u2028b\"}]}\n```\n"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "a\u2028b",
+              "options": []
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "a-value-that-is-not-a-string-is-an-empty-reply-number",
+      "description": "the argument is any JSON value: 5",
+      "input": [
+        5
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "a-value-that-is-not-a-string-is-an-empty-reply-null",
+      "description": "the argument is null: an empty reply",
+      "input": [
+        null
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "a-value-that-is-not-a-string-is-an-empty-reply-an-object",
+      "description": "the argument is an-object: an empty reply",
+      "input": [
+        {
+          "a": 1
+        }
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "a-value-that-is-not-a-string-is-an-empty-reply-an-array",
+      "description": "the argument is an-array: an empty reply",
+      "input": [
+        [
+          "familiar-digest"
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "a-value-that-is-not-a-string-is-an-empty-reply-true",
+      "description": "the argument is true: an empty reply",
+      "input": [
+        true
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "empty-string-is-an-empty-reply",
+      "description": "no text",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "only-the-tag-in-a-sentence-is-an-empty-reply",
+      "description": "the tag is not in a fence",
+      "input": [
+        "use familiar-digest blocks"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "tag-in-a-longer-info-string-is-not-a-block",
+      "description": "a different info string",
+      "input": [
+        "```familiar-digest-2\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-a-leading-no-break-space",
+      "description": "U+00A0 counts as one of the three leading white-space characters",
+      "input": [
+        "\u00a0Decided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-three-leading-spaces",
+      "description": "three spaces are allowed",
+      "input": [
+        "   Decided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-four-leading-spaces-is-not-a-heading",
+      "description": "four spaces are not",
+      "input": [
+        "    Decided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-trailing-no-break-space-and-ideographic-space",
+      "description": "trailing white space after the heading",
+      "input": [
+        "Decided for you:\u00a0\u3000\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-a-no-break-space-inside-is-not-a-heading",
+      "description": "the phrase needs ordinary spaces",
+      "input": [
+        "Decided\u00a0for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-seven-hashes-is-not-a-heading",
+      "description": "one to six hashes",
+      "input": [
+        "####### Decided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-six-hashes",
+      "description": "six hashes",
+      "input": [
+        "###### Decided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-hashes-and-no-space-is-not-a-heading",
+      "description": "#Decided for you",
+      "input": [
+        "#Decided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-bold-both-sides-and-colon",
+      "description": "**Decided for you**:",
+      "input": [
+        "**Decided for you**:\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-bold-only-after",
+      "description": "Decided for you** without an opening",
+      "input": [
+        "Decided for you**\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-bold-after-the-colon-is-not-a-heading",
+      "description": "Decided for you:**",
+      "input": [
+        "Decided for you:**\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-a-dotted-capital-i-is-not-a-heading",
+      "description": "U+0130 does not fold to i: the phrase is not there at all",
+      "input": [
+        "DECİDED FOR YOU\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "none"
+        }
+      }
+    },
+    {
+      "id": "list-heading-with-the-kelvin-sign-elsewhere-changes-nothing",
+      "description": "U+212A in another line does not matter",
+      "input": [
+        "Decided for you\n1. a K"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a K",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-without-items-is-still-the-text-source",
+      "description": "the heading alone: source text, no items",
+      "input": [
+        "Decided for you\n\nnothing"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-marker-with-a-no-break-space-separator",
+      "description": "\"1.\u00a0text\": U+00A0 is the separator",
+      "input": [
+        "Decided for you\n1.\u00a0text"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "text",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-marker-without-a-separator-ends-the-list",
+      "description": "\"1.text\" is not an item",
+      "input": [
+        "Decided for you\n1. a\n2.b\n3. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-a-leading-no-break-space-before-the-number",
+      "description": "any amount of leading white space before the marker",
+      "input": [
+        "Decided for you\n\u00a0\u00a0\u00a0\u00a0\u00a01. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-hash-number-forms",
+      "description": "#3, #4:, #5. and #6) are items; \"#7x\" is not",
+      "input": [
+        "Decided for you\n#3 a\n#4: b\n#5. c\n#6) d\n#7x e"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:3",
+              "n": 3,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:4",
+              "n": 4,
+              "text": "b",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:5",
+              "n": 5,
+              "text": "c",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:6",
+              "n": 6,
+              "text": "d",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-number-with-nine-digits-and-leading-zeros",
+      "description": "000000007 is 7; 123456789 is kept",
+      "input": [
+        "Decided for you\n000000007. a\n123456789. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:7",
+              "n": 7,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:123456789",
+              "n": 123456789,
+              "text": "b",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-number-with-ten-digits-ends-the-list",
+      "description": "1234567890 is not a number of this list",
+      "input": [
+        "Decided for you\n1. a\n1234567890. b\n2. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-number-with-a-fullwidth-digit-ends-the-list",
+      "description": "digits are ASCII",
+      "input": [
+        "Decided for you\n1. a\n２. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-only-a-no-break-space-are-skipped-and-the-list-goes-on",
+      "description": "an item whose text is blank is skipped, the next one is read",
+      "input": [
+        "Decided for you\n1. \u00a0\n2. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:2",
+              "n": 2,
+              "text": "b",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-only-spaces-after-the-marker-end-the-list",
+      "description": "\"1. \" has no text and no second white space to hold one: not an item, the list ends",
+      "input": [
+        "Decided for you\n1. a\n2. \n3. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-two-spaces-after-the-marker-are-skipped-and-the-list-goes-on",
+      "description": "\"2.  \" has a blank text: skipped",
+      "input": [
+        "Decided for you\n1. a\n2.  \n3. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:3",
+              "n": 3,
+              "text": "c",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-a-line-separator-after-the-marker",
+      "description": "\"1.\u2028x\": the separator is white space, x is the text",
+      "input": [
+        "Decided for you\n1.\u2028x"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "x",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-a-line-separator-inside-the-text-end-the-list",
+      "description": "\"2. a\u2028b\" is not an item",
+      "input": [
+        "Decided for you\n1. a\n2. a\u2028b\n3. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-a-line-separator-at-the-end-of-the-text-end-the-list",
+      "description": "\"2. a\u2028\": the dot cannot cross it",
+      "input": [
+        "Decided for you\n1. a\n2. a\u2028\n3. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-with-white-space-then-a-line-separator-then-text",
+      "description": "\"1. \u2028x\": all white space up to the separator, then x",
+      "input": [
+        "Decided for you\n1. \u2028x"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "x",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-text-is-trimmed-with-the-white-space-set",
+      "description": "U+FEFF, U+00A0, U+3000 around the text are cut",
+      "input": [
+        "Decided for you\n1. \ufeff\u00a0a b\u3000\ufeff"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a b",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-text-keeps-a-zero-width-space-at-the-end",
+      "description": "U+200B is not white space",
+      "input": [
+        "Decided for you\n1. a\u200b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a\u200b",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-duplicate-number-moves-to-the-end",
+      "description": "\"1. a, 2. b, 1. c\": the last line of a number wins and the item takes its place",
+      "input": [
+        "Decided for you\n1. a\n2. b\n1. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:2",
+              "n": 2,
+              "text": "b",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "c",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-number-zero-is-skipped-and-the-list-goes-on",
+      "description": "\"0.\" is skipped, \"1.\" is read",
+      "input": [
+        "Decided for you\n0. a\n1. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "b",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-three-times-the-same-number",
+      "description": "the last one wins",
+      "input": [
+        "Decided for you\n5. a\n5. b\n5. c"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:5",
+              "n": 5,
+              "text": "c",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-of-the-second-heading-when-the-first-has-none",
+      "description": "the first heading with at least one item is the list",
+      "input": [
+        "Decided for you\nno list here\n\nDecided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-of-the-first-heading-win-over-the-second",
+      "description": "a second list is ignored",
+      "input": [
+        "Decided for you\n1. a\n\nDecided for you\n2. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-skipped-only-heading-then-a-second-heading",
+      "description": "a first list that holds only skipped items does not count: the second one is read",
+      "input": [
+        "Decided for you\n0. a\n\nDecided for you\n3. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:3",
+              "n": 3,
+              "text": "b",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-list-ends-at-a-fence-line",
+      "description": "a fence line stops the list",
+      "input": [
+        "Decided for you\n1. a\n```\n2. b\n```"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-keep-markup-unsafe-characters-and-length",
+      "description": "the text is kept whole, including hidden characters (the view shows them)",
+      "input": [
+        "Decided for you\n1. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u202e<b>"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u202e<b>",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-undoable-and-source-are-fixed",
+      "description": "every item of the list is undoable and tagged text; none is a question",
+      "input": [
+        "Decided for you\n1. Should we? yes or no"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "Should we? yes or no",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-in-a-block-quote-is-not-read",
+      "description": "a quote marker before the heading",
+      "input": [
+        "> Decided for you\n> 1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-heading-in-a-list-item-is-not-read",
+      "description": "a list marker before the heading",
+      "input": [
+        "- Decided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-list-is-read-after-an-unclosed-unrelated-fence-is-not",
+      "description": "inside an unclosed fence nothing is a list",
+      "input": [
+        "```\nDecided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-list-is-read-after-a-closed-unrelated-fence",
+      "description": "after a closed fence the heading is outside",
+      "input": [
+        "```\ncode\n```\nDecided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-list-with-crlf-and-lone-cr-endings",
+      "description": "CRLF and CR end lines",
+      "input": [
+        "Decided for you\r\n1. a\r2. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            },
+            {
+              "kind": "decision",
+              "key": "d:2",
+              "n": 2,
+              "text": "b",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-a-fence-block-beats-a-list-with-items",
+      "description": "a readable block and a list: only the block",
+      "input": [
+        "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"}]}]}\n```\n\nDecided for you\n1. a"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "question",
+              "key": "q:O-4",
+              "id": "O-4",
+              "text": "Allow?",
+              "options": [
+                {
+                  "label": "yes",
+                  "recommended": false,
+                  "safe": true
+                }
+              ]
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "fence"
+        }
+      }
+    },
+    {
+      "id": "list-items-white-space-then-separator-then-text-starts-after-the-separator",
+      "description": "the shape of the quadratic case, small: spaces, U+2028, x: the text is x",
+      "input": [
+        "Decided for you\n1.   \u2028x"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "x",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-many-spaces-then-text-then-separator-ends-the-list",
+      "description": "2,000 spaces, x, U+2028: the dot cannot cross the separator and no split makes an item",
+      "input": [
+        "Decided for you\n1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                x\u2028"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-spaces-then-separator-only-is-not-an-item",
+      "description": "white space up to a final U+2029 and nothing after it",
+      "input": [
+        "Decided for you\n1. a\n2.   \u2029"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "a",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-paragraph-separator-inside-the-white-space",
+      "description": "spaces, U+2029, spaces, y: the text is y",
+      "input": [
+        "Decided for you\n1.  \u2029  y"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "y",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-text-before-a-separator-ends-the-list",
+      "description": "a character that is not white space before the last separator: not an item",
+      "input": [
+        "Decided for you\n1. a  \u2028x\n2. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-two-separators-take-the-text-after-the-last",
+      "description": "only white space before the last separator",
+      "input": [
+        "Decided for you\n1. \u2028 \u2029z"
+      ],
+      "expect": {
+        "ok": {
+          "items": [
+            {
+              "kind": "decision",
+              "key": "d:1",
+              "n": 1,
+              "text": "z",
+              "undoable": true,
+              "source": "text"
+            }
+          ],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    },
+    {
+      "id": "list-items-text-between-two-separators-is-not-an-item",
+      "description": "text between two separators is not an item: only white space may come before the last separator, so line 1 is no item, the list ends and line 2 is not read",
+      "input": [
+        "Decided for you\n1. \u2028a\u2029x\n2. b"
+      ],
+      "expect": {
+        "ok": {
+          "items": [],
+          "invalid": [],
+          "skipped": 0,
+          "notes": [],
+          "source": "text"
+        }
+      }
+    }
+  ]
+}

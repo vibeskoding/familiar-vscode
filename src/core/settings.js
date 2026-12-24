@@ -105,4 +105,4 @@ async function addAdditionalDirectories(project, dirs, { fsApi = fs, p = path, h
   return { file, added, created: !stamp };
 }
 
-module.exports = { addAdditionalDirectories, localSettingsFile, MAX_SETTINGS_BYTES };
+module.exports = { addAdditionalDirectories, localSettingsFile, MAX_SETTINGS_BYTES, readSettings };

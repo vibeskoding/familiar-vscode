@@ -2,8 +2,8 @@
 // The Claude Code CLI versions Familiar was tested with, and what `claude --version` says about the installed one (no
 // `vscode` import). There is no hard minimum (owner decision D5, 2026-12-21): another version is reported, never refused.
 
-/** The CLI versions the contract fixtures and the real-CLI CI job cover; the only list of them in the code. */
-const TESTED_CLI_VERSIONS = Object.freeze(['2.1.348', '2.1.353']);
+/** The CLI versions covered by the contract fixtures, the real-CLI CI job or the real-CLI canaries and reply preview run by hand; the only list. */
+const TESTED_CLI_VERSIONS = Object.freeze(['2.1.348', '2.1.353', '2.1.357']);
 /** Seconds the version probe waits for the CLI: `claude --version` answers at once, so a long wait is a failure. */
 const PROBE_TIMEOUT_MS = 10000;
 // `2.1.353 (Claude Code)`: a dotted version, then end of line or a space. At most 32 characters of pre-release suffix.
@@ -17,6 +17,28 @@ function parseVersion(output) {
 }
 
 const isTested = (version) => TESTED_CLI_VERSIONS.includes(version);
+
+/** The numbers of a dotted version: `[major, minor, patch]`, or undefined. */
+const numbersOf = (version) => {
+  const found = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version));
+  return found ? found.slice(1, 4).map(Number) : undefined;
+};
+
+/** The highest of the tested versions. */
+const highestTested = (versions = TESTED_CLI_VERSIONS) => [...versions].sort((a, b) => {
+  const [x, y] = [numbersOf(a), numbersOf(b)];
+  return (x[0] - y[0]) || (x[1] - y[1]) || (x[2] - y[2]);
+}).pop();
+
+/**
+ * Version drift (FC-MNU-10): true when `version` has a higher major or minor number than the highest tested one; a higher patch alone is not
+ * drift, and a lower or unreadable version is not either. O(1).
+ */
+function isDrift(version, versions = TESTED_CLI_VERSIONS) {
+  const [now, top] = [numbersOf(version), numbersOf(highestTested(versions))];
+  if (!now || !top) return false;
+  return now[0] > top[0] || (now[0] === top[0] && now[1] > top[1]);
+}
 
 /** `2.1.348 and 2.1.353` (any number of versions: commas, then `and`). */
 const testedText = (versions = TESTED_CLI_VERSIONS) => (versions.length < 2
@@ -53,4 +75,15 @@ async function probeVersion(run) {
   return version ? { ok: true, version, tested: isTested(version) } : { ok: false, code: 'NO_VERSION' };
 }
 
-module.exports = { TESTED_CLI_VERSIONS, PROBE_TIMEOUT_MS, parseVersion, isTested, testedText, untestedNotice, errorClass, probeVersion };
+/** The first CLI version with the `promptCacheTtl` setting (https://code.claude.com/docs/en/prompt-caching.md, read 2026-12-22). */
+const CACHE_TTL_SETTING_FROM = Object.freeze([2, 1, 242]);
+
+/** True when `version` has the `promptCacheTtl` setting; an unreadable or missing version is not supported (the choice is then not offered). O(1). */
+function supportsCacheTtl(version) {
+  const found = numbersOf(version);
+  if (!found) return false;
+  for (let i = 0; i < CACHE_TTL_SETTING_FROM.length; i += 1) if (found[i] !== CACHE_TTL_SETTING_FROM[i]) return found[i] > CACHE_TTL_SETTING_FROM[i];
+  return true;
+}
+
+module.exports = { supportsCacheTtl, TESTED_CLI_VERSIONS, PROBE_TIMEOUT_MS, parseVersion, isTested, highestTested, isDrift, testedText, untestedNotice, errorClass, probeVersion };

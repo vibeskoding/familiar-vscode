@@ -26,7 +26,7 @@ const MOVE_HERE_BUTTON = 'Move to This Project';
 /** Open (a click) a session of another folder and answer the question with Move to This Project: the one move that also opens it. */
 async function openAndMoveHere(t, session = t.session()) {
   t.run.fake.state.answers.push(MOVE_HERE_BUTTON);
-  await t.command('familiar.open', { session });
+  await t.command('familiar.openInChatPanel', { session });
 }
 
 const unchanged = (t, id = sid(1)) => {
@@ -249,7 +249,7 @@ test('a folder that waits for trust approval is left for the user: attach and ap
   const t = setup({ cd: 'blocked' });
   try {
     await t.command('familiar.moveHere', { session: t.session() });
-    assert.match(t.messages('error')[0].message, /"Fix the login bug" is waiting for you to approve the folder: attach to it \(Attach to Terminal\) and approve\./);
+    assert.match(t.messages('error')[0].message, /"Fix the login bug" is waiting for you to approve the folder: attach to it \(Open in Terminal\) and approve\./);
     assert.deepEqual(t.stub.jobCalls(), [], 'the job is not removed');
     assert.deepEqual(t.run.fake.state.opened, []);
   } finally {
@@ -262,7 +262,7 @@ test('a /cd job that is blocked for no stated reason, or another one, fails the 
     const t = setup({ cd });
     try {
       await t.command('familiar.moveHere', { session: t.session() });
-      assert.match(t.messages('error')[0].message, /Could not move "Fix the login bug": its new job is blocked and Familiar left it as it is: attach to it \(Attach to Terminal\) to see what it needs\./, cd);
+      assert.match(t.messages('error')[0].message, /Could not move "Fix the login bug": its new job is blocked and Familiar left it as it is: attach to it \(Open in Terminal\) to see what it needs\./, cd);
       assert.deepEqual(t.stub.jobCalls(), [], `${cd}: the job is neither stopped nor removed`);
       assert.deepEqual(t.run.fake.state.opened, []);
     } finally {
@@ -312,7 +312,7 @@ test('a click with otherFolderOpen = move confirms once, naming both folders, an
   const t = setup({ settings: { 'familiar.otherFolderOpen': 'move' }, answers: [] });
   try {
     t.write(t.elsewhere, sid(2));
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     const ask = t.messages('warning')[0];
     assert.ok(ask.message.startsWith('Move "Fix the login bug" to this project?'), ask.message);
     assert.equal(ask.modal, false, 'a notification, not a modal dialog');
@@ -322,12 +322,12 @@ test('a click with otherFolderOpen = move confirms once, naming both folders, an
     unchanged(t);
     assert.equal(t.run.context.globalState.get('familiar.moveConfirmed'), undefined, 'declining remembers nothing');
     t.run.fake.state.answers.push('Move Here');
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     assert.equal(t.messages('warning').length, 2, 'asked again after a decline');
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
     assert.equal(t.run.context.globalState.get('familiar.moveConfirmed'), true);
     t.panelAccepts('Second chat');
-    await t.command('familiar.open', { session: t.session({ sessionId: sid(2), title: 'Second chat' }) });
+    await t.command('familiar.openInChatPanel', { session: t.session({ sessionId: sid(2), title: 'Second chat' }) });
     assert.equal(t.messages('warning').length, 2, 'the second click does not ask');
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(2))), true);
   } finally {
@@ -336,8 +336,8 @@ test('a click with otherFolderOpen = move confirms once, naming both folders, an
 });
 
 const BELONGS = (t) => `"${TITLE}" belongs to ${t.elsewhere}, which is not open in this window`;
-const MOVE_BUTTONS = ['Move to This Project', 'Move to Folder…'];
-const QUESTION_BUTTONS = ['Open Its Project', 'Move to This Project', 'Attach to Terminal'];
+const MOVE_BUTTONS = ['Move to This Project', 'Change Directory…'];
+const QUESTION_BUTTONS = ['Open Its Project', 'Move to This Project', 'Open in Terminal'];
 const QUESTION_END = ': open its project, move it here, or attach it to a terminal?';
 
 /** The info notification of a question or an offer; it is not awaited by the code, so wait for it. */
@@ -354,10 +354,10 @@ const nothingStarted = (t) => {
   unchanged(t);
 };
 
-test('with the default otherFolderOpen (ask) a click starts nothing and asks once: Open Its Project (primary, first) / Move to This Project / Attach to Terminal', async () => {
+test('with the default otherFolderOpen (ask) a click starts nothing and asks once: Open Its Project (primary, first) / Move to This Project / Open in Terminal', async () => {
   const t = setup();
   try {
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     const info = await offer(t);
     assert.equal(info.message, `${BELONGS(t)}${QUESTION_END}`);
     assert.deepEqual(info.items, QUESTION_BUTTONS);
@@ -374,7 +374,7 @@ test('any unknown value of otherFolderOpen behaves as ask', async () => {
   for (const value of ['nonsense', '', 5]) {
     const t = setup({ settings: { 'familiar.otherFolderOpen': value } });
     try {
-      await t.command('familiar.open', { session: t.session() });
+      await t.command('familiar.openInChatPanel', { session: t.session() });
       const info = await offer(t);
       assert.ok(info.message.endsWith(QUESTION_END), String(value));
       nothingStarted(t);
@@ -387,7 +387,7 @@ test('any unknown value of otherFolderOpen behaves as ask', async () => {
 test('ask: Move to This Project in the question runs the move flow and then opens the session in the chat panel', async () => {
   const here = setup({ answers: ['Move to This Project'] });
   try {
-    await here.command('familiar.open', { session: here.session() });
+    await here.command('familiar.openInChatPanel', { session: here.session() });
     await waitFor(() => fs.existsSync(here.transcriptIn(FOLDER, sid(1))), 'the move');
     assert.deepEqual(here.stub.cdCalls(), [{ args: ['--resume', sid(1), '--bg', '--', `/cd ${FOLDER}`], cwd: here.elsewhere }]);
     await waitFor(() => here.run.fake.state.opened.length === 1, 'the chat panel');
@@ -398,12 +398,12 @@ test('ask: Move to This Project in the question runs the move flow and then open
   }
 });
 
-test('ask in a window without a folder offers Open Its Project and Attach to Terminal only', async () => {
+test('ask in a window without a folder offers Open Its Project and Open in Terminal only', async () => {
   const t = setup({ folders: [] });
   try {
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     const info = await offer(t);
-    assert.deepEqual(info.items, ['Open Its Project', 'Attach to Terminal']);
+    assert.deepEqual(info.items, ['Open Its Project', 'Open in Terminal']);
     assert.equal(t.run.fake.state.terminals.length, 0);
     assert.deepEqual(t.stub.calls.filter(listingOnly), []);
   } finally {
@@ -414,7 +414,7 @@ test('ask in a window without a folder offers Open Its Project and Attach to Ter
 test('otherFolderOpen = currentWindow opens the session in a terminal, moves nothing, and offers the move in a notification', async () => {
   const t = setup({ settings: { 'familiar.otherFolderOpen': 'currentWindow' } });
   try {
-    await t.command('familiar.open', { session: t.session() });
+    await t.command('familiar.openInChatPanel', { session: t.session() });
     await waitFor(() => t.run.fake.state.terminals.length > 0, 'the terminal');
     const info = await offer(t);
     assert.equal(info.message, `"${TITLE}" belongs to ${t.elsewhere}, which is not open in this window, so it opens in a terminal.`);
@@ -515,7 +515,7 @@ test('C1: a different working and idle job is still refused by a click', async (
     const row = job(1, { cwd: FOLDER, pid: DEAD_PID, state: 'working', status: 'idle', name: TITLE });
     t.rows.push(row);
     t.write(FOLDER, sid(1));
-    await t.command('familiar.open', { session: row });
+    await t.command('familiar.openInChatPanel', { session: row });
     assert.deepEqual(t.messages('warning')[0].items, ['Stop and open in panel']);
     assert.deepEqual(t.stub.jobCalls(), []);
     assert.deepEqual(t.run.fake.state.opened, []);

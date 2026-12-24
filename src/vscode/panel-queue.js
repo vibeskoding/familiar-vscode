@@ -1,0 +1,504 @@
+'use strict';
+// The host side of the held queue of the Familiar chat panel (core: send-queue.js; page: webview/queue.js). While a session works, a message is not
+// written into the CLI: it is held here as its own item, kept in the editor's saved state so a reload keeps it, and drawn above the box. When the
+// turn ends the first item goes out through the normal send path, then the next one after the next turn, in order. A session that waits for an
+// answer is never written to, so its items wait. Each item can be sent now (written to the CLI as typed, as a message typed during a turn is),
+// edited in place, or removed with an undo. Only the window that holds the session for writing sends (a read-only panel never does).
+const logic = require('../core/composer-logic');
+const attachments = require('../core/composer-attachments');
+const path = require('path');
+const { createClaims } = require('../core/auto-compact-claims');
+const panelProtocol = require('../core/panel-protocol');
+const protocol = require('../core/composer-protocol');
+const { SendQueue, mergeSaved, savedView } = require('../core/send-queue');
+const { isWaiting } = require('../core/input-channel');
+const { NOOP } = require('./lifecycle');
+
+/** The Memento key of `{ session id: [items] }`. */
+const QUEUE_KEY = 'familiar.sendQueue';
+/** The Memento key of `{ session id: { item id: time it left the queue } }`, what tells another window that an item was removed. */
+const REMOVED_KEY = 'familiar.sendQueue.removed';
+/** A removal is remembered this long, and at most this many per session. */
+const REMOVED_KEEP_MS = 24 * 60 * 60 * 1000;
+const REMOVED_KEEP = 200;
+/** How often a held queue looks at its session; the timer exists only while something is held. */
+const POLL_MS = 1000;
+/** After an item went out, the next waits this long at least: the turn it starts may not show as working yet. */
+const HOLD_MS = 8000;
+/** A removed item can be put back for this long, and at most this many are kept. */
+const UNDO_KEEP_MS = 30000;
+const UNDO_KEEP = 10;
+/** The longest a send waits to confirm that the session still works, and how old the listing it accepts may be. */
+const CHECK_MS = 300;
+const CHECK_AGE_MS = 500;
+
+const isCommand = (text) => text.trim().startsWith('/');
+
+/**
+ * True while a turn runs, which is when the CLI would take a message into it. The job's `state` says so: a session whose turn has ended but that still
+ * runs background tasks or agents reads `state: done, status: busy` (observed with CLI 2.1.348, 2026-12-22); the CLI is then at its prompt.
+ */
+const turnRunning = (row) => (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' : row.state === 'working');
+
+class PanelQueue {
+  /** `composer` is the PanelComposer; `timers` and `clock` are test seams. */
+  constructor({ composer, memento, clock = Date.now, timers = { set: setInterval, clear: clearInterval } }) {
+    this.composer = composer;
+    this.memento = memento;
+    this.clock = clock;
+    this.timers = timers;
+    this.entries = new WeakMap();
+    this.live = new Set();
+    /** What this window last wrote and what left a queue here, by session: the editor can read a window an older value than it wrote. */
+    this.own = new Map();
+    this.gone = new Map();
+    /** One claim per item written, shared by every window, so an item two windows hold is written once. */
+    this.claims = createClaims(composer.claimsDir ? path.join(composer.claimsDir, 'queue') : undefined);
+    /** A tab with no session yet (a new session that is starting, or that failed to start) is not ready: messages sent then are held and go out, in order, once it is (the poll sends them). */
+    this.notReady = (entry) => !entry.state.sessionId;
+  }
+
+  /** The held state of one panel. */
+  of(entry) {
+    let held = this.entries.get(entry);
+    if (!held) {
+      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
+      this.entries.set(entry, held);
+      this.live.add(entry);
+    }
+    return held;
+  }
+
+  register(router) {
+    router
+      .on('queue.sendNow', (e, m) => this.sendNow(e, m.id))
+      .on('queue.edit', (e, m) => this.edit(e, m.id, m.text))
+      .on('queue.remove', (e, m) => this.remove(e, m.id))
+      .on('queue.undo', (e, m) => this.undo(e, m.id));
+    return this;
+  }
+
+  // ---------- keeping it ----------
+
+  /** Where the items of this tab are kept: its session, else its draft (a new session that is still starting survives a reload). */
+  keyOf(entry) {
+    return entry.state.sessionId || (entry.state.draftId ? `draft:${entry.state.draftId}` : undefined);
+  }
+
+  /** The page is ready: read what was held for this session (once), and draw it. */
+  onReady(entry) {
+    const held = this.of(entry);
+    const key = this.keyOf(entry);
+    if (!held.loaded && key && this.memento) {
+      held.loaded = true;
+      const saved = this.savedOf(key);
+      if (saved.length) {
+        const list = new SendQueue(saved).list();
+        held.base = new Map(list.map((i) => [i.id, i.sentAt !== undefined || i.unconfirmed === true]));
+        held.baseKey = key;
+        this.load(entry, list).catch(NOOP);
+      }
+    }
+    this.post(entry);
+    this.watch(entry);
+  }
+
+  post(entry) {
+    const items = this.of(entry).queue.list().map((i) => ({ id: i.id, text: i.text.slice(0, protocol.MAX_SEND_CHARS), files: i.files.map((f) => ({ kind: f.kind, name: f.name })), unconfirmed: i.unconfirmed === true }));
+    this.composer.panels.post(entry, panelProtocol.message('queue.items', { items }));
+  }
+
+  /** How many items are kept for session `sessionId`. O(1). */
+  countOf(sessionId) {
+    return this.memento ? this.savedOf(sessionId).length : 0;
+  }
+
+  /** The record of what left the queue of `key`. O(record). */
+  removedOf(key) {
+    return { ...(this.memento.get(REMOVED_KEY) || {})[key], ...this.gone.get(key) };
+  }
+
+  /** What is saved for `key` (savedView). O(items). */
+  savedOf(key) {
+    const read = (this.memento.get(QUEUE_KEY) || {})[key];
+    return savedView(Array.isArray(read) ? read : [], this.own.get(key) || [], this.removedOf(key));
+  }
+
+  /** Store `items` under `key`, with every other session this window wrote as it should be, not as an older read has it. O(items). */
+  store(key, items, drop) {
+    const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
+    this.own.set(key, items);
+    for (const [other, kept] of this.own) {
+      const now = other === key ? kept : this.savedOf(other);
+      if (now.length) map[other] = now;
+      else delete map[other];
+    }
+    if (drop) {
+      delete map[drop];
+      this.own.delete(drop);
+    }
+    return this.memento.update(QUEUE_KEY, map);
+  }
+
+  /** The session was deleted or dismissed: what was held for it is dropped, with the files the queue made for it. O(items). */
+  discard(sessionId) {
+    if (!this.memento) return;
+    const items = this.savedOf(sessionId);
+    if (!items.length) return;
+    this.composer.removeFiles(items.flatMap((i) => i.files || []));
+    this.recordRemoved(sessionId, items.map((i) => i.id));
+    this.store(sessionId, []).then(NOOP, NOOP);
+  }
+
+  async save(entry) {
+    const key = this.keyOf(entry);
+    if (!this.memento || !key) return;
+    const held = this.of(entry);
+    // The base describes what is stored under one key: a draft that became a session starts from none, or its items would count as lost.
+    const known = held.baseKey === key ? held.base : new Map();
+    const mine = [...held.queue.toJSON(), ...held.outbox.values()];
+    const here = new Set(mine.map((i) => i.id));
+    const removed = this.recordRemoved(key, [...known.keys()].filter((id) => !here.has(id)));
+    const { items, lost, base } = mergeSaved(known, this.savedOf(key), mine, removed);
+    held.base = base;
+    held.baseKey = key;
+    // Once the draft is a session, what was kept for the draft is dropped.
+    const stored = this.store(key, items, entry.state.sessionId ? entry.draftKey : undefined);
+    if (lost.length) {
+      for (const id of lost) {
+        held.queue.remove(id);
+        held.outbox.delete(id);
+      }
+      this.post(entry);
+    }
+    await stored;
+  }
+
+  /** Add `ids` to the record of what left the queue of `key`, drop what is too old, and resolve the record. O(record). */
+  recordRemoved(key, ids) {
+    if (!ids.length) return this.removedOf(key);
+    const now = this.clock();
+    const kept = Object.entries(this.removedOf(key)).filter(([id, at]) => now - at < REMOVED_KEEP_MS && !ids.includes(id));
+    const record = Object.fromEntries([...kept, ...ids.map((id) => [id, now])].slice(-REMOVED_KEEP));
+    this.gone.set(key, record);
+    this.memento.update(REMOVED_KEY, { ...this.memento.get(REMOVED_KEY), ...Object.fromEntries(this.gone) }).then(NOOP, NOOP);
+    return record;
+  }
+
+  changed(entry) {
+    this.post(entry);
+    this.save(entry).catch(NOOP);
+    this.watch(entry);
+  }
+
+  /** The draft of this tab became a session: what was held is now kept under its id and goes out when it is free. */
+  attached(entry, draftId) {
+    entry.draftKey = `draft:${draftId}`;
+    this.of(entry).loaded = true;
+    this.changed(entry);
+  }
+
+  /** The tab's job went on under a new session id (`/clear`): what was held goes with the tab, and the copy under the old id goes. */
+  moved(entry, from) {
+    const held = this.of(entry);
+    if (this.memento && from) {
+      const before = this.savedOf(from);
+      this.recordRemoved(from, [...held.base.keys()]);
+      this.store(from, mergeSaved(held.base, before, []).items).then(NOOP, NOOP);
+    }
+    held.base = new Map();
+    this.changed(entry);
+  }
+
+  // ---------- written, not yet seen ----------
+
+  /**
+   * What was saved: held items come back as they were; a written item not seen yet is looked up in the transcript (delivered: forgotten), else it
+   * is tracked again (or, without a channel to track it, kept as not confirmed). Nothing saved is ever dropped unseen.
+   */
+  async load(entry, saved) {
+    const held = this.of(entry);
+    const written = saved.filter((i) => i.sentAt !== undefined);
+    for (const item of saved.filter((i) => i.sentAt === undefined)) held.queue.add(item);
+    // The machine that waited for the compaction is gone with the window that had it.
+    held.queue.compactionFailed();
+    for (const item of written) held.outbox.set(item.id, item);
+    this.changed(entry);
+    if (!written.length) return;
+    const { composer } = this;
+    const sessionId = entry.state.sessionId;
+    const found = typeof composer.input.delivered === 'function' ? await composer.input.delivered(sessionId, written).catch(() => new Set()) : new Set();
+    for (const item of written) {
+      if (found.has(item.id)) held.outbox.delete(item.id);
+      else if (typeof composer.input.adopt === 'function') {
+        composer.state(entry).pending.set(item.id, { text: item.text, state: 'queued', files: item.files });
+        composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'queued', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+        composer.input.adopt(sessionId, item.id, item.text, item.sentAt);
+        composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
+      } else this.unconfirmed(entry, item.id);
+    }
+    this.changed(entry);
+    composer.track();
+  }
+
+  /** Keep `item` (`{ id, text, files, named }`) saved from before it is written until the transcript shows it. */
+  sending(entry, item) {
+    this.of(entry).outbox.set(item.id, { ...item, unconfirmed: false, sentAt: this.clock() });
+    this.save(entry).catch(NOOP);
+  }
+
+  /** Nothing was written for `id`. */
+  forget(entry, id) {
+    if (this.of(entry).outbox.delete(id)) this.save(entry).catch(NOOP);
+  }
+
+  /** The transcript shows `id`: it leaves the saved state, and the queue too when it was kept there as not confirmed. */
+  seen(entry, id) {
+    const held = this.of(entry);
+    this.forget(entry, id);
+    const kept = held.queue.list().find((i) => i.id === id);
+    if (kept && kept.unconfirmed && held.queue.remove(id)) this.changed(entry);
+  }
+
+  /** `id` was written or tried and is not in the transcript: it goes back above the box, marked, with its actions. True when it did. */
+  unconfirmed(entry, id) {
+    const held = this.of(entry);
+    const item = held.outbox.get(id);
+    if (!item) return false;
+    held.outbox.delete(id);
+    const { sentAt, ...rest } = item;
+    held.queue.add({ ...rest, unconfirmed: true }, 0);
+    this.composer.state(entry).pending.delete(id);
+    this.changed(entry);
+    return true;
+  }
+
+  // ---------- the poll that sends the next item ----------
+
+  /** Run the timer while something is held; it ends by itself when the queue is empty or the panel is gone. */
+  watch(entry) {
+    const held = this.of(entry);
+    if (held.timer !== undefined || !held.queue.first() || entry.disposed) return;
+    held.timer = this.timers.set(() => {
+      if (entry.disposed || !held.queue.first()) this.stop(entry);
+      else this.pump(entry).catch(NOOP);
+    }, POLL_MS);
+    // The poll never keeps the process alive by itself.
+    if (held.timer && typeof held.timer.unref === 'function') held.timer.unref();
+  }
+
+  stop(entry) {
+    const held = this.of(entry);
+    if (held.timer !== undefined) this.timers.clear(held.timer);
+    held.timer = undefined;
+    this.live.delete(entry);
+  }
+
+  /** The session is free for the next item: live, ours to write to, not working, not waiting for an answer. */
+  async free(entry, { duringTurn = false } = {}) {
+    const { composer } = this;
+    const sessionId = entry.state.sessionId;
+    const state = composer.state(entry);
+    // Nothing is released while a compaction is in flight: the CLI would take it into the context that is being compacted.
+    if (!sessionId || !composer.active || this.notReady(entry) || state.auto.phase === 'compacting' || (state.facts || {}).readOnly) return false;
+    const row = await composer.input.agentRow(sessionId, { maxAgeMs: POLL_MS - 200 }).catch(() => undefined);
+    return Boolean(row) && (duringTurn || !turnRunning(row)) && !isWaiting(row);
+  }
+
+  /** Send the first item when the turn has ended (one per turn: the hold covers the moment before the new turn shows). O(1) per poll. */
+  async pump(entry) {
+    const held = this.of(entry);
+    if (held.releasing || this.clock() < held.holdUntil || entry.disposed) return;
+    held.releasing = true;
+    try {
+      const first = held.queue.first();
+      // The failed message waits for its compaction.
+      if (!first || first.afterCompaction || first.unconfirmed) return;
+      // An item held with the Queue button waits for the end of the turn; any other one goes in as soon as the session can take it.
+      if (!(await this.free(entry, { duringTurn: !first.manual }))) return;
+      held.holdUntil = this.clock() + (first.manual ? HOLD_MS : POLL_MS);
+      await this.dispatch(entry, first.id);
+    } finally {
+      held.releasing = false;
+    }
+  }
+
+  // ---------- sending an item ----------
+
+  /** Take `id` out of the queue and write it through the normal send path; an item that was refused goes back where it was. */
+  async dispatch(entry, id, { again = false, written } = {}) {
+    const held = this.of(entry);
+    if (held.dispatching.has(id) || !held.queue.has(id)) return;
+    held.dispatching.add(id);
+    try {
+      const sessionId = entry.state.sessionId;
+      // The user's own resend of a message that was not confirmed replaces the claim of the first try.
+      if (again) await this.claims.release(sessionId, id);
+      if ((await this.claims.take(sessionId, id)) === 'taken') {
+        // Another window wrote it: it leaves this one, and stays as that window stored it.
+        held.queue.remove(id);
+        held.base.delete(id);
+        this.post(entry);
+        return;
+      }
+      await this.write(entry, id, written);
+    } finally {
+      held.dispatching.delete(id);
+    }
+  }
+
+  async write(entry, id, written = () => undefined) {
+    const { composer } = this;
+    const held = this.of(entry);
+    const sessionId = entry.state.sessionId;
+    const gone = held.queue.remove(id);
+    if (!gone) {
+      await this.claims.release(sessionId, id);
+      return;
+    }
+    const { item } = gone;
+    this.sending(entry, item);
+    this.changed(entry);
+    const composerState = composer.state(entry);
+    const full = attachments.withMentions(logic.sanitize(item.text), [...item.files.map((f) => f.path), ...item.named]);
+    composerState.pending.set(item.id, { text: item.text, state: 'sending', files: item.files.map((f) => ({ ...f })) });
+    composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'sending', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+    composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
+    const sending = composer.input.send(sessionId, full, { clientId: item.id });
+    written();
+    composer.track();
+    const result = await sending;
+    if (result.status === 'refused' || result.status === 'noLive' || result.status === 'detach') {
+      // Nothing was written: the item goes back in its place, and the page draws it as queued again.
+      await this.claims.release(sessionId, item.id);
+      composerState.pending.delete(item.id);
+      // Back in the queue before the save: an item missing from a save counts as removed.
+      held.queue.add(item, gone.index);
+      held.outbox.delete(item.id);
+      this.changed(entry);
+      if (result.status !== 'detach') composer.report(entry, undefined, result);
+      return;
+    }
+    composer.recordOwners(sessionId, item.files).catch(NOOP);
+    if (result.status === 'failed') this.unconfirmed(entry, item.id);
+    composer.report(entry, item.id, result);
+    composer.track();
+  }
+
+  // ---------- the page's actions ----------
+
+  async sendNow(entry, id) {
+    const held = this.of(entry);
+    const facts = this.composer.state(entry).facts;
+    const item = held.queue.list().find((i) => i.id === id);
+    if (!item || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
+    // The user's own Send now is a send: it takes its place among the messages, and a session that is not running is continued first.
+    const turn = this.composer.takeTurn(entry);
+    try {
+      await turn.before;
+      if (await this.composer.continueIfStopped(entry)) await this.dispatch(entry, id, { again: item.unconfirmed === true, written: turn.done });
+    } finally {
+      turn.done();
+    }
+  }
+
+  edit(entry, id, text) {
+    const held = this.of(entry);
+    const item = held.queue.list().find((i) => i.id === id);
+    if (!item || (!text.trim() && !item.files.length)) return;
+    if (held.queue.edit(id, text)) this.changed(entry);
+  }
+
+  remove(entry, id) {
+    const held = this.of(entry);
+    const gone = held.queue.remove(id);
+    if (!gone) return;
+    const now = this.clock();
+    held.removed = [{ ...gone, at: now }, ...held.removed.filter((r) => now - r.at < UNDO_KEEP_MS)];
+    for (const old of held.removed.splice(UNDO_KEEP)) this.composer.removeFiles(old.item.files);
+    this.changed(entry);
+  }
+
+  undo(entry, id) {
+    const held = this.of(entry);
+    const at = held.removed.findIndex((r) => r.item.id === id && this.clock() - r.at < UNDO_KEEP_MS);
+    if (at < 0) return;
+    const [back] = held.removed.splice(at, 1);
+    held.queue.add({ ...back.item, restored: this.clock() }, back.index);
+    this.changed(entry);
+  }
+
+  // ---------- holding a message sent during a turn ----------
+
+  /**
+   * True when a message must be held and not written: something is already held (the order stays), or the footer facts say the session works and a
+   * fresh listing, asked for at most CHECK_MS, does not say otherwise (the facts can be a turn old, and a message sent right after a turn must not
+   * wait for the poll). A listing that hangs counts as no answer: the facts stand. A command (a text starting with `/`) is never held: it runs as typed.
+   */
+  async shouldHold(entry, text, queue = false) {
+    const held = this.of(entry);
+    if (this.notReady(entry)) return true;
+    if (isCommand(text)) return false;
+    if (this.composer.state(entry).auto.phase === 'compacting') return true;
+    // Enter writes at once, as in the CLI (it takes the message into the running turn); only the Queue button holds.
+    if (!queue) return false;
+    if (held.queue.first()) return true;
+    if ((this.composer.state(entry).facts || {}).working !== true) return false;
+    const sessionId = entry.state.sessionId;
+    let timer;
+    const none = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(undefined), CHECK_MS);
+    });
+    try {
+      const row = await Promise.race([this.composer.input.agentRow(sessionId, { maxAgeMs: CHECK_AGE_MS }).catch(() => undefined), none]);
+      return !row || turnRunning(row);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Hold `msg` (a `composer.send` payload): its attachments move into the item, the box is told, the page draws the item. */
+  hold(entry, msg, named) {
+    const { composer } = this;
+    const sessionId = entry.state.sessionId;
+    const state = composer.state(entry);
+    const files = state.attachments.take(msg.attachments).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
+    this.of(entry).queue.add({ id: msg.clientId, text: msg.text, files, named, ...(msg.queue === true ? { manual: true } : {}) });
+    if (sessionId) composer.recordOwners(sessionId, files).catch(NOOP);
+    composer.panels.post(entry, panelProtocol.message('composer.attachments', { items: state.attachments.list() }));
+    this.changed(entry);
+  }
+
+  // ---------- the message queued again after a compaction ----------
+
+  /**
+   * Hold `text`, the message that was too long, at the front of the queue until the compaction ends (it is older than anything held). Exactly as
+   * typed: no editor mention is added. Resolves the item's id, so a compaction that was never started can drop it again.
+   */
+  holdForCompaction(entry, text) {
+    const id = `h${this.clock().toString(36)}${(this.ids = (this.ids || 0) + 1).toString(36)}`;
+    this.of(entry).queue.add({ id, text, files: [], named: [], afterCompaction: true }, 0);
+    this.changed(entry);
+    return id;
+  }
+
+  /** Take back an item held for a compaction that was never started. */
+  drop(entry, id) {
+    if (this.of(entry).queue.remove(id)) this.changed(entry);
+  }
+
+  compacted(entry) {
+    if (this.of(entry).queue.compacted()) this.changed(entry);
+  }
+
+  compactionFailed(entry) {
+    if (this.of(entry).queue.compactionFailed()) this.changed(entry);
+  }
+
+  dispose() {
+    for (const entry of this.live) this.stop(entry);
+    this.live.clear();
+  }
+}
+
+module.exports = { PanelQueue, QUEUE_KEY, POLL_MS, HOLD_MS, UNDO_KEEP_MS };

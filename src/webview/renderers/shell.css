@@ -1,0 +1,260 @@
+/* The "Source | Preview" box of every drawn format (shell.js). Its measures are the diagram box's (FC-TRN-26, rows LC-279 to LC-285). */
+
+figure.rnd {
+  position: relative;
+  box-sizing: border-box;
+  margin-inline: 0;
+  padding: var(--familiar-dg-pad-top) 0 var(--familiar-dg-pad-bottom);
+  border: var(--familiar-dg-border-width) solid var(--familiar-dg-border);
+  border-radius: var(--familiar-dg-radius);
+  background: var(--familiar-dg-bg);
+}
+
+/* The three actions sit inside the top padding, at the right: Show source, Expand, Copy. */
+.rnd-actions {
+  position: absolute;
+  top: var(--familiar-dg-action-top);
+  inset-inline-end: var(--familiar-dg-action-right);
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dg-action-gap);
+}
+
+.rnd-toggle {
+  margin-inline-end: var(--familiar-dg-link-gap);
+  color: var(--familiar-dg-action);
+  font-size: var(--familiar-dg-link-size);
+  text-decoration: underline;
+  text-decoration-color: var(--familiar-dg-underline);
+  text-underline-offset: var(--familiar-dg-underline-offset);
+  margin-block: 0;
+}
+
+.rnd-icon {
+  color: var(--familiar-dg-action);
+}
+
+.rnd-icon[aria-pressed='true'] {
+  background: var(--familiar-pressed);
+}
+
+.rnd-icon .icon {
+  width: var(--familiar-dg-icon-size);
+  height: var(--familiar-dg-icon-size);
+}
+
+.rnd-status {
+  padding-inline: var(--familiar-dg-side-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.rnd-status[data-state="error"] {
+  color: var(--familiar-error);
+}
+
+.rnd-status:empty {
+  display: none;
+}
+
+/* The drawing keeps its own size and starts at the left, with the text; a wider one shrinks to the box (never stretched). */
+.rnd-box {
+  text-align: start;
+}
+
+.rnd-box img {
+  display: block;
+  max-width: calc(100% - 2 * var(--familiar-dg-side-pad));
+  height: auto;
+  margin-inline: var(--familiar-dg-side-pad);
+}
+
+figure.rnd[data-view="source"] .rnd-box,
+figure.rnd[data-view="preview"] .rnd-source {
+  display: none;
+}
+
+figure.rnd .rnd-source {
+  margin: 0;
+  padding: 0 var(--familiar-dg-side-pad);
+  overflow-x: auto;
+  text-align: start;
+}
+
+figure.rnd:not(.wrap) .rnd-source .src {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+/* Never larger than the editor's own code. */
+figure.rnd .rnd-source,
+figure.rnd .rnd-source code {
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
+}
+
+/* ----- source views (source-view.js): line numbers, wrapped lines, hidden values ----- */
+
+/* A number is a pseudo-element of an empty marker: never selected or copied. The marker has no top, so it stays on the first row of its line. */
+.src {
+  display: block;
+  position: relative;
+  padding-inline-start: calc((var(--familiar-src-digits) + 2) * 1ch);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.src-ln::before {
+  content: attr(data-n);
+  position: absolute;
+  inset-inline-start: 0;
+  width: calc(var(--familiar-src-digits) * 1ch);
+  color: var(--familiar-line-number);
+  text-align: end;
+  user-select: none;
+}
+
+.src-show {
+  line-height: 1.2;
+  margin-inline-start: 1ch;
+  padding: 0 0.5ch;
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-header-button-radius);
+  background: none;
+  color: var(--familiar-link);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+
+.src-show::after {
+  content: attr(data-label);
+}
+
+.src-show:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* A data view in the full view starts at the top, not in the middle of the screen. */
+.rnd-layer:has(.data-view) {
+  align-items: flex-start;
+}
+
+.hljs-keyword,
+.hljs-template-tag,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-tag,
+.hljs-name {
+  color: var(--familiar-hl-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-template-variable {
+  color: var(--familiar-hl-string);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-char.escape_,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--familiar-hl-number);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-title.function_ {
+  color: var(--familiar-hl-function);
+}
+
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-title.class_ {
+  color: var(--familiar-hl-type);
+}
+
+.hljs-variable,
+.hljs-deletion {
+  color: var(--familiar-hl-variable);
+}
+
+/* The inside of a `${...}` in a string is code again. */
+.hljs-subst {
+  color: var(--familiar-code-text);
+}
+
+.hljs-attr,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
+.hljs-property,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--familiar-hl-property);
+}
+
+.hljs-built_in,
+.hljs-meta,
+.hljs-link {
+  color: var(--familiar-hl-meta);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--familiar-hl-comment);
+  font-style: italic;
+}
+
+.rnd-box:focus-visible,
+.rnd-full:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* The full view of a preview that has no panel of its own (full-view.js). */
+.rnd-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--familiar-dock-layer) + var(--familiar-hdr-layer));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--familiar-history-margin);
+  background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
+}
+
+.rnd-layer[hidden] {
+  display: none;
+}
+
+.rnd-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-gap);
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 100%;
+  padding: var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+.rnd-close {
+  align-self: flex-end;
+}
+
+.rnd-full {
+  overflow: auto;
+}
+
+.rnd-full img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}

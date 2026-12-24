@@ -5,13 +5,16 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const vscode = require('vscode');
+const { INERT_ARGS } = require('../../../src/core/cli-capabilities');
 const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
 const { trace } = require('./trace');
+const { spawnTerminalProcess } = require('./terminal-process');
 const workbench = require('./workbench');
 const { removeTreeAsync, emptyTreeAsync } = require('../../support/remove-tree');
 const { BACKGROUND } = require('../fixtures/data');
 const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
+const { replaceFile } = require('../fixtures/replace-file');
 
 const EXTENSION_ID = 'vibeskoding.familiar';
 const MANIFEST = require(path.resolve(__dirname, '..', '..', '..', 'package.json'));
@@ -19,7 +22,7 @@ const MANIFEST = require(path.resolve(__dirname, '..', '..', '..', 'package.json
 const OPEN_STEP_MS = 60000;
 // Notices of VS Code itself in the window under test, not of Familiar (docs/testing-e2e.md, observation O2).
 const VSCODE_NOTICES = /All installed extensions are temporarily disabled/;
-const LAUNCHER_SETTINGS = new Set(['claudePath', 'pollSeconds']);
+const LAUNCHER_SETTINGS = new Set(['claudePath', 'pollSeconds', 'cards.terminalSessions', 'cards.keyAnswers']);
 
 const fixture = JSON.parse(process.env.FAMILIAR_E2E_FIXTURE);
 const initialState = fs.readFileSync(fixture.stateFile, 'utf8');
@@ -27,6 +30,8 @@ const initialState = fs.readFileSync(fixture.stateFile, 'utf8');
 // adds one changes the folder; reset() puts this copy back, with the original modification times (they decide what is archived).
 const CLAUDE_BACKUP = path.join(fixture.root, 'claude-initial');
 // Familiar's queue of requests for another window's folder (globalStorage of the extension, inside the run folder).
+// What the fake `claude attach` recorded (fixtures/fake-attach.js).
+const ATTACH_LOG = `${fixture.stateFile}.attach.jsonl`;
 const PENDING_FILE = path.join(fixture.userData, 'User', 'globalStorage', EXTENSION_ID, 'pending.json');
 let cdp;
 let resetCalls = 0;
@@ -65,7 +70,7 @@ const backgroundTexts = async () => (await workbench.paneRows(cdp, 'Background')
 /** Replaces the fake CLI's state file through a rename, so a poll that runs the fake CLI right now never reads half a file. */
 function writeState(text) {
   fs.writeFileSync(`${fixture.stateFile}.tmp`, text);
-  fs.renameSync(`${fixture.stateFile}.tmp`, fixture.stateFile);
+  replaceFile(`${fixture.stateFile}.tmp`, fixture.stateFile);
 }
 
 /** Replaces the fake CLI's session list through `change(sessions)` (which returns the new list). */
@@ -84,8 +89,14 @@ function cliCalls() {
   }
 }
 
-/** The calls the fake CLI has received since the last reset(): what the current test caused. */
-const callsSinceReset = () => cliCalls().slice(resetCalls);
+/**
+ * Familiar's read of the CLI's models and commands: inert (safe mode, no tools, no session kept, no prompt), made in the background at
+ * activation and again while it has no answer, which the fake CLI never gives. Only that exact command line is meant.
+ */
+const isDiscovery = (call) => call.args.length === INERT_ARGS.length && INERT_ARGS.every((arg, i) => call.args[i] === arg);
+
+/** The calls the fake CLI has received since the last reset(): what the current test caused (the background discovery apart). */
+const callsSinceReset = () => cliCalls().slice(resetCalls).filter((call) => !isDiscovery(call));
 
 /**
  * Starts an idle process that is a child of this extension host and returns its pid (reset() ends it). It stands in for the
@@ -96,6 +107,19 @@ function startProcess() {
   children.add(child);
   child.once('exit', () => children.delete(child));
   return child.pid;
+}
+
+/**
+ * The process of a background job, on a terminal of its own as the CLI's session process is (Familiar reads that terminal's size before
+ * it attaches). Returns its pid; reset() ends it. Windows: a plain `startProcess`, since no size is read there.
+ */
+function startTerminalProcess() {
+  if (process.platform === 'win32') return startProcess();
+  const { pid, kill, child } = spawnTerminalProcess(fixture.root);
+  const owner = { kill };
+  children.add(owner);
+  child.once('exit', () => children.delete(owner));
+  return pid;
 }
 
 /** The URIs the chat panel stand-in received so far, one per entry (each is a request to open a session in the panel). */
@@ -135,11 +159,34 @@ function addBackground(row, { extra = [], now = Date.now() } = {}) {
   writeTranscript(fixture.configDir, { ...row, cwd, extra }, now);
   writeJob(fixture.configDir, row, now);
   // A live row gets a process of its own that the fake `claude stop` ends (`endsOnStop` is read by the fake CLI only).
-  const live = row.alive ? { pid: startProcess(), endsOnStop: true } : {};
+  const live = row.alive ? { pid: startTerminalProcess(), endsOnStop: true } : {};
   const listed = { ...agentRow(row, cwd, now, process.pid), ...live, ...(row.status ? { status: row.status } : {}) };
   changeSessions((all) => [...all, listed]);
   return listed;
 }
+
+/** The lines the fake `claude attach` logged since the last reset(): `{ at, job, kind: 'attach' | 'bytes' | 'frame' | 'detach', ... }`. */
+function attachLog() {
+  try {
+    return fs.readFileSync(ATTACH_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+}
+
+/** Changes the fake CLI's row of `id` (a job id or a session id): `patch` is an object assigned to it, or a function that edits it. */
+function setAgent(id, patch) {
+  changeSessions((all) => all.map((row) => {
+    if (row.id !== id && row.sessionId !== id) return row;
+    return typeof patch === 'function' ? patch(row) || row : { ...row, ...patch };
+  }));
+}
+
+/**
+ * The calls to the fake CLI since reset() that DO something: not the listing, and not the read-only `claude -p /context` the panel makes for
+ * its context ring (no session is touched: `--no-session-persistence`). `{ at, args }` each.
+ */
+const actionCallsSinceReset = () => callsSinceReset().filter((c) => c.args[0] !== 'agents' && !(c.args[0] === '-p' && c.args[1] === '/context'));
 
 /** How many times Familiar has asked the fake CLI for the session list (every poll and refresh does). */
 const agentsCalls = () => cliCalls().filter((c) => c.args[0] === 'agents').length;
@@ -282,14 +329,31 @@ const isDefaultBackground = (rows) => {
 };
 
 /**
+ * Moves the keyboard focus out of the sidebar. A VS Code tree view takes the focus back when a redraw ends while it still counts as
+ * focused (TreeView.doRefresh), and it learns of a blur only through a zero-delay timer: a redraw that ends just as a quick input or
+ * input box opens closes that box ("the focus is on DIV.monaco-list, the quick input shows ''", CI 2026-12-23).
+ */
+async function leaveSidebar() {
+  await waitFor('the focus to leave the sidebar', () => cdp.evaluate(() => {
+    // A DOM blur, not a focus command: "Focus Active Editor Group" can leave the focus where it is when the group has no editor to take it.
+    const inSidebar = () => Boolean(document.activeElement && document.activeElement.closest('.part.sidebar'));
+    if (inSidebar()) document.activeElement.blur();
+    // Answered after the page's zero-delay timers, so the view has heard of the blur, or a redraw has taken the focus back.
+    return new Promise((resolve) => setTimeout(() => resolve(!inSidebar()), 0));
+  }));
+}
+
+/**
  * Gives a test the starting state: fixture sessions, default settings, no search, no open quick input, no notice, and
- * a refresh that has reached the screen.
+ * a refresh that has reached the screen, with the focus outside the sidebar (leaveSidebar).
  */
 async function reset() {
   await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
   await vscode.commands.executeCommand('notifications.clearAll');
   // A test that hovered a row or pressed a button leaves the mouse there; the next test starts with it parked off the sidebar.
   await workbench.parkMouse(cdp);
+  // A panel of an earlier test (a webview tab) would keep polling and writing into the next test's fake machine.
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   for (const terminal of vscode.window.terminals) terminal.dispose();
   for (const child of children) child.kill();
   // Empty the two folders, do not remove them: a watcher may hold them, and Windows then refuses the removal (ENOTEMPTY, CI run 50683807130).
@@ -298,6 +362,7 @@ async function reset() {
   fs.cpSync(CLAUDE_BACKUP, fixture.configDir, { recursive: true, preserveTimestamps: true });
   await removeTreeAsync(PENDING_FILE);
   await removeTreeAsync(fixture.panelLog);
+  await removeTreeAsync(ATTACH_LOG);
   writeState(initialState);
   for (const key of settingKeys().filter((k) => !LAUNCHER_SETTINGS.has(k))) await familiar().update(key, undefined, vscode.ConfigurationTarget.Global);
   await vscode.commands.executeCommand('familiar.clearSearch');
@@ -309,10 +374,11 @@ async function reset() {
     if (isDefaultBackground(rows) && JSON.stringify(sections) === JSON.stringify(DEFAULT_SECTIONS)) return true;
     throw new Error(`sections ${JSON.stringify(sections)}, Background rows ${JSON.stringify(rows.map((r) => r.text))}`);
   });
+  await leaveSidebar();
 }
 
 module.exports = {
-  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
+  leaveSidebar, attachLog, setAgent, fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, actionCallsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
   cdp: () => cdp,
   rows: (title) => workbench.paneRows(cdp, title),
   titles,

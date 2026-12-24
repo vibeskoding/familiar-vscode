@@ -5,6 +5,7 @@ const vscode = require('vscode');
 const notify = require('./notify');
 const { host, ids, model, sources, tasks, text, trash, util } = require('../core');
 const { cliMessage, jobCwd } = require('./cli');
+const { queuedLine } = require('../core/session-events');
 
 const RESTORE = 'Restore';
 const DELETE = 'Delete';
@@ -21,7 +22,7 @@ const RECENT_LIST_MS = 1000;
 const trashLine = (files, root) => `${files} file(s) move to Familiar's trash (${root}); ${RESTORE_COMMAND_TITLE} brings them back:`;
 
 /** True while the row's process runs anywhere: a background pid, a terminal, or a chat panel here or in another window. */
-const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || r.pid);
+const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || model.hasPid(r) || model.isLiveJob(r));
 
 /** Where a running row lives, for the refusal message. */
 function whereRuns(r) {
@@ -40,7 +41,7 @@ function blockReason(rows, title) {
 const onlyStoppable = (running) => running.every((r) => r.kind === 'background' && !r.inPanel && !r.inOtherWindow && ids.isJobId(r.id));
 
 /** True while a row listed after a stop still has a live process: a chat panel, or a pid that still answers (a listing may be a moment old). */
-const stillRuns = (r) => Boolean(r.inPanel || r.inOtherWindow || (r.pid && host.alive(r.pid)));
+const stillRuns = (r) => Boolean(r.inPanel || r.inOtherWindow || (model.hasPid(r) && host.alive(r.pid)));
 
 /** Identity of a plan item: what is moved to the trash. */
 const itemKey = (item) => `${item.kind}:${item.rel}`;
@@ -84,7 +85,7 @@ function restoreFailure(e) {
  * The deletion flow. `deps`: agents (AgentsSource), handing (Set of the sessions this window is opening or moving: `Handoff.handing`),
  * acquireLock(sessionId) (the cross-window session lock: a release function, or undefined when another window holds it), cwdFor(s), runClaude(args, cwd), confirm(message, detail, button) (one question, true
  * only when the button was chosen), stopJob(row) (stops a job and waits for it to end), forget(s) (drop groups and archive marks),
- * refresh(), and optionally claim(s) (cancels a waiting Dismiss).
+ * refresh(), and optionally claim(s) (cancels a waiting Dismiss) and queuedOf(sessionId) (the messages held for its chat tab).
  */
 class Deletion {
   constructor(deps) {
@@ -115,7 +116,7 @@ class Deletion {
   async removeRows(rows) {
     for (const r of rows.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
       if (!await sources.jobSharesFolder(host.configDir(), r.id)) continue;
-      await this.deps.runClaude(['rm', r.id], jobCwd(this.deps.cwdFor(r))).catch(() => undefined);
+      await this.deps.runClaude(['rm', r.id], await jobCwd(this.deps.cwdFor(r))).catch(() => undefined);
     }
   }
 
@@ -126,7 +127,7 @@ class Deletion {
    */
   async isRunning(sessionId, freshness = {}) {
     const asked = freshness.startedAfter === undefined ? freshness : { ...freshness, startedAfter: Date.now() };
-    return (await this.liveRows(sessionId, asked)).some((r) => r.pid && host.alive(r.pid));
+    return (await this.liveRows(sessionId, asked)).some((r) => model.hasPid(r) && host.alive(r.pid));
   }
 
   /**
@@ -162,10 +163,15 @@ class Deletion {
     }
     const plan = await this.plan(s, rows, title);
     if (!plan) return;
-    const details = [this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE];
+    const details = [this.queuedNote([s]), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE].filter(Boolean);
     if (!await this.deps.confirm(`Delete "${title}"?`, details.join('\n'), DELETE)) return;
     if (this.deps.claim) await this.deps.claim(s);
     await this.execute(s, rows, plan, title);
+  }
+
+  /** The line about the queued messages of the sessions to delete, or undefined. O(sessions). */
+  queuedNote(sessions) {
+    return queuedLine(sessions.reduce((n, s) => n + (this.deps.queuedOf ? this.deps.queuedOf(s.sessionId) : 0), 0));
   }
 
   /** True while this window is opening or moving `sessionId` (the hand-off flows of Open and Move; `deps.handing`). */
@@ -201,7 +207,7 @@ class Deletion {
     const plan = await this.plan(s, rows, title);
     if (!plan) return;
     const guard = await tasks.checkStopAll(running);
-    const details = [guard && tasks.lossNote(guard), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE].filter(Boolean);
+    const details = [guard && tasks.lossNote(guard), this.queuedNote([s]), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE].filter(Boolean);
     if (!await this.deps.confirm(`Stop and delete "${title}"?`, details.join('\n'), STOP_AND_DELETE)) return;
     if (this.deps.claim) await this.deps.claim(s);
     const { release, why } = await this.holdSession(s, title);
@@ -246,7 +252,7 @@ class Deletion {
     }
     const checked = await this.replan(s, title, before, rows);
     if (checked.problem) {
-      notify.warn(`"${title}" is stopped but was not deleted: ${checked.problem}. Run Delete… again to see what it holds now.`);
+      notify.warn(`"${title}" is stopped but was not deleted: ${checked.problem}. Run Delete Session… again to see what it holds now.`);
       return undefined;
     }
     return { ...checked, stoppedAt };
@@ -386,7 +392,7 @@ class Deletion {
     const more = planned.length > MAX_TITLES_SHOWN ? [`and ${planned.length - MAX_TITLES_SHOWN} more`] : [];
     const stopLine = stops ? [`${stops} of them run in Background and are stopped first: each process ends after its current step is interrupted.`] : [];
     const kept = folder ? `Only the conversations are deleted: the folder ${folder} and its files stay.` : 'Only the conversations are deleted: no folder or project file is touched.';
-    return [...stopLine, ...tasks.batchLossLines([...busy.values()]), trashLine(files, planned[0].plan.trashRoot), ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
+    return [...stopLine, ...tasks.batchLossLines([...busy.values()]), ...[this.queuedNote(planned.map((i) => i.s))].filter(Boolean), trashLine(files, planned[0].plan.trashRoot), ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
   }
 
   /**

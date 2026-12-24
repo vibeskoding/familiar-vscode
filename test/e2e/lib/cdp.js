@@ -41,7 +41,12 @@ class Cdp {
   /** Connects to the workbench page of the window on `port`. */
   static async connect(port, timeoutMs = CONNECT_TIMEOUT_MS) {
     const page = await findWorkbench(port, timeoutMs);
-    const socket = new WebSocketClient(page.webSocketDebuggerUrl);
+    return Cdp.connectUrl(page.webSocketDebuggerUrl);
+  }
+
+  /** Connects to any DevTools target by its WebSocket URL (a webview's frame, for example). */
+  static async connectUrl(url) {
+    const socket = new WebSocketClient(url);
     await bounded('the DevTools socket to open', new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve, { once: true });
       socket.addEventListener('error', () => reject(new Error('cannot open the DevTools socket')), { once: true });
@@ -49,7 +54,18 @@ class Cdp {
     return new Cdp(socket);
   }
 
+  /** Calls `fn(params)` for every protocol event `method` (after `Runtime.enable`, the contexts of the page's frames, for example). */
+  on(method, fn) {
+    if (!this.listeners) this.listeners = new Map();
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(fn);
+  }
+
   onMessage(message) {
+    if (message.method && this.listeners && this.listeners.has(message.method)) {
+      for (const fn of this.listeners.get(message.method)) fn(message.params);
+      return;
+    }
     const call = this.pending.get(message.id);
     if (!call) return;
     this.pending.delete(message.id);
@@ -92,11 +108,14 @@ class Cdp {
     return this.send('Input.insertText', { text });
   }
 
-  /** Presses and releases one key (a `key` such as `Enter` or `ArrowDown`, with its Windows virtual key code). */
+  /**
+   * Presses and releases one key (a `key` such as `Enter` or `ArrowDown`, with its Windows virtual key code). Both events are sent before
+   * either is answered, so the key-up goes where the key-down went: Enter in a quick pick can move the focus into a webview, and DevTools
+   * never answers a key event whose webview is hidden before it has handled it (CI 2026-12-23, "Input.dispatchKeyEvent timed out").
+   */
   async press(key, code) {
     const base = { key, code: key, windowsVirtualKeyCode: code };
-    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await Promise.all(['rawKeyDown', 'keyUp'].map((type) => this.send('Input.dispatchKeyEvent', { type, ...base })));
   }
 
   /** One left click at viewport point (`x`, `y`), as a mouse does: move, press, release. */
@@ -112,4 +131,9 @@ class Cdp {
   }
 }
 
-module.exports = { Cdp };
+/** The DevTools targets of the window on `port`: `{ type, url, title, webSocketDebuggerUrl }`. */
+async function listTargets(port) {
+  return (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })).json();
+}
+
+module.exports = { Cdp, listTargets };

@@ -1,8 +1,9 @@
 'use strict';
 // Familiar: every Claude Code session in one accordion (Projects with Chat Panel on top, Background, Archived).
-// A click opens the session in the Claude Code chat panel (a terminal when that extension is missing). Closing a chat
-// tab keeps its session running in the background; opening it again hands it back to the panel. A session of another
-// folder can be moved into this project (this window's folder), so the panel can resume it.
+// A click, Open and every notification button open the session in the Familiar panel (a tab of this window), whatever its folder.
+// Two features each have their own setting (switches.js): Open in Terminal (on by default), and the hand-off to the chat
+// panel of the Claude Code extension (Retry in Chat Panel, Send to Background; closing a chat tab keeps its session running in
+// the background, opening one hands it back). A session of another folder can be moved into this project (this window's folder).
 // It calls only documented CLIs (`claude agents --json --all`, `attach`, `stop`, `rm`, `respawn`, `logs`, `--bg`,
 // `--resume`), reads Claude Code's session files and the summary fields of agent-view job state files, and never reads
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
@@ -22,15 +23,27 @@ const { Moving } = require('./moving');
 const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
+const { ClaudeHold } = require('./claude-hold');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
+const { createStatusIcons } = require('./status-icons');
 const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
+const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
+const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
+const { ChatPanels } = require('./panel');
+const { SessionPicker } = require('./session-picker');
+const terminalCards = require('./terminal-cards');
+const { SessionEvents, TYPES, REASONS } = require('../core/session-events');
+const { SessionWatch } = require('./session-watch');
+const watchAllSessions = require('./watch-all');
+const { PanelInput } = require('./input');
+const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
-const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
-const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
+const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
+const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
 const MIB = 1024 * 1024;
@@ -75,6 +88,7 @@ function folderUri(p) {
 let teardownCurrent = () => undefined;
 
 function activate(context) {
+  warmClaudePath().catch(() => undefined);
   const life = new Lifecycle();
   const health = new CliHealth(life);
   const store = new Store(context.globalState);
@@ -87,23 +101,29 @@ function activate(context) {
   const registry = new windows.WindowRegistry(path.join(context.globalStorageUri.fsPath, 'windows.json'));
   const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid) });
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
+  // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
+  const sessionEvents = new SessionEvents();
   const runClaude = async (args, cwd) => {
     try {
       const out = await host.run(claudePath(), args, { cwd });
       health.observe();
+      if (args[0] === 'rm') sessionEvents.jobRemoved(args[1]);
       return out;
     } catch (e) {
       health.observe(e);
       throw e;
+    } finally {
+      sessionEvents.changed();
     }
   };
   /**
    * `claude <verb> <job id>`; the id goes straight into argv, so anything but a hex job id is refused before any spawn. The
    * command names its job by id, so one whose folder is gone (renamed or deleted) runs from the home folder.
    */
-  const runJob = (verb, id, cwd) => (ids.isJobId(id)
-    ? runClaude([verb, id], jobCwd(cwd))
-    : Promise.reject(new Error('the background session has no valid id')));
+  const runJob = async (verb, id, cwd) => {
+    if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
+    return runClaude([verb, id], await jobCwd(cwd));
+  };
   // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`. Reload Window or deactivation kills it (`life.signal`).
   const probe = new CliProbe({
     life,
@@ -128,14 +148,14 @@ function activate(context) {
     setSessions(rows) { data.sessions = stableRows(data.sessions, rows); },
     setProjects(rows) { data.projects = stableRows(data.projects, rows); },
     // Everything besides the two lists that the rows are built from; the views rebuild when this string changes (views.js `inputKey`).
-    stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys()]),
+    stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys(), panels.openIds()]),
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
     // removal is waiting for its restore window is hidden everywhere (Background, the badge, the batch actions).
     // A stopped job of a conversation that Claude Code continued in a newer session after compacting it is superseded: hidden here,
     // shown grey ("continued") in Projects. Known only once Projects has listed the transcripts.
     background: () => {
       const superseded = new Set(data.projects.filter((p) => p.continued).map((p) => p.sessionId));
-      return data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)
+      return data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !model.hasPid(s)) && !removals.hides(s)
         && !(superseded.has(s.sessionId) && !model.isRunningJob(s)));
     },
     // Every process of a chat panel, here or in another window. Background lists the ones that are chats (model.isOpenChat), view
@@ -156,12 +176,51 @@ function activate(context) {
     }),
     // Retry in Chat Panel shows only for a session the chat panel refused since its last activity.
     retryable: (s) => panelRefused(context.globalState.get(UNRESOLVABLE_KEY), s),
+    // A session with a tab in this window's Familiar panel: the registry of ChatPanels decides (a mark on the row, not a state).
+    inFamiliarPanel: (s) => Boolean(s && s.sessionId) && panels.has(s.sessionId),
     // The Chat Panel group of Projects carries Familiar's own mark in orange (one file per theme brightness).
     chatPanelIcon: context.extensionPath ? {
       light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-light.svg')),
       dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-dark.svg')),
     } : undefined,
+    // The bullet images (media/status): Uris only, no file is read here.
+    statusIcon: createStatusIcons(context.extensionPath),
   };
+  // The Familiar chat panel (E2): one webview tab per session. Its titles and buttons follow the views' redraws.
+  const panelInput = new PanelInput({
+    life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
+    onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
+    onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
+  });
+  // History lists the saved conversations of every folder, from a source of its own (a source's caches hold only what its last listing saw).
+  const historySource = new projects.ProjectsSource({ configDir: host.configDir() });
+  // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
+  const starter = {
+    available: true,
+    start: (cwd, isCancelled, args) => panelNewchat.startSession({
+      cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectoryWithin, sleep: (ms) => life.sleep(ms), isCancelled,
+    }),
+  };
+  const sessionWatch = new SessionWatch({
+    events: sessionEvents, life, configDir: host.configDir(), list: () => agents.list({ maxAgeMs: 0 }),
+    sessionOfJob: (jobId) => (data.sessions.find((s) => s.id === jobId) || {}).sessionId,
+  });
+  const panels = new ChatPanels({
+    sessionEvents, goneReason: (state) => sessionWatch.goneReason(state),
+    context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
+    jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
+    index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
+  });
+  // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
+  const sessionPicker = new SessionPicker({
+    list: () => panels.sessions.historyList(),
+    rowOf: (entry) => [...data.visible(), ...data.projects].find((s) => s.sessionId === entry.sessionId) || { sessionId: entry.sessionId, cwd: entry.cwd, name: entry.label },
+    open: (entry) => panels.open({ sessionId: entry.sessionId, name: entry.label, cwd: entry.cwd }),
+    run: (command, row) => vscode.commands.executeCommand(command, { session: row }),
+    iconOf: (row) => data.statusIcon(model.iconNameOf(row, { folders: folders(), archived: row.kind === 'background' && data.archived(row, store.get()) })),
+  });
+  const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
+  const watch = watchAllSessions.register({ context, cfg, panels, life, configDir: host.configDir() });
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -177,7 +236,11 @@ function activate(context) {
   const views = Object.fromEntries(Object.entries(providers).map(([k, p]) => [k,
     vscode.window.createTreeView(`familiar.${k}`, treeOptions(k, p))]));
   for (const [k, p] of Object.entries(providers)) p.isVisible = () => views[k].visible === true;
-  const redraw = () => Object.values(providers).forEach((p) => p.changed());
+  const redraw = () => {
+    Object.values(providers).forEach((p) => p.changed());
+    panels.sync();
+    sessionPicker.refresh().catch(() => undefined);
+  };
   const anyVisible = () => Object.values(views).some((v) => v.visible);
   // The project scan feeds Projects and Search, so it runs only while one of those two is on screen.
   const projectsWanted = () => views.projects.visible || views.search.visible;
@@ -185,14 +248,14 @@ function activate(context) {
   // ---------- refresh ----------
   const announceWaiting = () => {
     const snapshot = store.get();
-    const now = data.background().filter((s) => model.stateOf(s) === 'waiting' && !data.archived(s, snapshot));
+    const now = data.background().filter((s) => model.needsUser(s) && !data.archived(s, snapshot));
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
-      notify.info(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
-        .then((c) => { if (c === 'Open' && !life.disposed) handoff.openWithoutStopping(s); });
+      notify.attention(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
+        .then((c) => { if (c === 'Open' && !life.disposed) handoff.open(s); });
     }
   };
 
@@ -244,7 +307,7 @@ function activate(context) {
       dropClearedArchiveMarks();
       rememberPanel();
       // After the notice, so the count it reports is the one read before the move, and after the store snapshot of announceWaiting().
-      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && s.pid));
+      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && model.hasPid(s)));
       first = false;
     } catch (e) {
       health.observe(e);
@@ -304,6 +367,8 @@ function activate(context) {
     redraw,
     describe: cliMessage,
     status,
+    events: sessionEvents,
+    queuedOf: (sessionId) => panels.queuedCount(sessionId),
     windowMs: restoreWindowMs(process.env, { allowEnv: context.extensionMode !== vscode.ExtensionMode.Production }),
   });
   /** Any use of a session cancels its waiting Dismiss: the one hook, called where the work happens. */
@@ -404,8 +469,19 @@ function activate(context) {
   };
 
   // ---------- open / move ----------
+  /**
+   * New chat in the Familiar panel: the one small interface New Session uses while the Claude Code panel is off. `folder` (optional)
+   * is where the session starts; it goes to the panel, whose starter (epic E7) places the session, and the panel opens a draft tab now.
+   */
+  const openNewInFamiliar = (folder) => panels.openNew(folder);
+
+  /** New Session in this window's folder: the Familiar panel, or with familiar.officialPanel.enabled on, the Claude Code panel (a terminal when that extension is missing). */
   const openNewChat = async () => {
     if (!requireTrust('New Session')) return;
+    if (!switches.isOfficialPanelOn()) {
+      await openNewInFamiliar(folders()[0]);
+      return;
+    }
     if (!hasClaudeExtension()) {
       terminals.open(`new:${Date.now()}`, 'claude', [], folders()[0]);
       return;
@@ -427,11 +503,13 @@ function activate(context) {
   const stopJob = createStopJob({ runJob, cwdFor, agents, life, timeoutMs: EXIT_TIMEOUT_MS });
   const handoff = new Handoff({
     life, agents, data, stopJob, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick, claim,
+    openInFamiliarPanel: (s) => panels.open(s),
     askTimeoutMs: notify.CONFIRM_TIMEOUT_MS,
     moveHere: (s, options) => moving.run(s, options),
     moveToFolder: (s, options) => moving.runToFolder(s, options),
     acquireLock: (sessionId) => lock.acquire(sessionId),
   });
+  panels.composer.claudeHold = new ClaudeHold({ handoff, agents, life });
   const tabs = new Tabs({ data, handoff, tick });
 
   // ---------- requests from other windows ----------
@@ -443,7 +521,7 @@ function activate(context) {
   };
 
   const requestDeps = {
-    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.openWithoutStopping(s),
+    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.open(s),
   };
 
   /** Requests from other windows are ignored in Restricted Mode and picked up after trust is granted. */
@@ -466,13 +544,22 @@ function activate(context) {
       const hit = data.visible().find((s) => s.inPanel && s.name === tab.label && filter(s));
       if (hit) return hit;
     }
-    const items = data.visible().filter(filter).map((s) => ({ label: model.labelOf(s), description: model.describe(s), s }));
+    const snapshot = store.get();
+    const items = data.visible().filter(filter).map((s) => ({
+      label: model.labelOf(s), description: model.describe(s), s,
+      iconPath: data.statusIcon(model.iconNameOf(s, { folders: folders(), archived: s.kind === 'background' && data.archived(s, snapshot) })),
+    }));
     if (!items.length) {
       notify.info('No matching session.');
       return undefined;
     }
     const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Session' });
-    return chosen && chosen.s;
+    if (!chosen) return undefined;
+    // The list was made when the pick opened: a session deleted or dismissed since is not acted on.
+    const key = model.keyOf(chosen.s);
+    const current = data.visible().find((s) => model.keyOf(s) === key);
+    if (!current) notify.info(`"${model.labelOf(chosen.s)}" is no longer listed.`);
+    return current;
   };
 
   const act = async (args, cwd, done) => {
@@ -586,10 +673,12 @@ function activate(context) {
 
   /** Resolves once agent view lists session `sessionId` under `name`, after RENAME_TIMEOUT_MS, or on dispose. */
   const waitForName = async (sessionId, name) => {
+    // The CLI keeps the first 200 characters of a name and the listing cuts at 200 too, so a longer name is compared by its first 200.
+    const stored = text.cleanDisplay(name);
     const end = Date.now() + RENAME_TIMEOUT_MS;
     while (!life.disposed && Date.now() < end) {
       const now = await handoff.recentSessions().catch(() => []);
-      if (now.some((x) => x.sessionId === sessionId && x.name === name)) return;
+      if (now.some((x) => x.sessionId === sessionId && x.name === stored)) return;
       await life.sleep(WAIT_POLL_MS);
     }
   };
@@ -604,7 +693,12 @@ function activate(context) {
     confirm,
     stopJob,
     refresh: refreshEverything,
-    forget: (s) => store.update((st) => { const k = model.keyOf(s); delete st.assign[k]; delete st.archived[k]; delete st.unarchivedAt[k]; }),
+    queuedOf: (sessionId) => panels.queuedCount(sessionId),
+    // Called once a session's files have moved to the trash, by every delete.
+    forget: (s) => {
+      sessionEvents.gone(s.sessionId, REASONS.deleted, { purge: true });
+      return store.update((st) => { const k = model.keyOf(s); delete st.assign[k]; delete st.archived[k]; delete st.unarchivedAt[k]; });
+    },
   });
 
   const moving = new Moving({
@@ -613,6 +707,7 @@ function activate(context) {
   });
 
   const groupActions = new GroupActions({
+    events: sessionEvents, queuedOf: (sessionId) => panels.queuedCount(sessionId),
     confirm, runJob, stopJob, store, isArchived: (s, snapshot) => data.archived(s, snapshot), deletion, moving, refresh: refreshEverything,
   });
 
@@ -637,7 +732,7 @@ function activate(context) {
         await runJob('stop', id, s.cwd).catch(() => undefined);
         // `claude rm` would also delete a worktree of the job's own: such a job stays (stopped) in Background.
         if (await sources.jobSharesFolder(host.configDir(), id)) await runJob('rm', id, s.cwd).catch(() => undefined);
-        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Dismiss when you no longer need it.`);
+        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Dismiss Background when you no longer need it.`);
       }
       status(`renamed to "${name}"`);
     } catch (e) {
@@ -653,7 +748,7 @@ function activate(context) {
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
   const renameBlock = (s) => {
     if (s.inOtherWindow) return `"${model.labelOf(s)}" is open in a chat panel of another window; rename it there.`;
-    if (s.kind !== 'background' && s.pid && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
+    if (s.kind !== 'background' && model.hasPid(s) && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
     return undefined;
   };
 
@@ -679,7 +774,7 @@ function activate(context) {
       tick();
       return;
     }
-    const name = cliName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
+    const name = model.cleanName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
     if (!name || name === model.labelOf(s)) return;
     if (model.stateOf(s) === 'working') {
       notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
@@ -716,7 +811,7 @@ function activate(context) {
    * Restart act without a question). The process is checked against its start key so a reused pid is never hit.
    */
   const kill = async (arg) => {
-    const s = await pick(arg, (x) => bg(x) && x.pid);
+    const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
     if (!s) return;
     try {
       await host.killProcess(s.pid, s.startKey);
@@ -724,10 +819,19 @@ function activate(context) {
     } catch (e) {
       notify.warn(`"${model.labelOf(s)}" was not killed: ${cliMessage(e)}`);
     }
-    tick();
+    sessionEvents.changed();
   };
 
   // ---------- commands ----------
+  /**
+   * A command of a feature that has its own switch. The menus and the Command Palette hide it while the switch is off; this is
+   * the other half, for what still runs it (a keybinding, a task, a `command:` link, an old walkthrough): it is refused with a note
+   * before anything is asked or started. The switch is read when the command runs, so a change applies at once.
+   */
+  function gated(which, run) {
+    return (...args) => (switches.refuseIfOff(which) ? undefined : run(...args));
+  }
+
   const commands = {
     'familiar.refresh': refreshEverything,
     'familiar.newSession': openNewChat,
@@ -736,15 +840,34 @@ function activate(context) {
       const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: 'Start a session here' });
       if (!picked) return;
       const dir = picked[0].fsPath;
-      if (folders().some((f) => path.resolve(f) === path.resolve(dir))) await openNewChat();
+      if (!switches.isOfficialPanelOn()) await openNewInFamiliar(dir);
+      else if (folders().some((f) => path.resolve(f) === path.resolve(dir))) await openNewChat();
       else if (hasClaudeExtension()) await inFolderWindow(dir, { action: 'new' });
       else terminals.open(`new:${Date.now()}`, `claude · ${path.basename(dir)}`, [], dir);
     },
     'familiar.open': async (arg) => { const s = await pick(arg); if (s) await handoff.open(s); },
-    'familiar.openInChatPanel': async (arg) => {
+    'familiar.openPanel': async (arg) => {
+      const s = await pick(arg, (x) => x.sessionId);
+      if (s) await panels.open(s);
+    },
+    'familiar.addDirectory': async (arg) => {
+      if (!requireTrust('Add Directory')) return;
+      const s = await pick(arg, (x) => x.sessionId && bg(x) && model.hasPid(x));
+      if (s) await panels.addDirectory(s);
+    },
+    'familiar.manageDirectory': async (arg) => {
+      const s = await pick(arg, (x) => x.sessionId && bg(x) && model.hasPid(x));
+      if (s) await panels.manageDirectory(s);
+    },
+    'familiar.bookmarks': () => panels.showBookmarks(),
+    'familiar.switchSession': () => sessionPicker.show(),
+    'familiar.panel.focusComposer': () => panels.focusActive('composer'),
+    'familiar.panel.history': () => panels.focusActive('history'),
+    'familiar.openDrawingPreview': (uri) => panels.openDrawingPreview(uri),
+    'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);
-    },
+    }),
     // The batch actions of a folder group: own commands with titles that name the sessions (never the folder on disk).
     'familiar.group.stop': (arg) => batch('stop', arg, (f) => groupActions.stop(f)),
     'familiar.group.kill': (arg) => batch('kill', arg, (f) => groupActions.kill(f)),
@@ -763,8 +886,8 @@ function activate(context) {
       const s = await pick(arg, (x) => model.isElsewhere(x, folders()));
       if (s) await moving.run(s);
     },
-    'familiar.attach': async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); },
-    'familiar.sendToBackground': async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); },
+    'familiar.attach': gated(switches.ATTACH, async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); }),
+    'familiar.sendToBackground': gated(switches.OFFICIAL_PANEL, async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); }),
     'familiar.rename': rename,
     'familiar.moveToGroup': async (arg) => {
       const s = await pick(arg, bg);
@@ -800,13 +923,13 @@ function activate(context) {
     },
     // Stop, Kill and Restart of one session act at once: choosing them is the decision (the conversation is kept).
     'familiar.stop': async (arg) => {
-      const s = await pick(arg, (x) => bg(x) && x.pid);
+      const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
       if (s) await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
     },
     'familiar.kill': kill,
     'familiar.respawn': async (arg) => {
       if (!requireTrust('Restart')) return;
-      const s = await pick(arg, (x) => bg(x) && x.pid);
+      const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
       if (s) await claim(s);
       if (s) await actOnJob('respawn', s, `restarted "${model.labelOf(s)}"`);
     },
@@ -876,18 +999,27 @@ function activate(context) {
       [`familiar.expandAll.${v}`, () => { providers[v].setExpanded(true); syncExpandContext(); }],
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),
+    ...terminal.commands,
+    ...watch.commands,
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
+    'familiar.reportIssue': () => reporter.show(),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {
       if (requireTrust('Open Agent View')) terminals.open('agentView', 'claude agents', ['agents'], folders()[0]);
     },
   };
 
+  const reporter = new Reporter({ context, probe, panels });
+  panels.reporter = reporter;
+
   const teardown = () => {
+    reporter.dispose();
     life.dispose();
     registry.remove(process.pid).catch(() => undefined);
     searching.closeBox();
     terminals.dispose();
+    panels.dispose();
+    panelInput.dispose();
     Object.values(providers).forEach((p) => p.dispose());
   };
   teardownCurrent = teardown;
@@ -895,24 +1027,47 @@ function activate(context) {
   const onConfigChanged = (e) => {
     if (e.affectsConfiguration('familiar.searchIndexMaxMB')) searchIndex.setLimits(indexLimits());
     if (e.affectsConfiguration('familiar.background.groupBy')) syncGroupingContext();
-    if (e.affectsConfiguration('familiar.claudePath')) probe.start();
+    if (e.affectsConfiguration('familiar.claudePath')) {
+      forgetClaudePath();
+      probe.start().then(() => terminal.apply());
+    }
+    terminal.onConfigChanged(e);
+    watch.onConfigChanged(e);
+    if (e.affectsConfiguration(`familiar.${REPORT_SETTING}`)) reporter.apply();
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 
-  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, fn));
+  /** Read every list again after a change: the agents list, and the saved conversations when a view or a chat tab shows them. */
+  const onSessionEvent = (event) => {
+    if (event.type === TYPES.jobRemoved) return;
+    forceFresh = true;
+    tick();
+    if (projectsWanted() || panels.size) projectsLoop.trigger();
+  };
+  context.subscriptions.push(sessionEvents.subscribe(onSessionEvent), ...sessionWatch.start());
+
+  // The commands the user runs are the steps of a problem report; reporting itself is not one.
+  const stepped = (id, fn) => (...args) => {
+    if (id !== 'familiar.reportIssue') notify.step(`command:${id}`);
+    return fn(...args);
+  };
+  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, fn)));
   context.subscriptions.push(
+    ...panels.register(),
     ...Object.values(views),
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),
     vscode.window.tabGroups.onDidChangeTabs((e) => tabs.onTabs(e)),
     vscode.window.onDidChangeWindowState((w) => { if (w.focused) consumePending(); }),
+    // The bullet images depend on the theme (status-icons.js).
+    vscode.window.onDidChangeActiveColorTheme(() => redraw()),
     vscode.workspace.onDidChangeConfiguration(onConfigChanged),
     vscode.workspace.onDidChangeWorkspaceFolders(() => refreshAll()),
-    vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); panels.refreshAll(); }),
     { dispose: teardown },
   );
   removals.start().catch(() => undefined);
-  probe.start();
+  probe.start().then(() => terminal.apply());
   refreshAll();
   consumePending();
   syncExpandContext();
@@ -926,7 +1081,7 @@ function activate(context) {
     if (life.disposed) return;
     recovered = true;
     // Recovery is the same thing as continuing in Background on close: it follows the same setting.
-    for (const s of cfg().get('keepOnClose') && isTrusted() ? seen : []) {
+    for (const s of switches.isOfficialPanelOn() && cfg().get('keepOnClose') && isTrusted() ? seen : []) {
       const live = data.sessions.some((x) => x.sessionId === s.sessionId && (x.inPanel || x.inOtherWindow || x.kind === 'background'));
       if (!live && s.cwd) handoff.toBackground({ ...s, pid: undefined }, s.name, s.status === 'busy');
     }

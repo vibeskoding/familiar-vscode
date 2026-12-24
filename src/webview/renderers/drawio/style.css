@@ -1,0 +1,20 @@
+/* The page picker of a draw.io file with several pages. */
+.rnd-paged {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--familiar-history-gap);
+}
+
+.rnd-pages {
+  max-width: 100%;
+  font: inherit;
+  font-size: var(--familiar-tx-small-size);
+  color: var(--familiar-fg);
+  background: var(--familiar-widget-bg);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+}
+
+.rnd-pages:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}

@@ -1,12 +1,16 @@
 'use strict';
 // Runs inside the VS Code window that capture.js opens (the extension host entry, like test/e2e/suite/index.js): puts the synthetic
 // sessions of the end-to-end fixture into a few states, shows one scene at a time and saves it as a PNG in FAMILIAR_SCREENSHOTS_OUT.
-// Only the Familiar side bar (with the activity bar) or the notification is cropped, so the stand-in of the chat panel extension and
-// any path of this machine stay out of the pictures; the fixture folders are named `alpha` and `beta`.
-// Complexity: a fixed number of scenes, each O(rows drawn).
+// Pictures: the side bar with every state, the chat panel (dark and light) and an approval card. Only the Familiar side bar (with the
+// activity bar) or the panel's editor area is cropped, and a picture is refused when it would show a path of this machine.
+// Complexity: a fixed number of scenes, each O(rows or transcript items drawn).
 const fs = require('fs');
 const path = require('path');
+const vscode = require('vscode');
 const session = require('../../test/e2e/lib/session');
+const records = require('../../test/e2e/lib/records');
+const { PanelPage, panelTabs, cwdOf } = require('../../test/e2e/lib/panel');
+const { LOGIN, makeIdle } = require('../../test/e2e/lib/panel-fixture');
 const { waitFor } = require('../../test/e2e/lib/wait');
 const { MINUTE_MS, HOUR_MS } = require('../../test/e2e/fixtures/data');
 
@@ -17,9 +21,25 @@ const SIDEBAR_WIDTH = 480;
 const ACTIVITY_BAR_WIDTH = 48;
 const STATUS_BAR_HEIGHT = 22;
 const SCENE_HEIGHT = 400;
-const PROJECTS_HEIGHT = 520;
-const QUESTION = 'which is not open in this window';
-const TOAST_PADDING = 12;
+const PANEL_WIDTH = 760;
+const CHAT_HEIGHT = 800;
+const APPROVAL_HEIGHT = 900;
+const CARD_FOLDER = '~/work/alpha/src/billing';
+const PICK_FOLDER = 'Choose the folder for the new session';
+const NEW_SESSION_NAME = 'Round invoice totals';
+const HOOK_PID = 4242;
+const NS_PER_MS = 1000000n;
+const DARK_THEME = 'Default Dark Modern';
+const LIGHT_THEME = 'Default Light Modern';
+
+const QUESTION_ASKED = 'The login works locally but fails after the redirect. Why?';
+const ANSWER = [
+  'The session cookie had no `SameSite` attribute, so the browser dropped it on the redirect. The fix sets it when the cookie is created.',
+  '```mermaid\nflowchart LR\n  A[Sign in] --> B[Check password]\n  B --> C[Set cookie]\n  C --> D[Redirect]\n```',
+  "```js\nres.cookie('session', token, {\n  httpOnly: true,\n  secure: true,\n  sameSite: 'lax',\n});\n```",
+  '| Flag | Before | After |\n|---|---|---|\n| `HttpOnly` | yes | yes |\n| `Secure` | no | yes |\n| `SameSite` | not set | `lax` |',
+  'The **14 auth tests** pass.',
+].join('\n\n');
 
 // Sessions added to the fixture so that Background shows every state: one that needs an answer, one that is done, one that stopped.
 const WAITING = { id: 'f6a7b8c9', sessionId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Migrate the orders schema', state: 'blocked', alive: true, ageMs: 12 * MINUTE_MS, detail: 'Waiting for an answer', reply: 'The migration is ready to run.' };
@@ -128,97 +148,177 @@ async function addSessions() {
   });
 }
 
+/** Refuses to save a picture that would show a path of this machine: the pictures go into a public repository. O(text drawn). */
+async function assertNoRealPath(page) {
+  const workbenchText = await cdp().evaluate(() => document.body.innerText);
+  const text = page ? `${workbenchText}\n${await page.pageText()}` : workbenchText;
+  const real = [session.fixture.work, session.fixture.root, '/home/', '/Users/', ':\\Users\\'];
+  const leak = real.find((p) => text.includes(p));
+  if (leak !== undefined) throw new Error(`a real path (entry ${real.indexOf(leak)}) is drawn: not saved`);
+}
+
+const parkMouse = () => cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+const blur = () => cdp().evaluate(() => document.activeElement && document.activeElement.blur());
+
+async function clearNotices() {
+  await vscode.commands.executeCommand('notifications.clearAll');
+  await waitFor('no notice on screen', async () => (await session.toasts()).length === 0);
+}
+
+/**
+ * The approval card names the file and its folder (cut when long) by absolute path, which here lies in this checkout: shows the demo
+ * folder under `~` instead, as the panel's header does. Only text in the page is changed. O(cards drawn).
+ */
+function hidePaths(page) {
+  return page.inner((d, w, folder, root) => {
+    for (const span of d.querySelectorAll('#crd .crd-meta span:first-child')) span.textContent = folder;
+    for (const input of d.querySelectorAll('#crd .crd-input')) input.textContent = input.textContent.split(root).join('~');
+  }, CARD_FOLDER, session.fixture.root);
+}
+
+/** Saves the editor area (the panel's tab and page) as `<name>.png`. */
+async function savePanel(name, page) {
+  await clearNotices();
+  await parkMouse();
+  await layoutStable();
+  await hidePaths(page);
+  await assertNoRealPath(page);
+  const clip = await cdp().evaluate(() => {
+    const r = document.querySelector('.part.editor').getBoundingClientRect();
+    return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
+  });
+  await save(name, clip);
+}
+
+/** Gives the window the shape of a panel picture: the side bar closed and the editor area `height` tall. */
+async function framePanel(height) {
+  await vscode.commands.executeCommand('workbench.action.closeSidebar');
+  await resize(ACTIVITY_BAR_WIDTH + PANEL_WIDTH, (await activityBarTop()) + height + STATUS_BAR_HEIGHT);
+}
+
+const diagramSource = (page) => page.inner((d) => {
+  const img = d.querySelector('#tx-rows img[src^="data:image/svg+xml"]');
+  return img && img.complete && img.naturalWidth ? img.src : '';
+});
+
+/** Switches the colour theme and waits until the panel page has drawn its diagram again in it. */
+async function setTheme(theme, kind, page) {
+  const before = await diagramSource(page);
+  await vscode.workspace.getConfiguration('workbench').update('colorTheme', theme, vscode.ConfigurationTarget.Global);
+  await page.wait(`the panel to be ${kind}`, (d, w, wanted) => d.body.classList.contains(wanted), `vscode-${kind}`);
+  await waitFor('the diagram drawn in the new theme', async () => {
+    const now = await diagramSource(page);
+    return now && now !== before;
+  });
+}
+
+/** An assistant text record without a model name, so the composer shows no stand-in model. */
+const reply = (t, text) => t.add('assistant', { message: { role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 18400, output_tokens: 320 } } });
+
+/** A tool call without a model name, and its result when one is given. */
+function toolCall(t, id, name, input, result) {
+  t.add('assistant', { message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+  if (result !== undefined) t.add('user', { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result }] } });
+}
+
+/**
+ * Starts a session from the panel (New session), which gives it the approval hook of the shipped defaults, names it `name`, writes its
+ * transcript with `build` and leaves only its tab open. Resolves `{ started, spool }`: its row and the hook's spool folder. O(records).
+ */
+async function startPanelSession(name, build) {
+  const before = newestSession()?.id;
+  const opened = await PanelPage.open(LOGIN);
+  await opened.click('#new-chat');
+  await session.choose('alpha', 'alpha', { prompt: PICK_FOLDER });
+  opened.close();
+  await waitFor('the new session and its tab', () => newestSession()?.id !== before && panelTabs().length === 2);
+  await vscode.window.tabGroups.close(panelTabs().find((t) => t.label === LOGIN.name).tab);
+  const spool = await waitFor('the approval spool folder of the new session', spoolOfLastStart);
+  const started = newestSession();
+  session.setAgent(started.id, { name });
+  records.writeSession(session.fixture, started, cwdOf(LOGIN), build);
+  return { started, spool };
+}
+
+/** The chat panel with a diagram, a code block and a table, in the dark and in the light theme. */
+async function chatScenes() {
+  await framePanel(CHAT_HEIGHT);
+  const { started } = await startPanelSession(LOGIN.name, (t) => {
+    t.user(QUESTION_ASKED);
+    toolCall(t, 'toolu_read', 'Read', { file_path: path.join(cwdOf(LOGIN), 'src', 'auth', 'login.js') }, 'export function login() {}');
+    toolCall(t, 'toolu_test', 'Bash', { command: 'npm test -- auth', description: 'Run the auth tests' }, '14 tests passed');
+    reply(t, ANSWER);
+  });
+  makeIdle(started);
+  await session.settle();
+  const page = await PanelPage.connect('');
+  await waitFor('the diagram', () => diagramSource(page));
+  await savePanel('chat-panel', page);
+  await setTheme(LIGHT_THEME, 'light', page);
+  await savePanel('chat-panel-light', page);
+  await setTheme(DARK_THEME, 'dark', page);
+  page.close();
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+}
+
+/** The spool folder of the approval hook of the session the panel just started (see test/e2e/suite/panel-cards.e2e.js). */
+function spoolOfLastStart() {
+  const start = session.actionCallsSinceReset().filter((c) => c.args[0] === '--bg').pop();
+  const at = start ? start.args.indexOf('--settings') : -1;
+  if (at < 0 || !fs.existsSync(start.args[at + 1])) return undefined;
+  const { args } = JSON.parse(fs.readFileSync(start.args[at + 1], 'utf8')).hooks.PermissionRequest[0].hooks[0];
+  const dir = args[args.indexOf('PermissionRequest') + 1];
+  return fs.existsSync(path.join(dir, 'req')) ? dir : undefined;
+}
+
+const newestSession = () => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.filter((r) => r.state === 'blocked').pop();
+
+/** The approval card of an edit, in a session the panel started itself. */
+async function approvalScene() {
+  const file = path.join(cwdOf(LOGIN), 'src', 'billing', 'totals.js');
+  const oldText = 'return items.reduce((sum, i) => sum + i.price * i.qty, 0);';
+  const newText = 'return items.reduce((cents, i) => cents + Math.round(i.price * 100) * i.qty, 0) / 100;';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `export function total(items) {\n  ${oldText}\n}\n`);
+  await framePanel(APPROVAL_HEIGHT);
+  const { started, spool } = await startPanelSession(NEW_SESSION_NAME, (t) => {
+    t.user('Invoice totals are off by a cent. Sum them in integer cents.');
+    reply(t, 'Floating point adds up to the wrong cent. I will sum integer cents and convert once at the end.');
+  });
+  const requestId = `${BigInt(Date.now()) * NS_PER_MS}-${HOOK_PID}`;
+  const request = path.join(spool, 'req', `${requestId}.json`);
+  fs.writeFileSync(`${request}.tmp`, JSON.stringify({
+    session_id: started.sessionId, cwd: cwdOf(LOGIN), permission_mode: 'default', tool_name: 'Edit',
+    tool_input: { file_path: file, old_string: oldText, new_string: newText },
+  }), { mode: 0o600 });
+  fs.renameSync(`${request}.tmp`, request);
+  await session.settle();
+  const page = await PanelPage.connect('');
+  await page.wait('the card', (d) => d.getElementById('crd').innerText.includes('Allow once'));
+  await savePanel('approval-card', page);
+  page.close();
+}
+
 async function run() {
   await session.open();
   await session.reset();
   await addSessions();
 
-  // Background: every state at once (working, needs input, done, stopped), the other folder's sessions below.
+  // The side bar: every state at once (working, needs input, done, stopped), with the buttons of a row under the mouse.
   await setOpen('Projects', false);
   await setOpen('Archived', false);
   await setOpen('Background', true);
   await session.expand('Background', 'beta');
   await frame(SCENE_HEIGHT);
-  await cdp().evaluate(() => document.activeElement && document.activeElement.blur());
-  await save('background', await sidebarClip());
-
-  // Projects: the saved conversations of the folder, with the state words of how each one ended.
-  await setOpen('Background', false);
-  await setOpen('Projects', true);
-  await frame(PROJECTS_HEIGHT);
-  await save('projects', await sidebarClip());
-
-  // Inline actions: the buttons of a running session while the mouse is over its row.
-  await setOpen('Projects', false);
-  await setOpen('Background', true);
-  await frame(SCENE_HEIGHT);
-  await session.hoverActions('Background', 'Fix the login bug');
-  await save('inline-actions', await sidebarClip());
-
-  // The question Open asks for a session of a folder that is not open in this window.
-  await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: VIEWPORT_WIDTH - 20, y: 20 });
-  await vscodeClearNotices();
-  await session.openRow('Background', 'Write release notes');
-  const question = await waitFor('the question', async () => (await session.notices(QUESTION))[0]);
-  await hidePaths();
-  let seen = '';
-  const box = await waitFor('the question drawn and still', async () => {
-    const found = await cdp().evaluate((needle) => {
-      const toast = [...document.querySelectorAll('.notifications-toasts .notification-toast')].find((t) => t.innerText.includes(needle));
-      if (!toast) return null;
-      const rect = toast.getBoundingClientRect();
-      return rect.width > 0 && rect.left >= 0 ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null;
-    }, QUESTION);
-    const same = JSON.stringify(found) === seen;
-    seen = JSON.stringify(found);
-    return found && same ? found : undefined;
-  });
-  if (question.buttons.length !== 3) throw new Error(`the question has ${question.buttons.length} buttons`);
+  await clearNotices();
+  await blur();
+  await session.hoverActions('Background', LOGIN.name);
   await assertNoRealPath();
-  await save('open-question', { x: box.x - TOAST_PADDING, y: box.y - TOAST_PADDING, width: box.width + 2 * TOAST_PADDING, height: box.height + 2 * TOAST_PADDING });
+  await save('sidebar', await sidebarClip());
+
+  await chatScenes();
+  await approvalScene();
   session.close();
-}
-
-/**
- * The question names the folder of the session by its absolute path, which here is a folder of this checkout: shows it as
- * `~/projects/<folder>` instead, so no real path is in the picture. Only the text of the notice in the page is changed.
- */
-function hidePaths() {
-  const roots = [...new Set([session.fixture.work, fs.realpathSync(session.fixture.work)])];
-  return cdp().evaluate((list, shown) => {
-    for (const toast of document.querySelectorAll('.notifications-toasts .notification-toast')) {
-      const message = toast.querySelector('.notification-list-item-message');
-      const text = message.querySelector('span');
-      const before = text.getBoundingClientRect().height;
-      for (const root of list) text.textContent = text.textContent.split(root).join(shown);
-      // VS Code sized the toast for the longer text and does not size it again: take the freed lines off every fixed height.
-      const freed = before - text.getBoundingClientRect().height;
-      const messageHeight = message.getBoundingClientRect().height;
-      message.style.height = `${messageHeight - freed}px`;
-      for (const el of [toast, ...toast.querySelectorAll('*')]) {
-        if (el !== message && el.style.height.endsWith('px')) el.style.height = `${parseFloat(el.style.height) - freed}px`;
-      }
-    }
-  }, roots, '~/projects');
-}
-
-/**
- * Refuses to save the picture while any notice still shows a real path: the screenshots go into a public repository, and
- * `hidePaths` only rewrites the paths it knows. O(text of the notices).
- */
-async function assertNoRealPath() {
-  const text = await cdp().evaluate(() => [...document.querySelectorAll('.notifications-toasts .notification-toast')]
-    .map((t) => t.textContent).join('\n'));
-  const real = [session.fixture.work, fs.realpathSync(session.fixture.work), session.fixture.root, require('os').homedir(),
-    '/home/', '/Users/', ':\\Users\\'].filter(Boolean);
-  const leak = real.find((p) => text.includes(p));
-  if (leak !== undefined || !text.includes('~/projects/')) throw new Error('the notice still shows a real path, or not the stand-in ~/projects/: not saved');
-}
-
-/** Closes every notice, so the one of a scene is the only one drawn. */
-async function vscodeClearNotices() {
-  await require('vscode').commands.executeCommand('notifications.clearAll');
-  await waitFor('no notice on screen', async () => (await session.toasts()).length === 0);
 }
 
 module.exports = { run };

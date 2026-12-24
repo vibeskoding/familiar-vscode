@@ -1,6 +1,8 @@
 # FAQ
 
-Describes Familiar 0.1.1.
+Quick answers for Familiar 2.0.0.
+
+**What do I get that the official extension does not give me?** One sidebar for the sessions of every folder and window, search inside transcripts, groups, archive and a restorable trash, plus a chat panel that opens any of them in the window you are in.
 
 **Is Familiar from Anthropic?**
 No. It is independent and unofficial. See the disclaimer in the [index](index.md).
@@ -9,27 +11,33 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Does it send my data anywhere?** Familiar sends nothing and has no telemetry. It starts the `claude` CLI, which talks to Anthropic or your configured provider under your own account. See [Privacy](privacy.md).
 
-**Do I need the official Claude Code VS Code extension?** No. Without it, sessions open in a terminal.
+**Do I need the official Claude Code extension?** No. Familiar opens sessions in its own panel. The Claude Code panel is used only when you turn on `familiar.officialPanel.enabled` (off by default).
 
 **What does the Claude Code CLI need?** Background sessions: `claude agents` and `claude --bg`.
 
-**Why did my session leave the chat panel when I clicked it in Background?** The panel cannot open a running session, so Familiar stops an idle background process and reopens it in the panel under the same id. A session that is working, still has background agents or commands running, or whose background work Familiar cannot read is never stopped by a click: it opens in a terminal, and "Stop and open in panel" is the explicit choice; the panel then opens with a "continue" message typed in its prompt box, and you press Enter to send it.
+**If I close a Familiar tab, does the session stop?** No. It keeps running. Use **Stop** to end it.
 
-**How do I continue a session of another folder in this window's chat panel?** Click it and choose **Move to This Project** in the notification (the other buttons are **Open Its Project**, which opens the session in its own folder's window, and **Attach to Terminal**), or set `familiar.otherFolderOpen` to `move` so a click does it. Familiar uses Claude Code's own `/cd` command, which moves the conversation and keeps the session id, and then opens it in the panel. The **Move to This Project** and **Move to Folder…** commands, and dragging session rows onto a folder, only move: they do not open the session, and the lists refresh when the move is done.
+**How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, whatever its folder, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
 
-**A session vanished from Background. Is it lost?** No. If you used Dismiss, press **Restore** in its notification within 60 s; later the conversation is still in Projects. Claude Code can also resume a background session in a chat panel by itself: the row then stays in Background as a chat-panel row and is listed under **Chat Panel** in Projects.
+**Can I approve requests from the panel?** Yes. Sessions started from the panel, sessions started in a terminal of this editor and requests a session is already waiting on show cards; both settings for the last two are on by default. See [approvals](guide.md#approvals-in-the-familiar-panel).
 
-**I closed a tab and the session is still running. Is that a bug?** No, that is the point. Turn it off with `familiar.keepOnClose`.
+**Why does a banner say the chat is open in the Claude Code panel?** That panel already runs the session, and a second process on one conversation would fork it, so Familiar only reads it. **Continue here** (a tab of this window) closes that tab and continues the session in the background; for another window, close the chat there.
 
-**How do I stop a session from continuing a step after I close the tab?** Set `familiar.continueOnClose` to `false`, or use **Stop**.
+**How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory…** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
 
-**Does Delete really delete?** A session that runs only as a background job is stopped in the same question (**Stop and Delete**); one open in a chat panel or a terminal is refused (close it there first). Then it moves files to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Use **Restore Deleted Session…** to undo it.
+**Where did Send to Background go?** It is off by default: turn on `familiar.officialPanel.enabled` for Send to Background, Retry in Chat Panel and the hand-off to the Claude Code panel.
+
+**A session vanished from Background. Is it lost?** No. If you used **Dismiss Background**, press **Restore** in its notification within 60 s; later the conversation is still in Projects. Claude Code can also resume a background session in its chat panel by itself: the row then stays in Background as a chat-panel row and is listed under **Chat Panel** in Projects.
+
+**I closed a Claude Code chat tab. Does the session keep working?** Only with `familiar.officialPanel.enabled` on. Then `familiar.keepOnClose` continues it in Background, and `familiar.continueOnClose` continues an interrupted step.
+
+**Does Delete really delete?** It moves files to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default); **Restore Deleted Session…** brings them back. A session that runs only as a background job is stopped in the same question (**Stop and Delete**); one open in a chat panel or a terminal is refused.
 
 **Can I use it over Remote-SSH or WSL?** Yes. It runs where the workspace is, so the CLI and `~/.claude` must be on that machine.
 
 **Does it work in virtual workspaces?** No.
 
-**Why is a bullet orange or purple?** In the Chat Panel group and in Search, the session's folder is not open in this window (orange), or contains this window's folder (purple). Background and Archived show the state colour only.
+**What do the bullet colours and shapes mean?** The colour is the status and the shape says where the session's folder lies and whether it was forked: see the [bullet legend](guide.md#bullet-legend).
 
 **Why is search missing a session?** Search covers the saved conversations of your open folders plus agent-view sessions, and matches titles, your prompts and the assistant's replies, not tool output. See also [search memory](troubleshooting.md#search-uses-too-much-memory).
 

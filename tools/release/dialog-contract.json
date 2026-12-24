@@ -1,0 +1,36 @@
+{
+  "2.1.348": {
+    "date": "2026-12-24",
+    "platform": "linux",
+    "code": "23528d7e83650936dbc21e8f4617c9de3f04806a647e7a3c6b8af199ffe28e37",
+    "kinds": {
+      "bash": "pass",
+      "read": "pass",
+      "fetch": "pass",
+      "write": "pass",
+      "plan": "pass",
+      "question": "pass",
+      "subagent": "pass",
+      "multiline": "pass",
+      "always": "pass",
+      "pane": "pass"
+    }
+  },
+  "2.1.357": {
+    "date": "2026-12-24",
+    "platform": "linux",
+    "code": "23528d7e83650936dbc21e8f4617c9de3f04806a647e7a3c6b8af199ffe28e37",
+    "kinds": {
+      "bash": "pass",
+      "read": "pass",
+      "fetch": "pass",
+      "write": "pass",
+      "plan": "pass",
+      "question": "pass",
+      "subagent": "pass",
+      "multiline": "pass",
+      "always": "pass",
+      "pane": "pass"
+    }
+  }
+}

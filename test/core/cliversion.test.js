@@ -31,7 +31,7 @@ test('isTested is true for exactly the listed versions', () => {
 });
 
 test('the tested list is the one SUPPORT.md and the contract fixtures name', () => {
-  assert.deepEqual(cliversion.TESTED_CLI_VERSIONS, ['2.1.348', '2.1.353']);
+  assert.deepEqual(cliversion.TESTED_CLI_VERSIONS, ['2.1.348', '2.1.353', '2.1.357']);
   assert.match(fs.readFileSync(path.join(REPO, 'SUPPORT.md'), 'utf8'), new RegExp(`Tested with ${cliversion.testedText()}\\.`));
   assert.ok(fs.existsSync(path.join(REPO, 'test', 'fixtures', `claude-${cliversion.TESTED_CLI_VERSIONS[0]}`)), 'fixtures of the first tested version');
 });
@@ -45,7 +45,7 @@ test('testedText joins any number of versions', () => {
 
 test('untestedNotice names the tested versions and the installed one, on one line', () => {
   const text = cliversion.untestedNotice('2.9.9');
-  assert.match(text, /2\.1\.348 and 2\.1\.353/);
+  assert.match(text, /2\.1\.348, 2\.1\.353 and 2\.1\.357/);
   assert.match(text, /yours is 2\.9\.9\./);
   assert.doesNotMatch(text, /\n/);
 });
@@ -69,4 +69,10 @@ test('probeVersion: tested, untested, failing and version-less outputs', async (
   assert.deepEqual(await cliversion.probeVersion(async () => { throw coded(1); }), { ok: false, code: 'EXIT_1' });
   assert.deepEqual(await cliversion.probeVersion(() => { throw new Error('sync throw'); }), { ok: false, code: 'UNKNOWN' }, 'a run that throws before it returns a promise');
   for (const output of ['', 'hello', undefined]) assert.deepEqual(await cliversion.probeVersion(async () => output), { ok: false, code: 'NO_VERSION' });
+});
+
+test('supportsCacheTtl: the promptCacheTtl setting exists from 2.1.242; boundaries, a missing or unreadable version and a pre-release', () => {
+  for (const [version, expected] of [['2.1.241', false], ['2.1.242', true], ['2.1.243', true], ['2.2.0', true], ['3.0.0', true], ['2.0.999', false], ['1.9.9999', false], ['2.1.348', true], ['2.1.242-beta.1', true], [undefined, false], [null, false], ['', false], ['abc', false], [242, false]]) {
+    assert.equal(cliversion.supportsCacheTtl(version), expected, String(version));
+  }
 });

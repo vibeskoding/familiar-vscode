@@ -23,12 +23,12 @@ Never hard-code an absolute path of this checkout in any file; the folder may be
 | Task | Command |
 |---|---|
 | Install | `npm install` (Node ≥ 22) |
-| Test | `npm test` (all `test/**/*.test.js`) |
-| Build | `npm run build` (esbuild → `dist/extension.js`, `vscode` external) |
+| Test | `npm test` (= `npm run test:unit` then `npm run test:page`; the page tests in `test/page/` drive Chrome or Chromium one file at a time and fail instead of skipping when `FAMILIAR_REQUIRE_BROWSER=1`, as CI sets it) |
+| Build | `npm run build` (esbuild → `dist/extension.js`, `vscode` external, and the chat panel page in `dist/webview/`) |
 | Package | `npm run package` (= `npx --yes @vscode/vsce@4.1.1 package`; runs the build first) |
 | Debug | F5 with `.vscode/launch.json` (Extension Development Host) |
 
-`.vscodeignore` ships only `dist/extension.js`, `media/`, `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `NOTICE.md`.
+`.vscodeignore` ships only `dist/extension.js`, the chat panel page files `dist/webview/*.js`, `dist/webview/lang/*.js` and `dist/webview/LICENSES.txt` (never source maps), `media/`, `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `NOTICE.md`.
 Run heavy jobs (vsce, browsers) at `nice -n 10`.
 
 ## Rules

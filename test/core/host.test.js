@@ -38,6 +38,92 @@ test('resolveProgram: setting, local bin, PATH, bare name; Windows prefers .exe 
   assert.equal(host.resolveProgram('', 'claude', { platform: 'win32', home: 'C:\\Users\\x', exists: none, env: {} }), 'claude');
 });
 
+test('existsWithin: a file that is there, one that is not, and a path that never answers (a dead share) is "no" after the limit, not a wait', async () => {
+  const here = path.join(h.REPO, 'package.json');
+  assert.equal(await host.existsWithin(here), true);
+  assert.equal(await host.existsWithin(path.join(h.REPO, 'no-such-file')), false);
+  const started = Date.now();
+  assert.equal(await host.existsWithin('/dead/share/claude', { access: () => new Promise(() => {}), timeoutMs: 30 }), false);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(await host.existsWithin('/x', { access: () => { throw new Error('sync throw'); } }), false);
+});
+
+test('resolveProgramAsync: the same order as resolveProgram (setting, local bin, PATH, bare name), and a dead PATH entry is skipped after its limit', async () => {
+  const only = (...files) => async (f) => { if (!files.includes(f)) throw new Error('ENOENT'); };
+  const opts = { platform: 'linux', home: '/h', env: {} };
+  assert.equal(await host.resolveProgramAsync('  /opt/claude  ', 'claude', { ...opts, access: only() }), '/opt/claude');
+  assert.equal(await host.resolveProgramAsync('', 'claude', { ...opts, access: only() }), 'claude');
+  assert.equal(await host.resolveProgramAsync(undefined, 'claude', { ...opts, access: only('/h/.local/bin/claude', '/usr/bin/claude') }), '/h/.local/bin/claude');
+  const env = { PATH: ['', '.', '/dead/share', '/usr/bin'].join(':') };
+  const dead = async (f) => (f.startsWith('/dead/') ? new Promise(() => {}) : only('/usr/bin/claude')(f));
+  assert.equal(await host.resolveProgramAsync(undefined, 'claude', { ...opts, env, access: dead, timeoutMs: 20 }), '/usr/bin/claude');
+  const both = only('C:\\Users\\x\\.local\\bin\\claude.exe', 'C:\\Users\\x\\.local\\bin\\claude.cmd');
+  assert.equal(await host.resolveProgramAsync('', 'claude', { platform: 'win32', home: 'C:\\Users\\x', env: {}, access: both }), 'C:\\Users\\x\\.local\\bin\\claude.exe');
+  assert.equal(await host.resolveProgramAsync('', 'claude', { platform: 'win32', home: 'C:\\Users\\x', env: { Path: 'relative;..' }, access: only() }), 'claude', 'relative entries are never searched');
+});
+
+test('resolveOnPathAsync (audit B5/B6, spawnPlan): finds a bare name without a synchronous call, skips a dead entry after its limit, remembers the answer, and keeps relative entries out', async () => {
+  host.forgetPathAnswers();
+  const calls = [];
+  const access = async (f) => {
+    calls.push(f);
+    if (f.startsWith('/dead/')) return new Promise(() => {});
+    if (f !== '/usr/bin/claude') throw new Error('ENOENT');
+  };
+  const env = { PATH: ['', '.', 'rel', '/dead/share', '/usr/bin'].join(':') };
+  const opts = { platform: 'linux', env, access, timeoutMs: 20 };
+  assert.equal(await host.resolveOnPathAsync('claude', opts), '/usr/bin/claude');
+  const first = calls.length;
+  assert.deepEqual(calls.filter((c) => !c.startsWith('/dead/') && c !== '/usr/bin/claude'), [], 'relative entries are never asked');
+  assert.equal(await host.resolveOnPathAsync('claude', opts), '/usr/bin/claude');
+  assert.equal(calls.length, first, 'the second lookup is answered from memory');
+  assert.equal(await host.resolveOnPathAsync('nothere', opts), undefined);
+  const sync = [];
+  assert.equal(await host.resolveOnPathAsync('claude', { platform: 'linux', env, exists: (f) => { sync.push(f); return f === '/usr/bin/claude'; } }), '/usr/bin/claude', 'a synchronous seam is honoured and not cached');
+  assert.ok(sync.length > 0);
+  host.forgetPathAnswers();
+});
+
+test('spawnPlan with a bare name makes no synchronous disk call, and the second spawn does not look again', async () => {
+  host.forgetPathAnswers();
+  const dir = h.tempDir('test-spawnplan-');
+  // Windows looks a bare name up as <name>.exe first; other platforms use the name as it is.
+  const program = path.join(dir, process.platform === 'win32' ? 'fakeprog.exe' : 'fakeprog');
+  fs.writeFileSync(program, '#!/bin/sh\n');
+  const names = ['existsSync', 'statSync', 'lstatSync', 'accessSync'];
+  const originals = names.map((n) => fs[n]);
+  const seen = [];
+  names.forEach((n, i) => { fs[n] = (...args) => { seen.push(n); return originals[i](...args); }; });
+  let plan;
+  let again;
+  try {
+    plan = await host.spawnPlan('fakeprog', ['x'], { platform: process.platform, env: { PATH: `${path.join(dir, 'missing')}${path.delimiter}${dir}` } });
+    again = await host.spawnPlan('fakeprog', ['y'], { platform: process.platform, env: { PATH: `${path.join(dir, 'missing')}${path.delimiter}${dir}` } });
+  } finally {
+    names.forEach((n, i) => { fs[n] = originals[i]; });
+  }
+  assert.equal(plan.file, program);
+  assert.deepEqual(again.args, ['y']);
+  assert.deepEqual(seen, []);
+  await assert.rejects(host.spawnPlan('no-such-program-x', [], { env: { PATH: dir } }), (e) => e.code === 'ENOENT');
+  host.forgetPathAnswers();
+});
+
+test('isDirectoryWithin: a folder, a file, a missing path, and a stat that never answers (a dead share) is "no" after the limit', async () => {
+  assert.equal(await host.isDirectoryWithin(h.REPO), true);
+  assert.equal(await host.isDirectoryWithin(path.join(h.REPO, 'package.json')), false);
+  assert.equal(await host.isDirectoryWithin(path.join(h.REPO, 'no-such-folder')), false);
+  const original = fs.promises.stat;
+  fs.promises.stat = () => new Promise(() => {});
+  try {
+    const started = Date.now();
+    assert.equal(await host.isDirectoryWithin('/dead/share', 30), false);
+    assert.ok(Date.now() - started < 1000);
+  } finally {
+    fs.promises.stat = original;
+  }
+});
+
 test('resolveOnPath: absolute PATH entries only, never the working directory', () => {
   const exists = (f) => ['/usr/bin/claude', 'claude', './claude', '/rel/claude'].includes(f);
   const env = { PATH: ['', '.', 'rel', '/nonexistent', '/usr/bin'].join(':') };

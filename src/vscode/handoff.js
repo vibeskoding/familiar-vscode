@@ -2,9 +2,10 @@
 // Opening a session and moving it between the chat panel, the background and a terminal.
 const vscode = require('vscode');
 const notify = require('./notify');
-const { host, ids, model, sources, target: folderTarget, tasks, text } = require('../core');
+const { host, ids, model, sources, target: folderTarget, tasks, text, 'resume-copy': resumeCopy } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
-const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
+const { cliMessage, isTrusted, requireTrust } = require('./cli');
+const switches = require('./switches');
 
 const EXIT_TIMEOUT_MS = 15000;
 const REOPEN_GRACE_MS = 1500;
@@ -16,9 +17,14 @@ const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
 const MOVE_HERE = 'Move to This Project';
-const MOVE_TO_FOLDER = 'Move to Folder…';
+// What happened when the CLI started a copy instead of continuing a session: one sentence each.
+const COPY_NOTE = Object.freeze({
+  removed: (title) => `The CLI started an empty copy of "${title}" instead of continuing it, so Familiar removed the copy.`,
+  kept: (title) => `The CLI started a copy of "${title}" instead of continuing it, and it is still in your sessions.`,
+});
+const MOVE_TO_FOLDER = 'Change Directory…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
-const ATTACH_TO_TERMINAL = 'Attach to Terminal';
+const ATTACH_TO_TERMINAL = 'Open in Terminal';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
 // Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
@@ -32,16 +38,19 @@ function panelRefused(unresolvable, s) {
   return Boolean(s && s.sessionId) && ((unresolvable || {})[s.sessionId] || 0) > (s.lastActivity || 0);
 }
 
-/** argv that continues session `s` as a background session under its id; the name is cleaned, the prompt follows `--`. */
+/** argv that continues session `s` as a background session under its id; the name is cleaned (never cut), the prompt follows `--`. */
 function backgroundArgs(s, name, prompt) {
   if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
-  return model.moveToBackgroundArgs({ sessionId: s.sessionId, name: cliName(name) }, prompt);
+  return model.moveToBackgroundArgs({ sessionId: s.sessionId, name: model.cleanName(name) }, prompt);
 }
 
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId), stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
+ * openInFamiliarPanel(session), inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId),
+ * stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
+ * Open goes to the Familiar panel. Open in Terminal and everything that hands a session to the chat panel of the Claude Code
+ * extension (or takes it back from there) run only while their setting is on (switches.js), checked on every use.
  */
 class Handoff {
   constructor(deps) {
@@ -49,6 +58,9 @@ class Handoff {
     this.handing = new Set();
     // Sessions Familiar itself handed over, by the time it finished: the poll that sees the result must not announce it as someone else's doing.
     this.handed = new Map();
+    // Sessions the CLI copied instead of continuing while none of their jobs ran, with what became of the copy: nothing more is launched
+    // for one in this window, so a second try never makes a second copy.
+    this.copies = new Map();
     // Tabs this extension closes itself, by label: VS Code's close event does not hand back the same Tab object.
     this.suppressed = new Map();
   }
@@ -96,13 +108,8 @@ class Handoff {
     return this.deps.globalState.update(UNRESOLVABLE_KEY, { ...this.unresolvable(), [id]: at });
   }
 
-  /** A failure is remembered only until the conversation changes again; then the chat panel gets another try. */
-  panelFailedBefore(s) {
-    return panelRefused(this.unresolvable(), s);
-  }
-
   panelPids() {
-    return new Set(this.deps.data.sessions.filter((x) => x.inPanel && x.pid).map((x) => x.pid));
+    return new Set(this.deps.data.sessions.filter((x) => x.inPanel && model.hasPid(x)).map((x) => x.pid));
   }
 
   /**
@@ -122,7 +129,7 @@ class Handoff {
       await life.sleep(VERIFY_POLL_MS);
       if (chatTabs().some((t) => !beforeTabs.includes(t) && t.label === title)) return { ok: true };
       const now = await this.recentSessions().catch(() => []);
-      const fresh = now.filter((x) => x.inPanel && x.pid && !beforePids.has(x.pid));
+      const fresh = now.filter((x) => x.inPanel && model.hasPid(x) && !beforePids.has(x.pid));
       if (fresh.some((x) => x.sessionId === s.sessionId || x.name === title)) return { ok: true };
       strangers = fresh;
     }
@@ -132,10 +139,11 @@ class Handoff {
 
   /**
    * Open `sessionId` in the chat panel by its documented URL, with `prompt` pre-filled when given, and check the panel really
-   * resumed it: true, UNCONFIRMED (nothing showed it) or false. The check reads tabs and processes, not the URL.
+   * resumed it: true, UNCONFIRMED (nothing showed it) or false. The check reads tabs and processes, not the URL. With the hand-off
+   * switch off nothing is opened, so no caller (nor a stale one) can pre-fill a prompt in the Claude Code panel.
    */
   async panelOpen(s, prompt) {
-    if (!ids.isSessionId(s.sessionId)) return false;
+    if (!switches.isOfficialPanelOn() || !ids.isSessionId(s.sessionId)) return false;
     const beforePids = this.panelPids();
     const beforeTabs = chatTabs();
     const opened = await vscode.env.openExternal(vscode.Uri.parse(model.panelUri(vscode.env.uriScheme, s.sessionId, prompt)));
@@ -234,7 +242,7 @@ class Handoff {
   }
 
   /**
-   * The notification that offers to move `s` (Move to This Project, when this window has a folder, and Move to Folder…).
+   * The notification that offers to move `s` (Move to This Project, when this window has a folder, and Change Directory…).
    * It is not awaited: it hides after a few seconds (VS Code's own timeout) and its buttons still work from the bell.
    * `options` go to the move (e.g. `goneExplained`). A move offered here only moves; it never opens the session.
    */
@@ -287,13 +295,14 @@ class Handoff {
    * The one question for a session of a folder that is not open in this window (the chat panel resumes only this window's
    * sessions), with three ways forward, the preferred one first (VS Code shows the first button as primary): Open Its Project
    * (its folder's window opens and shows the session), Move to This Project (when this window has a folder: /cd, then the chat
-   * panel) and Attach to Terminal. No decision, whether the notification is closed or the 60 s (`deps.askTimeoutMs`) pass,
+   * panel) and Open in Terminal. No decision, whether the notification is closed or the 60 s (`deps.askTimeoutMs`) pass,
    * changes nothing. Not awaited by the click handler: it hides after a few seconds and its buttons still work from the bell.
    * Resolves once the question is settled and the chosen action ended, never rejecting.
    */
   offerOtherFolder(s) {
-    const question = `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window: open its project, move it here, or attach it to a terminal?`;
-    const buttons = [OPEN_ITS_PROJECT, ...(folders().length ? [MOVE_HERE] : []), ATTACH_TO_TERMINAL];
+    const attach = switches.isAttachOn();
+    const question = `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window: open its project, move it here${attach ? ', or attach it to a terminal' : ''}?`;
+    const buttons = [OPEN_ITS_PROJECT, ...(folders().length ? [MOVE_HERE] : []), ...(attach ? [ATTACH_TO_TERMINAL] : [])];
     return notify.choose(question, buttons, { severity: 'info', timeoutMs: this.deps.askTimeoutMs, life: this.deps.life }).then((choice) => {
       if (this.deps.life.disposed || !buttons.includes(choice)) return undefined;
       const now = this.stillInFolder(s);
@@ -305,17 +314,18 @@ class Handoff {
   }
 
   /**
-   * Retry in Chat Panel: forget that the panel refused `s` and try the panel again. A session of another folder gets the
-   * same question as Open instead (the panel resumes only sessions of this window's folder).
+   * Retry in Chat Panel: forget that the panel refused `s` and try the panel again. A session of another folder is opened as
+   * `familiar.otherFolderOpen` says (the panel resumes only sessions of this window's folder). Only while the Claude Code panel switch is on.
    */
   async openInChatPanel(s) {
+    if (switches.refuseIfOff(switches.OFFICIAL_PANEL)) return;
     await this.claim(s);
     if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
     if (!model.canOpenInPanel(s, folders())) {
-      this.offerOtherFolder(s);
+      await this.openOtherFolder(s);
       return;
     }
     if (s.kind === 'background') await this.handToPanel(s);
@@ -335,12 +345,14 @@ class Handoff {
 
   /**
    * The session in a terminal tab of this window that survives closing it: a background session is attached; a
-   * saved one is first continued in the background under its id (waiting for input), then attached.
+   * saved one is first continued in the background under its id (waiting for input), then attached. Only while the Attach to
+   * Terminal switch is on: every caller, including the fallbacks of the chat panel hand-off, is refused with a note otherwise.
    */
   async openInTerminal(s) {
+    if (switches.refuseIfOff(switches.ATTACH)) return;
     if (!requireTrust('Opening a session in a terminal')) return;
     await this.claim(s);
-    if (s.kind === 'background' && s.empty && !s.pid) {
+    if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;
     }
@@ -366,8 +378,17 @@ class Handoff {
     }
     try {
       if (!id) {
-        const out = await this.deps.runClaude(backgroundArgs(s, s.name || s.title), s.cwd);
-        id = model.attachIdFrom(out) || String(s.sessionId).slice(0, 8);
+        const rows = await this.deps.agents.list().catch(() => []);
+        // A job of the session that runs is attached: resuming next to it would start a copy.
+        id = s.sessionId ? rows.find((x) => x.sessionId === s.sessionId && model.isRunningJob(x))?.id : undefined;
+        if (!id) {
+          const started = await this.resumeInBackground(s, s.name || s.title, undefined, rows);
+          if (started.copy) {
+            this.sayCopy(model.labelOf(s), started.copy);
+            return;
+          }
+          id = started.id || String(s.sessionId).slice(0, 8);
+        }
       }
       if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
       this.deps.terminals.open(`attach:${id}`, `claude · ${model.labelOf(s)}`, ['attach', id], s.cwd);
@@ -397,6 +418,10 @@ class Handoff {
 
   /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */
   async keepRunning(s, guard) {
+    if (!switches.isAttachOn()) {
+      notify.info(`"${text.forNotice(model.labelOf(s))}" was left running in the background: ${guard.reason}. ${switches.refusal(switches.ATTACH)}`);
+      return;
+    }
     notify.info(tasks.keptNotice(model.labelOf(s), guard.pendingCount, guard));
     await this.openInTerminal(s);
   }
@@ -411,6 +436,7 @@ class Handoff {
    */
   async handToPanel(s, failedTab, { confirm = false, ownCdJob } = {}) {
     const { runJob, tick } = this.deps;
+    if (!switches.isOfficialPanelOn()) return;
     await this.claim(s);
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
@@ -466,7 +492,7 @@ class Handoff {
       } else if (opened) {
         // The panel has the conversation: drop its Background row, unless `claude rm` would also delete a worktree of its own.
         if (await sources.jobSharesFolder(host.configDir(), s.id)) await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
-        else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Dismiss when you no longer need it.`);
+        else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Dismiss Background when you no longer need it.`);
       } else {
         status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
         await this.openInTerminal({ ...s, pid: undefined });
@@ -480,12 +506,43 @@ class Handoff {
   }
 
   /**
+   * `claude --resume <id> --bg` for `s`, meant to continue it under its own id; `rows` is a fresh listing. Its name is passed only while the
+   * CLI keeps no job record of it (resume-copy.js). Resolves `{ id }`, the job the output names, or `{ copy: 'removed' | 'kept' }` when the
+   * CLI started a copy all the same (its `note:` line says so on stderr, which is not read, so the job record and the listing decide):
+   * an empty copy this call made is removed. O(rows + project folders).
+   */
+  async resumeInBackground(s, name, prompt, rows) {
+    const earlier = this.copies.get(s.sessionId);
+    if (earlier) return { copy: earlier };
+    const { agents, runClaude, runJob } = this.deps;
+    const configDir = host.configDir();
+    const recorded = await resumeCopy.hasJobRecord(rows, s.sessionId, configDir);
+    const known = new Set(rows.map((r) => r.id));
+    const since = Date.now();
+    const id = model.attachIdFrom(await runClaude(backgroundArgs(s, recorded ? '' : name, prompt), s.cwd));
+    const after = await agents.list().catch(() => []);
+    const made = await resumeCopy.copyOf(id, s.sessionId, { rows: after, known, since, configDir });
+    if (!made) return { id };
+    const copy = made.empty ? await runJob('rm', id, s.cwd).then(() => 'removed', () => 'kept') : 'kept';
+    if (!after.some((r) => r.sessionId === s.sessionId && model.isRunningJob(r))) this.copies.set(s.sessionId, copy);
+    return { copy };
+  }
+
+  sayCopy(label, copy) {
+    notify.warn(COPY_NOTE[copy](text.forNotice(label)));
+  }
+
+  /**
    * Chat panel -> background, after its process ended: same id, the interrupted step continues when it was working.
    * The session's cross-process lock is taken first and held until the launch settles: a second extension host that
    * reacted to the same close finds it held and does nothing, and one that comes later finds the job in a fresh listing.
+   * `explicit` (the user's Continue here) runs with the hand-off switch off and never sends a continuation prompt.
+   * Resolves why it did not simply continue: `tab` (a chat tab of that name is open and no process says whose), `copy` or `copyKept` (the
+   * CLI started a copy under a new id instead of continuing in place; the copy was removed, or is still there), else undefined.
    */
-  async toBackground(s, label, wasBusy) {
-    const { life, runClaude, tick } = this.deps;
+  async toBackground(s, label, wasBusy, { explicit = false } = {}) {
+    const { life, tick } = this.deps;
+    if (!switches.isOfficialPanelOn() && !explicit) return;
     if (!isTrusted() || this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     let release;
@@ -501,10 +558,16 @@ class Handoff {
       const now = await this.deps.agents.list();
       // A tab with this title only means "reopened" when no other chat open in the panel carries that title.
       const reopened = chatTabs().some((t) => t.label === label) && !model.panelChatWithLabel(now, label, s.sessionId);
-      if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid)) || reopened) return;
+      if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid))) return;
+      if (reopened) return 'tab';
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
-      const prompt = wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
-      await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
+      const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
+      const { copy } = await this.resumeInBackground(s, s.name || label, prompt, now);
+      if (copy) {
+        // The panel says it under its box for the user's own Send or Continue here.
+        if (!explicit) this.sayCopy(s.name || label, copy);
+        return copy === 'removed' ? 'copy' : 'copyKept';
+      }
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
       notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
@@ -516,51 +579,32 @@ class Handoff {
   }
 
   /**
-   * Default action (click, Open): the chat panel of this window. The panel only resumes conversations of the folder
-   * open here, so another folder's session goes as familiar.otherFolderOpen says (by default a notification asks where to
-   * open it and nothing starts until the user answers); a terminal takes a session of this window the panel failed on before, and every session
-   * when the Claude Code extension is missing.
+   * Default action (click on a row, Open, a notification button, `familiar.open`): the Familiar panel of this window, whatever the
+   * session's folder (this project, a folder below it, or one outside every open folder: no window is opened and no question asked).
+   * An empty chat has nothing to open. A session held by the Claude Code panel (this window or another), or running where Familiar
+   * cannot identify it (a terminal, a window without Familiar), opens too: its tab is read-only
+   * while the process holds it (FC-SES-06, FC-OPN-04, Q-11), so nothing is typed into it. Never stops, starts or attaches anything itself.
    */
   async open(s) {
     await this.claim(s);
-    if (await this.focusIfOpen(s)) return;
-    if (await this.refuseUnidentified(s)) return;
-    if (s.kind === 'background' && s.empty && !s.pid) {
+    if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;
     }
-    if (await this.folderGone(s)) return;
-    // Another folder's session follows familiar.otherFolderOpen first (by default it starts nothing): the terminal fallback
-    // for a refused session is only for this window's sessions; without the Claude Code extension everything opens there.
-    if (hasClaudeExtension() && !model.canOpenInPanel(s, folders())) {
-      await this.openOtherFolder(s);
-      return;
-    }
-    if (!hasClaudeExtension() || this.panelFailedBefore(s)) {
-      await this.openInTerminal(s);
-      return;
-    }
-    if (s.kind === 'background') {
-      await this.handToPanel(s);
-      return;
-    }
-    if (!await this.panelOpen(s)) {
-      status(`the chat panel could not open "${model.labelOf(s)}"; opened in a terminal instead`);
-      await this.openInTerminal(s);
-    }
+    await this.deps.openInFamiliarPanel(s);
   }
 
   /**
-   * A session of a folder that is not open here, opened as `familiar.otherFolderOpen` says: `ask` (the default, and any
-   * unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, Attach to Terminal);
-   * `currentWindow` opens it in a terminal of this window and offers the move too; `folderWindow` opens it in its folder's
-   * window; `move` moves it here at once and opens it in the chat panel.
+   * A session of a folder that is not open here, opened by Retry in Chat Panel as `familiar.otherFolderOpen` says: `ask` (the default,
+   * and any unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, and Open in Terminal
+   * while that is on); `currentWindow` opens it in a terminal of this window and offers the move too (it asks instead while Attach to
+   * Terminal is off); `folderWindow` opens it in its folder's window; `move` moves it here at once and opens it in the chat panel.
    */
   async openOtherFolder(s) {
     const mode = cfg().get('otherFolderOpen');
     if (mode === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
     else if (mode === 'move') await this.deps.moveHere(s, { click: true, open: true });
-    else if (mode === 'currentWindow') {
+    else if (mode === 'currentWindow' && switches.isAttachOn()) {
       this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window, so it opens in a terminal.`);
       await this.openInTerminal(s);
     } else {
@@ -573,12 +617,13 @@ class Handoff {
    * background process is attached in a terminal, never stopped; everything else opens as usual.
    */
   async openWithoutStopping(s) {
-    if (s.kind === 'background' && s.pid) await this.openInTerminal(s);
+    if (s.kind === 'background' && model.hasPid(s)) await this.openInTerminal(s);
     else await this.open(s);
   }
 
   /** Close a chat tab and continue its session in the background. */
   async sendToBackground(s) {
+    if (switches.refuseIfOff(switches.OFFICIAL_PANEL)) return;
     if (!requireTrust('Send to Background')) return;
     const tab = chatTabs().find((t) => t.label === s.name);
     const wasBusy = s.status === 'busy';

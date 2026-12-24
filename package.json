@@ -1,8 +1,8 @@
 {
   "name": "familiar",
   "displayName": "Familiar",
-  "description": "A companion to the Claude Code extension: close the chat tab and the session keeps working in the background; search, resume and manage every session from one sidebar. The VS Code side of Familiar, whose main app is for mobile. Unofficial, no telemetry.",
-  "version": "1.0.1",
+  "description": "Works with Claude Code: open any session in Familiar's own chat panel, close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
+  "version": "2.0.0",
   "publisher": "vibeskoding",
   "license": "MIT",
   "private": true,
@@ -37,7 +37,9 @@
     "Other"
   ],
   "keywords": [
+    "claude",
     "claude code",
+    "claude-code",
     "ai agents",
     "agent",
     "background",
@@ -51,7 +53,6 @@
     "search",
     "transcript search",
     "terminal",
-    "llm",
     "ai",
     "coding assistant",
     "productivity",
@@ -64,15 +65,17 @@
     "archive",
     "groups",
     "restore",
-    "trash",
-    "multi-window"
+    "trash"
   ],
   "extensionKind": [
     "workspace"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:familiar.panel",
+    "onWebviewPanel:familiar.preview",
+    "onWebviewPanel:familiar.planReview"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -133,14 +136,28 @@
       },
       {
         "view": "familiar.background",
-        "contents": "No background session yet. Closing a Claude chat tab moves its session here."
+        "contents": "No background session yet. A session that keeps running in the background is listed here."
       },
       {
         "view": "familiar.archived",
         "contents": "No archived session."
       }
     ],
+    "keybindings": [
+      {
+        "command": "familiar.panel.history",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus"
+      }
+    ],
     "commands": [
+      {
+        "command": "familiar.openDrawingPreview",
+        "title": "Open Preview",
+        "category": "Familiar",
+        "icon": "$(open-preview)"
+      },
       {
         "command": "familiar.refresh",
         "title": "Refresh",
@@ -166,18 +183,57 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "familiar.openPanel",
+        "title": "Open in Familiar Panel",
+        "category": "Familiar",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "familiar.panel.focusComposer",
+        "title": "Focus the Message Box",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.panel.history",
+        "title": "Show Chat History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
+        "command": "familiar.switchSession",
+        "title": "Switch Session…",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
+        "command": "familiar.bookmarks",
+        "title": "Bookmarks",
+        "category": "Familiar",
+        "icon": "$(bookmark)"
+      },
+      {
         "command": "familiar.moveHere",
         "title": "Move to This Project",
         "category": "Familiar"
       },
       {
         "command": "familiar.moveToFolder",
-        "title": "Move to Folder…",
+        "title": "Change Directory",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.addDirectory",
+        "title": "Add Directory",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.manageDirectory",
+        "title": "Manage Directory",
         "category": "Familiar"
       },
       {
         "command": "familiar.attach",
-        "title": "Attach to Terminal",
+        "title": "Open in Terminal",
         "category": "Familiar",
         "icon": "$(terminal)"
       },
@@ -189,12 +245,12 @@
       },
       {
         "command": "familiar.rename",
-        "title": "Rename…",
+        "title": "Rename Session",
         "category": "Familiar"
       },
       {
         "command": "familiar.moveToGroup",
-        "title": "Move to Group…",
+        "title": "Move to Group",
         "category": "Familiar"
       },
       {
@@ -254,17 +310,17 @@
       },
       {
         "command": "familiar.respawn",
-        "title": "Restart on Current Version",
+        "title": "Restart",
         "category": "Familiar"
       },
       {
         "command": "familiar.remove",
-        "title": "Dismiss",
+        "title": "Dismiss Background",
         "category": "Familiar"
       },
       {
         "command": "familiar.deletePermanently",
-        "title": "Delete…",
+        "title": "Delete Session",
         "category": "Familiar",
         "icon": "$(trash)"
       },
@@ -312,10 +368,30 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.reportIssue",
+        "title": "Report Issue",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.openAgentView",
         "title": "Open Agent View in Terminal",
         "category": "Familiar",
         "icon": "$(terminal)"
+      },
+      {
+        "command": "familiar.stopTerminalCards",
+        "title": "Stop Approval Cards in Terminals",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.watchAll",
+        "title": "Watch All Sessions",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.stopWatchingAll",
+        "title": "Stop Watching All Sessions",
+        "category": "Familiar"
       },
       {
         "command": "familiar.openSettings",
@@ -448,6 +524,11 @@
           "command": "familiar.refresh",
           "when": "view == familiar.projects",
           "group": "1_actions@1"
+        },
+        {
+          "command": "familiar.bookmarks",
+          "when": "view == familiar.projects",
+          "group": "1_actions@2"
         },
         {
           "command": "familiar.newGroup",
@@ -588,17 +669,37 @@
           "submenu": "familiar.archived.thisProject",
           "when": "view == familiar.archived && !familiar.grouping.custom && workspaceFolderCount == 1",
           "group": "8_project@1"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.projects && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.background && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.archived && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.search && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
         }
       ],
       "view/item/context": [
         {
           "command": "familiar.open",
-          "when": "viewItem =~ /^(active|projects|background|search)\\./",
+          "when": "viewItem =~ /^(active|projects|background|search)\\./ || viewItem =~ /^archived(\\.running)?$/",
           "group": "1_open@1"
         },
         {
           "command": "familiar.openInChatPanel",
-          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/",
+          "when": "(viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/) && config.familiar.officialPanel.enabled",
           "group": "1_open@1"
         },
         {
@@ -613,12 +714,22 @@
         },
         {
           "command": "familiar.attach",
-          "when": "viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted",
+          "when": "(viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted) && config.familiar.attachInTerminal.enabled",
           "group": "1_open@2"
         },
         {
+          "command": "familiar.addDirectory",
+          "when": "viewItem =~ /^(projects|background|search)\\.bg\\.running|^archived\\.running$/ && isWorkspaceTrusted",
+          "group": "1_open@7"
+        },
+        {
+          "command": "familiar.manageDirectory",
+          "when": "viewItem =~ /^(projects|background|search)\\.bg\\.running|^archived\\.running$/ && isWorkspaceTrusted",
+          "group": "1_open@8"
+        },
+        {
           "command": "familiar.sendToBackground",
-          "when": "viewItem =~ /\\.panelHere$/ && isWorkspaceTrusted",
+          "when": "(viewItem =~ /\\.panelHere$/ && isWorkspaceTrusted) && config.familiar.officialPanel.enabled",
           "group": "1_open@3"
         },
         {
@@ -799,19 +910,36 @@
       ],
       "editor/title": [
         {
+          "command": "familiar.openDrawingPreview",
+          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw)$/",
+          "group": "navigation@1"
+        },
+        {
           "command": "familiar.sendToBackground",
-          "when": "activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted",
+          "when": "(activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted) && config.familiar.officialPanel.enabled",
           "group": "navigation@90"
         }
       ],
       "editor/title/context": [
         {
           "command": "familiar.sendToBackground",
-          "when": "activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted",
+          "when": "(activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted) && config.familiar.officialPanel.enabled",
           "group": "familiar@1"
         }
       ],
       "commandPalette": [
+        {
+          "command": "familiar.openDrawingPreview",
+          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw)$/"
+        },
+        {
+          "command": "familiar.panel.focusComposer",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.history",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
         {
           "command": "familiar.expandAll.projects",
           "when": "false"
@@ -866,11 +994,11 @@
         },
         {
           "command": "familiar.attach",
-          "when": "isWorkspaceTrusted"
+          "when": "isWorkspaceTrusted && config.familiar.attachInTerminal.enabled"
         },
         {
           "command": "familiar.sendToBackground",
-          "when": "isWorkspaceTrusted"
+          "when": "isWorkspaceTrusted && config.familiar.officialPanel.enabled"
         },
         {
           "command": "familiar.rename",
@@ -923,6 +1051,26 @@
         {
           "command": "familiar.group.moveToFolder",
           "when": "false"
+        },
+        {
+          "command": "familiar.openInChatPanel",
+          "when": "config.familiar.officialPanel.enabled"
+        },
+        {
+          "command": "familiar.openPanel",
+          "when": "false"
+        },
+        {
+          "command": "familiar.addDirectory",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.manageDirectory",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "config.familiar.reportIssue.enabled"
         }
       ],
       "familiar.background.thisProject": [
@@ -971,20 +1119,66 @@
           "minimum": 0,
           "markdownDescription": "Days without activity after which a background session without a running process moves to **Archived**. `0` = never archive automatically (Archive from the right-click menu still works)."
         },
+        "familiar.attachInTerminal.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Offer **Open in Terminal**: it opens a session in a terminal tab of this window, attached to its background session. On by default. While it is off the command, its menu entries and every other way to start it are hidden or refused."
+        },
+        "familiar.composer.attachOpenFile": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the file open in the editor as a chip above the message box of Familiar's panel, and name it in the message when you send. The cross on the chip leaves it out of that message. Read on every use."
+        },
+        "familiar.composer.attachSelection": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the text selected in the editor as a chip (the number of lines) above the message box of Familiar's panel, and name that line range in the message when you send. The cross on the chip leaves it out of that message. Read on every use."
+        },
+        "familiar.digest.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Show the decision digest in the Familiar panel: the buttons under an assistant reply that ends with a `familiar-digest` block, and the **Decisions** chip and list of everything waiting for you. Off: such a block is drawn as an ordinary code block and the chip is hidden. Read on every use."
+        },
+        "familiar.digest.answerMode": {
+          "type": "string",
+          "default": "send",
+          "scope": "machine",
+          "enum": [
+            "send",
+            "draft"
+          ],
+          "enumDescriptions": [
+            "A click on an answer sends it at once, as your own message with the text shown under the button (`O-4: yes`, `undo #3`).",
+            "A click on an answer puts the text in the message box and leaves the sending to you."
+          ],
+          "markdownDescription": "What a click on an answer button of the decision digest does. Shift+Click (or Shift+Enter) does the other one for that click. The text is always built by Familiar from what the button shows (`{id}: {label}` or `undo #{n}`), never by the assistant, and Undo always takes two steps. Read on every use."
+        },
+        "familiar.streaming.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Show the reply being written in the Familiar panel, line by line, before it is in the session file. While a session works and its panel is visible, Familiar reads the session's screen through one more `claude attach` (about 89 MB of memory, at most two at once); it types nothing and keeps the size of your own terminals. Linux and macOS only. The reply text needs a tested Claude Code version; the token counter of the working line is read the same way on any version. Off: the reply appears when each block is finished, and the count with it."
+        },
+        "familiar.officialPanel.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Offer the hand-off to the chat panel of the Claude Code extension: **Retry in Chat Panel**, **Send to Background**, the stop-and-continue flow and the pre-filled continue prompt, and the actions that follow a chat tab opening or closing (`familiar.keepOnClose`, `familiar.continueOnClose`, `familiar.autoHandoff`, `familiar.otherFolderOpen`). Off by default: Open uses the Familiar panel, and Familiar never starts or stops a session on behalf of that panel. A session open in that panel can still be shown, and Open does not attach it (that would fork it) unless this setting is on."
+        },
         "familiar.keepOnClose": {
           "type": "boolean",
           "default": true,
-          "description": "When you close a Claude chat tab, continue its session in Background under the same id instead of ending it."
+          "markdownDescription": "When you close a Claude chat tab, continue its session in Background under the same id instead of ending it. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.continueOnClose": {
           "type": "boolean",
           "default": true,
-          "description": "If Claude was working when the tab closed, tell the background session to continue the interrupted step, with one short prompt that says it comes from Familiar."
+          "markdownDescription": "If Claude was working when the tab closed, tell the background session to continue the interrupted step, with one short prompt that says it comes from Familiar. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.autoHandoff": {
           "type": "boolean",
           "default": true,
-          "description": "When a Claude chat tab opens for a session that runs in the background, stop the background process and let the chat panel take over. A working session asks first."
+          "markdownDescription": "When a Claude chat tab opens for a session that runs in the background, stop the background process and let the chat panel take over. A working session asks first. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.notify": {
           "type": "boolean",
@@ -1009,6 +1203,24 @@
           "scope": "machine",
           "description": "Absolute path of the claude CLI, read from your user settings only (a workspace cannot set it). Empty: ~/.local/bin/claude when it exists, else claude on PATH."
         },
+        "familiar.cards.keyAnswers": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. While more than one call of a session (its sub-agents included) has no result, the card has no button and offers the terminal. On by default; turn it off here. Read from your user settings only (a workspace cannot set it)."
+        },
+        "familiar.cards.terminalSessions": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Let approval requests of Claude Code sessions started in a terminal of this editor be answered in the Familiar chat panel (on by default; a one-time notice says so). Familiar adds one environment variable (`CLAUDE_CODE_PLUGIN_DIRS`) to the terminals it opens after you turn this on, pointing at a small plugin folder in Familiar's own storage. It never decides by itself: the terminal dialog stays in charge when no answer arrives. Terminals that are already open need a restart. Needs Claude Code CLI 2.1.280 or later. Read from your user settings only (a workspace cannot set it). The command **Familiar: Stop Approval Cards in Terminals** turns it off and removes the variable."
+        },
+        "familiar.cards.watchAll": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Watch all sessions: let permission requests of every Claude Code session on this computer (all projects; with Remote-SSH, the remote computer) be answered in the Familiar chat panel. Turning this setting on asks first, then adds one hook to your user-level Claude Code settings (`settings.json` in the Claude Code config folder, never a project's `.claude`), after saving a copy. Turning it off removes exactly that hook. A request shows while the session is open in Familiar; otherwise the session asks as usual. Commands: **Familiar: Watch All Sessions** (adds the hook at once, without a question) and **Familiar: Stop Watching All Sessions**. Not available on Windows. Not synced by Settings Sync and ignored in workspace settings."
+        },
         "familiar.otherFolderOpen": {
           "type": "string",
           "enum": [
@@ -1019,12 +1231,12 @@
           ],
           "default": "ask",
           "enumDescriptions": [
-            "Start nothing and ask in one notification with three buttons: Open Its Project (primary), Move to This Project and Attach to Terminal. Closing it, or no answer within 60 seconds, does nothing. The notification hides by itself after a few seconds and stays under the bell.",
-            "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches), and offer Move to This Project and Move to Folder….",
+            "Start nothing and ask in one notification with three buttons: Open Its Project (primary), Move to This Project and Open in Terminal. Closing it, or no answer within 60 seconds, does nothing. The notification hides by itself after a few seconds and stays under the bell.",
+            "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches), and offer Move to This Project and Change Directory….",
             "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel.",
             "Move the session into this project with Claude Code's /cd (the session id stays the same) and resume it in this window's chat panel. Asks once."
           ],
-          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Project does the same move on demand from the right-click menu."
+          "markdownDescription": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Project does the same move on demand from the right-click menu. Used only while `familiar.officialPanel.enabled` is on."
         },
         "familiar.move.addPreviousFolder": {
           "type": "boolean",
@@ -1041,7 +1253,7 @@
           "default": "folder",
           "enumDescriptions": [
             "One group per project folder, like Projects: the folder of this window first, then the others. Archived is grouped the same way.",
-            "Your own groups, made with New Group and Move to Group, with Ungrouped last. Archived stays one flat list."
+            "Your own groups, made with New Group and Move to Group, with Ungrouped last (a flat list while you have no group). Archived stays one flat list."
           ],
           "description": "How the Background section groups its sessions. The toggle button in the section title switches between the two."
         },
@@ -1061,10 +1273,23 @@
             "Name Z → A",
             "Last active, newest first",
             "Last active, oldest first",
-            "Status: needs input, failed, working, in chat panel, completed, interrupted, saved, rewound (then by name)",
+            "Status: needs input, killed, running, done, idle, archived (then by name)",
             "Status, reversed"
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
+        },
+        "familiar.autoCompact": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "When a message fails with \"Prompt is too long\" and the CLI has not started compacting by itself, compact the conversation once and queue the failed message again. Never loops; off leaves the error as it is."
+        },
+        "familiar.contextRing.threshold": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Share of the context window, in percent, from which the context ring shows in the session box. The default, 0, always shows it."
         },
         "familiar.searchIndexMaxMB": {
           "type": "number",
@@ -1072,13 +1297,19 @@
           "minimum": 8,
           "maximum": 1024,
           "description": "Most memory, in MB, that the search index of session transcripts may use. A lower value uses less memory; searches then read transcripts from disk more often."
+        },
+        "familiar.reportIssue.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Keep a short local list of the problems Familiar saw (cause and effect only, no message text, titles or paths) and offer **Report Issue**. Nothing is sent: a report opens as a prefilled GitHub issue that you submit yourself. Off deletes the list and hides every report button and command."
         }
       }
     },
     "colors": [
       {
         "id": "familiar.otherFolder",
-        "description": "Bullet of a Claude session whose folder is not open in this window and does not overlap it.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#FF9A1F",
           "light": "#E86A00",
@@ -1088,7 +1319,7 @@
       },
       {
         "id": "familiar.needsInput",
-        "description": "Bullet of a Claude session that waits for your input.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#E8C200",
           "light": "#946B00",
@@ -1098,7 +1329,7 @@
       },
       {
         "id": "familiar.failed",
-        "description": "Bullet of a Claude session that stopped or failed.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#FF3B3B",
           "light": "#E00000",
@@ -1111,7 +1342,7 @@
       {
         "id": "familiar.gettingStarted",
         "title": "Get started with Familiar",
-        "description": "Sessions that keep working when you close the tab.",
+        "description": "Every session in one sidebar, with its own chat panel.",
         "steps": [
           {
             "id": "familiar.step.sidebar",
@@ -1137,8 +1368,8 @@
           },
           {
             "id": "familiar.step.background",
-            "title": "Close the tab, it keeps working",
-            "description": "A closed chat tab moves to Background and carries on.\n[Show the sidebar](command:workbench.view.extension.familiar)",
+            "title": "Chat, close the tab, it keeps working",
+            "description": "Open a session in the Familiar panel, send a message and close the tab: the session keeps running.\n[Show the sidebar](command:workbench.view.extension.familiar)",
             "media": {
               "markdown": "media/walkthrough/03-close-the-tab.md"
             },
@@ -1204,13 +1435,24 @@
   "scripts": {
     "build": "node esbuild.js --production",
     "vscode:prepublish": "npm run build",
-    "test": "node --test \"test/**/*.test.js\"",
+    "test": "npm run test:unit && npm run test:page",
+    "test:unit": "node tools/test/unit.js",
+    "test:page": "node --test --test-concurrency=1 --test-timeout=300000 \"test/page/*.test.js\"",
     "test:e2e": "npm run build && node test/e2e/run.js",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
     "preflight": "node tools/release/preflight.js"
   },
   "devDependencies": {
     "@vscode/test-electron": "3.1.0",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "highlight.js": "11.13.0",
+    "marked": "18.4.2",
+    "mermaid": "12.4.1",
+    "perfect-freehand": "1.2.3",
+    "roughjs": "4.6.6",
+    "temml": "0.14.1"
+  },
+  "dependencies": {
+    "@xterm/headless": "6.0.0"
   }
 }

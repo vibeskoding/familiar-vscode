@@ -116,7 +116,11 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
 
   it('shows Projects, Background and Archived, and Projects lists the saved conversations', async () => {
     assert.deepEqual(await session.titles(), ['Projects', 'Background', 'Archived']);
-    const projects = (await session.rows('Projects')).map((r) => r.text);
+    // The tree fills as the saved conversations are read: wait for them before judging what is and is not drawn.
+    const projects = await waitFor('Projects to list the saved conversations', async () => {
+      const texts = (await session.rows('Projects')).map((r) => r.text);
+      return SAVED.filter((s) => s.folder === 'alpha').every((s) => has(texts, s.title)) && texts.some((t) => t.startsWith('docs')) ? texts : undefined;
+    });
     for (const saved of SAVED.filter((s) => s.folder === 'alpha')) assert.ok(has(projects, saved.title), `Projects lists "${saved.title}"`);
     assert.ok(projects.some((t) => t.startsWith('docs')), 'the docs subfolder is a node of the Projects tree');
     assert.ok(!has(projects, SAVED[1].title), 'a conversation of a collapsed subfolder is not drawn before it is opened');
@@ -137,12 +141,13 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
     assert.ok(!has(rows.map((r) => r.text), SPIKE.name), 'an archived session is not in Background');
 
     await session.familiar().update('background.groupBy', 'custom', GLOBAL);
+    // No group of the user's own yet: the live sessions are listed directly, with no Ungrouped row and no folder groups.
     const custom = await waitFor('the custom grouping', async () => {
-      const found = byGroup(await session.rows('Background'));
-      return groupNamed(found, 'Ungrouped') ? found : undefined;
+      const found = (await session.rows('Background')).filter((r) => r.level === 1).map((r) => r.text);
+      return found.some((t) => t.startsWith('beta')) ? undefined : found;
     });
-    assert.equal(groupNamed(custom, 'Ungrouped').count, 3, 'all three live sessions are ungrouped');
-    assert.equal(groupNamed(custom, 'beta'), undefined, 'the folder groups are gone');
+    assert.equal(custom.length, 3, `three live sessions, got ${JSON.stringify(custom)}`);
+    assert.ok(!custom.some((t) => t.startsWith('Ungrouped')));
   });
 
   it('sorts from the sort picker and keeps the choice in settings', async () => {

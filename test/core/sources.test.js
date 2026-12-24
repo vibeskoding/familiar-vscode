@@ -436,3 +436,71 @@ test('panelStateUnknown: only a row flagged true counts; no rows or no list is k
   assert.equal(model.panelStateUnknown([{}, { panelUnknown: false }, { panelUnknown: 'yes' }]), false);
   assert.equal(model.panelStateUnknown([{}, { panelUnknown: true }]), true);
 });
+
+test('AgentsSource.listLight (audit B6): the CLI listing alone, no process snapshot and no other-window read; one run for concurrent calls; a young listing is reused', async () => {
+  const { runner, calls } = fakeRunner([{ id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state: 'blocked', status: 'idle' }]);
+  const table = tableOf([]);
+  let windows = 0;
+  let now = 1000;
+  const src = new sources.AgentsSource(() => 'claude', { table, runner, windows: () => { windows += 1; return []; }, clock: () => now });
+  const [a, b] = await Promise.all([src.listLight(), src.listLight()]);
+  assert.equal(calls.length, 1, 'concurrent calls share one run');
+  assert.deepEqual([a.length, b.length, a[0].id], [1, 1, 'aa000001']);
+  assert.deepEqual(table.calls, [], 'no process snapshot');
+  assert.equal(windows, 0);
+  assert.deepEqual(calls[0].args, ['agents', '--json', '--all']);
+  now += 1500;
+  await src.listLight({ maxAgeMs: 2000 });
+  assert.equal(calls.length, 1, 'younger than maxAgeMs: reused');
+  now += 600;
+  await src.listLight({ maxAgeMs: 2000 });
+  assert.equal(calls.length, 2, 'older: a new run');
+  await src.list();
+  await src.listLight({ maxAgeMs: 2000 });
+  assert.equal(calls.length, 3, 'a full listing that is young enough serves the light read');
+});
+
+test('AgentsSource.listLight: a failing CLI rejects (the caller bounds it) and leaves nothing cached', async () => {
+  let fail = true;
+  const runner = async () => { if (fail) throw new Error('cli down'); return '[]'; };
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf([]), runner });
+  await assert.rejects(src.listLight({ maxAgeMs: 5000 }));
+  fail = false;
+  assert.deepEqual(await src.listLight({ maxAgeMs: 5000 }), []);
+});
+
+test('a row of a forked conversation carries forkedFrom from the head of its transcript; others and empty chats do not', async () => {
+  const configDir = h.tempDir('forks-');
+  const cwd = path.join(configDir, 'work');
+  const [parent, child, plain] = ['1', '2', '3'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+  const dir = path.join(configDir, 'projects', model.encodeProjectDir(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${child}.jsonl`), `${JSON.stringify({ type: 'attachment', forkedFrom: { sessionId: parent } })}\n`);
+  fs.writeFileSync(path.join(dir, `${plain}.jsonl`), `${JSON.stringify({ type: 'user', uuid: plain })}\n`);
+  const source = new sources.AgentsSource(() => 'claude', { configDir });
+  const row = (sessionId) => source.withForks({ sessionId, cwd });
+  assert.deepEqual((await row(child)).forkedFrom, [parent]);
+  assert.deepEqual((await row(child)).forkedFrom, [parent], 'kept');
+  assert.equal('forkedFrom' in (await row(plain)), false);
+  assert.equal('forkedFrom' in (await row(parent)), false, 'no transcript');
+  source.forgetForksNotIn([{ sessionId: plain }]);
+  assert.deepEqual([...source.forks.keys()], [plain]);
+});
+
+test('security: a fresh light listing waits out a run already in flight and reads again; other callers share a run', async () => {
+  const pending = [];
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf([]), runner: () => new Promise((resolve) => pending.push(resolve)) });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const row = (state) => JSON.stringify([{ id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state }]);
+  const older = src.listLight();
+  const fresh = [src.listLight({ fresh: true }), src.listLight({ fresh: true })];
+  const shared = src.listLight();
+  await tick();
+  assert.equal(pending.length, 1);
+  pending[0](row('working'));
+  await tick();
+  assert.equal(pending.length, 2, 'one new run for both fresh reads');
+  pending[1](row('blocked'));
+  assert.deepEqual([(await older)[0].state, (await shared)[0].state], ['working', 'working']);
+  assert.deepEqual((await Promise.all(fresh)).map((rows) => rows[0].state), ['blocked', 'blocked']);
+});

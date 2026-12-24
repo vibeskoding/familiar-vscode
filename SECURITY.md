@@ -1,5 +1,7 @@
 # Security policy
 
+Your sessions are private work, and reports that protect them are welcome.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue for a security problem.
@@ -13,7 +15,7 @@ We aim to acknowledge a report within 7 days and to tell you the plan within 30 
 
 ## Supported versions
 
-Only the latest release is supported, and fixes are not backported. Before 1.0 that is the latest 0.x release; from 1.0 it is the latest 1.x release.
+Only the latest release is supported, and fixes are not backported. Before 1.0 that is the latest 0.x release; from 1.0 it is the latest release.
 
 | Version | Supported |
 |---|---|

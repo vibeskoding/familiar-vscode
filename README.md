@@ -2,9 +2,7 @@
 
 # Familiar for Visual Studio Code
 
-**A companion to the Claude Code extension for Visual Studio Code: every session in one sidebar, and a chat tab you close keeps working in the background.**
-
-Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile). This extension is its VS Code side: it works next to the official Claude Code extension and does not replace it.
+**A chat panel and session sidebar for Claude Code. Close the tab, and the work goes on.**
 
 [![Marketplace version](https://vsmarketplacebadges.dev/version-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Marketplace installs](https://vsmarketplacebadges.dev/installs-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
@@ -12,91 +10,70 @@ Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding
 [![License: MIT](https://img.shields.io/github/license/vibeskoding/familiar-vscode)](LICENSE)
 [![Sponsor](https://img.shields.io/github/sponsors/ifundeasy?label=Sponsor)](https://github.com/sponsors/ifundeasy)
 
-![Familiar: a black cat with green eyes in front of a moon, and the line "Summon AI agents that never leave. Close the tab, they keep working."](docs/assets/social-preview.png)
+## Sound familiar?
 
-## Why Familiar
-
-The official Claude Code extension gives you a chat panel. Familiar fills the gaps around it:
-
-| Without Familiar | With Familiar |
+| The pain | With Familiar |
 |---|---|
-| Closing a chat tab stops its session, even in the middle of a task. | The session moves to **Background** and keeps working, including the step that was interrupted. |
-| Background agents live in a terminal (`claude agents`), out of sight. | They are in the sidebar with a colour per state, and you get a notice when one needs your input. |
-| The chat panel lists and resumes only the sessions of the folder open in this window. | Every session of every folder and window in one place, grouped by project, and you can move a session to another folder. |
-| Old conversations pile up. | Search inside every transcript, archive, group, and delete with a trash you can restore from. |
-| Stopping or cleaning up sessions means terminal commands. | **Stop**, **Kill** and **Delete** buttons on every session and every folder. |
+| "I closed the tab and my work stopped." | Close a Familiar tab; the session keeps running. |
+| "My sessions are spread over many projects and windows." | One sidebar lists them all. Open any of them right where you are. |
+| "The terminal is heavy. I want a real chat." | A chat panel for every session. |
+| "I have to go to the terminal just to approve something." | Approve from a card in the panel.\* |
+| "I can't type while it is busy." | Queue the next message; send it now, edit or remove each one. |
+| "Which one is waiting for me?" | A colour for every state, and a notice when a background session needs input. |
+| "I fell behind and don't know what to decide." | The **Decisions** button lists open questions; answer with one click.\*\* |
+| "Where was that conversation?" | Search inside every transcript, not just titles. |
+| "It mentions a file and I have to go hunting for it." | File paths in the chat are clickable. |
+| "Prompt is too long, and now I'm stuck." | Familiar compacts once and queues your message again. |
+| "I want my own slash commands." | The command menu lists what your installed Claude Code offers. |
+| "I also work in the terminal." | Panel and terminal work on the same session. |
 
-![Hover a running session to Stop, Kill or Delete it from the row.](docs/assets/screenshots/inline-actions.png)
+\* Sessions started from the panel, sessions started in a terminal of this editor and requests already waiting show cards out of the box. The shield button in the panel header says what is watched.
+\*\* For replies that carry a [decision digest](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#settings).
 
-![Projects: the saved conversations of a folder, with how each one ended, and the sessions still running.](docs/assets/screenshots/projects.png)
-
-## Getting started
+## Try it in 3 steps
 
 1. Install Familiar from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) or [Open VSX](https://open-vsx.org/extension/vibeskoding/familiar).
 2. Click the **Familiar** icon in the Activity Bar.
-3. In **Projects**, click **New Session**, or click a saved conversation to open it.
-4. Close the chat tab. The session appears in **Background** and keeps working. Click it to bring it back.
-5. Point at a session row to see its buttons: **Stop** and **Kill** for a running session, and **Delete**. Delete asks first and moves the conversation to a trash that **Restore Deleted Session…** can recover.
+3. Click a conversation, or **New Session**.
 
-## What you need
+You need Visual Studio Code 1.94 or newer and the [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in. Nothing else: no extra account, no server. It works next to the official Claude Code extension, which is optional.
 
-| | Needed? | Why |
-|---|---|---|
-| VS Code 1.94 or newer, on Linux, macOS or Windows | Yes | Also works over Remote-SSH and WSL: install it where your project and Claude Code are. |
-| [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in | Yes | Familiar uses it to list, start, stop and resume sessions. Check in a terminal: `claude agents` opens the agent view. |
-| The official Claude Code extension for VS Code | Recommended | Sessions open in its chat panel. Without it, they open in a terminal. |
+## See it
 
-Nothing else: no account, no server, no extra runtime.
+![The Familiar side bar lists sessions with a status icon each: done, working, needs input and stopped. Stop, Kill and Delete buttons sit on the row under the pointer.](docs/assets/screenshots/sidebar.png)
 
-## Supported platforms
+![The Familiar chat panel in a dark theme: a question, a reply with a flow diagram, a JavaScript code block and a table, and the message box.](docs/assets/screenshots/chat-panel.png)
 
-| Platform | Status |
-|---|---|
-| Linux | Verified end to end by a human |
-| macOS, Windows | Verified by CI (unit tests, end-to-end tests with a fake `claude`, and a check with the real CLI), not yet by a human |
+![An approval card in the chat panel asks to change totals.js and offers Allow once, Allow and edit freely for this session, Deny, and Deny and say what to do instead.](docs/assets/screenshots/approval-card.png)
 
-Tested with Claude Code CLI 2.1.348 and 2.1.353. Other versions may show less detail: Familiar degrades and never refuses to run.
+## Works where you do
 
-**Testers welcome on macOS and Windows.** If you use Familiar there, a short checklist is in the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml).
+Linux, macOS and Windows, also over Remote-SSH and WSL. Linux is verified end to end by a person; macOS and Windows are verified by CI, not yet by a person, so [testers are welcome](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml). Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile); this extension is its Visual Studio Code side.
 
-## Settings
-
-Open **Familiar: Settings**, or search for `familiar` in Settings. The most useful:
-
-| Setting | Default | What it does |
-|---|---|---|
-| `familiar.keepOnClose` | `true` | Closing a chat tab continues the session in Background |
-| `familiar.continueOnClose` | `true` | Continue a step that the closing tab interrupted |
-| `familiar.notify` | `true` | Show a notice when a background session waits for your input |
-| `familiar.archiveAfterDays` | `14` | Days idle before a session moves to Archived (`0` = never) |
-| `familiar.claudePath` | empty | Path of the `claude` CLI, if it is not found automatically |
-
-All settings: [guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#settings).
-
-## Privacy and what Familiar runs
+## Privacy
 
 | | |
 |---|---|
-| **What it reads** | Claude Code's session files on your machine (`~/.claude`, or `CLAUDE_CONFIG_DIR`): transcripts for titles and search, job state for the list. Automatically, while VS Code runs. |
-| **What it keeps** | Titles and the search index in memory only; its own groups, archive marks and pending actions in VS Code's local storage. |
+| **What it reads** | Claude Code's session files on your machine. |
 | **What it sends** | Nothing. No telemetry and no network calls of its own. |
-| **Personal data** | Transcripts can contain personal data. Familiar does not copy or share it. |
-| **What it runs** | Your installed `claude` CLI (to list, stop, restart, rename and start sessions, and in terminals to attach), plus a read-only process listing (`/proc`, `ps`, or PowerShell `Get-CimInstance`) to tell which window owns which chat. |
+| **What it runs** | Your installed `claude` CLI, which sends session content to Anthropic or your configured provider under your own account, and a read-only process listing. |
 
-The `claude` CLI sends session content to Anthropic or your configured provider under your own account. With `familiar.continueOnClose` on, it may do so in the background after a chat tab closes. Details: [privacy](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/privacy.md) and [what Familiar runs](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#what-familiar-runs).
+Familiar writes into a session only what you type or pick. Details: [privacy](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/privacy.md) and [what Familiar runs](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#what-familiar-runs).
 
 ## Learn more
 
-- [Guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md): every view, button, command, setting and limit
-- [Getting started](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/getting-started.md): a 10-minute tutorial
-- [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md) and [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md)
-- [Changelog](CHANGELOG.md)
+- [Getting started](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/getting-started.md) and the [guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md): every feature, command and [setting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#settings)
+- [Session status icons](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/status-icons.md): what each bullet colour and shape means
+- [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md), [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md) and [changelog](CHANGELOG.md)
+- [Support](SUPPORT.md), [security](SECURITY.md), [contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md). Bugs and ideas: [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues)
 
-## Support, licence and sponsor
+## Report a problem
 
-- Questions: the Q&A tab of the Marketplace page. Bugs and ideas: [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues). What is supported: [SUPPORT.md](SUPPORT.md). Security reports: [SECURITY.md](SECURITY.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), under the [Code of Conduct](CODE_OF_CONDUCT.md).
-- Licence: [MIT](LICENSE), copyright Vibeskoding.
-- Familiar is free and stays free. Sponsoring is optional and goes to its solo maintainer: [GitHub Sponsors](https://github.com/sponsors/ifundeasy) or [Saweria](https://saweria.co/ifundeasy) (QRIS and e-wallets, for supporters in Indonesia).
+Run **Familiar: Report Issue** (also in the chat panel's session menu, the sidebar title menu and next to errors). Familiar
+opens a prefilled GitHub issue that you read and submit with your own account; nothing is sent by Familiar. Writing is
+optional, and `familiar.reportIssue.enabled` turns the whole feature off.
+
+Free and [MIT](LICENSE) licensed, copyright Vibeskoding. Sponsoring is optional: [GitHub Sponsors](https://github.com/sponsors/ifundeasy) or [Saweria](https://saweria.co/ifundeasy).
 
 ## Disclaimer
 

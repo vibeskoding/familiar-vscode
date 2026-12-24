@@ -11,12 +11,12 @@ const { Lifecycle } = require('../../src/vscode/lifecycle');
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 
 /** A scratch Claude config folder with the session's transcript, a fake editor, and a factory of Handoff objects that share one lock folder. */
-function handoffs() {
+function handoffs({ manifestDefaults = false } = {}) {
   fs.mkdirSync(path.join(REPO, '.cache'), { recursive: true });
   const scratch = fs.mkdtempSync(path.join(REPO, '.cache', 'test-vscode-'));
   const previous = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = path.join(scratch, 'claude-config');
-  const fake = createFake();
+  const fake = createFake({ manifestDefaults });
   const hook = installFake(fake);
   const core = require(path.join(REPO, 'src', 'core'));
   const { Handoff } = require(path.join(REPO, 'src', 'vscode', 'handoff.js'));
@@ -37,6 +37,7 @@ function handoffs() {
     runClaude: runClaude || (async (args) => { started.push(args); return ''; }),
     runJob: async () => '',
     inFolderWindow: async () => undefined,
+    openInFamiliarPanel: async () => undefined,
     acquireLock: (id) => core.lock.acquire(id, { dir: lockDir }),
     tick() {},
     ...deps,

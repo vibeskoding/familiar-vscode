@@ -1,0 +1,243 @@
+'use strict';
+// When the reader of the reply being written runs, what reaches the page, and that every reader and timer ends with its condition.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { PanelStream, MAX_FAILURES } = require('../../src/vscode/panel-stream');
+
+/** Every reader of a test is ended, so a failed assertion cannot leave a timer behind. */
+const made = [];
+test.afterEach(() => { for (const stream of made.splice(0)) stream.dispose(); });
+
+const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function setup({ recorded = [], size = { cols: 100, rows: 30 }, version = '2.1.348', launch = {}, ...options } = {}) {
+  const posts = [];
+  const readers = [];
+  const state = { enabled: true, size };
+  class Screen {
+    constructor(args) { Object.assign(this, args); this.running = false; readers.push(this); }
+    start() { this.running = true; }
+    stop() { this.running = false; }
+  }
+  const entries = new Map();
+  const stream = new PanelStream({
+    post: (_entry, message) => posts.push(message), entries, claudePath: () => 'cli', cliVersion: () => version, enabled: () => state.enabled, pidOf: () => 42,
+    sizeOf: async () => state.size, launchOf: async () => launch, Screen, holdMs: 15, lifeMs: 100000, retryMs: 0, sizeMs: 10, ...options,
+  });
+  made.push(stream);
+  const entry = (key = 'a') => {
+    const e = { key, ready: true, disposed: false, working: true, panel: { visible: true }, state: { jobId: key === 'a' ? 'abc123' : `abc12${key}` }, tx: { inited: true, session: { size: 3, replyTexts: async () => recorded } } };
+    entries.set(key, e);
+    return e;
+  };
+  return { stream, entry, entries, posts, readers, state, running: () => readers.filter((r) => r.running), texts: () => posts.map((p) => p.text) };
+}
+
+test('a reader runs only for a working session with a visible panel, and ends with that', async () => {
+  for (const change of [(e) => { e.working = false; }, (e) => { e.panel.visible = false; }, (e) => { e.ready = false; }, (e) => { e.disposed = true; }, (e, s) => { s.state.enabled = false; }]) {
+    const s = setup();
+    const e = s.entry();
+    s.stream.sync(e);
+    await wait(5);
+    assert.equal(s.running().length, 1);
+    change(e, s);
+    s.stream.sync(e);
+    assert.equal(s.running().length, 0);
+    assert.equal(s.stream.readers, 0);
+  }
+});
+
+test('on a CLI version not tested yet the reader gives the token counter, and no reply text', async () => {
+  const counted = [];
+  const s = setup({ version: '9.9.9', counted: (e) => counted.push(e.screenCount.text) });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  assert.equal(s.running().length, 1);
+  s.readers[0].onStatus('25');
+  s.readers[0].onReply('A reply that only a tested layout may show');
+  assert.deepEqual([counted, s.texts(), s.stream.current(e)], [['25'], [], '']);
+});
+
+test('no reader for a terminal session or a transcript not read yet', async () => {
+  const cases = [[{}, (e) => { delete e.state.jobId; }], [{}, (e) => { e.tx.inited = false; }]];
+  for (const [options, change] of cases) {
+    const s = setup(options);
+    const e = s.entry();
+    change(e);
+    s.stream.sync(e);
+    await wait(5);
+    assert.equal(s.readers.length, 0);
+  }
+});
+
+test('where the screen cannot be read (no size, no launch) nothing starts and it is not tried for ever', async () => {
+  for (const options of [{ size: null }, { launch: null }]) {
+    const s = setup(options);
+        const e = s.entry();
+    for (let i = 0; i < MAX_FAILURES + 2; i += 1) {
+      s.stream.sync(e);
+      await wait(5);
+    }
+    assert.equal(s.readers.length, 0);
+    assert.equal(e.streamFailures, MAX_FAILURES);
+    assert.equal(s.stream.readers, 0);
+  }
+});
+
+test('at most two readers; a freed place goes to the next panel', async () => {
+  const s = setup();
+  const [a, b, c] = ['a', 'b', 'c'].map(s.entry);
+  for (const e of [a, b, c]) s.stream.sync(e);
+  await wait(5);
+  assert.equal(s.running().length, 2);
+  a.working = false;
+  s.stream.sync(a);
+  await wait(5);
+  assert.equal(s.running().length, 2);
+  assert.ok(c.stream);
+  s.stream.dispose();
+});
+
+test('the token counter of the screen reaches the working line when it changes, and a stopped reader tells nothing', async () => {
+  const counted = [];
+  const s = setup({ counted: (e) => counted.push(e.screenCount.text) });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  const [reader] = s.readers;
+  for (const text of ['25', '25', '82', '3.4k', '3.4k']) reader.onStatus(text);
+  assert.deepEqual(counted, ['25', '82', '3.4k']);
+  s.stream.stop(e);
+  reader.onStatus('9k');
+  assert.equal(counted.length, 3);
+});
+
+test('the text reaches the page as it grows, not when a redraw shows less', async () => {
+  const s = setup();
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  const [reader] = s.readers;
+  for (const text of ['One', 'One two', 'One', 'One two']) reader.onReply(text);
+  assert.deepEqual(s.texts(), ['One', 'One two']);
+  s.stream.dispose();
+});
+
+test('what the transcript already holds is never shown, and the record that lands replaces the preview', async () => {
+  const s = setup({ recorded: ['The answer of the turn before, long enough.'] });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  const [reader] = s.readers;
+  reader.onReply('The answer of the turn before, long enough.');
+  assert.deepEqual(s.texts(), []);
+  reader.onReply('A new reply is being');
+  assert.equal(s.stream.record(e, []), 'A new reply is being', 'an unrelated growth keeps it');
+  assert.equal(s.stream.record(e, ['A new reply is being written.']), '');
+  reader.onReply('A new reply is being written.');
+  assert.deepEqual(s.texts(), ['A new reply is being'], 'the record is not shown again from the screen');
+  s.stream.dispose();
+});
+
+test('a screen that cannot be read keeps the text for a moment, then clears it', async () => {
+  const s = setup();
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  const [reader] = s.readers;
+  reader.onReply('Held');
+  reader.onReply(null);
+  reader.onReply('Held on');
+  await wait(25);
+  assert.deepEqual(s.texts(), ['Held', 'Held on']);
+  reader.onReply(null);
+  await wait(25);
+  assert.deepEqual(s.texts(), ['Held', 'Held on', '']);
+  s.stream.dispose();
+});
+
+test('the preview that stays when the turn ends is cleared a moment later unless a record replaced it', async () => {
+  const s = setup();
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  s.readers[0].onReply('Last words');
+  e.working = false;
+  s.stream.sync(e);
+  assert.deepEqual(s.texts(), ['Last words']);
+  await wait(25);
+  assert.deepEqual(s.texts(), ['Last words', '']);
+});
+
+test('a resized terminal replaces the reader; a reader that ends by itself is started again a few times only', async () => {
+  const s = setup();
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  s.state.size = { cols: 80, rows: 30 };
+  await wait(30);
+  assert.ok(s.readers.length >= 2);
+  assert.equal(s.running().length, 1);
+  for (let i = 0; i < MAX_FAILURES; i += 1) {
+    s.running()[0].onEnd();
+    s.stream.sync(e);
+    await wait(5);
+  }
+  assert.equal(s.running().length, 0);
+  s.stream.dispose();
+});
+
+test('a reader has a hard lifetime', async () => {
+  const s = setup({ lifeMs: 10 });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(30);
+  assert.ok(s.readers.length >= 2 && s.running().length === 1);
+  s.stream.dispose();
+});
+
+test('previews that differ from their records turn the preview off', async () => {
+  const s = setup();
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  for (let i = 0; i < 2; i += 1) {
+    s.running()[0].onReply(`Reply number ${i} is read wrongly from the screen here, far past the head XXXX`);
+    s.stream.record(e, [`Reply number ${i} is read wrongly from the screen here, far past the head and on`]);
+  }
+  s.stream.sync(e);
+  assert.equal(s.running().length, 0);
+});
+
+test('dispose ends every reader, and a start still under way starts nothing', async () => {
+  const s = setup();
+  const e = s.entry();
+  s.stream.sync(e);
+  s.stream.dispose();
+  await wait(10);
+  assert.equal(s.running().length, 0);
+  s.stream.sync(e);
+  assert.equal(s.stream.readers, 0);
+});
+
+test('a reader and another Familiar attach of the job end together; the reader comes back only after the detaches', async () => {
+  const attachGroup = require('../../src/core/attach-group');
+  const s = setup({ detachMs: 60 });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  let closed = 0;
+  const leave = attachGroup.join('abc123', () => { closed += 1; });
+  leave();
+  assert.equal(s.running().length, 0, 'the other attach ended: the reader goes');
+  s.stream.sync(e);
+  await wait(10);
+  assert.equal(s.running().length, 0, 'not before the detach has reached the session');
+  await wait(90);
+  assert.equal(s.running().length, 1);
+  attachGroup.join('abc123', () => { closed += 1; });
+  e.working = false;
+  s.stream.sync(e);
+  assert.equal(closed, 1, 'and the end of the reader ends the other');
+});

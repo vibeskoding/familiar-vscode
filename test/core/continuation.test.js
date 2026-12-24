@@ -71,5 +71,5 @@ test('stateOf: a superseded job record is grey unless it is still running', () =
   assert.equal(model.stateOf({ ...sup, state: 'working' }), 'working');
   assert.equal(model.stateOf({ ...sup, status: 'waiting' }), 'waiting');
   assert.equal(model.stateOf({ kind: 'background', state: 'stopped', rewoundTo: 'new' }), 'stopped');
-  assert.match(model.tooltipRows(sup).rows[0][1], /^Continued in a newer chat after compaction \(new\)$/);
+  assert.match(model.tooltipRows(sup).rows[0][1], /^Archived: continued in a newer chat after compaction \(new\)$/);
 });

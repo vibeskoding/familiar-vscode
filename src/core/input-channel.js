@@ -1,0 +1,953 @@
+'use strict';
+// The input channel of the Familiar chat panel (no `vscode` import; epic E4). It types into a background session through a terminal
+// that runs `claude attach <job id>`, following the rules of spikes/io/REPORT.md section 5 (2026-12-22):
+//   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, or, when the terminal gives a readiness signal, READY_FLOOR_MS and the signal; confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more (a command is never written a second time);
+//   2 one write per message: bracketed paste, sanitised text, end of paste, CR;
+//   3 Stop is Esc, never Ctrl+C; confirm it, and send Esc once more after 1 s;
+//   4 Ctrl+U before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
+//   5 never raw keys outside the frames (Left, Ctrl+Z, Ctrl+D, Ctrl+C: input-frames.js); /exit and /quit close the panel's tab instead of being typed; every other
+//     command is sent as typed (owner rule 2026-12-22: no artificial limits);
+//   6 the transcript is found again by session id on every read (`/clear` and `/cd` change it);
+//   7 the only write into a session that waits is `answer` (decision D-9a): one key of the closed table of answer-keys.js, after two pre-flights;
+//   8 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
+//     session", never option 2), otherwise the terminal is revealed for that step (DV-3) and hidden again after.
+// Attach lifetime (owner rule 2026-12-22: Familiar never changes another client's layout): a shared session takes the size of the client
+// that attached or resized last, so the adapter attaches at the session's own size, and the terminal exists only while an operation of the session is in flight (a send, a stop, a mode press)
+// and is disposed as soon as the last one has finished and the CLI has taken its bytes. Operations that arrive while it is attached join it
+// (one burst, one attach; the per-session chain keeps their order). Only a terminal the user asked to see (Open in terminal, rewind, a
+// dialog left open) is kept. A terminal that someone detached can never turn into agent view and start a new session on the next paste.
+// Non-blocking (owner rule 2026-12-22, audit B1 and B2): nothing here waits without a bound. The delivery state of a message starts when `send`
+// is called, so the panel shows Sending at once and its clock runs from then; every listing, probe and terminal open is raced against a
+// deadline (ROW_MS, OPEN_MS), the whole send against SEND_MAX_MS, and a send past its limit is Not sent with Retry and can no longer write
+// (its `job` is cancelled). A terminal that never opens cannot block the session's next send or Stop. Stop does not queue behind a send.
+// Every dependency is injected: `openTerminal`, `probe`, `agentRow`, `checkText`; every timer is disposed in `dispose`.
+const frames = require('./input-frames');
+const logic = require('./composer-logic');
+const ids = require('./ids');
+const probes = require('./input-probe');
+const { isAnswerFrame } = require('./answer-keys');
+const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
+const { Claims, fromRecord, fromItem } = require('./delivery-match');
+
+/**
+ * How long a new attach settles before the first byte. Measured 2026-12-22 (Linux, CLI 2.1.348, 20 trials per value, pty harness): a paste is lost
+ * exactly when it is written before the CLI has drawn its first frame (first output 45 ms median, 85 ms at most in 120 trials); 50 ms lost 9 of
+ * 20, 100, 150, 200, 300 and 500 ms lost none. 400 ms is 4 times the smallest clean value, and covers the start of the pseudoterminal in the
+ * editor (a spike saw input lost within 150 ms of creation there). No readiness signal exists in the stable editor API (the terminal's own output
+ * is a proposed API). A paste that is lost anyway is caught by the confirmation and written once more, and is never shown as Sent.
+ */
+const SETTLE_MS = 400;
+/**
+ * With a readiness signal from the terminal (`terminal.ready`, see attach-ready.js) the first byte goes out when the signal has come and at least this
+ * long after the terminal was created, instead of after SETTLE_MS. 150 ms is the longest input loss seen right after the editor created a terminal
+ * (spike 2026-12-22, input within 150 ms of createTerminal was lost); without a signal, or when it does not come in time, SETTLE_MS applies.
+ */
+const READY_FLOOR_MS = 150;
+/** A `claude agents --json` read or a transcript read that takes longer than this is a failure of the step, not a wait (the CLI's own spawn limit is 30 s). */
+const ROW_MS = 3000;
+/** Creating the hidden terminal (a Windows pseudoterminal starts slower than a listing). */
+const OPEN_MS = 5000;
+/** One send from the call to the end of its confirmation: past this it is Not sent (retry shows). Worst honest case: row 3 s, open 5 s, settle 0.4 s, row 3 s, two confirms of 1.5 s and a row between. */
+const SEND_MAX_MS = 20000;
+/** The first listing of a send may be this old; the one right before the write is always fresh (the waiting rule). */
+const ROW_AGE_MS = 2000;
+/** The read that guards a write: no cached listing, and none that began before the read was asked for. */
+const BEFORE_WRITE = Object.freeze({ maxAgeMs: 0, fresh: true });
+/** While a turn runs and `keepWhileWorking` is on, the session is looked at this often to see whether its terminal may go (a listing this old will do). */
+const WATCH_MS = 3000;
+const WATCH_AGE_MS = 2000;
+const CONFIRM_MS = 1500;
+const POLL_MS = 100;
+const CLEAR_SETTLE_MS = 50;
+const DIALOG_WAIT_MS = 3000;
+const DIALOG_POLL_MS = 150;
+const STEP_POLL_MS = 500;
+/** The bound of a terminal step: the user may take this long over a dialog. */
+const STEP_MAX_MS = 10 * 60 * 1000;
+const STOP_RETRY_MS = 1000;
+/** Closing a screen: /config needs two Esc (the first leaves its search box), one more covers a lost key. */
+const CLOSE_ATTEMPTS = 3;
+/** After an answer key is written: how long to wait for the call's result or for the row to leave the prompt. Past it the answer is `unconfirmed` and nothing is written again. */
+const ANSWER_CONFIRM_MS = 3000;
+/** The whole answer: row 3 s, open 5 s, settle 0.4 s, row and transcript 3 s each, confirm 3 s, with room to spare. */
+const ANSWER_MAX_MS = 18000;
+const TRACK_POLL_MS = 1000;
+
+const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor || ''));
+/** A session that waits for the user (permission, question, plan, sandbox, dialog): nothing is typed into it, because Enter would answer. */
+// A session waits for an ANSWER only when the CLI names what it waits for (`waitingFor`: a permission prompt, a question, a
+// dialog) or reports `status: "waiting"`. `state: "blocked"` with `status: "idle"` and no `waitingFor` is the normal idle
+// session waiting for its next message (seen on CLI 2.1.348): typing into it is the whole point, so it is not "waiting".
+const isWaiting = (row) => Boolean(row) && (Boolean(row.waitingFor) || (Boolean(row.row) && row.row.status === 'waiting'));
+/** A key press that cannot be confirmed from outside gets this long to reach the CLI before its terminal is disposed (a paste takes 150 to 200 ms: spikes/io/REPORT.md). */
+const FLUSH_MS = 250;
+/** Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */
+const DRAFT_MIN_AGE_MS = 2000;
+/** Polls inside a step or a stop may use a listing this old. */
+const POLL_AGE_MS = 300;
+/** A Queued message of an idle session older than this is no longer in the CLI's queue (the queue drains at turn end). */
+const QUEUE_STALE_MS = 15000;
+const STEP_BACKOFF_MS = 2000;
+/** A command the CLI queued behind a turn may open its dialog a moment after the turn ends: this many quiet looks before it is forgotten. */
+const QUEUED_DIALOG_LOOKS = 2;
+const refused = (reason) => ({ status: 'refused', reason });
+const CANCELLED = Object.freeze({ cancelled: true });
+
+class InputChannel {
+  /**
+   * `openTerminal({ jobId, cwd })` resolves a terminal `{ write(bytes), show(), hide(), dispose(), isClosed() }` running `claude attach`;
+   * `probe(sessionId)` resolves the records of the session's transcript tail (found again by id each time); `agentRow(sessionId)`
+   * resolves `{ jobId, cwd, state, waitingFor }` from a fresh `claude agents --json`, or undefined when no live job exists;
+   * `checkText(sessionId, text)` resolves `{ ok, name?, cls? }` (input-commands.check against the session's own list);
+   * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel.
+   * `keepWhileWorking`: keep a terminal that cannot change another client (POSIX: it has the session's size and closes itself when that changes) while its session runs a turn, so Stop writes Esc
+   * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
+   * `sleep(ms)`, `now()` and `timers` are test seams.
+   */
+  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, now = Date.now,
+    keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, onDelivery, onStep };
+    this.now = now;
+    this.timers = timers;
+    this.sleeping = new Set();
+    this.wakers = new Map();
+    this.disposed = false;
+    this.sleep = sleep || ((ms) => this.realSleep(ms));
+    this.sessions = new Map();
+    this.chains = new Map();
+    this.opening = new Map();
+    this.holds = new Map();
+    this.rewinding = new Set();
+    // Records used per session, by the poll and by the page's transcript; `undrawn` holds the messages whose bubble the page still shows.
+    this.claimed = new Map();
+    /** Sessions whose last send was a command, and those a Stop was then written to (cleared by the next send). */
+    this.commanded = new Set();
+    this.stopped = new Set();
+    this.shown = new Map();
+    this.undrawn = new Map();
+    this.limits = new Map();
+    this.keepWhileWorking = keepWhileWorking;
+    this.watching = new Map();
+    this.known = new Map();
+    this.inflight = new Map();
+    this.answering = new Set();
+    this.delivery = new DeliveryTracker((clientId, state) => this.report(clientId, state), { now });
+  }
+
+  report(clientId, state) {
+    const item = this.delivery.get(clientId);
+    if (item) this.deps.onDelivery(item.sessionId, clientId, state);
+  }
+
+  /** A sleep that `dispose` ends early (resolving false), so no timer outlives the channel. */
+  realSleep(ms) {
+    return new Promise((resolve) => {
+      const entry = { resolve, handle: undefined };
+      entry.handle = this.timers.set(() => {
+        this.sleeping.delete(entry);
+        resolve(true);
+      }, ms);
+      this.sleeping.add(entry);
+    });
+  }
+
+  /**
+   * Poll `fn` every `pollMs` until it returns something truthy or `maxMs` passes; resolves that value or undefined. With `wakeFor` (a session id) a
+   * `wake(sessionId)` ends the wait at once, so a confirmation is read the moment the transcript grows instead of at the next poll (latency).
+   */
+  async until(fn, maxMs, pollMs, wakeFor) {
+    const end = this.now() + maxMs;
+    for (;;) {
+      const value = await fn();
+      if (value) return value;
+      if (this.disposed || this.now() >= end) return undefined;
+      await (wakeFor === undefined ? this.sleep(pollMs) : this.nap(wakeFor, pollMs));
+    }
+  }
+
+  /** Sleep `ms`, or until `wake(sessionId)`: whichever comes first. O(1); the sleep's timer is the one `realSleep` already disposes. */
+  nap(sessionId, ms) {
+    return new Promise((resolve) => {
+      const set = this.wakers.get(sessionId) || new Set();
+      this.wakers.set(sessionId, set);
+      const finish = () => {
+        set.delete(finish);
+        if (!set.size && this.wakers.get(sessionId) === set) this.wakers.delete(sessionId);
+        resolve();
+      };
+      set.add(finish);
+      this.sleep(ms).then(finish, finish);
+    });
+  }
+
+  /** The session's transcript has grown: end the naps of its confirmations now. */
+  wake(sessionId) {
+    for (const finish of [...(this.wakers.get(sessionId) || [])]) finish();
+  }
+
+  /** Run `task` after the earlier ones of the same session: writes of one session never interleave. */
+  serial(sessionId, task) {
+    const previous = this.chains.get(sessionId) || Promise.resolve();
+    const next = previous.catch(() => undefined).then(task);
+    this.chains.set(sessionId, next);
+    next.catch(() => undefined).finally(() => {
+      if (this.chains.get(sessionId) === next) this.chains.delete(sessionId);
+    });
+    return next;
+  }
+
+  /** Race `promise` against `ms`: rejects with a timeout error (the timer is always cleared; `dispose` rejects what is left). O(1). */
+  within(promise, ms) {
+    return new Promise((resolve, reject) => {
+      const handle = this.timers.set(() => {
+        this.limits.delete(handle);
+        reject(new Error(`timed out after ${ms} ms`));
+      }, ms);
+      this.limits.set(handle, reject);
+      const done = (settle) => (value) => {
+        this.timers.clear(handle);
+        this.limits.delete(handle);
+        settle(value);
+      };
+      Promise.resolve(promise).then(done(resolve), done(reject));
+    });
+  }
+
+  /** The agent row of the session from the listing, bounded by ROW_MS; remembers the last live row (Stop uses it when a listing hangs). */
+  async row(sessionId, options) {
+    const row = await this.within(this.deps.agentRow(sessionId, options), ROW_MS);
+    if (row && row.jobId) this.known.set(sessionId, row);
+    return row;
+  }
+
+  // ---------- the terminal ----------
+
+  /**
+   * The attached terminal of the session (created once, settled for SETTLE_MS), or `{ error }`. A closed one is replaced. With
+   * `refuseWaiting`, a session that waits for the user is refused (`error: 'waiting'`) before anything is attached. With `fallback`
+   * (Stop), a listing that fails or hangs falls back to the last row seen. `maxAgeMs` is the age of listing that will do.
+   */
+  async ensure(sessionId, { refuseWaiting = false, fallback = false, maxAgeMs } = {}) {
+    try {
+      return await this.ensureTerminal(sessionId, { refuseWaiting, fallback, maxAgeMs });
+    } catch {
+      return { error: 'failed' };
+    }
+  }
+
+  async ensureTerminal(sessionId, { refuseWaiting, fallback, maxAgeMs }) {
+    if (this.disposed) return { error: 'disposed' };
+    const row = await this.row(sessionId, maxAgeMs === undefined ? undefined : { maxAgeMs }).catch((err) => {
+      if (fallback && this.known.has(sessionId)) return this.known.get(sessionId);
+      throw err;
+    });
+    if (!row || !row.jobId) return { error: 'noLive' };
+    if (refuseWaiting && isWaiting(row)) return { error: 'waiting' };
+    let entry = this.sessions.get(sessionId);
+    if (entry && (entry.jobId !== row.jobId || entry.terminal.isClosed())) {
+      this.drop(sessionId);
+      entry = undefined;
+    }
+    if (!entry) entry = await this.attach(sessionId, row);
+    await this.settled(entry);
+    if (this.disposed) return { error: 'disposed' };
+    return { entry, row };
+  }
+
+  /** Wait until the first byte may be written: the signal and READY_FLOOR_MS, or the full SETTLE_MS, whichever is first. Never longer than SETTLE_MS after the open. */
+  async settled(entry) {
+    const wait = entry.readyAt - this.now();
+    if (wait <= 0) return;
+    if (!entry.ready) {
+      await this.sleep(wait);
+      return;
+    }
+    const signalled = await Promise.race([Promise.resolve(entry.ready).then(() => true, () => false), this.sleep(wait).then(() => false)]);
+    const rest = (signalled ? entry.floorAt : entry.readyAt) - this.now();
+    if (rest > 0) await this.sleep(rest);
+  }
+
+  /**
+   * One open per session at a time, bounded by OPEN_MS: a terminal that never comes is an error here, and one that comes late is disposed
+   * at once (nobody waits for it), so a hung open can neither block the session for good nor leave an attach behind. A terminal is there
+   * before its process is (`terminal.started`, the process id): what is sent then is kept by the editor and delivered when the process
+   * starts, after every check that allowed it and before the CLI reads raw input. So the open is over only when the process exists, the
+   * settle time counts from there and every check of a write comes after; no process id is a failed open.
+   */
+  attach(sessionId, row) {
+    let opening = this.opening.get(sessionId);
+    if (!opening) {
+      const open = Promise.resolve(this.deps.openTerminal({ jobId: row.jobId, cwd: row.cwd }));
+      let late = false;
+      let made;
+      const started = open.then(async (terminal) => {
+        made = terminal;
+        if (late) terminal.dispose();
+        // In use from its first moment: another attach of the job that ends while this one starts would take it along (attach-group).
+        else if (terminal.inUse) terminal.inUse(true);
+        if (!late && terminal.started && (await terminal.started) === undefined) {
+          terminal.dispose();
+          throw new Error('the terminal process did not start');
+        }
+        return terminal;
+      });
+      opening = this.within(started, OPEN_MS).then((terminal) => {
+        if (this.disposed || !this.holds.get(sessionId)) {
+          terminal.dispose();
+          throw new Error('nobody needs the terminal any more');
+        }
+        const entry = { terminal, jobId: row.jobId, readyAt: this.now() + SETTLE_MS, floorAt: this.now() + READY_FLOOR_MS, ready: terminal.ready };
+        this.sessions.set(sessionId, entry);
+        return entry;
+      }, (err) => {
+        late = true;
+        if (made) made.dispose();
+        throw err;
+      }).finally(() => this.opening.delete(sessionId));
+      this.opening.set(sessionId, opening);
+    }
+    return opening;
+  }
+
+  /** Write `bytes`, which must be a frame of input-frames.js; anything else is a programming error and is never written. */
+  write(entry, bytes) {
+    if (!frames.isKnownFrame(bytes)) throw new Error('refusing to write bytes that are not a known frame');
+    entry.terminal.write(bytes);
+  }
+
+  drop(sessionId) {
+    const entry = this.sessions.get(sessionId);
+    this.sessions.delete(sessionId);
+    if (entry) entry.terminal.dispose();
+  }
+
+  /**
+   * Run `task` while the session's terminal may be needed. The hold is taken at once, before the task waits for its turn in the chain, so
+   * an operation that arrives while another is attached joins that attach; when the last hold ends the terminal is disposed (a pinned
+   * one stays). O(1).
+   */
+  async using(sessionId, task) {
+    this.unwatch(sessionId);
+    this.holds.set(sessionId, (this.holds.get(sessionId) || 0) + 1);
+    this.markInUse(sessionId, true);
+    try {
+      return await task();
+    } finally {
+      this.unhold(sessionId);
+    }
+  }
+
+  /** While an operation runs, the end of another attach of the job must not end this one under its write (core/attach-group.js). */
+  markInUse(sessionId, on) {
+    const entry = this.sessions.get(sessionId);
+    if (entry && entry.terminal.inUse) entry.terminal.inUse(on);
+  }
+
+  unhold(sessionId) {
+    const left = (this.holds.get(sessionId) || 1) - 1;
+    if (left > 0) {
+      this.holds.set(sessionId, left);
+      return;
+    }
+    this.holds.delete(sessionId);
+    this.markInUse(sessionId, false);
+    const entry = this.sessions.get(sessionId);
+    if (!entry || entry.pinned) return;
+    const known = this.known.get(sessionId);
+    const needed = entry.command || (this.keepWhileWorking && (entry.expectWorking || (known && known.state === 'working')));
+    if (needed && !this.disposed && (entry.command || !entry.terminal.isClosed())) this.watch(sessionId);
+    else this.drop(sessionId);
+  }
+
+  /** Keep the terminal of a session whose turn runs, and look again in WATCH_MS. */
+  watch(sessionId) {
+    this.unwatch(sessionId);
+    this.watching.set(sessionId, this.timers.set(() => {
+      this.watching.delete(sessionId);
+      this.recheck(sessionId).catch(() => this.holds.get(sessionId) || this.drop(sessionId));
+    }, WATCH_MS));
+  }
+
+  unwatch(sessionId) {
+    const handle = this.watching.get(sessionId);
+    if (handle !== undefined) this.timers.clear(handle);
+    this.watching.delete(sessionId);
+  }
+
+  /** The turn may have ended: the terminal goes unless the session still works or waits, or an operation has taken it meanwhile. */
+  async recheck(sessionId) {
+    if (this.disposed || this.holds.get(sessionId)) return;
+    const row = await this.row(sessionId, { maxAgeMs: WATCH_AGE_MS });
+    const entry = this.sessions.get(sessionId);
+    if (this.disposed || this.holds.get(sessionId) || !entry || entry.pinned) return;
+    if (entry.command && isDialog(row)) {
+      // The command the CLI had queued ran when the turn ended and opened its dialog: it is shown now, never left in the hidden terminal.
+      // The reader of the reply being written ends with the turn and takes this attach with it (core/attach-group.js): a new one is opened.
+      const { clientId } = entry.command;
+      const { screen } = entry;
+      entry.command = undefined;
+      if (clientId) {
+        this.delivery.seen(clientId);
+        this.undrawn.delete(clientId);
+      }
+      await this.using(sessionId, async () => {
+        const got = await this.ensure(sessionId);
+        if (got.error) return;
+        got.entry.screen = screen;
+        await this.terminalStep(sessionId, got.entry);
+      });
+      return;
+    }
+    const busy = row && (row.state === 'working' || isWaiting(row));
+    if (entry.command && !busy) {
+      entry.command.looks += 1;
+      if (entry.command.looks >= QUEUED_DIALOG_LOOKS) entry.command = undefined;
+    }
+    // A queued command is still looked for when its attach was ended: the dialog stays in the session.
+    if (entry.command || (busy && !entry.terminal.isClosed())) {
+      entry.expectWorking = false;
+      this.watch(sessionId);
+    } else this.drop(sessionId);
+  }
+
+  // ---------- sending ----------
+
+  /** The records of the session's transcript tail; a read that fails reads as no records. */
+  async records(sessionId) {
+    try {
+      return (await this.within(this.deps.probe(sessionId), ROW_MS)) || [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** True when a message written at `sentAt` shows in the transcript (a prompt, a command record or the CLI's queue entry). */
+  async arrived(sessionId, sentAt) {
+    return probes.inputsSince(await this.records(sessionId), sentAt) > 0;
+  }
+
+  /**
+   * Send `text` to the session. Resolves `{ status }`: `sent`, `queued` (the agent was working: written once, never repeated),
+   * `failed` (not confirmed after one more try; the delivery is Not sent), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
+   * `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
+   */
+  async send(sessionId, rawText, { clientId, answer, retry = false } = {}) {
+    // The gate and the frame look at the same string: sanitised and trimmed, so a leading space or control cannot hide a command.
+    const text = logic.sanitize(rawText).trim();
+    const parts = frames.pasteParts(text);
+    if (!parts) return refused('empty');
+    // The bubble is tracked from here: Sending shows at once and its clock runs, whatever the later steps do.
+    const resend = retry && Boolean(clientId) && Boolean(this.delivery.get(clientId));
+    if (clientId && !resend) this.track(clientId, { text, queued: false, sessionId });
+    this.inflight.set(sessionId, (this.inflight.get(sessionId) || 0) + 1);
+    let result;
+    try {
+      result = await this.sendTracked(sessionId, { parts, text, clientId, answer, retry });
+    } catch {
+      result = { status: 'failed' };
+    }
+    const left = (this.inflight.get(sessionId) || 1) - 1;
+    if (left > 0) this.inflight.set(sessionId, left);
+    else this.inflight.delete(sessionId);
+    this.settle(clientId, result, resend);
+    return result;
+  }
+
+  /** The delivery state after a send that did not reach `deliver`: a refusal writes nothing (the panel takes the bubble back), a failure is Not sent. */
+  settle(clientId, result, resend) {
+    if (!clientId || !this.delivery.get(clientId)) return;
+    if (result.status === 'failed') this.delivery.failed(clientId);
+    else if (['refused', 'noLive', 'detach'].includes(result.status)) {
+      if (resend) this.delivery.failed(clientId);
+      else {
+        this.delivery.take(clientId);
+        this.undrawn.delete(clientId);
+      }
+    }
+  }
+
+  async sendTracked(sessionId, { parts, text, clientId, answer, retry }) {
+    const verdict = await this.within(Promise.resolve(this.deps.checkText(sessionId, text)), ROW_MS);
+    // /exit and /quit mean "leave": the panel closes its tab and the session keeps running. They are never typed (typed, they would detach the hidden terminal).
+    if (verdict.cls === 'detach') return { status: 'detach' };
+    const command = Boolean(verdict.name);
+    // A command with an argument (/model sonnet) runs without a dialog; /add-dir may open the trust dialog.
+    const dialog = command && verdict.cls === 'dialog' && !/\s/.test(text);
+    const addDir = verdict.name === 'add-dir';
+    let terminal;
+    const run = () => this.bounded(async (job) => {
+      const got = await this.ensure(sessionId, { refuseWaiting: true, maxAgeMs: ROW_AGE_MS });
+      if (got.error === 'waiting') return refused('waiting');
+      if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
+      const put = (bytes) => {
+        if (job.cancelled) throw CANCELLED;
+        this.write(got.entry, bytes);
+      };
+      // The transcript is read before the row, so nothing slow lies between the last look at the prompt and the write.
+      const draft = got.row.state !== 'working' && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS });
+      // The row read before the settle may be old: read it again before anything is written.
+      const fresh = await this.row(sessionId, BEFORE_WRITE);
+      if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
+      got.row = fresh || got.row;
+      const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, draft }, put);
+      if (result.status === 'refused') return result;
+      const { dialogOpen, ...sent } = result;
+      // Any command that was seen to open a dialog, and a dialog-class command (or /add-dir) whose dialog may still be coming.
+      if (dialogOpen || ((dialog || addDir) && sent.status === 'sent')) {
+        sent.step = await this.openedDialog(sessionId, got.entry, { answer, put, seen: dialogOpen });
+        if (sent.step === 'open') terminal = got.entry;
+      }
+      return sent;
+    }, SEND_MAX_MS + 2 * drainMs(text));
+    return this.using(sessionId, async () => {
+      const result = await this.serial(sessionId, run);
+      // The user may take minutes over a dialog: the step is outside the send's time limit and outside the session's chain.
+      if (terminal) result.step = await this.terminalStep(sessionId, terminal);
+      return result;
+    });
+  }
+
+  /**
+   * Run `task(job)` for at most `maxMs`. Past it the result is `failed` (Not sent, Retry) at once, so the session's chain moves on, and `job.cancelled`
+   * stops the late task from writing anything. An error of the task is a failure of the send as well.
+   */
+  async bounded(task, maxMs) {
+    const job = { cancelled: false };
+    const running = Promise.resolve().then(() => task(job));
+    running.catch(() => undefined);
+    try {
+      return await this.within(running, maxMs);
+    } catch {
+      job.cancelled = true;
+      return { status: 'failed' };
+    }
+  }
+
+  /**
+   * How the CLI took a command: its record, or the dialog it opened (a command with a dialog writes NO record until the dialog closes, and some write
+   * none at all, seen on CLI 2.1.348). Resolves 'record', 'dialog' or false. Text is only ever a record.
+   */
+  async taken(sessionId, sentAt, command) {
+    if (await this.arrived(sessionId, sentAt)) return 'record';
+    return command && isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
+  }
+
+  /** Ctrl+U, then the row once more after the CLI took it: a prompt that opened meanwhile would take the paste's Enter as its answer. True when the paste may go. */
+  async clearBox(sessionId, put) {
+    put(frames.KEYS.clearLine);
+    await this.sleep(CLEAR_SETTLE_MS);
+    return !isWaiting(await this.row(sessionId, BEFORE_WRITE));
+  }
+
+  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, draft }, put) {
+    const queued = row.state === 'working';
+    if (queued && clientId) this.delivery.queued(clientId);
+    const stopped = !queued && this.stopped.delete(sessionId);
+    if ((stopped || (!queued && draft)) && !await this.clearBox(sessionId, put)) return refused('waiting');
+    let sentAt = this.now();
+    if (command) this.commanded.add(sessionId);
+    else this.commanded.delete(sessionId);
+    entry.command = undefined;
+    entry.screen = command ? text.split(/\s/, 1)[0] : undefined;
+    for (const part of parts) put(part);
+    let how = false;
+    const taken = async () => {
+      how = await this.taken(sessionId, sentAt, command);
+      return how;
+    };
+    const sent = () => {
+      if (clientId) this.delivery.seen(clientId);
+      // A command seen by its screen may never have a record, so no drawn item may ever claim it.
+      if (how === 'dialog') this.undrawn.delete(clientId);
+      entry.expectWorking = true;
+      return how === 'dialog' ? { status: 'sent', dialogOpen: true } : { status: 'sent' };
+    };
+    if (queued) {
+      // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
+      await this.until(taken, CONFIRM_MS + drainMs(text), POLL_MS, sessionId);
+      // Some commands run at once while a turn works (/mcp); the others run when it ends, and their dialog is shown then.
+      if (how === 'dialog') return sent();
+      entry.expectWorking = true;
+      if (command) entry.command = { clientId, looks: 0 };
+      return { status: 'queued' };
+    }
+    // A command is written once, whatever it does: one that only looks lost (a slow attach takes the bytes after the window) would run a second time
+    // (/compact ran twice on the macOS and VS Code 1.94 runners), and a second paste would type into a dialog that is still opening. It gets the two
+    // windows of a message to show itself, and is Not sent otherwise, with Retry.
+    const attempts = command ? 1 : 2;
+    const windowMs = dialog ? DIALOG_WAIT_MS : CONFIRM_MS * (command ? 2 : 1);
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      if (await this.until(taken, windowMs + drainMs(text), POLL_MS, sessionId)) return sent();
+      if (attempt === 0) {
+        // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
+        const row = await this.row(sessionId, BEFORE_WRITE);
+        if (command && isDialog(row)) {
+          how = 'dialog';
+          return sent();
+        }
+        if (isWaiting(row)) break;
+        // A command typed at an idle prompt is what started a turn; /clear moves the job to a new session id, so the old one is no longer listed.
+        if ((command && (!row || row.state === 'working')) || await this.arrived(sessionId, sentAt)) return sent();
+        // A turn that started is no proof that it took this message: it is Queued until the transcript shows it.
+        if (row && row.state === 'working') {
+          if (clientId) this.delivery.queued(clientId);
+          entry.expectWorking = true;
+          return { status: 'queued' };
+        }
+        if (command) break;
+        if (!await this.clearBox(sessionId, put)) break;
+        // The first write may have been taken while the box was cleared.
+        if (await this.arrived(sessionId, sentAt)) return sent();
+        sentAt = this.now();
+        for (const part of parts) put(part);
+      }
+    }
+    return { status: 'failed' };
+  }
+
+  /** Retry a message that is Not sent: if it showed up after all it becomes Sent and nothing is written. Resolves `{ status }`. */
+  async retry(clientId) {
+    const item = this.delivery.get(clientId);
+    if (!item) return { status: 'unknown' };
+    await this.reconcile(item.sessionId);
+    if (!this.delivery.get(clientId)) return { status: 'sent' };
+    const text = this.delivery.retry(clientId);
+    if (text === undefined) return { status: 'unknown' };
+    return this.send(item.sessionId, text, { clientId, retry: true });
+  }
+
+  /** Match what the session's transcript tail shows against the messages still waiting (Sending, Queued, Not sent); see delivery-match.js. */
+  async reconcile(sessionId) {
+    if (!this.waitingOf(sessionId).length) return;
+    const records = await this.records(sessionId);
+    // The list is taken after the read: a message the page's transcript settled meanwhile is no longer waiting.
+    for (const item of this.claimsOf(this.claimed, sessionId).match(this.waitingOf(sessionId), records.map(fromRecord))) this.delivery.seen(item.clientId);
+  }
+
+  waitingOf(sessionId) {
+    return this.delivery.pending().map((p) => this.delivery.get(p.clientId)).filter((i) => i.sessionId === sessionId)
+      .sort((a, b) => a.sentAt - b.sentAt).map((i) => ({ clientId: i.clientId, text: i.text, sentAt: i.sentAt, failed: i.state === STATES.FAILED }));
+  }
+
+  claimsOf(ledger, sessionId) {
+    if (!ledger.has(sessionId)) ledger.set(sessionId, new Claims());
+    return ledger.get(sessionId);
+  }
+
+  /**
+   * The page's transcript is about to draw `items`: the ids of the waiting messages they hold, so that the page takes those bubbles away in the
+   * same step. They count as Sent. Its own ledger, apart from the poll's: a message the poll saw first still has its bubble to take away.
+   */
+  drawn(sessionId, items) {
+    const waiting = [...this.undrawn.values()].filter((i) => i.sessionId === sessionId).sort((a, b) => a.sentAt - b.sentAt)
+      .map((i) => ({ ...i, failed: this.delivery.get(i.clientId) && this.delivery.get(i.clientId).state === STATES.FAILED }));
+    return this.claimsOf(this.shown, sessionId).match(waiting, items.map(fromItem)).map(({ clientId }) => {
+      this.undrawn.delete(clientId);
+      this.delivery.seen(clientId);
+      return clientId;
+    });
+  }
+
+  track(clientId, fields) {
+    this.undrawn.set(clientId, { clientId, text: fields.text, sessionId: fields.sessionId, sentAt: fields.sentAt === undefined ? this.now() : fields.sentAt });
+    this.delivery.start(clientId, fields);
+  }
+
+  /** A message written before a reload and not yet seen: tracked again, so the transcript settles it (Sent, or Not confirmed once the session is idle). */
+  adopt(sessionId, clientId, text, sentAt) {
+    if (!this.delivery.get(clientId)) this.track(clientId, { text, queued: true, sessionId, sentAt });
+  }
+
+  /**
+   * A Queued message of a session that no longer works cannot still be in the CLI's queue (it drains when the turn ends), so once it is older than
+   * QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions). O(queued).
+   */
+  async settleQueued(sessionId) {
+    const queued = this.delivery.queuedOf(sessionId).filter((q) => this.now() - q.sentAt >= QUEUE_STALE_MS);
+    if (!queued.length) return;
+    const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
+    if (row && (row.state === 'working' || isWaiting(row))) return;
+    for (const item of queued) this.delivery.failed(item.clientId);
+  }
+
+  /** Apply the Sending timeout, match what the transcript shows and let go of stale queued messages; the panel calls this about once a second while any wait. */
+  async poll() {
+    // A slow read must not stack a second poll on the first.
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      await this.pollOnce();
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  async pollOnce() {
+    this.delivery.tick();
+    const sessions = new Set(this.delivery.pending().map((p) => this.delivery.get(p.clientId).sessionId));
+    for (const sessionId of sessions) {
+      await this.reconcile(sessionId);
+      await this.settleQueued(sessionId);
+    }
+  }
+
+  /** True while any message may still show by itself (the panel keeps its poll timer only then); one that is Not sent waits for the user. */
+  get tracking() {
+    return this.delivery.pending().some((p) => p.state !== STATES.FAILED);
+  }
+
+  // ---------- answering a prompt (D-9a) ----------
+
+  /**
+   * The ONE write into a session that waits for an answer (decision D-9a). `planned` is `{ frame, precondition }` from `planAnswer`: the frame must
+   * be an entry of the closed table of answer-keys.js. `preflight({ maxAgeMs, fresh })` re-reads the session and resolves `{ ok, reason?, jobId? }`;
+   * it runs before anything is attached and again right before the byte is written, inside the session's chain, and the key goes out only when
+   * both say ok and the second one read the very job the terminal is attached to. `confirm()` resolves true once the prompt is gone; it is polled
+   * for ANSWER_CONFIRM_MS. One key per call, never repeated here: a key that is not confirmed ends `unconfirmed` and the caller must run a new
+   * pre-flight (a new call) to send another. One answer per session at a time. Resolves `{ status }`: `answered`, `unconfirmed` (written, not
+   * confirmed), `refused` with a `reason` (nothing written), `noLive` or `failed` (nothing written).
+   */
+  async answer(sessionId, planned, { preflight, confirm } = {}) {
+    if (!planned || !planned.precondition || !isAnswerFrame(planned.frame) || typeof preflight !== 'function' || typeof confirm !== 'function') return refused('frame');
+    if (this.answering.has(sessionId)) return refused('busy');
+    this.answering.add(sessionId);
+    const wrote = { done: false };
+    try {
+      const result = await this.using(sessionId, () => this.serial(sessionId, () => this.bounded((job) => this.answerHeld(sessionId, planned, { preflight, confirm }, job, wrote), ANSWER_MAX_MS)));
+      return result.status === 'failed' && wrote.done ? { status: 'unconfirmed' } : result;
+    } finally {
+      this.answering.delete(sessionId);
+    }
+  }
+
+  async answerHeld(sessionId, planned, { preflight, confirm }, job, wrote) {
+    const first = await preflight({ maxAgeMs: POLL_AGE_MS });
+    if (!first.ok) return refused(first.reason || 'stale');
+    const got = await this.ensure(sessionId, { maxAgeMs: POLL_AGE_MS });
+    if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
+    // The settle is over: read the prompt again, strictly fresh, right before the byte. The terminal must be attached to the job that was read.
+    const last = await preflight(BEFORE_WRITE);
+    if (!last.ok) return refused(last.reason || 'stale');
+    if (last.jobId !== got.entry.jobId) return refused('session');
+    if (job.cancelled) throw CANCELLED;
+    got.entry.terminal.write(planned.frame);
+    wrote.done = true;
+    const gone = await this.until(() => confirm(), ANSWER_CONFIRM_MS, POLL_MS);
+    return { status: gone ? 'answered' : 'unconfirmed' };
+  }
+
+  // ---------- stopping and modes ----------
+
+  /** Stop the turn: Esc, confirmed by an interrupt record or by the agent leaving `working`; Esc once more after 1 s. Resolves `stopped`, `unconfirmed` or `noLive`. */
+  stop(sessionId) {
+    // A stopped command is put back into the CLI's input box (`/compact`, CLI 2.1.348): the next send clears the line first, or it would be glued to it.
+    if (this.commanded.delete(sessionId)) this.stopped.add(sessionId);
+    return this.using(sessionId, () => this.stopHeld(sessionId).catch(() => 'unconfirmed'));
+  }
+
+  /**
+   * Stop never queues behind a send and never waits on a listing: an attached terminal gets Esc at once (once its settle is over), a missing one
+   * is opened for it with the last known row if the listing hangs, and the open is bounded (OPEN_MS).
+   */
+  async stopHeld(sessionId) {
+    // An attached terminal, or one that is being opened, is used as it is: no listing is read first.
+    let attached = this.sessions.get(sessionId);
+    if (!attached && this.opening.has(sessionId)) attached = await this.opening.get(sessionId).catch(() => undefined);
+    const got = attached && !attached.terminal.isClosed() ? { entry: attached } : await this.ensure(sessionId, { fallback: true });
+    if (got.error) return got.error === 'noLive' ? 'noLive' : 'unconfirmed';
+    const wait = got.entry.readyAt - this.now();
+    if (wait > 0) await this.sleep(wait);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt) {
+        // A second Esc on an idle empty prompt may open the rewind dialog: only when the turn still runs.
+        const row = await this.row(sessionId, BEFORE_WRITE);
+        if (!row || row.state !== 'working') return 'stopped';
+      }
+      const at = this.now();
+      this.write(got.entry, frames.KEYS.escape);
+      const done = await this.until(async () => {
+        const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
+        return probes.interruptedSince(await this.records(sessionId), at) || (row && row.state !== 'working');
+      }, STOP_RETRY_MS, POLL_MS);
+      if (done) return 'stopped';
+    }
+    return 'unconfirmed';
+  }
+
+  /**
+   * One Shift+Tab, nothing else. The result cannot be confirmed from outside the screen (observed 2026-12-22: the transcript shows a mode only with
+   * the next prompt, `claude agents --json` and `claude logs` show none), so the caller treats the mode as unknown afterwards and never
+   * presses again from the same reading. Resolves `sent`, `noLive` or `failed`.
+   */
+  pressMode(sessionId) {
+    return this.using(sessionId, () => this.pressHeld(sessionId).catch(() => 'failed'));
+  }
+
+  async pressHeld(sessionId) {
+    const got = await this.ensure(sessionId, { refuseWaiting: true });
+    if (got.error === 'waiting') return 'waiting';
+    if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+    if (isWaiting(await this.row(sessionId, BEFORE_WRITE))) return 'waiting';
+    this.write(got.entry, frames.KEYS.cycleMode);
+    await this.sleep(FLUSH_MS);
+    return 'sent';
+  }
+
+  /** Show the session's terminal because the user asked for it (Open in terminal): it is kept until the user closes it. Resolves `shown`, `noLive` or `failed`. */
+  reveal(sessionId) {
+    return this.using(sessionId, async () => {
+      const got = await this.ensure(sessionId);
+      if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+      got.entry.pinned = true;
+      got.entry.terminal.show();
+      return 'shown';
+    });
+  }
+
+  /**
+   * Run `drive(press)` against the session's terminal: the rewind of rewind-screen.js. Only an idle session is started on; before each key the
+   * row is read again and a turn that began stops the drive, as does anything that waits other than the CLI's own dialog. A prompt the CLI
+   * listed as that dialog is caught by two more looks: the job's `needs` line (`jobNeeds(jobId)`) must not ask for an approval, and a key other
+   * than Esc is written only while `press(bytes, onScreen)` still finds the screen it acts on. Any look that fails refuses. Sends queue behind
+   * it. Resolves what `drive` resolves, or `busy`, `waiting`, `noLive` or `failed`.
+   */
+  async rewind(sessionId, drive) {
+    if (this.rewinding.has(sessionId)) return 'busy';
+    this.rewinding.add(sessionId);
+    try {
+      return await this.using(sessionId, () => this.serial(sessionId, () => this.rewindHeld(sessionId, drive).catch((err) => (err && err.refusal) || 'failed')));
+    } finally {
+      this.rewinding.delete(sessionId);
+    }
+  }
+
+  async rewindHeld(sessionId, drive) {
+    const got = await this.ensure(sessionId);
+    if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+    const refuse = (refusal) => Object.assign(new Error(refusal), { refusal });
+    let started = false;
+    return drive(async (bytes, onScreen) => {
+      const row = await this.row(sessionId, BEFORE_WRITE);
+      if (!row) throw refuse('noLive');
+      if (row.state === 'working') throw refuse('busy');
+      // After the first key only the rewind's own dialog may be what waits (CLI 2.1.348 reports it as "dialog open" on every screen of it): a
+      // permission prompt or a question that opens meanwhile would take Enter or a digit as its answer.
+      if (isWaiting(row) && (!started || row.waitingFor !== 'dialog open')) throw refuse('waiting');
+      const needs = await this.within(this.deps.jobNeeds(row.jobId), ROW_MS).catch(() => { throw refuse('waiting'); });
+      if (String(needs || '').startsWith('approve ')) throw refuse('waiting');
+      // Esc only ever rejects; Enter, a digit or an arrow needs the rewind screen it was meant for, looked at last, right before the write.
+      if (bytes !== frames.KEYS.escape && !(onScreen && await onScreen())) throw refuse('waiting');
+      started = true;
+      this.write(got.entry, bytes);
+    });
+  }
+
+  // ---------- closing a screen ----------
+
+  /**
+   * Close the screen a slash command left open, on a click of the user. Before each Esc the row must say exactly "dialog open", no turn may run,
+   * the job must not ask for an approval, and `screen()`, looked at last, must still find a screen that Esc only closes (cli-screens.js).
+   * Resolves `closed`, `none` (nothing is open), `unverified` (something else waits, or the screen is not one that is read), `busy`, `noLive`,
+   * `unconfirmed` or `failed`. At most CLOSE_ATTEMPTS keys.
+   */
+  closeScreen(sessionId, screen) {
+    return this.using(sessionId, () => this.serial(sessionId, () => this.closeHeld(sessionId, screen).catch(() => 'failed')));
+  }
+
+  async closeHeld(sessionId, screen) {
+    const got = await this.ensure(sessionId);
+    if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+    const isOpen = (row) => Boolean(row) && row.waitingFor === 'dialog open';
+    for (let pressed = 0; ; pressed += 1) {
+      const row = await this.row(sessionId, BEFORE_WRITE);
+      if (!row) return 'noLive';
+      if (!isOpen(row)) {
+        if (isWaiting(row)) return 'unverified';
+        return pressed ? 'closed' : 'none';
+      }
+      if (row.state === 'working') return 'busy';
+      if (pressed === CLOSE_ATTEMPTS) return 'unconfirmed';
+      const needs = await this.within(this.deps.jobNeeds(row.jobId), ROW_MS);
+      if (String(needs || '').startsWith('approve ') || !await screen()) return 'unverified';
+      this.write(got.entry, frames.KEYS.escape);
+      await this.until(async () => !isOpen(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), STOP_RETRY_MS, DIALOG_POLL_MS);
+    }
+  }
+
+  // ---------- dialogs and folders ----------
+
+  /** After a command that may open a dialog: nothing within DIALOG_WAIT_MS is `none`; Enter (add-dir only) is `answered`; a dialog that stays is `open` (the caller runs the terminal step). */
+  async openedDialog(sessionId, entry, { answer, put = (bytes) => this.write(entry, bytes), seen = false } = {}) {
+    const open = seen || await this.until(async () => isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
+    if (!open) return 'none';
+    // Enter answers the dialog that /add-dir opened, and only that one: exactly "dialog open", and the session was not waiting before the paste (send refused it).
+    const row = await this.row(sessionId, BEFORE_WRITE);
+    if (answer === 'enter' && row && row.waitingFor === 'dialog open') {
+      put(frames.KEYS.enter);
+      const gone = await this.until(async () => !isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
+      if (gone) return 'answered';
+    }
+    return 'open';
+  }
+
+  /**
+   * DV-3: show the session's terminal until its dialog is closed, the user closes the terminal, or STEP_MAX_MS passes. The listing is read
+   * every STEP_POLL_MS and then every STEP_BACKOFF_MS. The terminal is not hidden afterwards (hiding closes the user's whole terminal panel);
+   * it is disposed when the send ends, unless the dialog is still open (STEP_MAX_MS passed), when it stays for the user.
+   */
+  async terminalStep(sessionId, entry) {
+    entry.terminal.show();
+    this.deps.onStep(sessionId, 'shown', entry.screen);
+    const end = this.now() + STEP_MAX_MS;
+    let wait = STEP_POLL_MS;
+    try {
+      while (!this.disposed && this.now() < end && !entry.terminal.isClosed()) {
+        if (!isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }))) return 'terminal';
+        await this.sleep(wait);
+        wait = Math.min(STEP_BACKOFF_MS, wait * 2);
+      }
+      entry.pinned = true;
+    } finally {
+      this.deps.onStep(sessionId, 'returned');
+    }
+    return 'terminal';
+  }
+
+  /**
+   * `/add-dir <folder>` through the same channel as typed messages (FC-ADD-02). Inside the session's folder the CLI asks nothing; outside
+   * it the trust dialog is answered with Enter, option 1 "Yes, for this session" (never option 2, which remembers the folder).
+   * Resolves `{ status }` as `send` does, `refused` for a path that is not a plain absolute path.
+   */
+  async addDir(sessionId, folder) {
+    if (!ids.isAbsolutePath(folder) || /[\u0000-\u001f\u007f-\u009f]/.test(folder) || logic.sanitize(folder) !== folder) return refused('path');
+    const row = await this.row(sessionId, BEFORE_WRITE);
+    if (!row || !row.jobId) return { status: 'noLive' };
+    if (isWaiting(row)) return refused('waiting');
+    const outside = !ids.isInside(folder, row.cwd);
+    return this.send(sessionId, `/add-dir ${folder}`, { answer: outside ? 'enter' : undefined });
+  }
+
+  // ---------- teardown ----------
+
+  /** End every sleep and terminal. Terminals are disposed; the background sessions keep running. */
+  dispose() {
+    this.disposed = true;
+    for (const entry of this.sleeping) {
+      this.timers.clear(entry.handle);
+      entry.resolve(false);
+    }
+    this.sleeping.clear();
+    for (const handle of this.watching.values()) this.timers.clear(handle);
+    this.watching.clear();
+    for (const [handle, reject] of [...this.limits]) {
+      this.timers.clear(handle);
+      reject(new Error('the channel was disposed'));
+    }
+    this.limits.clear();
+    for (const sessionId of [...this.sessions.keys()]) this.drop(sessionId);
+  }
+}
+
+module.exports = {
+  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, ANSWER_CONFIRM_MS, ANSWER_MAX_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
+};

@@ -1,0 +1,82 @@
+/* ANSI colours (WP5): the theme's terminal colours, with no literal colour. */
+
+.ansi {
+  --familiar-ansi-black: color-mix(in srgb, var(--vscode-terminal-ansiBlack, var(--familiar-fg)) 50%, var(--familiar-fg));
+  --familiar-ansi-red: var(--vscode-terminal-ansiRed, var(--familiar-fg));
+  --familiar-ansi-green: var(--vscode-terminal-ansiGreen, var(--familiar-fg));
+  --familiar-ansi-yellow: var(--vscode-terminal-ansiYellow, var(--familiar-fg));
+  --familiar-ansi-blue: color-mix(in srgb, var(--vscode-terminal-ansiBlue, var(--familiar-fg)) 70%, var(--familiar-fg));
+  --familiar-ansi-magenta: var(--vscode-terminal-ansiMagenta, var(--familiar-fg));
+  --familiar-ansi-cyan: var(--vscode-terminal-ansiCyan, var(--familiar-fg));
+  --familiar-ansi-white: color-mix(in srgb, var(--vscode-terminal-ansiWhite, var(--familiar-fg)) 50%, var(--familiar-fg));
+  --familiar-ansi-bright-black: color-mix(in srgb, var(--vscode-terminal-ansiBrightBlack, var(--familiar-fg)) 50%, var(--familiar-fg));
+  --familiar-ansi-bright-red: var(--vscode-terminal-ansiBrightRed, var(--familiar-fg));
+  --familiar-ansi-bright-green: var(--vscode-terminal-ansiBrightGreen, var(--familiar-fg));
+  --familiar-ansi-bright-yellow: var(--vscode-terminal-ansiBrightYellow, var(--familiar-fg));
+  --familiar-ansi-bright-blue: var(--vscode-terminal-ansiBrightBlue, var(--familiar-fg));
+  --familiar-ansi-bright-magenta: var(--vscode-terminal-ansiBrightMagenta, var(--familiar-fg));
+  --familiar-ansi-bright-cyan: var(--vscode-terminal-ansiBrightCyan, var(--familiar-fg));
+  --familiar-ansi-bright-white: color-mix(in srgb, var(--vscode-terminal-ansiBrightWhite, var(--familiar-fg)) 50%, var(--familiar-fg));
+}
+
+.ansi-block {
+  margin: 0;
+  padding: 0 var(--familiar-dg-side-pad);
+  overflow-x: auto;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ansi-fg-black { color: var(--familiar-ansi-black); }
+.ansi-fg-red { color: var(--familiar-ansi-red); }
+.ansi-fg-green { color: var(--familiar-ansi-green); }
+.ansi-fg-yellow { color: var(--familiar-ansi-yellow); }
+.ansi-fg-blue { color: var(--familiar-ansi-blue); }
+.ansi-fg-magenta { color: var(--familiar-ansi-magenta); }
+.ansi-fg-cyan { color: var(--familiar-ansi-cyan); }
+.ansi-fg-white { color: var(--familiar-ansi-white); }
+.ansi-fg-bright-black { color: var(--familiar-ansi-bright-black); }
+.ansi-fg-bright-red { color: var(--familiar-ansi-bright-red); }
+.ansi-fg-bright-green { color: var(--familiar-ansi-bright-green); }
+.ansi-fg-bright-yellow { color: var(--familiar-ansi-bright-yellow); }
+.ansi-fg-bright-blue { color: var(--familiar-ansi-bright-blue); }
+.ansi-fg-bright-magenta { color: var(--familiar-ansi-bright-magenta); }
+.ansi-fg-bright-cyan { color: var(--familiar-ansi-bright-cyan); }
+.ansi-fg-bright-white { color: var(--familiar-ansi-bright-white); }
+
+/* A background is a tint: text on it stays readable whatever the two colours are. */
+.ansi-bg-black { background-color: color-mix(in srgb, var(--familiar-ansi-black) 30%, transparent); }
+.ansi-bg-red { background-color: color-mix(in srgb, var(--familiar-ansi-red) 30%, transparent); }
+.ansi-bg-green { background-color: color-mix(in srgb, var(--familiar-ansi-green) 30%, transparent); }
+.ansi-bg-yellow { background-color: color-mix(in srgb, var(--familiar-ansi-yellow) 30%, transparent); }
+.ansi-bg-blue { background-color: color-mix(in srgb, var(--familiar-ansi-blue) 30%, transparent); }
+.ansi-bg-magenta { background-color: color-mix(in srgb, var(--familiar-ansi-magenta) 30%, transparent); }
+.ansi-bg-cyan { background-color: color-mix(in srgb, var(--familiar-ansi-cyan) 30%, transparent); }
+.ansi-bg-white { background-color: color-mix(in srgb, var(--familiar-ansi-white) 30%, transparent); }
+.ansi-bg-bright-black { background-color: color-mix(in srgb, var(--familiar-ansi-bright-black) 30%, transparent); }
+.ansi-bg-bright-red { background-color: color-mix(in srgb, var(--familiar-ansi-bright-red) 30%, transparent); }
+.ansi-bg-bright-green { background-color: color-mix(in srgb, var(--familiar-ansi-bright-green) 30%, transparent); }
+.ansi-bg-bright-yellow { background-color: color-mix(in srgb, var(--familiar-ansi-bright-yellow) 30%, transparent); }
+.ansi-bg-bright-blue { background-color: color-mix(in srgb, var(--familiar-ansi-bright-blue) 30%, transparent); }
+.ansi-bg-bright-magenta { background-color: color-mix(in srgb, var(--familiar-ansi-bright-magenta) 30%, transparent); }
+.ansi-bg-bright-cyan { background-color: color-mix(in srgb, var(--familiar-ansi-bright-cyan) 30%, transparent); }
+.ansi-bg-bright-white { background-color: color-mix(in srgb, var(--familiar-ansi-bright-white) 30%, transparent); }
+
+.ansi-fg-rgb { color: color-mix(in srgb, var(--ansi-fg) 55%, var(--familiar-fg)); }
+.ansi-bg-rgb { background-color: color-mix(in srgb, var(--ansi-bg) 30%, transparent); }
+
+.ansi-bold { font-weight: 700; }
+.ansi-dim { opacity: 0.7; }
+.ansi-italic { font-style: italic; }
+.ansi-underline { text-decoration: underline; }
+.ansi-strike { text-decoration: line-through; }
+.ansi-underline.ansi-strike { text-decoration: underline line-through; }
+
+/* Inverse swaps the roles: the run's colour becomes the fill, the panel's background the text. */
+.ansi-inverse,
+.ansi-inverse[class*="ansi-fg-"],
+.ansi-inverse[class*="ansi-bg-"] {
+  color: var(--familiar-bg);
+  background-color: var(--familiar-fg);
+}

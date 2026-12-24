@@ -1,0 +1,724 @@
+/* Familiar chat panel: the card region above the composer and the popup that keeps the answered requests (contract FC-CRD-01, 07, 09 to 12).
+   Only the custom properties of src/core/panel-tokens.js and src/core/card-tokens.js are used: no literal colour, no literal measure. */
+
+.crd {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  margin-inline: auto;
+  padding-bottom: var(--familiar-crd-gap);
+}
+
+/* The popup of the composer's approvals button: the mode note and the answered requests, above the composer box. */
+.crd-log {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(var(--familiar-cmp-pop-gap) + 100%);
+  inset-inline: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-crd-gap);
+  /* The list scrolls inside: half the panel, so the header stays in view. */
+  max-height: 50vh;
+  padding: var(--familiar-crd-pad);
+  overflow-y: auto;
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.crd-log[hidden] {
+  display: none;
+}
+
+.crd-log:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-log-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.crd-log > * {
+  flex: none;
+}
+
+.crd-log-empty {
+  margin: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-history {
+  display: flex;
+  flex-direction: column;
+}
+
+.cmp-log {
+  position: relative;
+}
+
+/* How many answered requests the popup has not shown yet; with none but a new warning, a dot. */
+.cmp-log-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: var(--familiar-ses-drift-dot);
+  min-height: var(--familiar-ses-drift-dot);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+  font-size: var(--familiar-crd-log-count-size);
+  line-height: var(--familiar-crd-log-count-line);
+  text-align: center;
+}
+
+.cmp-log-count:not(:empty) {
+  padding: 0 var(--familiar-crd-log-count-pad);
+}
+
+.crd-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-notice-gap);
+  margin: 0;
+  padding: 0 var(--familiar-crd-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  line-height: var(--familiar-crd-notice-line);
+  overflow-wrap: anywhere;
+}
+
+.crd-notice .crd-notice-glyph {
+  flex: none;
+  width: var(--familiar-crd-small-glyph-size);
+  height: var(--familiar-crd-small-glyph-size);
+}
+
+.crd-notice-text {
+  min-width: 0;
+}
+
+.crd-list::-webkit-scrollbar,
+.crd-input::-webkit-scrollbar,
+.crd-preview::-webkit-scrollbar {
+  width: var(--familiar-crd-scrollbar-width);
+  height: var(--familiar-crd-scrollbar-width);
+}
+
+.crd-list::-webkit-scrollbar-track,
+.crd-input::-webkit-scrollbar-track,
+.crd-preview::-webkit-scrollbar-track,
+.crd-list::-webkit-scrollbar-corner,
+.crd-input::-webkit-scrollbar-corner,
+.crd-preview::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.crd-list::-webkit-scrollbar-thumb,
+.crd-input::-webkit-scrollbar-thumb,
+.crd-preview::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-crd-scrollbar-radius);
+  background: var(--familiar-crd-scrollbar-thumb);
+}
+
+/* The list's own thumb is not drawn until the pointer is over the list or focus is in it: at rest it would sit on the edge of a card (N-71, the reference card has none there). */
+.crd-list:not(:hover):not(:focus-within)::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+
+.crd-list::-webkit-scrollbar-thumb:hover,
+.crd-input::-webkit-scrollbar-thumb:hover,
+.crd-preview::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-crd-scrollbar-thumb-hover);
+}
+
+.crd-list {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--familiar-crd-gap);
+  min-height: 0;
+  max-height: var(--familiar-crd-region-max-height);
+  overflow-y: auto;
+}
+
+.crd-list:has(.crd-card) {
+  min-height: var(--familiar-crd-min-height);
+}
+
+/* The request itself scrolls inside the card, above the buttons. */
+.crd-scroll {
+  flex: 0 1 auto;
+  min-height: var(--familiar-crd-scroll-min);
+  overflow-y: auto;
+}
+
+.crd-scroll > * {
+  flex: none;
+}
+
+.crd-card > :not(.crd-scroll) {
+  flex: none;
+}
+
+.crd-scroll::-webkit-scrollbar {
+  width: var(--familiar-crd-scrollbar-width);
+}
+
+.crd-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-crd-scrollbar-radius);
+  background: var(--familiar-crd-scrollbar-thumb);
+}
+
+/* A card taller than the room it has scrolls in the list; its choices and buttons stay at the bottom of the view while the card is in it, so Allow, Deny and the rest are never out of reach. */
+.crd-card > .crd-options,
+.crd-card > .crd-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--familiar-crd-bg);
+}
+
+.crd-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: var(--familiar-crd-region-max-height);
+  box-sizing: border-box;
+  padding: var(--familiar-crd-pad);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-bg);
+}
+
+/* A request the user can answer (permission, question, plan; pending or being sent) carries the accent; the read-only original and the terminal-waiting card do not (N-54). */
+.crd-card:not(.crd-readonly, .crd-terminal-card) {
+  border-color: var(--familiar-crd-accent);
+}
+
+.crd-card:focus-visible,
+.crd-input:focus-visible,
+.crd-preview:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* One-line header: the tool glyph, the title and, at the right, the sending mark (LC-065, LC-176). */
+.crd-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  margin: 0 0 var(--familiar-crd-gap);
+}
+
+.crd-glyph {
+  flex: none;
+  width: var(--familiar-crd-head-glyph-size);
+  height: var(--familiar-crd-head-glyph-size);
+  fill: currentColor;
+}
+
+.crd-file {
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-inline-code-size);
+  font-weight: var(--familiar-tx-inline-code-weight);
+}
+
+.crd-fold {
+  flex: none;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.crd-fold:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-fold-glyph {
+  width: var(--familiar-crd-fold-glyph-size);
+  height: var(--familiar-crd-fold-glyph-size);
+}
+
+.crd-fold[aria-expanded="false"] .crd-fold-glyph {
+  rotate: -90deg;
+}
+
+/* A folded card keeps its header only. */
+.crd-card[data-folded] > :not(.crd-head) {
+  display: none;
+}
+
+.crd-tool {
+  color: var(--familiar-icon);
+}
+
+.crd-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--familiar-font-size);
+  font-weight: 600;
+}
+
+.crd-folder {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.crd-meta {
+  display: flex;
+  gap: var(--familiar-crd-gap);
+  margin: 0 0 var(--familiar-crd-chip-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  overflow-wrap: anywhere;
+}
+
+.crd-options-read {
+  margin: 0 0 var(--familiar-crd-chip-pad);
+  padding-inline-start: var(--familiar-crd-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  overflow-wrap: anywhere;
+}
+
+.crd-added {
+  color: var(--familiar-crd-added);
+}
+
+.crd-label {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  margin-bottom: var(--familiar-crd-chip-pad);
+}
+
+/* Verbatim input: monospace, shown whole, scrolls inside the block and is never cut (FC-CRD-10). */
+.crd-input,
+.crd-preview {
+  box-sizing: border-box;
+  margin: 0 0 var(--familiar-crd-gap);
+  padding: calc(var(--familiar-crd-gap) - var(--familiar-crd-chip-pad) / 2) var(--familiar-crd-gap);
+  overflow: auto;
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-option-radius);
+  background: var(--familiar-crd-code-bg);
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.crd-input {
+  margin-bottom: var(--familiar-crd-gap);
+  max-height: var(--familiar-crd-input-height);
+}
+
+.crd-preview {
+  max-height: var(--familiar-crd-preview-height);
+}
+
+.crd-row[data-k="+"] {
+  background: var(--familiar-crd-added-bg);
+}
+
+.crd-row[data-k="-"] {
+  background: var(--familiar-crd-removed-bg);
+}
+
+.crd-row[data-k="+"] .crd-mark {
+  color: var(--familiar-crd-added);
+}
+
+.crd-row[data-k="-"] .crd-mark {
+  color: var(--familiar-crd-removed);
+}
+
+.crd-mark {
+  display: inline-block;
+  width: 1.5ch;
+  user-select: none;
+}
+
+.crd-more {
+  color: var(--familiar-muted);
+}
+
+/* A hidden or control character, drawn as its code. */
+.crd-chip {
+  display: inline-block;
+  padding: 0 var(--familiar-crd-chip-pad);
+  border-radius: var(--familiar-crd-chip-pad);
+  background: var(--familiar-crd-chip-bg);
+  color: var(--familiar-crd-chip-fg);
+  font-size: var(--familiar-crd-small-size);
+  line-height: 1.4;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.crd-risk {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-chip-pad);
+  margin: 0 0 var(--familiar-crd-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-warn {
+  flex: none;
+  width: var(--familiar-crd-icon-size);
+  height: var(--familiar-crd-icon-size);
+  background: var(--familiar-crd-warn);
+  clip-path: polygon(50% 8%, 96% 90%, 4% 90%);
+}
+
+.crd-options {
+  display: flex;
+  flex-direction: column;
+}
+
+.crd-option,
+.crd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  box-sizing: border-box;
+  min-height: var(--familiar-crd-option-height);
+  padding: 0 var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-option-border);
+  border-radius: var(--familiar-crd-option-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.crd-option {
+  width: 100%;
+  border-color: transparent;
+}
+
+/* The row that has the focus is the selected row: filled with the primary button role (LC-066). */
+/* With no row focused, the first row is the selected one (LC-066). */
+.crd-options:not(:focus-within) .crd-option:first-child:not(:disabled),
+.crd-option:focus-visible:not(:disabled) {
+  border-color: var(--familiar-crd-primary-bg);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+  outline: var(--familiar-focus-width) solid transparent;
+}
+
+.crd-options:not(:focus-within) .crd-option:first-child .crd-num,
+.crd-option:focus-visible .crd-num {
+  color: inherit;
+}
+
+.crd-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* "Always allow" lists the CLI's rule, each on its own line: nothing of it is cut, a long rule wraps. */
+.crd-option[data-key="always"],
+.crd-btn[data-key="always"] {
+  /* The number stays beside the first line of a long rule. */
+  align-items: flex-start;
+  max-width: 100%;
+  padding-block: calc(var(--familiar-crd-gap) / 2);
+}
+
+.crd-option[data-key="always"] .crd-option-label,
+.crd-btn[data-key="always"] .crd-option-label {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A rule too long for the card's room: the card grows and the list scrolls all of it; the request above keeps its own scroll. */
+.crd-card.crd-long {
+  max-height: none;
+}
+
+.crd-card.crd-long > .crd-scroll {
+  max-height: calc(var(--familiar-crd-region-max-height) / 2);
+}
+
+.crd-card.crd-long > .crd-options,
+.crd-card.crd-long > .crd-actions {
+  position: static;
+}
+
+/* The Esc hint at the right of the decline row. */
+.crd-esc {
+  flex: none;
+  color: var(--familiar-muted);
+  font-family: inherit;
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-options:not(:focus-within) .crd-option:first-child .crd-esc,
+.crd-option:focus-visible .crd-esc {
+  color: inherit;
+}
+
+.crd-option:hover:not(:disabled),
+.crd-btn:hover:not(:disabled) {
+  background: var(--familiar-crd-option-hover);
+}
+
+.crd-option:disabled,
+.crd-btn:disabled {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.crd-option:focus-visible,
+.crd-btn:focus-visible,
+.crd-line:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-num {
+  flex: none;
+  min-width: 1.5ch;
+  color: var(--familiar-muted);
+}
+
+.crd-primary {
+  border-color: var(--familiar-crd-primary-bg);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+}
+
+.crd-primary:hover:not(:disabled) {
+  background: var(--familiar-crd-primary-hover);
+}
+
+.crd-actions,
+.crd-note-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-crd-gap);
+  margin-top: var(--familiar-crd-gap);
+}
+
+.crd-note,
+.crd-other {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  margin-top: var(--familiar-crd-gap);
+  padding: var(--familiar-crd-chip-pad) var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-input-border);
+  border-radius: var(--familiar-crd-chip-pad);
+  background: var(--familiar-crd-input-bg);
+  color: var(--familiar-crd-input-fg);
+  font-family: inherit;
+  font-size: inherit;
+  resize: vertical;
+}
+
+.crd-note-row .crd-note {
+  width: auto;
+  margin-top: 0;
+}
+
+.crd-hint {
+  margin: var(--familiar-crd-gap) 0 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-sending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-crd-chip-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-sending .crd-glyph {
+  width: var(--familiar-crd-small-glyph-size);
+  height: var(--familiar-crd-small-glyph-size);
+}
+
+.crd-error {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  margin: var(--familiar-crd-gap) 0 0;
+  color: var(--familiar-crd-danger);
+}
+
+.crd-question {
+  margin: 0 0 var(--familiar-crd-gap);
+  padding: 0;
+  border: 0;
+}
+
+.crd-legend {
+  padding: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.crd-header-chip {
+  display: inline-block;
+  margin-bottom: var(--familiar-crd-chip-pad);
+  padding: 0 var(--familiar-crd-gap);
+  border-radius: var(--familiar-crd-radius);
+  background: var(--familiar-crd-chip-bg);
+  color: var(--familiar-crd-chip-fg);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--familiar-crd-gap);
+  padding: var(--familiar-crd-chip-pad) 0;
+}
+
+.crd-choice-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.crd-choice-desc {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+/* Collapsed card (FC-CRD-09): icon, outcome, subject in muted text, time at the right. */
+.crd-line {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--familiar-crd-line-height);
+  padding: 0 var(--familiar-crd-gap);
+  border: 0;
+  border-radius: var(--familiar-crd-chip-pad);
+  background: transparent;
+  color: var(--familiar-muted);
+  font-family: inherit;
+  font-size: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.crd-line:hover {
+  background: var(--familiar-crd-option-hover);
+}
+
+.crd-state {
+  width: var(--familiar-crd-state-glyph-size);
+  height: var(--familiar-crd-state-glyph-size);
+}
+
+.crd-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--familiar-muted);
+}
+
+.crd-outcome {
+  flex: none;
+}
+
+.crd-time {
+  flex: none;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-readonly {
+  margin-top: var(--familiar-crd-chip-pad);
+}
+
+/* The Needs you bar (FC-CRD-11): directly above the composer. */
+.crd-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  min-height: var(--familiar-crd-bar-height);
+  margin-top: var(--familiar-crd-gap);
+  padding: 0 var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-bar-radius);
+  background: var(--familiar-crd-bg);
+}
+
+.crd-bar .crd-btn {
+  min-height: var(--familiar-crd-button-height);
+}
+
+.crd-dot {
+  flex: none;
+  width: var(--familiar-crd-dot-size);
+  height: var(--familiar-crd-dot-size);
+  border-radius: 50%;
+  background: var(--familiar-crd-warn);
+}
+
+.crd-bar-text {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+
+.crd-live {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* The message "Send feedback" carries, shown before it is sent: the user's words as written, scrolling when long. */
+.crd-preview-message {
+  margin-top: var(--familiar-crd-gap);
+}
+
+.crd-preview-message > summary {
+  cursor: pointer;
+}
+
+.crd-message {
+  max-height: 12em;
+  overflow: auto;
+  margin: var(--familiar-crd-gap) 0 0;
+  padding: var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-input-border);
+  border-radius: var(--familiar-crd-chip-pad);
+  font-family: var(--familiar-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.crd-preview-message[hidden],
+.crd-hint[hidden] {
+  display: none;
+}

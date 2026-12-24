@@ -1,0 +1,1755 @@
+/* Familiar chat panel: layout of the header and the Bookmarks pane (contract layout-contract.md 0.2).
+   Only the custom properties of src/core/panel-tokens.js are used: no literal colour and no literal measure. */
+
+html,
+body {
+  height: 100%;
+}
+
+/* `html body` outranks the host's default `body` rule (it sets the editor's UI font), whichever sheet comes last. */
+html body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--familiar-fg);
+  background: var(--familiar-bg);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-font-size);
+}
+
+/* A control takes the user agent's own font unless told otherwise: every one draws in the stack of the page, at the size its rule sets. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.panel {
+  position: relative;
+  height: 100%;
+  /* The page's own font on the panel root too: whatever the host sets on `body` (a rule or an inline style) stops here, and every control, menu,
+     popover, card and notice below inherits the stack. */
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-font-size);
+}
+
+/* The composer box's edge colour: neutral, the focus colour in auto mode, the danger colour with permissions bypassed, the drop colour while a file is
+   dragged over it. It is set on the body, so the pinned prompt and the small floating surfaces (the selection toolbar, the copy menu, which lies on the
+   body, and the inline notice) draw the same edge as the box at all times (owner, 2026-12-24). */
+body {
+  --cmp-edge: var(--familiar-cmp-border);
+}
+
+body:has(#cmp-box[data-border="danger"]) {
+  --cmp-edge: var(--familiar-cmp-bypass-border);
+}
+
+body:has(#cmp-box[data-border="accent"]) {
+  --cmp-edge: var(--familiar-focus);
+}
+
+body:has(#cmp-box[data-drop="true"]) {
+  --cmp-edge: var(--familiar-cmp-drop-border);
+}
+
+@media (forced-colors: active) {
+  body {
+    --cmp-edge: ButtonText;
+  }
+
+  body:has(#cmp-box[data-border="danger"]),
+  body:has(#cmp-box[data-border="accent"]) {
+    --cmp-edge: Highlight;
+  }
+}
+
+/* Floating layout (owner decision A, 2026-12-22): the body, and with it the transcript, is as tall as the panel. The header floats over its top and
+   the dock (task list, cards, composer) over its bottom; panel.js measures both and sets --familiar-hdr-h and --familiar-cmp-h on the panel, which
+   the transcript uses as its paddings, so the first and the last line can always be scrolled clear of them. The fade is a strip outside each bar
+   (a plain gradient: no blur over the scrolling surface) and takes no pointer events. */
+
+/* Header: 36 high, a 1 px divider across the panel, content aligned to the column (LC-010 to LC-012). */
+.header {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: var(--familiar-hdr-layer);
+  box-sizing: border-box;
+  height: var(--familiar-header-height);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-header-divider);
+  background: var(--familiar-bg);
+}
+
+.header::after,
+.dock::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  z-index: -1;
+  height: var(--familiar-bar-fade);
+  pointer-events: none;
+}
+
+/* The header's fade would wash out the top half of the pinned prompt, which floats just under the header, or of a code header stuck there: while
+   either shows, the header keeps its divider and drops the fade. */
+.panel:has(#tx-pinned:not([hidden])) .header::after,
+.panel:has(#tx-scroller[data-stuck]) .header::after {
+  content: none;
+}
+
+.header::after {
+  top: 100%;
+  background: linear-gradient(var(--familiar-bg), transparent);
+}
+
+.dock {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  z-index: var(--familiar-dock-layer);
+  display: flex;
+  flex-direction: column;
+  /* At most the share of the panel, and at most what leaves the transcript its strip under the header; never less than the floor: the box, plus the first choices
+     of a card while there is one. */
+  --dock-floor-cards: 0px;
+  --dock-floor-bar: 0px;
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar))));
+  background: var(--familiar-bg);
+}
+
+.dock:has(.crd-card) {
+  --dock-floor-cards: calc(var(--familiar-crd-min-height) + var(--familiar-crd-gap));
+}
+
+.dock:has(.crd-bar:not([hidden])) {
+  --dock-floor-bar: calc(var(--familiar-crd-bar-height) + var(--familiar-crd-gap));
+}
+
+/* On a panel about as high as the header, the box and one card's choices (35 + 125 + 138 = 298) the Needs you bar gives way too: the choices
+   stay in view anyway (they are sticky), so the bar that leads to a card out of view has nothing to add. Keep in step with the floor. */
+@media (max-height: 330px) {
+  .dock:has(.crd-bar:not([hidden])) {
+    --dock-floor-bar: 0px;
+  }
+
+  .dock .crd-bar {
+    display: none;
+  }
+}
+
+/* What lies above the box gives way first: the cards shrink (and scroll inside themselves) before the box does. The box's shrink factor
+   is so small against theirs that it loses less than a layout unit while they can still shrink, and takes the whole rest once they are at their least
+   (a factor below 1 would not do: with only the box left to shrink, a total under 1 takes just that fraction of the deficit). */
+.dock > .crd {
+  flex: 0 10000 auto;
+}
+
+.dock > .crd {
+  /* Its content-based minimum would be the whole card; what it keeps is the same sum the floor counts: the card's choices and the Needs you bar. */
+  min-height: calc(var(--dock-floor-cards) + var(--dock-floor-bar));
+}
+
+.dock > .composer-region {
+  flex: 0 1 auto;
+}
+
+.dock::before {
+  bottom: 100%;
+  background: linear-gradient(transparent, var(--familiar-bg));
+}
+
+/* With the Bookmarks pane beside the chat (640 px and up, as the pane's own rule), the dock ends where the pane starts, so the box stays under the column. */
+@media (min-width: 640px) {
+  .panel[data-pane="open"] .dock {
+    inset-inline-end: var(--familiar-pane-width);
+  }
+}
+
+.header-inner {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  margin-inline: auto;
+}
+
+/* Pane open: the header spans the whole panel, title 11 from the left, last glyph centre 28 from the right (LC-025). */
+.panel[data-pane="open"] .header-inner {
+  width: 100%;
+  padding-inline-start: var(--familiar-header-title-inset-wide);
+  padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--familiar-header-title-size);
+  font-weight: var(--familiar-header-title-weight);
+  color: var(--familiar-text-strong);
+}
+
+/* Diff pill (LC-015 to LC-019). */
+.pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-header-figure-gap);
+  box-sizing: border-box;
+  height: var(--familiar-header-pill-height);
+  margin-inline-start: var(--familiar-header-pill-gap-before);
+  margin-inline-end: var(--familiar-header-pill-gap);
+  padding: 0 var(--familiar-header-pill-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-header-pill-border);
+  border-radius: var(--familiar-header-pill-radius);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--familiar-header-pill-size);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pill .added {
+  color: var(--familiar-pill-added);
+}
+
+.pill .removed {
+  color: var(--familiar-removed);
+}
+
+/* The task list button sits left of the pill, so every reference control keeps its place. Its right margin is the actions' gap, so it stays on the 30 pitch
+   when the pill is hidden. */
+[id="todo"] {
+  flex: none;
+  margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
+}
+
+.pill:hover {
+  background: var(--familiar-hover);
+}
+
+/* Buttons: 28 square, centres 30 apart, glyph 16 (LC-020 to LC-023). */
+.actions {
+  flex: none;
+  display: flex;
+  gap: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
+  /* The last glyph centre sits 7 inside the column edge, so its box reaches 7 past it (LC-012). */
+  margin-inline-end: calc(var(--familiar-header-glyph-inset-column) - var(--familiar-header-button-size) / 2);
+}
+
+.panel[data-pane="open"] .actions {
+  margin-inline-end: 0;
+}
+
+/* Scoped to the header: transcript.css loads later and sizes its own .icon-button at the action pitch, which made these 25 wide at a 27 pitch. */
+.header .icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-header-button-size);
+  height: var(--familiar-header-button-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-header-button-radius);
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.icon {
+  width: var(--familiar-header-icon-size);
+  height: var(--familiar-header-icon-size);
+  flex: none;
+}
+
+.icon-button:hover {
+  background: var(--familiar-hover);
+}
+
+.icon-button:active,
+.pill:active {
+  background: var(--familiar-pressed);
+}
+
+.icon-button[aria-pressed="true"] {
+  background: var(--familiar-pressed);
+  color: var(--familiar-accent);
+}
+
+.icon-button[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+  background: transparent;
+}
+
+.icon-button:focus-visible,
+.pill:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* Approvals button (ours, between the pill and the bookmark): the shield with a check when the session is watched, with a slash when it is not; the dot says a
+   request waits (amber, bigger) or the session is not watched (warning); a watched session with nothing waiting has no dot. It takes no room until the host names its state, so the add-folder button sits on the 30 pitch to the bookmark meanwhile. */
+[id="approvals"] {
+  position: relative;
+}
+
+[id="approvals"][data-state="unknown"] {
+  display: none;
+}
+
+/* The host names the state a moment after the page draws: its slot is kept until then, so the buttons before it never move. */
+[id="approvals"][data-state="unknown"][data-reserve] {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+/* The one loading indicator: a thin bar at the header's bottom edge, over the fade. A sliding segment, never a percentage. */
+.load-bar {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  height: var(--familiar-ses-load-height);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.load-bar[hidden] {
+  display: none;
+}
+
+.load-bar::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--familiar-ses-load-segment);
+  background: var(--familiar-ses-load);
+  /* Its movement is in motion.css. */
+}
+
+/* Reduced motion: a still, full-width bar; the line of words still says what happens. */
+@media (prefers-reduced-motion: reduce) {
+  .load-bar::before {
+    width: 100%;
+  }
+}
+
+[id="approvals"] .appr-off,
+[id="approvals"][data-watched="false"] .appr-ok {
+  display: none;
+}
+
+[id="approvals"][data-watched="false"] .appr-off {
+  display: block;
+}
+
+.appr-dot {
+  position: absolute;
+  top: var(--familiar-appr-dot-inset);
+  inset-inline-end: var(--familiar-appr-dot-inset);
+  box-sizing: content-box;
+  width: var(--familiar-appr-dot-size);
+  height: var(--familiar-appr-dot-size);
+  border: var(--familiar-appr-dot-ring) solid var(--familiar-bg);
+  border-radius: 50%;
+  background: var(--familiar-warning);
+}
+
+[id="approvals"][data-state="watching"] .appr-dot {
+  display: none;
+}
+
+[id="approvals"][data-state="pending"] .appr-dot {
+  width: var(--familiar-appr-dot-size-pending);
+  height: var(--familiar-appr-dot-size-pending);
+  background: var(--familiar-crd-accent);
+}
+
+/* The approvals popover: the History popover's surface, under the header, at its end side. */
+.appr-pop {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-appr-pop-gap);
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: var(--familiar-appr-pop-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-size: var(--familiar-header-pill-size);
+}
+
+.appr-pop[hidden],
+.appr-actions[hidden] {
+  display: none;
+}
+
+.appr-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-pad);
+}
+
+.appr-line {
+  margin: 0;
+}
+
+.appr-line + .appr-line {
+  color: var(--familiar-muted);
+}
+
+.appr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-history-pad);
+}
+
+.appr-hint {
+  flex-basis: 100%;
+  color: var(--familiar-muted);
+}
+
+.appr-pop:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* The body holds the chat column and, beside it, the Bookmarks pane. */
+.body {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  container-type: inline-size;
+}
+
+.column {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+
+.pane {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--familiar-pane-width);
+  /* Full height: its own title row starts under the floating header and its last row ends above the dock. */
+  padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+  border-inline-start: var(--familiar-divider-width) solid var(--familiar-divider);
+  background: var(--familiar-bg);
+}
+
+/* The pane takes focus by script when a keyboard user opens it (tabindex -1); a click inside it must not draw a ring around the whole pane. */
+.pane:focus {
+  outline: none;
+}
+
+/* Below 640 px of panel width the pane covers the chat area (FC-BMK-11); keep in step with PANE_OVERLAY_BELOW_PX. */
+@container (max-width: 639px) {
+  .pane {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    width: auto;
+    border-inline-start: 0;
+  }
+}
+
+.pane-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--familiar-pane-header-height);
+  gap: var(--familiar-pane-title-gap);
+  padding-inline-start: var(--familiar-pane-icon-inset);
+  padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+  color: var(--familiar-icon);
+}
+
+.pane-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--familiar-header-title-size);
+  font-weight: var(--familiar-header-title-weight);
+  color: var(--familiar-fg);
+}
+
+.pane-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--familiar-pane-body-pad) var(--familiar-pane-icon-inset);
+}
+
+/* History popover (FC-HDR-10, LC-106, LC-107): overlapping the transcript under its button, with the size and anchor of every header popover
+   (panel.js `placePopover`) and the row density and type of the Decisions popover (owner, 2026-12-22). */
+.history {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-block-end: var(--familiar-dgs-row-pad-y);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-chat-font-size);
+}
+
+.history-search-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-history-gap);
+  box-sizing: border-box;
+  height: var(--familiar-history-search-height);
+  padding: 0 var(--familiar-agt-pad);
+  border-block-end: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  color: var(--familiar-muted);
+}
+
+.history-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-input-fg);
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* The search row shows no ring (LC-105); keyboard focus colours its divider instead. */
+.history-search:focus-visible {
+  outline: none;
+}
+
+.history-search-row:focus-within {
+  border-block-end-color: var(--familiar-focus);
+}
+
+.history-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.history-option {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-history-gap);
+  box-sizing: border-box;
+  padding: var(--familiar-dgs-row-pad-y) var(--familiar-agt-pad);
+  cursor: pointer;
+}
+
+
+.history-option:hover {
+  background: var(--familiar-list-hover);
+}
+
+.history-option[aria-selected="true"] {
+  background: var(--familiar-list-hover);
+}
+
+.history-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.history-role {
+  flex: none;
+  min-width: 2.4em;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.history-option[data-role="ai"] .history-role {
+  color: var(--familiar-link);
+}
+
+.history-pics {
+  flex: none;
+  display: inline-flex;
+  color: var(--familiar-muted);
+}
+
+.history-label mark {
+  padding: 0;
+  border-radius: var(--familiar-history-row-radius);
+  background: var(--familiar-hit-bg);
+  color: inherit;
+}
+
+.history-time {
+  flex: none;
+  text-align: end;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.history-status {
+  flex: none;
+  margin: var(--familiar-dgs-row-pad-y) 0 0;
+  padding: 0 var(--familiar-agt-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.history-status:empty {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .icon-button:hover,
+  .pill:hover,
+  .icon-button[aria-pressed="true"] {
+    outline: var(--familiar-focus-width) solid ButtonText;
+  }
+
+  .history-option[aria-selected="true"] {
+    outline: var(--familiar-focus-width) solid Highlight;
+  }
+
+  .history-label mark {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .appr-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
+/* ===== Bookmarks pane body (E7b; LC-122 to LC-126, LC-170 to LC-174) ===== */
+
+.bm-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.bm-body [hidden] {
+  display: none;
+}
+
+.bm-scope {
+  flex: none;
+  display: flex;
+  box-sizing: border-box;
+  height: var(--familiar-bm-scope-height);
+  margin-block: calc((var(--familiar-bm-scope-row) - var(--familiar-bm-scope-height)) / 2);
+  margin-inline: var(--familiar-bm-row-inset-start) var(--familiar-bm-row-inset-end);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-bm-row-radius);
+  overflow: hidden;
+}
+
+.bm-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-muted);
+  font: inherit;
+  font-size: var(--familiar-bm-small-size);
+  cursor: pointer;
+}
+
+.bm-seg + .bm-seg {
+  border-inline-start: var(--familiar-divider-width) solid var(--familiar-widget-border);
+}
+
+.bm-seg[aria-checked="true"] {
+  background: var(--familiar-pressed);
+  color: var(--familiar-fg);
+}
+
+.bm-seg:hover:not([aria-checked="true"]) {
+  background: var(--familiar-hover);
+}
+
+.bm-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bm-list {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--familiar-bm-row-pitch) - var(--familiar-bm-row-height));
+  max-height: var(--familiar-bm-list-max);
+  overflow-y: auto;
+  padding-inline: var(--familiar-bm-row-inset-start) var(--familiar-bm-row-inset-end);
+}
+
+.bm-list.two {
+  gap: calc(var(--familiar-bm-twoline-pitch) - var(--familiar-bm-twoline-height));
+  max-height: var(--familiar-bm-twoline-list-max);
+}
+
+.bm-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-bm-row-pad);
+  box-sizing: border-box;
+  height: var(--familiar-bm-row-height);
+  padding-inline: var(--familiar-bm-row-pad);
+  border: var(--familiar-divider-width) solid transparent;
+  border-radius: var(--familiar-bm-row-radius);
+  color: var(--familiar-fg);
+  cursor: pointer;
+}
+
+.bm-row.two {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  height: var(--familiar-bm-twoline-height);
+}
+
+.bm-row:hover {
+  background: var(--familiar-list-hover);
+}
+
+.bm-row.selected {
+  border-color: var(--familiar-focus);
+}
+
+.bm-row:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-2 * var(--familiar-focus-width));
+}
+
+.bm-row.two .bm-first,
+.bm-meta {
+  line-height: normal;
+}
+
+.bm-row.two .bm-first {
+  flex: none;
+}
+
+.bm-first {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bm-time,
+.bm-meta,
+.bm-row.pending .bm-first,
+.bm-row.gone .bm-first {
+  color: var(--familiar-muted);
+}
+
+.bm-time {
+  flex: none;
+  white-space: pre;
+}
+
+.bm-meta {
+  display: flex;
+  min-width: 0;
+  font-size: var(--familiar-bm-small-size);
+}
+
+.bm-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bm-row.dead {
+  cursor: default;
+}
+
+.bm-empty {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  padding: var(--familiar-pane-body-pad) var(--familiar-pane-icon-inset);
+  text-align: center;
+  color: var(--familiar-muted);
+}
+
+.bm-empty-title,
+.bm-empty-hint,
+.bm-note {
+  margin: 0;
+}
+
+.bm-empty-title {
+  margin-block-end: var(--familiar-pane-title-gap);
+}
+
+.bm-show,
+.bm-show-all {
+  box-sizing: border-box;
+  height: var(--familiar-bm-button-height);
+  padding-inline: var(--familiar-bm-button-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-bm-button-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bm-show-all {
+  margin-block-start: var(--familiar-bm-empty-gap);
+}
+
+.bm-show:hover,
+.bm-show-all:hover {
+  background: var(--familiar-hover);
+}
+
+.bm-show[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+  background: transparent;
+}
+
+.bm-seg:focus-visible,
+.bm-show:focus-visible,
+.bm-show-all:focus-visible,
+.bm-detail:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.bm-detail-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-block-start: var(--familiar-bm-divider-gap);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-divider);
+}
+
+.bm-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--familiar-pane-title-gap);
+  padding-inline: var(--familiar-pane-icon-inset) calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+}
+
+.bm-detail {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--familiar-pane-icon-inset) var(--familiar-pane-body-pad);
+  line-height: var(--familiar-tx-body-line);
+}
+
+.bm-note {
+  color: var(--familiar-muted);
+}
+
+.bm-undo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  height: var(--familiar-bm-undo-height);
+  padding-inline: var(--familiar-pane-icon-inset) var(--familiar-bm-row-inset-end);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-divider);
+  font-size: var(--familiar-bm-small-size);
+}
+
+@media (forced-colors: active) {
+  .bm-row.selected,
+  .bm-seg[aria-checked="true"] {
+    outline: var(--familiar-focus-width) solid Highlight;
+  }
+}
+
+/* Scrollbars (LC-006, LC-125): 5 wide, a rounded thumb, no arrows and no track. */
+.pane-body::-webkit-scrollbar,
+.bm-list::-webkit-scrollbar,
+.bm-detail::-webkit-scrollbar,
+.history-list::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.pane-body::-webkit-scrollbar-track,
+.bm-list::-webkit-scrollbar-track,
+.bm-detail::-webkit-scrollbar-track,
+.history-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pane-body::-webkit-scrollbar-thumb,
+.bm-list::-webkit-scrollbar-thumb,
+.bm-detail::-webkit-scrollbar-thumb,
+.history-list::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.pane-body::-webkit-scrollbar-thumb:hover,
+.bm-list::-webkit-scrollbar-thumb:hover,
+.bm-detail::-webkit-scrollbar-thumb:hover,
+.history-list::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+
+/* Task list button and popover (owner order 2026-12-22, ours): the button sits between the context text and the diff pill, shown only while the
+   session has a list; a small mark on it says "in progress" or "all done" (the tooltip says the same in words). The popover lies under the button, over
+   the transcript, with the History popover's surface. */
+.header .icon-button[id="todo"][hidden] {
+  display: none;
+}
+
+#todo {
+  position: relative;
+}
+
+#todo[data-state="active"]::after,
+#todo[data-state="done"]::after {
+  content: '';
+  position: absolute;
+  inset-block-start: var(--familiar-todo-mark-dot-inset);
+  inset-inline-end: var(--familiar-todo-mark-dot-inset);
+  width: var(--familiar-todo-mark-dot);
+  height: var(--familiar-todo-mark-dot);
+  border-radius: 50%;
+  background: var(--familiar-activity);
+  pointer-events: none;
+}
+
+#todo[data-state="done"]::after {
+  background: var(--familiar-green);
+}
+
+.todo-pop {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: var(--familiar-todo-pop-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-chat-font-size);
+}
+
+.todo-pop[hidden] {
+  display: none;
+}
+
+.todo-pop:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.todo-pop-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--familiar-history-gap);
+  padding: 0 var(--familiar-history-gap) var(--familiar-history-pad);
+}
+
+.todo-pop-title {
+  font-weight: 600;
+}
+
+.todo-pop-count {
+  color: var(--familiar-muted);
+}
+
+.todo-pop-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.todo-pop .todo-item {
+  padding: 0 var(--familiar-history-gap);
+  border-radius: var(--familiar-history-row-radius);
+}
+
+.todo-pop .todo-item:hover,
+.todo-pop .todo-item:focus-visible {
+  background: var(--familiar-list-hover);
+}
+
+.todo-pop .todo-item:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.todo-pop .todo-more {
+  margin: var(--familiar-history-pad) var(--familiar-history-gap) 0;
+}
+
+.todo-pop-body::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+}
+
+.todo-pop-body::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+/* VS Code puts `code { padding: 1px 3px; border-radius: 4px; background; color }` in every webview. Only the inline chip of prose (`code.inline`)
+   is a chip here: command lines, diff rows and card titles are flat. */
+code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+
+/* Session menu (the three dots, last of the header actions): the History popover's look, anchored to the right edge under the title row. */
+.session-menu {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow-y: auto;
+  width: max-content;
+  padding: var(--familiar-history-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+.session-menu[hidden],
+.dirs-layer[hidden] {
+  display: none;
+}
+
+.smn-item {
+  padding: var(--familiar-menu-row-pad-y) var(--familiar-history-gap);
+  border: 0;
+  border-radius: var(--familiar-history-row-radius);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.smn-item:hover,
+.smn-item:focus-visible {
+  background: var(--familiar-hover);
+}
+
+.smn-item:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.smn-item[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+  background: transparent;
+}
+
+/* The theme's error colour, drawn toward the text colour so it also reads on light themes (errorForeground alone is below 4.5:1 there). */
+.smn-danger {
+  color: color-mix(in srgb, var(--familiar-error) 75%, var(--familiar-fg));
+}
+
+.smn-sep {
+  margin: var(--familiar-history-pad) 0;
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-cmp-separator);
+}
+
+.smn-toast {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: var(--familiar-history-margin);
+  margin: var(--familiar-history-pad) 0 0;
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+}
+
+.smn-toast:empty {
+  display: none;
+}
+
+.dirs-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--familiar-dock-layer) + var(--familiar-hdr-layer));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--familiar-history-margin);
+  background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
+}
+
+.dirs-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-gap);
+  box-sizing: border-box;
+  width: min(100%, var(--familiar-pop-width));
+  max-height: 100%;
+  padding: var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+.dirs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dirs-title {
+  margin: 0;
+  font-size: inherit;
+}
+
+.dirs-list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.dirs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-history-gap);
+  padding: var(--familiar-history-pad) 0;
+}
+
+.dirs-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dirs-note,
+.dirs-hint {
+  margin: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.dirs-note {
+  flex: none;
+  padding-inline: var(--familiar-history-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-row-radius);
+}
+
+.dirs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--familiar-history-gap);
+}
+
+.dirs-dialog:focus {
+  outline: none;
+}
+
+/* The title is not drawn (owner, 2026-12-22: the tab shows the session name). The heading stays in the page for assistive technology and for the host's readers, and takes
+   the room the folder and its tags leave, so the buttons stay anchored to the right. */
+.title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  user-select: none;
+}
+
+/* The session folder in the title's place: 14 px, the parent muted and cut first, the last name strong; a click shows the folder in the file manager. */
+.dir {
+  /* So large that the other items shrink by less than a layout unit while the folder can still give way: a fraction of a pixel already draws an ellipsis. */
+  flex: 0 10000 auto;
+  display: inline-flex;
+  min-width: var(--familiar-header-dir-min);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-header-dir);
+  font: inherit;
+  font-size: var(--familiar-header-title-size);
+  white-space: nowrap;
+  text-align: start;
+  cursor: pointer;
+  align-items: center;
+}
+
+.dir-parent,
+.dir-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dir-parent {
+  flex: 0 10000 auto;
+  color: var(--familiar-muted);
+  font-weight: 400;
+}
+
+.dir-name {
+  flex: 0 1 auto;
+  font-weight: var(--familiar-header-title-weight);
+}
+
+/* On a narrow panel the parent would be cut to a stray "~" against the name: the name stands alone and the tooltip has the whole path. */
+@container (max-width: 480px) {
+  .dir-parent {
+    display: none;
+  }
+}
+
+.dir:focus-visible,
+.gtag:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The git tags after the folder (our design, no reference counterpart): 12 px muted, as high as the pill with its edge, 6 apart; branch first, then the worktree, then the pull
+   request. The branch is cut with an ellipsis at 40 % of the header at most (container units of the header row), the folder is cut before the tags give way. At 400 px and below the pull request drops first and the worktree keeps its glyph. */
+.gtags {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-header-gtag-gap);
+  min-width: 0;
+  overflow: hidden;
+  margin-inline-start: var(--familiar-header-gtag-lead);
+}
+
+.gtag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--familiar-header-gtag-gap);
+  box-sizing: border-box;
+  height: var(--familiar-header-pill-height);
+  padding: 0 var(--familiar-header-gtag-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-header-pill-border);
+  border-radius: var(--familiar-header-gtag-radius);
+  background: transparent;
+  color: var(--familiar-muted);
+  font: inherit;
+  font-size: var(--familiar-header-gtag-size);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+button.gtag {
+  cursor: pointer;
+}
+
+button.gtag:hover {
+  background: var(--familiar-hover);
+  color: var(--familiar-text);
+}
+
+.gtag .icon {
+  flex: none;
+  width: var(--familiar-header-gtag-size);
+  height: var(--familiar-header-gtag-size);
+}
+
+#gt-branch {
+  flex: 0 1 auto;
+  /* Never narrower than its glyph: below that the header takes its narrow steps. */
+  min-width: calc(var(--familiar-header-gtag-size) + 2 * var(--familiar-header-gtag-pad) + 2 * var(--familiar-divider-width));
+  max-width: var(--familiar-header-gtag-max);
+}
+
+.gtag-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Each tag's glyph has its own colour and the tag a faint tint of it, with no edge; the words keep the muted text colour, so their contrast does not depend on the
+   tint. */
+#gt-wt {
+  --tag: var(--familiar-tag-worktree);
+}
+
+#gt-branch {
+  --tag: var(--familiar-tag-branch);
+}
+
+#gt-pr {
+  --tag: var(--familiar-tag-pr-open);
+}
+
+#gt-pr[data-state="draft"] {
+  --tag: var(--familiar-tag-pr-draft);
+  border-style: dashed;
+}
+
+#gt-pr[data-state="review"] {
+  --tag: var(--familiar-tag-pr-review);
+}
+
+#gt-pr[data-state="approved"] {
+  --tag: var(--familiar-tag-pr-approved);
+}
+
+#gt-pr[data-state="changes"] {
+  --tag: var(--familiar-tag-pr-changes);
+}
+
+#gt-pr[data-state="merged"] {
+  --tag: var(--familiar-tag-pr-merged);
+}
+
+#gt-pr[data-state="closed"] {
+  --tag: var(--familiar-tag-pr-closed);
+}
+
+.gtags .gtag {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tag) var(--familiar-header-tag-tint), transparent);
+}
+
+.gtags button.gtag:hover {
+  background: var(--familiar-hover);
+}
+
+.gtags #gt-pr[data-state="draft"] {
+  border-color: color-mix(in srgb, var(--tag) var(--familiar-header-tag-edge), transparent);
+}
+
+.gtag .icon {
+  color: var(--tag);
+}
+
+.dir .icon {
+  flex: none;
+  width: var(--familiar-header-gtag-size);
+  height: var(--familiar-header-gtag-size);
+  margin-inline-end: var(--familiar-header-gtag-gap);
+  color: var(--familiar-tag-dir);
+}
+
+/* The diff pill sits in the left group, between the branch and the pull request. */
+.gtags .pill {
+  margin-inline: 0;
+  border-color: transparent;
+  border-radius: var(--familiar-header-gtag-radius);
+}
+
+.gtags:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* The narrow header (composer.js, layoutHeader): the pull request goes first, then the worktree; then, only when the row still runs over, a tighter margin,
+   buttons and pill, and the branch as its glyph. */
+.header[data-nopr] #gt-pr,
+.header[data-nowt] #gt-wt,
+.header[data-glyph] #gt-branch .gtag-text {
+  display: none;
+}
+
+.header[data-tight] .header-inner {
+  width: calc(100% - 2 * var(--familiar-header-tight-margin));
+}
+
+.header[data-tight] .header-inner .icon-button {
+  width: var(--familiar-header-tight-button);
+  margin-inline: 0;
+}
+
+.header[data-tight] .actions {
+  gap: 0;
+}
+
+.header[data-tight] .gtags {
+  gap: var(--familiar-divider-width);
+  margin-inline-start: var(--familiar-divider-width);
+}
+
+.header[data-tight] .gtags .pill,
+.header[data-tight] .gtags .gtag {
+  gap: var(--familiar-divider-width);
+  padding-inline: var(--familiar-divider-width);
+}
+
+.header[data-glyph] #gt-branch {
+  flex: none;
+  min-width: 0;
+}
+
+.header[data-glyph] .dir {
+  min-width: 0;
+}
+
+@media (forced-colors: active) {
+  .gtags .gtag {
+    border-color: ButtonText;
+    background: transparent;
+  }
+
+  .gtag .icon,
+  .dir .icon {
+    color: ButtonText;
+  }
+}
+
+/* Decisions button (ours, right of the approvals shield): the digest's entry. Hidden until the host counts an item, and then it takes its 30 pitch; hidden, it takes
+   no room (the approvals rule). A number badge says how many questions wait (the tooltip says it in words). */
+.header .icon-button[id="decisions"][hidden] {
+  display: none;
+}
+
+[id="decisions"] {
+  position: relative;
+  margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
+}
+
+.dec-badge {
+  position: absolute;
+  inset-block-start: var(--familiar-dgs-badge-inset);
+  inset-inline-end: var(--familiar-dgs-badge-inset);
+  box-sizing: border-box;
+  min-width: var(--familiar-dgs-badge-size);
+  height: var(--familiar-dgs-badge-size);
+  padding: 0 var(--familiar-dgs-row-gap);
+  border-radius: var(--familiar-dgs-badge-size);
+  background: var(--familiar-dgs-chip-bg);
+  color: var(--familiar-dgs-chip-fg);
+  font-size: var(--familiar-dgs-badge-font);
+  font-weight: 600;
+  line-height: var(--familiar-dgs-badge-size);
+  text-align: center;
+  pointer-events: none;
+}
+
+.dec-badge[hidden] {
+  display: none;
+}
+
+/* A small real button, in the dialogs' secondary style, for every action of a popover that is not an icon (owner, 2026-12-22: no text-only actions). */
+.mini-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--familiar-target-min);
+  margin: 0;
+  padding: 0 var(--familiar-dgs-button-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-secondary-bg);
+  color: var(--familiar-dgs-secondary-fg);
+  font-family: inherit;
+  font-size: var(--familiar-dgs-small-size);
+  line-height: normal;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mini-button:hover {
+  background: var(--familiar-dgs-secondary-hover);
+}
+
+.mini-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: var(--familiar-focus-width);
+}
+
+.mini-button[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.mini-button[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .mini-button {
+    border-color: ButtonText;
+  }
+}
+
+/* Report Issue: the dialog (report-dialog.js) and the "Report" buttons next to errors. The buttons exist only while the host says reporting is on. */
+body:not([data-report="on"]) .report-link {
+  display: none;
+}
+
+.report-link {
+  margin-inline-start: var(--familiar-history-gap);
+}
+
+/* The word is drawn here (the accessible name is the button's aria-label), so the error's own text stays as it is. */
+.report-link::after {
+  content: "Report";
+}
+
+.rpt-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--familiar-dock-layer) + var(--familiar-hdr-layer));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--familiar-history-margin);
+  background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
+}
+
+.rpt-layer[hidden] {
+  display: none;
+}
+
+.rpt-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-gap);
+  box-sizing: border-box;
+  width: min(100%, var(--familiar-rpt-width));
+  max-height: 100%;
+  padding: var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  text-align: start;
+}
+
+.rpt-dialog:focus {
+  outline: none;
+}
+
+.rpt-head,
+.rpt-actions,
+.rpt-row,
+.rpt-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--familiar-history-gap);
+}
+
+.rpt-head {
+  justify-content: space-between;
+}
+
+.rpt-actions {
+  justify-content: flex-end;
+}
+
+.rpt-title {
+  margin: 0;
+  font-size: inherit;
+}
+
+.rpt-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-gap);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--familiar-focus-width);
+  scrollbar-color: var(--familiar-scrollbar-thumb) transparent;
+}
+
+.rpt-body > * {
+  flex: none;
+  margin: 0;
+}
+
+.rpt-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-pad);
+  min-width: 0;
+}
+
+.rpt-field > p {
+  margin: 0;
+}
+
+.rpt-label {
+  font-weight: 600;
+}
+
+.rpt-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-input-border, var(--familiar-pill-border));
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-input-bg);
+  color: var(--familiar-input-fg);
+  font: inherit;
+  resize: vertical;
+}
+
+.rpt-input:disabled {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.rpt-mono {
+  font-family: var(--familiar-font-mono);
+}
+
+.rpt-preview {
+  box-sizing: border-box;
+  max-height: 16em;
+  margin: 0;
+  overflow: auto;
+  padding: var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rpt-images {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rpt-image {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-pad);
+  margin-block-end: var(--familiar-history-gap);
+}
+
+.rpt-canvas {
+  max-width: 100%;
+  height: auto;
+  align-self: flex-start;
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.rpt-muted {
+  color: var(--familiar-muted);
+}
+
+.rpt-warning {
+  color: var(--familiar-fg);
+  border-inline-start: var(--familiar-focus-width) solid var(--familiar-warning);
+  padding-inline-start: var(--familiar-history-gap);
+}
+
+.rpt-public {
+  margin: 0;
+  font-weight: 600;
+}
+
+.rpt-status {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.rpt-status:empty {
+  display: none;
+}
+
+.rpt-btn {
+  min-height: var(--familiar-header-button-size);
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-rpt-button-bg);
+  color: var(--familiar-rpt-button-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rpt-primary {
+  border-color: var(--familiar-rpt-contrast);
+  background: var(--familiar-rpt-primary-bg);
+  color: var(--familiar-rpt-primary-fg);
+}
+
+.rpt-btn[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.rpt-btn:focus-visible,
+.rpt-input:focus-visible,
+.rpt-preview:focus-visible,
+.rpt-check input:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
+}

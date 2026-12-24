@@ -3,6 +3,7 @@
 // harness's scratch folder; the agents listing and the claude calls are stubbed.
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: delay } = require('node:timers/promises');
 const { FakeTabInputWebview } = require('./fake-vscode');
 const { activateExtension, ensureJobStates } = require('./harness');
 
@@ -22,7 +23,7 @@ const job = (n, over = {}) => ({ kind: 'background', id: `ab12cd${String(n).padS
  * new job waiting on a folder dialog, `blocked-bare` blocked with no `waitingFor` and `blocked-other` blocked on something else;
  * `fails` makes the command fail. `onCall(args, opts)` may delay or inspect any call.
  */
-function stubRun(rows, { configDir, cd, onCall } = {}) {
+function stubRun(rows, { configDir, cd, onCall, listingMs = 0 } = {}) {
   const { host } = require('../../src/core');
   const original = host.run;
   const calls = [];
@@ -54,6 +55,7 @@ function stubRun(rows, { configDir, cd, onCall } = {}) {
     calls.push({ args, cwd: opts.cwd });
     if (args.join(' ') === AGENTS) {
       ensureStates();
+      if (listingMs) await delay(listingMs);
       return JSON.stringify(rows);
     }
     if (onCall) await onCall(args, opts);
@@ -88,10 +90,10 @@ function window(options = {}) {
   const previousWindow = process.env.FAMILIAR_RESTORE_WINDOW_MS;
   if (options.restoreWindowMs) process.env.FAMILIAR_RESTORE_WINDOW_MS = String(options.restoreWindowMs);
   let run;
-  const stub = stubRun(rows, { configDir: () => run.configDir, cd: options.cd, onCall: options.onCall });
+  const stub = stubRun(rows, { configDir: () => run.configDir, cd: options.cd, onCall: options.onCall, listingMs: options.listingMs });
   run = activateExtension({
     settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: options.folders || [FOLDER], claudeInstalled: true, trusted: options.trusted, globalState: options.globalState, workspaceState: options.workspaceState, extensionMode: options.extensionMode,
-    answers: options.answers, quickPick: options.quickPick, openDialog: options.openDialog,
+    answers: options.answers, quickPick: options.quickPick, openDialog: options.openDialog, manifestDefaults: options.manifestDefaults,
   });
   const projects = path.join(run.configDir, 'projects');
   // Every project folder is a repository root (own .git), so the folder groups and the folder pick name it, not this checkout.

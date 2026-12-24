@@ -68,12 +68,79 @@ class FakeTabInputWebview {
   }
 }
 
+/**
+ * A webview panel: what the extension sets (title, html, options) and receives is recorded; `send(message)` plays a message from the
+ * page, `hide()` and `show()` play the tab leaving and coming back (its page is gone while hidden, so it says ready again).
+ */
+class FakeWebviewPanel {
+  constructor(viewType, title, showOptions, options, cspSource) {
+    this.viewType = viewType;
+    this.title = title;
+    this.showOptions = showOptions;
+    this.creationOptions = options;
+    this.visible = true;
+    this.active = true;
+    this.disposed = false;
+    this.revealed = [];
+    const disposeEmitter = new FakeEmitter();
+    const viewStateEmitter = new FakeEmitter();
+    const messageEmitter = new FakeEmitter();
+    this.viewStateEmitter = viewStateEmitter;
+    this.onDidDispose = disposeEmitter.event;
+    this.onDidChangeViewState = viewStateEmitter.event;
+    this.disposeEmitter = disposeEmitter;
+    const panel = this;
+    this.webview = {
+      options, html: '', cspSource: cspSource || 'https://*.vscode-cdn.net', posted: [], messageEmitter,
+      onDidReceiveMessage: messageEmitter.event,
+      asWebviewUri: (uri) => FakeUri.parse(`https://fake.vscode-cdn.net${uri.path}`),
+      postMessage: async (message) => {
+        if (panel.disposed || !panel.visible) return false;
+        panel.webview.posted.push(message);
+        return true;
+      },
+    };
+  }
+
+  reveal(column, preserveFocus) {
+    this.revealed.push([column, preserveFocus]);
+    this.show();
+  }
+
+  /** A message from the page. */
+  send(message) {
+    this.webview.messageEmitter.fire(message);
+  }
+
+  hide() {
+    this.visible = false;
+    this.viewStateEmitter.fire({ webviewPanel: this });
+  }
+
+  show() {
+    this.visible = true;
+    this.viewStateEmitter.fire({ webviewPanel: this });
+  }
+
+  /** The messages the page received, of one type (or all). */
+  got(type) {
+    return type ? this.webview.posted.filter((m) => m.type === type) : this.webview.posted;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.disposeEmitter.fire();
+  }
+}
+
 class FakeUri {
   constructor(scheme, uriPath, text, fsPath = '') {
     this.scheme = scheme;
     this.path = uriPath;
     this.text = text;
     this.local = fsPath;
+    this.query = '';
   }
 
   get fsPath() {
@@ -81,11 +148,14 @@ class FakeUri {
   }
 
   with(change) {
-    return new FakeUri(this.scheme, change.path === undefined ? this.path : change.path, this.text);
+    if (change.scheme === undefined && change.query === undefined) return new FakeUri(this.scheme, change.path === undefined ? this.path : change.path, this.text);
+    const next = new FakeUri(change.scheme === undefined ? this.scheme : change.scheme, change.path === undefined ? this.path : change.path, undefined, this.local);
+    next.query = change.query === undefined ? this.query : change.query;
+    return next;
   }
 
   toString() {
-    return this.text || `${this.scheme}://${this.path}`;
+    return this.text || `${this.scheme}://${this.path}${this.query ? `?${this.query}` : ''}`;
   }
 
   static file(p) {
@@ -168,9 +238,37 @@ function makeWindow(state) {
         entry.open = false;
       }
     },
-    showQuickPick: async (items) => (state.quickPick ? state.quickPick(items) : undefined),
+    showQuickPick: async (items, options) => {
+      state.quickPicks.push({ items, options });
+      return state.quickPick ? state.quickPick(items, options) : undefined;
+    },
+    // A quick pick the code controls (createQuickPick): `accept.fire()` plays Enter on `selectedItems`, `button.fire({ item })` an end button.
+    createQuickPick: () => {
+      const accept = new FakeEmitter();
+      const hidden = new FakeEmitter();
+      const button = new FakeEmitter();
+      const pick = {
+        items: [], selectedItems: [], shown: false, disposed: false, accept, button,
+        onDidAccept: accept.event, onDidHide: hidden.event, onDidTriggerItemButton: button.event,
+        show() { this.shown = true; },
+        hide() { this.shown = false; hidden.fire(); },
+        dispose() { this.disposed = true; },
+      };
+      state.pickers.push(pick);
+      return pick;
+    },
+    createWebviewPanel: (viewType, title, showOptions, options) => {
+      const panel = new FakeWebviewPanel(viewType, title, showOptions, options, state.cspSource);
+      state.panels.push(panel);
+      return panel;
+    },
+    registerWebviewPanelSerializer: (viewType, serializer) => {
+      state.serializers.set(viewType, serializer);
+      return { dispose: () => state.serializers.delete(viewType) };
+    },
     showInputBox: async () => state.input,
     showOpenDialog: async (options) => (state.openDialog ? state.openDialog(options) : undefined),
+    showSaveDialog: async (options) => (state.saveDialog ? state.saveDialog(options) : undefined),
     createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
     get terminals() { return state.terminals; },
     createTerminal: (options) => {
@@ -180,6 +278,7 @@ function makeWindow(state) {
     },
     onDidCloseTerminal: new FakeEmitter().event,
     onDidChangeWindowState: state.windowState.event,
+    onDidChangeActiveColorTheme: state.colorTheme.event,
     tabGroups: { all: state.tabGroups, activeTabGroup: { activeTab: undefined }, onDidChangeTabs: state.tabsChanged.event, close: async (tab) => { state.closedTabs.push(tab.label); return true; } },
   };
 }
@@ -192,28 +291,56 @@ function makeWorkspace(state, configuration) {
     onDidChangeConfiguration: state.configChanged.event,
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
+    onDidSaveTextDocument: state.saved.event,
+    createFileSystemWatcher: (pattern) => {
+      const watcher = { pattern, changed: new FakeEmitter(), created: new FakeEmitter(), deleted: new FakeEmitter(), disposed: false };
+      watcher.onDidChange = watcher.changed.event;
+      watcher.onDidCreate = watcher.created.event;
+      watcher.onDidDelete = watcher.deleted.event;
+      watcher.dispose = () => { watcher.disposed = true; };
+      state.watchers.push(watcher);
+      return watcher;
+    },
+    onDidCloseTextDocument: state.closedDocs.event,
+    registerTextDocumentContentProvider: (scheme, provider) => {
+      state.contentProviders.set(scheme, provider);
+      return { dispose: () => state.contentProviders.delete(scheme) };
+    },
   };
 }
 
 /** The fake module and its recordings: `options` = { trusted, folders, settings (user scope), workspaceSettings, answers (buttons to press), claudeInstalled, quickPick }. */
+/**
+ * The two feature switches of epic E8 (Attach to Terminal, the hand-off to the Claude Code panel) are off in the manifest. The suites
+ * written before E8 test those retained features, so the fake turns them on unless a test passes `manifestDefaults: true` (the real
+ * defaults) or sets them itself in `settings`.
+ */
+const SWITCHES_ON = Object.freeze({ 'familiar.attachInTerminal.enabled': true, 'familiar.officialPanel.enabled': true });
+
 function createFake(options = {}) {
   const state = {
     trusted: options.trusted !== false,
     folders: options.folders || [],
-    userSettings: { ...(options.settings || {}) },
+    userSettings: { ...(options.manifestDefaults ? {} : SWITCHES_ON), ...(options.settings || {}) },
     workspaceSettings: { ...(options.workspaceSettings || {}) },
     answers: [...(options.answers || [])],
     quickPick: options.quickPick,
     openDialog: options.openDialog,
+    saveDialog: options.saveDialog,
     claudeInstalled: Boolean(options.claudeInstalled),
     input: options.input,
     trustGranted: new FakeEmitter(),
     configChanged: new FakeEmitter(),
-    windowState: new FakeEmitter(),
+    colorTheme: new FakeEmitter(), windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(),
+    saved: new FakeEmitter(),
+    closedDocs: new FakeEmitter(),
+    cspSource: options.cspSource,
     tabGroups: options.tabGroups || [],
     closedTabs: [],
     clipboard: [],
+    watchers: [],
+    panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [], pickers: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);
@@ -230,10 +357,13 @@ function createFake(options = {}) {
   const vscode = {
     version: '1.99.0',
     Uri: FakeUri,
+    RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
     EventEmitter: FakeEmitter,
     MarkdownString: FakeMarkdownString,
     DataTransferItem: FakeDataTransferItem,
     TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
+    Range: class { constructor(line, character, endLine, endCharacter) { this.start = { line, character }; this.end = { line: endLine, character: endCharacter }; } },
+    ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
@@ -254,7 +384,14 @@ function createFake(options = {}) {
       clipboard: { writeText: async (text) => { state.clipboard.push(text); } },
     },
   };
-  return { vscode, state };
+  /** Give the serializer of `viewType` a new panel with the page's saved `webviewState`, as VS Code does after a reload; resolves the panel. */
+  const restorePanel = async (viewType, webviewState) => {
+    const panel = new FakeWebviewPanel(viewType, 'restored', { viewColumn: 1 }, {}, state.cspSource);
+    state.panels.push(panel);
+    await state.serializers.get(viewType).deserializeWebviewPanel(panel, webviewState);
+    return panel;
+  };
+  return { vscode, state, restorePanel };
 }
 
 /** Make `require('vscode')` return `fake.vscode` until `uninstall()`; forget src/vscode modules so they bind to it. */
@@ -286,4 +423,4 @@ function createContext(storageDir, seed = {}) {
   };
 }
 
-module.exports = { createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, REPO, MANIFEST };
+module.exports = { SWITCHES_ON, createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, FakeWebviewPanel, REPO, MANIFEST };

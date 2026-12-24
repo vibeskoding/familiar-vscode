@@ -1,6 +1,6 @@
 # Privacy
 
-Describes Familiar 0.1.1. Familiar has **no telemetry** and makes **no network calls of its own**.
+Describes Familiar 2.0.0. Familiar has **no telemetry** and makes **no network calls of its own**.
 
 ## What Familiar reads
 
@@ -33,13 +33,18 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 |---|---|---|
 | VS Code global state | Groups, archive marks, a list of sessions that could not be resolved, and for at most 60 s a pending Dismiss (session id, title, job ids, process id, deadline) | When you organise, archive or remove |
 | VS Code workspace state `familiar.panelSeen` | For this window's chats: session id, name, folder, status and process id | While chats are open, so a chat closed right before a window reload still moves to Background |
+| The session, through `claude attach` | What you type or pick in the Familiar panel, including `/model`, `/effort` and `/compact` (`familiar.autoCompact` sends `/compact` once without a click after a "Prompt is too long" error) | When you send |
+| `attachments/` in Familiar's global storage folder | Files and pictures you paste or drop into the message box | Kept while their session exists; files of sessions that are gone are removed after 30 days |
+| Visual Studio Code global state | Bookmarks of the Familiar panel | When you bookmark a reply |
+| `hook/` in Familiar's global storage folder, a key in Visual Studio Code's secret storage, and `CLAUDE_CODE_PLUGIN_DIRS` in terminals the editor opens | The approval hook and its request and answer files | Sessions started from the Familiar panel; terminal sessions while `familiar.cards.terminalSessions` is on (on by default) |
+| Your user-level Claude Code `settings.json` | With `familiar.cards.watchAll` on (off by default): one permission hook is added; a copy of the file is saved first and your own settings stay | **Familiar: Watch All Sessions**, the button in the approvals popover or the setting; removed by **Stop Watching All Sessions** |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
 | `windows.json.d/` in Familiar's global storage folder (one small file per open VS Code window) | The window's extension-host process id, its start time, the poll interval and a timestamp; no session content | On every poll, so each window can tell which chats are open in another window; removed when the window closes |
 | `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist |
-| `claude` CLI: `--resume <id> --bg -- "/cd <folder>"` | Moves a session to another folder; Claude Code does the move, Familiar does not edit or copy transcripts | **Move to Folder…**, Move to This Project, a drop on a folder |
+| `claude` CLI: `--resume <id> --bg -- "/cd <folder>"` | Moves a session to another folder; Claude Code does the move, Familiar does not edit or copy transcripts | **Change Directory**, Move to This Project, a drop on a folder |
 | `<project>/.claude/settings.local.json` | With `familiar.move.addPreviousFolder` on (off by default): after a move, the previous folder is added to `permissions.additionalDirectories`; nothing else in the file changes | A move |
 | `familiar-locks-<user id>/<session id>` in the operating system's temp folder | One small file per session: process id, time and a random token | While a background start is being made; removed when it settles. A file older than 60 seconds is ignored and replaced |
-| Claude Code's sessions, through the CLI | Rename, stop, restart, remove, background start | When you ask, and without a click through settings you can turn off: `familiar.keepOnClose` (background start on tab close), `familiar.autoHandoff` (stop and remove the background session when a chat tab opens for it), and recovery after a reload |
+| Claude Code's sessions, through the CLI | Rename, stop, restart, remove, background start | When you ask, and without a click through settings you can turn off: `familiar.keepOnClose` (background start on tab close), `familiar.autoHandoff` (stop and remove the background session when a chat tab opens for it), and recovery after a reload. If a background start makes an empty copy of the session instead of continuing it, Familiar removes that copy, and only that one |
 
 Titles and the search index live in memory only (capped by `familiar.searchIndexMaxMB`) and are not written to disk.
 
@@ -67,6 +72,18 @@ Familiar starts your installed `claude` CLI. That CLI sends session content to A
 | Window heartbeat | `pending`, `ok`, `failed` or `no-start-key`, and how many seconds ago it last ran |
 
 It holds no session title, folder path, session id, job id, process id, user name, host name, prompt or transcript text, and no message of the CLI.
+
+## Report Issue
+
+With `familiar.reportIssue.enabled` on (default), Familiar keeps a list of the problems it saw in VS Code global state: at
+most 40 entries and 7 days, each a code from a fixed list with a time, a count, the last actions and, for an unexpected
+error, function names and `file:line` of Familiar's own files. No message text, title, path or content. The last actions
+are held in memory only. **Familiar: Report Issue** builds an issue from it, your notes, and versions, operating system,
+kind of remote window, panel width, theme kind and changed `familiar.*` settings; credentials, email and IP addresses and
+your home folder, user and host names are removed from the text. Redaction is pattern matching and cannot recognise everything, so you read the exact text and confirm it before the page opens. Images you add are not redacted: check them. They are
+saved in Familiar's global storage under `reports/` (the newest 5) until you drag them into the issue. Nothing is sent: a
+GitHub page opens in your browser and you submit it. Off records nothing and deletes the list and the saved files. The
+format is in [report-format.md](report-format.md).
 
 ## What it never does
 

@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "algorithm": "sha256",
+  "files": [
+    {
+      "path": "cases/attachIdFrom.json",
+      "sha256": "6705396403ab1ddbd2bb9686169b33afb992aa69e7eb1e627e098828723ada93"
+    },
+    {
+      "path": "cases/cacheClock.json",
+      "sha256": "dca24c544a7dd919e89293bf0ded5ef069f627a2c5a47f61885822e268f51b55"
+    },
+    {
+      "path": "cases/cleanName.json",
+      "sha256": "69b179ab243eee5e9269c1b149a7a88cd548a9eca5d13488b41aa58b9d4254b9"
+    },
+    {
+      "path": "cases/cwdForProjectDir.json",
+      "sha256": "539aa0863ad6cf57fb812fe7362e1baf170a78315f7868d4035839b5498ab5f6"
+    },
+    {
+      "path": "cases/digestBlock.json",
+      "sha256": "66504e0e072f8c3529be93e0fad5a9b18464eed4aaa3f252946a063d505e2cdb"
+    },
+    {
+      "path": "cases/digestParse.json",
+      "sha256": "8dd190b8f8e44267629601b535759264173a341db25ac53c900fc35f9077e3ab"
+    },
+    {
+      "path": "cases/digestRows.json",
+      "sha256": "b7afd1a29020325831afd4963d34f3ce207609facb52f4c6e0d70187bdddd856"
+    },
+    {
+      "path": "cases/encodeProjectDir.json",
+      "sha256": "32b8d2bedc02caf047b76efc3f3d88793652953855b9a933cc7a1e9edd78fa8d"
+    },
+    {
+      "path": "cases/moveToBackgroundArgs.json",
+      "sha256": "d3cbd1a27c754c14d29567ee41cca5cfd73c0e1cc3f1f6cca68413b10023deaf"
+    },
+    {
+      "path": "cases/newSessionArgs.json",
+      "sha256": "7edd0bd5ceaa8e222d5dc3470413e46438fe9c2d5ba27e591ad5cd731fbb064d"
+    },
+    {
+      "path": "cases/parseAgents.json",
+      "sha256": "e4212c7eb80e7cbd0a18b0c8aeee8c0b68c0fd961a955c08f03a186695267cd8"
+    },
+    {
+      "path": "cases/renameArgs.json",
+      "sha256": "1ac78f37409e3cbe30ed58eaf8eb17543ed456540a80d92b20495bd5dc9f7244"
+    },
+    {
+      "path": "cases/renderDetect.json",
+      "sha256": "4608dcda771093d0c96151788642b2a1b860264a74d8a90ec2f695acc00a1cd6"
+    },
+    {
+      "path": "cases/shellRecord.json",
+      "sha256": "5e190cbe7a9531b0b9da07ee76fe7df315a11f652e00fd442146ef8bef498fa6"
+    },
+    {
+      "path": "cases/stateOf.json",
+      "sha256": "423751441db429c5d7c23460ea986b2f5a85e7141b6c85ff9086903d13e62d33"
+    },
+    {
+      "path": "cases/transcriptView.json",
+      "sha256": "edfb9f4bdc36425963d5e245ff192e6e9232ce5ca376759f05be18c6752c0183"
+    },
+    {
+      "path": "cases/workingClock.json",
+      "sha256": "f594639bb591a17248dd561c4bddec5d2c3e029a9c8d2b6eeebb635434f512f4"
+    },
+    {
+      "path": "fixtures/agents/rows-8.json",
+      "sha256": "1acf0a53b605652b9e04f8ca63ec16e29dcd59b1dcbdf369158754b6cae3b525"
+    }
+  ],
+  "corpusSha256": "c6ac563d318987c59d740802304c3921af9728a8d9386ea3246f851f5be56628"
+}

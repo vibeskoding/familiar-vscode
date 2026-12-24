@@ -11,14 +11,23 @@ const MS_PER_SECOND = 1000;
 const FAKE_POLL_SECONDS = 2;
 
 /**
- * The program `familiar.claudePath` points to. POSIX: the fake CLI itself (a script with a shebang). Windows cannot run
- * a script, so the fake is copied next to an npm-style `claude.cmd` shim; Familiar runs such a shim as `node <entry>`
- * (see `planShim` in src/core/host.js), which is the path a real npm-installed `claude.cmd` takes too.
+ * The program `familiar.claudePath` points to. POSIX: a shell launcher that sets the terminal of `attach` raw and then
+ * runs the fake CLI. Node can take hundreds of milliseconds to start on a loaded runner, and bytes written before raw
+ * mode are changed by the terminal (CR becomes LF, so a paste is never submitted); the real CLI reads its input raw
+ * within about 45 ms. Windows cannot run a script, so the fake is copied next to an npm-style `claude.cmd` shim;
+ * Familiar runs such a shim as `node <entry>` (see `planShim` in src/core/host.js), as for a real npm-installed one.
  */
 function installFakeCli(root) {
-  if (process.platform !== 'win32') return FAKE_CLAUDE;
   const bin = folderOf(root, 'bin');
+  if (process.platform !== 'win32') {
+    const launcher = path.join(bin, 'claude');
+    const entry = `'${FAKE_CLAUDE.replace(/'/g, "'\\''")}'`;
+    const lines = ['#!/bin/sh', 'if [ "$1" = attach ] && [ -t 0 ]; then stty raw -echo; fi', `exec node ${entry} "$@"`, ''];
+    fs.writeFileSync(launcher, lines.join('\n'), { mode: 0o755 });
+    return launcher;
+  }
   fs.copyFileSync(FAKE_CLAUDE, path.join(bin, 'fake-claude.js'));
+  for (const name of ['fake-attach.js', 'replace-file.js']) fs.copyFileSync(path.join(__dirname, name), path.join(bin, name));
   const shim = path.join(bin, 'claude.cmd');
   fs.writeFileSync(shim, ['@ECHO off', 'SET dp0=%~dp0', 'node "%dp0%\\fake-claude.js" %*', ''].join('\r\n'));
   return shim;
@@ -44,8 +53,19 @@ const INTERRUPT_TEXT = '[Request interrupted by user]';
  */
 function recordsOf({ sessionId, cwd, title, name, prompt, reply, forkedFrom, ending, extra = [] }) {
   const mark = forkedFrom ? { forkedFrom: { sessionId: forkedFrom, messageUuid: '00000000-0000-4000-8000-000000000000' } } : {};
-  const user = (content, more = {}) => ({ type: 'user', cwd, sessionId, message: { role: 'user', content }, ...more });
-  const assistant = (text, more = {}) => ({ type: 'assistant', cwd, sessionId, message: { role: 'assistant', content: [{ type: 'text', text }] }, ...more });
+  // CLI-shaped records: every prompt and reply has a uuid and the parentUuid of the record before it, so the transcript is a chain (a
+  // record without them is not what the CLI writes, and the panel can only draw it as an unknown item).
+  let count = 0;
+  let previous = null;
+  const link = (record) => {
+    count += 1;
+    const uuid = `${sessionId.slice(0, 24)}${String(count).padStart(12, '0')}`;
+    const linked = { parentUuid: previous, isSidechain: false, uuid, timestamp: new Date(Date.UTC(2026, 11, 1, 10, 0, count)).toISOString(), ...record };
+    previous = uuid;
+    return linked;
+  };
+  const user = (content, more = {}) => link({ type: 'user', cwd, sessionId, message: { role: 'user', content }, ...more });
+  const assistant = (text, more = {}) => link({ type: 'assistant', cwd, sessionId, message: { role: 'assistant', content: [{ type: 'text', text }] }, ...more });
   const after = {
     unanswered: [user('Now add the filter')],
     interrupted: [user(INTERRUPT_TEXT)],
@@ -91,6 +111,10 @@ function userSettings(claudePath) {
   return {
     'familiar.claudePath': claudePath,
     'familiar.pollSeconds': FAKE_POLL_SECONDS,
+    // Both approval settings default to true (owner order 2026-12-22). The suites are about other things: the terminal variable and its one-time
+    // notice (a second notification in every window) and the key route's cards (extra cards for the fake rows that wait) stay off unless a test turns them on.
+    'familiar.cards.terminalSessions': false,
+    'familiar.cards.keyAnswers': false,
     // The chat panel stand-in receives the open URIs; without this VS Code asks first whether it may open them.
     'extensions.confirmedUriHandlerExtensionIds': ['anthropic.claude-code'],
     // HTML context menus on Linux and Windows (a native title bar, the Linux default under X, makes them native: not in the page, so a

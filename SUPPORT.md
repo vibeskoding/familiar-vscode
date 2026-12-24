@@ -1,5 +1,7 @@
 # Support
 
+Stuck, curious or have an idea? Start here.
+
 | I want to | Go to |
 |---|---|
 | Learn how to use Familiar | [README](README.md), the [guide](docs/guide.md) and [docs/](docs/index.md) |
@@ -16,8 +18,8 @@ Familiar is free and maintained in spare time. There is no guaranteed response t
 
 | | |
 |---|---|
-| Versions | The latest release only; no backports (before 1.0: the latest 0.x release; from 1.0: the latest 1.x release). See [SECURITY.md](SECURITY.md). |
-| Claude Code CLI | Tested with 2.1.348 and 2.1.353. There is no hard minimum: with other versions Familiar may show less detail, and it degrades rather than refusing to run. A bug that appears only on an untested version is still worth reporting, with the output of `claude --version`. |
+| Versions | The latest release only; no backports (before 1.0: the latest 0.x release; from 1.0: the latest release). See [SECURITY.md](SECURITY.md). |
+| Claude Code CLI | Tested with 2.1.348, 2.1.353 and 2.1.357. There is no hard minimum: with other versions Familiar may show less detail, and it degrades rather than refusing to run. A bug that appears only on an untested version is still worth reporting, with the output of `claude --version`. |
 | Visual Studio Code | The version range in the `engines.vscode` field of [`package.json`](package.json). |
 | Stability and what Familiar promises | [docs/stability.md](docs/stability.md) |
 | Known limits | [docs/known-issues.md](docs/known-issues.md) |

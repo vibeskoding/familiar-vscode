@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const vscode = require('vscode');
 const notify = require('./notify');
-const { cliversion, host, ids, model, text } = require('../core');
+const { cliversion, host, ids, text } = require('../core');
 
 const INSTALL_GUIDE_URL = 'https://code.claude.com/docs/en/setup';
 const MS_PER_SECOND = 1000;
@@ -12,15 +12,6 @@ const MISSING_TEXT = 'Claude Code CLI not found. Install Claude Code or set fami
 const OPEN_SETTINGS = 'Open Settings';
 const INSTALL_GUIDE = 'Install Guide';
 const MANAGE_TRUST = 'Manage Trust';
-
-/**
- * A session name safe to hand to the CLI: core's `cleanName` (one line, no control or bidi characters, at most 200
- * characters) without leading dashes, so it can never be read as an option; it is still only ever passed as the value
- * of `--name` or after `--`.
- */
-function cliName(name) {
-  return model.cleanName(name).replace(/^[-\s]+/, '');
-}
 
 /** Seconds `host.run` waits for the CLI before it gives up. */
 const cliTimeoutSeconds = () => Math.round(host.EXEC_TIMEOUT_MS / MS_PER_SECOND);
@@ -44,17 +35,21 @@ const failureText = (err, what) => (isMissing(err) || isTimeout(err) ? cliMessag
 /** Working directory for a CLI call that must not depend on a workspace folder (global listings). */
 const globalCwd = () => os.homedir();
 
-/** Working directory of a job command (`stop`, `rm`, ...), which names its job by id: `cwd`, or the home folder when it is gone. */
-const jobCwd = (cwd) => (cwd !== undefined && host.isDirectorySync(cwd) ? cwd : globalCwd());
+/**
+ * Working directory of a job command (`stop`, `rm`, ...), which names its job by id: `cwd`, or the home folder when it is gone or does not answer
+ * (an asynchronous stat that is given up after the host's limit, so a dead share never stalls the extension host).
+ */
+const jobCwd = async (cwd) => (cwd !== undefined && await host.isDirectoryWithin(cwd) ? cwd : globalCwd());
 
 /**
  * A program path from a setting: empty means "use the default lookup" (undefined); anything else must be an absolute
  * path to an existing file, or the call fails with ENOENT (never a relative or PATH-searched name from a setting).
+ * `exists(file)` is a test and caching seam (the editor passes a memory lookup so no call touches the disk).
  */
-function programFromSetting(value, settingId) {
+function programFromSetting(value, settingId, { exists = fs.existsSync } = {}) {
   const configured = String(value === undefined || value === null ? '' : value).trim();
   if (!configured) return undefined;
-  if (ids.isAbsolutePath(configured) && fs.existsSync(configured)) return configured;
+  if (ids.isAbsolutePath(configured) && exists(configured)) return configured;
   const err = new Error(`${settingId} must be an absolute path to an existing file`);
   err.code = 'ENOENT';
   throw err;
@@ -71,7 +66,10 @@ class CliHealth {
 
   /** Record the outcome of a CLI call: `err` undefined = it worked. Returns the friendly message, if any. */
   observe(err) {
-    if (err) this.lastErrorClass = cliversion.errorClass(err);
+    if (err) {
+      this.lastErrorClass = cliversion.errorClass(err);
+      notify.record(err.code === 'ETIMEDOUT' ? 'cli.timeout' : 'cli.failed', { cli: this.lastErrorClass });
+    }
     if (isMissing(err)) this.tellOnce();
     return err ? cliMessage(err) : undefined;
   }
@@ -111,5 +109,5 @@ const requireTrust = (what) => isTrusted() || explainRestricted(what);
 
 module.exports = {
   INSTALL_GUIDE_URL, MISSING_TEXT, OPEN_SETTINGS, INSTALL_GUIDE,
-  cliName, cliMessage, failureText, programFromSetting, isMissing, isTimeout, globalCwd, jobCwd, CliHealth, isTrusted, requireTrust,
+  cliMessage, failureText, programFromSetting, isMissing, isTimeout, globalCwd, jobCwd, CliHealth, isTrusted, requireTrust,
 };

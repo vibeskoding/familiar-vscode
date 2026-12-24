@@ -1,0 +1,246 @@
+/* Familiar: the plan review tab, over the viewer tab styles' custom properties (src/core/panel-tokens.js). No literal colour or measure. */
+
+html,
+body.dgv {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--familiar-bg);
+  color: var(--familiar-fg);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-font-size);
+}
+
+.dgv-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.pln-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pln-main,
+.pln-side {
+  padding: var(--familiar-pln-pad);
+}
+
+.pln-doc {
+  max-width: var(--familiar-pln-measure);
+  font-size: var(--familiar-chat-font-size);
+  line-height: var(--familiar-tx-body-line);
+  overflow-wrap: anywhere;
+}
+
+.pln-doc pre {
+  white-space: pre-wrap;
+}
+
+.pln-doc :focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+::highlight(plan-comment) {
+  background-color: var(--familiar-pln-mark);
+}
+
+::highlight(plan-draft) {
+  background-color: var(--familiar-pln-mark-draft);
+}
+
+.pln-side {
+  flex: none;
+  border-top: var(--familiar-divider-width) solid var(--familiar-divider);
+}
+
+/* A wide tab puts the comments beside the plan, each side scrolling with the page. */
+@media (min-width: 800px) {
+  .pln-body {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .pln-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .pln-side {
+    position: sticky;
+    top: 0;
+    box-sizing: border-box;
+    width: var(--familiar-pln-side-width);
+    max-height: 100%;
+    overflow: auto;
+    border-top: 0;
+  }
+}
+
+.pln-list-title {
+  margin: 0 0 var(--familiar-pln-gap);
+  font-size: inherit;
+}
+
+.pln-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pln-item,
+.pln-box {
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-pln-radius);
+  background: var(--familiar-widget-bg);
+  padding: var(--familiar-pln-gap);
+}
+
+.pln-item + .pln-item {
+  margin-top: var(--familiar-pln-gap);
+}
+
+.pln-quote {
+  max-height: 6em;
+  overflow: auto;
+  margin: 0;
+  padding-left: var(--familiar-pln-gap);
+  border-left: var(--familiar-focus-width) solid var(--familiar-divider);
+  color: var(--familiar-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pln-text {
+  margin: var(--familiar-pln-gap) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pln-hint,
+.pln-status {
+  margin: 0;
+  color: var(--familiar-muted);
+}
+
+.pln-pop,
+.pln-box {
+  position: absolute;
+  z-index: 1;
+}
+
+.dgv-button.pln-pop {
+  background: var(--familiar-widget-bg);
+}
+
+.pln-box {
+  box-sizing: border-box;
+  width: min(100%, var(--familiar-pln-side-width));
+}
+
+.pln-footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--familiar-pln-gap);
+  max-height: 60%;
+  overflow: auto;
+  padding: var(--familiar-pln-gap) var(--familiar-pln-pad);
+  border-top: var(--familiar-divider-width) solid var(--familiar-divider);
+  background: var(--familiar-widget-bg);
+}
+
+.pln-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--familiar-pln-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-crd-input-border);
+  border-radius: var(--familiar-pln-radius);
+  background: var(--familiar-crd-input-bg);
+  color: var(--familiar-crd-input-fg);
+  font: inherit;
+  resize: vertical;
+}
+
+.pln-input:focus-visible,
+.pln-message:focus-visible,
+.pln-preview > summary:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.pln-preview > summary {
+  cursor: pointer;
+}
+
+.pln-message {
+  max-height: 10em;
+  overflow: auto;
+  margin: var(--familiar-pln-gap) 0 0;
+  font-family: var(--familiar-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pln-warning {
+  margin: 0;
+  color: var(--familiar-error);
+}
+
+.pln-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-pln-gap);
+}
+
+.pln-item > .pln-actions,
+.pln-box > .pln-actions {
+  margin-top: var(--familiar-pln-gap);
+}
+
+.dgv-button {
+  min-height: var(--familiar-dgv-button-height);
+  padding: 0 var(--familiar-dgv-button-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-dgv-button-radius);
+  background: none;
+  color: var(--familiar-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dgv-button:hover:not(:disabled) {
+  background: var(--familiar-hover);
+}
+
+.dgv-button:disabled {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.dgv-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.dgv-button.pln-primary {
+  border-color: var(--familiar-crd-primary-bg);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+}
+
+.dgv-button.pln-primary:hover:not(:disabled) {
+  background: var(--familiar-crd-primary-hover);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.pln-sent .pln-list-title {
+  margin: 0;
+}

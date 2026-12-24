@@ -9,6 +9,7 @@ const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
 const { ContinuationFinder, compactHeadOf } = require('./continuation');
+const { firstMessageOf, markCopies } = require('./forks');
 const search = require('./search');
 const text = require('./text');
 const { mapLimit, mapChunked, createLimiter, SingleFlight, readLines } = require('./util');
@@ -22,7 +23,6 @@ const READ_CONCURRENCY = 8;
 // Rows are made in chunks: a refresh with every entry cached has nothing to wait for, so 10,000 rows in one go held the event loop for
 // 74 to 133 ms (docs/performance.md); a chunk of 250 takes about 3 ms.
 const ROW_CHUNK = 250;
-const MAX_FILES_PER_LIST = 50000;
 const MAX_LINE_CHARS = 200;
 const SETTLE_MS = 2000;
 const TRANSCRIPT_EXT = '.jsonl';
@@ -108,14 +108,15 @@ async function scanHead(file, dirName, size, fold) {
   let firstPrompt = firstPromptOf(head);
   const forkedFrom = forkParentsIn(head, self);
   const compactHead = compactHeadOf(head);
-  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead };
+  const firstMessage = firstMessageOf(head);
+  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead, firstMessage };
   for await (const line of readLines(file, { end: STREAM_CAP_BYTES })) {
     cwd = cwd || cwdIn(line, dirName, fold);
     firstPrompt = firstPrompt || firstPromptOf(line);
     if (!forkedFrom.length) forkParentsIn(line, self, forkedFrom);
     if (cwd && firstPrompt) break;
   }
-  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead };
+  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead, firstMessage };
 }
 
 /** Bytes of `chunk` that follow its last line break: the part of a line that may still be growing. */
@@ -157,6 +158,8 @@ async function scanGrowth(file, old, size, dirName, fold) {
     firstPrompt: old.firstPrompt || oneLine(firstPromptOf(chunk)),
     forkedFrom: old.forkedFrom.length ? old.forkedFrom : forkParentsIn(chunk, path.basename(file, TRANSCRIPT_EXT)),
     compactHead: old.compactHead,
+    // Only a transcript that was still shorter than a head can get its first message by growing.
+    firstMessage: old.firstMessage || (old.scanOffset < host.HEAD_BYTES ? firstMessageOf(chunk) : undefined),
     customTitle: titles.customTitle !== undefined ? titleText(titles.customTitle) : old.customTitle,
     aiTitle: titles.aiTitle !== undefined ? titleText(titles.aiTitle) : old.aiTitle,
     endState: model.endStateOf(chunk) || old.endState,
@@ -177,14 +180,14 @@ function isTranscriptName(name) {
 /**
  * Saved conversations of the open folders and their subfolders. Cached per file by (mtime, size) and per project
  * folder by its mtime; the caches hold only what the last listing saw. Concurrent calls with the same roots share one run.
- * Cost bounds: at most `maxFiles` (50,000) transcripts per listing, newest first, across all project folders; at most 8
+ * Cost bounds: every transcript is listed (`maxFiles` is a test seam, Infinity otherwise); at most 8
  * file scans at a time across all folders (each reads up to 64 KiB of head plus 256 KiB of tail, or 4 MiB when the
  * tail holds no turn: peak transient memory about 8 x 12 MiB); a cache entry holds one prompt line and two titles of at most 200
  * characters, so the cache stays under about 25 MB.
  */
 class ProjectsSource {
   /** `platform` decides case folding: Windows and macOS file systems ignore case, so project folders and recorded cwds compare that way. */
-  constructor({ configDir = host.configDir(), platform = process.platform, maxFiles = MAX_FILES_PER_LIST } = {}) {
+  constructor({ configDir = host.configDir(), platform = process.platform, maxFiles = Infinity } = {}) {
     this.configDir = configDir;
     this.fold = platform === 'win32' || platform === 'darwin';
     this.pathModule = this.fold ? ids.insensitive(path) : path;
@@ -208,18 +211,27 @@ class ProjectsSource {
     return this.flight.run(clean.join('\0'), () => this.listNow(clean));
   }
 
+  /**
+   * `list` for every project folder, whatever its working folder (the History list of the chat panel). Same rows and bounds as `list`
+   * (the newest `maxFiles` transcripts); a row whose transcript names no working folder is left out. Use a source of its own for
+   * this: the caches of a source hold only what its last listing saw, so two kinds of listing on one source would empty each other.
+   */
+  listAll() {
+    return this.flight.run('*', () => this.listNow(undefined));
+  }
+
   async listNow(roots) {
     const base = path.join(this.configDir, 'projects');
     const names = await fs.promises.readdir(base).catch(() => []);
-    const dirNames = [...new Set(roots.flatMap((r) => model.projectDirsUnder(names, r, path, this.fold)))];
+    const dirNames = roots ? [...new Set(roots.flatMap((r) => model.projectDirsUnder(names, r, path, this.fold)))] : names;
     const perDir = await mapLimit(dirNames, FOLDER_CONCURRENCY, (d) => this.statDir(path.join(base, d), d));
     const chosen = newest(perDir.flat(), this.maxFiles);
     const rows = await mapChunked(chosen, ROW_CHUNK, STAT_CONCURRENCY, async ({ file, dirName, st }) => {
       const e = await this.entryFor(file, dirName, st);
-      return e && e.cwd && model.isInside(e.cwd, roots, this.pathModule) ? toRow(file, e) : undefined;
+      return e && e.cwd && (!roots || model.isInside(e.cwd, roots, this.pathModule)) ? toRow(file, e) : undefined;
     });
     this.prune(new Set(dirNames.map((d) => path.join(base, d))), new Set(chosen.map((c) => c.file)));
-    return markRewound(await this.continuations.link(newestPerSession(rows.filter(Boolean))));
+    return markRewound(await this.continuations.link(markCopies(newestPerSession(rows.filter(Boolean)))));
   }
 
   /** Transcript names of a project folder, re-read only when its mtime changed (and had settled). */
@@ -260,7 +272,7 @@ class ProjectsSource {
       try {
         const grew = old && old.dev === st.dev && old.ino === st.ino && st.size > old.size;
         const scan = grew ? await scanGrowth(file, old, st.size, dirName, this.fold) : await this.freshScan(file, dirName, st.size);
-        const e = { ...scan, dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs };
+        const e = { ...scan, dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, bornAt: st.birthtimeMs };
         this.files.set(file, e);
         return e;
       } catch {
@@ -292,6 +304,7 @@ function toRow(file, e) {
   return {
     sessionId: path.basename(file, TRANSCRIPT_EXT), title: titleOf(e), firstPrompt: e.firstPrompt, lastActivity: e.mtimeMs, cwd: e.cwd, endState: e.endState, forkedFrom: e.forkedFrom, file,
     ...(e.compactHead ? { compactHead: e.compactHead } : {}),
+    ...(e.firstMessage ? { firstMessage: e.firstMessage, bornAt: e.bornAt } : {}),
   };
 }
 

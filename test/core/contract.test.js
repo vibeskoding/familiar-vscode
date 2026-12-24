@@ -230,9 +230,9 @@ test('pendingBackgroundWork over the recorded transcript: launches, notification
   // Launched: shell 01 (also named by a monitor event without status), agent 01, shell 03 (its notification says running).
   // Finished: shell 02 (completed), agent 02 (killed), shell 04 (failed), shell 05 (stopped).
   assert.equal(await tasks.pendingBackgroundWork(file), 3);
-  assert.equal(await tasks.pendingBackgroundWork(file, undefined, { since: T0 + 150 * 1000 }), 1, 'launches before the process started are history');
-  assert.equal(await tasks.pendingBackgroundWork(file, undefined, { since: T0 + 150 * 1000 + 2000 }), 1, 'the 2 s slack');
-  assert.equal(await tasks.pendingBackgroundWork(file, undefined, { since: T0 + 150 * 1000 + 2001 }), 0);
+  assert.equal(await tasks.pendingBackgroundWork(file, { since: T0 + 150 * 1000 }), 1, 'launches before the process started are history');
+  assert.equal(await tasks.pendingBackgroundWork(file, { since: T0 + 150 * 1000 + 2000 }), 1, 'the 2 s slack');
+  assert.equal(await tasks.pendingBackgroundWork(file, { since: T0 + 150 * 1000 + 2001 }), 0);
   assert.equal(await tasks.pendingBackgroundWork(transcriptFile(cfg, S.done)), 0, 'a transcript without launches');
   const { rows } = await listAgents(PRISTINE.agents, cfg);
   const working = rows[3];
@@ -274,7 +274,7 @@ const ROW_FIELDS = ['id', 'kind', 'name', 'pid', 'sessionId', 'startedAt', 'stat
 function exercise(row) {
   const folders = [CWD];
   model.stateOf(row);
-  model.iconOf(row, folders);
+  model.iconNameOf(row, { folders });
   model.relationOf(row, folders);
   model.describe(row);
   model.tooltipRows(row);

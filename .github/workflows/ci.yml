@@ -1,5 +1,5 @@
 # CI: runs on every push and pull request to main (and on demand).
-# On ubuntu, macos and windows it installs dependencies from the lockfile, runs
+# On ubuntu and windows (macOS: ci-macos.yml) it installs dependencies from the lockfile, runs
 # lint (if the project defines one) and the tests, then packages the extension
 # as a .vsix and uploads it as a 14-day artifact so a build can be inspected or
 # side-loaded. It never publishes anything.
@@ -27,11 +27,15 @@ jobs:
   test-and-package:
     name: Test and package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # A hang guard, not a target: the page tests drive Chrome one file at a time, and the Windows runners are the slowest.
+    timeout-minutes: 40
+    # Owner, 2026-12-24, for 2.0.0: only the Ubuntu leg holds a release. The Windows leg still runs and reports (macOS is in
+    # ci-macos.yml); making them required again is a 2.0.1 item.
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         # Same shell on every OS, so the steps below are identical.
@@ -67,8 +71,19 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The page tests need Chrome or Chromium (every runner image has one); without it they fail instead of skipping.
       - name: Test
+        env:
+          FAMILIAR_REQUIRE_BROWSER: '1'
         run: npm test
+
+      # Windows diagnostics: what the test reaper logged (processes it left alone or ended by parent id), and after a failure the processes still running
+      # (a child that cannot start, 0xC0000142, is a lost console or too many processes).
+      - name: Show the Windows test processes
+        if: always() && runner.os == 'Windows'
+        run: |
+          cat .cache/reaper.log 2>/dev/null || echo 'reaper: nothing to report'
+          powershell -NoProfile -Command 'Get-Process | Group-Object ProcessName | Sort-Object Count -Descending | Select-Object -First 15 Count,Name | Format-Table -AutoSize'
 
       # The README badges, images, disclaimer and display name, checked once against the live Marketplace and badge
       # services (docs: CONTRIBUTING.md, "Releasing").
@@ -90,8 +105,9 @@ jobs:
   # Familiar in a real VS Code window (docs/testing-e2e.md): the built extension is loaded into an Extension Development
   # Host with a fake claude CLI and a fake ~/.claude, and the tests read what the sidebar draws. Nothing is published
   # and no real Claude Code session or account is involved.
-  # The three pinned legs are required checks (Familiar is verified on all three operating systems). The moving `stable`
-  # VS Code build is reported but does not fail the run (continue-on-error): a new VS Code release can break a selector.
+  # Required: Ubuntu (pinned and the 1.94.0 floor) and Windows (pinned). Reported but not failing the run
+  # (continue-on-error): the moving `stable` VS Code build, since a new VS Code release can break a selector. macOS runs in
+  # ci-macos.yml (owner, 2026-12-24, for 2.0.0: hosted macOS runners were often not available).
   # Each E2E step has a timeout shorter than the job's, so a hung window fails the step and the logs are still uploaded.
   e2e:
     name: End-to-end (${{ matrix.os }}, VS Code ${{ matrix.vscode }})
@@ -104,7 +120,6 @@ jobs:
         include:
           # `pinned` is PINNED_VSCODE in test/e2e/version.js: the build the selectors were written against.
           - { os: ubuntu-latest, vscode: pinned, experimental: false }
-          - { os: macos-latest, vscode: pinned, experimental: false }
           - { os: windows-latest, vscode: pinned, experimental: false }
           # The oldest VS Code Familiar claims to support (`engines.vscode` in package.json): a blocking leg so the floor stays true.
           - { os: ubuntu-latest, vscode: '1.94.0', experimental: false }
@@ -168,6 +183,11 @@ jobs:
           FAMILIAR_E2E_VSCODE: ${{ steps.vscode.outputs.version }}
         run: npm run test:e2e
 
+      - name: Show the reaper log
+        if: always() && runner.os == 'Windows'
+        run: |
+          cat .cache/reaper.log 2>/dev/null || echo 'reaper: nothing to report'
+
       # A failed run keeps its folder under .cache/e2e/run-*: result list, one screenshot per failed test, the VS Code
       # logs (suite window and reload-check window) and the calls the fake CLI and the chat panel stand-in received. Only
       # those are uploaded, not the profile or the VS Code build.
@@ -182,6 +202,7 @@ jobs:
             .cache/e2e/run-*/hung-window.png
             .cache/e2e/run-*/*.png
             .cache/e2e/run-*/fake-claude-calls.jsonl
+            .cache/e2e/run-*/fake-claude-state.json.attach.jsonl
             .cache/e2e/run-*/chat-panel-uris.txt
             .cache/e2e/run-*/user-data/logs/**
             .cache/e2e/run-*/reload/user-data/logs/**
@@ -199,3 +220,4 @@ jobs:
     with:
       # Moving it: edit here, and the README "Tested with" line.
       version: 2.1.353
+      os: '["ubuntu-latest","windows-latest"]'

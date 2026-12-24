@@ -7,15 +7,18 @@ const path = require('path');
 const { MANIFEST } = require('./fake-vscode');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { waitFor } = require('./harness');
-const { menuFor } = require('./when');
+const { menuFor, SWITCHES } = require('./when');
 const baseline = require('./menu-baseline.json');
 
 const BASE = { contributes: { menus: { 'view/item/context': baseline.entries } } };
-const FLAGS = [{ isWorkspaceTrusted: true }, { isWorkspaceTrusted: true, 'familiar.grouping.custom': true }];
+const FLAGS = [{ isWorkspaceTrusted: true, ...SWITCHES }, { isWorkspaceTrusted: true, ...SWITCHES, 'familiar.grouping.custom': true }];
 const STOP = 'familiar.stop';
 const KILL = 'familiar.kill';
 const DELETE = 'familiar.deletePermanently';
 const UNARCHIVE = 'familiar.unarchive';
+const OPEN = 'familiar.open';
+// The two directory commands of a session with a running process (owner, 2026-12-22).
+const DIRS = ['familiar.addDirectory', 'familiar.manageDirectory'];
 const ALL_STOP = 'familiar.group.stop';
 const ALL_KILL = 'familiar.group.kill';
 const ALL_DELETE = 'familiar.group.delete';
@@ -66,11 +69,13 @@ function expectedInline(view, value) {
 
 /** The context-menu commands the change adds on top of the baseline for a value: only where a row or group could not use them before. */
 function expectedAdded(value) {
-  if (value === 'archived') return [DELETE];
-  if (value === 'archived.running') return [DELETE, KILL, STOP];
+  // Open covers an archived row too (Open in Familiar Panel is gone); Add and Manage Directory are on every row with a running process.
+  const dirs = /\.bg\.running|^archived\.running$/.test(value) ? DIRS : [];
+  if (value === 'archived') return [DELETE, OPEN];
+  if (value === 'archived.running') return [DELETE, KILL, STOP, OPEN, ...dirs];
   if (/^folderGroup\.archived.*\.running$/.test(value)) return [ALL_KILL, ALL_STOP];
   if (/^background\.(group|ungrouped)/.test(value)) return /\.running$/.test(value) ? [ALL_DELETE, ALL_KILL, ALL_STOP] : [ALL_DELETE];
-  return [];
+  return dirs;
 }
 
 /** Commands taken out of an item's menu on purpose: Dismiss is offered only on a job that has ended (1.0.1, owner request). */
@@ -111,7 +116,7 @@ test('nothing that showed in a context menu before is gone except the documented
       const now = menuFor(value, { view, flags }).context;
       const lost = before.filter((c) => !now.includes(c));
       assert.deepEqual(lost.sort(), expectedLost(value), `${view} ${value}: lost ${lost}`);
-      assert.deepEqual(now.filter((c) => !before.includes(c)), expectedAdded(value).sort(), `${view} ${value}: added`);
+      assert.deepEqual(now.filter((c) => !before.includes(c)).sort(), expectedAdded(value).sort(), `${view} ${value}: added`);
     }
   }
 });

@@ -96,8 +96,26 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
 
   it('a custom group of Background shows Stop All, Kill All and Delete All while a session in it runs', async () => {
     await session.familiar().update('background.groupBy', 'custom', vscode.ConfigurationTarget.Global);
+    // Ungrouped appears only next to a group of the user's own.
+    const creating = vscode.commands.executeCommand('familiar.newGroup');
+    // A command that ended without the box was dismissed (something took the focus); one that did not end never showed it.
+    let ended = false;
+    creating.then(() => { ended = true; }, () => { ended = true; });
+    await waitFor('the group name box', async () => {
+      const shown = await session.quickPlaceholder();
+      if (shown === 'e.g. backend') return true;
+      throw new Error(`placeholder ${JSON.stringify(shown)}, the command ${ended ? 'ended' : 'is still waiting'}, groupBy ${session.familiar().get('background.groupBy')}`);
+    });
+    await session.type('backend');
+    await session.press('Enter');
+    await creating;
     await waitFor('the Ungrouped group', async () => ((await session.rows('Background')) || []).some((r) => r.text.startsWith('Ungrouped')));
     assert.deepEqual(await session.hoverActions('Background', 'Ungrouped'), [STOP_ALL, KILL_ALL, DELETE_ALL]);
+    // The group is kept in global state: take it away so that later tests start without one.
+    const removing = vscode.commands.executeCommand('familiar.deleteGroup', { label: 'backend' });
+    await waitFor('the delete group question', async () => (await session.notices('Delete group "backend"?'))[0]);
+    assert.ok(await session.clickNoticeButton('Delete group "backend"?', 'Delete Group'));
+    await removing;
   });
 
   it('Delete that reaches Familiar without its row asks which session: the sign clickAction treats as a lost click', async () => {
@@ -140,8 +158,11 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
       assert.deepEqual(calls(), [], 'nothing is stopped before the answer');
       assert.ok(await session.clickNoticeButton(text, 'Stop and Delete'));
       await waitFor('the session to leave Background', async () => !((await session.rows('Background')) || []).some((r) => r.text.includes(LIVE.name)));
+      // The row leaves Background as soon as the job is stopped and removed; the files move after that. The notice marks the end of the delete.
+      const done = await questionWith(`Deleted "${LIVE.name}"`);
+      assert.deepEqual(done.buttons.map((b) => b.label), ['Restore']);
       assert.deepEqual(calls(), [['stop', LIVE.id], ['rm', LIVE.id]]);
-      assert.ok(inTrash(LIVE.sessionId));
+      assert.ok(inTrash(LIVE.sessionId), 'the conversation is in Familiar\'s trash');
     });
   });
 });

@@ -1,5 +1,5 @@
 'use strict';
-// Moving sessions to a folder: Move to This Project, Move to Folder…, a drop on a folder, and the batch action on a folder
+// Moving sessions to a folder: Move to This Project, Change Directory…, a drop on a folder, and the batch action on a folder
 // group. One flow for all of them: refuse what cannot move, ask once, move with a small concurrency cap, refresh once.
 // The move itself is Claude Code's own /cd command (documented: "Move this session to a new working directory, keeping the
 // conversation"): `claude --resume <id> --bg -- "/cd <folder>"` run in the session's folder, with the session stopped
@@ -28,7 +28,7 @@ const BROWSE = '$(folder-opened) Browse…';
 function blockReason(rows, title) {
   if (rows.some((r) => r.inPanel)) return `"${title}" is open in a chat panel of this window. Close it there first, then move it.`;
   if (rows.some((r) => r.inOtherWindow)) return `"${title}" is open in a chat panel of another window. Close it there first, then move it.`;
-  const terminal = rows.find((r) => r.pid && r.kind !== 'background');
+  const terminal = rows.find((r) => model.hasPid(r) && r.kind !== 'background');
   return terminal ? `"${title}" is running in a terminal (pid ${terminal.pid}). Close it first, then move it.` : undefined;
 }
 
@@ -42,7 +42,7 @@ const needsTheUser = (row) => model.stateOf(row) === 'waiting' || !tasks.isIdleS
 /** Why a failed move leaves the job it started (`needsTheUser`): it is theirs to finish, never stopped. */
 function leftJobNote(row) {
   const waiting = model.stateOf(row) === 'waiting';
-  return `its new job is ${waiting ? 'waiting for you' : 'still working'} and Familiar left it as it is: attach to it (Attach to Terminal) to ${waiting ? 'see what it needs' : 'follow it'}.`;
+  return `its new job is ${waiting ? 'waiting for you' : 'still working'} and Familiar left it as it is: attach to it (Open in Terminal) to ${waiting ? 'see what it needs' : 'follow it'}.`;
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -93,7 +93,7 @@ class Moving {
   }
 
   /**
-   * Move to Folder…: this window's folders, the other folders of the listed sessions, and Browse…; undefined when cancelled.
+   * Change Directory…: this window's folders, the other folders of the listed sessions, and Browse…; undefined when cancelled.
    * `current`: the folder the sessions are in now (left out of the list), or undefined.
    */
   async pickFolder(current) {
@@ -138,7 +138,7 @@ class Moving {
    */
   async isRunning(sessionId) {
     const { agents, life } = this.deps;
-    const running = async () => (await agents.list()).some((r) => r.sessionId === sessionId && ((r.pid && host.alive(r.pid)) || model.isLiveJob(r)));
+    const running = async () => (await agents.list()).some((r) => r.sessionId === sessionId && ((model.hasPid(r) && host.alive(r.pid)) || model.isLiveJob(r)));
     if (!await running()) return false;
     await life.sleep(POLL_MS);
     return running();
@@ -274,8 +274,8 @@ class Moving {
     // answer (the folder dialog is the known case) and is never stopped and removed as a finished /cd job.
     if (model.stateOf(row) === 'waiting') {
       const why = /dialog/i.test(String(row.waitingFor))
-        ? `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`
-        : 'its new job is blocked and Familiar left it as it is: attach to it (Attach to Terminal) to see what it needs.';
+        ? `"${title}" is waiting for you to approve the folder: attach to it (Open in Terminal) and approve.`
+        : 'its new job is blocked and Familiar left it as it is: attach to it (Open in Terminal) to see what it needs.';
       return { fail: ['failed', why] };
     }
     const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : keepJob ? [] : [row];
@@ -330,7 +330,7 @@ class Moving {
    * `options.goneExplained`: the caller's own dialog already said the folder is gone, so that alone does not ask again.
    * Sessions whose folder is gone move one at a time (they may share the stand-in folder), the others up to four at a time.
    * `requested` is checked first (an existing real folder, no control or bidi characters) and its real path is what /cd gets:
-   * every entry point (this window's folder, Move to Folder…, a drop, Move All) comes through here.
+   * every entry point (this window's folder, Change Directory…, a drop, Move All) comes through here.
    */
   async moveMany(sessions, requested, { ask = 'running', here = false, open = false, goneExplained = false } = {}) {
     const { handoff } = this.deps;
@@ -467,7 +467,7 @@ class Moving {
     if (target) await this.moveMany([s], target, { ask: click ? 'click' : 'running', here: true, open, goneExplained });
   }
 
-  /** Move to Folder…: ask for a folder and move `s` there; it is not opened afterwards, whatever the folder. */
+  /** Change Directory…: ask for a folder and move `s` there; it is not opened afterwards, whatever the folder. */
   async runToFolder(s, { goneExplained = false } = {}) {
     const target = await this.pickFolder(s.cwd);
     if (!target) return;

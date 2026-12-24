@@ -4,6 +4,7 @@ const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const timers = require('timers');
 const ids = require('./ids');
 const model = require('./model');
 const { openRegular } = require('./util');
@@ -66,6 +67,67 @@ function resolveProgram(configured, name, { platform = process.platform, home = 
   return local || resolveOnPath(name, { platform, env, exists }) || name;
 }
 
+/** A folder that does not answer (a dead share) is given this long before it counts as "no such file". */
+const EXISTS_TIMEOUT_MS = 1500;
+
+/** Whether `file` exists, asked off the event loop and abandoned after `timeoutMs`: a path that does not answer is "no", never a wait. */
+async function existsWithin(file, { access = fs.promises.access, timeoutMs = EXISTS_TIMEOUT_MS } = {}) {
+  let handle;
+  const limit = new Promise((resolve) => { handle = timers.setTimeout(() => resolve(false), timeoutMs); });
+  try {
+    return await Promise.race([Promise.resolve().then(() => access(file)).then(() => true, () => false), limit]);
+  } finally {
+    timers.clearTimeout(handle);
+  }
+}
+
+/**
+ * `resolveProgram` without a blocking call: the same order (setting, `<home>/.local/bin`, absolute PATH entries, bare name), each candidate
+ * asked with `existsWithin`, one after the other so the first in order wins. A dead PATH entry costs `timeoutMs` here, in the background,
+ * and never stalls the extension host. O(candidates).
+ */
+async function resolveProgramAsync(configured, name, { platform = process.platform, home = os.homedir(), env = process.env, access, timeoutMs } = {}) {
+  if (typeof configured === 'string' && configured.trim()) return configured.trim();
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path.posix;
+  const dirs = [p.join(home, '.local', 'bin'), ...pathEntries(env, p)];
+  for (const dir of dirs) {
+    for (const candidate of candidatesOf(name, win).map((c) => p.join(dir, c))) {
+      if (await existsWithin(candidate, { access, timeoutMs })) return candidate;
+    }
+  }
+  return name;
+}
+
+const PATH_TTL_MS = 5 * 60 * 1000;
+const pathAnswers = new Map();
+
+/** Forget the remembered PATH lookups (tests, and a changed PATH is a new key anyway). */
+const forgetPathAnswers = () => pathAnswers.clear();
+
+/**
+ * `resolveOnPath` without a blocking call, for a bare program name: each candidate is asked with `existsWithin` (a dead PATH entry costs its
+ * limit once, in the background), and the answer is remembered per (platform, PATH, name) for 5 minutes, so the next spawn does not look again.
+ * With `exists` (a synchronous test seam) nothing is cached and nothing is limited. O(entries) the first time, O(1) after.
+ */
+async function resolveOnPathAsync(name, { platform = process.platform, env = process.env, exists, access, timeoutMs, now = Date.now } = {}) {
+  if (exists) return resolveOnPath(name, { platform, env, exists });
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path.posix;
+  const key = `${platform}\0${name}\0${typeof env.PATH === 'string' ? env.PATH : env.Path}`;
+  const known = pathAnswers.get(key);
+  if (known && now() - known.at < PATH_TTL_MS) return known.found;
+  let found;
+  for (const dir of pathEntries(env, p)) {
+    for (const candidate of candidatesOf(name, win).map((c) => p.join(dir, c))) {
+      if (!found && await existsWithin(candidate, { access, timeoutMs })) found = candidate;
+    }
+    if (found) break;
+  }
+  pathAnswers.set(key, { found, at: now() });
+  return found;
+}
+
 /** A Windows system tool from `%SystemRoot%\System32`, so no planted program in the working directory or PATH can stand in. */
 function windowsTool(relative, env = process.env) {
   return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', relative);
@@ -96,7 +158,9 @@ async function planShim(file, args, { readFile, exists, env }) {
   const entry = shimEntry(text);
   const dir = w.dirname(file);
   if (entry && /\.exe$/i.test(entry)) return { file: w.join(dir, entry), args, options: {} };
-  const node = [w.join(dir, 'node.exe')].find((c) => exists(c)) || resolveOnPath('node', { platform: 'win32', env, exists });
+  const local = w.join(dir, 'node.exe');
+  const here = exists ? exists(local) : await existsWithin(local);
+  const node = here ? local : await resolveOnPathAsync('node', { platform: 'win32', env, exists });
   if (!entry || !node) throw spawnRefused('This .cmd launcher cannot be run without cmd.exe; install the native claude.exe or set a .exe path in the settings.', 'ESHIM');
   return { file: node, args: [w.join(dir, entry), ...args], options: {} };
 }
@@ -106,13 +170,13 @@ async function planShim(file, args, { readFile, exists, env }) {
  * entries and refused with `ENOENT` when absent); never a shell. A `.cmd` shim on Windows becomes `node <entry.js>`;
  * a shim whose entry is a native `.exe` runs that file; a shim that cannot be resolved, or a `.bat`, is refused with code `ESHIM` (CVE-2024-27980: Node cannot spawn it safely).
  */
-async function spawnPlan(file, args, { platform = process.platform, env = process.env, exists = fs.existsSync, readFile = fs.promises.readFile } = {}) {
+async function spawnPlan(file, args, { platform = process.platform, env = process.env, exists, readFile = fs.promises.readFile } = {}) {
   const p = platform === 'win32' ? path.win32 : path.posix;
   if (typeof file !== 'string' || !file || file.includes('\0') || !Array.isArray(args) || args.some((a) => typeof a !== 'string' || a.includes('\0'))) {
     throw spawnRefused('Invalid program or argument', 'EINVAL');
   }
   const bare = !/[\\/]/.test(file);
-  const target = p.isAbsolute(file) ? file : (bare && resolveOnPath(file, { platform, env, exists }));
+  const target = p.isAbsolute(file) ? file : (bare && await resolveOnPathAsync(file, { platform, env, exists }));
   if (!target) throw spawnRefused(`${file} was not found`, 'ENOENT');
   if (platform !== 'win32' || !WINDOWS_SHIM_EXT.test(target)) return { file: target, args, options: {} };
   if (!/\.cmd$/i.test(target)) throw spawnRefused('A .bat launcher cannot be run safely; set a .exe path in the settings.', 'ESHIM');
@@ -151,6 +215,17 @@ function isDirectorySync(dir) {
   }
 }
 
+/** `isDirectory` that gives up after `timeoutMs` (a dead share, an asleep NAS): a folder that does not answer is "no". */
+async function isDirectoryWithin(dir, timeoutMs = EXISTS_TIMEOUT_MS) {
+  let handle;
+  const limit = new Promise((resolve) => { handle = timers.setTimeout(() => resolve(false), timeoutMs); });
+  try {
+    return await Promise.race([isDirectory(dir), limit]);
+  } finally {
+    timers.clearTimeout(handle);
+  }
+}
+
 /** True when `dir` is an existing directory. One `stat`. */
 async function isDirectory(dir) {
   try {
@@ -167,15 +242,69 @@ async function isDirectory(dir) {
  * aborting it kills the child (SIGKILL) and rejects with code 'ABORT_ERR'; an already aborted one starts nothing that lives on.
  * O(output) time and memory, bounded by `maxBuffer`.
  */
-async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env, signal } = {}) {
+async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env, signal, group = false } = {}) {
   if (cwd !== undefined && !await isDirectory(cwd)) throw missingFolderError(cwd);
   const plan = await spawnPlan(file, args);
+  if (group && process.platform !== 'win32') return runInGroup(plan, { cwd, env, maxBuffer, signal, windowsHide: true, shell: false }, timeoutMs);
   const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, signal, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     cp.execFile(plan.file, plan.args, options, (err, stdout, stderr) => {
       if (err) reject(runError(err, stderr, timeoutMs, plan.file));
       else resolve(String(stdout));
     });
+  });
+}
+
+/** Seconds a process group gets to end after SIGTERM before SIGKILL. */
+const GROUP_GRACE_MS = 2000;
+
+/**
+ * `run` for a program that starts children of its own (the CLI starts the user's hook and MCP servers): the program leads its own process
+ * group; on timeout the whole group gets SIGTERM and, after GROUP_GRACE_MS, SIGKILL, and when the program ends the group is ended too, so
+ * nothing it started outlives the call. POSIX only: `run` keeps the single-process kill on Windows.
+ */
+function runInGroup(plan, options, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    // `execFile` does not pass `detached` on, so the group is made with `spawn` and the output is collected here, bounded by maxBuffer.
+    const child = cp.spawn(plan.file, plan.args, { ...plan.options, cwd: options.cwd, env: options.env, signal: options.signal, windowsHide: true, shell: false, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    let bytes = 0;
+    let stderr = '';
+    let failure;
+    let hardKill;
+    const killGroup = (signalName) => {
+      try {
+        process.kill(-child.pid, signalName);
+      } catch {
+        // The group is gone.
+      }
+    };
+    const timer = setTimeout(() => {
+      failure = { code: 'ETIMEDOUT', message: `timed out after ${timeoutMs} ms` };
+      killGroup('SIGTERM');
+      hardKill = setTimeout(() => killGroup('SIGKILL'), GROUP_GRACE_MS);
+    }, timeoutMs);
+    child.stdout.on('data', (data) => {
+      bytes += data.length;
+      if (bytes > options.maxBuffer) {
+        failure = failure || { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', message: 'the program printed more than the allowed output' };
+        killGroup('SIGKILL');
+      } else chunks.push(data);
+    });
+    child.stderr.on('data', (data) => {
+      if (stderr.length < MAX_ERROR_CHARS) stderr += data.toString('utf8');
+    });
+    const finish = (code, err) => {
+      clearTimeout(timer);
+      clearTimeout(hardKill);
+      killGroup('SIGTERM');
+      if (failure) return reject(Object.assign(new Error((failure.code === 'ETIMEDOUT' ? failure.message : String(stderr.trim() || failure.message)).slice(0, MAX_ERROR_CHARS)), { code: failure.code }));
+      if (err) return reject(runError(err, stderr, timeoutMs, plan.file));
+      if (code !== 0) return reject(runError(Object.assign(new Error('exit'), { code }), stderr, timeoutMs, plan.file));
+      return resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    child.on('error', (err) => finish(undefined, err));
+    child.on('close', (code) => finish(code));
   });
 }
 
@@ -459,6 +588,6 @@ async function readTail(file, bytes) {
 }
 
 module.exports = {
-  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
+  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveProgramAsync, existsWithin, EXISTS_TIMEOUT_MS, resolveOnPath, resolveOnPathAsync, forgetPathAnswers, isDirectoryWithin, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
   parseCimJson, cimQueryFor, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
 };

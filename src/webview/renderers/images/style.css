@@ -1,0 +1,39 @@
+/* Pictures of a reply. */
+
+.reply-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.reply-pic {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: var(--familiar-dg-border-width) solid var(--familiar-dg-border);
+  border-radius: var(--familiar-dg-radius);
+  background: transparent;
+  cursor: pointer;
+  vertical-align: top;
+}
+
+.reply-pic:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.reply-pic img {
+  border-radius: var(--familiar-dg-radius);
+}
+
+.reply-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--familiar-dg-action-gap);
+  margin-inline-start: var(--familiar-dg-action-gap);
+}
+
+.reply-path {
+  font-size: var(--familiar-tx-small-size);
+  overflow-wrap: anywhere;
+}

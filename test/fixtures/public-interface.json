@@ -1,7 +1,9 @@
 {
   "commands": [
+    "familiar.addDirectory",
     "familiar.archive",
     "familiar.attach",
+    "familiar.bookmarks",
     "familiar.clearSearch",
     "familiar.collapseAll.background",
     "familiar.collapseAll.projects",
@@ -28,6 +30,7 @@
     "familiar.groupByFolder.background",
     "familiar.kill",
     "familiar.logs",
+    "familiar.manageDirectory",
     "familiar.moveHere",
     "familiar.moveToFolder",
     "familiar.moveToGroup",
@@ -36,13 +39,18 @@
     "familiar.newSessionIn",
     "familiar.open",
     "familiar.openAgentView",
+    "familiar.openDrawingPreview",
     "familiar.openInChatPanel",
+    "familiar.openPanel",
     "familiar.openSettings",
+    "familiar.panel.focusComposer",
+    "familiar.panel.history",
     "familiar.refresh",
     "familiar.remove",
     "familiar.rename",
     "familiar.renameAlias",
     "familiar.renameGroup",
+    "familiar.reportIssue",
     "familiar.resetAlias",
     "familiar.respawn",
     "familiar.restoreDeleted",
@@ -50,8 +58,12 @@
     "familiar.sendToBackground",
     "familiar.sort",
     "familiar.stop",
+    "familiar.stopTerminalCards",
+    "familiar.stopWatchingAll",
+    "familiar.switchSession",
     "familiar.unarchive",
-    "familiar.ungroup"
+    "familiar.ungroup",
+    "familiar.watchAll"
   ],
   "views": [
     "familiar.archived",
@@ -79,6 +91,13 @@
       "type": "number",
       "minimum": 0
     },
+    "familiar.attachInTerminal.enabled": {
+      "type": "boolean"
+    },
+    "familiar.autoCompact": {
+      "type": "boolean",
+      "scope": "machine"
+    },
     "familiar.autoHandoff": {
       "type": "boolean"
     },
@@ -89,12 +108,47 @@
         "custom"
       ]
     },
+    "familiar.cards.keyAnswers": {
+      "type": "boolean",
+      "scope": "machine"
+    },
+    "familiar.cards.terminalSessions": {
+      "type": "boolean",
+      "scope": "machine"
+    },
+    "familiar.cards.watchAll": {
+      "type": "boolean",
+      "scope": "machine"
+    },
     "familiar.claudePath": {
       "type": "string",
       "scope": "machine"
     },
+    "familiar.composer.attachOpenFile": {
+      "type": "boolean"
+    },
+    "familiar.composer.attachSelection": {
+      "type": "boolean"
+    },
+    "familiar.contextRing.threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
     "familiar.continueOnClose": {
       "type": "boolean"
+    },
+    "familiar.digest.answerMode": {
+      "type": "string",
+      "scope": "machine",
+      "enum": [
+        "send",
+        "draft"
+      ]
+    },
+    "familiar.digest.enabled": {
+      "type": "boolean",
+      "scope": "machine"
     },
     "familiar.hiddenPollSeconds": {
       "type": "number",
@@ -110,6 +164,9 @@
     "familiar.notify": {
       "type": "boolean"
     },
+    "familiar.officialPanel.enabled": {
+      "type": "boolean"
+    },
     "familiar.otherFolderOpen": {
       "type": "string",
       "enum": [
@@ -122,6 +179,10 @@
     "familiar.pollSeconds": {
       "type": "number",
       "minimum": 2
+    },
+    "familiar.reportIssue.enabled": {
+      "type": "boolean",
+      "scope": "machine"
     },
     "familiar.searchIndexMaxMB": {
       "type": "number",
@@ -138,6 +199,10 @@
         "statusAsc",
         "statusDesc"
       ]
+    },
+    "familiar.streaming.enabled": {
+      "type": "boolean",
+      "scope": "machine"
     }
   }
 }

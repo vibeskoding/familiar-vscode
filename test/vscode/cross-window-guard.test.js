@@ -12,7 +12,7 @@ const { DEAD_PID } = require('./folders-fixture');
 
 const LINES = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'vscode-1.151.1', 'process-lines.json'), 'utf8'));
 const NOTICE = /^"Chat" already runs \(pid \d+\) in a terminal or in a window Familiar cannot identify, so it is not opened a second time: two processes on one conversation would fork it\. Focus the window or terminal that runs it, or stop it there first and then open it again\.$/;
-const ATTACH = 'Attach to Terminal';
+const ATTACH = 'Open in Terminal';
 
 /** A Handoff whose listing and data are `rows`, with every outward action recorded in `calls`. */
 function setup(rows, { elsewhere = false, deps = {} } = {}) {
@@ -55,8 +55,6 @@ function assertRefused(t, { messages = 1 } = {}) {
 // ---------- the spike: every entry point, for a live interactive row of unknown home ----------
 
 for (const [entry, call] of [
-  ['Open (click)', (h, s) => h.open(s)],
-  ['Open from a request of another window or a notice (openWithoutStopping)', (h, s) => h.openWithoutStopping(s)],
   ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
   ['Attach', (h, s) => h.openInTerminal(s)],
 ]) {
@@ -75,7 +73,7 @@ test('Attach to Terminal in the question for another folder\'s session is refuse
   const t = setup(({ cwd }) => [live(cwd)], { elsewhere: true });
   try {
     t.fake.state.answers.push(ATTACH);
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assert.equal(t.fake.state.messages[0].items.includes(ATTACH), false, 'the guard comes before the question: the process already runs');
     assertRefused(t);
   } finally {
@@ -123,6 +121,28 @@ test('Move already refuses a live terminal row (blockReason), unchanged by the g
   }
 });
 
+// Open (a click, FC-OPN-04 and Q-11): a holder Familiar cannot identify is no reason to refuse. The tab opens and shows the transcript;
+// the composer is read-only while the process holds the session (FC-SES-06), so nothing is typed into it and nothing forks.
+for (const [name, rowsFor] of [
+  ['a live terminal row', (cwd) => [live(cwd)]],
+  ['a stopped job row listed before a live terminal row', (cwd) => [stoppedJob(cwd), live(cwd)]],
+]) {
+  test(`Open on ${name} opens the Familiar tab: no notice, no terminal, no process started`, async () => {
+    const t = setup(({ cwd }) => rowsFor(cwd));
+    const panels = [];
+    t.handoff.deps.openInFamiliarPanel = async (s) => { panels.push(s); };
+    try {
+      await t.handoff.open(t.rows[0]);
+      assert.deepEqual(panels, [t.rows[0]]);
+      assert.deepEqual(t.calls, { window: [], terminal: [], claude: [], jobs: [], stopped: [] });
+      assert.deepEqual(t.fake.state.opened, []);
+      assert.equal(t.fake.state.messages.length, 0);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
 // ---------- X-1: every listed row of the session counts, whatever the order of the listing ----------
 
 const stoppedJob = (cwd) => ({ kind: 'background', id: 'ab12cd99', sessionId: SESSION_ID, cwd, name: 'Chat', state: 'stopped' });
@@ -133,7 +153,6 @@ const ORDERS = [
 
 for (const [order, rowsFor] of ORDERS) {
   for (const [entry, call] of [
-    ['Open', (h, s) => h.open(s)],
     ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
     ['Attach', (h, s) => h.openInTerminal(s)],
   ]) {
@@ -154,7 +173,7 @@ for (const [order, rowsFor] of ORDERS) {
 test('X-1: a stopped job row and a dead terminal row: the dead process does not block (false positive)', async () => {
   const t = setup(({ cwd }) => [stoppedJob(cwd), live(cwd, { pid: DEAD_PID })]);
   try {
-    await t.handoff.open(t.rows[1]);
+    await t.handoff.openInChatPanel(t.rows[1]);
     assert.equal(t.fake.state.messages.some((m) => NOTICE.test(m.message)), false);
   } finally {
     t.cleanup();
@@ -202,7 +221,6 @@ function withRows(rows) {
 }
 
 for (const [entry, call] of [
-  ['Open', (h, s) => h.open(s)],
   ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
   ['Attach', (h, s) => h.openInTerminal(s)],
 ]) {
@@ -250,7 +268,7 @@ test('X-2 (R-3): a terminal whose process id matches but whose process is not th
       const { x, list } = withRows((cwd) => [live(cwd, over)]);
       try {
         const terminal = addTerminal(x, proc.pid);
-        await x.handoff.open(list[0]);
+        await x.handoff.openInChatPanel(list[0]);
         assert.equal(terminal.shown, 0, name);
         assertRefused(x);
       } finally {
@@ -267,7 +285,7 @@ test('X-2: a terminal of another process, one with no process id, one that rejec
   try {
     const others = [addTerminal(t, 111), addTerminal(t, undefined), addTerminal(t, Promise.reject(new Error('gone'))), addTerminal(t, new Promise(() => undefined))];
     const started = Date.now();
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assert.ok(Date.now() - started < 1500, 'the wait for a terminal that never answers is bounded (500 ms)');
     assert.deepEqual(others.map((o) => o.shown), [0, 0, 0, 0]);
     assertRefused(t);
@@ -283,7 +301,7 @@ test('X-2: a terminal that answers late is still found, and a slow one does not 
     list.push(live(x.cwd, { pid: proc.pid, startKey: await startKeyOf(x, proc.pid) }));
     addTerminal(x, new Promise(() => undefined));
     const own = addTerminal(x, new Promise((resolve) => setTimeout(resolve, 50, proc.pid)));
-    await x.handoff.open(list[0]);
+    await x.handoff.openInChatPanel(list[0]);
     assertFocused(x, own);
   } finally {
     proc.done();
@@ -294,7 +312,7 @@ test('X-2: a terminal that answers late is still found, and a slow one does not 
 test('X-2: with no terminal open the notice is shown as before', async () => {
   const t = setup(({ cwd }) => [live(cwd)]);
   try {
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assertRefused(t);
   } finally {
     t.cleanup();
@@ -306,7 +324,7 @@ test('X-2: with no terminal open the notice is shown as before', async () => {
 test('control: the same row whose process is gone opens in the chat panel, with no notice', async () => {
   const t = setup(({ cwd }) => [live(cwd, { pid: DEAD_PID })]);
   try {
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assert.equal(t.fake.state.opened.length, 1, 'the chat panel URI');
     assert.equal(t.fake.state.messages.some((m) => NOTICE.test(m.message)), false);
   } finally {
@@ -317,7 +335,7 @@ test('control: the same row whose process is gone opens in the chat panel, with 
 test('control: a saved row (no process) opens in the chat panel', async () => {
   const t = setup(({ cwd }) => [{ sessionId: SESSION_ID, cwd, name: 'Chat' }]);
   try {
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assert.equal(t.fake.state.opened.length, 1);
     assert.equal(t.fake.state.messages.some((m) => NOTICE.test(m.message)), false);
   } finally {
@@ -328,7 +346,7 @@ test('control: a saved row (no process) opens in the chat panel', async () => {
 test('control: a chat open in another window that Familiar recognises is focused there, with no notice and no second process', async () => {
   const t = setup(({ cwd }) => [live(cwd, { inOtherWindow: true })]);
   try {
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assert.deepEqual(t.calls.window, [[t.cwd, { action: 'focus', name: 'Chat', sessionId: SESSION_ID }]]);
     assert.deepEqual(t.fake.state.opened, []);
     assert.deepEqual(t.fake.state.messages, []);
@@ -340,7 +358,7 @@ test('control: a chat open in another window that Familiar recognises is focused
 test('control: a chat open in this window\'s panel is only focused', async () => {
   const t = setup(({ cwd }) => [live(cwd, { inPanel: true })]);
   try {
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assert.deepEqual(t.fake.state.opened, []);
     assert.deepEqual(t.fake.state.messages, []);
   } finally {
@@ -361,14 +379,14 @@ test('control: a background job is not an unknown-home row, so the guard leaves 
 test('the row is read as the latest listing shows it: a clicked row that has since lost its process opens, a saved one that since started elsewhere does not', async () => {
   const stale = setup(({ cwd }) => [{ sessionId: SESSION_ID, cwd, name: 'Chat' }]);
   try {
-    await stale.handoff.open(live(stale.cwd));
+    await stale.handoff.openInChatPanel(live(stale.cwd));
     assert.equal(stale.fake.state.opened.length, 1, 'the listing no longer shows a process');
   } finally {
     stale.cleanup();
   }
   const fresh = setup(({ cwd }) => [live(cwd)]);
   try {
-    await fresh.handoff.open({ sessionId: SESSION_ID, cwd: fresh.cwd, name: 'Chat' });
+    await fresh.handoff.openInChatPanel({ sessionId: SESSION_ID, cwd: fresh.cwd, name: 'Chat' });
     assertRefused(fresh);
   } finally {
     fresh.cleanup();
@@ -378,7 +396,7 @@ test('the row is read as the latest listing shows it: a clicked row that has sin
 test('a title or folder with a Markdown link or control characters cannot form a link in the notice', async () => {
   const t = setup(({ cwd }) => [live(cwd, { name: '[x](command:evil) \u202e' })]);
   try {
-    await t.handoff.open(t.rows[0]);
+    await t.handoff.openInChatPanel(t.rows[0]);
     assert.doesNotMatch(t.fake.state.messages[0].message, /\]\(|\u202e/);
   } finally {
     t.cleanup();
@@ -415,7 +433,7 @@ const SHAPES = [
 ];
 
 for (const [name, chain, registered] of SHAPES) {
-  test(`recorded shape, ${name}: Open, Retry in Chat Panel and Attach never reach the chat panel or a terminal`, async () => {
+  test(`recorded shape, ${name}: Retry in Chat Panel and Attach never reach the chat panel or a terminal`, async () => {
     const t = setup([]);
     try {
       const [row] = await listedUnder(t, chain, { registered });
@@ -424,11 +442,11 @@ for (const [name, chain, registered] of SHAPES) {
       assert.equal(t.core.model.runsInUnknownPlace(row), true);
       t.handoff.deps.agents = { list: async () => [row] };
       t.handoff.deps.data = { sessions: [row] };
-      for (const call of [(s) => t.handoff.open(s), (s) => t.handoff.openInChatPanel(s), (s) => t.handoff.openInTerminal(s)]) await call(row);
+      for (const call of [(s) => t.handoff.openInChatPanel(s), (s) => t.handoff.openInTerminal(s)]) await call(row);
       assert.deepEqual(t.fake.state.opened, []);
       assert.deepEqual(t.calls.terminal, []);
       assert.deepEqual(t.calls.claude, []);
-      assert.equal(t.fake.state.messages.length, 3);
+      assert.equal(t.fake.state.messages.length, 2);
       for (const m of t.fake.state.messages) assert.match(m.message, NOTICE);
     } finally {
       t.cleanup();
@@ -442,7 +460,7 @@ test('recorded shape, the older --type=extensionHost line is still recognised, s
     const [row] = await listedUnder(t, [{ command: LINES.oldExtensionHostLine, startKey: 'H6' }]);
     assert.equal(row.inOtherWindow, true);
     t.handoff.deps.data = { sessions: [row] };
-    await t.handoff.open(row);
+    await t.handoff.openInChatPanel(row);
     assert.equal(t.calls.window.length, 1);
     assert.deepEqual(t.fake.state.opened, []);
     assert.deepEqual(t.fake.state.messages, []);
@@ -457,7 +475,7 @@ test('recorded shape, a registered window is recognised even though its process 
     const [row] = await listedUnder(t, [{ command: LINES.extensionHostLine, startKey: 'H7' }], { registered: [{ pid: 9001, startKey: 'H7' }] });
     assert.equal(row.inOtherWindow, true);
     t.handoff.deps.data = { sessions: [row] };
-    await t.handoff.open(row);
+    await t.handoff.openInChatPanel(row);
     assert.equal(t.calls.window.length, 1);
     assert.deepEqual(t.fake.state.opened, []);
   } finally {
@@ -470,7 +488,7 @@ test('recorded shape, a registered window is recognised even though its process 
 const stale = (cwd, over = {}) => ({ kind: 'saved', sessionId: SESSION_ID, cwd, name: 'Chat', ...over });
 
 for (const [name, mark, focused] of [['another window', { inOtherWindow: true }, 'window'], ['this window\'s panel', { inPanel: true }, 'panel']]) {
-  for (const command of ['open', 'openInChatPanel']) {
+  for (const command of ['openInChatPanel']) {
     test(`L-8: ${command} on a stale row of a chat the latest listing shows open in ${name} starts nothing and shows that chat`, async () => {
       const t = setup(({ cwd }) => [live(cwd, mark)]);
       try {
@@ -489,7 +507,7 @@ for (const [name, mark, focused] of [['another window', { inOtherWindow: true },
 test('L-8: a row that says it is open in a panel, while the latest listing shows the session in none, is opened as usual (the listing decides)', async () => {
   const t = setup(({ cwd }) => [stale(cwd)]);
   try {
-    await t.handoff.open(stale(t.cwd, { inPanel: true }));
+    await t.handoff.openInChatPanel(stale(t.cwd, { inPanel: true }));
     assert.equal(t.fake.state.opened.length, 1, 'the panel is opened');
     assert.deepEqual(t.calls.window, []);
   } finally {

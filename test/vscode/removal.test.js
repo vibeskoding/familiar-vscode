@@ -224,7 +224,7 @@ test('disposing the extension clears the removal timer: no rm runs, and the remo
     await t.command('familiar.remove', await firstRow(t));
     assert.equal(removalKeys(t).length, 1);
     t.run.dispose();
-    assert.equal(timers.live.size, 0, 'no timer is left armed');
+    assert.equal(timers.live.size, 0, 'no timer is left armed ' + [...timers.live].map((h) => h.where).join('\n'));
     await delay(AFTER_MS);
     assert.deepEqual(rmCalls(t), []);
     assert.equal(removalKeys(t).length, 1, 'still persisted');
@@ -283,7 +283,7 @@ test('a drop that moves the session, and a batch move of its folder, cancel the 
   }
 });
 
-test('Open, Attach and Move on the Projects row of a running job with a pending removal still go through the running-job guards (no second process)', async () => {
+test('Open opens the Familiar panel, and Attach and Move on the Projects row of a running job with a pending removal still go through the running-job guards (no second process)', async () => {
   for (const command of ['familiar.open', 'familiar.attach']) {
     const t = window({ restoreWindowMs: 5000 });
     try {
@@ -296,18 +296,23 @@ test('Open, Attach and Move on the Projects row of a running job with a pending 
       assert.equal(projectsRow.contextValue, 'projects.bg.running.dismissing', 'a running job looks running in Projects (Stop and Kill match), marked as waiting to be dismissed');
       assert.equal(projectsRow.session.kind, 'background');
       await t.command(command, projectsRow);
-      await waitFor(() => t.run.fake.state.terminals.length === 1, `${command}: the job is attached in a terminal`);
-      assert.deepEqual(t.run.fake.state.terminals[0].options.shellArgs, ['attach', 'ab12cd01'], command);
+      if (command === 'familiar.open') {
+        await waitFor(() => t.run.fake.state.panels.length === 1, `${command}: the Familiar panel tab`);
+        assert.deepEqual(t.run.fake.state.terminals, [], `${command}: not attached`);
+      } else {
+        await waitFor(() => t.run.fake.state.terminals.length === 1, `${command}: the job is attached in a terminal`);
+        assert.deepEqual(t.run.fake.state.terminals[0].options.shellArgs, ['attach', 'ab12cd01'], command);
+      }
       assert.deepEqual(t.run.fake.state.opened, [], `${command}: the chat panel is not opened over a working job`);
       assert.deepEqual(t.stub.calls.filter((a) => a[0] === '--resume'), [], `${command}: no second process on the conversation`);
       assert.deepEqual(t.stub.jobCalls(), [], `${command}: nothing stopped or removed`);
-      if (command === 'familiar.open') assert.deepEqual(t.messages('warning')[0].items, ['Stop and open in panel'], 'the guard asked');
+      assert.deepEqual(t.messages('warning'), [], `${command}: no question`);
       assert.deepEqual(removalKeys(t), [], `${command}: the use cancelled the removal`);
     } finally {
       t.cleanup();
     }
   }
-  // Move to Folder… on that row: a working job is skipped (a move would fork it), so no /cd runs and nothing is stopped.
+  // Change Directory… on that row: a working job is skipped (a move would fork it), so no /cd runs and nothing is stopped.
   const t = window({ restoreWindowMs: 5000, quickPick: (items) => items.find((i) => i.folder === FOLDER) });
   try {
     const other = t.dir('other-project');
@@ -322,12 +327,12 @@ test('Open, Attach and Move on the Projects row of a running job with a pending 
   }
 });
 
-test('Open on an earlier "needs input" notice after Remove attaches the job and cancels the removal', async () => {
+test('Open on an earlier "needs input" notice after Remove opens the Familiar panel and cancels the removal', async () => {
   const t = window({ restoreWindowMs: WINDOW_MS });
   try {
     const clicks = [];
-    const original = t.run.fake.vscode.window.showInformationMessage;
-    t.run.fake.vscode.window.showInformationMessage = (message, ...items) => (items.includes('Open') && /needs input/.test(message)
+    const original = t.run.fake.vscode.window.showWarningMessage;
+    t.run.fake.vscode.window.showWarningMessage = (message, ...items) => (items.includes('Open') && /needs input/.test(message)
       ? new Promise((resolve) => clicks.push(resolve))
       : original(message, ...items));
     t.rows.push(running(1));
@@ -337,10 +342,11 @@ test('Open on an earlier "needs input" notice after Remove attaches the job and 
     await waitFor(() => clicks.length === 1, 'the needs-input notice');
     await t.command('familiar.remove', row);
     clicks[0]('Open');
-    await waitFor(() => t.run.fake.state.terminals.length === 1, 'the attach terminal');
+    await waitFor(() => t.run.fake.state.panels.length === 1, 'the Familiar panel tab');
+    assert.deepEqual(t.run.fake.state.terminals, [], 'the job is not attached');
     assert.deepEqual(removalKeys(t), []);
     await delay(AFTER_MS);
-    assert.deepEqual(rmCalls(t), [], 'the attached job is not removed');
+    assert.deepEqual(rmCalls(t), [], 'the opened job is not removed');
   } finally {
     t.cleanup();
   }

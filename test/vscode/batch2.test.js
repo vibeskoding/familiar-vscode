@@ -204,8 +204,9 @@ test('archived rows and chat-panel rows never carry ".retry", whatever the refus
   }
 });
 
-/** The `when` clauses of the view-item menu entries of `command`. */
-const menuWhens = (command) => MANIFEST.contributes.menus['view/item/context'].filter((m) => m.command === command).map((m) => m.when);
+/** The `when` clauses of the view-item menu entries of `command`, without the clause of a feature switch (switches.test.js covers it). */
+const menuWhens = (command) => MANIFEST.contributes.menus['view/item/context'].filter((m) => m.command === command)
+  .map((m) => m.when.replace(/^\((.*)\) && config\.familiar\.\w+\.enabled$/, '$1'));
 
 /** True when `when` (`viewItem =~ /re/` or `viewItem == value`, joined by ||) holds for the context value `context`. */
 function whenHolds(when, context) {
@@ -438,7 +439,7 @@ test('Projects folder nodes are described "· <count>" of every session in them 
 });
 
 test('custom groups of Background are described "· <count>" too', async () => {
-  const t = window({ settings: { 'familiar.background.groupBy': 'custom' } });
+  const t = window({ settings: { 'familiar.background.groupBy': 'custom' }, globalState: { 'familiar.groups': ['mine'] } });
   try {
     t.rows.push(running(1, FOLDER), running(2, FOLDER));
     const ungrouped = await waitFor(async () => (await roots(t, 'background')).find((n) => n.contextValue === 'background.ungrouped.running'), 'the Ungrouped group (its jobs run)');
@@ -1003,11 +1004,17 @@ test('the guard recognises "modal: true" in its spellings and not unrelated text
   for (const no of ['{ modal: false }', 'modal: trueish', 'modality: true', 'const modal = true', '// no modal at all', 'modal: !x']) assert.doesNotMatch(no, MODAL_TRUE);
 });
 
-test('no file of src/vscode asks for a modal dialog', () => {
+// Decision #25 (FC-CMP-16): the chat panel's mode steps are confirmed in a modal dialog of the host. `notify.js` builds it and `panel-composer.js` asks for it; nothing else may.
+const MODAL_ALLOWED = ['src/vscode/notify.js', 'src/vscode/panel-composer.js'];
+
+test('only the mode step of the chat panel asks for a modal dialog (decision #25)', () => {
   const files = sourceFiles(path.join(REPO, 'src', 'vscode'));
   assert.ok(files.length >= 15, `${files.length} source files found`);
-  const offenders = files.filter((f) => MODAL_TRUE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(REPO, f));
-  assert.deepEqual(offenders, []);
+  const offenders = files.filter((f) => MODAL_TRUE.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(REPO, f).split(path.sep).join('/'));
+  assert.deepEqual(offenders.filter((f) => !MODAL_ALLOWED.includes(f)), []);
+  assert.equal(fs.readFileSync(path.join(REPO, 'src/vscode/panel-composer.js'), 'utf8').match(/modal\s*:\s*true/g).length, 1, 'one call asks for a modal');
+  // A plan approval that loosens the mode is a mode step too: the cards ask through that same call.
+  assert.match(fs.readFileSync(path.join(REPO, 'src/vscode/panel.js'), 'utf8'), /confirm: \(question, effect, button\) => this\.composer\.confirmModal\(question, effect, button\)/);
 });
 
 
@@ -1038,7 +1045,7 @@ test('ask mode: a session of another folder that the panel refused before still 
   try {
     const other = t.dir('refused-elsewhere');
     t.write(other, sid(1));
-    await t.command('familiar.open', { session: { sessionId: sid(1), cwd: other, title: 'Refused', lastActivity: Date.now() - FUTURE_MS } });
+    await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd: other, title: 'Refused', lastActivity: Date.now() - FUTURE_MS } });
     await waitFor(() => t.messages('info').some((m) => /belongs to .*: open its project, move it here, or attach it to a terminal\?$/.test(m.message)), 'the question');
     assert.deepEqual(t.stub.calls.filter((a) => !['agents', '--version'].includes(a[0])), [], 'no claude call');
     assert.deepEqual(t.run.fake.state.terminals, [], 'no terminal');
@@ -1055,7 +1062,7 @@ test('a click on the question acts on the session as listed now: when it moved m
     t.write(now, sid(1));
     t.rows.push(job(1, { cwd: now, name: 'Moved meanwhile' }));
     await waitRow(t, 'background', 1);
-    await t.command('familiar.open', { session: { sessionId: sid(1), cwd: was, title: 'Moved meanwhile' } });
+    await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd: was, title: 'Moved meanwhile' } });
     await waitFor(() => t.messages('info').some((m) => /is in .*is-here-now now; open it again/.test(m.message)), 'the stale-offer notice');
     assert.deepEqual(t.stub.cdCalls(), []);
     assert.deepEqual(t.run.fake.state.terminals, []);

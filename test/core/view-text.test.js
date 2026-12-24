@@ -1,0 +1,108 @@
+'use strict';
+// What a message shows: the edge lines and the wrapper lines go in linear time, and a record with nothing that can be read is never an empty bubble.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { viewText } = require('../../src/core/message-images');
+const { parseNotice } = require('../../src/core/notice');
+const reuse = require('../../src/core/reuse-message');
+const { TranscriptSession } = require('../../src/core/transcript-session');
+const { Transcript, SESSION } = require('./transcript-fixture');
+const { tempDir, cleanup } = require('./helpers');
+
+test.after(cleanup);
+
+/** Far above what a linear pass takes on these inputs (milliseconds), far below what a quadratic one does (seconds). */
+const LIMIT_MS = 1500;
+function quick(label, run) {
+  const started = performance.now();
+  const value = run();
+  const ms = performance.now() - started;
+  assert.ok(ms < LIMIT_MS, `${label}: ${Math.round(ms)} ms`);
+  return value;
+}
+
+test('viewText: blank lines at both ends and paste tag lines go, indentation and inner lines stay', () => {
+  const cases = [
+    ['', ''], ['a', 'a'], ['  a  ', '  a  '], ['   ', '   '], ['\n\n', ''], ['\n \t\n  a', '  a'], ['a\n\n \n', 'a'], ['a  \n\t', 'a  '], ['a\r\n\r\n', 'a'], ['\r\na\r\n \r\n', 'a'],
+    ['a\n\n\nb', 'a\n\n\nb'], ['a\r', 'a\r'], ['a\n\r', 'a\n\r'], ['<pasted_content id="1">\nbody\n</pasted_content id="1">', 'body'], ['é 😀\n', 'é 😀'],
+  ];
+  for (const [given, shown] of cases) assert.equal(viewText(given), shown, JSON.stringify(given));
+});
+
+test('viewText is linear: many blank lines in the middle of a message', () => {
+  for (const gap of ['\n', '\r\n', '\n \t']) {
+    const text = `x${gap.repeat(40000)}y`;
+    assert.equal(quick(JSON.stringify(gap), () => viewText(text)), text);
+  }
+});
+
+test('a notice with many different unclosed tags is read in linear time, and its closed tags are still found', () => {
+  const name = (i) => [...i.toString(26)].map((d) => String.fromCharCode(97 + parseInt(d, 26))).join('');
+  const unclosed = Array.from({ length: 60000 }, (_, i) => `<${name(i)}-x>`).join('');
+  const parsed = quick('tags', () => parseNotice(`<task-notification>${unclosed}<status>done</status><summary>ok</summary></task-notification>`, 'task'));
+  assert.deepEqual([parsed.status, parsed.summary], ['done', 'ok']);
+});
+
+test('a message with many different picture tokens is taken up again in linear time', () => {
+  const raw = Array.from({ length: 100000 }, (_, i) => `[Image #${i + 7}]`).join(' ');
+  const { text } = quick('tokens', () => reuse.parse(raw));
+  assert.ok(text.startsWith('[Image #1] [Image #2] [Image #3]'));
+  assert.ok(text.endsWith('[Image #100000]'));
+});
+
+async function itemsOf(records) {
+  const t = new Transcript();
+  t.user('go');
+  for (const [type, message] of records) t.add(type, message === undefined ? {} : { message });
+  t.user('end');
+  const file = path.join(tempDir('view-text-'), `${SESSION}.jsonl`);
+  fs.writeFileSync(file, t.text_());
+  const s = new TranscriptSession({ file, cwd: '/w/repo' });
+  await s.refresh();
+  return (await s.window(0, s.size)).items.slice(1, -1);
+}
+
+const user = (content) => ['user', { role: 'user', content }];
+const assistant = (content) => ['assistant', { role: 'assistant', content }];
+const shape = (items) => items.map((i) => (i.k === 'unsupported' ? `unsupported:${i.type}` : i.k));
+
+test('a user record: blank draws nothing, content that cannot be read is an unsupported item, never an empty bubble', async () => {
+  const cases = [
+    [user(5), 'unsupported:user'],
+    [['user', undefined], 'unsupported:user'], [user([null]), 'unsupported:user'], [user([{ type: 'document', source: {} }]), 'unsupported:document'],
+  ];
+  for (const [record, expected] of cases) assert.deepEqual(shape(await itemsOf([record])), [expected], JSON.stringify(record));
+  for (const content of ['', ' \n\n', [], [{ type: 'text', text: '' }], [{ type: 'text', text: '\n' }, { type: 'text', text: '  ' }]]) assert.deepEqual(shape(await itemsOf([user(content)])), [], JSON.stringify(content));
+  for (const content of [[{ type: 'image' }], '@/a/notes.pdf', '.']) assert.deepEqual(shape(await itemsOf([user(content)])), ['user'], JSON.stringify(content));
+});
+
+test('a block sent with text that cannot be shown is named on the bubble, never dropped in silence', async () => {
+  const [item] = await itemsOf([user([{ type: 'document', source: {} }, { type: 'text', text: 'see the file' }])]);
+  assert.deepEqual([item.k, item.text, item.unread], ['user', 'see the file', 'document']);
+  const [plain] = await itemsOf([user([{ type: 'image' }, { type: 'text', text: 'x' }])]);
+  assert.equal(plain.unread, undefined);
+});
+
+test('a reply: blank text draws nothing, content that cannot be read is an unsupported item, never an empty reply', async () => {
+  for (const content of ['', '\n\n', [], [{ type: 'text', text: '' }], [{ type: 'text', text: ' \n\n ' }]]) assert.deepEqual(shape(await itemsOf([assistant(content)])), [], JSON.stringify(content));
+  for (const content of [5, {}, [null], [{}], [{ type: 'text' }], [{ type: 'text', text: 7 }]]) assert.deepEqual(shape(await itemsOf([assistant(content)])), ['unsupported:assistant'], JSON.stringify(content));
+  assert.deepEqual(shape(await itemsOf([['assistant', undefined]])), ['unsupported:assistant']);
+  assert.deepEqual(shape(await itemsOf([assistant([{ type: 'text', text: '\n\nhi' }])])), ['assistant']);
+  // A blank that is not the whole content skips nothing: an empty file written, a blank first block followed by words.
+  assert.deepEqual(shape(await itemsOf([assistant([{ type: 'tool_use', id: 't1', name: 'Write', input: { file_path: '/w/repo/a', content: '' } }])])), ['tools']);
+  assert.deepEqual(shape(await itemsOf([assistant([{ type: 'text', text: '' }, { type: 'text', text: 'after' }])])), ['assistant']);
+});
+
+test('a picture named by path is found when a hidden block follows the message: the thumbnail reads the same text as the bubble', async () => {
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: [{ type: 'text', text: 'hi\n@/a/x.png' }, { type: 'text', text: '<system-reminder>r</system-reminder>' }] } });
+  const file = path.join(tempDir('view-text-'), `${SESSION}.jsonl`);
+  fs.writeFileSync(file, t.text_());
+  const s = new TranscriptSession({ file, cwd: '/w/repo' });
+  await s.refresh();
+  assert.equal((await s.window(0, 1)).items[0].images, 1);
+  const found = { mime: 'image/png', data: 'AAAA' };
+  assert.deepEqual(await s.imageOf(0, 1, async () => found), found);
+});

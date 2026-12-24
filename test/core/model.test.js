@@ -36,7 +36,7 @@ test('stateOf maps only its own end states: inherited object keys fall back to s
   assert.equal(m.stateOf({ kind: 'interactive', endState: 'failed' }), 'stopped');
   for (const endState of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf', '', 'DONE', undefined, null, 5]) {
     assert.equal(m.stateOf({ kind: 'interactive', endState }), 'saved', String(endState));
-    assert.doesNotThrow(() => m.stateIconOf({ kind: 'interactive', endState }), String(endState));
+    assert.doesNotThrow(() => m.iconNameOf({ kind: 'interactive', endState }), String(endState));
   }
 });
 
@@ -117,41 +117,14 @@ test('endStateOf classifies how a saved conversation ended: true and false cases
   assert.equal(m.stateOf({ kind: 'background', state: 'done', endState: 'failed' }), 'done');
 });
 
-test('bullets per state', () => {
-  assert.deepEqual([m.STATES.panel.icon, m.STATES.panel.color], ['circle-filled', 'charts.blue']);
+test('relationOf words where a folder lies', () => {
   const f = [P('/w/repo')];
-  const icon = (s) => { const i = m.iconOf(s, f); return `${i.icon} ${i.color}`; };
-  const inside = bg({ state: 'done', pid: 1, cwd: P('/w/repo/sub') });
-  assert.equal(icon(inside), 'circle-filled charts.green');
-  assert.equal(icon({ ...inside, pid: undefined }), 'circle-outline charts.green');
-  assert.equal(icon(bg({ state: 'stopped' })), 'circle-outline familiar.failed');
-  assert.equal(icon(bg({ state: 'blocked' })), 'circle-outline familiar.needsInput');
-  assert.equal(icon(bg({ state: 'blocked', pid: 2 })), 'circle-filled familiar.needsInput');
-  assert.equal(icon(bg({ state: 'working', pid: 2 })), 'loading~spin charts.blue');
-  assert.equal(icon({ ...inside, cwd: P('/w/repo2') }), 'circle-filled familiar.otherFolder');
-  assert.equal(icon({ ...inside, cwd: P('/w') }), 'circle-filled charts.purple');
-  assert.equal(icon({ ...inside, cwd: P('/w'), pid: undefined }), 'circle-outline charts.purple');
   assert.equal(m.relationOf({ cwd: P('/w/repo/x') }, f), 'inside');
   assert.equal(m.relationOf({ cwd: P('/w') }, f), 'overlap');
   assert.equal(m.relationOf({ cwd: P('/') }, f), 'overlap');
   assert.equal(m.relationOf({ cwd: P('/w/repo2') }, f), 'outside');
   assert.equal(m.relationOf({ cwd: P('/x') }, [P('/w/a'), P('/x/b')]), 'overlap');
   assert.equal(m.relationOf({ cwd: P('/w/repo2') }, []), 'inside');
-  assert.equal(icon(bg({ state: 'blocked', pid: 2 })).split(' ')[1], 'familiar.needsInput');
-  assert.equal(icon({ ...inside, cwd: P('/elsewhere'), pid: undefined }), 'circle-outline familiar.otherFolder');
-  assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo') }), 'circle-filled foreground');
-  assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo'), endState: 'failed' }), 'circle-outline familiar.failed');
-  assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo'), endState: 'done' }), 'circle-outline charts.green');
-  assert.equal(m.iconOf(inside, []).color, 'charts.green');
-  // stateIconOf ignores the folder: the colour of the state, and a ring once the process is gone (Background and Archived use it)
-  for (const cwd of [P('/w/repo/sub'), P('/w'), P('/w/repo2')]) {
-    assert.equal(`${m.stateIconOf({ ...inside, cwd }).icon} ${m.stateIconOf({ ...inside, cwd }).color}`, 'circle-filled charts.green', cwd);
-    assert.equal(`${m.stateIconOf({ ...inside, cwd, pid: undefined }).icon} ${m.stateIconOf({ ...inside, cwd, pid: undefined }).color}`, 'circle-outline charts.green', cwd);
-  }
-  assert.equal(m.stateIconOf(bg({ state: 'stopped', cwd: P('/elsewhere') })).color, 'familiar.failed');
-  assert.deepEqual(m.stateIconOf(undefined), m.STATES.saved);
-  assert.equal(m.iconOf({ kind: 'interactive', inPanel: true }, [P('/w/repo')]).color, 'charts.blue');
-  assert.deepEqual([m.STATES.saved.icon, m.STATES.saved.color], ['circle-filled', 'foreground']);
 });
 
 test('sorting: natural name order by default, last active on request', () => {
@@ -173,13 +146,13 @@ test('sorting: natural name order by default, last active on request', () => {
   const st = [
     { name: 'z-done', kind: 'background', state: 'done', pid: 1 },
     { name: 'a-saved', sessionId: 's' },
-    { name: 'b-wait', kind: 'background', state: 'blocked' },
+    { name: 'b-wait', kind: 'background', state: 'blocked', pid: 1 },
     { name: 'a-fail', kind: 'background', state: 'failed' },
-    { name: 'a-wait', kind: 'background', state: 'blocked' },
+    { name: 'a-wait', kind: 'background', state: 'blocked', pid: 1 },
     { name: 'panel', kind: 'interactive', inPanel: true },
   ];
-  assert.deepEqual([...st].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-wait', 'b-wait', 'a-fail', 'panel', 'z-done', 'a-saved']);
-  assert.deepEqual([...st].sort(m.comparator('statusDesc')).map((x) => x.name)[0], 'a-saved');
+  assert.deepEqual([...st].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-wait', 'b-wait', 'a-fail', 'z-done', 'a-saved', 'panel'], 'a chat-panel row sorts by its own status');
+  assert.deepEqual([...st].sort(m.comparator('statusDesc')).map((x) => x.name)[0], 'panel');
 });
 
 test('describe and tooltip', () => {
@@ -195,23 +168,24 @@ test('tooltipRows: a title and aligned fields in a fixed order; empty fields are
     lastActivity: NOW - 5 * MIN, firstPrompt: '  Fix the login\nsecond line', summary: 'Checking the tests',
   }), NOW);
   assert.equal(full.title, 'acme/research: claude');
-  assert.deepEqual(full.rows.map(([k]) => k), ['State', 'Folder', 'Session id', 'Job id', 'Process', 'Last active', 'Started', 'Prompt', 'Summary']);
+  assert.deepEqual(full.rows.map(([k]) => k), ['State', 'Claude Code panel', 'Folder', 'Session id', 'Job id', 'Process', 'Last active', 'Started', 'Prompt', 'Summary']);
   const by = Object.fromEntries(full.rows);
-  assert.equal(by.State, 'In chat panel', 'open in another window');
+  assert.equal(by.State, 'Running', 'open in another window: the row shows its own status');
+  assert.equal(by['Claude Code panel'], 'open');
   assert.equal(by.Folder, P('/w/repo'));
   assert.equal(by.Process, 'pid 7 (another VS Code window)');
   assert.match(by['Last active'], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(0m ago\)$/, 'working = now');
   assert.match(by.Started, /^\d{4}-\d{2}-\d{2} /);
   assert.equal(by.Prompt, 'Fix the login');
   const bare = m.tooltipRows({ sessionId: SID, name: 'x' }, NOW);
-  assert.deepEqual(bare.rows, [['State', 'Saved conversation'], ['Session id', SID], ['Process', 'not running']], 'no folder, job id, times, prompt or summary');
+  assert.deepEqual(bare.rows, [['State', 'Idle: saved conversation'], ['Session id', SID], ['Process', 'not running']], 'no folder, job id, times, prompt or summary');
   assert.deepEqual(m.tooltipRows({}, NOW).rows.map(([k]) => k), ['State', 'Process']);
 });
 
 test('stateCounts: per state, most urgent first, absent states left out', () => {
   assert.deepEqual(m.stateCounts([]), []);
-  const rows = [bg({ state: 'done' }), bg({ state: 'working' }), bg({ state: 'done' }), bg({ state: 'blocked' }), { sessionId: 's' }, { kind: 'interactive', inPanel: true }, bg({ state: 'failed' })];
-  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['stopped', 1], ['working', 1], ['in chat panel', 1], ['done', 2], ['saved', 1]]);
+  const rows = [bg({ state: 'done' }), bg({ state: 'working' }), bg({ state: 'done' }), bg({ state: 'blocked', pid: 1 }), { sessionId: 's' }, { kind: 'interactive', inPanel: true }, bg({ state: 'failed' })];
+  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['killed', 1], ['running', 1], ['done', 2], ['idle', 2]]);
 });
 
 test('isInside and canOpenInPanel: true and false positives', () => {
@@ -272,30 +246,44 @@ test('backgroundForTab and dedupeBySession', () => {
 });
 
 test('argv builders never let text become a flag', () => {
-  assert.deepEqual(m.newSessionArgs('-x', ' n '), ['--bg', '--name', 'n', '--', '-x']);
+  assert.deepEqual(m.newSessionArgs('-x', ' n '), ['--bg', '--name=n', '--', '-x']);
   assert.deepEqual(m.newSessionArgs('--dangerously-skip-permissions'), ['--bg', '--', '--dangerously-skip-permissions']);
-  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: 'n' }), ['--resume', SID, '--bg', '--name', 'n']);
+  assert.deepEqual(m.newSessionArgs(), ['--bg'], 'no prompt: the session starts idle and waits for its first message');
+  assert.deepEqual(m.newSessionArgs('', 'n'), ['--bg', '--name=n', '--', ''], 'an empty text keeps the separator (corpus empty-prompt-keeps-separator)');
+  assert.deepEqual(m.newSessionArgs(undefined, undefined), ['--bg']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: 'n' }), ['--resume', SID, '--bg', '--name=n']);
   assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID }, 'go'), ['--resume', SID, '--bg', '--', 'go']);
   assert.deepEqual(m.renameArgs(SID, '  acme/billing:\n ap '), ['--resume', SID, '--bg', '--', '/rename acme/billing: ap']);
   assert.deepEqual(m.renameArgs(SID, '--dangerously-skip-permissions'), ['--resume', SID, '--bg', '--', '/rename --dangerously-skip-permissions']);
 });
 
-test('argv builders reject a name that starts with a dash and ids that are not UUIDs', () => {
-  assert.throws(() => m.newSessionArgs('p', '--dangerously-skip-permissions'), /start with/);
-  assert.throws(() => m.newSessionArgs('p', '  -p'), /start with/);
-  assert.throws(() => m.moveToBackgroundArgs({ sessionId: SID, name: '-x' }), /start with/);
+test('argv builders pass a name that starts with a dash or holds = as one --name= element, whole, and reject ids that are not UUIDs', () => {
+  assert.deepEqual(m.newSessionArgs('p', '--dangerously-skip-permissions'), ['--bg', '--name=--dangerously-skip-permissions', '--', 'p']);
+  assert.deepEqual(m.newSessionArgs('p', '  -p'), ['--bg', '--name=-p', '--', 'p']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: '-x=y' }), ['--resume', SID, '--bg', '--name=-x=y']);
+  const long = 'x'.repeat(5000);
+  assert.deepEqual(m.newSessionArgs('p', long), ['--bg', `--name=${long}`, '--', 'p']);
+  assert.deepEqual(m.renameArgs(SID, long), ['--resume', SID, '--bg', '--', `/rename ${long}`]);
+  for (const blank of ['', '   ', '\n', null, undefined, '\u202e\u0007']) {
+    assert.deepEqual(m.newSessionArgs('p', blank), ['--bg', '--', 'p'], JSON.stringify(blank));
+    assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: blank }), ['--resume', SID, '--bg'], JSON.stringify(blank));
+    assert.throws(() => m.renameArgs(SID, blank), /name cannot be empty/, JSON.stringify(blank));
+  }
+  assert.throws(() => m.renameArgs('u', ''), /session id/, 'the session id is checked before the name');
   for (const bad of ['u', '-p', '../x', `${SID} --x`, undefined]) {
     assert.throws(() => m.moveToBackgroundArgs({ sessionId: bad }), /session id/, String(bad));
     assert.throws(() => m.renameArgs(bad, 'n'), /session id/, String(bad));
   }
 });
 
-test('cleanName: one clean line of at most 200 characters', () => {
+test('cleanName: one clean line, never cut', () => {
   assert.equal(m.cleanName('\n'), '');
   assert.equal(m.cleanName('a\u001b[31m\r\nb\u202ec'), 'a[31m bc');
   assert.equal(m.cleanName('x'.repeat(200)).length, 200);
-  assert.equal(m.cleanName('x'.repeat(201)).length, 200);
-  assert.equal(m.cleanName('😀'.repeat(150)).length, 200);
+  assert.equal(m.cleanName('x'.repeat(201)).length, 201);
+  assert.equal(m.cleanName('x'.repeat(5000)).length, 5000);
+  assert.equal(m.cleanName('😀'.repeat(150)), '😀'.repeat(150));
+  assert.equal(m.cleanName('--dangerously-skip-permissions'), '--dangerously-skip-permissions');
   assert.equal(m.cleanName(null), '');
   assert.equal(m.cleanName('日本語 \u0007 テスト'), '日本語 テスト');
 });
@@ -486,6 +474,17 @@ test('isRunningJob: a process id, or a working or blocked state without one, on 
   assert.equal(m.isRunningJob(undefined), false);
 });
 
+test('isWorkingJob: only a running background row whose live state is working, whatever the panel flags say', () => {
+  assert.equal(m.isWorkingJob(bg({ state: 'working' })), true);
+  assert.equal(m.isWorkingJob(bg({ pid: 5, state: 'working', inPanel: true })), true, 'a row open in a panel still works');
+  assert.equal(m.isWorkingJob(bg({ pid: 5, status: 'busy' })), true);
+  assert.equal(m.isWorkingJob(bg({ state: 'blocked' })), false, 'waiting is not working');
+  assert.equal(m.isWorkingJob(bg({ pid: 5, state: 'done' })), false);
+  assert.equal(m.isWorkingJob(bg({ state: 'done' })), false);
+  assert.equal(m.isWorkingJob({ kind: 'interactive', pid: 5, state: 'working' }), false, 'a saved or interactive row is not a live job');
+  assert.equal(m.isWorkingJob(undefined), false);
+});
+
 test('isArchived never archives a job that is working or blocked, even without a process id', () => {
   const old = { updatedAt: NOW - 400 * DAY, startedAt: NOW - 400 * DAY };
   assert.equal(m.isArchived(bg({ ...old, state: 'done' }), {}, 14, NOW), true);
@@ -495,7 +494,7 @@ test('isArchived never archives a job that is working or blocked, even without a
 });
 
 test('stateWord: needs input and failed in words; other states none', () => {
-  assert.equal(m.stateWord(bg({ state: 'blocked' })), 'needs input');
+  assert.equal(m.stateWord(bg({ state: 'blocked', pid: 1 })), 'needs input');
   assert.equal(m.stateWord(bg({ state: 'failed' })), 'failed');
   assert.equal(m.stateWord({ sessionId: 's', endState: 'failed' }), 'failed');
   assert.equal(m.stateWord({ sessionId: 's', endState: 'waiting' }), 'needs input');
@@ -517,9 +516,9 @@ test('agoWords: minutes, hours and days in words, singular at one', () => {
 test('accessibleLabel starts with the visible label and names state, process, folder relation, sub-folder and age', () => {
   const s = bg({ name: 'Fix login bug', state: 'blocked', pid: 7, cwd: P('/x/y'), updatedAt: NOW - 5 * MIN });
   assert.equal(m.accessibleLabel(s, { folders: [P('/w/repo')], subpath: 'src/api', now: NOW }), 'Fix login bug, needs input, process running, folder not open in this window, in src/api, last active 5 minutes ago');
-  assert.equal(m.accessibleLabel(bg({ name: 'A', state: 'done', cwd: P('/w/repo') }), { folders: [P('/w/repo')], now: NOW }), 'A, completed, no process, last active 5 minutes ago');
-  assert.match(m.accessibleLabel(bg({ name: 'B', state: 'done', cwd: P('/w') }), { folders: [P('/w/repo')], now: NOW }), /^B, completed, no process, parent folder of this window's folder, last active 5 minutes ago$/);
-  assert.equal(m.accessibleLabel({ sessionId: 's', name: 'C' }, { now: NOW }), 'C, saved conversation, no process');
+  assert.equal(m.accessibleLabel(bg({ name: 'A', state: 'done', cwd: P('/w/repo') }), { folders: [P('/w/repo')], now: NOW }), 'A, done, no process, last active 5 minutes ago');
+  assert.match(m.accessibleLabel(bg({ name: 'B', state: 'done', cwd: P('/w') }), { folders: [P('/w/repo')], now: NOW }), /^B, done, no process, parent folder of this window's folder, last active 5 minutes ago$/);
+  assert.equal(m.accessibleLabel({ sessionId: 's', name: 'C' }, { now: NOW }), 'C, idle, no process');
 });
 
 test('tooltip values longer than 120 characters end in an ellipsis and stay 120 long', () => {
@@ -611,7 +610,7 @@ test('B3: an interrupt is its own end state, never failed; ordinary prompts and 
   assert.equal(m.endStateOf(L(a(text('[Request interrupted by user]')))), 'done', 'an assistant record is never an interrupt');
 });
 
-test('B3: interrupted and rewound across STATES, icon, state word, labels, counts and the status sort', () => {
+test('B3: interrupted and rewound across STATES, bullet, state word, labels, counts and the status sort', () => {
   const folders = [P('/w/repo')];
   const interrupted = { sessionId: 'i', cwd: P('/w/repo'), endState: 'interrupted', name: 'b-int' };
   const failed = { sessionId: 'f', cwd: P('/w/repo'), endState: 'failed', name: 'a-fail' };
@@ -622,23 +621,41 @@ test('B3: interrupted and rewound across STATES, icon, state word, labels, count
   assert.equal(m.stateOf({ ...rewound, inPanel: true }), 'panel', 'open in a panel wins');
   assert.equal(m.stateOf({ ...rewound, rewoundTo: '' }), 'stopped', 'an empty mark is no mark');
   assert.equal(m.stateOf({ kind: 'background', state: 'failed', rewoundTo: SID }), 'stopped', 'only saved conversations are rewound');
-  const icon = (s) => { const i = m.iconOf(s, folders); return `${i.icon} ${i.color}`; };
-  assert.equal(icon(interrupted), 'circle-outline foreground');
-  assert.equal(icon(rewound), 'circle-outline descriptionForeground');
+  const icon = (s) => m.iconNameOf(s, { folders });
+  assert.equal(icon(interrupted), 'root-idle');
+  assert.equal(icon(rewound), 'root-archived');
   assert.notEqual(icon(interrupted), icon(failed));
   assert.equal(m.stateWord(interrupted), 'interrupted');
   assert.equal(m.stateWord(rewound), 'rewound');
   assert.equal(m.stateWord(failed), 'failed');
   assert.equal(m.stateWord(saved), '');
-  assert.match(m.accessibleLabel(interrupted, { folders, now: NOW }), /^b-int, interrupted by you, no process/);
-  assert.match(m.accessibleLabel(rewound, { folders, now: NOW }), /^c-rew, rewound or forked, no process/);
-  assert.deepEqual(m.tooltipRows(rewound, NOW).rows[0], ['State', `Rewound or forked into a newer chat (${SID.slice(0, 8)})`]);
-  assert.deepEqual(m.tooltipRows(interrupted, NOW).rows[0], ['State', 'Interrupted by you']);
-  assert.deepEqual(m.tooltipRows(failed, NOW).rows[0], ['State', 'Stopped or failed']);
+  assert.match(m.accessibleLabel(interrupted, { folders, now: NOW }), /^b-int, idle, interrupted, no process/);
+  assert.match(m.accessibleLabel(rewound, { folders, now: NOW }), /^c-rew, archived, rewound, no process/);
+  assert.deepEqual(m.tooltipRows(rewound, NOW).rows[0], ['State', `Archived: rewound or forked into a newer chat (${SID.slice(0, 8)})`]);
+  assert.deepEqual(m.tooltipRows(interrupted, NOW).rows[0], ['State', 'Idle: interrupted by you']);
+  assert.deepEqual(m.tooltipRows(failed, NOW).rows[0], ['State', 'Killed: failed']);
   const rows = [saved, rewound, interrupted, failed];
-  assert.deepEqual(m.stateCounts(rows), [['stopped', 1], ['interrupted', 1], ['saved', 1], ['rewound', 1]]);
+  assert.deepEqual(m.stateCounts(rows), [['killed', 1], ['idle', 2], ['archived', 1]]);
   assert.deepEqual([...rows].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-fail', 'b-int', 'd-saved', 'c-rew']);
   assert.deepEqual([...rows].sort(m.comparator('statusDesc')).map((x) => x.name), ['c-rew', 'd-saved', 'b-int', 'a-fail']);
-  assert.ok(m.STATUS_ORDER.every((k) => m.STATES[k]), 'every sorted state has a look');
-  assert.deepEqual(Object.keys(m.STATES).sort(), [...m.STATUS_ORDER].sort());
+  assert.deepEqual(Object.keys(m.STATUSES).sort(), [...m.STATUS_ORDER].sort(), 'every status has a place in the sort');
+});
+
+test('shared corpus: a field of the wrong type counts as absent, and only objects are agent rows', () => {
+  const sup = { kind: 'background', sessionId: 'old', state: 'stopped', rewoundTo: 'new', continued: true };
+  assert.equal(m.stateOf(sup), 'rewound');
+  for (const continued of [1, 'true', 'yes', {}, []]) assert.equal(m.stateOf({ ...sup, continued }), 'stopped', JSON.stringify(continued));
+  for (const rewoundTo of [5, '', null, {}, ['new']]) assert.equal(m.stateOf({ ...sup, rewoundTo }), 'stopped', JSON.stringify(rewoundTo));
+  assert.deepEqual(m.parseAgents('[{"id":"a"},[],[{"id":"b"}],null,1,"x",true]'), [{ id: 'a' }]);
+});
+
+test('a blocked job whose process is gone is finished, not waiting for the user: idle, no state word, no notice (stateOf keeps the corpus value)', () => {
+  const exited = { kind: 'background', sessionId: 's', state: 'blocked' };
+  assert.equal(m.stateOf(exited), 'waiting');
+  assert.equal(m.needsUser(exited), false);
+  assert.equal(m.statusOf(exited), 'idle');
+  assert.equal(m.stateWord(exited), '');
+  for (const live of [{ ...exited, pid: 7 }, { ...exited, status: 'waiting' }, { ...exited, waitingFor: 'input needed' }]) {
+    assert.deepEqual([m.needsUser(live), m.statusOf(live), m.stateWord(live)], [true, 'input', 'needs input'], JSON.stringify(live));
+  }
 });

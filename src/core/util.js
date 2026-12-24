@@ -78,10 +78,16 @@ async function isOwnFolder(dir) {
 /**
  * Open `file` for reading and resolve its handle only when it is a regular file. Opened `O_NONBLOCK` and `O_NOFOLLOW` where the
  * platform has them (a FIFO would otherwise block a thread of the pool forever, a symbolic link is not followed), then checked
- * with fstat; anything else is closed and rejected with code `ENOTREG`. `fsApi` is `fs` or a stand-in with `promises.open`.
+ * with fstat; anything else is closed and rejected with code `ENOTREG`. Windows has no `O_NOFOLLOW`, so there a link is refused by
+ * `lstat` first (code `ELOOP`, as the open gives elsewhere). `fsApi` is `fs` or a stand-in with `promises.open`. `constants` is a test seam.
  */
-async function openRegular(file, fsApi = fs) {
-  const { O_RDONLY, O_NONBLOCK = 0, O_NOFOLLOW = 0 } = fs.constants;
+async function openRegular(file, fsApi = fs, constants = fs.constants) {
+  const { O_RDONLY, O_NONBLOCK = 0, O_NOFOLLOW = 0 } = constants;
+  if (!O_NOFOLLOW) {
+    // A stand-in without `lstat`, or a path that cannot be looked at, is left to `open`, which reports its own error.
+    const st = fsApi.promises.lstat && await fsApi.promises.lstat(file).catch(() => undefined);
+    if (st && st.isSymbolicLink()) throw Object.assign(new Error('a link is not followed'), { code: 'ELOOP' });
+  }
   const handle = await fsApi.promises.open(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
   try {
     if (!(await handle.stat()).isFile()) throw Object.assign(new Error('Not a regular file'), { code: 'ENOTREG' });
@@ -115,11 +121,13 @@ function createLimiter(limit) {
 /**
  * Lines of a UTF-8 file, optionally of the byte range `[start, end)`, without buffering a line longer than
  * `maxLineBytes`: such a line is skipped whole. `state.offset` is the byte offset just after the last line that ended
- * with a line break (a final line without one is yielded but not counted), so a later read can resume there.
+ * with a line break (a final line without one is yielded but not counted), so a later read can resume there; `state.skipped` says a line was left out.
  * Stops reading when the consumer stops. The file is opened by `openRegular` (no symbolic link, no FIFO) and its handle is
- * closed when the stream ends or the consumer stops. O(bytes) time, O(maxLineBytes + 64 KiB) space.
+ * closed when the stream ends or the consumer stops. `handle`: an `openRegular` handle of `file` the caller already has, closed the same way.
+ * `skipPrefix` (a Buffer): a line that starts with these bytes is passed over without being decoded or yielded (`state.offset` moves past it).
+ * O(bytes) time, O(maxLineBytes + 64 KiB) space.
  */
-async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end, state = {} } = {}) {
+async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end, state = {}, handle: opened, skipPrefix } = {}) {
   state.offset = start;
   if (end !== undefined && end <= start) return;
   const options = { start };
@@ -128,12 +136,14 @@ async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end,
   let carry = [];
   let carryBytes = 0;
   let skipping = false;
-  const handle = await openRegular(file);
+  const handle = opened || await openRegular(file);
   for await (const chunk of handle.createReadStream(options)) {
     let from = 0;
     for (let nl = chunk.indexOf(LF, from); nl >= 0; nl = chunk.indexOf(LF, from)) {
       const piece = chunk.subarray(from, nl);
-      if (!skipping && carryBytes + piece.length <= maxLineBytes) yield decodeLine([...carry, piece]);
+      if (!skipping && carryBytes + piece.length <= maxLineBytes) {
+        if (!skipPrefix || !startsWith(carry, piece, skipPrefix)) yield decodeLine([...carry, piece]);
+      } else if (!skipping) state.skipped = true;
       carry = [];
       carryBytes = 0;
       skipping = false;
@@ -148,11 +158,19 @@ async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end,
         carry = [];
         carryBytes = 0;
         skipping = true;
+        state.skipped = true;
       }
     }
     chunkStart += chunk.length;
   }
-  if (!skipping && carryBytes) yield decodeLine(carry);
+  if (!skipping && carryBytes && !(skipPrefix && startsWith(carry, carry[carry.length - 1], skipPrefix))) yield decodeLine(carry);
+}
+
+/** True when the line made of the pieces `carry` then `piece` starts with `prefix`. The pieces are joined only when the first is shorter than it. */
+function startsWith(carry, piece, prefix) {
+  let head = carry.length ? carry[0] : piece;
+  if (head.length < prefix.length && carry.length) head = Buffer.concat(carry[carry.length - 1] === piece ? carry : [...carry, piece]);
+  return head.length >= prefix.length && head.compare(prefix, 0, prefix.length, 0, prefix.length) === 0;
 }
 
 /** One line's pieces as text, without a trailing carriage return. */

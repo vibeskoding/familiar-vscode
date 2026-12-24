@@ -1,10 +1,10 @@
 ## Delete safely, restore any time
 
-**Delete…** (right-click a session) refuses while the session runs in a chat panel or in a terminal: close it there first. A session that runs as a background job is stopped by the same question (**Stop and Delete**). Then it shows what it will move.
+Clean up without worry: **Delete Session…** moves files to a trash. It erases nothing.
 
-It does not erase anything. The transcript, its session folder, the background job folder, the session environment, and its file history and tasks move to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default), with a `manifest.json`.
+Right-click a session. Delete shows what it will move and asks first. A session that runs as a background job is stopped by the same question (**Stop and Delete**); one open in a chat panel or a terminal is refused, so close it there first.
 
-Prompts may still appear in the CLI's up-arrow history, which Familiar does not edit.
+The transcript, its session folder, the background job folder, the session environment, and its file history and tasks move to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default), with a `manifest.json`. Prompts may still appear in the CLI's up-arrow history, which Familiar does not edit.
 
 Changed your mind? Bring it back:
 

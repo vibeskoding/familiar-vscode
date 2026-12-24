@@ -28,10 +28,25 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 52 commands and 13 settings', () => {
-  assert.equal(commandIds.length, 52);
-  assert.equal(new Set(commandIds).size, 52, 'command ids are unique');
-  assert.equal(settingKeys.length, 13);
+test('the manifest has 64 commands and 26 settings', () => {
+  assert.equal(commandIds.length, 64);
+  assert.equal(new Set(commandIds).size, 64, 'command ids are unique');
+  assert.equal(settingKeys.length, 26);
+});
+
+test('the only default keybinding is Find (Ctrl+F, Cmd+F on a Mac) for History, while a Familiar tab is active and has the focus; no webview brings its own find', () => {
+  assert.deepEqual(contributes.keybindings, [{
+    command: 'familiar.panel.history', key: 'ctrl+f', mac: 'cmd+f',
+    when: "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+  }]);
+  // VS Code's own find widget would answer the same key on top of History.
+  for (const source of sourceFiles()) assert.doesNotMatch(source, /enableFindWidget/);
+});
+
+test('the panel commands show in the palette only while a Familiar tab is active', () => {
+  for (const id of ['familiar.panel.focusComposer', 'familiar.panel.history']) {
+    assert.equal(contributes.menus.commandPalette.find((e) => e.command === id).when, "activeWebviewPanelId == 'familiar.panel'");
+  }
 });
 
 test('contributed commands equal the commands the extension registers', async () => {
@@ -189,8 +204,8 @@ test('Retry in Chat Panel is offered only on a row the chat panel refused (the .
   const command = contributes.commands.find((c) => c.command === 'familiar.openInChatPanel');
   assert.equal(command.title, 'Retry in Chat Panel');
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.openInChatPanel');
-  assert.equal(entry.when, 'viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/');
-  const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
+  assert.equal(entry.when, '(viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/) && config.familiar.officialPanel.enabled');
+  const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/\)/)[1]).test(value);
   for (const yes of ['projects.saved.retry', 'projects.saved.elsewhere.retry', 'search.saved.retry', 'background.bg.stopped.groupable.retry', 'projects.bg.running.elsewhere.retry']) assert.ok(shown(yes), yes);
   for (const no of ['projects.saved', 'projects.saved.elsewhere', 'background.bg.stopped.groupable', 'archived', 'archived.retry', 'projects.panelHere.retry', 'active.panelHere.retry', 'projects.folder', 'search.hit.retry']) assert.equal(shown(no), false, no);
 });

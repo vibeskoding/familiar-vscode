@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
+const statusIcons = require('./status-icons');
 const { listSignature, unitSignaturesAsync, sameUnits } = require('./render-signature');
 const { STALE, drain, drainAsync, mapSliced, sliceUsed } = require('./slices');
 
@@ -16,21 +17,26 @@ const KEY_SEPARATOR = '\u0000';
 /** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
 const newEpoch = () => crypto.randomBytes(EPOCH_BYTES).toString('base64url');
 
+// `inPanel`, `inOtherWindow` and `continued` are written only as the boolean `true` by our own code (`core/sources.js`,
+// `core/projects.js`), so the `src/vscode` files test them by truthiness; the strict rule (`model.isFlag`) governs the
+// model, where a row from `claude agents --json` could carry any type. `pid` is different: it comes from the CLI, so every
+// liveness decision in `src/vscode` uses `model.hasPid` (or `model.isRunningJob`, which adds the listed working state).
+
 /** The tooltip row that says which window a chat-panel session is open in: for the Chat Panel group and for panel rows of Background. */
 function windowRow(session, section) {
   const shown = section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow));
   return shown ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [];
 }
 
-/** Views whose bullets show the state colour only; the orange and purple folder bullets are for the other views (owner decision D3, 2026-12-21). */
-const STATE_COLOURED = new Set(['background', 'archived']);
-
 /**
- * The state word of a row's description. Colour must not carry a state alone (WCAG 1.4.1): needs input, failed, interrupted and
+ * The state word of a row's description. Colour must not carry a status alone (WCAG 1.4.1): needs input, failed, interrupted and
  * rewound have a word from the model; a job or conversation that stopped without failing gets `stopped`, so it is told from a
- * completed one (both are rings, green and red) by more than the colour.
+ * done one by more than the colour.
  */
 const stateWordOf = (session) => model.stateWord(session) || (model.stateOf(session) === 'stopped' ? 'stopped' : '');
+
+/** The word that marks a row whose session has a tab in Familiar's panel (the state colour icon stays; a word, so colour is not alone). */
+const FAMILIAR_TAG = 'Familiar';
 
 /**
  * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
@@ -38,17 +44,16 @@ const stateWordOf = (session) => model.stateWord(session) || (model.stateOf(sess
  * words, not by colour alone, and every row has a label for screen readers.
  */
 class SessionItem extends vscode.TreeItem {
-  constructor(session, section, folders, { opens = true, subpath = '', root, retry = false } = {}) {
+  constructor(session, section, folders, { opens = true, subpath = '', root, retry = false, familiar = false, archived = false, icons = statusIcons.fallback } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
-    const look = STATE_COLOURED.has(section) ? model.stateIconOf(session) : model.iconOf(session, folders);
     this.session = session;
     // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
     this.id = `${section}:${model.keyOf(session)}${session.kind === 'background' && session.id ? `:${session.id}` : ''}`;
     this.groupRoot = root;
-    this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
-    this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };
-    this.tooltip = tooltips.session(session, { extra: windowRow(session, section) });
-    this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
+    this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' '), familiar ? FAMILIAR_TAG : ''].filter(Boolean).join(' ');
+    this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath, familiar, archived }), role: 'treeitem' };
+    this.tooltip = tooltips.session(session, { folders, archived, extra: [...windowRow(session, section), ...(familiar ? [['Familiar panel', 'open in this window']] : [])] });
+    this.iconPath = icons(model.iconNameOf(session, { folders, archived }));
     this.contextValue = contextOf(session, section, folders, retry);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
   }
@@ -62,10 +67,10 @@ class SessionItem extends vscode.TreeItem {
  * while its process runs (Stop and Kill match that).
  */
 function contextOf(s, section, folders, retry = false) {
-  if (section === 'archived') return s.pid ? 'archived.running' : 'archived';
+  if (section === 'archived') return model.hasPid(s) ? 'archived.running' : 'archived';
   if (s.inPanel) return `${section}.panelHere`;
   if (s.inOtherWindow) return `${section}.panelOther`;
-  const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
+  const kind = s.kind === 'background' ? `${section}.bg.${model.hasPid(s) ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
   return `${model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind}${retry ? '.retry' : ''}${s.dismissing ? '.dismissing' : ''}`;
 }
 
@@ -246,7 +251,7 @@ class BaseProvider {
     const d = this.data;
     const state = typeof d.stateKey === 'function' ? d.stateKey() : JSON.stringify([d.store && d.store(), d.folders]);
     return [state, refId(d.sessions), refId(d.projects), d.agentsLoaded, d.projectsLoading, this.expandMode, this.generation, this.error, this.notice,
-      Math.floor(Date.now() / MS_PER_MINUTE), this.extraKey()].join(KEY_SEPARATOR);
+      Math.floor(Date.now() / MS_PER_MINUTE), statusIcons.highContrastLight(), this.extraKey()].join(KEY_SEPARATOR);
   }
 
   /**
@@ -346,11 +351,23 @@ class BaseProvider {
     return Boolean(this.data.retryable && this.data.retryable(s));
   }
 
+  /** True when `s` is open in a tab of this window's Familiar panel (the panel registry decides; it is not a state, see docs/chat-panel-decisions.md D-5). */
+  inFamiliar(s) {
+    return Boolean(this.data.inFamiliarPanel && this.data.inFamiliarPanel(s));
+  }
+
+  /** One session row of `section`: the image set, the tab mark and whether the session is archived come from the data. */
+  sessionItem(session, section, options = {}, store = this.data.store()) {
+    // Only background rows are ever archived (the Archived view lists no others).
+    const archived = isBackgroundRow(session) && Boolean(this.data.archived && this.data.archived(session, store));
+    return new SessionItem(session, section, this.data.folders, { icons: this.data.statusIcon, familiar: this.inFamiliar(session), archived, ...options });
+  }
+
   /** One session row of `section` for a folder group's item. */
   groupRow(section, g, { session, subpath }) {
-    return new SessionItem(session, section, this.data.folders, {
+    return this.sessionItem(session, section, {
       opens: section !== 'archived', subpath, root: g.unknown ? undefined : g.root, retry: section !== 'archived' && this.retryOf(session),
-    });
+    }, this.store);
   }
 
   /** The rows of folder group `g` in `section`: each shows its folder below the group's root first. A generator (time slices). */
@@ -380,8 +397,9 @@ class BaseProvider {
       const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, countText(g.count),
         () => this.groupRowsGen(g, section),
         folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr());
-      item.tooltip = tooltips.folder({ label: g.label, path: g.path, states: g.states });
-      item.accessibilityInformation = { label: folderGroupLabel(g), role: 'treeitem' };
+      const states = section === 'archived' ? [[model.STATUSES.archived.label.toLowerCase(), g.count]] : g.states;
+      item.tooltip = tooltips.folder({ label: g.label, path: g.path, states });
+      item.accessibilityInformation = { label: folderGroupLabel({ ...g, states }), role: 'treeitem' };
       // The batch actions apply to background jobs only: a session open in a chat panel is never stopped, removed or moved by them.
       item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session).filter(isBackgroundRow) };
       out.push(item);
@@ -436,7 +454,9 @@ class ProjectsProvider extends BaseProvider {
 
   *rootsGen() {
     if (this.data.projectsLoading && !this.data.projects.length) return [new vscode.TreeItem('Loading sessions…')];
-    this.aliases = this.data.store().alias;
+    // One store snapshot per render, also for the rows of folders built later.
+    this.store = this.data.store();
+    this.aliases = this.store.alias;
     // Every listed row, also a job whose removal is waiting: until `claude rm` runs it is still a running job, and Open or Attach
     // on its row must go through the hand-off guard instead of starting a second process on the conversation.
     const byId = new Map(this.data.sessions.filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
@@ -465,7 +485,7 @@ class ProjectsProvider extends BaseProvider {
     const open = this.data.sessions.filter(model.isOpenChat).sort(this.data.compare());
     if (!open.length) return undefined;
     const item = new NodeItem(this.nodeId('group:open'), 'Chat Panel', countText(open.length),
-      () => mapSliced(open, (s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
+      () => mapSliced(open, (s) => this.sessionItem(s, 'active')), 'projects.openGroup',
       this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr());
     item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
     item.accessibilityInformation = { label: `Chat Panel, group, ${open.length} session${open.length === 1 ? '' : 's'} open in a chat panel`, role: 'treeitem' };
@@ -478,12 +498,17 @@ class ProjectsProvider extends BaseProvider {
    */
   *childrenGen(node) {
     const folders = yield* mapSliced(node.folders, (f) => this.folderItem(f));
-    const sessions = yield* mapSliced(node.sessions, (s) => new SessionItem(s, 'projects', this.data.folders, { retry: this.retryOf(s) }));
+    const sessions = yield* mapSliced(node.sessions, (s) => this.sessionItem(s, 'projects', { retry: this.retryOf(s) }, this.store));
     return [...folders, ...sessions];
   }
 
   children(node) {
     return drain(this.childrenGen(node));
+  }
+
+  /** Familiar's mark for a folder that holds a session with a tab in Familiar's panel, else the plain folder. */
+  folderIcon(sessions) {
+    return this.data.chatPanelIcon && sessions.some((s) => this.inFamiliar(s)) ? this.data.chatPanelIcon : new vscode.ThemeIcon('folder');
   }
 
   folderItem(node) {
@@ -495,7 +520,7 @@ class ProjectsProvider extends BaseProvider {
     const sessions = allSessions(node);
     const running = sessions.some((s) => model.isRunningJob(s)) ? '.running' : '';
     const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, countText(model.countSessions(node)), () => this.childrenGen(node),
-      `projects.folder${alias ? '.aliased' : ''}${running}`, new vscode.ThemeIcon('folder'), this.expandedOr());
+      `projects.folder${alias ? '.aliased' : ''}${running}`, this.folderIcon(sessions), this.expandedOr());
     const states = model.stateCounts(sessions);
     item.tooltip = tooltips.folder({ label, path: node.path, states });
     item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), inside: model.isInside(node.path, this.data.folders), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };
@@ -504,7 +529,7 @@ class ProjectsProvider extends BaseProvider {
   }
 }
 
-/** Agent-view sessions and the sessions open in a chat panel, by folder, or by the user's own groups (Ungrouped last) in custom mode; archived ones left out. */
+/** Agent-view sessions and the sessions open in a chat panel, by folder, or by the user's own groups (Ungrouped last; a flat list while there is no group) in custom mode; archived ones left out. */
 class BackgroundProvider extends BaseProvider {
   constructor(data) {
     super();
@@ -514,15 +539,19 @@ class BackgroundProvider extends BaseProvider {
   /** One store snapshot per render: O(keys + sessions), not their product. */
   *rootsGen() {
     if (!this.data.agentsLoaded) return [loadingRow('background sessions')];
+    // Also the snapshot of the folder rows, built later.
     const store = this.data.store();
+    this.store = store;
     const live = withPanelRows(this.data.background().filter((s) => !this.data.archived(s, store)), this.data.panelRows());
     if (this.data.groupBy() === 'folder') return yield* this.folderNodesGen(live, 'background', store.alias);
+    // Without a group of the user's own there is nothing to tell apart: the sessions are listed directly, with no Ungrouped node.
+    if (!(store.groups || []).length) return yield* mapSliced(live.sort(this.data.compare()), (s) => this.sessionItem(s, 'background', { retry: this.retryOf(s) }, store));
     return yield* mapSliced(model.groupBackground(live, store, this.data.compare()), (g) => {
       // The batch actions apply to background jobs only, as for a folder group; a group has no folder on disk, so no path.
       const jobs = g.sessions.filter(isBackgroundRow);
       const item = new NodeItem(
         this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
-        () => mapSliced(g.sessions, (s) => new SessionItem(s, 'background', this.data.folders, { retry: this.retryOf(s) })),
+        () => mapSliced(g.sessions, (s) => this.sessionItem(s, 'background', { retry: this.retryOf(s) }, store)),
         customGroupContext(g.name, jobs), undefined, this.expandedOr());
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
       item.folder = { section: 'background', path: undefined, key: undefined, label: g.name, unknown: false, sessions: jobs };
@@ -541,10 +570,12 @@ class ArchivedProvider extends BaseProvider {
   /** One store snapshot per render: O(keys + sessions), not their product. */
   *rootsGen() {
     if (!this.data.agentsLoaded) return [loadingRow('archived sessions')];
+    // Also the snapshot of the folder rows, built later.
     const store = this.data.store();
+    this.store = store;
     const archived = this.data.background().filter((s) => this.data.archived(s, store));
     if (this.data.groupBy() === 'folder') return yield* this.folderNodesGen(archived, 'archived', store.alias);
-    return yield* mapSliced(archived.sort(this.data.compare()), (s) => new SessionItem(s, 'archived', this.data.folders, { opens: false }));
+    return yield* mapSliced(archived.sort(this.data.compare()), (s) => this.sessionItem(s, 'archived', { opens: false }, store));
   }
 }
 
@@ -562,8 +593,9 @@ class SearchProvider extends BaseProvider {
   }
 
   *rootsGen() {
+    const store = this.data.store();
     return yield* mapSliced(this.results, ({ session, hits, count }) => {
-      const item = new SessionItem(session, 'search', this.data.folders, { retry: this.retryOf(session) });
+      const item = this.sessionItem(session, 'search', { retry: this.retryOf(session) }, store);
       item.id = this.nodeId(item.id);
       item.collapsibleState = !hits.length ? vscode.TreeItemCollapsibleState.None
         : (this.expandedOr() ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
@@ -588,4 +620,4 @@ class SearchProvider extends BaseProvider {
   }
 }
 
-module.exports = { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider, withPanelRows };
+module.exports = { SessionItem, ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider, withPanelRows };

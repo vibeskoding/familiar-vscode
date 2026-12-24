@@ -20,6 +20,12 @@ const TOOL_CALL = /^(?:[A-Z]\w*|[a-z][\w-]*-[\w-]+)(?: \w+)?\(/;
 const TOOL_SUMMARY = /^(?:Running|Ran|Reading|Read|Searching|Searched|Listing|Listed|Writing|Wrote|Updating|Updated|Editing|Edited|Calling|Called|Fetching|Fetched)\b.*(?:…|\b(?:shell commands?|files?|patterns?|director(?:y|ies)|tools?)\b)/;
 /** The status row when its spinner glyph is between frames (`Thinking… (3s · …`). */
 const STATUS = /…\s*\(\d+(?:m \d+)?s\b/;
+/**
+ * The tag that ends the summary of a thinking block on the CLI's screen: the panel's preview once showed the text of a thinking record followed by
+ * ` · summary`, which no record holds (CLI 2.1.357, 2026-12-25; the screen itself was not captured). Such a block is the model's thinking, never
+ * reply text: the transcript draws thinking as its own row.
+ */
+const THINKING_SUMMARY = /(?:^|\s)· summary$/;
 /** A warning of the CLI, drawn above the input box in the indent of a reply. */
 const WARNING = /^\s*⚠/;
 /** The CLI draws its notices below a stretch of empty rows; rendered Markdown never has this many in a row. */
@@ -283,6 +289,7 @@ function parseReply(rows, width, previous, textWidth = width) {
   while (lines.length && (!lines[lines.length - 1] || TOOL_SUMMARY.test(lines[lines.length - 1].trim()))) lines.pop();
   const first = (lines[0] || '').trim();
   if (!first || TOOL_CALL.test(first) || TOOL_SUMMARY.test(first) || lines.some((line) => DIALOG.test(line))) return null;
+  if (THINKING_SUMMARY.test(lines[lines.length - 1].trim())) return null;
   return { lines, text: unwrap(lines, textWidth) };
 }
 

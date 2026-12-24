@@ -84,6 +84,12 @@ function commandSays(record) {
 const isQueueEntry = (record) => record.type === 'queue-operation' && record.operation === 'enqueue';
 
 /**
+ * What a queue entry of the CLI holds, as matchKey folds it, or undefined for any other record. The CLI writes one for a typed input it holds
+ * behind a turn, a slash command included (`content` is the text as typed: seen for /compact and skill commands, CLI 2.1.357, 2026-12-25).
+ */
+const queuedText = (record) => (record && isQueueEntry(record) && typeof record.content === 'string' ? matchKey(record.content) : undefined);
+
+/**
  * Number of prompt, command and queue records with a timestamp at or after `sinceMs`: a message sent then has arrived when this is above
  * 0. With `{ queued: false }` the queue entries do not count (a message sent while idle must show as a real user record). O(n).
  */
@@ -223,4 +229,4 @@ function sessionInfo(records, set) {
   };
 }
 
-module.exports = { matchKey, commandSays, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo, effortOnScreen, effortToldSince };
+module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo, effortOnScreen, effortToldSince };

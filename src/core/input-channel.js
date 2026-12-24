@@ -27,7 +27,7 @@ const ids = require('./ids');
 const probes = require('./input-probe');
 const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
-const { Claims, fromRecord, fromItem } = require('./delivery-match');
+const { Claims, fromRecord, fromItem, commandKey, commandFate } = require('./delivery-match');
 
 /**
  * How long a new attach settles before the first byte. Measured 2026-12-22 (Linux, CLI 2.1.348, 20 trials per value, pty harness): a paste is lost
@@ -79,6 +79,12 @@ const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor |
 // dialog) or reports `status: "waiting"`. `state: "blocked"` with `status: "idle"` and no `waitingFor` is the normal idle
 // session waiting for its next message (seen on CLI 2.1.348): typing into it is the whole point, so it is not "waiting".
 const isWaiting = (row) => Boolean(row) && (Boolean(row.waitingFor) || (Boolean(row.row) && row.row.status === 'waiting'));
+/**
+ * True while a turn runs, which is when the CLI would take a message into it or queue it. The job's `state` says so: a session whose turn has ended but that
+ * still runs background tasks or agents reads `state: done, status: busy` (observed with CLI 2.1.348, 2026-12-22); the CLI is then at its prompt and its
+ * queue has drained. The listing's own state counts such a session as working.
+ */
+const turnRunning = (row) => Boolean(row) && (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' : row.state === 'working');
 /** A key press that cannot be confirmed from outside gets this long to reach the CLI before its terminal is disposed (a paste takes 150 to 200 ms: spikes/io/REPORT.md). */
 const FLUSH_MS = 250;
 /** Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */
@@ -534,6 +540,13 @@ class InputChannel {
     return command && isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
   }
 
+  /** How the CLI took a command written while a turn ran: 'record', 'queued' (commandFate), 'dialog' (it opened a screen), or false (none yet). */
+  async commandTaken(sessionId, text, sentAt) {
+    const fate = commandFate(await this.records(sessionId), text, sentAt);
+    if (fate) return fate;
+    return isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
+  }
+
   /** Ctrl+U, then the row once more after the CLI took it: a prompt that opened meanwhile would take the paste's Enter as its answer. True when the paste may go. */
   async clearBox(sessionId, put) {
     put(frames.KEYS.clearLine);
@@ -565,11 +578,20 @@ class InputChannel {
       return how === 'dialog' ? { status: 'sent', dialogOpen: true } : { status: 'sent' };
     };
     if (queued) {
-      // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
-      await this.until(taken, CONFIRM_MS + drainMs(text), POLL_MS, sessionId);
-      // Some commands run at once while a turn works (/mcp); the others run when it ends, and their dialog is shown then.
-      if (how === 'dialog') return sent();
+      // Written once, never repeated; the terminal is kept until the CLI has taken it (or the window passes), then disposed by the caller.
+      // Some commands run at once while a turn works (/mcp, /rename); the others are queued and run when it ends, and their dialog is shown then.
+      const waitMs = (command ? 2 * CONFIRM_MS : CONFIRM_MS) + drainMs(text);
+      await this.until(command ? async () => (how = await this.commandTaken(sessionId, text, sentAt)) : taken, waitMs, POLL_MS, sessionId);
+      if (how === 'dialog' || (command && how === 'record')) return sent();
       entry.expectWorking = true;
+      if (command && !how) {
+        // Neither its record nor its queue entry: the CLI ran it at once and keeps no record of it, so no transcript item will ever settle it.
+        if (clientId) {
+          this.delivery.unrecorded(clientId);
+          this.undrawn.delete(clientId);
+        }
+        return { status: 'sent', recorded: false };
+      }
       if (command) entry.command = { clientId, looks: 0 };
       return { status: 'queued' };
     }
@@ -661,15 +683,21 @@ class InputChannel {
   }
 
   /**
-   * A Queued message of a session that no longer works cannot still be in the CLI's queue (it drains when the turn ends), so once it is older than
-   * QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions). O(queued).
+   * A Queued message of a session whose turn has ended cannot still be in the CLI's queue (it drains when the turn ends, background agents or not), so
+   * once it is older than QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions).
+   * A command left the queue too, and ran: it is Unrecorded, never Not sent, because a Retry would run it a second time. O(queued).
    */
   async settleQueued(sessionId) {
     const queued = this.delivery.queuedOf(sessionId).filter((q) => this.now() - q.sentAt >= QUEUE_STALE_MS);
     if (!queued.length) return;
     const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
-    if (row && (row.state === 'working' || isWaiting(row))) return;
-    for (const item of queued) this.delivery.failed(item.clientId);
+    if (turnRunning(row) || isWaiting(row)) return;
+    for (const item of queued) {
+      if (commandKey(item.text)) {
+        this.delivery.unrecorded(item.clientId);
+        this.undrawn.delete(item.clientId);
+      } else this.delivery.failed(item.clientId);
+    }
   }
 
   /** Apply the Sending timeout, match what the transcript shows and let go of stale queued messages; the panel calls this about once a second while any wait. */
@@ -973,5 +1001,5 @@ class InputChannel {
 }
 
 module.exports = {
-  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, ANSWER_CONFIRM_MS, ANSWER_MAX_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
+  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, ANSWER_CONFIRM_MS, ANSWER_MAX_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting, turnRunning,
 };

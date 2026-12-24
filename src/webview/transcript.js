@@ -63,6 +63,8 @@ const PINNED_PARTS = 2;
 /** How long a bubble that is Sent waits for its transcript message before it goes by itself; a command may leave no message at all. */
 const SENT_HOLD_MS = 10000;
 const COMMAND_HOLD_MS = 1500;
+/** A command the CLI ran and keeps no record of: its bubble says so this long, then goes (nothing in the transcript will replace it). */
+const UNRECORDED_HOLD_MS = 6000;
 /** How long a message that was jumped to stays highlighted (about 1.5 s), the name of its word highlight, the gap kept under the pinned bar and how many frames a jump waits for the item. */
 const JUMP_MS = 1500;
 const HIT_HIGHLIGHT = 'familiar-hit';
@@ -579,6 +581,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!copyReady()) return;
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
+    else if (state === 'unrecorded') line.textContent = t('trn.send.unrecorded');
     else if (state === 'failed') {
       line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
         h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
@@ -601,11 +604,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       return;
     }
     // Sent is not the moment to go: the bubble stays, its line cleared, until the transcript message that replaces it is drawn (`settled`).
-    if (state === 'sent') {
+    // Unrecorded has no such message: its line says so for a moment, then the bubble goes.
+    if (state === 'sent' || state === 'unrecorded') {
       if (!bubble) return;
       bubble.dataset.state = state;
       paintLine(bubble, clientId, state);
-      if (!sentTimers.has(clientId)) sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS));
+      const hold = state === 'unrecorded' ? UNRECORDED_HOLD_MS : /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS;
+      if (state === 'unrecorded' || !sentTimers.has(clientId)) {
+        clearTimeout(sentTimers.get(clientId));
+        sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), hold));
+      }
       return;
     }
     const created = !bubble;

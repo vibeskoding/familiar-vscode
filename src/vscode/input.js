@@ -10,6 +10,7 @@ const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { commandStamp } = require('../core/command-stamp');
 const { InputChannel } = require('../core/input-channel');
+const { heldBy } = require('../core/delivery-match');
 const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
@@ -301,28 +302,20 @@ class PanelInput {
   }
 
   /**
-   * The ids of `items` (`{ id, text, sentAt }`) whose prompt the whole transcript shows, one record per item: used once, after a reload, when the
-   * record may be far above the tail. A stream, O(file) time and one line of memory.
+   * The ids of `items` (`{ id, text, sentAt }`) whose prompt or command record the whole transcript shows (delivery-match.heldBy): used once,
+   * after a reload, when the record may be far above the tail. A stream, O(file) time and one line of memory.
    */
   async delivered(sessionId, items) {
     const found = new Set();
     const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS }).catch(() => undefined);
     const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: row && row.cwd });
     if (!file) return found;
-    const waiting = items.map((i) => ({ ...i, key: probes.matchKey(i.text) }));
+    const waiting = [...items];
     try {
       for await (const line of readLines(file)) {
         if (!waiting.length) break;
-        if (!line.includes('"user"') && !line.includes('"queued_command"')) continue;
-        for (const record of probes.parseTail(line)) {
-          if (probes.inputKind(record) !== 'prompt') continue;
-          const says = probes.matchKey(probes.userText(record));
-          // One record can hold several queued messages (the CLI joins them).
-          for (let at = waiting.length - 1; at >= 0; at -= 1) {
-            const w = waiting[at];
-            if (Date.parse(record.timestamp) >= w.sentAt && w.key && says.includes(w.key)) found.add(waiting.splice(at, 1)[0].id);
-          }
-        }
+        if (!line.includes('"user"') && !line.includes('"queued_command"') && !line.includes('"local_command"')) continue;
+        for (const record of probes.parseTail(line)) for (const item of heldBy(record, waiting)) found.add(item.id);
       }
     } catch {
       return found;

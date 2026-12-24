@@ -269,13 +269,14 @@ body.vscode-high-contrast .pinned-bar {
 /* ----- user bubble (LC-033, LC-045, LC-046) ----- */
 
 .tx-item.user {
-  --familiar-tx-user-pad: var(--familiar-tx-turn-gap);
+  --familiar-tx-user-pad: var(--familiar-tx-turn-end-gap);
   position: relative;
   padding-top: var(--familiar-tx-user-pad);
 }
 
-/* The 38 is the gap from a reply to a bubble. A sent message already holds the room of its row below its bubble, which is the whole gap to a
-   bubble that follows it (the next one, or the first waiting one: the tail is a sibling of the rows). Waiting bubbles are 10 apart. */
+/* A prompt sits the turn-end gap under what ends the turn before it. A sent message already holds the room of its row below its bubble, which with
+   the note gap is the whole gap to a bubble that follows it (the next one, or the first waiting one: the tail is a sibling of the rows). Waiting
+   bubbles are tx-user-gap apart. */
 .tx-item.user:not(.pending) + .tx-item.user,
 .tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
   --familiar-tx-user-pad: var(--familiar-tx-note-gap);
@@ -285,10 +286,10 @@ body.vscode-high-contrast .pinned-bar {
   --familiar-tx-user-pad: var(--familiar-tx-user-gap);
 }
 
-/* A reply's action row has its own room, so it counts toward the turn gap (LC-038). */
+/* A reply's action row has its own room (LC-038): the turn-end gap is counted from its glyphs, whose button holds room around them. */
 .tx-item.user.after-actions,
 .tx-spacer:has(.tx-rows > .tx-item.reply.acted:last-child) ~ .tx-tail > .tx-item.pending:first-child {
-  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-gap) - var(--familiar-tx-action-gap) - var(--familiar-tx-action-pitch));
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-action-glyph)) / 2);
 }
 
 .tx-item.reply {
@@ -1392,31 +1393,43 @@ button[data-act$='copy'][data-state='fade'] svg {
    same space between its text and the text around it as the paragraph gap does between two paragraphs. Quiet rows in a run follow each other on
    the row pitch. */
 .tx-item.group,
-.tx-item.notice {
+.tx-item.notice,
+.tx-item.note {
   padding-top: var(--familiar-tx-group-gap);
 }
 
-.tx-item:is(.group, .notice) + .tx-item:is(.group, .notice) {
+/* The working line and the compaction row are quiet rows too: one target high, the group gap above, nothing below. */
+.working,
+.compacting-row {
+  box-sizing: content-box;
+  min-height: var(--familiar-target-min);
+  padding-block: var(--familiar-tx-group-gap) 0;
+}
+
+.tx-item:is(.group, .notice, .note) + .tx-item:is(.group, .notice, .note),
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > :is(.working, .compacting-row):first-child {
   padding-top: 0;
 }
 
-.tx-item:is(.group, .notice) + .tx-item.reply,
-.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice):last-child) ~ .tx-tail > .tx-live:first-child {
+.tx-item:is(.group, .notice, .note) + .tx-item.reply,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .tx-live:first-child {
   padding-top: var(--familiar-tx-group-gap);
 }
 
 /* Prompt to answer and quiet row to the next prompt: the turn-end gap from the ink. The prompt's time row and a quiet row's room around its 13 px
    text count toward it; the half leading of a body line is (20 - 14) / 2. */
-.tx-item.user + .tx-item.reply {
+.tx-item.user + .tx-item.reply,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-live:first-child {
   padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-tx-body-line) - var(--familiar-chat-font-size)) / 2));
 }
 
-.tx-item.user + .tx-item:is(.group, .notice) {
+.tx-item.user + .tx-item:is(.group, .notice, .note),
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > :is(.working, .compacting-row):first-child {
   padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2));
 }
 
-.tx-item:is(.group, .notice) + .tx-item.user,
-.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice):last-child) ~ .tx-tail > .tx-item.pending:first-child {
+.tx-item:is(.group, .notice, .note) + .tx-item.user,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .tx-item.pending:first-child {
   --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2);
 }
 
@@ -1551,7 +1564,7 @@ span.del {
 }
 
 /* A finished open group: header centre to first row centre 25, one row pitch and the rows gap (LC-201 measured 31.0 on the looser scale before 2026-12-25). */
-.tx-item.group[data-state="done"] .group-head[aria-expanded="true"] {
+.tx-item.group[data-state="done"] .group-head {
   margin-block-end: var(--familiar-tx-group-rows-gap);
 }
 
@@ -1993,9 +2006,13 @@ span.del {
   display: flex;
   align-items: center;
   gap: var(--familiar-tx-chip-pad-x);
+  box-sizing: content-box;
   min-height: var(--familiar-tx-group-height);
-  padding-top: var(--familiar-tx-leadin-gap);
   color: var(--familiar-muted);
+}
+
+.user-unread {
+  padding-top: var(--familiar-tx-group-gap);
 }
 
 /* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
@@ -2136,8 +2153,6 @@ span.del {
   /* Work in progress is quiet like a tool row; the mark's colour carries it. */
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-quiet-size);
-  /* The same room above as between other blocks, whatever stands there (a bubble, a reply, its icons, a tool group, nothing). */
-  padding-block: var(--familiar-tx-block-gap) var(--familiar-tx-working-gap);
 }
 
 .working .verb {
@@ -2867,9 +2882,6 @@ body.link-mod .code-body .fpath[data-linked] {
   white-space: nowrap;
 }
 
-.compacting-row {
-  padding-block: var(--familiar-tx-system-pad);
-}
 
 /* A huge code block is laid out chunk by chunk, near the view only; a chunk is as wide as its longest line. */
 .code-chunk {

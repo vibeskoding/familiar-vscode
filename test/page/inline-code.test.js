@@ -214,14 +214,14 @@ for (const width of [320, 400, 600]) {
 }
 
 for (const width of [320, 400, 900]) {
-  test(`N-63, chip size: each line of a chip stays about the text box and the line keeps its 21 px pitch, at ${width} px`, { skip }, async () => {
+  test(`N-63, chip size: each line of a chip stays about the text box and the line keeps its 20 px pitch, at ${width} px`, { skip }, async () => {
     const page = await open(width, 'dark');
     try {
       const chips = await page.evaluate("[...document.querySelectorAll('.md p code.inline, .md li code.inline')].map((c) => ({ text: c.textContent, parts: [...c.getClientRects()].map((r) => r.height), body: parseFloat(getComputedStyle(c.parentElement).fontSize), line: parseFloat(getComputedStyle(c.parentElement).lineHeight) }))");
       assert.ok(chips.length >= 3, `chips found: ${chips.length}`);
       for (const c of chips) {
         assert.ok(c.parts.every((h) => h <= 1.2 * c.body), `a line of ${c.text.slice(0, 40)} is ${c.parts} px high over ${c.body} px text`);
-        assert.equal(c.line, 21);
+        assert.equal(c.line, 20);
       }
     } finally {
       await page.close();

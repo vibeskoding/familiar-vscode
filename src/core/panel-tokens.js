@@ -279,8 +279,7 @@ const SIZES = Object.freeze({
   'tx-working-elapsed-slot': '8ch',
   'tx-working-dot': '4px',
   'tx-working-dot-dim': '0.5',
-  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text; a notice is a quiet row (tx-group-gap above it), the compacting row keeps 7 above and below.
-  'tx-system-pad': '7px',
+  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text; a notice, the working line and the compacting row are quiet rows (tx-group-gap above them).
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',

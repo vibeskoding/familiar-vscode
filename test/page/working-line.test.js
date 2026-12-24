@@ -129,7 +129,7 @@ for (const width of WIDTHS) {
       const g = await page.evaluate(GEOMETRY);
       assert.equal(g.stopHint, 0, 'no keycap and no "to stop" text');
       assert.ok(Math.abs(g.elapsed.mid - g.verb.mid) <= 1, `timer centre ${g.elapsed.mid} against verb centre ${g.verb.mid}`);
-      assert.equal(g.working.height, 39, 'the line is the 10 px block gap, one 21 px text line and its 8 px gap');
+      assert.equal(g.working.height, 38, 'the line is the 10 px block gap, one 20 px text line and its 8 px gap');
       assert.equal(g.dot.width, 4);
       assert.ok(Number(g.dot.dim) >= 0.5, `the dots dim to ${g.dot.dim} at most`);
       assert.ok(g.elapsed.right <= g.working.right + SLACK, 'the timer stays inside the line');

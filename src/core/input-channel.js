@@ -791,13 +791,14 @@ class InputChannel {
       if (attempt) {
         // A second Esc on an idle empty prompt may open the rewind dialog: only when the turn still runs.
         const row = await this.row(sessionId, BEFORE_WRITE);
-        if (!row || row.state !== 'working') return 'stopped';
+        if (!turnRunning(row)) return 'stopped';
       }
       const at = this.now();
       this.write(got.entry, frames.KEYS.escape);
       const done = await this.until(async () => {
         const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
-        return probes.interruptedSince(await this.records(sessionId), at) || (row && row.state !== 'working');
+        // A turn that ended while background agents run reads `state: done, status: busy`: the stop is done, the agents go on.
+        return probes.interruptedSince(await this.records(sessionId), at) || (row && !turnRunning(row));
       }, STOP_RETRY_MS, POLL_MS);
       if (done) return 'stopped';
     }

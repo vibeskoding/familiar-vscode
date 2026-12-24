@@ -309,6 +309,43 @@ test('stop asks the channel; an unconfirmed stop says so', async () => {
   }
 });
 
+test('a second stop while one is under way joins it: one call to the channel, one note', async () => {
+  const { t, panel, input } = await open();
+  try {
+    let release;
+    input.stop = (sessionId) => {
+      input.calls.stop.push(sessionId);
+      return new Promise((resolve) => { release = () => resolve('unconfirmed'); });
+    };
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => input.calls.stop.length > 0, 'the stop');
+    panel.send({ v: 1, type: 'composer.stop' });
+    panel.send({ v: 1, type: 'composer.stop' });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(input.calls.stop.length, 1, 'the presses joined the stop under way');
+    release();
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.deepEqual(notices(panel), ['Stop was not confirmed. Try again']);
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => input.calls.stop.length === 2, 'a later press stops again');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a stop without an input channel says so instead of doing nothing', async () => {
+  const { t, panel, input } = await open();
+  try {
+    delete input.send;
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.deepEqual(notices(panel), ['No live session to send to']);
+    assert.equal(input.calls.stop.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
 const prompt = (mode, at) => ({ type: 'user', timestamp: new Date(at).toISOString(), permissionMode: mode, message: { content: 'hi' } });
 const modeOf = (panel) => panel.got('composer.session').at(-1);
 /** A mode click from the page; `answer` is what the user does with the host's question (the label of its button, or nothing). */

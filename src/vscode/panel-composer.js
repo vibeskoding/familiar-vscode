@@ -130,6 +130,8 @@ class ComposerState {
     this.facts = undefined;
     /** The transcript tail as the last read had it, and the auto-compact machine of this session (src/core/auto-compact.js). */
     this.records = [];
+    /** The stop under way (Stop, Esc): a press meanwhile joins it. */
+    this.stopping = undefined;
     this.auto = autoCompact.initial();
     this.autoTimer = undefined;
     /** Follows a compaction while the tab is hidden, when the footer's clock stands still. */
@@ -1115,9 +1117,22 @@ class PanelComposer {
     this.track();
   }
 
-  async stop(entry) {
+  /**
+   * Stop the turn (the Stop button, Esc). A press while a stop of the same tab is under way joins it, so a second Esc never writes a second Esc
+   * into a CLI that may be idle by then (Esc twice there opens its rewind dialog). A stop that cannot be made or confirmed says so.
+   */
+  stop(entry) {
+    const composer = this.state(entry);
+    if (!composer.stopping) composer.stopping = this.stopOnce(entry).finally(() => { composer.stopping = undefined; });
+    return composer.stopping;
+  }
+
+  async stopOnce(entry) {
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !this.active) return;
+    if (!sessionId || !this.active) {
+      this.note(entry, 'cmp.note.noLive');
+      return;
+    }
     const result = await this.input.stop(sessionId);
     if (result !== 'stopped') this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.stop');
     this.refresh(entry).catch(NOOP);

@@ -28,9 +28,9 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 71 commands and 27 settings', () => {
-  assert.equal(commandIds.length, 71);
-  assert.equal(new Set(commandIds).size, 71, 'command ids are unique');
+test('the manifest has 72 commands and 27 settings', () => {
+  assert.equal(commandIds.length, 72);
+  assert.equal(new Set(commandIds).size, 72, 'command ids are unique');
   assert.equal(settingKeys.length, 27);
 });
 
@@ -53,11 +53,16 @@ test('a link of a Familiar page adds Copy Link, or Copy Path and Copy Relative P
   }
 });
 
-test('the only default keybinding is Find (Ctrl+F, Cmd+F on a Mac) for History, while a Familiar tab is active and has the focus; no webview brings its own find', () => {
+test('the default keybindings: Find (Ctrl+F, Cmd+F on a Mac) for History, and Esc for the tab whose page lost the focus; both only while a Familiar tab is active; no webview brings its own find', () => {
   assert.deepEqual(contributes.keybindings, [{
     command: 'familiar.panel.history', key: 'ctrl+f', mac: 'cmd+f',
     when: "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+  }, {
+    // Esc of every other place keeps its job: a quick pick, a notification, a text editor, a view, a field, the webview's find.
+    command: 'familiar.panel.escape', key: 'escape',
+    when: "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationToastsVisible && !notificationCenterVisible && !webviewFindWidgetVisible",
   }]);
+  assert.equal(contributes.menus.commandPalette.find((e) => e.command === 'familiar.panel.escape').when, 'false', 'a key, not a palette command');
   // VS Code's own find widget would answer the same key on top of History.
   for (const source of sourceFiles()) assert.doesNotMatch(source, /enableFindWidget/);
 });

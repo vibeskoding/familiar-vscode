@@ -216,6 +216,23 @@ test('Stop sends Esc once more after 1 s when nothing changed, then reports unco
   channel.dispose();
 });
 
+test('Stop after the turn ended while background agents run (state done, status busy) is confirmed by the first Esc: no second Esc reaches the idle prompt', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  world.row.row = { state: 'working', status: 'busy' };
+  world.onEsc = () => { world.row.row = { state: 'done', status: 'busy' }; };
+  assert.equal(await channel.stop(SID), 'stopped');
+  assert.deepEqual(log.writes, [ESC]);
+  channel.dispose();
+});
+
+test('Stop writes no second Esc when the turn has ended by the retry, though the listing still counts the session as working (background agents)', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  world.row.row = { state: 'done', status: 'busy' };
+  assert.equal(await channel.stop(SID), 'stopped');
+  assert.deepEqual(log.writes, [ESC], 'one Esc: a second one on the idle prompt would be the CLI\'s double Esc');
+  channel.dispose();
+});
+
 test('Stop works even when a send is still in flight (it does not wait behind the write chain)', async () => {
   const { channel, log, world } = setup({ state: 'working' });
   world.onEsc = () => { world.row.state = 'done'; };

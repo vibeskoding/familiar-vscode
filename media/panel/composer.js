@@ -1727,8 +1727,56 @@
 
   /** Overlays that own Escape themselves: a dialog (history, side question), an approval card, the Bookmarks pane. */
   const OVERLAY = '[role="dialog"], .crd-card, #pane';
+  /** An Esc that VS Code's keybinding forwards (`composer.escape`) this soon (ms) after the page saw one itself is that same press. */
+  const SAME_PRESS_MS = 500;
+  /** When the last idle Esc was pressed (Date.now()), so the next one is the CLI's double Esc; undefined when none is armed. */
+  let escArmedAt;
+  /** When the page itself last saw an Esc keydown. */
+  let escSeenAt = -Infinity;
+  /** The draft a double Esc cleared: Up in the empty box brings it back, as the CLI keeps it in its history. */
+  let escDraft;
 
-  /** Ctrl or Cmd+K toggles the Command menu from anywhere on the page; Escape anywhere on the page closes the box's popover first, then stops the turn (FC-SND-05). */
+  /** A modal dialog of the page is shown (it owns Esc even when the focus is on the page's body). O(dialogs). */
+  const modalShown = () => [...document.querySelectorAll('[aria-modal="true"]')].some((d) => !d.closest('[hidden]') && (!d.getClientRects || d.getClientRects().length > 0));
+  const hasDraft = () => el.text.value.trim().length > 0 || visibleChips().length > 0;
+
+  /** The double Esc on a draft: the box is cleared as one step of its own undo (Ctrl+Z brings it back), and Up brings it back too. */
+  function clearDraft() {
+    escDraft = el.text.value;
+    el.text.focus();
+    el.text.select();
+    if (document.execCommand && document.execCommand('delete') && el.text.value === '') return;
+    el.text.value = '';
+    onInput();
+  }
+
+  /**
+   * One Esc press from the box, the page, or VS Code's keybinding when the page has no focus (`event` undefined), one layer per press: an open
+   * popover closes, a running turn stops (or the notice says why it cannot), and on an idle session a second press within DOUBLE_ESC_MS clears
+   * the draft or, with an empty box, opens the /rewind view. Returns the action taken (`logic.escapeAction`). O(dialogs).
+   */
+  function escape(event) {
+    const now = Date.now();
+    const target = event && event.target;
+    const action = logic.escapeAction({
+      popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: Boolean(event && event.repeat),
+      composing: Boolean(event && event.isComposing), handled: Boolean(event && event.defaultPrevented),
+      overlay: modalShown() || Boolean(target && target !== el.text && target.closest && target.closest(OVERLAY)),
+      hasText: hasDraft(), sinceArmed: escArmedAt === undefined ? undefined : now - escArmedAt,
+    });
+    // A held key and an ignored press leave the armed press as it was; anything else starts again.
+    if (action) escArmedAt = action === 'arm' ? now : undefined;
+    if (!action || action === 'arm') return action;
+    if (event) event.preventDefault();
+    if (action === 'close') closePop(true, true);
+    else if (action === 'stop') post('composer.stop');
+    else if (action === 'cannotStop') notice(t('cmp.note.stop.off'), 'error');
+    else if (action === 'clear') clearDraft();
+    else post('command.run', { name: 'rewind' });
+    return action;
+  }
+
+  /** Ctrl or Cmd+K toggles the Command menu from anywhere on the page; Esc anywhere on the page is `escape` (the box handles its own, FC-SND-05). */
   function onPageKey(event) {
     if (logic.isCommandChord(event)) {
       event.preventDefault();
@@ -1736,15 +1784,13 @@
       else openMenu();
       return;
     }
-    if (event.key !== 'Escape' || event.target === el.text) return;
-    const action = logic.escapeAction({
-      popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: event.repeat,
-      composing: event.isComposing, overlay: Boolean(event.target && event.target.closest && event.target.closest(OVERLAY)), handled: event.defaultPrevented,
-    });
-    if (!action) return;
-    event.preventDefault();
-    if (action === 'close') closePop(true, true);
-    else post('composer.stop');
+    if (event.key === 'Escape' && event.target !== el.text) escape(event);
+  }
+
+  /** Every key the page sees, before any handler: an Esc is noted (for `composer.escape`), any other key ends an armed Esc, as in the CLI. */
+  function onAnyKey(event) {
+    if (event.key === 'Escape') escSeenAt = Date.now();
+    else if (!MODIFIER_KEYS.includes(event.key)) escArmedAt = undefined;
   }
 
   /** Ctrl or Cmd+Enter: the typed text goes to the CLI at once; with an empty box the first held item does. */
@@ -1785,6 +1831,16 @@
     if (grown.start !== start || grown.end !== end) el.text.setSelectionRange(grown.start, grown.end, el.text.selectionDirection);
   }
 
+  /** Up in the empty box first brings back the draft a double Esc cleared (then Up walks the sent messages). Returns true when it took the key. */
+  function restoreCleared(event) {
+    if (event.key !== 'ArrowUp' || escDraft === undefined || el.text.value !== '' || event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return false;
+    event.preventDefault();
+    el.text.value = escDraft;
+    escDraft = undefined;
+    onInput();
+    return true;
+  }
+
   function onKeydown(event) {
     if (deleteToken(event)) return;
     const leave = leaveNext;
@@ -1793,6 +1849,7 @@
       popKey(event);
       return;
     }
+    if (restoreCleared(event)) return;
     // Up and Down walk through the messages this chat has sent (composer-recall.js); a popup that is open owns the arrows (handled above).
     if (recall && recall.key(event, { popup: Boolean(popKind) })) return;
     if (popKind === 'mention' || (popKind === 'menu' && logic.isSlashStart(el.text.value))) {
@@ -1818,13 +1875,14 @@
     } else if (event.key === 'Escape' && !session.working && isShell()) {
       // Esc leaves Shell state, as in the CLI; the command text stays.
       event.preventDefault();
+      escArmedAt = undefined;
       el.text.value = el.text.value.replace(/^(\s*)!/, '$1');
       onInput();
-    } else if (event.key === 'Escape' && session.working) {
-      event.preventDefault();
-      if (!event.repeat && !event.isComposing) post('composer.stop');
-    } else if (event.key === 'Escape' && !event.isComposing) {
-      leaveNext = true;
+    } else if (event.key === 'Escape') {
+      const action = escape(event);
+      if (action === 'arm') leaveNext = true;
+      // While the turn runs a held or composing Esc does nothing else in the box either.
+      else if (session.working) event.preventDefault();
     } else if (event.key === 'Tab' && event.shiftKey && !leave && session.modeNext && !session.modePending) {
       // Only when one step is possible, and not right after Esc (which hands the key back to the browser): otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
@@ -2129,6 +2187,10 @@
       }
     },
     'composer.focus': (msg) => (msg.onOpen ? focusOnOpen() : el.text.focus()),
+    // VS Code's Esc keybinding while the tab is active and the page has no focus (the tab title, the webview's frame): the same press as on the page.
+    'composer.escape': () => {
+      if (Date.now() - escSeenAt >= SAME_PRESS_MS) escape(undefined);
+    },
     // A slash command the host answers with one of the page's own controls.
     'command.open': (msg) => openControl(msg.target),
     'composer.focusView': (msg) => {
@@ -2228,6 +2290,7 @@
   el.send.addEventListener('click', () => !isOff(el.send) && send());
   el.queue.addEventListener('click', () => !isOff(el.queue) && send({ queue: true }));
   el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));
+  el.stop.title = t('cmp.stop.tip');
   el.add.addEventListener('click', () => post('composer.attach'));
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
@@ -2250,6 +2313,7 @@
   el.pop.addEventListener('keydown', popKey);
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
+  window.addEventListener('keydown', onAnyKey, true);
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });

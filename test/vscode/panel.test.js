@@ -461,6 +461,49 @@ test('plainLabel: a title cannot ask for an icon in a quick pick', () => {
 
 // ---------- keybinding commands ----------
 
+test('escapeActive (the Esc keybinding): the active tab whose page has no focus gets one Esc; a page with the focus handles its own; a page still being drawn stops a running turn from the host', async () => {
+  const t = setup();
+  try {
+    const first = await t.open(1);
+    const second = await t.open(2);
+    first.active = false;
+    second.webview.posted.length = 0;
+    second.send({ v: 1, type: 'panel.focus', focused: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(t.panels.escapeActive(), false, 'the page has the focus: it saw the key itself');
+    assert.equal(second.got('composer.escape').length, 0);
+    second.send({ v: 1, type: 'panel.focus', focused: false });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(t.panels.escapeActive(), true);
+    assert.equal(second.got('composer.escape').length, 1);
+    assert.equal(first.got('composer.escape').length, 0, 'the other tab is left alone');
+    const entry = [...t.panels.entries.values()].find((e) => e.panel.active);
+    const stops = [];
+    t.panels.composer.stop = async (e) => { stops.push(e); };
+    entry.ready = false;
+    entry.composer = entry.composer || {};
+    entry.composer.facts = { working: false, live: true, readOnly: false };
+    assert.equal(t.panels.escapeActive(), false, 'an idle session while the page is drawn: nothing to do');
+    for (const facts of [{ working: true, live: true, readOnly: true }, { working: true, live: false, readOnly: false }]) {
+      entry.composer.facts = facts;
+      assert.equal(t.panels.escapeActive(), false, JSON.stringify(facts));
+    }
+    entry.composer.facts = { working: true, live: true, readOnly: false };
+    assert.equal(t.panels.escapeActive(), true);
+    assert.deepEqual(stops, [entry]);
+    assert.equal(second.got('composer.escape').length, 1, 'nothing is posted to a page that is not up');
+    second.active = false;
+    assert.equal(t.panels.escapeActive(), false, 'no active Familiar tab');
+    const contexts = () => t.fake.state.executed.filter((c) => c[0] === 'setContext' && c[1] === 'familiar.panelActive').map((c) => c[2]);
+    assert.equal(contexts()[0], true, 'the keybinding\'s context key is set when a Familiar tab is active');
+    second.dispose();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(contexts().at(-1), false, 'and cleared when none is');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('focusActive: the active Familiar tab gets the focus message or the History toggle; no active tab gets nothing', async () => {
   const t = setup();
   try {

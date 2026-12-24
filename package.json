@@ -190,6 +190,11 @@
         "key": "ctrl+f",
         "mac": "cmd+f",
         "when": "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus"
+      },
+      {
+        "command": "familiar.panel.escape",
+        "key": "escape",
+        "when": "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationToastsVisible && !notificationCenterVisible && !webviewFindWidgetVisible"
       }
     ],
     "commands": [
@@ -247,6 +252,11 @@
       {
         "command": "familiar.panel.focusComposer",
         "title": "Focus the Message Box",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.panel.escape",
+        "title": "Esc in the Chat Panel: Close, Stop the Turn or Rewind",
         "category": "Familiar"
       },
       {
@@ -1044,6 +1054,10 @@
         {
           "command": "familiar.panel.history",
           "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.escape",
+          "when": "false"
         },
         {
           "command": "familiar.expandAll.projects",

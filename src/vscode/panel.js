@@ -217,6 +217,7 @@ class ChatPanels {
       })
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('panel.reload', (entry) => this.reloadPage(entry))
+      .on('panel.focus', (entry, msg) => { entry.pageFocused = msg.focused; })
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // Report Issue: the reporter of the extension (vscode/report.js) sets `this.reporter`; without one these do nothing.
@@ -726,10 +727,14 @@ class ChatPanels {
     });
     entry.listeners.push(
       panel.webview.onDidReceiveMessage((raw) => this.onMessage(entry, raw)),
-      panel.onDidChangeViewState((e) => this.onViewState(entry, e.webviewPanel.visible)),
+      panel.onDidChangeViewState((e) => {
+        this.syncActiveContext();
+        this.onViewState(entry, e.webviewPanel.visible);
+      }),
       panel.onDidDispose(() => this.drop(entry)),
     );
     this.entries.set(entry.key, entry);
+    this.syncActiveContext();
     this.needWatch.start();
     this.cards.attach(entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
@@ -771,6 +776,35 @@ class ChatPanels {
     const entry = [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
     if (!entry) return false;
     this.post(entry, panelProtocol.message(target === 'history' ? 'history.toggle' : 'composer.focus'));
+    return true;
+  }
+
+  /**
+   * The context key `familiar.panelActive` of the Esc keybinding: a Familiar tab is the active editor. VS Code's `activeWebviewPanelId` is an
+   * editor group value that the keybinding did not see with the focus on the tab title (e2e panel-stop-keys, VS Code 1.151.1, 2026-12-25). O(open tabs).
+   */
+  syncActiveContext() {
+    const active = [...this.entries.values()].some((e) => !e.disposed && e.panel.active);
+    if (active === this.activeContext) return;
+    this.activeContext = active;
+    Promise.resolve(vscode.commands.executeCommand('setContext', 'familiar.panelActive', active)).catch(NOOP);
+  }
+
+  /**
+   * The Esc keybinding: the active Familiar tab gets one Esc press when its page does not have the keyboard focus (the tab title, the webview's
+   * frame right after it was revealed); a page with the focus handles the key itself, so nothing is sent twice. Returns true when it acted. O(open tabs).
+   */
+  escapeActive() {
+    const entry = [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
+    if (!entry || (entry.ready && entry.pageFocused === true)) return false;
+    // The page is drawn anew each time the tab is shown (it keeps no context while hidden): until it is up, Esc stops a running turn from here.
+    if (!entry.ready) {
+      const facts = entry.composer && entry.composer.facts;
+      if (!facts || !facts.working || !facts.live || facts.readOnly) return false;
+      this.composer.stop(entry).catch(NOOP);
+      return true;
+    }
+    this.post(entry, panelProtocol.message('composer.escape'));
     return true;
   }
 
@@ -816,6 +850,7 @@ class ChatPanels {
     this.agentsPanes.onVisible(entry, visible);
     if (!visible) {
       entry.ready = false;
+      entry.pageFocused = false;
       entry.dirs = undefined;
       this.chat.closeHistory(entry);
       entry.poller.pause();
@@ -833,6 +868,7 @@ class ChatPanels {
     this.cards.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
+    this.syncActiveContext();
     if (!this.entries.size) this.needWatch.stop();
     if (this.onChange) this.onChange();
   }

@@ -292,15 +292,23 @@
   /** Whether a sent text begins a model turn the panel may promise (the working line before the CLI answers): not a slash command (it mostly runs locally) and not a shell line (`!`). */
   const startsTurn = (text) => !/^\s*[/!]/.test(String(text));
 
+  /** Two Esc presses this close together (ms) are the CLI's double Esc: clear the draft, or open rewind on an empty prompt. */
+  const DOUBLE_ESC_MS = 800;
+
   /**
-   * What Escape does at the page level, so a second press is never harmful: `'close'` when a popover of the box is open (it goes first), `'stop'`
-   * when the turn runs and can be stopped, else `''`. Nothing happens for a held key (`repeat`), while an input method is composing, when
-   * another overlay (a card, the Bookmarks pane, a dialog) holds the key, or when the key was already handled. O(1).
+   * What one Esc press does, one layer per press, as the CLI does it (interactive-mode docs, "Esc" and "Esc + Esc"): `'close'` when a popover of
+   * the box is open; while the turn runs `'stop'`, or `'cannotStop'` when this panel cannot stop it (it says so); when idle, a press within
+   * DOUBLE_ESC_MS of an armed one (`sinceArmed`, ms, undefined when none is armed) is `'clear'` with a draft in the box and `'rewind'` with an
+   * empty one, any other press `'arm'`. Nothing happens (`''`) for a held key (`repeat`), while an input method is composing, when another
+   * overlay (a card, the Bookmarks pane, a dialog) holds the key, or when the key was already handled. O(1).
    */
-  function escapeAction({ popOpen, working, canStop, repeat, composing, overlay, handled }) {
+  function escapeAction({ popOpen, working, canStop, repeat, composing, overlay, handled, hasText = false, sinceArmed }) {
     if (repeat || composing || overlay || handled) return '';
     if (popOpen) return 'close';
-    return working && canStop ? 'stop' : '';
+    if (working) return canStop ? 'stop' : 'cannotStop';
+    const second = Number.isFinite(sinceArmed) && sinceArmed >= 0 && sinceArmed <= DOUBLE_ESC_MS;
+    if (!second) return 'arm';
+    return hasText ? 'clear' : 'rewind';
   }
 
   /** The Command menu chord: Ctrl+K, or Cmd+K on a Mac, with no other modifier (so Ctrl+Shift+K and Alt+K stay with the editor). */
@@ -342,6 +350,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, contextNote, percentUsed, ringVisible, piePaths, busyArc, BUSY_ARC_PERCENT, BUSY_TRACK_OPACITY, WINDOW_MIN, WINDOW_MAX, parseWindowSize, windowArg, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
+    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, contextNote, percentUsed, ringVisible, piePaths, busyArc, BUSY_ARC_PERCENT, BUSY_TRACK_OPACITY, WINDOW_MIN, WINDOW_MAX, parseWindowSize, windowArg, compactBlocked, overflow, matches, escapeAction, DOUBLE_ESC_MS, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
   });
 }));

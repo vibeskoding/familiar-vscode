@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - With a Claude Code CLI version Familiar has not verified (the CLI updates itself), the once-per-version notice now says in one line which features are off and why: Rewind, the card buttons that type into a waiting session, and the line-by-line reply (Linux and macOS).
 - The chat panel's message box, the pinned prompt, the selection toolbar and the small menus over the text draw a faint hairline in Familiar's orange with a soft shadow, a step stronger while the box has focus, in place of the red or blue edge of the permission mode; the mode stays visible through its label and shield. The pinned prompt is frosted glass: the conversation shows softly through it. High contrast themes keep a solid border, an opaque fill and no blur.
+- Chat panel pickers (model, permission mode, cache lifetime): the check mark alone marks the current choice, with no fill, edge or accent bar, and the row a mouse opened on is not highlighted; hover still shows, and the keys show where they are. In the model picker the check sits at the row's middle and "Currently ..." is small and muted on the title line. The approvals popup puts the bypass note on its title line at the right ("Bypass mode: rarely asks", the full sentence in its tooltip and for screen readers); the key storage warning keeps a full line.
 
 ### Fixed
 

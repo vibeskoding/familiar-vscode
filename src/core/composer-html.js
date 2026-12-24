@@ -39,9 +39,11 @@ function composerHtml(t) {
       ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
-    <div class="crd-log" id="crd-log" role="dialog" aria-label="${esc(t('cmp.log'))}" tabindex="-1" hidden>
-      <p class="crd-log-title">${esc(t('cmp.log'))}</p>
-      <p class="crd-notice" id="crd-notice" hidden></p>
+    <div class="crd-log" id="crd-log" role="dialog" aria-label="${esc(t('cmp.log'))}" aria-describedby="crd-notice" tabindex="-1" hidden>
+      <div class="crd-log-head">
+        <p class="crd-log-title">${esc(t('cmp.log'))}</p>
+        <p class="crd-notice" id="crd-notice" hidden></p>
+      </div>
       <div class="crd-history" id="crd-history"></div>
       <p class="crd-log-empty" id="crd-log-empty">${esc(t('cmp.log.empty'))}</p>
     </div>

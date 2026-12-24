@@ -500,7 +500,10 @@ test('the mode note lives in the popup: the region above the composer stays hidd
   assert.deepEqual([page.region.hidden, button.hidden], [true, true]);
   page.init('bypass');
   assert.equal(page.ids['crd-notice'].hidden, false);
-  assert.equal(page.ids['crd-notice'].textContent, 'Bypass mode: Claude Code rarely asks, but a request can still appear here');
+  // On the title line: the short words show; the sentence is the tooltip and the screen reader's text, the short words hidden from it.
+  const notice = page.ids['crd-notice'];
+  assert.deepEqual([notice.byClass('crd-notice-text')[0].textContent, notice.byClass('crd-notice-text')[0].attrs['aria-hidden'], notice.title, notice.byClass('cmp-sr')[0].textContent, notice.attrs['data-short']],
+    ['Bypass mode: rarely asks', 'true', 'Bypass mode: Claude Code rarely asks, but a request can still appear here', 'Bypass mode: Claude Code rarely asks, but a request can still appear here', 'true']);
   assert.deepEqual([page.region.hidden, button.hidden], [true, false], 'the note alone takes no room above the composer');
   assert.equal(page.ids['cmp-log-count'].hidden, true, 'a standing mode note is no news');
   page.upsert(permission(1));
@@ -514,7 +517,11 @@ test('the mode note lives in the popup: the region above the composer stays hidd
   page.init('none');
   assert.deepEqual([page.region.hidden, button.hidden], [true, true]);
   page.host({ v: V, type: 'card.notice', notice: 'bypass' });
-  assert.equal(page.ids['crd-notice'].textContent, 'Bypass mode: Claude Code rarely asks, but a request can still appear here');
+  assert.equal(page.ids['crd-notice'].title, 'Bypass mode: Claude Code rarely asks, but a request can still appear here');
+  // The warning has no short form: its full sentence shows on a line of its own, with no tooltip and nothing hidden from a screen reader.
+  page.host({ v: V, type: 'card.notice', notice: 'nokey' });
+  assert.deepEqual([page.ids['crd-notice'].textContent, page.ids['crd-notice'].title, page.ids['crd-notice'].byClass('cmp-sr').length, 'data-short' in page.ids['crd-notice'].attrs],
+    ['Approvals are unavailable on this machine: the system key storage did not answer', '', 0, false]);
   page.host({ v: V, type: 'card.notice', notice: 'evil' });
   assert.equal(button.hidden, true, 'an unknown notice is none');
 });

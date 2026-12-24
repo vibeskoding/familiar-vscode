@@ -271,7 +271,10 @@ test('no strip above the composer: the old "allow Familiar" notice is gone in ev
       assert.equal(await page.evaluate("document.body.textContent.includes('once you allow Familiar')"), false);
     }
     await page.post({ type: 'card.init', notice: 'bypass' });
-    assert.equal(await page.evaluate("document.getElementById('crd-notice').textContent"), 'Bypass mode: Claude Code rarely asks, but a request can still appear here');
+    // The popup's title line shows the short words; the full sentence is the tooltip and what a screen reader reads (owner, 2026-12-24).
+    assert.deepEqual(await page.evaluate("(() => { const n = document.getElementById('crd-notice'); return [n.querySelector('.crd-notice-text').textContent, n.title, n.querySelector('.cmp-sr').textContent]; })()"),
+      ['Bypass mode: rarely asks', 'Bypass mode: Claude Code rarely asks, but a request can still appear here', 'Bypass mode: Claude Code rarely asks, but a request can still appear here']);
+    assert.equal(await page.evaluate("document.body.textContent.includes('No approvals needed')"), false, 'never says that no approval is needed');
   } finally {
     await page.close();
   }

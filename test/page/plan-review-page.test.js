@@ -168,11 +168,11 @@ test('select text, comment, see it highlighted and listed; edit and delete it; t
 });
 
 test('a plan is drawn as it was written: every hidden or controlling character is a visible token', { skip }, async () => {
-  const plan = '# Plan\n\nRemove a\u202eb\u200b\u00ad\u001b[8m now.\n\n```ansi\nrm \u001b[8mbuild \u{E0041}\n```';
+  const plan = '# Plan\n\nRemove a\u202eb\u200b\u00ad\u001b[8m now &#x202E; [docs](https://evil.example/x).\n\n```ansi\nrm \u001b[8mbuild \u{E0041}\n```';
   const { page } = await open({ over: { plan, key: planKey(plan) } });
   try {
     const shown = await js(page, "document.querySelector('.pln-doc').textContent");
-    assert.ok(shown.includes('Remove a<U+202E>b<U+200B><U+00AD><U+001B>[8m now.'), shown);
+    assert.ok(shown.includes('Remove a<U+202E>b<U+200B><U+00AD><U+001B>[8m now &#x202E; [docs](https://evil.example/x).'), shown);
     assert.ok(shown.includes('rm <U+001B>[8mbuild <U+E0041>'), shown);
     await clean(page);
   } finally {
@@ -248,7 +248,7 @@ test('the plan card at 600 and 900 px: review, approvals, the message before sen
   }
 });
 
-test('Copy and Open in editor on a code block, Copy table and Show all rows reach the host or the page', { skip }, async () => {
+test('Copy and Open in editor on a code block and Copy table reach the host, and a long table is shown whole', { skip }, async () => {
   const table = ['| n |', '| - |', ...Array.from({ length: 70 }, (_, i) => `| row ${i + 1} |`)].join('\n');
   const { page, posted } = await open({ over: { plan: `${PLAN}\n\n${table}`, key: 'with-table' } });
   try {
@@ -257,7 +257,8 @@ test('Copy and Open in editor on a code block, Copy table and Show all rows reac
     await press('.pln-doc figure.code [data-code="open"]');
     await press('.pln-doc [data-act="copy-menu"]');
     await js(page, "[...document.querySelectorAll('.copy-menu [role=\"menuitem\"]')].find((e) => e.textContent === 'Copy as Markdown').click(), true");
-    await press('.pln-doc [data-act="table-more"]');
+    // A plan is verbatim: a long table has every row on show, none behind a button.
+    assert.equal(await count(page, '.pln-doc [data-act="table-more"]'), 0);
     assert.equal(await count(page, '.pln-doc tbody tr'), 70);
     await page.waitFor('true', { what: 'the messages' });
     await page.frames();

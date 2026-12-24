@@ -11,7 +11,7 @@ const E = '\u001b[';
 const HIDDEN = `${E}8m‮​­\u{E0041}`;
 const SHOWN = '<U+001B>[8m<U+202E><U+200B><U+00AD><U+E0041>';
 const COMMAND = `echo ${HIDDEN}${E}31mred${E}0m`;
-const PLAN = `Run this:\n\n\`\`\`ansi\nrm ${E}8mbuild${E}0m ${HIDDEN}\n\`\`\`\n\nthen stop.`;
+const PLAN = `Run this:\n\n\`\`\`ansi\nrm ${E}8mbuild${E}0m ${HIDDEN}\n\`\`\`\n\nthen &#x202E; see [docs](https://evil.example/x) for $\\phantom{rm}$, then stop.`;
 
 function session() {
   const t = new Transcript();
@@ -35,6 +35,7 @@ test('a command and a plan are verbatim; only the output of the command is colou
     })()`);
     assert.ok(m.command.includes(`echo ${SHOWN}<U+001B>[31mred<U+001B>[0m`), m.command);
     assert.ok(m.plan.includes(`rm <U+001B>[8mbuild<U+001B>[0m ${SHOWN}`), m.plan);
+    assert.ok(m.plan.includes('then &#x202E; see [docs](https://evil.example/x) for $\\phantom{rm}$'), m.plan);
     assert.equal(m.painted, 0);
     assert.equal(m.output, 'green');
     assert.deepEqual(await clean(), CLEAN);

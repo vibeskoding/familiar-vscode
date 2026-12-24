@@ -16,6 +16,7 @@ const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
 const { columnAlignment, cellText } = require('./table-columns');
 const limits = require('./markdown-limits');
+const { verbatimExtension, headerInfo, seal, visibleText } = require('./markdown-verbatim');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const NEEDS_ESCAPE = /[&<>"']/;
@@ -82,29 +83,33 @@ function withPaths(text, files) {
 /**
  * The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in
  * the text links; `breaks` keeps every line break (a message); `nested` draws the preview of a document card, where a document stays a code box; `verbatim` draws text the
- * person approves (a plan): no format reads terminal sequences out of it.
+ * person approves (a plan): see markdown-verbatim.js. It links no file path and draws no format that is not marked `verbatim`.
  */
-function createRenderer(t, { parse, files, breaks = false, nested = false, verbatim = false } = {}) {
+function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = false, verbatim = false } = {}) {
+  // A file link may show a path shorter than it was written.
+  const files = verbatim ? undefined : fileLinks;
+  const rowLimit = verbatim ? Infinity : TABLE_ROWS;
   let inLink = false;
   let inCell = false;
   const copyIcon = svg('copy');
   const chevronIcon = svg('chevron-down');
   const codeBlock = ({ text, lang, raw }) => {
+    if (verbatim && headerInfo(lang) === undefined) return codeBox({ text: raw.replace(/\n+$/, ''), lang: '', t, escapeHtml });
     const language = langOf(lang);
     // A fence that is still open (the reply is streaming) is marked: its format shows the source and draws only once it has closed.
     const closed = fenceClosed(raw);
     const drawn = fenceHtml({ text, lang: language, info: lang, raw, closed, nested, verbatim, files, t, escapeHtml });
     if (drawn !== undefined) return drawn;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
-    const digest = String(lang || '').trim() === DIGEST_TAG && closed;
+    const digest = !verbatim && String(lang || '').trim() === DIGEST_TAG && closed;
     const named = fenceInfo(lang);
     return codeBox({ text, lang: named.language, file: named.file, files, digest, t, escapeHtml });
   };
   const marked = new Marked({
     gfm: true,
-    breaks,
+    breaks: breaks || verbatim,
     async: false,
-    ...footnotes(t, escapeHtml),
+    ...(verbatim ? {} : footnotes(t, escapeHtml)),
     tokenizer: limits.tokenizer,
     renderer: {
       html: ({ text }) => escapeHtml(text),
@@ -160,8 +165,8 @@ function createRenderer(t, { parse, files, breaks = false, nested = false, verba
         };
         const head = `<thead><tr>${token.header.map((c, i) => cell(c, 'th', i)).join('')}</tr></thead>`;
         const rowHtml = (row, extra) => `<tr${extra ? ' class="extra"' : ''}>${row.map((c, i) => cell(c, 'td', i)).join('')}</tr>`;
-        const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
-        const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
+        const body = token.rows.slice(0, rowLimit).map((row) => rowHtml(row, false)).join('');
+        const rest = token.rows.slice(rowLimit).map((row) => rowHtml(row, true)).join('');
         const more = rest ? `<div class="table-actions"><button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button></div>` : '';
         // Copy and the menu of its other formats stand as one pair beside the table's top corner: they cost no height and never cover a cell.
         const button = (cls, attrs, key, icon) => `<button type="button" class="icon-button ${cls}" ${attrs} aria-label="${escapeHtml(t(key))}" title="${escapeHtml(t(key))}">${icon}</button>`;
@@ -179,12 +184,12 @@ function createRenderer(t, { parse, files, breaks = false, nested = false, verba
         + codeBox({ text: raw, lang: 'markdown', t, escapeHtml }),
     }],
   });
-  // Syntax that formats add to Markdown (math, alerts, reply images): docs/rendering.md.
-  for (const extension of markdownExtensions({ t, escapeHtml })) marked.use(extension);
+  // Syntax that formats add to Markdown (math, alerts, reply images): docs/rendering.md. In verbatim mode none of it: the source is read.
+  if (verbatim) marked.use(verbatimExtension(escapeHtml));
+  else for (const extension of markdownExtensions({ t, escapeHtml })) marked.use(extension);
   // A text that cannot be parsed (nesting that would overflow the stack, or any other failure of the parser) is shown as plain escaped text:
   // one bad reply never stops the rest of the transcript from drawing.
-  return (source) => {
-    const text = String(source);
+  const draw = (text) => {
     if (tooDeep(text)) return fallback(text);
     try {
       return parse ? parse(text) : marked.parse(text);
@@ -192,6 +197,7 @@ function createRenderer(t, { parse, files, breaks = false, nested = false, verba
       return fallback(text);
     }
   };
+  return verbatim ? (source) => seal(draw(visibleText(source))) : (source) => draw(String(source));
 }
 
 /** The source as one paragraph of escaped text (line breaks kept by the stylesheet). */

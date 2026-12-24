@@ -10,17 +10,16 @@ const { documentKind } = require('./detect');
 const renderers = new WeakMap();
 
 /** The renderer of a card's preview. */
-function previewRenderer(t, files, breaks, verbatim) {
+function previewRenderer(t, files, breaks) {
   if (!renderers.has(t)) renderers.set(t, new Map());
   const known = renderers.get(t);
-  const key = `${Boolean(breaks)}:${Boolean(verbatim)}`;
   // Required here: markdown.js itself requires the registry, which requires this file.
-  if (!known.has(key)) known.set(key, require('../../markdown').createRenderer(t, { files, breaks, verbatim, nested: true }));
-  return known.get(key);
+  if (!known.has(breaks)) known.set(breaks, require('../../markdown').createRenderer(t, { files, breaks, nested: true }));
+  return known.get(breaks);
 }
 
 /** The HTML of the card of a closed fence that is a document, else undefined (the block is drawn as code). */
-function claim({ text, lang, info, closed, nested, verbatim, files, t, escapeHtml }) {
+function claim({ text, lang, info, closed, nested, files, t, escapeHtml }) {
   const kind = closed && !nested ? documentKind({ lang, info, text }) : undefined;
   if (!kind) return undefined;
   const button = (cls, attrs, key, icon) => `<button type="button" class="icon-button ${cls}" ${attrs} aria-label="${escapeHtml(t(key))}" title="${escapeHtml(t(key))}">${icon}</button>`;
@@ -29,7 +28,7 @@ function claim({ text, lang, info, closed, nested, verbatim, files, t, escapeHtm
     + button('doc-copy', 'data-act="doc-copy"', 'trn.copyFormatted', svg('copy'))
     + button('copy-more', 'data-act="copy-menu" aria-haspopup="menu" aria-expanded="false"', 'trn.copyOptions', svg('chevron-down'));
   // A message keeps its line breaks (a signature is not one paragraph); Markdown follows the Markdown rules.
-  const preview = previewRenderer(t, files, kind !== 'markdown', verbatim)(text);
+  const preview = previewRenderer(t, files, kind !== 'markdown')(text);
   return `<figure class="doc wrap" data-lang="${escapeHtml(lang || '')}" data-doc="${kind}" data-view="preview">`
     + `<figcaption class="code-head"><span class="code-lang">${escapeHtml(lang || kind)}</span><span class="code-actions">${actions}</span></figcaption>`
     + `<div class="md doc-preview">${preview}</div><pre class="code-body doc-source" tabindex="0"><code>${escapeHtml(text)}</code></pre></figure>\n`;

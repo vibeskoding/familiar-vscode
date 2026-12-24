@@ -599,14 +599,20 @@ body.vscode-high-contrast .cmp-box {
   min-height: 0;
   margin: 0;
   padding: 0;
-  padding-inline: var(--familiar-cmp-row-inset);
+  /* Equal insets left and right, with or without a scrollbar (owner, 2026-12-25): the gutter is kept on both edges and the padding is the
+     row inset less that gutter, so the rows sit the row inset from either edge. */
+  padding-inline: max(0px, calc(var(--familiar-cmp-row-inset) - var(--familiar-cmp-scrollbar)));
   overflow-y: auto;
   scroll-padding-block: var(--familiar-cmp-edge-fade);
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
+  /* The webview's default styles set scrollbar-color on the page, which turns ::-webkit-scrollbar off (Chromium 121+) and draws a wide
+     classic bar; auto here keeps the 5 px bar below in Visual Studio Code too. */
+  scrollbar-color: auto;
+  scrollbar-width: auto;
   list-style: none;
   display: grid;
-  /* The lead and trail tracks are the row's padding: the label starts 12 from the box edge and the value ends 19 from it (LC-092, LC-094). */
-  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-pad-x) - var(--familiar-cmp-icon) - var(--familiar-cmp-pop-gap) * 2), max-content) minmax(0, 1fr) auto calc(var(--familiar-cmp-value-inset) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
+  /* The lead and trail tracks are the row's padding: the label starts 12 from the box edge and the value ends 12 from the other. */
+  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-pad-x) - var(--familiar-cmp-icon) - var(--familiar-cmp-pop-gap) * 2), max-content) minmax(0, 1fr) auto calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
   grid-auto-rows: min-content;
   column-gap: var(--familiar-cmp-pop-gap);
   align-content: start;
@@ -731,7 +737,6 @@ body.vscode-high-contrast .cmp-box {
 
 .cmp-pop[data-kind="mode"] .cmp-list {
   display: block;
-  scrollbar-gutter: auto;
 }
 
 /* A mode row: its icon, the name over one muted line, and the check of the current one at the right. */
@@ -1016,7 +1021,7 @@ body.vscode-high-contrast .cmp-box {
 
 .cmp-version {
   flex: none;
-  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-value-inset) var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
   text-align: end;
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);
@@ -1073,7 +1078,6 @@ body.vscode-high-contrast .cmp-box {
 .cmp-model-list {
   display: flex;
   flex-direction: column;
-  padding-inline: var(--familiar-cmp-row-inset);
 }
 
 .cmp-model-list > * {
@@ -1088,7 +1092,7 @@ body.vscode-high-contrast .cmp-box {
   column-gap: var(--familiar-cmp-pop-gap);
   height: auto;
   min-height: var(--familiar-cmp-row-height-model);
-  padding: var(--familiar-cv-row-pad-y) var(--familiar-cmp-model-check-pad) var(--familiar-cv-row-pad-y) var(--familiar-cmp-pop-gap);
+  padding: var(--familiar-cv-row-pad-y) var(--familiar-cmp-pop-gap);
   border-radius: var(--familiar-cv-row-radius);
 }
 
@@ -1202,13 +1206,13 @@ body.vscode-high-contrast .cmp-box {
   justify-content: space-between;
   box-sizing: border-box;
   height: var(--familiar-cmp-row-height);
-  padding: 0 var(--familiar-cmp-pad-x) 0 var(--familiar-cmp-pop-gap);
+  padding: 0 var(--familiar-cmp-pop-gap);
 }
 
-/* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8, the value ends 17.2 from the right edge (LC-351 to LC-355). */
+/* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8 (LC-351 to LC-354); the value ends as far from the right edge as the label starts from the left (owner, 2026-12-25). */
 .cmp-pop[data-kind="wide"] .cmp-list {
   column-gap: 0;
-  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
+  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-lead);
 }
 
 /* Every part of a menu row stays on its one line: an empty value cell beside a label that spans it opened a second line and lifted the label. */

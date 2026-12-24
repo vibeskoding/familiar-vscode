@@ -694,6 +694,8 @@
 
   /** The popovers without a text field of their own. */
   const PICKER_TYPING_CLOSES = Object.freeze(['mode', 'model', 'ctx', 'ttl', 'more']);
+  /** The keys that move through a popover: only these show the highlighted row. */
+  const MOVE_KEYS = Object.freeze(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'PageDown', 'PageUp']);
 
   /** The button that opens each popover; typing drives the mention list and the slash menu, so the box belongs to those. */
   const popAnchors = (kind) => ({ mode: [el.mode], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
@@ -706,6 +708,8 @@
   function openPop(kind, small) {
     shared.opened(popup);
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
+    // Another popover in its place (a row of the commands menu opens the model picker) opens with no highlighted row on show.
+    if (kind !== popKind) delete el.pop.dataset.keys;
     popKind = kind;
     el.pop.removeAttribute('style');
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
@@ -994,7 +998,6 @@
   /** The model picker, with the keys in its list (also when the box opened it) and, for Effort, the slider highlighted. */
   function openPicker(row) {
     openModelMenu('');
-    el.pop.dataset.keys = 'true';
     const list = el.pop.querySelector('.cmp-list');
     list.tabIndex = -1;
     list.focus({ preventScroll: true });
@@ -1515,7 +1518,8 @@
       el.text.focus();
       return;
     }
-    if (event.key !== 'Escape') el.pop.dataset.keys = 'true';
+    // The highlighted row shows once the person moves through the popover, never on open (owner, 2026-12-25).
+    if (MOVE_KEYS.includes(event.key)) el.pop.dataset.keys = 'true';
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       arrowed = true;
@@ -2225,18 +2229,9 @@
   el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));
   el.add.addEventListener('click', () => post('composer.attach'));
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
-  /** A picker opened by a key (Enter or Space on its button: a click with no pointer count) shows where the keys are at once; a mouse open shows none. */
-  const pickerOpener = (kind, openIt) => (event) => {
-    if (popKind === kind) {
-      closePop(true);
-      return;
-    }
-    openIt();
-    if (event.detail === 0) el.pop.dataset.keys = 'true';
-  };
-  el.mode.addEventListener('click', pickerOpener('mode', () => openModeMenu()));
-  el.model.addEventListener('click', pickerOpener('model', () => openModelMenu('')));
-  el.clock.addEventListener('click', pickerOpener('ttl', () => openTtlMenu()));
+  el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
+  el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
+  el.clock.addEventListener('click', () => (popKind === 'ttl' ? closePop(true) : openTtlMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));

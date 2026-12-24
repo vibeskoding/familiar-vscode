@@ -1,7 +1,7 @@
 # UI standard of the webviews
 
-One look for every surface of the chat panel, the plan review, preview and image viewer tabs, and the Report Issue tab. Phase 1
-(2026-12-25): measured, not yet applied; the work list is the table at the end. The ratios are the transcript's: body 14 px on a 20 px line,
+One look for every surface of the chat panel, the plan review, preview and image viewer tabs, and the Report Issue tab. Measured
+and applied on 2026-12-25; the work list with its status is the table at the end. The ratios are the transcript's: body 14 px on a 20 px line,
 8 px between paragraphs. Every value becomes one `--familiar-*` token; no surface keeps a private copy of a number.
 
 Sources: the [webview UX guidelines](https://code.visualstudio.com/api/ux-guidelines/webviews) (every element themeable, contrast, ARIA,
@@ -109,32 +109,32 @@ Mermaid, draw.io, Excalidraw, notebooks), Report Issue diagnostics and preview, 
 | Left / right inset (px) | equal: digest 16/16, session menu 4/4, Manage Directory 8/8, todo 8/8, mode menu 6/6, cache popover 12/12; unequal: model picker, slash menu, mentions 6/11; command views 8/13; agents 8/16; queue edit 12/17; bookmarks 9.5/13; Report Issue 9/24 |
 
 ## 9. Phase 2 work list
-| Surface | What breaks the standard | Fix |
-|---|---|---|
-| /rewind view | Rail 5 from the text and 5 from the numbers (`cv-row-gap` 10 halved); title 16 / 28 with an icon tile; insets 8 / 13; subtitle wraps to 3 lines at 320 | Rail 8 / 8; title row of section 3; both-edges gutter; one-line subtitle |
-| Command views (/mcp, /permissions, /hooks, /config, /usage, /status, /help, /memory, loading) | Title 16 / 28, labels 13 / 18, chips 11 / 18, rows 36 radius 6, dialog radius 7, buttons 13 px, mono 12 / 18, insets 8 / 13 (`scrollbar-gutter: stable`, agents.css:193) | Type roles, 28 / 44 rows, radius 8 / 4, Mono role, both-edges gutter |
-| Rewind confirmation | Title 16 / 28 with tile, body 13 px, native 13 px radios, bordered 40 high choice rows | Section 3 anatomy; 16 px radios; rows of section 5 |
-| Agents list and detail | Title 16 / 24, sections 13 / 19.5, padding 16.1, radius 7, insets 8 / 16, buttons 28 high 13 px, names mono 12.5 / 16 | Section 3, 4 and 6 values; Mono role |
-| Queue message editor | Agents-dialog title 16; textarea radius 12, 13 px; insets 12 / 17 | Section 3; textarea of section 4 |
-| Decisions (digest) | "Waiting for you" and "Decided for you (59)" 12 / normal, 400, with 0 px under them to the next row's divider; head padding 16.1 left, 6 right | Section 6 heading; 12 / 12 head padding |
-| Manage Directory | Title 700 with no title-row spacing (row 25 high, inset 8); rows 24 high at line-height normal; bordered "Primary" chip; footer glued to the hint line | Section 3 anatomy; 28 rows; chip of section 4; footer 8 above |
-| Report Issue (panel and tab) | "Close" text button instead of an icon; title 700; controls radius 10 and 28 high; native 15 px scrollbars; mono 14 / normal; insets 9 / 24; native 13 px checkboxes; two-line helper text; field labels in 600 as headings | Section 3 title row and footer; inputs 26 radius 4; 5 px scrollbars with `scrollbar-color: auto`; Mono role; one-line helpers |
-| Context popover (Compact now, auto-compact window) | Selected preset both filled and check-marked; three two-line helper paragraphs plus an "In effect" line; Compact now 24 high 12 px; 12 inset with loose gaps | Fill only; one helper line each; button 26 / 14; spacing scale |
-| Prompt cache popover | Segmented choice marks the selection with a check and no fill (the context popover fills) | One segmented control: fill only |
-| Model picker | Insets 6 / 11 here (owner saw 10 / 33); rows 32 and 46 | Equal insets; rows of section 5 (in progress elsewhere) |
-| Slash menu, mentions | Insets 6 / 11; hints 12 / 26; filter field 36 high, square | Equal insets; Small role; filter as an input |
-| Session menu, mode menu | Rows 30 high at line-height normal; radius 10 | 28 rows on 20; radius 8 |
-| History popover | Rows 28 with 16.1 padding, insets 0 / 16, search 40 high, radius 10 | Row and inset rules; radius 8 |
-| Todo, approvals popovers | Rows 22 high, inset 8, text at line-height normal | 28 rows; 12 inset |
-| Side question | Title 13 / 600; head padding 12 left, 6 right; field 28 high 13 px; Ask button 28 without a border | Section 3 and 4 values |
-| Bookmarks pane | Insets 9.5 / 13; rows 27 on a 32 pitch; scope toggle 24 high; buttons 24 high | Equal insets; 28 rows; segmented control and buttons of section 4 |
-| Question and permission cards | Card radius 12; buttons 25 high radius 5; native 13 px radios; title at line-height normal; command box 12.5 / 16 | Radius 8; buttons 26 / 4; 16 px radios; code box of section 7 |
-| Selection toolbar | Buttons 22 high radius 5, surface radius 10 | Icon or text buttons of section 4; radius 8 |
-| Fenced code blocks | Line 19; header 32 to 33 high; icon buttons 25 radius 5 | Mono 12.25 / 18; header 28; 24 icon buttons |
-| Rendered blocks (CSV, TSV, JSON, Mermaid, draw.io, Excalidraw) | No header or format label; an underlined "Show source" text link beside two icons; data cells 12.5 / 20; source view 12.5 / 16 | Header row and action group of section 7; Mono role in cells and source |
-| Markdown tables | Copy and expand icons outside the table's right edge | Action group at the table's top-right corner |
-| Tool rows (Edit, Write diffs) | Diff lines fill edge to edge with no box, radius or border; mono 12.5 / 16 | Code box of section 7 |
-| Tool rows (Bash, Read output) | Box radius 5, padding 6 11, sans 13 / 20 around mono 12.5 / 16 | Code box of section 7 |
-| Plan review tab | Code 12.25 / 19; message box mono 14 / normal; comment buttons 24 high; footer textarea radius 6 | Section 4 and 7 values |
-| Preview and image viewer tabs | Toolbar buttons 24 high with 14 px text at line-height normal | Buttons of section 4 |
-| Composer chips and footer | Text 12 / normal | Small role on 16 |
+| Surface | What breaks the standard | Fix | Status (2026-12-25) |
+|---|---|---|---|
+| /rewind view | Rail 5 from the text and 5 from the numbers (`cv-row-gap` 10 halved); title 16 / 28 with an icon tile; insets 8 / 13; subtitle wraps to 3 lines at 320 | Rail 8 / 8; title row of section 3; both-edges gutter; one-line subtitle | Done 19f1de2b; subtitle copy still wraps at 320 |
+| Command views (/mcp, /permissions, /hooks, /config, /usage, /status, /help, /memory, loading) | Title 16 / 28, labels 13 / 18, chips 11 / 18, rows 36 radius 6, dialog radius 7, buttons 13 px, mono 12 / 18, insets 8 / 13 (`scrollbar-gutter: stable`, agents.css:193) | Type roles, 28 / 44 rows, radius 8 / 4, Mono role, both-edges gutter | Done 19f1de2b |
+| Rewind confirmation | Title 16 / 28 with tile, body 13 px, native 13 px radios, bordered 40 high choice rows | Section 3 anatomy; 16 px radios; rows of section 5 | Done 19f1de2b, 7a61ce2c |
+| Agents list and detail | Title 16 / 24, sections 13 / 19.5, padding 16.1, radius 7, insets 8 / 16, buttons 28 high 13 px, names mono 12.5 / 16 | Section 3, 4 and 6 values; Mono role | Shell and insets done 19f1de2b; list geometry kept |
+| Queue message editor | Agents-dialog title 16; textarea radius 12, 13 px; insets 12 / 17 | Section 3; textarea of section 4 | Done 7a61ce2c |
+| Decisions (digest) | "Waiting for you" and "Decided for you (59)" 12 / normal, 400, with 0 px under them to the next row's divider; head padding 16.1 left, 6 right | Section 6 heading; 12 / 12 head padding | Done 19f1de2b |
+| Manage Directory | Title 700 with no title-row spacing (row 25 high, inset 8); rows 24 high at line-height normal; bordered "Primary" chip; footer glued to the hint line | Section 3 anatomy; 28 rows; chip of section 4; footer 8 above | Done 19f1de2b |
+| Report Issue (panel and tab) | "Close" text button instead of an icon; title 700; controls radius 10 and 28 high; native 15 px scrollbars; mono 14 / normal; insets 9 / 24; native 13 px checkboxes; two-line helper text; field labels in 600 as headings | Section 3 title row and footer; inputs 26 radius 4; 5 px scrollbars with `scrollbar-color: auto`; Mono role; one-line helpers | Done 19f1de2b; intro and warning copy still two lines |
+| Context popover (Compact now, auto-compact window) | Selected preset both filled and check-marked; three two-line helper paragraphs plus an "In effect" line; Compact now 24 high 12 px; 12 inset with loose gaps | Fill only; one helper line each; button 26 / 14; spacing scale | Done daa59aea; Compact now button left as the composer work set it |
+| Prompt cache popover | Segmented choice marks the selection with a check and no fill (the context popover fills) | One segmented control: fill only | Kept: a check alone is the standard (section 4) |
+| Model picker | Insets 6 / 11 here (owner saw 10 / 33); rows 32 and 46 | Equal insets; rows of section 5 (in progress elsewhere) | Insets equal (feat/panel-int); row heights left to the pickers work |
+| Slash menu, mentions | Insets 6 / 11; hints 12 / 26; filter field 36 high, square | Equal insets; Small role; filter as an input | Insets equal (feat/panel-int); hints and filter unchanged |
+| Session menu, mode menu | Rows 30 high at line-height normal; radius 10 | 28 rows on 20; radius 8 | Session menu done 7a61ce2c; mode menu radius only |
+| History popover | Rows 28 with 16.1 padding, insets 0 / 16, search 40 high, radius 10 | Row and inset rules; radius 8 | Done 7a61ce2c; search row kept at 41 |
+| Todo, approvals popovers | Rows 22 high, inset 8, text at line-height normal | 28 rows; 12 inset | Task list done 7a61ce2c; approvals has no rows |
+| Side question | Title 13 / 600; head padding 12 left, 6 right; field 28 high 13 px; Ask button 28 without a border | Section 3 and 4 values | Done 7a61ce2c |
+| Bookmarks pane | Insets 9.5 / 13; rows 27 on a 32 pitch; scope toggle 24 high; buttons 24 high | Equal insets; 28 rows; segmented control and buttons of section 4 | Rows and insets done 7a61ce2c; scope toggle and buttons still 24 |
+| Question and permission cards | Card radius 12; buttons 25 high radius 5; native 13 px radios; title at line-height normal; command box 12.5 / 16 | Radius 8; buttons 26 / 4; 16 px radios; code box of section 7 | Done daa59aea; keeps the composer's 12 corner |
+| Selection toolbar | Buttons 22 high radius 5, surface radius 10 | Icon or text buttons of section 4; radius 8 | Corner done daa59aea; 22 px buttons kept in the 28 toolbar |
+| Fenced code blocks | Line 19; header 32 to 33 high; icon buttons 25 radius 5 | Mono 12.25 / 18; header 28; 24 icon buttons | Done 19f1de2b, f1aaed7d |
+| Rendered blocks (CSV, TSV, JSON, Mermaid, draw.io, Excalidraw) | No header or format label; an underlined "Show source" text link beside two icons; data cells 12.5 / 20; source view 12.5 / 16 | Header row and action group of section 7; Mono role in cells and source | Done f1aaed7d; the toggle is a quiet text action |
+| Markdown tables | Copy and expand icons outside the table's right edge | Action group at the table's top-right corner | Buttons done f1aaed7d; kept beside the table |
+| Tool rows (Edit, Write diffs) | Diff lines fill edge to edge with no box, radius or border; mono 12.5 / 16 | Code box of section 7 | Done f1aaed7d |
+| Tool rows (Bash, Read output) | Box radius 5, padding 6 11, sans 13 / 20 around mono 12.5 / 16 | Code box of section 7 | Done f1aaed7d |
+| Plan review tab | Code 12.25 / 19; message box mono 14 / normal; comment buttons 24 high; footer textarea radius 6 | Section 4 and 7 values | Done 19f1de2b, daa59aea |
+| Preview and image viewer tabs | Toolbar buttons 24 high with 14 px text at line-height normal | Buttons of section 4 | Done daa59aea |
+| Composer chips and footer | Text 12 / normal | Small role on 16 | Not done: the composer is changing in feat/panel-int |

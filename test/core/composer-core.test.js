@@ -309,6 +309,19 @@ test('readFolder: everything below, near first; dependencies and build output ar
   assert.deepEqual(gone.entries, []);
 });
 
+test('readFolder: the number of entries has a hard limit, inside one folder too', async () => {
+  const names = Array.from({ length: 50 }, (_, i) => `f${i}`);
+  const asked = [];
+  const readdir = async (dir) => {
+    asked.push(dir);
+    return [{ name: 'sub', isDirectory: () => true, isSymbolicLink: () => false }, ...names.map((name) => ({ name, isDirectory: () => false, isSymbolicLink: () => false }))];
+  };
+  const read = mentions.readFolder(tempDir('test-mention-limit-'), { readdir, limit: 10 });
+  await read.done;
+  assert.deepEqual([read.finished, read.entries.length, asked.length], [true, 10, 1]);
+  assert.ok(mentions.MAX_ENTRIES >= 10000 && Number.isFinite(mentions.MAX_ENTRIES));
+});
+
 // ---------- attachments ----------
 
 test('attachments: host-owned paths, ids are random, an unknown id is skipped, a repeated id counts once', () => {

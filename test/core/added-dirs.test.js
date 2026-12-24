@@ -71,8 +71,48 @@ test('the list: flags and records, a removed folder is gone, settings add their 
   fs.writeFileSync(path.join(cwd, '.claude', 'settings.json'), '{not json');
   const file = path.join(root, 's.jsonl');
   fs.writeFileSync(file, `${added(abs('/new'))}\n${removed(abs('/gone'))}\n`);
-  const rows = await dirs.listDirs({ log: new dirs.DirLog(), file, cwd, jobId: 'abcd1234', configDir });
+  const rows = await dirs.listDirs({ log: new dirs.DirLog(), file, cwd, jobId: 'abcd1234', configDir, projectSettings: true });
   assert.deepEqual(rows, [{ path: abs('/kept'), source: 'session' }, { path: abs('/new'), source: 'session' }, { path: path.join(root, 'shared'), source: 'settings' }]);
+});
+
+test('project settings: read only when allowed; the user\'s own settings always are', async () => {
+  const root = tempDir('added-dirs-trust-');
+  const configDir = path.join(root, 'config');
+  const cwd = path.join(root, 'p');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: [abs('/mine')] } }));
+  fs.writeFileSync(path.join(cwd, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: [abs('/theirs')] } }));
+  const read = async (projectSettings) => (await dirs.settingsDirs(cwd, { configDir, projectSettings, home: path.join(root, 'home') }));
+  assert.deepEqual(await read(undefined), [abs('/mine')]);
+  assert.deepEqual(await read(false), [abs('/mine')]);
+  assert.deepEqual(await read(true), [abs('/mine'), abs('/theirs')]);
+});
+
+test('project settings: a file system root, the home folder and a folder that holds the project or the home are refused, links followed', async () => {
+  const root = tempDir('added-dirs-wide-');
+  const configDir = path.join(root, 'config');
+  const home = path.join(root, 'users', 'me');
+  const cwd = path.join(root, 'work', 'team', 'p');
+  const sibling = path.join(root, 'work', 'team', 'lib');
+  for (const dir of [configDir, home, path.join(cwd, '.claude'), sibling, path.join(home, 'notes')]) fs.mkdirSync(dir, { recursive: true });
+  fs.symlinkSync(home, path.join(cwd, 'to-home'), 'junction');
+  fs.symlinkSync(path.parse(root).root, path.join(cwd, 'to-root'), 'junction');
+  fs.symlinkSync(path.join(root, 'work'), path.join(cwd, 'to-parent'), 'junction');
+  const listed = [path.parse(root).root, '~', home, path.join(root, 'users'), '..', '../..', path.join(root, 'work'), cwd, './to-home', './to-root', './to-parent', '../lib', path.join(home, 'notes')];
+  fs.writeFileSync(path.join(cwd, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: listed } }));
+  assert.deepEqual(await dirs.settingsDirs(cwd, { configDir, projectSettings: true, home }), [sibling, path.join(home, 'notes')]);
+});
+
+test('project settings: they name a limited number of folders', async () => {
+  const root = tempDir('added-dirs-many-');
+  const cwd = path.join(root, 'p');
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
+  const listed = Array.from({ length: 100 }, (_, i) => path.join(root, `d${i}`));
+  fs.writeFileSync(path.join(cwd, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: listed } }));
+  const found = await dirs.settingsDirs(cwd, { configDir: path.join(root, 'config'), projectSettings: true, home: path.join(root, 'home') });
+  assert.ok(Number.isInteger(dirs.MAX_PROJECT_DIRS) && dirs.MAX_PROJECT_DIRS < listed.length);
+  assert.deepEqual(found, listed.slice(0, dirs.MAX_PROJECT_DIRS));
 });
 
 test('no job, no file and no settings: an empty list, not an error', async () => {

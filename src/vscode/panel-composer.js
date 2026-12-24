@@ -1762,23 +1762,31 @@ class PanelComposer {
 
   // ---------- @ mentions ----------
 
-  /** The folders `@` searches: the session's own and the ones added to it (never the rest of the window's workspace). */
+  /**
+   * The folders `@` searches: the session's own and the ones added to it (never the rest of the window's workspace). `trusted` are the user's own
+   * of them and the home, the only places a link may lead to on a share: a folder that settings name is not one.
+   */
   async mentionRoots(entry) {
     const cwd = folderOf(entry);
-    if (!cwd) return [];
+    if (!cwd) return { roots: [], trusted: [] };
     const composer = this.state(entry);
     composer.dirLog = composer.dirLog || new addedDirs.DirLog();
     const file = typeof this.panels.transcriptOf === 'function' ? await this.panels.transcriptOf(entry).catch(NOOP) : undefined;
-    const added = await addedDirs.listDirs({ log: composer.dirLog, file, cwd: entry.state.cwd, jobId: entry.state.jobId, configDir: this.configDir }).catch(() => []);
-    return [cwd, ...added.map((row) => row.path).filter((dir) => ids.isAbsolutePath(dir) && !ids.isInside(dir, cwd))];
+    const { cwd: started, jobId } = entry.state;
+    const added = await addedDirs.listDirs({ log: composer.dirLog, file, cwd: started, jobId, configDir: this.configDir, projectSettings: this.folderTrusted(started) }).catch(() => []);
+    const outside = added.filter(({ path: dir }) => ids.isAbsolutePath(dir) && !ids.isInside(dir, cwd));
+    return {
+      roots: [cwd, ...outside.map((row) => row.path)],
+      trusted: [cwd, ...outside.filter((row) => row.source === 'session').map((row) => row.path), os.homedir()],
+    };
   }
 
   /** The reading of `root` (composer-mentions.js `readFolder`), kept INDEX_TTL_MS; an older one is stopped and read again. */
-  folderIndex(root) {
+  folderIndex(root, trusted) {
     const hit = this.indexes.get(root);
     if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit.read;
     if (hit) hit.read.stopped = true;
-    const read = mentions.readFolder(root, this.readdir ? { readdir: this.readdir } : {});
+    const read = mentions.readFolder(root, { trusted, ...(this.readdir ? { readdir: this.readdir } : {}) });
     this.indexes.set(root, { at: this.clock(), read });
     return read;
   }
@@ -1801,8 +1809,8 @@ class PanelComposer {
   async mention(entry, msg) {
     const composer = this.state(entry);
     composer.mentionSeq = msg.seq;
-    const roots = await this.mentionRoots(entry);
-    const reads = roots.map((root) => this.folderIndex(root));
+    const { roots, trusted } = await this.mentionRoots(entry);
+    const reads = roots.map((root) => this.folderIndex(root, trusted));
     const unfinished = () => reads.some((read) => !read.finished);
     const done = Promise.all(reads.map((read) => read.done));
     if (unfinished()) {

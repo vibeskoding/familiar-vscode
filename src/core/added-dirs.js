@@ -4,15 +4,19 @@
 // file's records of `/add-dir` and of the removal in `/permissions` (observed with CLI 2.1.348: a `user` record with
 // `rowSource: "local"` whose text is "Added <path> as a working directory …" or "Removed directory <path> from workspace"), and
 // `permissions.additionalDirectories` of the settings files. A removal does not change the job's flags, so the records win.
+// A project's settings files come with the repository, so they count only when the caller says the project is trusted, and never name a
+// folder as wide as a file system root, the home folder or a parent of the project.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ids = require('./ids');
-const { mayReach, filesWithin } = require('./safe-path');
+const { mayReach, filesWithin, realpathNoShare } = require('./safe-path');
 const sources = require('./sources');
 const { readSettings } = require('./settings');
 
 const CHUNK_BYTES = 64 * 1024;
+/** The most folders a project's settings may add: each one is read for the `@` list. */
+const MAX_PROJECT_DIRS = 20;
 const ANSI = /\u001b\[[0-9;]*m/g;
 const ADDED = /^Added (.+) as a working directory\b/;
 const REMOVED = /^Removed directory (.+) from workspace\.?$/;
@@ -112,32 +116,63 @@ function flagDirs(flags) {
   return dirs.filter((dir) => ids.isAbsolutePath(dir));
 }
 
-/** `permissions.additionalDirectories` of the user's and the project's settings files, resolved against the project; an unreadable file counts as none. */
-async function settingsDirs(cwd, { configDir, fsApi = fs, p = path, home = os.homedir() }) {
-  const project = ids.isAbsolutePath(cwd, p) ? [p.join(cwd, '.claude', 'settings.json'), p.join(cwd, '.claude', 'settings.local.json')] : [];
-  const files = [p.join(configDir, 'settings.json'), ...await filesWithin(project, [cwd, home], { fsApi, p })];
+/** `permissions.additionalDirectories` of the settings `files`, resolved against the project; an unreadable file counts as none. */
+async function namedDirs(files, cwd, { fsApi, p, home }) {
   const read = await Promise.all(files.map((file) => readSettings(file, fsApi.promises).catch(() => ({ settings: {} }))));
   return read.flatMap(({ settings }) => {
     const listed = settings.permissions && settings.permissions.additionalDirectories;
     return (Array.isArray(listed) ? listed : []).filter((dir) => typeof dir === 'string' && dir)
       .map((dir) => p.resolve(ids.isAbsolutePath(cwd, p) ? cwd : home, dir === '~' || dir.startsWith(`~${p.sep}`) || dir.startsWith('~/') ? p.join(home, dir.slice(1)) : dir))
-      // A project's settings come with the repository: a folder on a share is not one of the session's unless the user's own folders are there.
+      // A folder on a share is not one of the session's unless the user's own folders are there.
       .filter((dir) => mayReach(dir, [cwd, home], p));
   });
 }
 
 /**
- * The added folders of a session, the primary folder `cwd` excluded: `[{ path, source: 'session' | 'settings' }]`. `log` is the
- * session's DirLog; `file` its session file; `jobId` its background job. O(records read + folders).
+ * The folders of `dirs` a project may add: the first MAX_PROJECT_DIRS that are not a file system root and do not hold the home folder or the
+ * project, as written and where their links lead; one that leads to a share is dropped. A missing folder is judged by its name alone.
+ * O(folders x path components).
  */
-async function listDirs({ log, file, cwd, jobId, configDir, fsApi = fs }) {
+async function narrowDirs(dirs, cwd, { fsApi, p, home }) {
+  const own = [cwd, home];
+  const follow = (dir) => realpathNoShare(dir, own, { fsApi, p });
+  const real = await Promise.all(own.map((dir) => follow(dir).catch(() => undefined)));
+  const held = [...own, ...real.filter(Boolean)];
+  const wide = (dir) => p.dirname(dir) === dir || held.some((folder) => ids.isInside(folder, dir, p));
+  const kept = [];
+  for (const dir of dirs) {
+    if (kept.length >= MAX_PROJECT_DIRS) break;
+    if (wide(dir)) continue;
+    const target = await follow(dir).catch(() => dir);
+    if (target !== undefined && !wide(target)) kept.push(dir);
+  }
+  return kept;
+}
+
+/**
+ * The folders the user's settings add, then those of the project's settings (`projectSettings`: the project is trusted, so its files may be
+ * read). O(settings bytes + folders x path components).
+ */
+async function settingsDirs(cwd, { configDir, projectSettings = false, fsApi = fs, p = path, home = os.homedir() }) {
+  const options = { fsApi, p, home };
+  const mine = await namedDirs([p.join(configDir, 'settings.json')], cwd, options);
+  if (!projectSettings || !ids.isAbsolutePath(cwd, p)) return mine;
+  const files = await filesWithin([p.join(cwd, '.claude', 'settings.json'), p.join(cwd, '.claude', 'settings.local.json')], [cwd, home], { fsApi, p });
+  return [...mine, ...await narrowDirs(await namedDirs(files, cwd, options), cwd, options)];
+}
+
+/**
+ * The added folders of a session, the primary folder `cwd` excluded: `[{ path, source: 'session' | 'settings' }]`. `log` is the
+ * session's DirLog; `file` its session file; `jobId` its background job; `projectSettings` as in `settingsDirs`. O(records read + folders).
+ */
+async function listDirs({ log, file, cwd, jobId, configDir, projectSettings = false, fsApi = fs }) {
   const job = jobId ? await sources.readJobState(configDir, jobId) : undefined;
   const session = new Set(flagDirs(job && job.job && job.job.respawnFlags));
   for (const [dir, present] of await log.read(file).catch(() => new Map())) {
     if (present) session.add(dir);
     else session.delete(dir);
   }
-  const fromSettings = await settingsDirs(cwd, { configDir, fsApi });
+  const fromSettings = await settingsDirs(cwd, { configDir, projectSettings, fsApi });
   const rows = new Map();
   for (const dir of session) rows.set(dir, { path: dir, source: 'session' });
   for (const dir of fromSettings) if (!rows.has(dir)) rows.set(dir, { path: dir, source: 'settings' });
@@ -145,4 +180,4 @@ async function listDirs({ log, file, cwd, jobId, configDir, fsApi = fs }) {
   return [...rows.values()];
 }
 
-module.exports = { DirLog, changeOfLine, flagDirs, settingsDirs, listDirs };
+module.exports = { MAX_PROJECT_DIRS, DirLog, changeOfLine, flagDirs, settingsDirs, listDirs };

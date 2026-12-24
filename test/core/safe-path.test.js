@@ -12,6 +12,7 @@ const { isNetworkPath } = require('../../src/core/path-scan');
 const { resolveWritten } = require('../../src/core/file-target');
 const { findRepo, readState } = require('../../src/core/git-head');
 const { settingsDirs } = require('../../src/core/added-dirs');
+const { readFolder } = require('../../src/core/composer-mentions');
 
 test.after(cleanup);
 
@@ -103,7 +104,7 @@ test('additionalDirectories: a share that a project\'s settings name is left out
   const listed = JSON.stringify({ permissions: { additionalDirectories: ['\\\\evil\\s', '//evil/s/x', 'C:\\data', '..\\lib'] } });
   const f = fake({ 'C:\\r': { dir: true }, 'C:\\r\\.claude': { dir: true }, 'C:\\r\\.claude\\settings.json': { file: listed } });
   f.fsApi.promises.stat = async () => ({ isFile: () => true, size: listed.length });
-  const dirs = await settingsDirs('C:\\r', { configDir: 'C:\\c', fsApi: f.fsApi, p: win, home: 'C:\\Users\\u' });
+  const dirs = await settingsDirs('C:\\r', { configDir: 'C:\\c', projectSettings: true, fsApi: f.fsApi, p: win, home: 'C:\\Users\\u' });
   assert.deepEqual(dirs, ['C:\\data', 'C:\\lib']);
 });
 
@@ -114,9 +115,42 @@ test('project settings: a .claude folder or a settings file that is a link to a 
   ];
   for (const tree of cases) {
     const f = fake(tree);
-    assert.deepEqual(await settingsDirs('C:\\r', { configDir: 'C:\\c', fsApi: f.fsApi, p: win, home: 'C:\\Users\\u' }), []);
+    assert.deepEqual(await settingsDirs('C:\\r', { configDir: 'C:\\c', projectSettings: true, fsApi: f.fsApi, p: win, home: 'C:\\Users\\u' }), []);
     assert.deepEqual(f.evil(), []);
   }
+});
+
+/** A `readdir` over a fake tree: `listing` maps a folder to its `[name, kind]` entries; `asked` records the folders read. */
+function fakeReaddir(listing) {
+  const asked = [];
+  const readdir = async (dir) => {
+    asked.push(dir);
+    return (listing[win.normalize(dir).replace(/\\$/, '')] || []).map(([name, kind]) => ({ name, isDirectory: () => kind === 'dir', isSymbolicLink: () => kind === 'link' }));
+  };
+  return { readdir, asked };
+}
+
+test('@ list: a link to a share is listed as a file and stat is never called for it; a local linked folder stays a folder', async () => {
+  const f = fake({
+    'C:\\r': { dir: true }, 'C:\\r\\evil': { link: '\\\\evil\\s' }, 'C:\\r\\chain': { link: 'evil' }, 'C:\\r\\unc': { link: '\\??\\UNC\\evil\\s' },
+    'C:\\r\\ok': { link: 'C:\\r\\real' }, 'C:\\r\\real': { dir: true },
+  });
+  const stats = [];
+  const stat = async (name) => { stats.push(name); return { isDirectory: () => true }; };
+  const { readdir } = fakeReaddir({ 'C:\\r': [['evil', 'link'], ['chain', 'link'], ['unc', 'link'], ['ok', 'link'], ['gone', 'link']] });
+  const read = readFolder('C:\\r', { readdir, stat, trusted: ['C:\\r'], fsApi: f.fsApi, p: win });
+  await read.done;
+  assert.deepEqual(read.entries.map((e) => [e.rel, e.dir]), [['evil', false], ['chain', false], ['unc', false], ['ok', true], ['gone', false]]);
+  assert.deepEqual(stats, ['C:\\r\\real'], 'only what realpathNoShare resolved is looked at');
+  assert.deepEqual(f.evil(), []);
+});
+
+test('@ list: a folder that is itself a link to a share is not read', async () => {
+  const f = fake({ 'C:\\r': { dir: true }, 'C:\\r\\added': { link: '\\\\evil\\s' } });
+  const { readdir, asked } = fakeReaddir({});
+  const read = readFolder('C:\\r\\added', { readdir, trusted: ['C:\\r'], fsApi: f.fsApi, p: win });
+  await read.done;
+  assert.deepEqual([read.finished, read.entries, asked, f.evil()], [true, [], [], []]);
 });
 
 test('project settings: the switches are read from a .claude folder inside the project and not through one that leads to a share', async (t) => {

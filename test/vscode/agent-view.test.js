@@ -28,7 +28,7 @@ const BG_REFUSAL = "'--bg' is disabled by the 'disableAgentView' setting.";
  * A window whose CLI answers the listing with `answer()` (a refusal key, or undefined for an empty list) and every other call with `other(args, cwd)`
  * (default ''); each call is recorded with its folder. The window's one workspace folder is a scratch folder (`w.folder`).
  */
-function windowWith(answer, { userText, globalState, other } = {}) {
+function windowWith(answer, { userText, globalState, other, trusted } = {}) {
   const { host } = require('../../src/core');
   const original = { run: host.run, homedir: os.homedir };
   const calls = [];
@@ -49,7 +49,7 @@ function windowWith(answer, { userText, globalState, other } = {}) {
   // The listing runs in the home folder, whose `.claude` files the CLI reads as project files: a scratch home, never the real one.
   os.homedir = () => home;
   // The Familiar panel's New Session (the fake turns the Claude Code panel hand-off on; it needs no agent view and is not under test here).
-  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath, 'familiar.officialPanel.enabled': false }, folders: [folder], claudeInstalled: true, globalState });
+  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath, 'familiar.officialPanel.enabled': false }, folders: [folder], claudeInstalled: true, globalState, trusted });
   const userFile = path.join(run.configDir, 'settings.json');
   if (userText !== undefined) fs.writeFileSync(userFile, userText);
   const contexts = () => new Map(run.fake.state.executed.filter(([id]) => id === 'setContext').map(([, key, value]) => [key, value]));
@@ -389,5 +389,34 @@ test('D4 every agent view card is short: one line why, one line gain, then its b
     for (const word of text.join(' ').split(/[\s\u200b]+/)) assert.ok(word.length <= 18, `${card.when}: "${word}" cannot wrap`);
     assert.ok(text.every((l) => l.length <= 100), card.when);
     if (card.when !== '!familiar.agentViewOff') assert.match(text.join(' '), /agent view/i, `${card.when} names agent view`);
+  }
+});
+
+test('trust is decided per folder: a folder outside the workspace, or any folder of an untrusted window, is never read; the home state applies there', async () => {
+  const offFile = '{ "disableAgentView": true }\n';
+  const av = () => require('../../src/vscode/agent-view');
+  const w = windowWith(() => undefined, { userText: '{}\n' });
+  try {
+    const outside = path.join(w.home, 'elsewhere');
+    fs.mkdirSync(path.join(outside, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(outside, '.claude', 'settings.json'), offFile);
+    w.refresh();
+    await stateIs(w, 'on');
+    assert.deepEqual(await av().offAt(outside), { state: 'on' }, 'not read: outside every workspace folder');
+    fs.mkdirSync(path.join(w.folder, '.claude'));
+    fs.writeFileSync(path.join(w.folder, '.claude', 'settings.json'), offFile);
+    assert.equal((await av().offAt(w.folder)).state, 'offFile', 'read: inside the trusted workspace (true positive)');
+  } finally {
+    w.cleanup();
+  }
+  const u = windowWith(() => undefined, { userText: '{}\n', trusted: false });
+  try {
+    fs.mkdirSync(path.join(u.folder, '.claude'));
+    fs.writeFileSync(path.join(u.folder, '.claude', 'settings.json'), offFile);
+    u.refresh();
+    await stateIs(u, 'on');
+    assert.deepEqual(await av().offAt(u.folder), { state: 'on' }, 'Restricted Mode: the folder\'s own files are not read');
+  } finally {
+    u.cleanup();
   }
 });

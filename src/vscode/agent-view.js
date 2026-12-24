@@ -13,6 +13,7 @@ const { status } = require('./editor');
 const core = require('../core/agent-view');
 const claudeSettings = require('../core/claude-settings');
 const compactWindow = require('../core/compact-window');
+const panelTrust = require('../core/panel-trust');
 
 const KEPT_OFF_KEY = 'familiar.agentView.keptOff';
 const CONTEXT = Object.freeze({ state: 'familiar.agentView', off: 'familiar.agentViewOff', keptOff: 'familiar.agentViewKeptOff' });
@@ -79,8 +80,14 @@ class AgentView {
     return this.context.globalState.get(KEPT_OFF_KEY) === true;
   }
 
+  /**
+   * The layers in `cwd`. A folder's own files come with its repository, so they are read only when the window's trust covers that folder (panel-trust.js
+   * `folderTrust`: a trusted window and a folder inside an open workspace folder); the home folder, where the listing runs, is the user's own. A folder
+   * outside the workspace gets the home state, and a `--bg` the CLI refuses there still marks it off (`noteRefusal`).
+   */
   layersAt(cwd) {
-    return core.readLayers({ configDir: this.configDir, cwd, trusted: cwd === this.home || this.trusted(), managedDir: this.managedDir }).catch(() => []);
+    const trusted = cwd === this.home || panelTrust.folderTrust(cwd, { workspaceTrusted: this.trusted() === true, folders: this.folders() }) === panelTrust.TRUSTED;
+    return core.readLayers({ configDir: this.configDir, cwd, trusted, managedDir: this.managedDir, home: this.home }).catch(() => []);
   }
 
   /** `{ state, file }` in `cwd`: a recent refusal there, else its own files over the home folder state. One read of up to four small files. */

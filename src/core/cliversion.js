@@ -2,8 +2,8 @@
 // The Claude Code CLI versions Familiar was tested with, and what `claude --version` says about the installed one (no
 // `vscode` import). There is no hard minimum (owner decision D5, 2026-12-21): another version is reported, never refused.
 
-/** The CLI versions the contract fixtures and the real-CLI CI job cover; the only list of them in the code. */
-const TESTED_CLI_VERSIONS = Object.freeze(['2.1.348', '2.1.353']);
+/** The CLI versions covered by the contract fixtures, the real-CLI CI job or the real-CLI canaries and reply preview run by hand; the only list. */
+const TESTED_CLI_VERSIONS = Object.freeze(['2.1.348', '2.1.353', '2.1.357']);
 /** Seconds the version probe waits for the CLI: `claude --version` answers at once, so a long wait is a failure. */
 const PROBE_TIMEOUT_MS = 10000;
 // `2.1.353 (Claude Code)`: a dotted version, then end of line or a space. At most 32 characters of pre-release suffix.

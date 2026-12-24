@@ -51,7 +51,7 @@ test('the report is one fact per line, in a fixed order', () => {
 
 test('the CLI probe: untested, failed, not finished, and a version that is not one', () => {
   const lines = (probe) => buildReport(info({ probe }), NOW).split('\n').filter((l) => /^(Claude Code CLI|CLI probe)/.test(l));
-  assert.deepEqual(lines({ ok: true, version: '2.9.9', tested: false }), ['Claude Code CLI: 2.9.9 (not in the tested list: 2.1.348 and 2.1.353)', 'CLI probe: ok']);
+  assert.deepEqual(lines({ ok: true, version: '2.9.9', tested: false }), ['Claude Code CLI: 2.9.9 (not in the tested list: 2.1.348, 2.1.353 and 2.1.357)', 'CLI probe: ok']);
   assert.deepEqual(lines({ ok: false, code: 'ENOENT' }), ['Claude Code CLI: unknown', 'CLI probe: failed (ENOENT)']);
   assert.deepEqual(lines({ ok: false, code: 'EXIT_1' }), ['Claude Code CLI: unknown', 'CLI probe: failed (EXIT_1)']);
   assert.deepEqual(lines(undefined), ['Claude Code CLI: not checked yet', 'CLI probe: not finished']);

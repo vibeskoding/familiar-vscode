@@ -31,7 +31,7 @@ test('isTested is true for exactly the listed versions', () => {
 });
 
 test('the tested list is the one SUPPORT.md and the contract fixtures name', () => {
-  assert.deepEqual(cliversion.TESTED_CLI_VERSIONS, ['2.1.348', '2.1.353']);
+  assert.deepEqual(cliversion.TESTED_CLI_VERSIONS, ['2.1.348', '2.1.353', '2.1.357']);
   assert.match(fs.readFileSync(path.join(REPO, 'SUPPORT.md'), 'utf8'), new RegExp(`Tested with ${cliversion.testedText()}\\.`));
   assert.ok(fs.existsSync(path.join(REPO, 'test', 'fixtures', `claude-${cliversion.TESTED_CLI_VERSIONS[0]}`)), 'fixtures of the first tested version');
 });
@@ -45,7 +45,7 @@ test('testedText joins any number of versions', () => {
 
 test('untestedNotice names the tested versions and the installed one, on one line', () => {
   const text = cliversion.untestedNotice('2.9.9');
-  assert.match(text, /2\.1\.348 and 2\.1\.353/);
+  assert.match(text, /2\.1\.348, 2\.1\.353 and 2\.1\.357/);
   assert.match(text, /yours is 2\.9\.9\./);
   assert.doesNotMatch(text, /\n/);
 });

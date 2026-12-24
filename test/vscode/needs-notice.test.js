@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { WindowRegistry } = require('../../src/core/windows');
-const { NoticeClaims, electNotifier, CLAIM_TTL_MS } = require('../../src/core/notice-owner');
+const { NoticeClaims, electNotifier, safeFolder, CLAIM_TTL_MS, MAX_FOLDER_CHARS } = require('../../src/core/notice-owner');
 const { NeedsNotice, OPEN, GO } = require('../../src/vscode/needs-notice');
 const { tempDir, cleanup } = require('../core/helpers');
 const { waitFor } = require('./harness');
@@ -17,7 +17,7 @@ const SID = '00000000-0000-4000-8000-0000000000a1';
 const ROW = { sessionId: SID, name: 'dev/vk/familiar-mobile', summary: 'approve Bash: ls' };
 
 /** Two windows of one machine: `a` and `b`, with their own tabs and focus, beating into one shared folder. */
-function machine() {
+function machine({ live = () => true, folderOk = (f) => f } = {}) {
   const shared = tempDir('test-needs-notice-');
   const registry = new WindowRegistry(path.join(shared, 'windows.json'));
   const claims = new NoticeClaims(path.join(shared, 'notices'));
@@ -31,6 +31,7 @@ function machine() {
       revealHere: async (id) => (win.tabs.has(id) ? (win.revealedHere.push(id), true) : undefined),
       revealIn: async (other, row) => { win.asked.push({ to: other.pid, folder: other.folder, sessionId: row.sessionId }); },
       status: (text) => win.statuses.push(text), labelOf: (row) => row.name, summaryOf: (row) => row.summary, life: { disposed: false },
+      isLive: async (w) => live(w), safeFolder: async (f) => folderOk(f),
     });
     win.beat = () => registry.beat({ pid, startKey: `k${pid}`, intervalMs: 5000, sessions: [...win.tabs], focused: win.focused, folder });
     return win;
@@ -175,4 +176,69 @@ test('the reveal request of another window shows an open tab only, and needs a s
   const now = Date.now();
   const parsed = pending.parsePending(JSON.stringify([{ action: 'reveal', sessionId: SID, folder: path.resolve('/w'), at: now }, { action: 'reveal', folder: path.resolve('/w'), at: now }]), { now });
   assert.deepEqual(parsed.map((p) => p.action), ['reveal']);
+});
+
+// ---------- the registry is any local process's file: what is believed of it (security review of 304e27d6) ----------
+
+test('a heartbeat of a dead or reused pid holds nothing and tells nothing: the live window tells and opens here', async () => {
+  const m = machine({ live: (w) => w.startKey === 'k-not-this' });
+  m.a.tabs.add(SID);
+  m.b.focused = false;
+  m.b.answer = OPEN;
+  // Window A's file is there, but its pid is gone or runs another process: B is alone.
+  m.a.focused = true;
+  await m.a.beat();
+  m.b.waiting.add(SID);
+  await m.b.beat();
+  await m.b.notice.announce([ROW], m.b.waiting);
+  assert.equal(m.b.shown.length, 1);
+  assert.equal(m.b.shown[0].button, OPEN, 'not "Go to Window" for a window that is not there');
+  await waitFor(() => m.b.opened.length === 1, 'the open here');
+  assert.deepEqual(m.b.asked, []);
+});
+
+test('a holder whose folder is not safe to open: the notice names no folder and the click opens nothing in any window', async () => {
+  const m = machine({ folderOk: () => undefined });
+  m.a.tabs.add(SID);
+  m.b.focused = true;
+  m.b.answer = GO;
+  await waitStarts(m);
+  assert.match(m.b.shown[0].text, /It is open in another window\.$/);
+  await waitFor(() => m.b.asked.length === 1, 'the request');
+  assert.deepEqual(m.b.asked, [{ to: 4101, folder: undefined, sessionId: SID }], 'revealIn gets no folder, so it only tells the user');
+  assert.deepEqual(m.b.opened, []);
+});
+
+test('safeFolder: a plain local absolute folder that exists or is known; never a share, a relative path, a missing folder or a strange value', async () => {
+  const real = tempDir('test-needs-folder-');
+  const exists = async (dir) => dir === real;
+  assert.equal(await safeFolder(real, { isDirectory: exists }), real);
+  assert.equal(await safeFolder('/work/known', { known: ['/work/known'] }), '/work/known');
+  const refused = [
+    '//server/share/x', '\\\\server\\share', '/??/C:/x', 'relative/x', './x', '', '/work/../etc', '/work/a\u0000b', '/work/a\nb', '/work/a\u202eb',
+    `/${'a'.repeat(MAX_FOLDER_CHARS)}`, undefined, null, 42, ['/work/known'], { toString: () => '/work/known' },
+  ];
+  for (const value of refused) assert.equal(await safeFolder(value, { known: ['/work/known', value], isDirectory: async () => true }), undefined, JSON.stringify(String(value)));
+  assert.equal(await safeFolder(path.join(real, 'gone'), { isDirectory: exists }), undefined, 'a missing folder');
+  assert.equal(await safeFolder(real, { isDirectory: async () => { throw new Error('EIO'); } }), undefined, 'a failed check');
+});
+
+test('registry: oversized or control-character values and too many sessions are dropped from a heartbeat', async () => {
+  const registry = new WindowRegistry(path.join(tempDir('test-needs-reg2-'), 'windows.json'));
+  const many = Array.from({ length: 31 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+  await registry.beat({ pid: 5101, startKey: 'k', intervalMs: 5000, sessions: many, folder: `/${'a'.repeat(1100)}` });
+  await registry.beat({ pid: 5102, startKey: 'k', intervalMs: 5000, sessions: [`${SID}\n`], folder: '/work/a\u0007b' });
+  const byPid = Object.fromEntries((await registry.others(1)).map((w) => [w.pid, w]));
+  for (const pid of [5101, 5102]) {
+    assert.equal(byPid[pid].sessions, undefined, `${pid} sessions`);
+    assert.equal(byPid[pid].folder, undefined, `${pid} folder`);
+  }
+});
+
+test('the show-only request never opens: a session with no tab here stays unopened', async () => {
+  const { handleRequest } = require('../../src/vscode/requests');
+  let opened = 0;
+  const deps = { reveal: async () => undefined, open: async () => { opened += 1; }, knownSession: async () => ({ sessionId: SID }), trusted: () => true, folders: () => ['/w'] };
+  await handleRequest({ action: 'reveal', sessionId: SID, folder: '/w' }, deps);
+  assert.equal(opened, 0);
 });

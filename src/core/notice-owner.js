@@ -7,12 +7,16 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { hasUnsafe, isNetworkPath, isAbsolute } = require('./path-scan');
 
 /** A claim that its window stopped renewing (closed, crashed) may be taken over after this long. */
 const CLAIM_TTL_MS = 60000;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 const CLAIM_FILE = /^[0-9a-f]{64}\.claim$/;
+/** The longest folder another window's heartbeat may name; anything longer is not believed. */
+const MAX_FOLDER_CHARS = 1024;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 const lower = (id) => String(id).toLowerCase();
 const holds = (w, sessionId) => Array.isArray(w.sessions) && w.sessions.some((s) => lower(s) === lower(sessionId));
@@ -97,4 +101,19 @@ class NoticeClaims {
   }
 }
 
-module.exports = { electNotifier, NoticeClaims, CLAIM_TTL_MS };
+/**
+ * The folder of another window's heartbeat, cleaned, when this window may open it to bring that window forward; else undefined. The registry
+ * is a file any local process of the user can write, so the folder must be a plain local absolute path (no network share, no control or
+ * unsafe characters, bounded) and either one this window already knows (`known`: its own folders and those of the listed sessions) or an
+ * existing folder (`isDirectory(folder)`, bounded by its caller). O(length + known).
+ */
+async function safeFolder(folder, { known = [], isDirectory = async () => false } = {}) {
+  if (typeof folder !== 'string' || !folder || folder.length > MAX_FOLDER_CHARS || CONTROL.test(folder)) return undefined;
+  if (isNetworkPath(folder) || !isAbsolute(folder) || hasUnsafe(folder)) return undefined;
+  const clean = path.normalize(folder);
+  if (clean !== folder && `${clean}${path.sep}` !== folder) return undefined;
+  if (known.some((f) => typeof f === 'string' && path.normalize(f) === clean)) return clean;
+  return (await Promise.resolve(isDirectory(clean)).catch(() => false)) === true ? clean : undefined;
+}
+
+module.exports = { electNotifier, NoticeClaims, safeFolder, CLAIM_TTL_MS, MAX_FOLDER_CHARS };

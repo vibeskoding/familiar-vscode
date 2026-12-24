@@ -16,7 +16,8 @@ class NeedsNotice {
    * `pid` (this window's extension host), `others()` (the registry entries of the other windows), `focused()`, `openIds()` (sessions with a tab
    * here), `isVisible(sessionId)`, `claims` (NoticeClaims), `enabled()` (`familiar.notify`), `stillWaits(key)` (true while the session needs input
    * by the latest listing), `show(text, button)` (resolves the button), `open(row)` (the default open), `revealHere(sessionId)` (resolves the
-   * entry or undefined), `revealIn(window, row)` (asks another window to show its tab), `status(text)`, `labelOf(row)` and `summaryOf(row)` (cleaned for a notice), `life`.
+   * entry or undefined), `revealIn(window, row)` (asks another window to show its tab; `window.folder` is cleaned and may be undefined),
+   * `isLive(window)` (its pid runs and started at its `startKey`), `safeFolder(folder)` (core/notice-owner.js safeFolder), `status(text)`, `labelOf(row)` and `summaryOf(row)` (cleaned for a notice), `life`.
    */
   constructor(deps) {
     this.deps = deps;
@@ -27,8 +28,10 @@ class NeedsNotice {
   /** The picture every window decides on: this window as it is now, and the others as their last heartbeat says. */
   async windows() {
     const { pid, focused, openIds, others } = this.deps;
-    const rest = await Promise.resolve(others()).catch(() => []);
-    return [{ pid, focused: focused(), sessions: openIds() }, ...rest.filter((w) => w.pid !== pid)];
+    const rest = (await Promise.resolve(others()).catch(() => [])).filter((w) => w && w.pid !== pid);
+    // A heartbeat file is believed only for a process that runs and started when it says: a dead or reused pid holds nothing and tells nothing.
+    const live = await Promise.all(rest.map((w) => Promise.resolve(this.deps.isLive(w)).then((ok) => (ok === true ? w : undefined), () => undefined)));
+    return [{ pid, focused: focused(), sessions: openIds() }, ...live.filter(Boolean)];
   }
 
   /**
@@ -58,7 +61,7 @@ class NeedsNotice {
     const { notifier, holder } = electNotifier(picture, sessionId);
     if (notifier !== this.deps.pid || !await this.deps.claims.claim(sessionId, this.deps.pid)) return;
     this.claimed.add(sessionId);
-    const elsewhere = holder !== undefined && holder !== this.deps.pid ? picture.find((w) => w.pid === holder) : undefined;
+    const elsewhere = holder !== undefined && holder !== this.deps.pid ? await this.cleaned(picture.find((w) => w.pid === holder)) : undefined;
     const where = elsewhere ? ` It is open in another window${elsewhere.folder ? ` (${path.basename(elsewhere.folder)})` : ''}.` : '';
     const summary = row.summary ? this.deps.summaryOf(row) : '';
     const text = `"${this.deps.labelOf(row)}" needs input${summary ? `: ${summary}` : ''}.${where}`;
@@ -67,12 +70,20 @@ class NeedsNotice {
     }, () => undefined);
   }
 
+  /** `window` with only what may be used of it: its pid and a folder that passed `safeFolder` (else none: the user is told, nothing opens). */
+  async cleaned(window) {
+    if (!window) return undefined;
+    const folder = await Promise.resolve(this.deps.safeFolder(window.folder)).catch(() => undefined);
+    return folder ? { pid: window.pid, folder } : { pid: window.pid };
+  }
+
   /** The click: where is the session now? Nothing opens for a wait that ended unless a tab of it exists to show. */
   async click(row) {
     const { sessionId } = row;
     if (await this.deps.revealHere(sessionId)) return;
-    const { holder } = electNotifier(await this.windows(), sessionId);
-    const elsewhere = holder !== undefined && holder !== this.deps.pid ? (await this.windows()).find((w) => w.pid === holder) : undefined;
+    const picture = await this.windows();
+    const { holder } = electNotifier(picture, sessionId);
+    const elsewhere = holder !== undefined && holder !== this.deps.pid ? await this.cleaned(picture.find((w) => w.pid === holder)) : undefined;
     if (elsewhere) {
       await this.deps.revealIn(elsewhere, row);
       return;

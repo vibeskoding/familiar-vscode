@@ -44,7 +44,7 @@ const panelNewchat = require('../core/panel-newchat');
 const { contextText } = require('../core/link-copy');
 const { handleRequest } = require('./requests');
 const { NeedsNotice } = require('./needs-notice');
-const { NoticeClaims } = require('../core/notice-owner');
+const { NoticeClaims, safeFolder } = require('../core/notice-owner');
 const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
@@ -559,6 +559,12 @@ function activate(context) {
     show: (message, button) => notify.attention(message, button),
     open: (s) => handoff.open(s),
     revealHere: (sessionId) => panels.revealExisting(sessionId),
+    isLive: (win) => host.sameProcess(win.pid, win.startKey),
+    // The folders this window knows: its own and those of the listed sessions; any other must exist here, checked within a bound.
+    safeFolder: (folder) => safeFolder(folder, {
+      known: [...folders(), ...data.sessions.map((r) => r.cwd)],
+      isDirectory: (dir) => host.isDirectoryWithin(dir),
+    }),
     revealIn: async (win, s) => {
       if (win.folder) await inFolderWindow(win.folder, { action: 'reveal', sessionId: s.sessionId });
       else notify.info(`"${text.forNotice(model.labelOf(s))}" is open in another window that has no folder open; switch to that window to answer it.`);

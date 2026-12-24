@@ -138,6 +138,24 @@ function hasTranscript(sessionId) {
   return Boolean(configDir) && fs.existsSync(path.join(configDir, 'projects', encode(process.cwd()), `${sessionId}.jsonl`));
 }
 
+/**
+ * The copy CLI 2.1.357 makes instead of continuing (checked 2026-12-24): a job under a new session id, with no turn and no transcript, whose
+ * state file says where it was copied from.
+ */
+function copy(state, target) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  if (!configDir) return fail('CLAUDE_CONFIG_DIR is not set, refusing to write a job');
+  const sessionId = crypto.randomUUID();
+  const id = sessionId.slice(0, 8);
+  fs.mkdirSync(path.join(configDir, 'jobs', id), { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'jobs', id, 'state.json'), JSON.stringify({
+    state: 'working', tempo: 'blocked', sessionId, copiedFromSessionId: target.sessionId, cwd: process.cwd(), createdAt: new Date().toISOString(),
+  }));
+  state.sessions.push({ kind: 'background', id, sessionId, cwd: process.cwd(), state: 'blocked', status: 'idle', startedAt: Date.now() });
+  write(state);
+  return process.stdout.write(`backgrounded \u00b7 ${id} (idle \u2014 send a prompt to start)\n  claude attach ${id}    open in this terminal\n`);
+}
+
 /** `--resume <session> --bg [-- <prompt>]`: marks the session as running again, renames it for `/rename`, moves it for `/cd`. */
 function resume([sessionId, ...flags]) {
   if (!flags.includes('--bg')) return fail('only --resume <id> --bg is supported');
@@ -151,6 +169,10 @@ function resume([sessionId, ...flags]) {
     return process.stdout.write(`started in background, claude attach ${target.id}\n`);
   }
   if (!target) return fail(`no such session: ${sessionId}`);
+  // A session with a job keeps its saved options, so any flag starts a copy; `copies` makes the CLI copy whatever it is given.
+  const promptAt = flags.indexOf('--');
+  const options = flags.slice(0, promptAt < 0 ? flags.length : promptAt).filter((f) => f !== '--bg');
+  if (target.kind === 'background' && (options.length || target.copies)) return copy(state, target);
   // A row a test marked `resumesIdle`: continued with no prompt it waits for one, with no process whose terminal size could be read.
   if (target.resumesIdle && !flags.includes('--')) {
     Object.assign(target, { pid: undefined, state: 'blocked', status: 'idle' });

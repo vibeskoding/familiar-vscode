@@ -17,6 +17,11 @@ const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
 const MOVE_HERE = 'Move to This Project';
+// What happened when the CLI started a copy instead of continuing a session: one sentence each.
+const COPY_NOTE = Object.freeze({
+  removed: (title) => `The CLI started an empty copy of "${title}" instead of continuing it, so Familiar removed the copy.`,
+  kept: (title) => `The CLI started a copy of "${title}" instead of continuing it, and it is still in your sessions.`,
+});
 const MOVE_TO_FOLDER = 'Change Directory…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
 const ATTACH_TO_TERMINAL = 'Open in Terminal';
@@ -53,6 +58,9 @@ class Handoff {
     this.handing = new Set();
     // Sessions Familiar itself handed over, by the time it finished: the poll that sees the result must not announce it as someone else's doing.
     this.handed = new Map();
+    // Sessions the CLI copied instead of continuing while none of their jobs ran, with what became of the copy: nothing more is launched
+    // for one in this window, so a second try never makes a second copy.
+    this.copies = new Map();
     // Tabs this extension closes itself, by label: VS Code's close event does not hand back the same Tab object.
     this.suppressed = new Map();
   }
@@ -370,9 +378,17 @@ class Handoff {
     }
     try {
       if (!id) {
-        const name = await this.nameForResume(s, s.name || s.title, await this.deps.agents.list().catch(() => []));
-        const out = await this.deps.runClaude(backgroundArgs(s, name), s.cwd);
-        id = model.attachIdFrom(out) || String(s.sessionId).slice(0, 8);
+        const rows = await this.deps.agents.list().catch(() => []);
+        // A job of the session that runs is attached: resuming next to it would start a copy.
+        id = s.sessionId ? rows.find((x) => x.sessionId === s.sessionId && model.isRunningJob(x))?.id : undefined;
+        if (!id) {
+          const started = await this.resumeInBackground(s, s.name || s.title, undefined, rows);
+          if (started.copy) {
+            this.sayCopy(model.labelOf(s), started.copy);
+            return;
+          }
+          id = started.id || String(s.sessionId).slice(0, 8);
+        }
       }
       if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
       this.deps.terminals.open(`attach:${id}`, `claude · ${model.labelOf(s)}`, ['attach', id], s.cwd);
@@ -489,19 +505,31 @@ class Handoff {
     }
   }
 
-  /** `name` for `--resume <id> --bg`, or none while the CLI keeps a job record of the session: any flag then starts a copy (resume-copy.js). */
-  async nameForResume(s, name, rows) {
-    return await resumeCopy.hasJobRecord(rows, s.sessionId, host.configDir()) ? '' : name;
+  /**
+   * `claude --resume <id> --bg` for `s`, meant to continue it under its own id; `rows` is a fresh listing. Its name is passed only while the
+   * CLI keeps no job record of it (resume-copy.js). Resolves `{ id }`, the job the output names, or `{ copy: 'removed' | 'kept' }` when the
+   * CLI started a copy all the same (its `note:` line says so on stderr, which is not read, so the job record and the listing decide):
+   * an empty copy this call made is removed. O(rows + project folders).
+   */
+  async resumeInBackground(s, name, prompt, rows) {
+    const earlier = this.copies.get(s.sessionId);
+    if (earlier) return { copy: earlier };
+    const { agents, runClaude, runJob } = this.deps;
+    const configDir = host.configDir();
+    const recorded = await resumeCopy.hasJobRecord(rows, s.sessionId, configDir);
+    const known = new Set(rows.map((r) => r.id));
+    const since = Date.now();
+    const id = model.attachIdFrom(await runClaude(backgroundArgs(s, recorded ? '' : name, prompt), s.cwd));
+    const after = await agents.list().catch(() => []);
+    const made = await resumeCopy.copyOf(id, s.sessionId, { rows: after, known, since, configDir });
+    if (!made) return { id };
+    const copy = made.empty ? await runJob('rm', id, s.cwd).then(() => 'removed', () => 'kept') : 'kept';
+    if (!after.some((r) => r.sessionId === s.sessionId && model.isRunningJob(r))) this.copies.set(s.sessionId, copy);
+    return { copy };
   }
 
-  /**
-   * True when job `id`, the one `--resume <sessionId> --bg` named, holds another session: the CLI could not continue in place and started a
-   * copy. It says so on stderr (CLI 2.1.348, checked 2026-12-23), which is not read here, so the listing decides. One listing, O(rows).
-   */
-  async isCopy(id, sessionId) {
-    if (!id) return false;
-    const rows = await this.deps.agents.list();
-    return rows.some((r) => r.id === id && r.sessionId && r.sessionId !== sessionId);
+  sayCopy(label, copy) {
+    notify.warn(COPY_NOTE[copy](text.forNotice(label)));
   }
 
   /**
@@ -509,11 +537,11 @@ class Handoff {
    * The session's cross-process lock is taken first and held until the launch settles: a second extension host that
    * reacted to the same close finds it held and does nothing, and one that comes later finds the job in a fresh listing.
    * `explicit` (the user's Continue here) runs with the hand-off switch off and never sends a continuation prompt.
-   * Resolves why it did not simply continue: `tab` (a chat tab of that name is open and no process says whose), `copy` (the CLI started a
-   * job of its own, which it does when it starts a copy under a new id instead of continuing in place), else undefined.
+   * Resolves why it did not simply continue: `tab` (a chat tab of that name is open and no process says whose), `copy` or `copyKept` (the
+   * CLI started a copy under a new id instead of continuing in place; the copy was removed, or is still there), else undefined.
    */
   async toBackground(s, label, wasBusy, { explicit = false } = {}) {
-    const { life, runClaude, tick } = this.deps;
+    const { life, tick } = this.deps;
     if (!switches.isOfficialPanelOn() && !explicit) return;
     if (!isTrusted() || this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
@@ -534,8 +562,12 @@ class Handoff {
       if (reopened) return 'tab';
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
       const prompt = !explicit && wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
-      const out = await runClaude(backgroundArgs(s, await this.nameForResume(s, s.name || label, now), prompt), s.cwd);
-      if (await this.isCopy(model.attachIdFrom(out), s.sessionId)) return 'copy';
+      const { copy } = await this.resumeInBackground(s, s.name || label, prompt, now);
+      if (copy) {
+        // The panel says it under its box for the user's own Send or Continue here.
+        if (!explicit) this.sayCopy(s.name || label, copy);
+        return copy === 'removed' ? 'copy' : 'copyKept';
+      }
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
       notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);

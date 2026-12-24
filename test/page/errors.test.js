@@ -9,6 +9,7 @@ const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const browser = require('./browser');
 const { StandIn } = require('./stand-in');
+const { MAX_PARSED_PROMPT_BYTES } = require('../../src/core/transcript-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -91,6 +92,31 @@ test('a stop marker draws a muted Interrupted row, not a prompt bubble', { skip 
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.tx-item.note.interrupted .note-text')].map((e) => e.textContent)"), ['Interrupted']);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.tx-item.user .bubble-text')].map((e) => e.textContent)"), ['Run the build']);
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.tx-item.note.interrupted .glyph')).color"), await muted(page), 'muted, not the error colour');
+  } finally {
+    await page.close();
+  }
+});
+
+test('every note row kind (error, interrupted, large, unsupported) draws with its glyph and no page error (the note glyph comes from glyph.js)', { skip }, async () => {
+  const t = new Transcript();
+  t.user('Run the build');
+  t.raw({ type: 'assistant', isApiErrorMessage: true, error: 'invalid_request', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Prompt is too long' }] } });
+  t.user('[Request interrupted by user]');
+  t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
+  t.text('x'.repeat(MAX_PARSED_PROMPT_BYTES));
+  t.text('after the notes');
+  const file = path.join(tempDir('test-page-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const stand = new StandIn({ file });
+  const page = await browser.openPage(chrome, plain, { width: 600, height: 900, theme: 'vscode-dark' });
+  page.onMessage = stand.attach(page);
+  await browser.load(page);
+  try {
+    await page.waitFor("['error', 'interrupted', 'large', 'unsupported'].every((k) => document.querySelector(`.tx-item.note.${k}`))", { what: 'the four note rows', ms: 15000 });
+    const kinds = await page.evaluate("['error', 'interrupted', 'large', 'unsupported'].map((k) => { const n = document.querySelector(`.tx-item.note.${k}`); const g = n.querySelector(':scope > .glyph'); return [k, Boolean(g && g.querySelector('svg')), g && (g.getAttribute('role') || g.getAttribute('aria-hidden')), n.querySelector('.note-text').textContent.length > 0]; })");
+    // The error row names its glyph for a screen reader (role img); the others hide theirs.
+    assert.deepEqual(kinds, [['error', true, 'img', true], ['interrupted', true, 'true', true], ['large', true, 'true', true], ['unsupported', true, 'true', true]]);
+    assert.deepEqual(await page.evaluate('window.__errors'), [], 'no page error');
   } finally {
     await page.close();
   }

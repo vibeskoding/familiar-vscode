@@ -534,8 +534,8 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
   /** The words of an unsupported row, the type cut for the line. */
   const unsupportedText = (type) => t('trn.unsupported', { kind: String(type || '?').slice(0, 40) + (String(type || '').length > 40 ? '\u2026' : '') });
 
-  function note(cls, glyph, text, action, ...more) {
-    return h('div', { class: `tx-item note ${cls}` }, glyph(glyph), h('span', { class: 'note-text', text }), action, ...more);
+  function note(cls, name, text, action, ...more) {
+    return h('div', { class: `tx-item note ${cls}` }, glyph(name), h('span', { class: 'note-text', text }), action, ...more);
   }
 
   /**

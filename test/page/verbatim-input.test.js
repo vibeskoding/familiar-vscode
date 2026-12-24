@@ -43,3 +43,41 @@ test('a command and a plan are verbatim; only the output of the command is colou
     await done();
   }
 });
+
+// Copy takes the source, the screen keeps the tokens: Persian words and joined emoji must reach the clipboard as they were written.
+const WORD = 'می‌خواهم';
+const LINE = `echo "${WORD} \u{1F468}‍\u{1F469}‍\u{1F467}"`;
+/** The last line holds the words of a token as written: they are not a character. */
+const CODE = `${LINE}\nprintf '<U+200C>'`;
+const TABLE = `| word | note |\n|---|---|\n| ${WORD} | <U+200D> |`;
+const COPIED = `Run:\n\n\`\`\`bash\n${CODE}\n\`\`\`\n\n${TABLE}`;
+
+async function enter(page, selector) {
+  await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus(), true`);
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+}
+
+for (const [name, filler] of [['a plan', ''], ['a plan drawn in parts', 'A step of the plan.\n\n'.repeat(2500)]]) {
+  test(`${name}: Copy of a code block and of a table gives the characters as written; the page shows tokens`, { skip }, async () => {
+    const t = new Transcript();
+    t.user('go');
+    const plan = t.tool('ExitPlanMode', { plan: `${filler}${COPIED}` });
+    t.result(plan.id, 'User has approved your plan.');
+    const { page, stand, done } = await open(t, { width: 600 });
+    try {
+      await page.waitFor("document.querySelector('.plan-block figure.code [data-act=\"code-copy\"]') && document.querySelector('.plan-block .table')", { what: 'the code block and the table' });
+      assert.ok((await page.evaluate("document.querySelector('.plan-block figure.code code').textContent")).includes('<U+200C>خ'), 'the token stays on screen');
+      await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+      await enter(page, '.plan-block figure.code [data-act="code-copy"]');
+      await page.waitFor('true');
+      for (let i = 0; i < 100 && !stand.received.some((m) => m.type === 'transcript.clip'); i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(stand.received.filter((m) => m.type === 'transcript.clip').map((m) => m.text), [CODE]);
+      await enter(page, '.plan-block .table [data-act="table-copy"]');
+      await page.waitFor(`navigator.clipboard.readText().then((v) => v.includes(${JSON.stringify(`${WORD}\t<U+200D>`)}))`, { what: 'the table' });
+      const html = await page.evaluate("navigator.clipboard.read().then(async (items) => (await items[0].getType('text/html')).text())");
+      assert.ok(html.includes(WORD) && !html.includes('&lt;U+200C'), html);
+    } finally {
+      await done();
+    }
+  });
+}

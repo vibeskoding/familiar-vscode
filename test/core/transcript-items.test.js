@@ -662,6 +662,16 @@ test('plan: an ExitPlanMode call is a plan row with its Markdown, open, and an o
   assert.equal(await s.resultOf(1, 3, 'plan'), long);
 });
 
+test('plan: the Markdown of a plan reaches the page as written (the verbatim renderer shows the tokens, Copy needs the characters)', async () => {
+  const written = 'echo "\u0645\u06cc\u200c\u062e \u{1F468}\u200d\u{1F469}" \u202e';
+  const t = new Transcript();
+  t.user('plan it');
+  t.tool('ExitPlanMode', { plan: written });
+  const { s } = await sessionOf(t);
+  assert.equal((await all(s))[1].rows[0].body.md, written);
+  assert.equal(await s.resultOf(1, 0, 'plan'), written);
+});
+
 test('tool bodies: exit code and apart stderr of a command, a search and a fetch result, the key and value body of an MCP tool, the hook text of a blocked read', async () => {
   const t = new Transcript();
   t.user('go');

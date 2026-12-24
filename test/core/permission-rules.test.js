@@ -21,7 +21,7 @@ test('the proposals of the real CLI are offered unchanged', () => {
     [addRules([bash("python3 -c 'print(1)'"), bash("node -e 'console.log(2)'")])],
     [addRules([{ toolName: 'Read', ruleContent: '//etc/**' }], 'session')],
     [addRules([{ toolName: 'WebSearch' }])],
-    [{ type: 'addDirectories', directories: [DIR], destination: 'session' }],
+    [{ type: 'addDirectories', directories: [DIR], destination: 'session' }, addRules([bash('b')], 'session')],
   ]) assert.deepEqual(rules.offerable(structuredClone(real)), real, JSON.stringify(real));
 });
 
@@ -43,6 +43,9 @@ test('anything that is not an allow rule or a folder, or has a shape not known, 
     [addRules([{ toolName: 'Bash', ruleContent: '' }])], [addRules([{ toolName: 'Bash', ruleContent: 5 }])], [addRules([{ toolName: 'Bash', other: 'x' }])],
     [{ type: 'addDirectories', directories: ['relative'], destination: 'session' }],
     [{ type: 'addDirectories', directories: [], destination: 'session' }],
+    // Folder access alone is no "always allow": it needs an allow rule beside it.
+    [{ type: 'addDirectories', directories: [DIR], destination: 'session' }],
+    [{ type: 'addDirectories', directories: [DIR], destination: 'userSettings' }],
     [addRules(many)],
     [addRules(many.slice(0, 30)), addRules(many.slice(0, 30))],
     [addRules([bash('x'.repeat(rules.MAX_JSON_CHARS))])],

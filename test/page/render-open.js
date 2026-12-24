@@ -89,7 +89,7 @@ function harness(test) {
       remote: requests.filter((url) => !url.startsWith(server.origin) && !url.startsWith('data:')),
       overflow: await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); return s.scrollWidth - s.clientWidth; })()"),
     });
-    return { page, shot, clean, done: () => page.close() };
+    return { page, stand, shot, clean, done: () => page.close() };
   };
 }
 

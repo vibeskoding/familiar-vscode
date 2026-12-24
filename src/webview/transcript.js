@@ -194,7 +194,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
     Object.assign(actions, formats.actions, blockCopy.actions);
     agentSub = createAgentSub({ t, post, refresh: (index) => redraw(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
-    itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), renderPlan: (source) => planMarkdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
+    itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), renderPlan: planMarkdown, locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,

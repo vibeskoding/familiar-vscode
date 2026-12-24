@@ -11,6 +11,7 @@ const { watchCodeSize } = require('./code-size');
 const { createCopier } = require('./copy-feedback');
 const { createCopyMenu } = require('./copy-menu');
 const { createBlockCopy } = require('./block-copy');
+const { markdownInto } = require('./long-text');
 
 const NOTE_DELAY_MS = 300;
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre,tr';
@@ -344,7 +345,7 @@ function show(msg) {
     state.drawn = msg.key;
     closeBox(false);
     pop.hidden = true;
-    markup(doc, renderMarkdown(msg.plan));
+    markdownInto(doc, msg.plan, { render: renderMarkdown });
     blocks().forEach((el, i) => { el.tabIndex = i ? -1 : 0; });
     indexText();
     body.scrollTop = 0;

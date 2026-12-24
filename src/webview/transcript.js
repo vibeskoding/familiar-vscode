@@ -985,6 +985,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const commandView = mountCommandView({ root: document.getElementById('panel'), post, t });
   const rewindDialog = mountRewind({ root: document.getElementById('panel'), post, t, announce: (text) => { live.textContent = text; } });
 
+  // Before every other listener (capture): a reader's scroll whose event has not arrived yet counts before any handler of a message follows the end.
+  window.addEventListener('message', () => list.catchUp(), true);
+
   window.addEventListener('message', (event) => {
     const msg = event.data;
     if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string') return;

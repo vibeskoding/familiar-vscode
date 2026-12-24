@@ -77,3 +77,35 @@ test('codeSizesFor: a screen that snaps the x-height to whole pixels gets a size
     }
   }
 });
+
+/**
+ * A canvas as macOS draws: the metrics are the outline's fraction of a pixel, the ink is whole rows, a little more than the outline by the font
+ * smoothing. `table` gives per font the x-height in em and what the smoothing adds, in px (the values measured on a hosted macOS 26 runner).
+ */
+function fractionalCanvas(table) {
+  let font = '10px sans-serif';
+  let drawn = 0;
+  const of = () => table[font.replace(/^[\d.]+px /, '')];
+  const xOf = () => of().em * Number.parseFloat(font);
+  const ctx = {
+    get font() { return font; },
+    set font(value) { if (value.replace(/^[\d.]+px /, '') in table) font = value; },
+    measureText: () => ({ actualBoundingBoxAscent: xOf(), actualBoundingBoxDescent: 0 }),
+    clearRect() {},
+    fillText() { drawn = Math.floor(xOf() + of().adds); },
+    getImageData(x, y, width, height) {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let row = 0; row < drawn; row += 1) data[(row * width + 1) * 4 + 3] = 255;
+      return { data };
+    },
+  };
+  return { getContext: () => ctx };
+}
+
+test('codeSizesFor: a screen with fractional metrics but whole-row ink (macOS at one device pixel per px) is judged by the rows it draws', () => {
+  // Arial and Menlo at 14 px: 0.87em inline is 11.55 px, 6 rows against 8 for the body; the seventh row is reached at 12.05 px.
+  const table = { 'sans-serif': { em: 0.5, adds: 0.5 }, arial: { em: 0.5186, adds: 0.8 }, menlo: { em: 0.5469, adds: 0.45 } };
+  const sizes = codeSizesFor({ bodyFamily: 'arial', bodySize: 14, codeFamily: 'menlo', canvas: fractionalCanvas(table) });
+  assert.ok(Math.abs(sizes.inline * 14 - 12.05) < 0.01, `inline code at ${sizes.inline * 14} px`);
+  assert.equal(sizes.block, 12.25, 'block code already draws 7 rows');
+});

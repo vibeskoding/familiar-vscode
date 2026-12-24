@@ -29,9 +29,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     # A hang guard, not a target: the page tests drive Chrome one file at a time, and the Windows runners are the slowest.
     timeout-minutes: 40
-    # Owner, 2026-12-24, for 2.0.0: only the Ubuntu leg holds a release. The Windows leg still runs and reports (macOS is in
-    # ci-macos.yml); making them required again is a 2.0.1 item.
-    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:

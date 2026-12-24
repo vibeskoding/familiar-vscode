@@ -44,6 +44,7 @@ module.exports = {
   cliversion: require('./cliversion'),
   'command-data': require('./command-data'),
   'command-routes': require('./command-routes'),
+  'command-stamp': require('./command-stamp'),
   'command-tokens': require('./command-tokens'),
   'composer-attachments': require('./composer-attachments'),
   'composer-context': require('./composer-context'),

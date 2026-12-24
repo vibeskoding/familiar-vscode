@@ -871,6 +871,7 @@
   /** The command menu (FC-MNU-01 to 10): a filter, the sections of the host's menu, then the session's own slash commands that match. */
   function openMenu(initialFilter) {
     openPop('menu');
+    post('composer.commandsWanted');
     const filter = h('input', { cls: 'cmp-filter', attrs: { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-label': t('menu.filter'), placeholder: t('menu.filter'), spellcheck: 'false', 'aria-controls': 'cmp-menu-list' } });
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', id: 'cmp-menu-list', 'aria-label': t('cmp.menu.aria') } });
     el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion, attrs: menuVersionTitle ? { title: menuVersionTitle } : {} }));

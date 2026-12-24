@@ -122,3 +122,61 @@ test('registry: a failed read is tried again after LIST_RETRY_MS and not before,
   registry.forget('/x');
   assert.ok((await registry.commands('/x')).names.has('context'));
 });
+
+/** A registry whose folders carry the stamp `state.stamp`; a run waits for `state.gate` when there is one. */
+function stamped() {
+  const state = { now: 1000, stamp: 'a', names: ['one'], runs: 0, fail: false, gate: undefined };
+  const runner = async () => {
+    state.runs += 1;
+    const names = [...state.names];
+    if (state.gate) await state.gate;
+    if (state.fail) throw new Error('boom');
+    return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: names });
+  };
+  const registry = new cmd.CommandRegistry(() => 'claude', { runner, clock: () => state.now, ttlMs: 100, stamp: async () => state.stamp });
+  return { state, registry };
+}
+
+test('registry refresh: no run while the folders are unchanged and the list is young; a change or age reads it again, once for all who ask', async () => {
+  const { state, registry } = stamped();
+  assert.deepEqual([...(await registry.refresh('/w')).names], ['one']);
+  await registry.refresh('/w');
+  assert.equal(state.runs, 1);
+  state.names = ['one', 'two'];
+  state.stamp = 'b';
+  const both = await Promise.all([registry.refresh('/w'), registry.refresh('/w')]);
+  assert.ok(both.every((list) => list.names.has('two')));
+  assert.equal(state.runs, 2);
+  state.now += 100;
+  await registry.refresh('/w');
+  assert.equal(state.runs, 3);
+});
+
+test('registry refresh: a run that started before the change is followed by one more', async () => {
+  const { state, registry } = stamped();
+  await registry.commands('/w');
+  let release;
+  state.gate = new Promise((resolve) => { release = resolve; });
+  state.now += 100;
+  await registry.commands('/w'); // old: the held list at once, a run in the background with the folders as they were
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.runs, 2);
+  state.names = ['one', 'two'];
+  state.stamp = 'b';
+  const asked = registry.refresh('/w');
+  await new Promise((resolve) => setImmediate(resolve));
+  state.gate = undefined;
+  release();
+  assert.ok((await asked).names.has('two'));
+  assert.equal(state.runs, 3);
+});
+
+test('registry refresh: a failed read keeps the last list and is not run again at once', async () => {
+  const { state, registry } = stamped();
+  await registry.refresh('/w');
+  state.stamp = 'b';
+  state.fail = true;
+  assert.deepEqual([...(await registry.refresh('/w')).names], ['one']);
+  assert.deepEqual([...(await registry.refresh('/w')).names], ['one']);
+  assert.equal(state.runs, 2);
+});

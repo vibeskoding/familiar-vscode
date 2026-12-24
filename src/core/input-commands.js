@@ -86,10 +86,12 @@ function keep(map, cwd, value) {
  * A command list per folder: one `claude -p` run per folder at a time, kept LIST_TTL_MS; a folder that fails keeps its last good list and is
  * not run again for LIST_RETRY_MS.
  */
+// `stamp(cwd)` is the fingerprint of what the list is built from (command-stamp.js): a list is kept with the one it was read at.
 class CommandRegistry {
-  /** `claudePath()` returns the program; `runner` is `host.run`; `clock` and `ttlMs` are test seams. */
-  constructor(claudePath, { runner = host.run, clock = Date.now, ttlMs = LIST_TTL_MS } = {}) {
+  /** `claudePath()` returns the program; `stamp(cwd)` never rejects; `runner` is `host.run`; `clock` and `ttlMs` are test seams. */
+  constructor(claudePath, { runner = host.run, clock = Date.now, ttlMs = LIST_TTL_MS, stamp = async () => '' } = {}) {
     this.claudePath = claudePath;
+    this.stamp = stamp;
     this.runner = runner;
     this.clock = clock;
     this.ttlMs = ttlMs;
@@ -119,6 +121,22 @@ class CommandRegistry {
     }
   }
 
+  /**
+   * The list of `cwd` as it is now, for a `/` menu that opens: the held one while its folders are unchanged and it is young, else read again.
+   * A run already under way may have started before the change, so one more follows it then. A read that fails keeps the held list.
+   * Rejects as `commands` does, only when none was ever read. O(one stamp) cached, else up to two processes.
+   */
+  async refresh(cwd) {
+    if (!this.byFolder.has(cwd)) return this.commands(cwd);
+    const stamp = await this.stamp(cwd);
+    let held = this.byFolder.get(cwd);
+    if (held && held.stamp === stamp && this.clock() - held.at < this.ttlMs) return held.value;
+    const read = () => this.load(cwd).then(() => { held = this.byFolder.get(cwd) || held; }, () => undefined);
+    await read();
+    if (held && held.stamp !== stamp) await read();
+    return held ? held.value : this.commands(cwd);
+  }
+
   /** Forget the list of `cwd` (after /reload-skills, /reload-plugins or /add-dir changed it). */
   forget(cwd) {
     this.byFolder.delete(cwd);
@@ -136,12 +154,16 @@ class CommandRegistry {
   }
 
   async read(cwd) {
-    const output = await this.runner(this.claudePath(), ['-p', '/context', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd, timeoutMs: LIST_TIMEOUT_MS, group: true, maxBuffer: LIST_MAX_BYTES });
+    // The stamp is taken as the run starts: what changes while it runs makes the next opening of the menu read again.
+    const [stamp, output] = await Promise.all([
+      this.stamp(cwd),
+      this.runner(this.claudePath(), ['-p', '/context', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd, timeoutMs: LIST_TIMEOUT_MS, group: true, maxBuffer: LIST_MAX_BYTES }),
+    ]);
     const parsed = parseInit(output);
     if (!parsed) throw Object.assign(new Error('the command list was not in the output'), { code: 'ENOLIST' });
     const value = { names: new Set(parsed.names), terminal: new Set(parsed.terminal) };
     this.failed.delete(cwd);
-    keep(this.byFolder, cwd, { at: this.clock(), value });
+    keep(this.byFolder, cwd, { at: this.clock(), value, stamp });
     return value;
   }
 }

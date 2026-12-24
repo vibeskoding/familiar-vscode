@@ -1,7 +1,8 @@
 'use strict';
-// The selection toolbar of the transcript: a small surface next to selected text with Copy, Quote and Side question (our own design; no
-// reference measurement exists). It replaces the copy-on-select and the two Quote buttons the page used to have (the measured cause of the
-// blink: a "Copied" notice that grew the composer by 21 px on every selection and a second Quote button drawn over the first).
+// The selection toolbar of the transcript: a raised surface with a caret that points at the selected text, holding Copy, Quote and Side
+// question (our own design; no reference measurement exists). It floats above the selection when there is room (selection-place.js). It
+// replaces the copy-on-select and the two Quote buttons the page used to have (the measured cause of the blink: a "Copied" notice that grew
+// the composer by 21 px on every selection and a second Quote button drawn over the first).
 // One element, created on first use and reused. It appears after the pointer is let go (never while dragging), follows the selection while the
 // transcript updates, and goes on a collapsed selection, a selection scrolled out of view, Esc or a press elsewhere. A press on it is
 // swallowed (`preventDefault`) so the selection and the focus stay until the action has run. Work per frame: one read of the selection's
@@ -18,10 +19,10 @@ const LABEL_KEY = Object.freeze({ copy: 'trn.copy', quote: 'trn.quote', side: 't
 
 /**
  * `root` holds the bar; `rows` and `scroller` are the transcript's elements; `t(key)` the copy lookup; `post(type, body)` the host channel;
- * `composer()` and `side()` give the page's composer and side question handle when they exist; `ensureIcon(name)` adds a sprite symbol; `gap` and `margin` are the placement numbers
- * in pixels. Returns `{ dispose, hide, bar }`.
+ * `composer()` and `side()` give the page's composer and side question handle when they exist; `ensureIcon(name)` adds a sprite symbol; `gap`, `margin` and
+ * `inset` (the closest the caret comes to an end of the bar) are the placement numbers in pixels. Returns `{ dispose, hide, bar }`.
  */
-function mountSelectionBar({ root, rows, scroller, t, copy, textOf = (selection) => selection.toString(), composer, side, ensureIcon = () => undefined, gap, margin }) {
+function mountSelectionBar({ root, rows, scroller, t, copy, textOf = (selection) => selection.toString(), composer, side, ensureIcon = () => undefined, gap, margin, inset = 0 }) {
   const abort = new AbortController();
   const { signal } = abort;
   let bar;
@@ -124,11 +125,12 @@ function mountSelectionBar({ root, rows, scroller, t, copy, textOf = (selection)
     shown = text;
     held = text;
     bar.hidden = false;
-    if (!size) size = bar.getBoundingClientRect();
-    const toStart = backward(selection);
-    const x = pointer ? pointer.x : toStart ? first.left : end.right;
-    const spot = place({ first, last: end, x, towardStart: toStart, bar: size, bounds, gap, margin });
+    // The layout size, not the drawn one: the entrance scales the bar, and a rect read mid-scale would be cached too small.
+    if (!size) size = { width: bar.offsetWidth, height: bar.offsetHeight };
+    const x = pointer ? pointer.x : backward(selection) ? first.left : end.right;
+    const spot = place({ first, last: end, x, bar: size, bounds, gap, margin, inset });
     bar.style.transform = `translate(${Math.round(spot.left)}px, ${Math.round(spot.top)}px)`;
+    bar.style.setProperty('--familiar-sel-caret-x', `${Math.round(spot.caret)}px`);
     bar.dataset.side = spot.side;
   }
 

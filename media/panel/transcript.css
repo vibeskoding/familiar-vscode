@@ -1340,11 +1340,8 @@ button[data-act$='copy'][data-state='fade'] svg {
   box-sizing: border-box;
   width: max-content;
   padding: var(--familiar-history-pad);
-  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);
-  background: var(--familiar-widget-bg);
   color: var(--familiar-widget-fg, var(--familiar-fg));
-  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
 }
 
 .copy-menu-item {
@@ -2231,6 +2228,20 @@ button.shell-label:focus-visible {
   color: var(--familiar-error);
 }
 
+/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, a crisp edge (solid in high contrast)
+   and a two-layer shadow, so they never read as part of the table or code under them. A dark page hides a shadow, so there the fill is lifted. */
+.tx-selbar,
+.tx-notice,
+.copy-menu {
+  border: var(--familiar-divider-width) solid var(--familiar-float-border);
+  background: var(--familiar-float-bg);
+  box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
+}
+
+body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-menu) {
+  background: color-mix(in srgb, var(--familiar-float-bg) var(--familiar-float-keep), var(--familiar-fg));
+}
+
 .tx-selbar {
   position: fixed;
   top: 0;
@@ -2242,20 +2253,50 @@ button.shell-label:focus-visible {
   box-sizing: border-box;
   height: var(--familiar-sel-height);
   padding: var(--familiar-sel-pad);
-  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
   border-radius: var(--familiar-cmp-pop-radius);
-  background: var(--familiar-cmp-pop-bg);
-  box-shadow: var(--familiar-history-shadow) var(--familiar-cmp-pop-shadow);
   color: var(--familiar-fg);
   font-size: var(--familiar-tx-small-size);
   white-space: nowrap;
+  transform-origin: var(--familiar-sel-caret-x, 50%) 100%;
 }
 
 .tx-selbar[hidden] {
   display: none;
 }
 
+/* The caret: a turned square in the bar's own fill and edge, half outside it, pointing at the selection (down from above it, up from below it).
+   Its inner half covers the bar's edge where the two meet; the buttons are drawn over it. */
+.tx-selbar::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: var(--familiar-sel-caret-x, 50%);
+  box-sizing: border-box;
+  width: var(--familiar-sel-caret);
+  height: var(--familiar-sel-caret);
+  border: inherit;
+  border-top-color: transparent;
+  border-left-color: transparent;
+  background: inherit;
+  translate: -50% -50%;
+  rotate: 45deg;
+}
+
+.tx-selbar[data-side="below"] {
+  transform-origin: var(--familiar-sel-caret-x, 50%) 0;
+}
+
+.tx-selbar[data-side="below"]::before {
+  top: 0;
+  rotate: -135deg;
+}
+
+.tx-selbar[data-side="inside"]::before {
+  display: none;
+}
+
 .tx-selbar-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--familiar-sel-button-gap);
@@ -2292,6 +2333,10 @@ button.shell-label:focus-visible {
 @media (forced-colors: active) {
   .tx-selbar {
     border-color: ButtonText;
+  }
+
+  .tx-selbar::before {
+    display: none;
   }
 }
 
@@ -2675,10 +2720,7 @@ body.link-mod .code-body .fpath[data-linked] {
   gap: var(--familiar-sel-button-gap);
   box-sizing: border-box;
   padding: var(--familiar-sel-pad) var(--familiar-sel-button-pad);
-  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
   border-radius: var(--familiar-cmp-pop-radius);
-  background: var(--familiar-cmp-pop-bg);
-  box-shadow: var(--familiar-history-shadow) var(--familiar-cmp-pop-shadow);
   color: var(--familiar-fg);
   font-size: var(--familiar-tx-small-size);
   overflow-wrap: anywhere;

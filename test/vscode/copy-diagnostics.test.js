@@ -201,7 +201,7 @@ test('an untested CLI version is named with the tested list', async () => {
   const w = windowWith({ version: '2.9.9 (Claude Code)\n' });
   try {
     await w.settled();
-    assert.equal(lineOf(await copy(w.run), 'Claude Code CLI'), '2.9.9 (not in the tested list: 2.1.348 and 2.1.353)');
+    assert.equal(lineOf(await copy(w.run), 'Claude Code CLI'), '2.9.9 (not in the tested list: 2.1.348, 2.1.353 and 2.1.357)');
   } finally {
     w.cleanup();
   }

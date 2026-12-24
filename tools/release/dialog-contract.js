@@ -18,7 +18,9 @@ const { writeRecord, KINDS } = require('./dialog-contract-record');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const BASE = path.join(ROOT, '.cache', 'dialog-contract');
-const HOME = path.join(BASE, 'home');
+// A HOME of this run alone: its background service is then started by the CLI under test. A service that another version left running in a
+// shared HOME would serve the new session with that version.
+const HOME = path.join(BASE, `home-${process.pid}`);
 const CLI_TIMEOUT_MS = 60000;
 const WAIT_TRIES = 60;
 const POLL_MS = 2000;
@@ -55,6 +57,20 @@ const CASES = Object.freeze({
   },
   multiline: { prompt: 'Use the Bash tool to run exactly this command, which has two lines:\necho one > a.txt\necho two > b.txt', key: ANSWER_KEYS.deny, proof: ({ cwd, error }) => error && !exists(cwd, 'a.txt') },
 });
+
+/** Why the transcript `text` is no run of `version`, or undefined: every record the CLI writes names the version that wrote it. O(text). */
+function wrongCli(text, version) {
+  let ran;
+  for (const line of String(text).split('\n')) {
+    try {
+      ran = JSON.parse(line).version;
+    } catch {
+      // A line still being written.
+    }
+    if (ran) break;
+  }
+  return ran === version ? undefined : `the session ran CLI ${ran}, not ${version}`;
+}
 
 /** The same kind of call with another target: the screen of the real call must not match it. */
 function other(call) {
@@ -168,6 +184,8 @@ async function runCase(kind, context) {
       return seen.complete && seen.calls.length === 1 ? seen.calls[0] : undefined;
     }, 15, POLL_MS);
     if (!call) return seen.complete && !seen.calls.length ? NO_CALL : `not exactly one unresolved call in the transcripts (complete ${seen.complete}: ${seen.calls.map((c) => c.name).join()})`;
+    const wrong = wrongCli(fs.readFileSync(transcriptOf(row.sessionId), 'utf8'), version);
+    if (wrong) return wrong;
     const signature = await reader.read(row.sessionId, call);
     if (!signature) return 'the dialog did not match';
     if (await reader.read(row.sessionId, other(call))) return 'another request matched the same dialog';
@@ -218,7 +236,7 @@ async function main() {
   process.exitCode = passed ? 0 : 1;
 }
 
-module.exports = { CASES };
+module.exports = { CASES, wrongCli };
 
 if (require.main === module) {
   main().catch((error) => {

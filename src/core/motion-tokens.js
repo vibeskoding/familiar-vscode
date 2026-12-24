@@ -46,6 +46,8 @@ const SIZES = Object.freeze({
   'mo-ease-loop': 'ease-in-out',
   // How far a thing rises or sinks while it fades in.
   'mo-rise': '4px',
+  // The size a small floating surface (the selection toolbar) starts at as it fades in, growing from its caret.
+  'mo-pop-scale': '0.96',
   // How far the Bookmarks pane slides in from its edge.
   'mo-pane-shift': '24px',
   // The dimmest opacity of a pulsing dot.

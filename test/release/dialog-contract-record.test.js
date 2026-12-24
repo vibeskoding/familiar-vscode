@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { recordProblems, codeDigest, RECORD_FILE, KINDS } = require('../../tools/release/dialog-contract-record');
-const { CASES } = require('../../tools/release/dialog-contract');
+const { CASES, wrongCli } = require('../../tools/release/dialog-contract');
 
 const root = path.join('/', 'r');
 const sources = (text) => () => text;
@@ -35,4 +35,11 @@ test('no record, a run on other code, a failed or missing kind, and a version ou
 
 test('line endings of a checkout do not change the digest', () => {
   assert.equal(codeDigest(root, sources('a\r\nb')), codeDigest(root, sources('a\nb')));
+});
+
+test('a session that another CLI version served is not a run of the version under test', () => {
+  const record = (version) => JSON.stringify({ type: 'user', version });
+  assert.equal(wrongCli(`{"type":"mode"}\n${record('2.1.357')}\n{"half`, '2.1.357'), undefined);
+  assert.equal(wrongCli(record('2.1.357'), '2.1.348'), 'the session ran CLI 2.1.357, not 2.1.348');
+  assert.equal(wrongCli('{"type":"mode"}\n', '2.1.348'), 'the session ran CLI undefined, not 2.1.348');
 });

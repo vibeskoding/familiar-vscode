@@ -274,6 +274,7 @@ class Transcripts {
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
       ...(history === undefined ? {} : { history }), settled: this.settle(entry, body.items), preview: this.stream.current(entry),
+      ...(this.stream.held(entry) ? { previewHeld: true } : {}),
     }));
     this.stream.sync(entry);
     if (!partial) this.onInit(entry);
@@ -292,7 +293,8 @@ class Transcripts {
     if (entry.disposed || !entry.ready) return;
     tx.seq = body.seq;
     // In one message: the record is drawn and the preview it replaces is removed in the same step, never both and never neither.
-    this.post(entry, panelProtocol.message('transcript.append', { ...body, settled: this.settle(entry, body.items), preview: this.stream.record(entry, texts) }));
+    const preview = this.stream.record(entry, texts);
+    this.post(entry, panelProtocol.message('transcript.append', { ...body, settled: this.settle(entry, body.items), preview, ...(this.stream.held(entry) ? { previewHeld: true } : {}) }));
     this.syncWorking(entry);
     this.onText(entry, result);
     // Before the task list is read: what waits on the growth (a send's confirmation, the live state) must not wait for it.

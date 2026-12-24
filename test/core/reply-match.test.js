@@ -34,3 +34,13 @@ test('two mismatches among the last twenty turn the preview off', () => {
   reliability.note(false);
   assert.ok(reliability.unreliable);
 });
+
+test('a table drawn as records, its words in another order, is covered by its record; a short or other text is not', () => {
+  const recorded = new RecordedReplies();
+  recorded.add(['| | Lokasi |\n|---|---|\n| Source (git) | /home/someone/tool, branch main, versi v0.4.6 |\n| Remote | git@github.com:someone/tool.git, repo publik |']);
+  const drawn = 'Source (git)\nLokasi: /home/someone/tool, branch main, versi v0.4.6\n────────\nRemote\nLokasi: git@github.com:someone/tool.git, repo publik';
+  assert.ok(recorded.covers(drawn));
+  assert.ok(recorded.covers(`${drawn} · summary`), 'with a fragment of the CLI after it');
+  assert.ok(!recorded.covers('Remote main tool'), 'fewer words than are compared in any order');
+  assert.ok(!recorded.covers('Source of the new reply: the remote branch is not the one of the tool, so a new commit is made'));
+});

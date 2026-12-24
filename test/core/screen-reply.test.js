@@ -92,3 +92,20 @@ test('a screen that starts with chrome is not taken for the rest of a reply', as
   const first = await read(f.screen([f.said('Intro.'), f.more('Para one.')]));
   assert.equal(await textOf(f.screen([f.quiet('Ran 1 shell command'), '', f.more('Para one.')]), { previous: first.lines }), null);
 });
+
+test('a fragment of the CLI drawn under the reply (`· summary`) and a tool row whose marker blinks are not reply text', async () => {
+  const words = 'Saya perbaiki test-nya, lalu commit.';
+  assert.equal(await textOf(f.screen([f.said(words), f.more('· summary')])), words);
+  assert.equal(await textOf(f.screen([f.said(words), '', f.more('Pause for 6 seconds · 3s')])), words);
+  assert.equal(await textOf(f.screen([f.said('Run the tests · 1m 4s')])), null);
+  assert.equal(await textOf(f.screen([f.said('Prices · 3 kinds'), f.more('a · b')])), 'Prices · 3 kinds\na · b', 'a middle dot inside words stays');
+});
+
+test('a table still being drawn is held back with the paragraphs before it; alone it shows nothing', async () => {
+  const box = [f.more('┌───┬───┐'), f.more('│ a │ b │'), f.more('├───┼───┤')];
+  const reply = await read(f.screen([f.said('Intro.'), '', ...box]));
+  assert.deepEqual([reply.text, reply.held], ['Intro.', true]);
+  assert.equal(await textOf(f.screen([f.said('┌───┬───┐'), f.more('│ a │ b │')])), null);
+  const done = await read(f.screen([f.said('Intro.'), '', ...box, f.more('│ 1 │ 2 │'), f.more('└───┴───┘')]));
+  assert.deepEqual([done.text, done.held], ['Intro.\n\n| a | b |\n|---|---|\n| 1 | 2 |', false]);
+});

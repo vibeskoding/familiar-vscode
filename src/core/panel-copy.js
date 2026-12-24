@@ -269,6 +269,7 @@ const COPY = Object.freeze({
   'trn.compactNow.hint': 'Summarises the conversation so far to free up context, then you can send again',
   'trn.compacting': 'Compacting conversation…',
   'trn.live': 'Reply being written',
+  'trn.live.table': 'Writing a table…',
   'trn.compact.show': 'Show the summary',
   'trn.compact.hide': 'Hide the summary',
   'trn.unsupported': 'Unsupported item: {kind}',

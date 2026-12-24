@@ -241,3 +241,21 @@ test('a reader and another Familiar attach of the job end together; the reader c
   s.stream.sync(e);
   assert.equal(closed, 1, 'and the end of the reader ends the other');
 });
+
+test('a preview that stops before a table being drawn says so, and its record replaces it', async () => {
+  const s = setup();
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  const [reader] = s.readers;
+  reader.onReply('Intro of the table.', true);
+  assert.deepEqual(s.posts.at(-1).held, true);
+  assert.equal(s.stream.held(e), true);
+  reader.onReply('Intro of the table.', true);
+  reader.onReply('Intro of the table.\n\n| a | b |\n|---|---|', false);
+  assert.deepEqual(s.posts.map((p) => [p.text, p.held]), [['Intro of the table.', true], ['Intro of the table.\n\n| a | b |\n|---|---|', undefined]]);
+  reader.onReply('Intro of the table.\n\n| a | b |\n|---|---|', true);
+  assert.equal(s.stream.record(e, ['Intro of the table.\n\n| a | b |\n|---|---|\n| 1 | 2 |']), '');
+  assert.equal(s.stream.held(e), false);
+  s.stream.dispose();
+});

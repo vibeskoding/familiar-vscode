@@ -83,7 +83,7 @@ class PanelStream {
   }
 
   async start(entry) {
-    const stream = { jobId: entry.state.jobId, text: '', recorded: new RecordedReplies(), stopped: false };
+    const stream = { jobId: entry.state.jobId, text: '', held: false, recorded: new RecordedReplies(), stopped: false };
     entry.stream = stream;
     this.readers += 1;
     try {
@@ -99,7 +99,7 @@ class PanelStream {
         return;
       }
       // The home folder: an attach needs no project, so no project's settings are read for it.
-      stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text) => this.onReply(entry, stream, text), onStatus: (count) => this.onStatus(entry, stream, count), onEnd: () => this.onEnd(entry, stream) });
+      stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text, held) => this.onReply(entry, stream, text, held), onStatus: (count) => this.onStatus(entry, stream, count), onEnd: () => this.onEnd(entry, stream) });
       stream.screen.start();
       stream.leave = attachGroup.join(stream.jobId, () => this.yield(entry, stream));
       stream.life = setTimeout(() => this.replace(entry, stream), this.lifeMs);
@@ -144,7 +144,8 @@ class PanelStream {
     this.stop(entry);
   }
 
-  onReply(entry, stream, text) {
+  /** `held`: the text stops before a table the screen still draws (screen-tables.js); the page says that one is being written. */
+  onReply(entry, stream, text, held = false) {
     // Reply text is read from a layout that only the tested versions are known to draw; the token counter has one strict line of its own.
     if (stream.stopped || !isTested(this.cliVersion())) return;
     if (text === null) {
@@ -155,7 +156,7 @@ class PanelStream {
     stream.hold = undefined;
     if (stream.recorded.covers(text)) this.show(entry, stream, '');
     // A redraw in progress shows less than before: the longer text stands.
-    else if (!stream.text.startsWith(text)) this.show(entry, stream, text);
+    else if (!stream.text.startsWith(text) || (text === stream.text && held !== stream.held)) this.show(entry, stream, text, held);
   }
 
   /** The CLI's own token counter as its screen shows it now. */
@@ -165,16 +166,23 @@ class PanelStream {
     this.counted(entry);
   }
 
-  show(entry, stream, text) {
+  show(entry, stream, text, held = false) {
     stream.hold = undefined;
-    if (text === stream.text) return;
+    const isHeld = Boolean(text) && held;
+    if (text === stream.text && isHeld === stream.held) return;
     stream.text = text;
-    this.post(entry, panelProtocol.message('transcript.preview', { text }));
+    stream.held = isHeld;
+    this.post(entry, panelProtocol.message('transcript.preview', isHeld ? { text, held: true } : { text }));
   }
 
   /** The preview on screen now (empty: none). */
   current(entry) {
     return entry.stream ? entry.stream.text : '';
+  }
+
+  /** True when the preview on screen now stops before a table that is still being written. */
+  held(entry) {
+    return Boolean(entry.stream && entry.stream.text && entry.stream.held);
   }
 
   /** The transcript holds `texts` now: returns the preview that stays beside them, for the message that carries them. */
@@ -185,6 +193,7 @@ class PanelStream {
     if (stream.text && stream.recorded.covers(stream.text)) {
       this.reliability.note(stream.recorded.holds(stream.text));
       stream.text = '';
+      stream.held = false;
     }
     return stream.text;
   }

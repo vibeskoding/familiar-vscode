@@ -524,9 +524,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   /**
    * The reply being written, above the held messages and the working line. It is drawn from the session's screen until the transcript
-   * holds it; an empty text removes it.
+   * holds it; an empty text removes it. `held`: the text stops before a table still being written, which a quiet line under it says.
    */
-  function setPreview(text) {
+  function setPreview(text, held = false) {
     let node = tail.querySelector('.tx-live');
     if (drawing && (!text || drawing.box !== node)) {
       drawing.dispose();
@@ -542,6 +542,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       }
       drawing = drawing || liveTail(node, followPreview);
       drawing.show(text);
+      if (held) node.dataset.held = t('trn.live.table');
+      else delete node.dataset.held;
     }
     followPreview();
   }
@@ -824,7 +826,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
       settleDeliveries(msg.settled);
-      setPreview(msg.preview || '');
+      setPreview(msg.preview || '', msg.previewHeld === true);
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -847,7 +849,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       // In the same task as the records are drawn: the preview never stands beside its record, nor goes before it.
       if (typeof msg.preview === 'string') {
         list.syncNow();
-        setPreview(msg.preview);
+        setPreview(msg.preview, msg.previewHeld === true);
       }
       settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
@@ -857,7 +859,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (workingNow()) renderWorking();
     },
     'transcript.preview'(msg) {
-      if (typeof msg.text === 'string') setPreview(msg.text);
+      if (typeof msg.text === 'string') setPreview(msg.text, msg.held === true);
     },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;

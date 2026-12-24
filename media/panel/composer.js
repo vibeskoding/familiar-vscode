@@ -1455,8 +1455,6 @@
     else if (target === 'focus') toggleFocusView();
     else if (target === 'context') openCtxMenu();
     else if (target === 'mode') openModeMenu();
-    // After this click's own handlers: History closes itself on an outside click.
-    else if (target === 'history') setTimeout(() => byId('history').click(), 0);
   }
 
   /** A command whose terminal screen the panel has its own control for: typed alone it opens that control. Returns true when it did. */

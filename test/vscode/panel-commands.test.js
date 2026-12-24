@@ -129,17 +129,33 @@ test('/autocompact shows the window and types a size only on the click, once', a
   }
 });
 
-test('pickers, History and the other controls are opened on the page', async () => {
+test('pickers and the other controls are opened on the page', async () => {
   const { t, panel, input } = await open();
   try {
-    for (const name of ['model', 'effort', 'resume']) ask(panel, name);
-    await waitFor(() => panel.got('command.open').length === 3, 'the controls');
-    assert.deepEqual(panel.got('command.open').map((m) => m.target), ['model', 'effort', 'history']);
+    for (const name of ['model', 'effort']) ask(panel, name);
+    await waitFor(() => panel.got('command.open').length === 2, 'the controls');
+    assert.deepEqual(panel.got('command.open').map((m) => m.target), ['model', 'effort']);
     assert.deepEqual(input.sent, []);
   } finally {
     t.cleanup();
   }
 });
+
+for (const name of ['resume', 'continue']) {
+  test(`/${name} opens the session list, typed or asked for, and leaves this chat's History alone`, async () => {
+    const { t, panel, input } = await open();
+    try {
+      const picks = () => t.fake.state.executed.filter(([id]) => id === 'familiar.switchSession').length;
+      type(panel, `/${name}`);
+      await waitFor(() => picks() === 1, 'the session list');
+      ask(panel, name);
+      await waitFor(() => picks() === 2, 'the session list again');
+      assert.deepEqual([panel.got('command.open'), views(panel), input.sent], [[], [], []]);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
 
 test('every read-only view opens without typing or showing anything', async () => {
   const { t, panel, input } = await open();

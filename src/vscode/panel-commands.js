@@ -22,7 +22,7 @@ const { revealFolder } = require('./reveal-folder');
 /** The sizes the CLI's own /autocompact slider offers. */
 const WINDOWS = Object.freeze(['auto', '100k', '200k', '400k', '600k', '800k', '1m']);
 /** Views that are a control of the page itself. */
-const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', history: 'history', focus: 'focus', context: 'context' });
+const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context' });
 const SHOWN_CHARS = 2000;
 /** Views that act on a session that has run: a chat that is still starting says so instead. */
 const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']);
@@ -90,6 +90,8 @@ class PanelCommands {
     if (view === 'context' && !this.facts(entry).tokens) return this.show(entry, name, { note: copy('cmd.context.none'), ...metaOf('context') });
     if (PAGE_TARGETS[view]) return this.post(entry, protocol.message('command.open', { target: PAGE_TARGETS[view] }));
     if (view === 'agents' || view === 'tasks') return this.composer.eventAction(entry, menu.find('agents'), 'agents', view === 'tasks' ? 'tasks' : '');
+    // The list of every session (Switch Session): the chosen one opens in a chat tab. This chat's History holds only its own prompts.
+    if (view === 'sessions') return vscode.commands.executeCommand('familiar.switchSession');
     if (view === 'changes') return this.openChanges(entry);
     if (view === 'export') return this.composer.exportSession(entry);
     if (view === 'addDir') return this.pickFolder(entry);

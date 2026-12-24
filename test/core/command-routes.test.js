@@ -19,6 +19,11 @@ test('a bare command is answered by the panel; one with an argument, a skill or 
   }
 });
 
+test('/resume and /continue open the list of sessions, never this chat\'s own History', () => {
+  for (const name of ['resume', 'continue']) assert.deepEqual(route(name), { view: 'sessions' }, name);
+  assert.equal(route('resume', 'my session'), undefined, 'with an argument it is typed');
+});
+
 test('every command that opens a screen when typed alone is answered by the panel (/statusline is a prompt of its own)', () => {
   assert.deepEqual(DIALOG.filter((name) => !route(name)), ['statusline']);
 });

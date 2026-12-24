@@ -19,10 +19,11 @@ const isCacheTtl = (value) => CACHE_TTLS.includes(value);
 const VALID = Object.freeze({ switchModelsOnFlag: isBoolean, ultracode: isBoolean, promptCacheTtl: isCacheTtl });
 const READ_KEYS = Object.freeze(Object.keys(VALID));
 /**
- * The keys a caller writes: the menu switch, the lifetime of the cache clock, and `disableAgentView`, which only the sidebar card's Turn On writes,
- * on the user's click, and only to `false` (src/vscode/agent-view.js; settings-reference.md, read 2026-12-25). It is not read here.
+ * The keys a caller writes: the menu switch, the lifetime of the cache clock, `disableAgentView`, which only the sidebar card's Turn On writes,
+ * on the user's click, and only to `false` (src/vscode/agent-view.js; settings-reference.md, read 2026-12-25), and `autoCompactEnabled`, which only
+ * the context popover's Turn On and Turn Off write, on the user's click, as the CLI's `/config` toggle does (compact-switch.js). Neither is read here.
  */
-const WRITABLE = Object.freeze({ switchModelsOnFlag: isBoolean, promptCacheTtl: isCacheTtl, disableAgentView: (value) => value === false });
+const WRITABLE = Object.freeze({ switchModelsOnFlag: isBoolean, promptCacheTtl: isCacheTtl, disableAgentView: (value) => value === false, autoCompactEnabled: isBoolean });
 const WRITE_KEYS = Object.freeze(Object.keys(WRITABLE));
 /** The most a settings file may hold: a real one is a few KB; a bigger file (or a device) is unreadable, never parsed. A bound against memory exhaustion, not a product limit. */
 const MAX_BYTES = 1024 * 1024;

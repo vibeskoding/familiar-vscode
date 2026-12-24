@@ -24,6 +24,8 @@
   const WINDOW_PRESETS = ['auto', '200k', '400k', '600k', '1m'];
   /** The window choice made in the open context popover: `{ size, pending, apply }`, then `{ size, ok, error, apply }`. */
   let winSave = null;
+  /** Turn On or Turn Off of auto-compact in the open context popover: `{ on, pending }`, then `{ on, error }` when the host could not write it. */
+  let autoSave = null;
   /** What the user typed in the window field and why it was refused, kept while the popover is drawn again. */
   let winDraft = { text: '', error: '', touched: false };
   /** The choice made in the open cache lifetime popover: `{ ttl, pending }`, then `{ ttl, ok, error }`. */
@@ -1231,6 +1233,7 @@
     const fresh = popKind !== 'ctx';
     if (fresh) {
       winSave = null;
+      autoSave = null;
       winDraft = { text: '', error: '', touched: false };
     }
     const focused = !fresh && el.pop.contains(document.activeElement) ? document.activeElement : undefined;
@@ -1243,8 +1246,11 @@
     // Filled after the region is in the page, so a screen reader announces the change.
     const status = el.pop.querySelector('.cmp-win-status');
     if (status) status.textContent = windowStatus();
+    const autoStatus = el.pop.querySelector('.cmp-auto-status');
+    if (autoStatus) autoStatus.textContent = autoSave ? (autoSave.pending ? t('cmp.win.saving') : autoSave.error) : '';
     const key = focused ? focused.ctxKey : fresh ? (focusOn === 'window' ? 'win-current' : 'compact') : undefined;
-    const target = keyOf.get(key) || (key === 'win-current' ? keyOf.get('win-field') : undefined);
+    // A switch that is no longer offered after its click (a file above now decides) hands the focus to Compact now, never to the page.
+    const target = keyOf.get(key) || (key === 'win-current' ? keyOf.get('win-field') : key === 'auto-toggle' ? keyOf.get('compact') : undefined);
     if (!target) return;
     target.focus();
     if (caret && typeof target.setSelectionRange === 'function') target.setSelectionRange(caret[0], caret[1]);
@@ -1290,8 +1296,7 @@
     hint.dataset.state = state;
     const figures = percent === undefined
       ? h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.unknown') })])
-      : h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
-        h('div', { cls: 'cmp-row-hint', text: t(windowNumber() ? 'cmp.ctx.figures.window' : 'cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
+      : h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: scaleText(percent) }), h('div', { cls: 'cmp-row-hint', text: tokensText() })]);
     const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button])];
     if (percent !== undefined) {
       const fill = h('div', { cls: 'cmp-bar-fill' });
@@ -1302,6 +1307,59 @@
     }
     parts.push(hint);
     return { parts };
+  }
+
+  /** What 100 % of the ring is right now, with the share: the auto-compact window or the model's context (the host says which, compact-switch.js). */
+  function scaleText(percent) {
+    const auto = session.autoCompact;
+    return auto ? t(`cmp.ctx.scale.${auto.scale}`, { pct: percent, size: logic.formatCount(session.tokens.limit) }) : t('cmp.ctx.aria', { pct: percent });
+  }
+
+  /** The tokens used of the limit, and where the CLI compacts when the host could tell it from the documentation. */
+  function tokensText() {
+    const auto = session.autoCompact;
+    const figures = { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) };
+    if (!auto) return t(windowNumber() ? 'cmp.ctx.figures.window' : 'cmp.ctx.figures', figures);
+    return Number.isInteger(auto.at) ? t('cmp.ctx.figures.at', { ...figures, at: logic.formatCount(auto.at) }) : t('cmp.ctx.figures', figures);
+  }
+
+  /**
+   * The auto-compact switch in one line: on, or off and what turns it off. Turn On (or, quietly, Turn Off) only where a write of the user settings decides
+   * it; a variable, managed settings or a project file is named instead. Nothing is written until the click.
+   */
+  function autoParts(keyed) {
+    const auto = session.autoCompact;
+    if (!auto) return [];
+    const from = auto.source === 'env' ? auto.name || '' : t(`cmp.auto.from.${auto.source}`);
+    const row = [h('p', { cls: 'cmp-ttl-note cmp-auto-state', text: auto.on ? t('cmp.auto.on') : t('cmp.auto.off', { from }), attrs: { id: 'cmp-auto-state' } })];
+    if (auto.canToggle) {
+      const pending = Boolean(autoSave && autoSave.pending);
+      const toggle = keyed('auto-toggle', h('button', {
+        cls: auto.on ? 'cmp-auto-toggle cmp-auto-quiet' : 'cmp-pop-button cmp-auto-toggle', text: t(auto.on ? 'cmp.auto.turnOff' : 'cmp.auto.turnOn'),
+        attrs: { type: 'button', 'aria-describedby': 'cmp-auto-state', 'aria-disabled': String(pending) },
+      }));
+      toggle.addEventListener('click', () => turnAutoCompact(!auto.on));
+      row.push(toggle);
+    }
+    const status = h('p', { cls: 'cmp-ttl-status cmp-auto-status', attrs: { role: 'status' } });
+    if (autoSave && autoSave.error) status.dataset.tone = 'error';
+    return [h('div', { cls: 'cmp-auto-row' }, row), status];
+  }
+
+  /** Ask the host to write the switch; one ask at a time. */
+  function turnAutoCompact(on) {
+    if (autoSave && autoSave.pending) return;
+    autoSave = { on, pending: true };
+    post('composer.autoCompact', { on });
+    openCtxMenu();
+  }
+
+  /** The answer to the open popover's own switch: a failure is said here (the note under the box that said it first is taken down); success shows in the next session read. */
+  function showAutoResult(msg) {
+    if (popKind !== 'ctx' || !autoSave || !autoSave.pending || msg.on !== autoSave.on) return;
+    autoSave = msg.ok === true ? null : { on: msg.on, error: String(msg.text) };
+    if (msg.ok !== true) notice('', 'info');
+    openCtxMenu();
   }
 
   /** True when the limit of the figures is a window of a known size (the ring reads "how close to compacting"). */
@@ -1323,10 +1381,12 @@
   /** The window part of the context popover. */
   function windowParts(keyed) {
     const win = session.compactWindow;
-    const now = win ? t('cmp.win.now', { size: windowWord(win.value), from: t(`cmp.win.from.${win.source}`) }) : t('cmp.win.unknown');
+    // While the CLI does not compact by itself the window decides nothing: it is still offered (it applies once auto-compact is on) but not shown as in effect.
+    const off = Boolean(session.autoCompact && !session.autoCompact.on);
+    const now = off ? t('cmp.win.off') : win ? t('cmp.win.now', { size: windowWord(win.value), from: t(`cmp.win.from.${win.source}`) }) : t('cmp.win.unknown');
     const parts = [h('div', { cls: 'cmp-win-rule', attrs: { 'aria-hidden': 'true' } }),
       h('div', { cls: 'cmp-ttl-head' }, [h('p', { cls: 'cmp-ttl-title', text: t('cmp.win.title'), attrs: { id: 'cmp-win-title' } }), h('p', { cls: 'cmp-ttl-now', text: now })]),
-      h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.hint') })];
+      ...autoParts(keyed), h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.hint') })];
     if (!win || !win.writable) {
       if (win) parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.noModel') }));
       return parts;
@@ -1334,6 +1394,7 @@
     const pending = Boolean(winSave && winSave.pending);
     const chosen = chosenWindow(win);
     const group = h('div', { cls: 'cmp-win-choices', attrs: { role: 'group', 'aria-labelledby': 'cmp-win-title', 'aria-busy': String(pending) } });
+    if (off) group.dataset.off = 'true';
     for (const size of WINDOW_PRESETS) {
       const current = size === chosen;
       const word = size === 'auto' ? t('cmp.win.auto') : windowWord(logic.parseWindowSize(size).value);
@@ -1361,6 +1422,7 @@
     const save = keyed('win-save', h('button', { cls: 'cmp-pop-button cmp-win-save', text: t('cmp.win.save'), attrs: { type: 'button', 'aria-disabled': String(pending) } }));
     save.addEventListener('click', () => chooseWindow(field.value));
     if (chosen && !WINDOW_PRESETS.includes(chosen)) field.dataset.current = 'true';
+    if (off) field.dataset.off = 'true';
     parts.push(h('div', { cls: 'cmp-win-custom' }, [h('span', { cls: 'cmp-win-custom-label', text: t('cmp.win.custom'), attrs: { 'aria-hidden': 'true' } }), field, save]),
       h('p', { cls: 'cmp-win-error', text: winDraft.error, attrs: { id: 'cmp-win-error' } }));
     if (win.override) parts.push(h('p', { cls: 'cmp-ttl-note cmp-win-over', text: t(`cmp.win.over.${win.override}`, { size: windowWord(win.value) }) }));
@@ -1369,7 +1431,7 @@
     if (winSave && !winSave.pending) status.dataset.tone = winSave.error ? 'error' : 'info';
     parts.push(status);
     // The CLI reads per-model settings when a session starts (settings.md, "When edits take effect"): a live session takes the size from its own command.
-    if (winSave && winSave.ok && !winSave.apply && session.live && !session.readOnly && !win.override) {
+    if (winSave && winSave.ok && !winSave.apply && session.live && !session.readOnly && !win.override && !off) {
       const apply = keyed('win-apply', h('button', { cls: 'link-button cmp-win-apply', text: t('cmp.win.apply', { size: winSave.size }), attrs: { type: 'button' } }));
       apply.addEventListener('click', () => chooseWindow(winSave.size, true));
       parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.live') }), apply);
@@ -2093,6 +2155,7 @@
     },
     'composer.cacheTtlResult': showTtlResult,
     'composer.compactWindowResult': showWindowResult,
+    'composer.autoCompactResult': showAutoResult,
     'header.dir': (msg) => {
       headerDir = isObject(msg.dir) && typeof msg.dir.name === 'string' && typeof msg.dir.parent === 'string' && typeof msg.dir.full === 'string' ? { parent: msg.dir.parent, name: msg.dir.name, full: msg.dir.full } : null;
       renderHeaderDir();

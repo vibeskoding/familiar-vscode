@@ -1479,6 +1479,60 @@ body.vscode-high-contrast .cmp-box {
   display: none;
 }
 
+/* The auto-compact switch under the window's title: one line of state, the switch at its end (Turn On a button, Turn Off a quiet action:
+   docs/ui-standard.md section 4). While it is off the window decides nothing, so its choice is not marked as in effect. */
+.cmp-auto-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-cmp-pop-gap);
+  margin-block-start: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-auto-row .cmp-auto-state {
+  min-width: 0;
+}
+
+.cmp-auto-toggle {
+  flex: none;
+}
+
+.cmp-auto-quiet {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-muted);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  cursor: pointer;
+}
+
+.cmp-auto-quiet:not([aria-disabled="true"]):hover {
+  text-decoration: underline;
+}
+
+.cmp-auto-quiet[aria-disabled="true"] {
+  cursor: default;
+}
+
+.cmp-auto-toggle:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+.cmp-auto-status:not(:empty),
+.cmp-auto-status + .cmp-ttl-note {
+  margin-block-start: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-win-choices[data-off="true"] .cmp-win-option {
+  color: var(--familiar-muted);
+}
+
+.cmp-win-field[data-off="true"][data-current="true"] {
+  border-color: var(--familiar-pill-border);
+}
+
 .cmp-win-over {
   color: var(--familiar-fg);
 }

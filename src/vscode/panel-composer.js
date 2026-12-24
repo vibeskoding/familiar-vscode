@@ -96,7 +96,7 @@ const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.not
 const TAB_EXIT_WAIT_MS = 6000;
 const LEAVE_COMMANDS = new Set(['exit', 'quit']);
 /** The note for a Continue here that started nothing, or could not reach the job. */
-const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed', forked: 'cmp.note.held.forked', tab: 'cmp.note.held.tab' });
+const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed', forked: 'cmp.note.held.forked', forkedKept: 'cmp.note.held.forkedKept', tab: 'cmp.note.held.tab' });
 /** The age of listing that will do to see, before a send, that the job still runs (the channel's own first look). */
 const SEND_ROW_AGE_MS = 2000;
 

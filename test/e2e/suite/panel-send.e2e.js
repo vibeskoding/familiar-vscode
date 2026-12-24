@@ -351,7 +351,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
   });
 
   /** Opens an old session (no job runs it), sends `text`, and checks that it was continued once under its own id and then got the text. */
-  async function continuesOnSend(row, text) {
+  async function continuesOnSend(row, text, args) {
     seed(row, basicConversation);
     page = await PanelPage.open(row);
     await page.wait('the transcript', (d) => d.getElementById('cmp-text') && d.body.textContent.includes('SameSite'));
@@ -361,16 +361,37 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await page.key('Enter');
     await waitFor('the paste at the fake attach', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.deepEqual(frames().map((f) => [f.frame, f.text, f.submitted]), [['paste', text, true]]);
-    assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === '--resume').map((c) => c.args.slice(0, 3)), [['--resume', row.sessionId, '--bg']]);
+    const launches = session.callsSinceReset().filter((c) => c.args[0] === '--resume').map((c) => c.args);
+    assert.deepEqual(args ? launches : launches.map((a) => a.slice(0, 3)), [args || ['--resume', row.sessionId, '--bg']]);
   }
 
   it('sends to a stopped job: Send is enabled, continues the same session once, then writes the message', async () => {
     session.setAgent(NOTES.id, { resumesIdle: true });
-    await continuesOnSend(NOTES, 'Carry on with the notes');
+    // No flag at all: the CLI copies a session with a job when it is given one.
+    await continuesOnSend(NOTES, 'Carry on with the notes', ['--resume', NOTES.sessionId, '--bg']);
   });
 
   it('sends to a saved session that claude agents does not list: continued under its own id, then written', async () => {
     session.changeSessions((all) => all.filter((r) => r.id !== BILLING.id));
     await continuesOnSend(BILLING, 'Pick this up again');
+  });
+
+  it('a CLI that copies instead of continuing: the empty copy is removed, the panel says so, and a second Send starts no other', async () => {
+    session.setAgent(NOTES.id, { copies: true });
+    seed(NOTES, basicConversation);
+    page = await PanelPage.open(NOTES);
+    await page.wait('the transcript', (d) => d.getElementById('cmp-text') && d.body.textContent.includes('SameSite'));
+    await page.setText('Carry on with the notes');
+    const calls = (verb) => session.callsSinceReset().filter((c) => c.args[0] === verb);
+    for (let press = 1; press <= 2; press += 1) {
+      await waitFor('Send to be enabled', async () => sendEnabled(await composer(page)));
+      await page.key('Enter');
+      await page.wait('the note about the copy', (d) => /removed the copy and sent nothing/.test(d.body.innerText));
+      // Nothing was written, so the box gets the message back: only then is this press over.
+      await waitFor('the draft back in the box', async () => (await composer(page)).text === 'Carry on with the notes');
+    }
+    assert.deepEqual(calls('--resume').map((c) => c.args), [['--resume', NOTES.sessionId, '--bg']], 'one launch for two presses');
+    assert.equal(calls('rm').length, 1);
+    assert.deepEqual(frames(), [], 'nothing is typed anywhere');
   });
 });

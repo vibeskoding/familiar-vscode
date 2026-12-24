@@ -49,8 +49,8 @@ class ClaudeHold {
   /**
    * Make the session writable in Familiar: close this window's Claude Code tab (asking first while a turn runs) and continue the
    * session in the background, with no prompt; a session nobody holds any more is only continued. Resolves `{ ok: true }` once the job is listed, else `{ ok: false, reason }` with `other`, `noTab`,
-   * `cancelled`, `notExited`, `tab`, `forked` or `failed`; nothing is started for any of them but the last two. `forked`: the CLI made a copy
-   * under a new id and this session has no job, so nothing may be typed.
+   * `cancelled`, `notExited`, `tab`, `forked`, `forkedKept` or `failed`; nothing is started for any of them but the last three. `forked`: the
+   * CLI made a copy under a new id and this session has no job, so nothing may be typed; the copy was removed. `forkedKept`: it is still there.
    */
   async continueHere(session) {
     if (!requireTrust('Continuing a session')) return { ok: false, reason: 'cancelled' };
@@ -71,9 +71,14 @@ class ClaudeHold {
     }
     const why = await this.handoff.toBackground(target, target.name, false, { explicit: true });
     if (why === 'tab') return { ok: false, reason: 'tab' };
+    if (why === 'copy' || why === 'copyKept') {
+      // A job of the session may run after all (the reason for the copy): then that one is talked to.
+      if (await this.liveJob(session.sessionId)) return { ok: true };
+      return { ok: false, reason: why === 'copy' ? 'forked' : 'forkedKept' };
+    }
     // Also true when another window or the tab event started the job first: what counts is that there is exactly one to talk to.
     if (await this.waitForJob(session.sessionId)) return { ok: true };
-    return { ok: false, reason: why === 'copy' ? 'forked' : 'failed' };
+    return { ok: false, reason: 'failed' };
   }
 
   confirmInterrupt() {

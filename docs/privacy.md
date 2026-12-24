@@ -44,7 +44,7 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | `claude` CLI: `--resume <id> --bg -- "/cd <folder>"` | Moves a session to another folder; Claude Code does the move, Familiar does not edit or copy transcripts | **Change Directory**, Move to This Project, a drop on a folder |
 | `<project>/.claude/settings.local.json` | With `familiar.move.addPreviousFolder` on (off by default): after a move, the previous folder is added to `permissions.additionalDirectories`; nothing else in the file changes | A move |
 | `familiar-locks-<user id>/<session id>` in the operating system's temp folder | One small file per session: process id, time and a random token | While a background start is being made; removed when it settles. A file older than 60 seconds is ignored and replaced |
-| Claude Code's sessions, through the CLI | Rename, stop, restart, remove, background start | When you ask, and without a click through settings you can turn off: `familiar.keepOnClose` (background start on tab close), `familiar.autoHandoff` (stop and remove the background session when a chat tab opens for it), and recovery after a reload |
+| Claude Code's sessions, through the CLI | Rename, stop, restart, remove, background start | When you ask, and without a click through settings you can turn off: `familiar.keepOnClose` (background start on tab close), `familiar.autoHandoff` (stop and remove the background session when a chat tab opens for it), and recovery after a reload. If a background start makes an empty copy of the session instead of continuing it, Familiar removes that copy, and only that one |
 
 Titles and the search index live in memory only (capped by `familiar.searchIndexMaxMB`) and are not written to disk.
 

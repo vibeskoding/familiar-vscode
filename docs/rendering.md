@@ -47,9 +47,10 @@ module.exports = {
   name: 'drawio',                    // the folder
   detect: require('./detect'),
   trust: 'inline',                   // 'inline' draws by itself; 'click' starts at the source; 'never' no preview
+  verbatim: false,                   // true only when every character of the source stays on show (plans; see Rules)
   preview: {                         // a fence of this format becomes a Source | Preview box
     render: async (source, { width, kind, env }) => ({ node }),  // or { url: 'data:image/...' }; throw to show the source and the message
-    // optional: prefix, themed, role, size(url), strings, open(result, source, env)
+    // optional: prefix, themed, role, size(url), strings, onDemand(source), open(result, source, env)
   },
   fence: ({ text, lang, kind, closed, t, escapeHtml }) => html,  // optional, instead of the preview placeholder
   markdown: ({ t, escapeHtml }) => markedExtension,              // optional: inline or block syntax (math, alerts, images)
@@ -75,6 +76,8 @@ module.exports = {
 | Content is untrusted | build elements with `h()` (`webview/dom.js`) and text nodes, or return an image `data:` URL; no `innerHTML`, no library HTML in the page |
 | No network, no script | the policy is `default-src 'none'`; widen only in `src/core/render-csp.js`, with a security review |
 | No size cap | the context window is the only limit: page rows ("Show all"), use `inSlices` (`queue.js`), never refuse or truncate |
+| No freeze | a drawing that is one long synchronous task starts at the source when large: `preview.onDemand(source)` and `strings.draw` (Mermaid: `mermaid/cost.js`) |
+| Approved text is verbatim | a plan is drawn by `createRenderer(t, { verbatim: true })` (`markdown-verbatim.js`): no format, Markdown extension or file link unless the format says `verbatim: true` |
 | Never block | heavy libraries load with `env.loadAsset`; jobs run through `env.queue` (the shell does), one at a time, on screen, idle |
 | Libraries | bundled and offline, two candidates compared, licence in `build.js` |
 | Detection | prose is never guessed; change `test/fixtures/render/renderDetect.json` only with the mobile app (it ports the same rules) |

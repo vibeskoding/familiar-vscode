@@ -28,14 +28,15 @@ const classNames = (prefix, part) => (prefix ? `rnd-${part} ${prefix}-${part}` :
 /**
  * `{ enhance(figure, key), themeChanged() }` for one format. `spec`: `render(source, { width, kind, env })` (async), `strings` (copy keys
  * `aria`, `showPreview`, `showSource`, `drawing`, `error`, `expand`, `copy`; defaults are the generic ones), `prefix` (class prefix),
- * `themed` (redraw on a colour theme change), `open(result, source)` (replaces the preview panel as the full view), `role` of the preview box.
+ * `themed` (redraw on a colour theme change), `onDemand(source)`
+ * (true for a source whose drawing would hold the page: it starts at the source and a button, `strings.draw`, draws it), `open(result, source)` (replaces the preview panel as the full view), `role` of the preview box.
  * `trust` 'click' starts at the source and renders only on request; 'never' offers no preview.
  */
 function createShell({ spec, trust = 'inline', env }) {
   const { t, queue, resized } = env;
-  const { prefix, render, themed = false, open: openFull, role = 'group' } = spec;
+  const { prefix, render, themed = false, open: openFull, role = 'group', onDemand = () => false } = spec;
   const strings = {
-    aria: 'render.preview', showPreview: 'render.showPreview', showSource: 'render.showSource', drawing: 'render.drawing', error: 'render.error', expand: 'render.expand', copy: 'render.copy', ...spec.strings,
+    aria: 'render.preview', showPreview: 'render.showPreview', showSource: 'render.showSource', drawing: 'render.drawing', draw: 'render.showPreview', error: 'render.error', expand: 'render.expand', copy: 'render.copy', ...spec.strings,
   };
   const choices = new Map();
   const figures = new Set();
@@ -57,7 +58,8 @@ function createShell({ spec, trust = 'inline', env }) {
     }
     const streaming = figure.hasAttribute('data-open');
     const remembered = choices.get(key);
-    const view = { choice: streaming || trust !== 'inline' ? remembered || 'source' : remembered || 'preview', result: undefined, drawing: false, failed: false };
+    const later = onDemand(source);
+    const view = { choice: remembered || (streaming || later || trust !== 'inline' ? 'source' : 'preview'), result: undefined, drawing: false, failed: false };
     if (streaming) view.choice = 'source';
     const toggle = h('button', { type: 'button', class: `link-button ${classNames(prefix, 'toggle')}` });
     // Made when the source view is first shown (a preview always follows the width of its box, so it has none and stays small). The click is
@@ -92,7 +94,8 @@ function createShell({ spec, trust = 'inline', env }) {
         if (env.restoreCode) env.restoreCode(figure, block.key);
       }
       if (wrap) wrap.hidden = choice !== 'source';
-      toggle.textContent = t(choice === 'source' ? strings.showPreview : strings.showSource);
+      const offer = later && !view.result ? strings.draw : strings.showPreview;
+      toggle.textContent = t(choice === 'source' ? offer : strings.showSource);
       expand.hidden = !view.result;
     };
     const setStatus = (state, message) => {

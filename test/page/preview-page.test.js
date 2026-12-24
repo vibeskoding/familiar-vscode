@@ -433,3 +433,24 @@ test('a JSON file: a tree that fills the tab, then a source view; both numbered,
     await page.close();
   }
 });
+
+test('a large diagram opens at its source with Draw diagram, and is drawn when asked', { skip }, async () => {
+  const large = `flowchart TD\n${Array.from({ length: 60 }, (_, i) => `  N${i} --> N${i + 1}`).join('\n')}`;
+  const { page, post, show } = await open();
+  try {
+    await show();
+    await post(message({ id: 'b', source: large }));
+    const state = "[document.querySelector('.dgv-stage').hidden, Boolean(document.querySelector('.dgv-stage img')), [...document.querySelectorAll('.dgv-bar button')].some((b) => b.textContent === 'Draw diagram')]";
+    assert.deepEqual(await page.evaluate(state), [true, false, true]);
+    await press(page, 'Draw diagram');
+    await page.waitFor("document.querySelector('.dgv-stage img')", { what: 'the drawing', ms: 30000 });
+    assert.deepEqual(await page.evaluate(state), [false, true, false]);
+    // A change of the block on show keeps what the reader asked for.
+    await post(message({ id: 'b', source: `${large}\n  N60 --> N0` }));
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelector('.dgv-stage').hidden"), false);
+    await clean(page);
+  } finally {
+    await page.close();
+  }
+});

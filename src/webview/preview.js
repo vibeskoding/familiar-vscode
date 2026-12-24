@@ -46,6 +46,7 @@ const zoomIn = button('dgv.zoomIn', zoom.zoomIn);
 const zoomGroup = h('div', { class: 'dgv-group' }, zoomOut, level, zoomIn, button('dgv.fit', zoom.fit), button('prv.actual', zoom.actual));
 const toggle = button('render.showSource', () => {
   state.choice = view() === 'source' ? 'preview' : 'source';
+  state.asked = state.choice === 'preview';
   state.failed = false;
   apply();
   if (state.choice === 'preview' && !state.drawn) draw(false);
@@ -96,7 +97,8 @@ function apply() {
   stage.hidden = source;
   pre.hidden = !source;
   wrapButton.hidden = !source;
-  const preview = state.kind === 'json' ? 'prv.showTree' : 'render.showPreview';
+  let preview = state.kind === 'json' ? 'prv.showTree' : 'render.showPreview';
+  if (state.later && !state.drawn) preview = state.later;
   toggle.textContent = t(source ? preview : 'render.showSource');
   // Zoom is for pictures only.
   zoomGroup.hidden = source || !state.drawn || !zoom.isPicture();
@@ -181,17 +183,33 @@ function show(msg) {
   api.setState({ ...(data.file ? { file: data.file } : { lang: data.lang, source: data.source, title: data.title }), session: data.session });
   if (same && before.source === data.source && before.lang === data.lang && !note.dataset.gone) return;
   delete note.dataset.gone;
-  state.kind = (formatFor({ lang: data.lang, name: data.name, head: data.source }) || {}).kind;
+  const found = formatFor({ lang: data.lang, name: data.name, head: data.source });
+  state.kind = found && found.kind;
+  // A drawing that would hold the page waits for the reader's button, here as in the chat (renderers/shell.js `onDemand`).
+  const { onDemand, strings = {} } = (found && found.format.preview) || {};
+  state.later = onDemand && onDemand(data.source) ? strings.draw : undefined;
   showSource();
+  if (!same) state.asked = false;
+  const wait = Boolean(state.later) && !state.asked;
   if (!same) {
-    state.choice = 'preview';
+    state.choice = wait ? 'source' : 'preview';
     state.drawn = false;
     zoom.clear();
     note.textContent = '';
   }
   state.failed = false;
+  if (!wait) {
+    apply();
+    draw(same);
+    return;
+  }
+  // A drawn source that grew too large to redraw by itself goes back to its text.
+  state.seq += 1;
+  state.choice = 'source';
+  state.drawn = false;
+  zoom.clear();
+  note.textContent = '';
   apply();
-  draw(same);
 }
 
 window.addEventListener('message', (event) => {
@@ -215,7 +233,7 @@ stage.addEventListener('click', (event) => {
 // A colour theme change redraws the formats that paint the theme into their drawing.
 new MutationObserver(() => {
   formats.themeChanged();
-  if (state.data && state.themed) draw(true);
+  if (state.data && state.themed && state.drawn) draw(true);
 }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
 apply();

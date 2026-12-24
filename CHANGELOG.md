@@ -106,6 +106,7 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 
 ### Fixed
 
+- Large Mermaid diagrams of every type no longer freeze the chat panel: one that would take long to draw shows its source and a **Draw diagram** button. Nothing is refused, and small diagrams are drawn by themselves.
 - Chat panel: the token count of the working line moves while the turn thinks or runs a tool, on any CLI version (Linux and macOS). Claude Code shows no count while the reply text streams and records one only when a block is finished, so the line holds the last figure then. A figure read from the screen is written as Claude Code writes it (`3.4k`).
 - Chat panel: the effort level you choose stays. The slider can be dragged, and the chosen level shows as applying (or queued) until Claude Code is seen to take it; a level changed while a turn runs no longer snaps back to the old one, and the panel says that it applies from your next message. When it cannot be applied, the old level returns and a line says why.
 - Chat panel: once a card is answered the focus goes to the message box, never to the next card, and a held key or the second click of a double click answers nothing, so no request is approved without being read.

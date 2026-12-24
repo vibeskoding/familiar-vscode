@@ -6,7 +6,6 @@
 // Hidden panels read nothing (the tail is paused) and rebuild their list from the host's index when shown again (decision D-1).
 const { folderOf } = require('../core/current-folder');
 const os = require('os');
-const path = require('path');
 const vscode = require('vscode');
 const { ids } = require('../core');
 const panelCopy = require('../core/panel-copy');
@@ -28,6 +27,7 @@ const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { PanelMedia } = require('./panel-media');
+const { revealFolder } = require('./reveal-folder');
 
 const SAVED_MS = 3000;
 /** A first read that takes longer than this is shown as an error with Retry (it goes on, and replaces the error if it ends). */
@@ -655,15 +655,6 @@ async function openFile(file, line, col) {
   const at = Number.isInteger(line) && line > 0 ? line - 1 : 0;
   const from = Number.isInteger(col) && col > 0 ? col - 1 : 0;
   await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true, viewColumn: editorColumn(), selection: new vscode.Range(at, from, at, from) });
-}
-
-/** A folder: shown in the Explorer when it lies inside an open workspace folder, else in the operating system's file manager. */
-async function revealFolder(dir) {
-  const inside = (vscode.workspace.workspaceFolders || []).some((f) => {
-    const rel = path.relative(f.uri.fsPath, dir);
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-  });
-  await vscode.commands.executeCommand(inside ? 'revealInExplorer' : 'revealFileInOS', vscode.Uri.file(dir));
 }
 
 /** The session file at `line`, in the editor itself (`vscode.open`, which streams a large file and is not held to the 50 MB of `openTextDocument`): the record is never copied into memory here. */

@@ -116,20 +116,21 @@ function flagDirs(flags) {
   return dirs.filter((dir) => ids.isAbsolutePath(dir));
 }
 
-/** `permissions.additionalDirectories` of the settings `files`, resolved against the project; an unreadable file counts as none. */
+/** `[{ path, scope }]` of `permissions.additionalDirectories` of the settings `files` (`[{ scope, file }]`), resolved against the project; an unreadable file counts as none. */
 async function namedDirs(files, cwd, { fsApi, p, home }) {
-  const read = await Promise.all(files.map((file) => readSettings(file, fsApi.promises).catch(() => ({ settings: {} }))));
-  return read.flatMap(({ settings }) => {
+  const read = await Promise.all(files.map(({ file }) => readSettings(file, fsApi.promises).catch(() => ({ settings: {} }))));
+  return read.flatMap(({ settings }, k) => {
     const listed = settings.permissions && settings.permissions.additionalDirectories;
     return (Array.isArray(listed) ? listed : []).filter((dir) => typeof dir === 'string' && dir)
       .map((dir) => p.resolve(ids.isAbsolutePath(cwd, p) ? cwd : home, dir === '~' || dir.startsWith(`~${p.sep}`) || dir.startsWith('~/') ? p.join(home, dir.slice(1)) : dir))
       // A folder on a share is not one of the session's unless the user's own folders are there.
-      .filter((dir) => mayReach(dir, [cwd, home], p));
+      .filter((dir) => mayReach(dir, [cwd, home], p))
+      .map((dir) => ({ path: dir, scope: files[k].scope }));
   });
 }
 
 /**
- * The folders of `dirs` a project may add: the first MAX_PROJECT_DIRS that are not a file system root and do not hold the home folder or the
+ * The folders of `dirs` (`[{ path, scope }]`) a project may add: the first MAX_PROJECT_DIRS that are not a file system root and do not hold the home folder or the
  * project, as written and where their links lead; one that leads to a share is dropped. A missing folder is judged by its name alone.
  * O(folders x path components).
  */
@@ -142,27 +143,34 @@ async function narrowDirs(dirs, cwd, { fsApi, p, home }) {
   const kept = [];
   for (const dir of dirs) {
     if (kept.length >= MAX_PROJECT_DIRS) break;
-    if (wide(dir)) continue;
-    const target = await follow(dir).catch(() => dir);
+    if (wide(dir.path)) continue;
+    const target = await follow(dir.path).catch(() => dir.path);
     if (target !== undefined && !wide(target)) kept.push(dir);
   }
   return kept;
 }
 
 /**
- * The folders the user's settings add, then those of the project's settings (`projectSettings`: the project is trusted, so its files may be
- * read). O(settings bytes + folders x path components).
+ * `[{ path, scope }]`: the folders the user's settings add (`scope` 'user'), then those of the project's settings ('project', 'local';
+ * `projectSettings`: the project is trusted, so its files may be read). O(settings bytes + folders x path components).
  */
-async function settingsDirs(cwd, { configDir, projectSettings = false, fsApi = fs, p = path, home = os.homedir() }) {
+async function settingsRows(cwd, { configDir, projectSettings = false, fsApi = fs, p = path, home = os.homedir() }) {
   const options = { fsApi, p, home };
-  const mine = await namedDirs([p.join(configDir, 'settings.json')], cwd, options);
+  const mine = await namedDirs([{ scope: 'user', file: p.join(configDir, 'settings.json') }], cwd, options);
   if (!projectSettings || !ids.isAbsolutePath(cwd, p)) return mine;
-  const files = await filesWithin([p.join(cwd, '.claude', 'settings.json'), p.join(cwd, '.claude', 'settings.local.json')], [cwd, home], { fsApi, p });
-  return [...mine, ...await narrowDirs(await namedDirs(files, cwd, options), cwd, options)];
+  const own = { [p.join(cwd, '.claude', 'settings.json')]: 'project', [p.join(cwd, '.claude', 'settings.local.json')]: 'local' };
+  const files = await filesWithin(Object.keys(own), [cwd, home], { fsApi, p });
+  return [...mine, ...await narrowDirs(await namedDirs(files.map((file) => ({ scope: own[file], file })), cwd, options), cwd, options)];
+}
+
+/** The paths of `settingsRows`. */
+async function settingsDirs(cwd, options) {
+  return (await settingsRows(cwd, options)).map((row) => row.path);
 }
 
 /**
- * The added folders of a session, the primary folder `cwd` excluded: `[{ path, source: 'session' | 'settings' }]`. `log` is the
+ * The added folders of a session, the primary folder `cwd` excluded: `[{ path, source: 'session' | 'settings', scope? }]`, where a settings row
+ * names its file's `scope` ('user', 'project' or 'local'). `log` is the
  * session's DirLog; `file` its session file; `jobId` its background job; `projectSettings` as in `settingsDirs`. O(records read + folders).
  */
 async function listDirs({ log, file, cwd, jobId, configDir, projectSettings = false, fsApi = fs }) {
@@ -172,10 +180,10 @@ async function listDirs({ log, file, cwd, jobId, configDir, projectSettings = fa
     if (present) session.add(dir);
     else session.delete(dir);
   }
-  const fromSettings = await settingsDirs(cwd, { configDir, projectSettings, fsApi });
+  const fromSettings = await settingsRows(cwd, { configDir, projectSettings, fsApi });
   const rows = new Map();
   for (const dir of session) rows.set(dir, { path: dir, source: 'session' });
-  for (const dir of fromSettings) if (!rows.has(dir)) rows.set(dir, { path: dir, source: 'settings' });
+  for (const { path: dir, scope } of fromSettings) if (!rows.has(dir)) rows.set(dir, { path: dir, source: 'settings', scope });
   rows.delete(cwd);
   return [...rows.values()];
 }

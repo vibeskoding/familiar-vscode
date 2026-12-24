@@ -17,6 +17,7 @@ const capabilities = require('../core/cli-capabilities');
 const { copy, COPY } = require('../core/panel-copy');
 const { shortTime, fullTime } = require('../core/chat-history');
 const { isTrusted } = require('./cli');
+const { revealFolder } = require('./reveal-folder');
 
 /** The sizes the CLI's own /autocompact slider offers. */
 const WINDOWS = Object.freeze(['auto', '100k', '200k', '400k', '600k', '800k', '1m']);
@@ -51,11 +52,11 @@ const contextRow = (usage) => (usage
 
 class PanelCommands {
   /**
-   * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog),
-   * `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can.
+   * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog) and
+   * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can.
    */
-  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, openChanges = () => undefined }) {
-    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, openChanges });
+  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined }) {
+    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges });
     this.views = new WeakMap();
     this.seq = 0;
   }
@@ -193,6 +194,36 @@ class PanelCommands {
     };
   }
 
+  /**
+   * Show the folder `dir` on a click (in the Explorer or the file manager). It is followed again first, and only to the session's own folders and
+   * the home: a folder that settings name and that leads to a share, or one that is gone, is not opened.
+   */
+  openFolder(entry, own, dir) {
+    return async () => {
+      if (!await realpathNoShare(dir, [...own, os.homedir()].filter(Boolean)).catch(() => undefined)) {
+        this.composer.note(entry, 'cmd.open.dirRefused', 'error');
+        return;
+      }
+      await revealFolder(dir);
+    };
+  }
+
+  /**
+   * The Directories section of /permissions: the folder the session works in, then the ones added to it with where each comes from (the Manage
+   * Directory list, so a project's settings count only in a trusted workspace). A click on one shows it. O(folders).
+   */
+  async dirsSection(entry, cwd) {
+    const added = (await this.composer.addedDirs(entry)).filter((d) => d.path !== cwd);
+    const own = [cwd, ...added.filter((d) => d.source === 'session').map((d) => d.path)];
+    const chip = (d) => (d.source === 'session' ? { text: copy('dirs.session'), tone: 'info' } : scopeChip(d.scope));
+    const row = (dir, chips) => ({ label: cut(short(dir)), mono: true, chips, run: this.openFolder(entry, own, dir) });
+    const rows = [
+      ...(cwd ? [row(cwd, [{ text: copy('cmd.permissions.working'), tone: 'info' }])] : []),
+      ...added.map((d) => row(d.path, [chip(d)])),
+    ];
+    return { heading: copy('cmd.permissions.dirs'), rows };
+  }
+
   openButtons(entry, at, files) {
     return files.map(({ scope, file }) => ({ label: copy(`cmd.open.${scope}`), run: this.openFile(entry, at, file) }));
   }
@@ -282,10 +313,15 @@ class PanelCommands {
     const sections = ['allow', 'ask', 'deny'].map((kind) => ({
       heading: copy(`cmd.permissions.${kind}`), tone: TONES[kind], rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)] })),
     }));
+    const started = !this.starting(entry);
     return {
       note: copy(rules.length ? 'cmd.permissions.note' : 'cmd.permissions.none'),
-      sections: [{ rows: now }, ...sections],
-      buttons: [this.starting(entry) ? undefined : { label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) }, ...this.openButtons(entry, at, files)],
+      sections: [{ rows: now }, await this.dirsSection(entry, at.cwd), ...sections],
+      buttons: [
+        started ? { label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) } : undefined,
+        started && this.canPickFolder(entry) ? { label: copy('cmd.permissions.addDir'), run: () => this.pickFolder(entry) } : undefined,
+        ...this.openButtons(entry, at, files),
+      ],
     };
   }
 

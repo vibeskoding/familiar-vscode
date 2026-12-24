@@ -1772,16 +1772,24 @@ class PanelComposer {
   async mentionRoots(entry) {
     const cwd = folderOf(entry);
     if (!cwd) return { roots: [], trusted: [] };
-    const composer = this.state(entry);
-    composer.dirLog = composer.dirLog || new addedDirs.DirLog();
-    const file = typeof this.panels.transcriptOf === 'function' ? await this.panels.transcriptOf(entry).catch(NOOP) : undefined;
-    const { cwd: started, jobId } = entry.state;
-    const added = await addedDirs.listDirs({ log: composer.dirLog, file, cwd: started, jobId, configDir: this.configDir, projectSettings: this.folderTrusted(started) }).catch(() => []);
+    const added = await this.addedDirs(entry);
     const outside = added.filter(({ path: dir }) => ids.isAbsolutePath(dir) && !ids.isInside(dir, cwd));
     return {
       roots: [cwd, ...outside.map((row) => row.path)],
       trusted: [cwd, ...outside.filter((row) => row.source === 'session').map((row) => row.path), os.homedir()],
     };
+  }
+
+  /**
+   * The folders added to the session beside the one it started in (added-dirs.js `listDirs`, the Manage Directory list): a project's settings
+   * count only in a trusted workspace folder. Read incrementally from the session file; an error is an empty list. O(new bytes + folders).
+   */
+  async addedDirs(entry) {
+    const composer = this.state(entry);
+    composer.dirLog = composer.dirLog || new addedDirs.DirLog();
+    const file = typeof this.panels.transcriptOf === 'function' ? await this.panels.transcriptOf(entry).catch(NOOP) : undefined;
+    const { cwd: started, jobId } = entry.state;
+    return addedDirs.listDirs({ log: composer.dirLog, file, cwd: started, jobId, configDir: this.configDir, projectSettings: this.folderTrusted(started) }).catch(() => []);
   }
 
   /** The reading of `root` (composer-mentions.js `readFolder`), kept INDEX_TTL_MS; an older one is stopped and read again. */

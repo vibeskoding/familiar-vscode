@@ -261,7 +261,7 @@ class ChatPanels {
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
     this.composer.commands = new PanelCommands({
       post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,
-      pickFolder: (entry) => this.pickFolder(entry), openChanges: (entry) => this.onDiffClick(entry),
+      pickFolder: (entry) => this.pickFolder(entry), canPickFolder: (entry) => this.controlsOf(entry).addDir === 'enabled', openChanges: (entry) => this.onDiffClick(entry),
     }).register(this.router);
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.

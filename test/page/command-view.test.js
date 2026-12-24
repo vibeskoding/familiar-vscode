@@ -364,3 +364,61 @@ test('the model picker marks the current model with a tint, a rail and an accent
     }
   }
 });
+
+/** The /permissions view as the host sends it: the mode, a Directories section with each folder's badge, then enough rules for the filter. */
+const permissionsView = () => ({
+  type: 'command.view', seq: 21, title: '/permissions', heading: 'Permissions', icon: 'shield-check', note: 'Read only. Rules added during a session are not listed',
+  sections: [
+    { rows: [{ label: 'Permission mode', value: 'Bypass', icon: 'shield-check' }, { label: 'Default mode in User settings', value: 'Bypass' }] },
+    { heading: 'Directories', rows: [
+      { label: '~/Developer/familiar-vscode', mono: true, chips: [{ text: 'Working folder', tone: 'info' }], action: 0 },
+      { label: '~/Developer/shared ünï', mono: true, chips: [{ text: 'This session', tone: 'info' }], action: 1 },
+      { label: '~/notes', mono: true, chips: [{ text: 'User', tone: 'scope' }], action: 2 },
+      { label: '/srv/team-docs', mono: true, chips: [{ text: 'Project', tone: 'scope' }], action: 3 },
+      { label: '/srv/scratch', mono: true, chips: [{ text: 'Local', tone: 'scope' }], action: 4 },
+    ] },
+    { heading: 'Allow', tone: 'ok', rows: ['Bash', 'Edit', 'Write', 'Read', 'NotebookEdit', 'WebSearch', 'WebFetch', 'Agent'].map((label) => ({ label, mono: true, chips: [{ text: 'Local', tone: 'scope' }] })) },
+  ],
+  buttons: [{ label: 'Change permission mode', primary: true, action: 5 }, { label: 'Add directory', action: 6 }, { label: 'Open user settings file', action: 7 }],
+});
+
+const SHOTS = process.env.FAMILIAR_SHOTS;
+async function shot(page, name) {
+  if (!SHOTS) return;
+  await page.frames();
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(SHOTS, { recursive: true });
+  fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
+}
+
+const visibleRows = (page) => page.evaluate("[...document.querySelectorAll('.cv-row')].filter((r) => !r.closest('[hidden]')).map((r) => r.querySelector('.cv-label').textContent)");
+
+test('/permissions: Directories comes right after the mode, each folder one row with its badge; the filter finds a folder by path or badge; a click opens it', { skip }, async () => {
+  for (const [width, theme] of [[320, 'dark'], [700, 'dark'], [700, 'light']]) {
+    const { page, sent } = await openThemed(width, theme);
+    try {
+      await page.post(permissionsView());
+      await page.waitFor("document.querySelector('.cv-layer:not([hidden]) .cv-row')", { what: 'the view' });
+      const facts = await page.evaluate(`(() => ({
+        headings: [...document.querySelectorAll('.cv-section .cv-heading')].map((h) => h.firstChild.textContent + ' ' + h.querySelector('.cv-count').textContent),
+        badges: [...document.querySelectorAll('.cv-section')][1].querySelectorAll('.cv-chip').length,
+        picks: [...document.querySelectorAll('.cv-section')][1].querySelectorAll('button.cv-pick').length,
+        wide: document.querySelector('.cv-dialog').scrollWidth > document.querySelector('.cv-dialog').clientWidth,
+      }))()`);
+      assert.deepEqual(facts, { headings: ['Directories 5', 'Allow 8'], badges: 5, picks: 5, wide: false }, `${width} ${theme}`);
+      await shot(page, `permissions-dirs-${width}-${theme}`);
+      await page.send('Input.insertText', { text: 'srv' });
+      await page.frames();
+      assert.deepEqual(await visibleRows(page), ['/srv/team-docs', '/srv/scratch'], 'by path');
+      await page.evaluate("(() => { const i = document.querySelector('.cv-filter-input'); i.value = ''; i.dispatchEvent(new Event('input')); return true; })()");
+      await page.send('Input.insertText', { text: 'working' });
+      await page.frames();
+      assert.deepEqual(await visibleRows(page), ['~/Developer/familiar-vscode'], 'by badge');
+      await shot(page, `permissions-dirs-filter-${width}-${theme}`);
+      await key(page, 'Enter');
+      assert.deepEqual(sent.filter((m) => m.type === 'command.act').map((m) => [m.seq, m.id]), [[21, 0]], 'Enter in the filter opens the folder that matches');
+    } finally {
+      await page.close();
+    }
+  }
+});

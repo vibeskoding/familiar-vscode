@@ -41,6 +41,8 @@ async function open() {
 }
 
 const views = (panel) => panel.got('command.view');
+/** A path as the views show it: the home folder as `~`. */
+const shown = (dir, home = require('os').homedir()) => (dir.startsWith(home + path.sep) ? `~${dir.slice(home.length)}` : dir);
 const type = (panel, text) => panel.send({ v: 1, type: 'composer.send', text, clientId: 'c1', attachments: [] });
 const ask = (panel, name) => panel.send({ v: 1, type: 'command.run', name });
 const click = (panel, view, label) => {
@@ -58,6 +60,26 @@ test('a screen command sent as text is not typed and its bubble goes', async () 
     assert.equal(views(panel)[0].title, '/permissions');
     assert.ok(views(panel)[0].sections.some((s) => s.rows.some((r) => r.label === 'Read')));
     assert.deepEqual([input.sent, input.revealed], [[], []]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('/permissions lists the folders the Manage Directory list has: the working folder, then one the user settings add, with its badge', async () => {
+  const input = makeInput();
+  const configDir = path.join(tempDir('test-commands-dirs-'), 'claude');
+  const shared = path.join(path.dirname(configDir), 'shared ünï');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'settings.json'), JSON.stringify({ permissions: { allow: ['Read'], additionalDirectories: [shared] } }));
+  const t = setup({ input, configDir });
+  try {
+    const panel = await t.open(1);
+    await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
+    ask(panel, 'permissions');
+    await waitFor(() => views(panel).length === 1, 'the view');
+    const section = views(panel)[0].sections.find((s) => s.heading === 'Directories');
+    assert.deepEqual(section.rows.map((r) => [r.label, r.chips.map((c) => c.text)]), [[shown(DOCS), ['Working folder']], [shown(shared), ['User']]]);
+    assert.ok(section.rows.every((r) => Number.isInteger(r.action)), 'each folder opens on a click');
   } finally {
     t.cleanup();
   }

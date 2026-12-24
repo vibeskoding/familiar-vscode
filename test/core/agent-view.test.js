@@ -3,7 +3,10 @@
 // 2026-12-25, map to one state each; every other failure is not an agent view state (true negatives), and only the user file can be turned on.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const av = require('../../src/core/agent-view');
+const { removeTreeBestEffort } = require('../support/remove-tree');
 
 // Exact stderr lines of the real CLI (exit 1 each).
 const CLI = Object.freeze({
@@ -38,7 +41,8 @@ test('envTurnsOff: the values the CLI was seen to honour (1, true, yes) and to i
   for (const v of ['0', 'false', '', 'no', 'off', 'on', undefined, null, 1, true]) assert.equal(av.envTurnsOff(v), false, String(v));
 });
 
-const user = (json) => ({ scope: 'user', file: '/home/u/.claude/settings.json', json });
+const user = (json, writable = true) => ({ scope: 'user', file: '/home/u/.claude/settings.json', json, writable });
+const project = (json) => ({ scope: 'project', file: '/w/app/.claude/settings.json', json });
 const local = (json) => ({ scope: 'local', file: '/home/u/.claude/settings.local.json', json });
 const managed = (json) => ({ scope: 'managed', json });
 
@@ -60,9 +64,89 @@ test('decide: a higher file decides (CLI order managed, local, project, user); F
   for (const s of [byLocal.state, byManaged.state]) assert.equal(av.canTurnOn(s), false, s);
 });
 
-test('decide: the CLI says the setting but no readable file holds true (MDM, server-managed, a broken or linked file): managed, never offUser', () => {
-  for (const layers of [[], [user({})], [user({ disableAgentView: false })], [user(undefined)], [user({ disableAgentView: 'true' })]]) {
-    assert.equal(av.decide({ reason: av.REASONS.setting, layers }).state, av.STATES.offManaged, JSON.stringify(layers));
+test('decide: the CLI says the setting but no readable file holds true (MDM, server-managed, an unreadable file): unknown, never "managed" without a managed document', () => {
+  for (const layers of [[], [user({})], [user({ disableAgentView: false })], [user(undefined)], [user({ disableAgentView: 'true' })], [managed({ model: 'x' }), user({})]]) {
+    assert.equal(av.decide({ reason: av.REASONS.setting, layers }).state, av.STATES.offUnknown, JSON.stringify(layers));
+  }
+  assert.equal(av.canTurnOn(av.STATES.offUnknown), false);
+});
+
+test('decide: a user file Familiar cannot write safely (a link out of the Claude Code folder, a byte order mark) is opened, never turned on', () => {
+  const found = av.decide({ reason: av.REASONS.setting, layers: [user({ disableAgentView: true }, false)] });
+  assert.deepEqual(found, { state: av.STATES.offFile, file: '/home/u/.claude/settings.json' });
+});
+
+test('decideFolder: a folder\'s own true turns it off there with that file; its false turns a user true back on there; nothing of its own keeps the home state', () => {
+  const on = { state: av.STATES.on };
+  const offUser = { state: av.STATES.offUser, file: '/home/u/.claude/settings.json' };
+  assert.deepEqual(av.decideFolder({ layers: [project({ disableAgentView: true }), user({})], global: on }), { state: av.STATES.offFile, file: '/w/app/.claude/settings.json' });
+  assert.deepEqual(av.decideFolder({ layers: [project({ disableAgentView: false }), user({ disableAgentView: true })], global: offUser }), on);
+  assert.deepEqual(av.decideFolder({ layers: [project({ disableAgentView: false })], global: { state: av.STATES.offEnv } }), { state: av.STATES.offEnv }, 'the variable still wins');
+  assert.deepEqual(av.decideFolder({ layers: [user({ disableAgentView: true })], global: offUser }), offUser);
+  assert.deepEqual(av.decideFolder({ layers: [project({ model: 'x' })], global: on }), on);
+  assert.deepEqual(av.decideFolder({ layers: [project({ env: { CLAUDE_CODE_DISABLE_AGENT_VIEW: '1' } })], global: on }), { state: av.STATES.offFile, file: '/w/app/.claude/settings.json' });
+  assert.deepEqual(av.decideFolder({ layers: [], global: on }), on);
+});
+
+const scratch = () => {
+  const root = path.resolve(__dirname, '..', '..', '.cache');
+  fs.mkdirSync(root, { recursive: true });
+  return fs.mkdtempSync(path.join(root, 'agent-view-core-'));
+};
+
+test('readSettingsFile reads like the CLI: a link is followed, a byte order mark dropped; comments, a dangling link and a missing file give nothing', async () => {
+  const dir = scratch();
+  try {
+    const plain = path.join(dir, 'plain.json');
+    fs.writeFileSync(plain, '{"disableAgentView": true}');
+    const bom = path.join(dir, 'bom.json');
+    fs.writeFileSync(bom, '\ufeff{"disableAgentView": true}');
+    const comment = path.join(dir, 'comment.json');
+    fs.writeFileSync(comment, '{\n  // off\n  "disableAgentView": true\n}');
+    const link = path.join(dir, 'link.json');
+    fs.symlinkSync(plain, link);
+    const dangling = path.join(dir, 'dangling.json');
+    fs.symlinkSync(path.join(dir, 'gone.json'), dangling);
+    assert.deepEqual(await av.readSettingsFile(plain), { json: { disableAgentView: true }, link: false, bom: false });
+    assert.deepEqual(await av.readSettingsFile(bom), { json: { disableAgentView: true }, link: false, bom: true });
+    assert.deepEqual(await av.readSettingsFile(link), { json: { disableAgentView: true }, link: true, bom: false });
+    assert.equal((await av.readSettingsFile(comment)).json, undefined);
+    assert.equal((await av.readSettingsFile(dangling)).json, undefined);
+    assert.equal((await av.readSettingsFile(path.join(dir, 'none.json'))).json, undefined);
+  } finally {
+    removeTreeBestEffort(dir);
+  }
+});
+
+test('readLayers: the user file is writable only when plain and not a link out of the Claude Code folder; a folder\'s files only when trusted', async () => {
+  const dir = scratch();
+  try {
+    const configDir = path.join(dir, 'home', '.claude');
+    const cwd = path.join(dir, 'app');
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'home', 'dotfiles'));
+    fs.writeFileSync(path.join(cwd, '.claude', 'settings.local.json'), '{"disableAgentView": true}');
+    const userFile = path.join(configDir, 'settings.json');
+    const states = [];
+    for (const make of [
+      () => fs.writeFileSync(userFile, '{"disableAgentView": true}'),
+      () => fs.writeFileSync(userFile, '\ufeff{"disableAgentView": true}'),
+      () => { fs.writeFileSync(path.join(dir, 'home', 'dotfiles', 's.json'), '{"disableAgentView": true}'); fs.symlinkSync(path.join(dir, 'home', 'dotfiles', 's.json'), userFile); },
+      () => { fs.writeFileSync(path.join(configDir, 'real.json'), '{"disableAgentView": true}'); fs.symlinkSync(path.join(configDir, 'real.json'), userFile); },
+    ]) {
+      fs.rmSync(userFile, { force: true });
+      make();
+      const layers = await av.readLayers({ configDir, cwd, trusted: false, managedDir: path.join(dir, 'no-managed') });
+      assert.deepEqual(layers.map((l) => l.scope), ['user'], 'an untrusted folder\'s files are not read');
+      states.push([layers[0].json.disableAgentView, layers[0].writable, av.decide({ reason: av.REASONS.setting, layers }).state]);
+    }
+    assert.deepEqual(states, [[true, true, 'offUser'], [true, false, 'offFile'], [true, false, 'offFile'], [true, true, 'offUser']]);
+    const trusted = await av.readLayers({ configDir, cwd, trusted: true, managedDir: path.join(dir, 'no-managed') });
+    assert.deepEqual(trusted.map((l) => l.scope), ['local', 'project', 'user']);
+    assert.equal(av.decideFolder({ layers: trusted, global: { state: av.STATES.on } }).state, av.STATES.offFile);
+  } finally {
+    removeTreeBestEffort(dir);
   }
 });
 
@@ -86,5 +170,5 @@ test('every off state has one short line, and the refusal names the action first
   for (const s of Object.values(av.STATES).filter(av.isOff)) {
     assert.ok(av.WHY[s] && av.WHY[s].length <= 90 && !av.WHY[s].includes('\n'), s);
   }
-  assert.equal(av.refusal('Rename Session', av.STATES.offUser), 'Rename Session needs background sessions. Background sessions are off in your Claude Code settings.');
+  assert.equal(av.refusal('Rename Session', av.STATES.offUser), "Rename Session needs Claude Code's agent view. Agent view is off in your Claude Code user settings.");
 });

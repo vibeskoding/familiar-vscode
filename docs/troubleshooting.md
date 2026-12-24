@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Get back to work fast: find the symptom, follow the steps. Describes Familiar 2.0.0.
+Get back to work fast: find the symptom, follow the steps. Describes Familiar 2.0.1.
 
 ## The `claude` CLI is not found
 
@@ -13,7 +13,25 @@ Familiar shows "Claude Code CLI not found. Install Claude Code or set familiar.c
 
 ## Nothing under Background
 
-Run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no background sessions or does not support them. Familiar needs `claude agents` and `claude --bg`.
+If the section shows a card that says agent view is off, follow the card: see [when agent view is off](guide.md#when-agent-view-is-off). If you chose **Keep It Off**, run **Familiar: Set Up Agent View**.
+
+Otherwise, run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no background sessions or does not support them. Familiar needs `claude agents` and `claude --bg`.
+
+## Rewind, card buttons or the live reply are off
+
+With a Claude Code CLI version that Familiar has not verified, a notice says once per version which features are off: Rewind, the card buttons that type into a waiting session, and the line-by-line reply (Linux and macOS). The CLI updates itself, so check `claude --version` against [SUPPORT.md](../SUPPORT.md#what-is-supported). Use **Open in Terminal** meanwhile.
+
+## No "needs input" notice in this window
+
+One notice appears per wait, in one window only: the window you are in, else the one with the session's tab. None appears while the session's tab is in front of you. Check that `familiar.notify` is on.
+
+## Esc does not stop the turn
+
+An open popover closes first: press **Esc** again. A turn the panel cannot stop (the session is open in another window or terminal, or does not run in the background) says so: stop it where it runs.
+
+## The context popover's window has no effect
+
+Auto-compact may be off, or a higher scope (environment variable, managed or project settings) may win; the popover says which. A running session takes a new size only with **Apply to this session**.
 
 ## The Claude Code panel refuses a session
 
@@ -55,7 +73,7 @@ Press **Restore** in the notification `Removed "<title>" from Background.`; it w
 
 ## Delete refuses
 
-The session's process still runs: in Background, in a chat panel of this or another window, or in a terminal. Stop or close it, then delete again.
+The session's process runs in a chat panel of this or another window, or in a terminal: close it there, then delete again. A session that runs only as a background job needs no separate Stop; the question's button is **Stop and Delete**.
 
 ## Remote-SSH and WSL
 

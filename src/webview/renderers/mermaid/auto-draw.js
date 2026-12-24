@@ -22,7 +22,10 @@ const NOT_PLAIN = [/%%\{/, /^\s*---/, /@/, /[\u0000-\u0008\u000b\u000c\u000e-\u0
   /^[^\S\r\n]*(?:gantt|packet|block)/im,
   // Styling can make a small diagram take seconds to draw or to paint, in more spellings than can be listed (CSS escapes and comments,
   // Mermaid's `#…;` entities), so its contents are not read: any style statement, "font" or entity waits.
-  /style\b|classDef/i, /font/i, /#\w+;/];
+  /style\b|classDef/i, /font/i, /#\w+;/,
+  // Maths in a label is set by the library one macro at a time, which can take half a minute; sanitising can join two `$` into the
+  // opening pair, so four anywhere wait as well.
+  /\$\$/, /(?:\$[^$]*){4}/];
 /** A tag (`<br>`, `<b>`; not an arrow) or a literal `\n`. */
 const BREAK = /<\/?[a-z]|\\n/gi;
 /** A link between two things, in any of the types' spellings. */

@@ -121,3 +121,11 @@ test('many names on a few lines wait for the button, up to 400 words draw by the
   require('node:assert').strictEqual(drawsOnDemand(states(93)), true);
   require('node:assert').strictEqual(drawsOnDemand(`stateDiagram-v2\n${Array.from({ length: 10 }, () => Array.from({ length: 90 }, (_, i) => '!'.repeat(1 + (i % 3))).join(' ')).join('\n')}`), true);
 });
+
+test('maths in a label waits for the button, a lone price does not', () => {
+  const { drawsOnDemand } = require('../../src/webview/renderers/mermaid/auto-draw');
+  const assert = require('node:assert');
+  assert.strictEqual(drawsOnDemand('sequenceDiagram\n  A->>B: $$\\frac{1}{2}$$'), true);
+  assert.strictEqual(drawsOnDemand('flowchart TD\n  a["$<script></script>$ x $<b></b>$"]'), true);
+  assert.strictEqual(drawsOnDemand('flowchart TD\n  a["cost $5"] --> b["$10"]'), false);
+});

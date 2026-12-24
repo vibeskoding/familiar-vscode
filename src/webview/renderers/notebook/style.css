@@ -13,7 +13,8 @@
 .nb-count {
   color: var(--familiar-muted);
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-tx-small-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .nb-source,

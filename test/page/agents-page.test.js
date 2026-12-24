@@ -174,7 +174,7 @@ test('the list: one line a row, the running agents as a tree, the running backgr
       return [Math.round(d.width), Math.abs((d.top + d.height / 2) - (l.top + l.height / 2)) < 1, Math.abs((d.left + d.width / 2) - (l.left + l.width / 2)) < 1, d.height < l.height, tick.borderInlineStartWidth, divider.borderTopWidth,
         Math.round(parseFloat(getComputedStyle(document.querySelector('.agt-title')).fontSize)), getComputedStyle(document.querySelector('.agt-title')).fontWeight, getComputedStyle(document.querySelector('.agt-layer')).backgroundColor !== 'rgba(0, 0, 0, 0)'];
     })()`);
-    assert.deepEqual(geometry, [560, true, true, true, '1px', '1px', 16, '600', true], 'width 560, centred both ways, the tree line and the divider 1 px, title 16 / 600, the panel dimmed');
+    assert.deepEqual(geometry, [560, true, true, true, '1px', '1px', 14, '600', true], 'width 560, centred both ways, the tree line and the divider 1 px, the title role of docs/ui-standard.md (14 / 600), the panel dimmed');
     const pitch = await page.evaluate("(() => { const r = [...document.querySelectorAll('.agt-item[data-kind=\"agent\"]')].map((e) => e.getBoundingClientRect()); return Math.round((r[1].top - r[0].top) * 10) / 10; })()");
     assert.ok(pitch >= 27 && pitch <= 29, `the pitch of two agent rows is 28, got ${pitch}`);
     // Measures of the references (spec comparison N-74 to N-81), from the dialog's outer left or right edge, within 1.5 px.
@@ -191,14 +191,16 @@ test('the list: one line a row, the running agents as a tree, the running backgr
       return { band: [L(rr), R(rr)], dotCentre: L(mk) + mk.width / 2, titleStart: L(nm), figEnd: R(fig), chevEnd: R(ch) + 4.65, tree: tick, mainMark: [L(mm), mm.width], mainTitle: L(mn), divider: [L(sec), R(sec)], headStart: L(title) };
     })()`);
     const near = (a, b, tol = 1.6) => Math.abs(a - b) <= tol;
-    assert.ok(near(m.band[0], 7.8) && near(m.band[1], 16.1, 2.2), `hover band from the edges ${JSON.stringify(m.band)}`);
+    assert.ok(near(m.band[0], 6) && near(m.band[1], 6), `hover band 6 from both edges (docs/ui-standard.md: equal insets) ${JSON.stringify(m.band)}`);
     assert.ok(near(m.dotCentre, 39.5), `dot centre ${m.dotCentre}`);
     assert.ok(near(m.titleStart, 52.2), `title start ${m.titleStart}`);
-    assert.ok(near(m.figEnd, 44, 2), `figures end ${m.figEnd} from the right`);
-    assert.ok(near(m.chevEnd, 28.9, 2), `chevron right edge ${m.chevEnd}`);
-    assert.ok(near(m.tree, 20.0 - 0, 1.6), `tree line ${m.tree}`);
+    // docs/ui-standard.md: the chevron's glyph ends 12 from the right edge, as the text starts 12 from the left; the figures end before it.
+    assert.ok(near(m.figEnd, 31.75, 2), `figures end ${m.figEnd} from the right`);
+    assert.ok(near(m.chevEnd, 12 + 4.65, 1), `chevron right edge ${m.chevEnd}`);
+    // The line stays 20 from the scroller's edge: its offset from the item takes back the scrollbar gutter kept on that side.
+    assert.ok(near(m.tree, 20.0 - 5, 1.6), `tree line ${m.tree}`);
     assert.ok(near(m.mainMark[0], 13.9) && near(m.mainTitle, 32.2), `main mark ${m.mainMark} title ${m.mainTitle}`);
-    assert.ok(near(m.divider[0], 15.6) && near(m.headStart, 16.1), `divider ${m.divider} header ${m.headStart}`);
+    assert.ok(near(m.divider[0], 12) && near(m.divider[1], 12) && near(m.headStart, 12), `divider ${m.divider} header ${m.headStart}: the standard inset of 12 on both sides`);
     const dot = await page.evaluate("(() => { const r = document.querySelectorAll('.agt-row')[1]; const m = r.querySelector('.agt-mark').getBoundingClientRect(); const n = r.querySelector('.agt-name').getBoundingClientRect(); return Math.abs((m.top + m.height / 2) - (n.top + n.height / 2)) < 1.5; })()");
     assert.equal(dot, true, 'the status dot is centred on the title');
     assert.equal(await page.evaluate("document.querySelectorAll('.agt-row')[0].querySelector('.agt-mark i') !== null && getComputedStyle(document.querySelectorAll('.agt-row')[0].querySelector('.agt-mark i')).display"), 'block', 'the main row has its three-dot mark');
@@ -290,7 +292,7 @@ test('the agent detail: back arrow, mark, title, status, time, tokens and tool c
     assert.equal(await page.evaluate("document.querySelector('.agt-back').matches(':focus-visible')"), false);
     assert.equal(await page.evaluate("document.querySelector('.agt-back').getAttribute('aria-label')"), 'Back');
     assert.equal(await count(page, '.agt-head-detail .agt-mark'), 1);
-    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-meta').getBoundingClientRect().left - document.querySelector('.agt-dialog').getBoundingClientRect().left)"), 16, 'the meta lines start at the left padding, under the back arrow');
+    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-meta').getBoundingClientRect().left - document.querySelector('.agt-dialog').getBoundingClientRect().left)"), 12, 'the meta lines start at the left padding, under the back arrow');
     await page.waitFor("document.querySelector('.agt-report')", { what: 'the report' });
     assert.equal(await count(page, '.agt-report h1'), 1, 'Markdown is drawn');
     assert.equal(await page.evaluate("document.querySelector('.agt-report').classList.contains('clamped')"), true, 'a long report starts clamped');
@@ -311,7 +313,7 @@ test('the agent detail: back arrow, mark, title, status, time, tokens and tool c
     assert.deepEqual(await text(page, '.agt-prompt'), ['Review <b>the</b> parser'], 'the prompt is text, never markup');
     assert.deepEqual(await page.evaluate("(() => { const p = getComputedStyle(document.querySelector('.agt-prompt')); return [p.overflowY, p.borderTopStyle, p.whiteSpace]; })()"), ['visible', 'none', 'pre-wrap'], 'no field and no scroll of its own: it reads like the chat');
     assert.deepEqual(await page.evaluate(`(() => { const d = document.querySelector('.agt-dialog').getBoundingClientRect(); return ['.agt-meta', '.agt-sec-report', '.agt-prompt', '.agt-actions'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left - d.left), Math.round(d.right - r.right)]; }); })()`),
-      [[16, 16], [16, 16], [16, 16], [16, 16]], 'one inset on both sides for every block');
+      [[12, 12], [12, 12], [12, 12], [12, 12]], 'one inset of 12 on both sides for every block');
     assert.equal(await count(page, '.agt-call, .agt-calls'), 0, 'the calls themselves are in the trace view; their count is in the header');
     assert.equal(await count(page, '.agt-dialog [aria-disabled="true"], .agt-dialog button[disabled]'), 0, 'no dead button');
     assert.deepEqual(await page.evaluate("(() => { const b = document.querySelector('.agt-terminal'); const tip = document.getElementById(b.getAttribute('aria-describedby')); return [b.hidden, b.textContent, b.title, tip.textContent]; })()"),
@@ -366,7 +368,7 @@ test('a background command: the title is the command, then the shell icon and th
     await page.waitFor("document.querySelector('.agt-output-status')", { what: 'the empty output' });
     assert.deepEqual(await text(page, '.agt-output-status'), ['No output yet']);
     assert.equal(await page.evaluate("(() => { const b = document.querySelector('.agt-output-box'); const s = document.querySelector('.agt-output-status'); return s.getBoundingClientRect().top - b.getBoundingClientRect().top < 20; })()"), true, 'at the top left of the box');
-    assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog').getBoundingClientRect(); const b = document.querySelector('.agt-output-box').getBoundingClientRect(); return [Math.round(b.left - d.left), Math.round(d.right - b.right)]; })()"), [16, 16], 'the box spans the view on one inset');
+    assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog').getBoundingClientRect(); const b = document.querySelector('.agt-output-box').getBoundingClientRect(); return [Math.round(b.left - d.left), Math.round(d.right - b.right)]; })()"), [12, 12], 'the box spans the view on the standard inset of 12');
     assert.equal(await page.evaluate("[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).some((r) => (r.selectorText || '').includes('.agt-box::-webkit-scrollbar-thumb'))"), true, 'its scrollbar is the thin themed one');
     assert.equal(await count(page, '.agt-output-head [data-act="output-refresh"]'), 1, 'Refresh is in the header row');
     assert.equal(await count(page, '.agt-view-detail .agt-terminal, .agt-view-detail .agt-btn'), 0, 'the actions are in the footer row, not the body');

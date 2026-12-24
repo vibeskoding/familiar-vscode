@@ -27,7 +27,7 @@ for (const multiple of [1.2, 1.5, 1.8]) {
     const out = lineHeight.lineTokens(multiple);
     const k = multiple / 1.4;
     assert.equal(out['tx-body-line'], `${Math.round(14 * multiple)}px`);
-    for (const name of ['tx-quote-line', 'tx-fence-line', 'tx-code-line', 'tx-note-line']) assert.ok(Number.isInteger(px(out[name])), `${name} is whole pixels: ${out[name]}`);
+    for (const name of ['tx-quote-line', 'tx-code-line', 'tx-note-line']) assert.ok(Number.isInteger(px(out[name])), `${name} is whole pixels: ${out[name]}`);
     for (const name of ['tx-para-gap', 'tx-leadin-gap', 'tx-heading-gap', 'tx-after-heading', 'tx-list-gap', 'tx-reply-gap', 'tx-group-gap', 'tx-turn-gap', 'tx-turn-end-gap', 'tx-user-row', 'tx-bubble-pad-y']) {
       assert.ok(Math.abs(px(out[name]) - table(name) * k) <= 0.05, `${name}: ${out[name]} against ${table(name)} x ${k}`);
     }

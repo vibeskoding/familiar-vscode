@@ -144,8 +144,8 @@ body.dgv {
 .prv-node pre {
   margin: 0;
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-editor-font-size);
-  line-height: var(--familiar-editor-line);
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
+  line-height: var(--familiar-tx-code-line);
 }
 
 /* A table or a tree fills the tab and is its one scrolling box (its rows are drawn as they come into view). */
@@ -169,7 +169,7 @@ body.dgv {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
-  font-size: var(--familiar-editor-font-size);
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
 }
 
 .dgv-stage.dragging {
@@ -209,8 +209,8 @@ body.dgv {
   overflow: auto;
   background: var(--familiar-code-bg);
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-editor-font-size);
-  line-height: var(--familiar-editor-line);
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
+  line-height: var(--familiar-tx-code-line);
 }
 
 .dgv-source code {

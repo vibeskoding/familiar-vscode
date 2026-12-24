@@ -12,7 +12,7 @@ const BLOCKS = 'figure.code, figure.rnd, figure.doc';
 const HEADED = 'figure.code, figure.doc';
 /** A block whose text is taller than this many lines keeps its header in view while it scrolls; a shorter one never moves it over its own code. */
 const STICKY_LINES = 10;
-const TALL_PX = STICKY_LINES * parseInt(SIZES['tx-fence-line'], 10);
+const TALL_PX = STICKY_LINES * parseInt(SIZES['tx-code-line'], 10);
 /** The Wrap button of a block itself, not of a code block inside its preview. */
 const OWN_WRAP = ':scope > .code-head [data-code="wrap"], :scope > .rnd-actions [data-code="wrap"]';
 

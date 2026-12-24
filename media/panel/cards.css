@@ -733,6 +733,8 @@
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-input-border);
   border-radius: var(--familiar-crd-chip-pad);
   font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

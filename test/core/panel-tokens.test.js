@@ -90,7 +90,7 @@ test('E3 tokens: the contract values of the transcript are the token values (LC 
     'tx-heading-gap': 14, 'tx-after-heading': 6, 'tx-reply-gap': 8, 'tx-group-gap': 6, 'tx-user-gap': 7, 'tx-table-after-gap': 8, 'tx-cell-pad-y': 3,
     'tx-block-pad-x': 11, 'tx-block-pad-y': 6, 'tx-block-radius': 5, 'tx-block-radius-lg': 6, 'tx-group-height': 24, 'tx-group-mark': 7, 'tx-group-text-start': 20,
     'tx-row-pitch': 24, 'tx-agent-pitch': 24, 'tx-dot': 8, 'tx-dot-center': 22.6, 'tx-label-start': 36.3, 'tx-desc-gap': 7.5, 'tx-path-line': 20.2, 'tx-badge-height': 15.5, 'tx-scroll-button': 29,
-    'tx-scroll-gap': 9, 'tx-code-line': 16, 'tx-th-pad-y': 2.4, 'tx-working-mark': 12.5, 'tx-working-gap': 8, 'tx-working-elapsed-gap': 7, 'tx-new-dot': 7, 'tx-new-dot-dx': 10.7, 'tx-new-dot-dy': 10,
+    'tx-scroll-gap': 9, 'tx-code-line': 18, 'tx-th-pad-y': 2.4, 'tx-working-mark': 12.5, 'tx-working-gap': 8, 'tx-working-elapsed-gap': 7, 'tx-new-dot': 7, 'tx-new-dot-dx': 10.7, 'tx-new-dot-dy': 10,
   };
   for (const [name, value] of Object.entries(expected)) assert.equal(px(name), value, name);
   // 2026-12-25 (owner: too loose, keep the ratios): every vertical gap of a reply is about 0.7 of the UI overhaul's, in whole pixels (0.66 to 0.75 of it).
@@ -100,8 +100,8 @@ test('E3 tokens: the contract values of the transcript are the token values (LC 
   }
   // A quiet row (group header, tool row, agent row) is never shorter than a click target, and no taller.
   for (const name of ['tx-group-height', 'tx-row-pitch', 'tx-agent-pitch']) assert.equal(px(name), px('target-min'), name);
-  // LC-231: the code line pitch is at most 0.80 of the body line pitch, and 15 to 17 px.
-  assert.ok(px('tx-code-line') <= 0.8 * px('tx-body-line') && px('tx-code-line') >= 15 && px('tx-code-line') <= 17);
+  // docs/ui-standard.md section 1 (owner, 2026-12-25; replaces LC-231's 0.80): one mono line on the body's ratio, rounded up to a whole pixel.
+  assert.equal(px('tx-code-line'), Math.ceil(px('tx-code-size') * px('tx-body-line') / px('font-size')));
   // LC-140, LC-203: the row dot centre is about 16 right of the group mark centre (7 from the column left); the contract's 22.6 minus 7 is 15.6.
   assert.ok(Math.abs(px('tx-dot-center') - px('tx-group-mark-center') - 16) <= 0.5);
   // LC-203: the kind label starts 13.7 after the dot centre.

@@ -1,0 +1,199 @@
+'use strict';
+// The UI standard (docs/ui-standard.md) measured in the real page at 320 and 600 px, dark: one mono size and line on every code surface, equal left
+// and right insets in the dialogs and popovers with and without a scrollbar, the /rewind rail 8 from the numbers and 8 from the text, a section
+// heading with room under it and no divider, and the title row and controls of Manage Directory and Report Issue. Skipped, with the reason, when no
+// browser is found.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const browser = require('./browser');
+const { DARK } = require('./dark-theme');
+const { startFullServer } = require('./full-page');
+const { StandIn } = require('./stand-in');
+const { Transcript } = require('../core/transcript-fixture');
+const { tempDir, cleanup } = require('../core/helpers');
+const { composerSession } = require('../support/composer-session');
+const protocol = require('../../src/core/panel-protocol');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+const THEME = { ...DARK, '--vscode-textCodeBlock-background': '#2b2b2b', '--vscode-editor-font-size': '14px', '--vscode-button-secondaryBackground': '#313131', '--vscode-button-secondaryForeground': '#cccccc' };
+/** The mono line of the standard and the tolerance of a measured inset (half a pixel of layout rounding). */
+const MONO_LINE = '18px';
+const EPS = 0.5;
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await startFullServer();
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+  cleanup();
+});
+
+function transcript() {
+  const t = new Transcript();
+  t.user('Fix the cookie.');
+  const b = t.tool('Bash', { command: 'npm test', description: 'Run the tests' });
+  t.result(b.id, '14 passing\nok');
+  t.text(['Done:', '```js\nconst a = 1;\nconst b = 2;\n```', '```csv\nflag,before\nHttpOnly,yes\n```'].join('\n\n'));
+  return t;
+}
+
+async function open(width) {
+  const file = path.join(tempDir('test-ui-standard-'), 's.jsonl');
+  fs.writeFileSync(file, transcript().text_());
+  const stand = new StandIn({ file, live: true });
+  const page = await browser.openPage(chrome, server, { width, height: 800, theme: 'vscode-dark' });
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const handler = stand.attach(page);
+  page.onMessage = (m) => {
+    if (m.type === 'dirs.open') page.post(protocol.message('dirs', { primary: '/home/u/work', primaryShort: '~/work', rows: [{ path: '/home/u/other', short: '~/other', source: 'session' }] })).catch(() => undefined);
+    if (m.type === 'report.preview') page.post(protocol.message('report.preview', { text: 'line\n'.repeat(40), seq: m.seq })).catch(() => undefined);
+    handler(m);
+  };
+  await browser.load(page);
+  await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the first items' });
+  await page.evaluate(`Object.entries(${JSON.stringify(THEME)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
+  await page.post({ type: 'composer.session', ...composerSession() });
+  await page.post(protocol.message('report.enabled', { on: true }));
+  await page.frames();
+  return page;
+}
+
+/** Left and right distance of each `rows` box from the inner edges of `root`, rounded to a tenth. O(rows). */
+const INSETS = `(root, rows) => { const d = document.querySelector(root); const r = d.getBoundingClientRect(); const s = getComputedStyle(d);
+  const l = r.left + parseFloat(s.borderLeftWidth); const e = r.right - parseFloat(s.borderRightWidth);
+  return [...d.querySelectorAll(rows)].filter((n) => n.getClientRects().length).map((n) => { const b = n.getBoundingClientRect(); return [Math.round((b.left - l) * 10) / 10, Math.round((e - b.right) * 10) / 10]; }); }`;
+const insets = (page, root, rows) => page.evaluate(`(${INSETS})(${JSON.stringify(root)}, ${JSON.stringify(rows)})`);
+const equal = (pairs, what) => {
+  assert.ok(pairs.length > 0, `${what}: rows to measure`);
+  for (const [l, r] of pairs) assert.ok(Math.abs(l - r) <= EPS, `${what}: left ${l} and right ${r} differ`);
+};
+const rewindView = (rows) => ({
+  type: 'command.view', seq: 3, title: '/rewind', heading: 'Rewind', icon: 'cv-rewind', note: 'Pick the message to go back to',
+  sections: [{ rows: [{ label: 'Now', hint: 'The conversation as it is', current: true, chips: [{ text: 'Current', tone: 'info' }] },
+    ...Array.from({ length: rows }, (_, k) => ({ label: `message ${k}`, n: rows - k, time: `${k}m`, action: k }))] }],
+});
+
+for (const width of [320, 600]) {
+  test(`at ${width}: every code surface draws the one mono size on the one mono line`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.evaluate("(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded=false]')) g.click(); return true; })()");
+      await page.waitFor("document.querySelector('.row-line[data-act] .chev')", { what: 'the tool row' });
+      await page.evaluate("(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()");
+      await page.waitFor("document.querySelector('.cmd .out') && document.querySelector('.code-body') && document.querySelector('.data-table td')", { what: 'the code surfaces' });
+      await page.post({ type: 'command.view', seq: 2, title: '/permissions', heading: 'Permissions', sections: [{ heading: 'Allow', rows: [{ label: 'Bash(npm test:*)', mono: true }] }] });
+      await page.waitFor("document.querySelector('.cv-row[data-mono] .cv-label')", { what: 'a mono row' });
+      const measured = await page.evaluate(`(() => { const size = getComputedStyle(document.documentElement).getPropertyValue('--familiar-tx-code-size').trim();
+        const of = (q) => { const s = getComputedStyle(document.querySelector(q)); return [q, s.fontSize, s.lineHeight]; };
+        return { size, rows: ['.code-body', '.cmd .out', '.data-table td', '.cv-row[data-mono] .cv-label'].map(of) }; })()`);
+      for (const [q, size, line] of measured.rows) {
+        assert.equal(size, measured.size, `${q}: the mono size`);
+        assert.equal(line, MONO_LINE, `${q}: the mono line`);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`at ${width}: /rewind keeps its rail 8 from the numbers and 8 from the text, and its rows equal insets with a scrollbar and without`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      for (const rows of [3, 40]) {
+        await page.post(rewindView(rows));
+        await page.waitFor(`document.querySelectorAll('.cv-layer .cv-row').length === ${rows + 1}`, { what: `${rows} rows` });
+        await page.frames();
+        const g = await page.evaluate(`(() => { const row = document.querySelectorAll('.cv-layer .cv-row')[1]; const r = row.getBoundingClientRect();
+          const rail = r.left + parseFloat(getComputedStyle(row, '::before').left); const num = row.querySelector('.cv-number').getBoundingClientRect(); const main = row.querySelector('.cv-main').getBoundingClientRect();
+          const body = document.querySelector('.cv-layer .cv-body'); return { fromNumber: rail - num.right, toText: main.left - rail, scrolls: body.scrollHeight > body.clientHeight || body.parentElement.scrollHeight > body.parentElement.clientHeight }; })()`);
+        assert.ok(Math.abs(g.fromNumber - 8) <= EPS, `number to rail ${g.fromNumber}`);
+        assert.ok(Math.abs(g.toText - 8) <= EPS, `rail to text ${g.toText}`);
+        if (rows === 40) assert.ok(g.scrolls, 'the long list scrolls');
+        equal(await insets(page, '.cv-layer .cv-dialog', '.cv-row'), `/rewind with ${rows} rows`);
+        const title = await page.evaluate("(() => { const s = getComputedStyle(document.querySelector('.cv-layer .cv-title')); return [s.fontSize, s.fontWeight]; })()");
+        assert.deepEqual(title, ['14px', '600'], 'the title role');
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`at ${width}: Manage Directory has the title row, rows 6 in from both edges and an icon close`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.evaluate("document.getElementById('session-menu-button').click(), true");
+      await page.evaluate("document.querySelector('[data-item=manageDir]').click(), true");
+      await page.waitFor("document.querySelectorAll('.dirs-row').length === 2", { what: 'the rows' });
+      const pairs = await insets(page, '#dirs-dialog', '.dirs-row');
+      equal(pairs, 'Manage Directory');
+      assert.ok(pairs.every(([l]) => Math.abs(l - 6) <= EPS), `rows 6 from the edge: ${JSON.stringify(pairs)}`);
+      const g = await page.evaluate(`(() => { const d = document.getElementById('dirs-dialog').getBoundingClientRect(); const t = document.getElementById('dirs-title'); const c = document.getElementById('dirs-close').getBoundingClientRect(); const s = getComputedStyle(t);
+        return { title: [s.fontSize, s.fontWeight], titleLeft: t.getBoundingClientRect().left - d.left, close: [c.width, c.height], closeRight: d.right - c.right, note: getComputedStyle(document.querySelector('.dirs-note')).borderTopWidth }; })()`);
+      assert.deepEqual(g.title, ['14px', '600']);
+      assert.ok(Math.abs(g.titleLeft - 13) <= 1, `title 12 in from the inner edge (${g.titleLeft})`);
+      assert.deepEqual(g.close, [24, 24]);
+      assert.equal(g.note, '0px', 'a tag has no edge');
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`at ${width}: Report Issue has an icon close, fields with equal insets on a body that scrolls, thin bars and the mono role`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.post(protocol.message('report.show', {}));
+      await page.waitFor("document.querySelector('.rpt-dialog') && !document.querySelector('.rpt-layer').hidden", { what: 'the dialog' });
+      await page.post(protocol.message('report.data', { problems: [], selected: 'none', feature: 'other', diagnostics: 'Familiar: 2.0.0\n'.repeat(12) }));
+      await page.waitFor("document.getElementById('rpt-preview').textContent.length > 0", { what: 'the preview' });
+      const g = await page.evaluate(`(() => { const c = document.querySelector('.rpt-close'); const b = document.querySelector('.rpt-body'); const d = document.getElementById('rpt-diagnostics');
+        const cs = getComputedStyle(c); const ds = getComputedStyle(d);
+        return { close: [c.getBoundingClientRect().width, c.textContent.trim(), c.getAttribute('aria-label')], scrolls: b.scrollHeight > b.clientHeight, bar: b.offsetWidth - b.clientWidth,
+          diag: [ds.fontSize, ds.lineHeight, d.offsetWidth - d.clientWidth - parseFloat(ds.borderLeftWidth) - parseFloat(ds.borderRightWidth)], input: [document.getElementById('rpt-feature').getBoundingClientRect().height, getComputedStyle(document.getElementById('rpt-feature')).borderRadius],
+          buttons: [...document.querySelectorAll('.rpt-actions .rpt-btn')].map((n) => [Math.round(n.getBoundingClientRect().height), getComputedStyle(n).borderRadius]) }; })()`);
+      assert.deepEqual(g.close, [24, '', 'Close'], 'an icon button named Close');
+      assert.ok(g.scrolls, 'the body scrolls at this height');
+      assert.ok(g.bar <= 10, `the body's bar is thin and its gutter kept on both edges (${g.bar})`);
+      assert.equal(g.diag[0], await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--familiar-tx-code-size').trim()"));
+      assert.equal(g.diag[1], MONO_LINE);
+      assert.ok(g.diag[2] <= 5, `the diagnostics bar is 5 wide at most (${g.diag[2]})`);
+      assert.deepEqual(g.input, [26, '4px']);
+      assert.deepEqual(g.buttons, [[26, '4px'], [26, '4px']]);
+      equal(await insets(page, '.rpt-dialog', '.rpt-input'), 'Report Issue');
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`at ${width}: the decisions popover heads its sections with room under them and no divider, and its items keep equal insets`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.post(protocol.message('digest.counts', { waiting: 0, decided: 3, scanning: false, enabled: true }));
+      await page.frames();
+      await page.evaluate("document.getElementById('decisions').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })), true");
+      await page.waitFor("document.querySelector('.dgs-pop') && !document.querySelector('.dgs-pop').hidden", { what: 'the popover' });
+      const rows = [1, 2, 3].map((n) => ({ key: `d:${n}`, kind: 'decision', n, text: `Use Mermaid ${n}`, choice: 'Mermaid', evidence: 'CLAUDE.md:42', undoable: true, section: 'decided', state: 'open', at: Date.now() - 3600000, rev: `a0.${n}`, msg: 'a0', canSend: true }));
+      await page.post(protocol.message('digest.items', { rows, scanning: false }));
+      await page.waitFor("document.querySelectorAll('.dgs-item').length === 3", { what: 'the items' });
+      const g = await page.evaluate(`(() => { const h = [...document.querySelectorAll('.dgs-section')].find((n) => n.getClientRects().length); const first = h.nextElementSibling.querySelector('.dgs-item'); const s = getComputedStyle(h);
+        return { gap: first.getBoundingClientRect().top - h.getBoundingClientRect().bottom, divider: getComputedStyle(first).borderTopColor, role: [s.fontSize, s.fontWeight, s.lineHeight] }; })()`);
+      assert.ok(g.gap >= 4 - EPS, `room under the heading (${g.gap})`);
+      assert.equal(g.divider, 'rgba(0, 0, 0, 0)', 'no divider right under the heading (its line is kept clear so rows stay equal)');
+      assert.deepEqual(g.role, ['12px', '600', '16px'], 'the section role');
+      const items = await insets(page, '.dgs-pop', '.dgs-item');
+      equal(items, 'decisions');
+      assert.ok(items.every(([l]) => Math.abs(l - 12) <= EPS), `items 12 from both edges: ${JSON.stringify(items)}`);
+    } finally {
+      await page.close();
+    }
+  });
+}

@@ -114,7 +114,7 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
     const input = await box(page, '.crd-input');
     const code = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--familiar-tx-code-size')");
     assert.equal(`${input.fontSize}px`, code.trim(), 'the verbatim box takes the code size token');
-    assert.equal(input.lineHeight, '16px');
+    assert.equal(input.lineHeight, '18px', 'the one mono line (docs/ui-standard.md)');
     assert.equal(input.family, 'monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => e.textContent)"), ['1Allow once', '2Allow and edit freely for this session', '3DenyEsc', '4Deny and say what to do instead…']);
     assert.equal(await page.evaluate("document.querySelectorAll('.crd-option svg').length"), 0, 'no glyph on a choice');

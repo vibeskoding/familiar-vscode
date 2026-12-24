@@ -11,9 +11,11 @@
 // 2.1.138 says `error: unknown option '--json'` and `'--bg' is not enabled. If this is unexpected, retry in a moment.` The CLI follows a linked
 // settings file and reads one with a byte order mark; it ignores one that is not plain JSON (comments) and a string "true"; it reads the project
 // files of the working folder only, not of a folder above it (2.1.357, 2026-12-25, also checked by QA).
-const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const claudeSettings = require('./claude-settings');
+const safePath = require('./safe-path');
+const { isNetworkPath } = require('./path-scan');
 const compactWindow = require('./compact-window');
 
 const SETTING = 'disableAgentView';
@@ -58,15 +60,19 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const BOM = '\ufeff';
 
 /**
- * One settings file as the CLI reads it: a link is followed (to anywhere: reading is safe, writing is the writer's own rule), a byte order mark is
- * dropped, a file that is not plain JSON is ignored. Bounded like every settings read (claude-settings.js `boundedText`: size, a regular file, a
- * time limit). `{ json, link, bom }`, `json` undefined when missing or unreadable. Never throws. O(file size).
+ * One settings file as the CLI reads it: a link is followed and a byte order mark dropped; a file that is not plain JSON is ignored. The link is
+ * followed only through safe-path.js `realpathNoShare` with the user's own folders `roots`: every component is looked at with `lstat` and
+ * `readlink` before anything follows it (chains and loops included, at most 40 links), and a link that leads to a network place outside those
+ * folders makes the file unreadable, so no `realpath`, `stat` or `open` ever reaches a share (on Windows that alone sends the user's credentials).
+ * The read itself is bounded like every settings read (claude-settings.js `boundedText`: size, a regular file, a time limit). `{ json, link, bom }`,
+ * `json` undefined when missing, unreachable or unreadable; `link`: the file was reached through a link. Never throws. O(components + file size).
  */
-async function readSettingsFile(file) {
-  const link = await fs.promises.lstat(file).then((st) => st.isSymbolicLink(), () => false);
+async function readSettingsFile(file, roots, { fsApi, p = path } = {}) {
+  const real = await safePath.realpathNoShare(file, roots, { fsApi, p }).catch(() => undefined);
+  if (!real) return { json: undefined, link: false, bom: false };
+  const link = real !== p.resolve(file);
   try {
-    const target = link ? await fs.promises.realpath(file) : file;
-    const text = await claudeSettings.boundedText(target);
+    const text = await claudeSettings.boundedText(real);
     const bom = text.startsWith(BOM);
     const json = JSON.parse(bom ? text.slice(BOM.length) : text);
     return { json: isObject(json) ? json : undefined, link, bom };
@@ -75,19 +81,32 @@ async function readSettingsFile(file) {
   }
 }
 
+/** The project files of `cwd` that may be read: none for a folder that is itself on the network; else the existing ones that do not lead to a share outside `roots` (safe-path.js `filesWithin`). */
+async function projectFiles(cwd, roots, { fsApi, p = path } = {}) {
+  if (isNetworkPath(cwd)) return [];
+  const named = [['local', p.join(cwd, '.claude', 'settings.local.json')], ['project', p.join(cwd, '.claude', 'settings.json')]];
+  const kept = new Set(await safePath.filesWithin(named.map(([, file]) => file), roots, { fsApi, p }).catch(() => []));
+  return named.filter(([, file]) => kept.has(file));
+}
+
 /**
  * The layers the CLI reads in working folder `cwd`, highest first: the managed documents of `managedDir`, then `cwd`'s `.claude/settings.local.json`
  * and `.claude/settings.json` (only when `trusted`; never the user file twice when `cwd` is the home folder), then the user file of `configDir`.
+ * Project files may follow links only within `cwd` and `home`, the user file only within `configDir` and `home` (a `~/dotfiles` link keeps working).
  * Each `{ scope, file, json, link, bom, writable }`; `writable` (user file only): Familiar's safe writer can change it in place (no byte order mark,
- * not a link out of the Claude Code folder). Reads only. O(files).
+ * not a link out of the Claude Code folder). `fsApi` and `p` are test seams for the project files (safe-path.js). Reads only. O(files x components).
  */
-async function readLayers({ configDir, cwd, trusted = false, managedDir }) {
+async function readLayers({ configDir, cwd, trusted = false, managedDir, home = os.homedir(), fsApi, p }) {
   const user = path.join(configDir, 'settings.json');
-  const own = cwd && trusted ? [['local', path.join(cwd, '.claude', 'settings.local.json')], ['project', path.join(cwd, '.claude', 'settings.json')]] : [];
+  const own = cwd && trusted ? await projectFiles(cwd, [cwd, home], { fsApi, p }) : [];
   const [managed, ...files] = await Promise.all([
     compactWindow.managedDocs(managedDir).catch(() => []),
-    ...own.filter(([, file]) => path.resolve(file) !== path.resolve(user)).map(async ([scope, file]) => ({ scope, file, ...await readSettingsFile(file) })),
-    readSettingsFile(user).then(async (read) => ({ scope: 'user', file: user, ...read, writable: !read.bom && Boolean(await claudeSettings.targetOf(user, configDir)) })),
+    ...own.filter(([, file]) => path.resolve(file) !== path.resolve(user)).map(async ([scope, file]) => ({ scope, file, ...await readSettingsFile(file, [cwd, home], { fsApi, p }) })),
+    readSettingsFile(user, [configDir, home]).then(async (read) => ({
+      scope: 'user', file: user, ...read,
+      // Asked only of a file that was reached: `targetOf` follows the same links, which realpathNoShare has just checked.
+      writable: read.json !== undefined && !read.bom && Boolean(await claudeSettings.targetOf(user, configDir)),
+    })),
   ]);
   // A later managed document wins over an earlier one, so the last is looked at first.
   return [...managed.slice().reverse().map((json) => ({ scope: 'managed', json })), ...files];
@@ -164,5 +183,5 @@ const WHY = Object.freeze({
 const refusal = (what, state) => `${what} needs Claude Code's agent view. ${WHY[state] || WHY[STATES.offUnknown]}`;
 
 module.exports = {
-  SETTING, ENV, FIRST_VERSION, REASONS, STATES, WHY, reasonOf, envTurnsOff, readSettingsFile, readLayers, sourcesOf, decide, decideFolder, isOff, canTurnOn, refusal,
+  SETTING, ENV, FIRST_VERSION, REASONS, STATES, WHY, reasonOf, envTurnsOff, readSettingsFile, projectFiles, readLayers, sourcesOf, decide, decideFolder, isOff, canTurnOn, refusal,
 };

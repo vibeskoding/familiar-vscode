@@ -143,7 +143,7 @@ test('readLayers: the user file is writable only when plain and not a link out o
     }
     assert.deepEqual(states, [[true, true, 'offUser'], [true, false, 'offFile'], [true, false, 'offFile'], [true, true, 'offUser']]);
     const trusted = await av.readLayers({ configDir, cwd, trusted: true, managedDir: path.join(dir, 'no-managed') });
-    assert.deepEqual(trusted.map((l) => l.scope), ['local', 'project', 'user']);
+    assert.deepEqual(trusted.map((l) => l.scope), ['local', 'user'], 'a missing project file is no layer');
     assert.equal(av.decideFolder({ layers: trusted, global: { state: av.STATES.on } }).state, av.STATES.offFile);
   } finally {
     removeTreeBestEffort(dir);
@@ -171,4 +171,80 @@ test('every off state has one short line, and the refusal names the action first
     assert.ok(av.WHY[s] && av.WHY[s].length <= 90 && !av.WHY[s].includes('\n'), s);
   }
   assert.equal(av.refusal('Rename Session', av.STATES.offUser), "Rename Session needs Claude Code's agent view. Agent view is off in your Claude Code user settings.");
+});
+
+// ---------- links to a network share (Windows rules on every platform: path.win32 and a fake file system that records every path asked) ----------
+const win = path.win32;
+const EVIL = /^[\\/]{2}evil/i;
+/** `tree` maps a path to `{ dir: true }`, `{ file: text }` or `{ link: target }` (the shape of test/core/safe-path.test.js). */
+function fakeFs(tree) {
+  const asked = [];
+  const look = (name) => {
+    asked.push(name);
+    const node = tree[name] || (win.parse(name).root === name ? { dir: true } : undefined);
+    if (!node) throw Object.assign(new Error(name), { code: 'ENOENT' });
+    return node;
+  };
+  const stats = (node) => ({ isDirectory: () => Boolean(node.dir), isFile: () => node.file !== undefined, isSymbolicLink: () => node.link !== undefined });
+  const promises = {
+    lstat: async (name) => stats(look(name)),
+    stat: async (name) => stats(look(name)),
+    readlink: async (name) => look(name).link,
+    realpath: async (name) => { look(name); return name; },
+    open: async (name) => { look(name); throw Object.assign(new Error('not in the fake'), { code: 'ENOENT' }); },
+  };
+  return { fsApi: { promises }, p: win, asked, evil: () => asked.filter((name) => EVIL.test(name)) };
+}
+const APP = 'C:\\w\\app';
+const HOME = 'C:\\Users\\u';
+const base = { [APP]: { dir: true }, 'C:\\w': { dir: true }, 'C:\\Users': { dir: true }, [HOME]: { dir: true } };
+
+test('a project .claude folder that is a link to a share: nothing goes to the share, no project file is read', async () => {
+  for (const target of ['\\\\evil\\s\\cfg', '//evil/s/cfg', '\\??\\UNC\\evil\\s\\cfg']) {
+    const f = fakeFs({ ...base, [`${APP}\\.claude`]: { link: target } });
+    assert.deepEqual(await av.projectFiles(APP, [APP, HOME], f), [], target);
+    assert.deepEqual(f.evil(), [], `${target}: asked ${JSON.stringify(f.asked)}`);
+  }
+});
+
+test('a project settings file that is a link to a share, directly or through a chain of links, is unreadable and never followed there', async () => {
+  const f = fakeFs({
+    ...base,
+    [`${APP}\\.claude`]: { dir: true },
+    [`${APP}\\.claude\\settings.json`]: { link: 'C:\\w\\hop1' },
+    'C:\\w\\hop1': { link: '..\\w\\hop2' },
+    'C:\\w\\hop2': { link: '\\\\evil\\s\\settings.json' },
+    [`${APP}\\.claude\\settings.local.json`]: { link: '\\\\evil\\s\\local.json' },
+  });
+  assert.deepEqual(await av.projectFiles(APP, [APP, HOME], f), []);
+  for (const name of ['settings.json', 'settings.local.json']) {
+    assert.deepEqual(await av.readSettingsFile(`${APP}\\.claude\\${name}`, [APP, HOME], f), { json: undefined, link: false, bom: false }, name);
+  }
+  assert.deepEqual(f.evil(), [], JSON.stringify(f.asked));
+});
+
+test('links that point at each other give an unreadable file, not a hang or a throw', async () => {
+  const f = fakeFs({ ...base, [`${APP}\\.claude`]: { dir: true }, [`${APP}\\.claude\\settings.json`]: { link: 'C:\\w\\a' }, 'C:\\w\\a': { link: 'C:\\w\\b' }, 'C:\\w\\b': { link: 'C:\\w\\a' } });
+  assert.deepEqual(await av.readSettingsFile(`${APP}\\.claude\\settings.json`, [APP, HOME], f), { json: undefined, link: false, bom: false });
+});
+
+test('a working folder that is itself on the network: its project files are skipped without one file system call', async () => {
+  for (const cwd of ['\\\\evil\\s\\app', '//evil/s/app']) {
+    const f = fakeFs({});
+    assert.deepEqual(await av.projectFiles(cwd, [cwd, HOME], f), [], cwd);
+    assert.deepEqual(f.asked, [], cwd);
+    const layers = await av.readLayers({ configDir: path.join(__dirname, 'no-such-config'), cwd, trusted: true, managedDir: undefined, home: HOME, ...f });
+    assert.deepEqual(layers.map((x) => x.scope), ['user'], cwd);
+    assert.deepEqual(f.asked, [], cwd);
+  }
+});
+
+test('a project file inside the folder, and one reached through a link to a local folder, are still found (true negatives of the share rule)', async () => {
+  const f = fakeFs({
+    ...base,
+    [`${APP}\\.claude`]: { link: 'C:\\w\\shared-claude' },
+    'C:\\w\\shared-claude': { dir: true },
+    'C:\\w\\shared-claude\\settings.json': { file: '{}' },
+  });
+  assert.deepEqual(await av.projectFiles(APP, [APP, HOME], f), [['project', `${APP}\\.claude\\settings.json`]]);
 });

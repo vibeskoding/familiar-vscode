@@ -21,3 +21,15 @@ test('a source with no alias, or that the library reads no YAML from, is passed 
     assert.equal(withoutAliases(source), source);
   }
 });
+
+test('a directive, which the library removes before it reads node data, cannot hide an alias or the data', () => {
+  for (const source of [
+    'flowchart LR\n  A@%%{wrap}%%{ a: &x [1], b: [*x] }',
+    'flowchart LR\n  A@{ a: &x [1], b: [%%{wrap}%%*x] }',
+    // The library ends a directive after a plain word: what follows stays, and the letter before the alias goes.
+    'flowchart LR\n  A@{ a: &x [1], b: [ %%{a: zzz*x] }',
+    'flowchart LR\n  A@%%{a: b{ a: &x [1], b: [*x] }',
+    'flowchart LR\n  A@{ a: &%%{wrap}%%x [1], b: [*%%{wrap}%%x] }',
+    '%%{wrap}%%\n---\na: &x [1]\ntitle: *x\n---\nflowchart LR\n  a-->b',
+  ]) assert.ok(!withoutAliases(source).includes('*'), JSON.stringify(withoutAliases(source)));
+});

@@ -1,18 +1,17 @@
 'use strict';
 // The library reads YAML (the front matter of a diagram, the `@{ … }` data of a node) with anchors and aliases, and a kilobyte of aliases that
-// name each other expands without bound: the page hangs before anything is drawn. A source that has both is passed on with the `*` of every
-// alias taken away, so each is a plain word. Pure. O(length).
+// name each other expands without bound: the page hangs. The library also removes directives (`%%{…}%%`) before it reads node data, sometimes
+// only in part, so what stands next to what cannot be told from the raw text. An alias needs a `*` and an anchor, so a source that may be
+// read as YAML and holds the mark of an anchor is passed on with every `*` taken away. Pure. O(length).
 
-/** The mark of an anchor and of an alias: not after a letter or digit, and before a character YAML takes as part of a name. */
-const ANCHOR = /(?<![A-Za-z0-9])&(?=[^ \t\r\n,[\]{}])/;
-const ALIAS = /(?<![A-Za-z0-9])\*(?=[^ \t\r\n,[\]{}])/g;
-
-/** True when the library reads YAML out of `source`. */
-const readsYaml = (source) => /^\s*---/.test(source) || source.includes('@{');
+/** An anchor mark: `&` before anything that can be a name (`a & b`, the link of a flowchart, is none). */
+const ANCHOR = /&[^ \t\r\n]/;
+/** Where the library may read YAML: front matter, node data, or node data whose `{` a directive hides. */
+const YAML = /---|@(?:\{|%%\{)/;
 
 /** `source` as the library may get it: nothing in it can expand. */
 function withoutAliases(source) {
-  return readsYaml(source) && ANCHOR.test(source) ? source.replace(ALIAS, '') : source;
+  return ANCHOR.test(source) && YAML.test(source) ? source.replaceAll('*', '') : source;
 }
 
 module.exports = { withoutAliases };

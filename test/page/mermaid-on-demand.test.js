@@ -75,3 +75,22 @@ test('front matter of aliases that name each other cannot hang the page: the sma
     await done();
   }
 });
+
+test('node data of aliases behind a directive cannot hang the page either', { skip }, async () => {
+  const chain = many(25, (i) => `a${i + 1}: &a${i + 1} [*a${i}, *a${i}]`).join(', ');
+  const t = new Transcript();
+  t.user('draw');
+  t.text(fence(['flowchart LR', `  A@%%{wrap}%%{ a0: &a0 [1, 1], ${chain}, label: [%%{a: zzz*a25] }`]));
+  const { page, done } = await open(t, { width: 600 });
+  try {
+    // A directive with no sure end: the reader asks for the drawing, and the drawing cannot hang either.
+    await page.waitFor("document.querySelector('figure.diagram .diagram-toggle')", { what: 'the block' });
+    assert.equal(await page.evaluate("document.querySelector('figure.diagram .diagram-toggle').textContent"), 'Draw diagram');
+    await page.evaluate("document.querySelector('figure.diagram .diagram-toggle').click(), true");
+    await page.waitFor("document.querySelector('figure.diagram img') || document.querySelector('.diagram-status[data-state=\"error\"]')", { what: 'the diagram or its error', ms: 30000 });
+    const longest = await page.evaluate('Math.max(0, ...window.__long)');
+    assert.ok(longest < LONG_TASK_MS, `a task of ${longest} ms`);
+  } finally {
+    await done();
+  }
+});

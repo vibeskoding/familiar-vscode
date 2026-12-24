@@ -71,3 +71,30 @@ test('a sequence diagram with many participants waits sooner than one with few; 
   assert.equal(drawsOnDemand('packet-beta\n0-9999: "x"'), false);
   assert.equal(drawsOnDemand('packet-beta\n0-200000: "x"'), true);
 });
+
+test('a packet is measured by the bits of all its fields together', () => {
+  assert.equal(drawsOnDemand(lines('packet-beta', 20, () => '+500: "f"')), false, '10000 bits');
+  assert.equal(drawsOnDemand(lines('packet-beta', 21, () => '+500: "f"')), true);
+  assert.equal(drawsOnDemand(`packet-beta\n0-9000: "a"\n+1001: "b"`), true, 'a range and then more');
+  assert.equal(drawsOnDemand('packet-beta\n0-15: "port 80000"'), false, 'a number in a label is not a bit');
+  assert.equal(drawsOnDemand('%%{init: {"packet": {"bitsPerRow": 1}}}%%\npacket-beta\n0-9999: "x"'), true, 'a row for every bit');
+});
+
+test('the words of a gantt chart count however they are written, and a source that cannot be read surely waits', () => {
+  const tasks = Array.from({ length: 10 }, (_, i) => `  T${i} :t${i}, 2026-01-01, 3000d`);
+  for (const head of ['Excludes weekends', 'EXCLUDES WEEKENDS', 'TickInterval 1day', 'DateFormat DD-MM-YYYY\n  excludes weekends']) {
+    assert.equal(drawsOnDemand(['gantt', `  ${head}`, ...tasks].join('\n')), true, head);
+  }
+  const excludes = ['gantt', '  excludes weekends', ...tasks].join('\n');
+  assert.equal(drawsOnDemand(`%%{init: {"theme": "x"}}%% ${excludes}`), true, 'a directive on the line of the type');
+  assert.equal(drawsOnDemand(`%%{init:\n{"theme": "x"}\n}%%\n${excludes}`), true, 'a directive over several lines');
+  assert.equal(drawsOnDemand('%%{init: {"theme": "x"}}%%\nflowchart LR\n  a-->b'), false, 'a plain directive changes nothing');
+  assert.equal(drawsOnDemand('%%{wrap}%%\nsequenceDiagram\n  A->>B: x'), false);
+  for (const odd of ['%%{a: b gantt\nflowchart LR\n  a-->b', '%%{a: b }%%\nflowchart LR\n  a-->b', '%%{init: {"gantt": {"tickInterval": "1day"}}}%%\ngantt\n  T :2026-01-01, 30d']) {
+    assert.equal(drawsOnDemand(odd), true, odd);
+  }
+  const from = performance.now();
+  drawsOnDemand(`${'%%{wrap}%%'.repeat(50000)}\npacket-beta\n${'"'.repeat(100001)}`);
+  drawsOnDemand('%%{a: {'.repeat(50000));
+  assert.ok(performance.now() - from < 500, 'linear');
+});

@@ -23,9 +23,27 @@ const LINE_CHARS = 800;
 /** A link between two things, in any of the types' spellings. */
 const LINK = /--+>?|==+>?|-\.+->?|->+|\.\.+|~~~/;
 
+/** A directive whose end is sure: `wrap`, or a word with an object for a value. */
+const PLAIN_DIRECTIVE = /^%%\{\s*(?:\w+\s*:\s*\{|wrap\s*\}%%)/;
+/** Settings of a directive or of front matter that change what a source costs. */
+const COSTLY_SETTINGS = /bitsPerRow|tickInterval["']?\s*:/i;
+
+/** `source` without its directives, as the library takes them out; undefined when where one ends is not sure. O(length). */
+function withoutDirectives(source) {
+  let out = '';
+  let at = 0;
+  for (let open = source.indexOf('%%{'); open >= 0; open = source.indexOf('%%{', at)) {
+    const close = source.indexOf('}%%', open + 3);
+    if (close < 0 || !PLAIN_DIRECTIVE.test(source.slice(open, close + 3))) return undefined;
+    out += source.slice(at, open);
+    at = close + 3;
+  }
+  return out + source.slice(at);
+}
+
 /** The lines that are drawn: no comment or blank line, and no front matter at the start. O(length). */
 function drawnLines(source) {
-  const lines = String(source).split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('%%'));
+  const lines = source.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('%%'));
   if (lines[0] !== '---') return lines;
   const end = lines.indexOf('---', 1);
   return end < 0 ? lines : lines.slice(end + 1);
@@ -50,29 +68,41 @@ function ganttDays(lines) {
   return days;
 }
 
-/** True when the dates of a gantt chart make it costly, whatever its number of lines. O(length). */
+/** True when the dates of a gantt chart make it costly, whatever its number of lines. The library reads its words in any case. O(length). */
 function costlyGantt(lines) {
-  const has = (word) => lines.some((line) => line.startsWith(word));
-  const limit = Math.min(...Object.keys(GANTT_DAYS).filter(has).map((word) => GANTT_DAYS[word]));
+  const has = (word) => lines.some((line) => word.test(line));
+  const limit = Math.min(has(/\bexcludes\b/i) ? GANTT_DAYS.excludes : Infinity, has(/\btickinterval\b/i) ? GANTT_DAYS.tickInterval : Infinity);
   if (limit === Infinity) return false;
   // Dates in another format than the one read here cannot be bounded.
-  const format = lines.find((line) => line.startsWith('dateFormat'));
-  return Boolean(format && !/^dateFormat[ \t]+YYYY-MM-DD/.test(format)) || ganttDays(lines) > limit;
+  const otherFormat = lines.some((line) => /\bdateformat\b/i.test(line) && !/^dateformat[ \t]+YYYY-MM-DD$/i.test(line));
+  return otherFormat || ganttDays(lines) > limit;
 }
 
-const costlyPacket = (lines) => lines.slice(1).some((line) => (line.split(':')[0].match(/\d+/g) || []).some((n) => Number(n) > PACKET_BITS));
+/** True when the fields of a packet diagram cover more bits than are drawn at once: `+N` adds to what came before. O(length). */
+function costlyPacket(lines) {
+  let appended = 0;
+  let highest = 0;
+  for (const [, plus, n] of lines.slice(1).join('\n').replace(/"[^"]*"|'[^']*'/g, '').matchAll(/(\+[ \t]*)?(\d+)/g)) {
+    if (plus) appended += Number(n);
+    else highest = Math.max(highest, Number(n));
+  }
+  return appended + highest > PACKET_BITS;
+}
 
 function limitsOf(type) {
   if (type.startsWith('sequenceDiagram')) return SEQUENCE_LIMITS;
   return LIGHT.test(type) ? LIGHT_LIMITS : HEAVY_LIMITS;
 }
 
-/** True when `source` is to wait for the reader's button. O(length). */
+/** True when `source` is to wait for the reader's button; in doubt, it is. O(length). */
 function drawsOnDemand(source) {
-  const lines = drawnLines(source);
+  const text = String(source);
+  const plain = withoutDirectives(text);
+  if (plain === undefined || COSTLY_SETTINGS.test(text)) return true;
+  const lines = drawnLines(plain);
   const type = lines[0] || '';
-  if (type.startsWith('gantt') && costlyGantt(lines)) return true;
-  if (type.startsWith('packet') && costlyPacket(lines)) return true;
+  if (/^gantt/i.test(type) && costlyGantt(lines)) return true;
+  if (/^packet/i.test(type) && costlyPacket(lines)) return true;
   const limits = limitsOf(type);
   let statements = 0;
   let links = 0;

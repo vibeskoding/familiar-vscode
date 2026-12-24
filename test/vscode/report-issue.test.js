@@ -9,6 +9,7 @@ const path = require('path');
 const { MANIFEST } = require('./fake-vscode');
 const { activateExtension, waitFor } = require('./harness');
 const { STORE_KEY } = require('../../src/core/issue-log');
+const { TESTED_CLI_VERSIONS } = require('../../src/core/cliversion');
 
 const COMMAND = 'familiar.reportIssue';
 const SETTING = 'familiar.reportIssue.enabled';
@@ -170,8 +171,26 @@ test('Clear empties the list', async () => {
   }
 });
 
+/**
+ * A window whose `claude` answers like a healthy, tested CLI. With the harness's missing CLI, the start-up probe and the poll that every
+ * setting change starts fail at a time of the spawn's choosing and record `cli.failed` and `cli.missing` (and show the missing-CLI
+ * notification once): under load they land inside a test's own steps. Returns `restore()`.
+ */
+function healthyCli() {
+  const { host } = require('../../src/core');
+  const original = host.run;
+  host.run = async (file, args) => {
+    if (args[0] === '--version') return `${TESTED_CLI_VERSIONS[0]} (Claude Code)`;
+    return args[0] === 'agents' ? '[]' : '';
+  };
+  return () => { host.run = original; };
+}
+
 test('off: silent. No record, the old log is deleted, no Report button, the command does nothing; on again without a reload', async () => {
-  const run = activateExtension({ globalState: { [STORE_KEY]: [{ at: Date.now(), code: 'move.failed' }] } });
+  const restore = healthyCli();
+  const run = activateExtension({
+    settings: { 'familiar.claudePath': process.execPath }, claudeInstalled: true, globalState: { [STORE_KEY]: [{ at: Date.now(), code: 'move.failed' }] },
+  });
   try {
     await setEnabled(run, false);
     assert.equal(stored(run), undefined);
@@ -189,6 +208,7 @@ test('off: silent. No record, the old log is deleted, no Report button, the comm
     assert.deepEqual(run.fake.state.messages.at(-1).items, ['Report']);
   } finally {
     run.cleanup();
+    restore();
   }
 });
 

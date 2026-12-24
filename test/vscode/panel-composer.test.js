@@ -1135,7 +1135,8 @@ test('Clear session asks first, then types /clear; export copies the whole sessi
     t.fake.state.quickPick = (items) => items[1];
     t.fake.state.saveDialog = async () => t.fake.vscode.Uri.file(target);
     panel.send({ v: 1, type: 'composer.command', id: 'export' });
-    await waitFor(() => fs.existsSync(target), 'the file');
+    // fs.promises.writeFile creates the file before it writes it: an empty file is the write still in progress.
+    await waitFor(() => fs.existsSync(target) && fs.statSync(target).size > 0, 'the file');
     assert.match(fs.readFileSync(target, 'utf8'), /## You · 2026-12-22 10:00\n\nHello\n\n## Assistant · 2026-12-22 10:00\n\nHi there\n\n- `Read: \/w\/a\.js`\n$/);
     assert.equal(input.calls.send.length, 1, 'export types nothing');
   } finally {

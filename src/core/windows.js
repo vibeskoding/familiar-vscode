@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { isOwnFolder } = require('./util');
 const { isSessionId } = require('./ids');
-const { plainLocalFolder } = require('./local-folder');
+const { hasUnsafe, isNetworkPath, isAbsolute } = require('./path-scan');
 
 const DEFAULT_TTL_MS = 15000;
 const FUTURE_SLACK_MS = 5000;
@@ -24,6 +24,24 @@ const FILE_NAME = /^(\d{1,10})\.json$/;
 const TEMP_FILE = /^\.[0-9a-f]{12}\.tmp$/;
 const STALE_LEFTOVER_MS = 10 * 60 * 1000;
 
+/** The longest folder a heartbeat may name; anything longer is not believed. */
+const MAX_FOLDER_CHARS = 1024;
+/** C0 and C1 controls, DEL and the two Unicode line separators. */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+
+/**
+ * The one check of a folder that a window names in the registry: `folder` normalised when it is a plain local absolute path, else undefined.
+ * A non-empty string of at most MAX_FOLDER_CHARS, no control or line-separator character, no network share or device path, no unsafe
+ * character (path-scan.js), and already in normal form (a trailing separator aside). The registry reads a heartbeat with it and
+ * notice-owner.js `safeFolder` checks a folder with it before it opens one, so the two never disagree. O(length of the folder).
+ */
+function plainLocalFolder(folder) {
+  if (typeof folder !== 'string' || !folder || folder.length > MAX_FOLDER_CHARS || CONTROL.test(folder)) return undefined;
+  if (isNetworkPath(folder) || !isAbsolute(folder) || hasUnsafe(folder)) return undefined;
+  const clean = path.normalize(folder);
+  return clean === folder || `${clean}${path.sep}` === folder ? clean : undefined;
+}
+
 /** The writer's poll interval when it is a finite number of 1 s to 1 h; anything else counts as absent. */
 function validInterval(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= MIN_INTERVAL_MS && value <= MAX_INTERVAL_MS ? value : undefined;
@@ -35,7 +53,7 @@ function validInterval(value) {
  */
 /**
  * What a window may say about itself besides being alive: the sessions it has a chat tab of (session ids, ids.js), whether it has the focus,
- * its first folder (a plain local absolute path, local-folder.js: the rule notice-owner.js applies before it opens one). O(sessions + folder).
+ * its first folder (a plain local absolute path, plainLocalFolder above). O(sessions + folder).
  */
 const MAX_SESSIONS = 30;
 function extrasOf(e) {
@@ -160,4 +178,4 @@ class WindowRegistry {
   }
 }
 
-module.exports = { WindowRegistry, parseWindow, parseWindows, DEFAULT_TTL_MS };
+module.exports = { WindowRegistry, parseWindow, parseWindows, plainLocalFolder, DEFAULT_TTL_MS, MAX_FOLDER_CHARS };

@@ -7,7 +7,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { plainLocalFolder, MAX_FOLDER_CHARS } = require('./local-folder');
+const { plainLocalFolder, MAX_FOLDER_CHARS } = require('./windows');
 
 /** A claim that its window stopped renewing (closed, crashed) may be taken over after this long. */
 const CLAIM_TTL_MS = 60000;

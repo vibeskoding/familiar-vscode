@@ -58,9 +58,18 @@ const CASES = Object.freeze({
   multiline: { prompt: 'Use the Bash tool to run exactly this command, which has two lines:\necho one > a.txt\necho two > b.txt', key: ANSWER_KEYS.deny, proof: ({ cwd, error }) => error && !exists(cwd, 'a.txt') },
 });
 
-/** Why the job (`state` of its state.json) is no run of `version`, or undefined. O(1). */
-function wrongCli(state, version) {
-  return state.cliVersion === version ? undefined : `the session ran CLI ${state.cliVersion}, not ${version}`;
+/** Why the transcript `text` is no run of `version`, or undefined: every record the CLI writes names the version that wrote it. O(text). */
+function wrongCli(text, version) {
+  let ran;
+  for (const line of String(text).split('\n')) {
+    try {
+      ran = JSON.parse(line).version;
+    } catch {
+      // A line still being written.
+    }
+    if (ran) break;
+  }
+  return ran === version ? undefined : `the session ran CLI ${ran}, not ${version}`;
 }
 
 /** The same kind of call with another target: the screen of the real call must not match it. */
@@ -165,11 +174,6 @@ async function runCase(kind, context) {
   try {
     const row = await until(() => rows().find((r) => r.name === name && r.status === 'waiting'), WAIT_TRIES, POLL_MS);
     if (!row) return 'the session never waited';
-    // The CLI adds its version to the job file a moment after the job appears.
-    const stateOf = () => JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'jobs', row.id, 'state.json'), 'utf8'));
-    const state = await until(() => (stateOf().cliVersion ? stateOf() : undefined), 15, POLL_MS);
-    const wrong = wrongCli(state || {}, version);
-    if (wrong) return wrong;
     attach = typingAttach(bin, row.id, cwd, env);
     await sleep(ATTACH_MS);
     const reader = dialogReader({ row: async () => ({ jobId: row.id, cwd: row.cwd, row }), claudePath: () => bin, cliVersion: () => version, versions: [version], env, Terminal });
@@ -180,6 +184,8 @@ async function runCase(kind, context) {
       return seen.complete && seen.calls.length === 1 ? seen.calls[0] : undefined;
     }, 15, POLL_MS);
     if (!call) return seen.complete && !seen.calls.length ? NO_CALL : `not exactly one unresolved call in the transcripts (complete ${seen.complete}: ${seen.calls.map((c) => c.name).join()})`;
+    const wrong = wrongCli(fs.readFileSync(transcriptOf(row.sessionId), 'utf8'), version);
+    if (wrong) return wrong;
     const signature = await reader.read(row.sessionId, call);
     if (!signature) return 'the dialog did not match';
     if (await reader.read(row.sessionId, other(call))) return 'another request matched the same dialog';

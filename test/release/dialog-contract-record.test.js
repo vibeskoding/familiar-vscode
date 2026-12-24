@@ -38,7 +38,8 @@ test('line endings of a checkout do not change the digest', () => {
 });
 
 test('a session that another CLI version served is not a run of the version under test', () => {
-  assert.equal(wrongCli({ cliVersion: '2.1.357' }, '2.1.357'), undefined);
-  assert.equal(wrongCli({ cliVersion: '2.1.357' }, '2.1.348'), 'the session ran CLI 2.1.357, not 2.1.348');
-  assert.equal(wrongCli({}, '2.1.348'), 'the session ran CLI undefined, not 2.1.348');
+  const record = (version) => JSON.stringify({ type: 'user', version });
+  assert.equal(wrongCli(`{"type":"mode"}\n${record('2.1.357')}\n{"half`, '2.1.357'), undefined);
+  assert.equal(wrongCli(record('2.1.357'), '2.1.348'), 'the session ran CLI 2.1.357, not 2.1.348');
+  assert.equal(wrongCli('{"type":"mode"}\n', '2.1.348'), 'the session ran CLI undefined, not 2.1.348');
 });

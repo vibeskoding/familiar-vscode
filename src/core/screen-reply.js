@@ -135,6 +135,32 @@ function unwrap(lines, width) {
   return out.join('\n');
 }
 
+/** The CLI's status line: a spinner glyph in column 0, a verb, and in brackets the time, the tokens written so far and what it does. */
+const SPINNER_ROW = /^[·✢✳✶✻✽*] .*…\s*\((?:[^)]*· )?↓ (\d[\d.,]*[km]?) tokens\b/;
+
+/**
+ * The token counter of the status line above the input box, as the CLI wrote it (`82`, `3.4k`), or null when the screen shows none: the CLI
+ * hides the line while reply text streams (seen on 2.1.357). Only rows after the last reply block and prompt are looked at. O(rows).
+ */
+function parseStatus(rows, width) {
+  for (let i = inputBoxTop(rows, width) - 1; i >= 0; i -= 1) {
+    const row = rows[i];
+    if (row.indent !== 0) continue;
+    if (row.text.startsWith(MARKER) || row.text.startsWith(PROMPT)) return null;
+    const found = SPINNER_ROW.exec(row.text);
+    if (found) return found[1];
+  }
+  return null;
+}
+
+const COUNT_UNITS = Object.freeze({ k: 1000, m: 1000000 });
+
+/** The CLI's count (`1,204`, `3.4k`) as a number, to compare it with another. O(1). */
+function tokenCount(text) {
+  const unit = COUNT_UNITS[text.slice(-1)] || 1;
+  return Math.round(parseFloat(text.replace(/,/g, '')) * unit);
+}
+
 /**
  * The reply being written on this screen, `width` columns wide: `{ lines, text }` (`lines` as drawn, to pass back as `previous`), or null
  * when the screen does not say so with confidence.
@@ -152,4 +178,4 @@ function parseReply(rows, width, previous) {
   return { lines, text: unwrap(lines, width) };
 }
 
-module.exports = { readRows, parseReply };
+module.exports = { readRows, parseReply, parseStatus, tokenCount };

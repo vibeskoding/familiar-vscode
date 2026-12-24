@@ -106,6 +106,7 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 
 ### Fixed
 
+- Chat panel: the token count of the working line moves while the turn thinks or runs a tool, on any CLI version (Linux and macOS). Claude Code shows no count while the reply text streams and records one only when a block is finished, so the line holds the last figure then. A figure read from the screen is written as Claude Code writes it (`3.4k`).
 - Chat panel: the effort level you choose stays. The slider can be dragged, and the chosen level shows as applying (or queued) until Claude Code is seen to take it; a level changed while a turn runs no longer snaps back to the old one, and the panel says that it applies from your next message. When it cannot be applied, the old level returns and a line says why.
 - Chat panel: once a card is answered the focus goes to the message box, never to the next card, and a held key or the second click of a double click answers nothing, so no request is approved without being read.
 - Chat panel: nothing stays above the message box but a request to answer. The mode note ("No approvals needed in this mode") and the answered requests are now in a popup of an **Approvals** button in the composer row, with a count of the answered requests you have not looked at.

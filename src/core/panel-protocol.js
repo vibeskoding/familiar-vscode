@@ -159,7 +159,7 @@ const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'startFailed', 'missing', 'error']);
 /** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
 const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
-const WORKING = { since: { int: [0, 8640000000000000] }, tokens: { optional: { int: [0, 1e9] } }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
+const WORKING = { since: { int: [0, 8640000000000000] }, tokens: { optional: { int: [0, 1e9] } }, shown: { optional: { string: 12 } }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
 
 /** The fields of the Report Issue dialog. */
 const REPORT_FORM = Object.freeze({

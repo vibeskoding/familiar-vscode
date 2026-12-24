@@ -1150,7 +1150,7 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "markdownDescription": "Show the reply being written in the Familiar panel, line by line, before it is in the session file. While a session works and its panel is visible, Familiar reads the session's screen through one more `claude attach` (about 89 MB of memory, at most two at once); it types nothing and keeps the size of your own terminals. Linux and macOS only, with a tested Claude Code version. Off: the reply appears when each block is finished."
+          "markdownDescription": "Show the reply being written in the Familiar panel, line by line, before it is in the session file. While a session works and its panel is visible, Familiar reads the session's screen through one more `claude attach` (about 89 MB of memory, at most two at once); it types nothing and keeps the size of your own terminals. Linux and macOS only. The reply text needs a tested Claude Code version; the token counter of the working line is read the same way on any version. Off: the reply appears when each block is finished, and the count with it."
         },
         "familiar.officialPanel.enabled": {
           "type": "boolean",

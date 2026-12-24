@@ -26,6 +26,7 @@ const copyTable = require('../core/card-copy');
 const panelCopy = require('../core/panel-copy');
 const approvals = require('../core/approvals');
 const { WaitingCards, jobRow } = require('./panel-waiting');
+const { HookAsked } = require('../core/hook-asked');
 
 /** A decision that is not consumed by the hook within this time leaves the card "Not sent" with Retry (FC-CRD-09). */
 const SEND_TIMEOUT_MS = 10000;
@@ -124,7 +125,12 @@ class PanelCards {
     const files = terminalFiles || (configDir ? new SessionFiles(configDir) : undefined);
     this.terminalCards = answers && files ? new TerminalCards({ files, records: answers.records, open: answers.open, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
     this.openCalls = answers && answers.open;
-    this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
+    /** What the hook was asked, every session's (the waiting cards tell the call the CLI's dialog is about from the calls that run). */
+    this.asked = new HookAsked();
+    this.waiting = answers ? new WaitingCards({
+      ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request),
+      evidence: (rec) => ({ covered: this.watchAll === 'on' || rec.covered === true, asked: this.asked.of(rec.sessionId) }),
+    }) : undefined;
   }
 
   /** Everything of the cards lives under one folder of the extension's own storage. */
@@ -627,6 +633,7 @@ class PanelCards {
       this.cancel(undefined, found.id);
       return;
     }
+    this.asked.asked(found.id, found.request);
     const rec = this.recOfSession(found.request.sessionId);
     if (rec) this.deliver(rec, found);
     else this.unclaimed.set(found.id, found);
@@ -704,6 +711,7 @@ class PanelCards {
   /** One line of the shared events file: a hook ended (routed by its card id) or a session's state changed (routed by its session id). */
   onEvent(event) {
     if (event.what === 'end' && event.id !== '-') {
+      this.asked.ended(event.id, event.reason);
       this.unclaimed.delete(event.id);
       const rec = this.recOfCard(event.id);
       if (rec) this.onEnd(rec, event);

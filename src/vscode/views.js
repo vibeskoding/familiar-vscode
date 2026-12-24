@@ -44,7 +44,7 @@ const FAMILIAR_TAG = 'Familiar';
  * words, not by colour alone, and every row has a label for screen readers.
  */
 class SessionItem extends vscode.TreeItem {
-  constructor(session, section, folders, { opens = true, subpath = '', root, retry = false, familiar = false, archived = false, icons = statusIcons.fallback } = {}) {
+  constructor(session, section, folders, { opens = true, subpath = '', root, retry = false, familiar = false, archived = false, grouped = false, icons = statusIcons.fallback } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
     this.session = session;
     // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
@@ -55,6 +55,8 @@ class SessionItem extends vscode.TreeItem {
     this.tooltip = tooltips.session(session, { folders, archived, extra: [...windowRow(session, section), ...(familiar ? [['Familiar panel', 'open in this window']] : [])] });
     this.iconPath = icons(model.iconNameOf(session, { folders, archived }));
     this.contextValue = contextOf(session, section, folders, retry);
+    // A Background row inside a user group (not Ungrouped): only such a row offers Remove from Group.
+    if (grouped) this.contextValue = this.contextValue.replace('.groupable', '.groupable.grouped');
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
   }
 }
@@ -551,7 +553,7 @@ class BackgroundProvider extends BaseProvider {
       const jobs = g.sessions.filter(isBackgroundRow);
       const item = new NodeItem(
         this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
-        () => mapSliced(g.sessions, (s) => this.sessionItem(s, 'background', { retry: this.retryOf(s) }, store)),
+        () => mapSliced(g.sessions, (s) => this.sessionItem(s, 'background', { retry: this.retryOf(s), grouped: g.name !== model.UNGROUPED }, store)),
         customGroupContext(g.name, jobs), undefined, this.expandedOr());
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
       item.folder = { section: 'background', path: undefined, key: undefined, label: g.name, unknown: false, sessions: jobs };

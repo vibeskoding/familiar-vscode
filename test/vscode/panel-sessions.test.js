@@ -439,18 +439,35 @@ test('follow: a second /clear is followed too; and History opened on the old ses
   }
 });
 
-test('follow: where the new session already has a tab, this tab stays and the next redraw tries again; closing that tab lets it follow', async () => {
+test('follow: where the new session already has a tab, the following tab is a second view of it and closes; the user looking at it sees the other', async () => {
   const t = setup({ rows: { sessions: [job(1)] } });
   try {
     const panel = await t.open(1);
     const other = await t.open(2);
     t.data.sessions = [job(1, { sessionId: sid(2) })];
+    const before = other.revealed.length;
     t.panels.sync();
-    assert.equal(t.panels.entries.get(sid(1)).panel, panel, 'unchanged');
+    assert.equal(panel.disposed, true, 'one tab per session');
+    assert.equal(t.panels.entries.get(sid(2)).panel, other);
+    assert.equal(t.panels.entries.size, 1);
+    assert.equal(other.revealed.length, before + 1, 'the active tab closed, so the other is shown');
     assert.equal(t.events.filter((e) => e.type === 'session.followed').length, 0);
-    other.dispose();
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('follow: a hidden second view closes without taking the focus', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    const panel = await t.open(1);
+    const other = await t.open(2);
+    panel.active = false;
+    t.data.sessions = [job(1, { sessionId: sid(2) })];
+    const before = other.revealed.length;
     t.panels.sync();
-    assert.equal(t.panels.entries.get(sid(2)).panel, panel);
+    assert.equal(panel.disposed, true);
+    assert.equal(other.revealed.length, before);
   } finally {
     t.cleanup();
   }

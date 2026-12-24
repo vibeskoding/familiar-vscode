@@ -20,14 +20,14 @@ class Terminals {
     this.starting = new Set();
   }
 
-  /** Show the terminal of `key`, starting it first when needed. `options.panel` puts it in the panel instead of an editor tab. */
+  /** Show the terminal of `key`, starting it first when needed; resolves it, or undefined when none opened. `options.panel` puts it in the panel instead of an editor tab. */
   async open(key, title, args, cwd, { panel = false } = {}) {
     const existing = this.byKey.get(key);
     if (existing) {
       existing.show();
-      return;
+      return existing;
     }
-    if (this.starting.has(key) || !requireTrust('Opening a terminal')) return;
+    if (this.starting.has(key) || !requireTrust('Opening a terminal')) return undefined;
     this.starting.add(key);
     try {
       const launch = await this.plan(this.program(), args);
@@ -38,11 +38,18 @@ class Terminals {
       });
       this.byKey.set(key, terminal);
       terminal.show();
+      return terminal;
     } catch (e) {
       this.onError(e);
+      return undefined;
     } finally {
       this.starting.delete(key);
     }
+  }
+
+  /** True while the terminal of `key` is open. O(1). */
+  has(key) {
+    return this.byKey.has(key);
   }
 
   closed(terminal) {

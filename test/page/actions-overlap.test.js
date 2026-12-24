@@ -68,6 +68,8 @@ async function open(width) {
   await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => ['pointerover', 'focusin'].forEach((type) => b.dispatchEvent(new Event(type, { bubbles: true })))), true");
   await page.waitFor("document.querySelectorAll('.user-row .msg-time').length >= 4", { what: 'the times' });
   await page.waitFor("Boolean(document.querySelector('.tx-item.reply img[src^=data], .tx-item.reply .diagram svg'))", { what: 'the diagram' });
+  // The wait above is met by the icons of the diagram's own buttons: the layout is read once the picture is in its box and the status line is gone.
+  await page.waitFor("[...document.querySelectorAll('.tx-item.reply .diagram')].every((d) => d.querySelector('.diagram-box img, .diagram-box svg') && !d.querySelector('.diagram-status').textContent.trim())", { what: 'the drawn diagram' });
   await page.frames();
   return { page, done: () => page.close() };
 }

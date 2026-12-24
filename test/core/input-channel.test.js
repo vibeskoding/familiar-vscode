@@ -1690,3 +1690,64 @@ test('close screen: a screen that stays gets at most three keys; a job file that
   assert.deepEqual(unreadable.log.writes, []);
   unreadable.channel.dispose();
 });
+
+// ---------- the user's own attach (the terminal that shrank, 2026-12-25) ----------
+
+/** `showAttach` as the extension gives it: the user's own attach terminal, recorded; `closeAfter` reads of the row close it. */
+function withOwn(options = {}) {
+  const t = setup(options);
+  const own = { shown: [], closed: false };
+  t.channel.deps.showAttach = async (target) => {
+    own.shown.push({ jobId: target.jobId, cwd: target.cwd, hidden: t.channel.sessions.has(SID) });
+    return { isClosed: () => own.closed };
+  };
+  return { ...t, own };
+}
+
+test('Open in terminal shows the user\'s own attach, never the hidden one locked at the session\'s old size, and ends the hidden one first', async () => {
+  const { channel, log, own } = withOwn();
+  const show = channel.deps.showAttach;
+  // A hidden attach that stays (a terminal step left it for the user, as before this change).
+  channel.deps.showAttach = undefined;
+  assert.equal(await channel.reveal(SID), 'shown');
+  assert.equal(log.shown, 1);
+  channel.deps.showAttach = show;
+  assert.equal(await channel.reveal(SID), 'shown');
+  assert.deepEqual(own.shown, [{ jobId: 'aa000001', cwd: CWD, hidden: false }], 'the hidden attach went before the user\'s came');
+  assert.equal(log.shown, 1, 'the hidden terminal is not shown again');
+  assert.equal(log.disposed, 1);
+  channel.dispose();
+});
+
+test('Open in terminal: no live job is noLive, nothing opens; an own attach that cannot open is failed', async () => {
+  const none = withOwn();
+  none.world.row = undefined;
+  assert.equal(await none.channel.reveal(SID), 'noLive');
+  assert.equal(none.own.shown.length, 0);
+  none.channel.dispose();
+  const broken = setup();
+  broken.channel.deps.showAttach = async () => undefined;
+  assert.equal(await broken.channel.reveal(SID), 'failed');
+  assert.equal(broken.log.shown, 0);
+  broken.channel.dispose();
+});
+
+test('a dialog of a send is shown in the user\'s own attach; the hidden one the send holds is left to it, and the step ends when the user closes theirs', async () => {
+  const { channel, log, world, own } = withOwn();
+  world.dialogOnPaste = true;
+  let reads = 0;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    if (reads === 12) own.closed = true;
+    return original(...args);
+  };
+  const result = await channel.send(SID, '/status');
+  assert.equal(result.step, 'terminal');
+  assert.deepEqual(log.steps, ['shown', 'returned']);
+  assert.equal(own.shown.length, 1);
+  assert.equal(own.shown[0].hidden, true, 'the send still holds its attach');
+  assert.equal(log.shown, 0);
+  assert.ok(reads < 30);
+  channel.dispose();
+});

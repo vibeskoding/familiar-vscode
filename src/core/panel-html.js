@@ -4,6 +4,7 @@
 // design tokens go into one nonce'd style element, the rest of the look is `media/panel/panel.css`, the behaviour `panel.js`.
 const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
+const { lineHeightCss } = require('./line-height');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
 const { bootCss, bootScript, bootMarkup } = require('./panel-boot');
@@ -143,7 +144,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -179,7 +180,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
-${toCss()}</style>
+${toCss()}${lineHeightCss(lineHeight)}</style>
 <style nonce="${nonce}">
 ${bootCss()}</style>
 <script nonce="${nonce}">${bootScript(PROTOCOL_VERSION)}</script>

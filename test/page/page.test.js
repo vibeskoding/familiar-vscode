@@ -328,7 +328,7 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
       return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right };
     })()`);
     const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
-    assert.ok(Math.abs(rise - 32) < 2, `LC-143 with the block gap above the line (owner, 2026-12-23), half a 24 row and half a 20 line: 32, got ${rise}`);
+    assert.ok(Math.abs(rise - 24) < 2, `LC-143: the working line is a quiet row (owner, 2026-12-25), one row pitch under the last row: 24, got ${rise}`);
     assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
     assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
     assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);

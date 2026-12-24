@@ -175,6 +175,10 @@ const SIZES = Object.freeze({
   // The space seen between the last thing of a turn (text, a quiet row) and the next prompt, and between a prompt and what answers it: two paragraph
   // gaps (owner, 2026-12-25), measured from the ink, so a row's own room around its text counts toward it.
   'tx-turn-end-gap': '16px',
+  // The room a quiet row (24) holds above and below its 13 px text, and an action button (25) around its 16 px glyph, in whole pixels: the turn-end gap is
+  // counted from the ink, and a half pixel in a padding made the list drift while a group opened.
+  'tx-quiet-room': '5px',
+  'tx-action-room': '4px',
   // A user bubble right after another one (no measured value, ours): 7, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
   // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
   'tx-user-gap': '7px',

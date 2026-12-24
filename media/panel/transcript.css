@@ -288,12 +288,12 @@ body.vscode-high-contrast .pinned-bar {
 
 /* A reply's action row has its own room (LC-038): the turn-end gap is counted from its glyphs, whose button holds room around them. */
 .tx-item.user.after-actions {
-  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-action-glyph)) / 2);
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-action-room));
 }
 
 /* The newest reply's row always shows and holds its end room (action-end-extra) too. */
 .tx-spacer:has(.tx-rows > .tx-item.reply.acted:last-child) ~ .tx-tail > .tx-item.pending:first-child {
-  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-action-glyph)) / 2 - var(--familiar-tx-action-end-extra));
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-action-room) - var(--familiar-tx-action-end-extra));
 }
 
 .tx-item.reply {
@@ -1406,7 +1406,7 @@ button[data-act$='copy'][data-state='fade'] svg {
 .working,
 .compacting-row {
   box-sizing: content-box;
-  min-height: var(--familiar-target-min);
+  min-height: var(--familiar-tx-row-pitch);
   padding-block: var(--familiar-tx-group-gap) 0;
 }
 
@@ -1429,12 +1429,12 @@ button[data-act$='copy'][data-state='fade'] svg {
 
 .tx-item.user + .tx-item:is(.group, .notice, .note),
 .tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > :is(.working, .compacting-row):first-child {
-  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2));
+  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - var(--familiar-tx-quiet-room)));
 }
 
 .tx-item:is(.group, .notice, .note) + .tx-item.user,
 .tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .tx-item.pending:first-child {
-  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2);
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-quiet-room));
 }
 
 .group-head {
@@ -2030,13 +2030,36 @@ span.del {
 .notice-line {
   display: flex;
   align-items: center;
-  min-height: var(--familiar-target-min);
+  min-height: var(--familiar-tx-row-pitch);
   gap: var(--familiar-tx-system-gap);
 }
 
 .notice-line .icon {
   width: var(--familiar-tx-system-glyph);
   height: var(--familiar-tx-system-glyph);
+}
+
+/* One line, cut with an ellipsis; the chevron shows the whole text (owner, 2026-12-25). Open, the text wraps and stays selectable. */
+.tx-item:is(.notice, .one-line) .note-text {
+  flex: 0 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tx-item:is(.notice, .one-line).open .note-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tx-item.notice.open .notice-line,
+.tx-item.one-line.open {
+  align-items: flex-start;
+}
+
+/* A failed notice or an error note: the error glyph (an exclamation mark in a triangle) in the theme's error colour. */
+.notice-error {
+  color: var(--familiar-error);
 }
 
 .notice-status {

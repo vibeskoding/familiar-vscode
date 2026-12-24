@@ -764,7 +764,7 @@
         },
         {
           "command": "familiar.ungroup",
-          "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.bg\\./",
+          "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.groupable\\.grouped/",
           "group": "2_edit@3"
         },
         {
@@ -1172,6 +1172,13 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show the file open in the editor as a chip above the message box of Familiar's panel, and name it in the message when you send. The cross on the chip leaves it out of that message. Read on every use."
+        },
+        "familiar.chatLineHeight": {
+          "type": "number",
+          "default": 1.4,
+          "minimum": 1.2,
+          "maximum": 1.8,
+          "markdownDescription": "Line height of the text in Familiar's chat panel, as a multiple of its font size (1.4: 20 px lines on the 14 px text). The space between paragraphs, list items, tool rows, messages and turns grows or shrinks with it; font sizes stay. From 1.2 to 1.8; open panels follow at once."
         },
         "familiar.composer.attachSelection": {
           "type": "boolean",

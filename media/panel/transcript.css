@@ -1391,7 +1391,8 @@ button[data-act$='copy'][data-state='fade'] svg {
 }
 
 .tx-item:is(.group, .notice, .note) + .tx-item:is(.group, .notice, .note),
-.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > :is(.working, .compacting-row):first-child {
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .working:first-child,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .compacting-row:first-child {
   padding-top: 0;
 }
 
@@ -1408,7 +1409,8 @@ button[data-act$='copy'][data-state='fade'] svg {
 }
 
 .tx-item.user + .tx-item:is(.group, .notice, .note),
-.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > :is(.working, .compacting-row):first-child {
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .working:first-child,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .compacting-row:first-child {
   padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - var(--familiar-tx-quiet-room)));
 }
 
@@ -2321,7 +2323,10 @@ button.shell-label:focus-visible {
   box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
 }
 
-body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-menu, .lnc) {
+body.vscode-dark:not(.vscode-high-contrast) .tx-selbar,
+body.vscode-dark:not(.vscode-high-contrast) .tx-notice,
+body.vscode-dark:not(.vscode-high-contrast) .copy-menu,
+body.vscode-dark:not(.vscode-high-contrast) .lnc {
   background: color-mix(in srgb, var(--familiar-float-bg) var(--familiar-float-keep), var(--familiar-fg));
 }
 

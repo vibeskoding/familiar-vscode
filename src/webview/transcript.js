@@ -101,7 +101,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   mountClickFocus({ composerId: 'cmp-text', scrollerId: 'tx-scroller', signal: filesAbort.signal });
   const files = createFileLinks({ post, t, root, hint: gesture.hint });
   files.listen(filesAbort.signal);
-  const codeBlocks = createCodeBlocks({ post, t, pinned: el.pinned, scroller: el.scroller });
+  const codeBlocks = createCodeBlocks({ post, t, pinned: el.pinned, scroller: el.scroller, header: byId('header') });
   codeBlocks.listen(filesAbort.signal);
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.

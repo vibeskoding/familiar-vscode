@@ -48,18 +48,28 @@ function watchTall(root, signal, onTall) {
  * Mark `scroller` with `data-stuck` while a tall block of the list crosses the band at the top of the list that the pinned prompt floats over (one
  * pixel when no prompt is pinned): its header is stuck there, or passes under the prompt on its way. The stylesheet then steps the prompt aside, so
  * it never covers the header's buttons, and brings it back once the block has gone. Returns `track(figure, tall)` for watchTall.
+ * `header` (the panel header, optional) gets `data-covered` while the pinned prompt shows or a header is stuck: it then drops its fade. The page
+ * sets this state itself because a `:has()` on the panel for it made every row the list adds restyle the whole panel. O(1) per change.
  */
-function watchStuck(scroller, pinned, signal) {
+function watchStuck(scroller, pinned, signal, header) {
   const tall = new Set();
   const crossing = new Set();
   let band;
+
+  const cover = () => {
+    if (header) header.toggleAttribute('data-covered', !pinned.hidden || scroller.hasAttribute('data-stuck'));
+  };
+  const setStuck = (on) => {
+    scroller.toggleAttribute('data-stuck', on);
+    cover();
+  };
 
   const update = (entries) => {
     for (const { target, isIntersecting } of entries) {
       if (isIntersecting && target.isConnected) crossing.add(target);
       else crossing.delete(target);
     }
-    scroller.toggleAttribute('data-stuck', crossing.size > 0);
+    setStuck(crossing.size > 0);
   };
 
   /** A new band for the current size of the list and of the pinned prompt: the observer's root margin is fixed, so it is rebuilt. */
@@ -72,7 +82,8 @@ function watchStuck(scroller, pinned, signal) {
     const below = Math.max(0, scroller.clientHeight - top - height);
     band = new IntersectionObserver(update, { root: scroller, rootMargin: `${-top}px 0px ${-below}px 0px` });
     for (const figure of tall) band.observe(figure);
-    if (!tall.size) scroller.removeAttribute('data-stuck');
+    if (!tall.size) setStuck(false);
+    else cover();
   };
 
   const sizes = new ResizeObserver(measure);
@@ -93,6 +104,7 @@ function watchStuck(scroller, pinned, signal) {
     sizes.disconnect();
     swapped.disconnect();
     scroller.removeAttribute('data-stuck');
+    if (header) header.removeAttribute('data-covered');
   }, { once: true });
 
   return (figure, isTall) => {
@@ -106,8 +118,11 @@ function watchStuck(scroller, pinned, signal) {
   };
 }
 
-/** `post(type, body)` is the host channel, `t(key)` the copy lookup, `pinned` and `scroller` the list's pinned prompt and scroll area (a page without a list has none). */
-function createCodeBlocks({ post, t, pinned, scroller }) {
+/**
+ * `post(type, body)` is the host channel, `t(key)` the copy lookup, `pinned` and `scroller` the list's pinned prompt and scroll area (a page without a
+ * list has none), `header` the panel header that drops its fade while either covers the top of the list.
+ */
+function createCodeBlocks({ post, t, pinned, scroller, header }) {
   const chosen = new Map();
 
   function setWrap(figure, on) {
@@ -156,7 +171,7 @@ function createCodeBlocks({ post, t, pinned, scroller }) {
         const button = event.target.closest && event.target.closest('button[data-code]');
         if (button) act(button);
       }, { signal });
-      const track = pinned ? watchStuck(scroller, pinned, signal) : () => {};
+      const track = pinned ? watchStuck(scroller, pinned, signal, header) : () => {};
       watchTall(document.body, signal, track);
     },
   };

@@ -328,7 +328,7 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
       return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right };
     })()`);
     const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
-    assert.ok(Math.abs(rise - 36) < 2, `LC-143 with the block gap above the line (owner, 2026-12-23): 36, got ${rise}`);
+    assert.ok(Math.abs(rise - 32) < 2, `LC-143 with the block gap above the line (owner, 2026-12-23), half a 24 row and half a 20 line: 32, got ${rise}`);
     assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
     assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
     assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
@@ -1218,8 +1218,8 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
     const bubble = await box(page, '.bubble', 0);
     const answer = await box(page, '.tx-item.reply .md', 0);
     const nextBubble = await box(page, '.bubble', 1);
-    assert.equal(Math.round(answer.top - bubble.bottom), 32, 'user bubble to the next block: the row of the message (20) and the reply\'s own 12');
-    assert.equal(Math.round(nextBubble.top - answer.bottom), 48, 'a block to the next user bubble');
+    assert.equal(Math.round(answer.top - bubble.bottom), 13, 'user bubble to the next block: the row of the message (12) and the reply\'s own 1 (the turn-end gap to its ink)');
+    assert.equal(Math.round(nextBubble.top - answer.bottom), 40, 'a block to the next user bubble: the action row (3 + 25) and the turn-end gap from its glyphs (16 - 4.5)');
   } finally {
     await done();
   }
@@ -1243,8 +1243,8 @@ test('TOL-P2: the ring is hollow and the finished mark solid; the dots, label an
     assert.ok(Math.abs((await box('.row .kind', 0)).left - 36.3) < 0.6, 'kind label start');
     const running = await box('.row[data-state="running"] .dot', 0);
     assert.notEqual(running.shadow, 'none', 'the running agent mark has a halo');
-    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); const a = rows[5].getBoundingClientRect().top; return Math.round((rows[6].getBoundingClientRect().top - a) * 10) / 10; })()"), 25.6, 'agent pitch');
-    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); return Math.round((rows[3].getBoundingClientRect().top - rows[2].getBoundingClientRect().top) * 10) / 10; })()"), 31, 'tool pitch');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); const a = rows[5].getBoundingClientRect().top; return Math.round((rows[6].getBoundingClientRect().top - a) * 10) / 10; })()"), 24, 'agent pitch');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); return Math.round((rows[3].getBoundingClientRect().top - rows[2].getBoundingClientRect().top) * 10) / 10; })()"), 24, 'tool pitch');
   } finally {
     await done();
   }
@@ -1370,7 +1370,7 @@ test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, 
     assert.equal(geo.right, 720);
     assert.equal(geo.ghost, '0');
     assert.equal(geo.meta, 'rgb(157, 157, 157)');
-    assert.ok(Math.abs(geo.gap - 25.5) < 0.6, `block bottom to next row centre ${geo.gap}`);
+    assert.ok(Math.abs(geo.gap - 22) < 0.6, `block bottom to next row centre (block gap 10, half a 24 row) ${geo.gap}`);
     assert.equal(await page.evaluate("[...document.querySelectorAll('.row')].at(-1).querySelector('.chev svg') !== null"), true);
   } finally {
     await done();

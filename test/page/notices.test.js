@@ -1,7 +1,7 @@
 'use strict';
 // Panel polish items 5 and 6 in a real browser: injected text and bookkeeping records. A transcript that holds every record type a real session
 // writes draws only the conversation; a task notification, a slash command and a local command's output are compact system lines (LC-195,
-// LC-042: info glyph 14, 12 px muted text, 10 above and below); a system reminder never shows; a hidden-tag block inside a tool result is a
+// LC-042: info glyph 14, 12 px muted text, one 24 px quiet row); a system reminder never shows; a hidden-tag block inside a tool result is a
 // collapsed system note; no raw tag reaches the page. Set FAMILIAR_SHOTS_DIR to also write dark-theme screenshots at 900 and 400 px.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -132,7 +132,7 @@ test('item 5: injected text is compact system lines or hidden, Familiar prompts 
   }
 });
 
-test('item 5: a system line is an info glyph 14 and 12 px muted text with 10 above and below, and a chevron opens its detail', { skip }, async () => {
+test('item 5: a system line is an info glyph 14 and 12 px muted text on a quiet row one target high, no room under it, and a chevron opens its detail', { skip }, async () => {
   const { page, done } = await open(everything(), { width: 900, height: 900 });
   try {
     const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
@@ -144,10 +144,11 @@ test('item 5: a system line is an info glyph 14 and 12 px muted text with 10 abo
       document.body.append(probe);
       const muted = getComputedStyle(probe).color;
       probe.remove();
-      return { size: s.fontSize, top: s.paddingTop, bottom: s.paddingBottom, color: s.color, muted, glyph: [glyph.width, glyph.height], left: el.getBoundingClientRect().left - document.querySelector('.tx-item.user').getBoundingClientRect().left };
+      return { size: s.fontSize, line: el.querySelector('.notice-line').getBoundingClientRect().height, bottom: s.paddingBottom, color: s.color, muted, glyph: [glyph.width, glyph.height], left: el.getBoundingClientRect().left - document.querySelector('.tx-item.user').getBoundingClientRect().left };
     })())`));
     assert.equal(m.size, '12px');
-    assert.deepEqual([m.top, m.bottom], ['10px', '10px']);
+    // 2026-12-25: the row is one 24 px target; the room above it is the neighbour's rule (a group gap after text, none after another quiet row).
+    assert.deepEqual([m.line, m.bottom], [24, '0px']);
     assert.deepEqual(m.glyph, [14, 14]);
     assert.equal(m.color, m.muted);
     assert.equal(Math.abs(m.left) < 1, true, 'on the column edge');

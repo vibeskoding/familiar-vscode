@@ -77,7 +77,7 @@ test('Ctrl+K and Cmd+K open the Command menu from the box and from the page, and
   }
 });
 
-test('Esc while working stops once from the page and from the box; a held key and an idle session send nothing', { skip }, async () => {
+test('Esc while working stops once from the page and from the box; a held key and one idle press send nothing; a turn this tab cannot stop is said', { skip }, async () => {
   const page = await open({ working: true });
   try {
     await press(page, 'body', { key: 'Escape' });
@@ -91,8 +91,10 @@ test('Esc while working stops once from the page and from the box; a held key an
     await page.post(SESSION({ working: false }));
     await page.frames();
     await press(page, 'body', { key: 'Escape' });
+    await press(page, 'body', { key: 'a' });
     await press(page, '#cmp-text', { key: 'Escape' });
-    assert.deepEqual(types(page), []);
+    assert.deepEqual(types(page), [], 'one idle press sends nothing (two in a row are the rewind pair, tested below)');
+    await press(page, 'body', { key: 'a' });
     await page.post(SESSION({ working: true, readOnly: true }));
     await page.frames();
     await press(page, 'body', { key: 'Escape' });

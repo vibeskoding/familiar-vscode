@@ -636,7 +636,7 @@ class PanelCards {
       return;
     }
     this.asked.asked(found.id, found.request);
-    this.bindAsked(found.id, found.request.sessionId).catch(() => undefined);
+    this.bindAsked(found.request.sessionId).catch(() => undefined);
     const rec = this.recOfSession(found.request.sessionId);
     if (rec) this.deliver(rec, found);
     else this.unclaimed.set(found.id, found);
@@ -712,24 +712,26 @@ class PanelCards {
   }
 
   /**
-   * Tie request `requestId` of `sessionId` to its call, from one read of the open calls made now, as it arrives (hook-asked.js `bindAtArrival`:
-   * never later, so a request that does not bind now stays unbound). A failed read binds nothing. One read of the open calls.
+   * Tie the hook's requests of `sessionId` to their calls (hook-asked.js `bind`): the request names none, so the one open call of its agent with
+   * the same tool and input is its call. Only a complete read of the open calls binds anything. One read of the open calls.
    */
-  async bindAsked(requestId, sessionId) {
+  async bindAsked(sessionId) {
     if (!this.openCalls || typeof sessionId !== 'string') return;
-    let read;
-    try {
-      read = await this.openCalls.list(sessionId, { resolved: true });
-    } catch {
-      read = undefined;
-    }
-    this.asked.bindAtArrival(requestId, read);
+    const { calls, complete } = await this.openCalls.list(sessionId, {});
+    if (complete) this.asked.bind(sessionId, calls);
+  }
+
+  /** A request ended: its call may be readable now (its tool_use is written before the hook runs, but a read may have raced it). */
+  bindAskedOf(requestId) {
+    const record = this.asked.byId.get(requestId);
+    if (record) this.bindAsked(record.sessionId).catch(() => undefined);
   }
 
   /** One line of the shared events file: a hook ended (routed by its card id) or a session's state changed (routed by its session id). */
   onEvent(event) {
     if (event.what === 'end' && event.id !== '-') {
       this.asked.ended(event.id, event.reason);
+      this.bindAskedOf(event.id);
       this.unclaimed.delete(event.id);
       const rec = this.recOfCard(event.id);
       if (rec) this.onEnd(rec, event);

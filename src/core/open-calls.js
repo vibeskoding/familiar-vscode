@@ -55,8 +55,8 @@ class OpenCalls {
     return out;
   }
 
-  /** The open calls of one file (of sub-agent `agentId`, or the session's own); marks `state` when the file was not fully read. Rejects when it cannot be read. */
-  async read(file, state, side, agentId) {
+  /** The open calls of one file; marks `state` when the file was not fully read. Rejects when it cannot be read. */
+  async read(file, state, side) {
     let tracker = this.trackers.get(file);
     if (!tracker) {
       tracker = new CallTracker(file, { side });
@@ -65,14 +65,13 @@ class OpenCalls {
     const found = await tracker.read();
     if (!found.complete) state.complete = false;
     for (const call of found.calls) this.where.set(call.id, tracker);
-    if (state.resolved) state.resolved.push(...(found.resolved || []).map((r) => (agentId ? { ...r, agentId } : r)));
     return found.calls;
   }
 
   /** The open calls of one agent file, or none for a file not written since `since` (the process that wrote it is gone). */
   async side({ file, agentId }, since, state) {
     if ((await fs.promises.stat(file)).mtimeMs < since) return [];
-    const calls = await this.read(file, state, true, agentId);
+    const calls = await this.read(file, state, true);
     const meta = calls.length ? await readMeta(file.replace(/\.jsonl$/, '.meta.json')) : {};
     const agent = nameOf(meta);
     // Every name the CLI may put in the dialog's title, so a dialog is bound to this agent (dialog-signatures.js).
@@ -80,10 +79,9 @@ class OpenCalls {
     return calls.map((call) => ({ ...call, agentId, agent, agentLabels }));
   }
 
-  /** `{ calls, resolved?, complete }`: every call with no result that could be showing a prompt (each with `at`, its record time); `resolved` on request. `since` is when the session's process started (epoch ms). */
-  async list(sessionId, { since = 0, resolved = false } = {}) {
-    // The resolved calls are copied only for the one caller that needs them (O(resolved calls)).
-    const state = { complete: true, resolved: resolved ? [] : undefined };
+  /** `{ calls, complete }`: every call with no result that could be showing a prompt. `since` is when the session's process started (epoch ms). */
+  async list(sessionId, { since = 0 } = {}) {
+    const state = { complete: true };
     const calls = [];
     const tried = async (read) => {
       try {
@@ -105,8 +103,6 @@ class OpenCalls {
         const input = call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
         return { ...call, input, kind: kindOf(call.name), fingerprint: fingerprint(call.name, input) };
       }),
-      // The calls that got their result, with their record times: what a hook request could also have been about (hook-asked.js).
-      ...(state.resolved ? { resolved: state.resolved } : {}),
       complete: state.complete,
     };
   }

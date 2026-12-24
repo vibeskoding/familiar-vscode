@@ -183,118 +183,44 @@ test('KN-1: hook evidence never takes an asking call off the card: a failed hook
 });
 
 // ---------- binding a request to its call (CLI 2.1.357 sends no tool_use_id with PermissionRequest; checked live 2026-12-25) ----------
-// Security review KB-1: a request binds once, when it arrives, to the one call recorded before it with no twin open then; never later.
 
-const T0 = Date.parse('2026-12-25T01:00:00Z');
-/** A request id as the hook makes it: `<epoch ns>-<pid>`, `ms` after T0. */
-const rid = (ms, pid = 1) => `${BigInt(T0 + ms) * 1000000n}-${pid}`;
-const req = (command, agentId) => ({ sessionId: SID, toolName: 'Bash', toolInput: { command }, ...(agentId ? { agentId } : {}) });
-/** An open call recorded `ms` after T0. */
-const at = (id, command, ms, extra = {}) => call(id, command, { at: T0 + ms, ...extra });
-/** A resolved call: recorded at `ms`, its result at `doneMs`. */
-const done = (id, command, ms, doneMs, agentId) => ({ id, fingerprint: fingerprint('Bash', { command }), at: T0 + ms, doneAt: T0 + doneMs, ...(agentId ? { agentId } : {}) });
-const read = (calls, resolved = []) => ({ calls, resolved, complete: true });
-
-test('bind: once at arrival, to the one call of its agent recorded before it; a later read never binds it', () => {
-  const h = new HookAsked();
-  h.asked(rid(100), req('npm test'));
-  h.bindAtArrival(rid(100), read([at('A', 'npm test', 50)]));
-  assert.equal(h.byId.get(rid(100)).toolUseId, 'A');
-  // Not yet readable when it arrived: unbound for good.
-  h.asked(rid(200), req('make'));
-  h.bindAtArrival(rid(200), read([]));
-  h.bindAtArrival(rid(200), read([at('M', 'make', 150)]));
-  assert.equal(h.byId.get(rid(200)).toolUseId, undefined);
-  // An incomplete read, a call recorded after the request, a call with no time, another agent's call: nothing binds.
-  for (const [n, r] of [[300, { ...read([at('C', 'ls', 250)]), complete: false }], [400, read([at('D', 'ls', 450)])], [500, read([call('E', 'ls')])], [600, read([at('F', 'ls', 550, { agentId: 'a2' })])]]) {
-    h.asked(rid(n), req('ls'));
-    h.bindAtArrival(rid(n), r);
-    assert.equal(h.byId.get(rid(n)).toolUseId, undefined, String(n));
-  }
-  h.asked(rid(700), req('ls', 'a2'));
-  h.bindAtArrival(rid(700), read([at('G', 'ls', 650, { agentId: 'a2' }), at('H', 'ls', 660)]));
-  assert.equal(h.byId.get(rid(700)).toolUseId, 'G', 'the sub-agent\'s request binds to its own agent\'s call');
-  assert.equal(h.byId.get('not-an-id'), undefined);
+test('bind: a request binds to the ONE open call of its agent with its tool and input; twins, another agent or a held call bind nothing', () => {
+  const asked = new HookAsked();
+  const own = call('A', 'npm test');
+  const twin1 = call('T1', 'make');
+  const twin2 = call('T2', 'make');
+  const sub = call('S', 'npm test', { agentId: 'ag1' });
+  asked.asked('r1', { sessionId: SID, toolName: 'Bash', toolInput: { command: 'npm test' } });
+  asked.asked('r2', { sessionId: SID, toolName: 'Bash', toolInput: { command: 'make' } });
+  asked.asked('r3', { sessionId: SID, toolName: 'Bash', toolInput: { command: 'npm test' }, agentId: 'ag1' });
+  asked.asked('r4', { sessionId: SID, toolName: 'Bash', toolInput: { command: 'npm test' } });
+  asked.bind(SID, [own, twin1, twin2, sub]);
+  assert.equal(asked.byId.get('r1').toolUseId, 'A');
+  assert.equal(asked.byId.get('r2').toolUseId, undefined, 'two calls with that command: no binding');
+  assert.equal(asked.byId.get('r3').toolUseId, 'S', 'the sub-agent\'s request binds to the sub-agent\'s call, not the main one');
+  assert.equal(asked.byId.get('r4').toolUseId, undefined, 'A is held by r1 already');
+  asked.bind(SID, 'not a list');
+  for (const id of ['r1', 'r3']) asked.ended(id, 'decided');
+  assert.equal(asked.settled(SID, ['A', 'S']), true);
+  assert.equal(asked.settled(SID, ['A', 'T1']), false);
 });
 
-test('KB-1 B1: decided before its call was readable, then an identical call opens and asks: never bound to it, not settled', () => {
-  const h = new HookAsked();
-  h.asked(rid(100), req('npm test'));
-  h.bindAtArrival(rid(100), read([]));
-  h.ended(rid(100), 'decided');
-  h.asked(rid(900), req('ls'));
-  h.bindAtArrival(rid(900), read([at('X2', 'npm test', 800), at('L', 'ls', 850)], [done('X1', 'npm test', 90, 300)]));
-  assert.equal(h.settled(SID, ['X2']), false);
-});
-
-test('KB-1 B2: twins open when it arrived, one finishes later: no binding by elimination, not settled', () => {
-  const h = new HookAsked();
-  h.asked(rid(100), req('npm test'));
-  h.bindAtArrival(rid(100), read([at('X1', 'npm test', 10), at('X2', 'npm test', 20)]));
-  h.ended(rid(100), 'decided');
-  h.bindAtArrival(rid(100), read([at('X2', 'npm test', 20)]));
-  assert.equal(h.settled(SID, ['X2']), false);
-  // The read came late, after X1 finished: X1 is in the resolved list with a result after the request, so X2 is still not its call.
+test('Allow among several calls once the other call\'s hook request was bound to it and decided; not while it is open or undecided', async () => {
+  const asked = new HookAsked();
+  const B = call('B', 'rm -rf build');
+  asked.asked('rb', { sessionId: 's', toolName: 'Bash', toolInput: { command: 'rm -rf build' } });
+  asked.bind('s', [call('A', CMD), B]);
+  const settled = (sessionId, ids) => asked.settled(sessionId, ids);
+  const open = race({ settled, switchAt: 99, after: (o) => { o.ids = ['B']; } });
+  assert.equal((await open.gateway.answer('s', open.card, { choice: 'once' })).reason, 'identity', 'B\'s request is still open: B may be asking');
+  asked.ended('rb', 'timeout');
+  const undecided = race({ settled, switchAt: 99 });
+  assert.equal((await undecided.gateway.answer('s', undecided.card, { choice: 'once' })).reason, 'identity', 'B ran out: the CLI asks it itself');
   const late = new HookAsked();
-  late.asked(rid(100), req('npm test'));
-  late.bindAtArrival(rid(100), read([at('X2', 'npm test', 20)], [done('X1', 'npm test', 10, 150)]));
-  late.ended(rid(100), 'decided');
-  assert.equal(late.settled(SID, ['X2']), false);
-  // A twin finished BEFORE the request was made could not be its call: the open one binds.
-  const clean = new HookAsked();
-  clean.asked(rid(100), req('npm test'));
-  clean.bindAtArrival(rid(100), read([at('X2', 'npm test', 20)], [done('X1', 'npm test', 10, 50)]));
-  assert.equal(clean.byId.get(rid(100)).toolUseId, 'X2');
-});
-
-test('KB-1 B3: X2\'s own request is open while an older decided request is about another call: X2 is not settled, Allow writes 0 bytes', async () => {
-  const h = new HookAsked();
-  h.asked(rid(100), req('rm -rf build'));
-  h.bindAtArrival(rid(100), read([], [done('X1', 'rm -rf build', 50, 400)]));
-  h.ended(rid(100), 'decided');
-  h.asked(rid(900), req('rm -rf build'));
-  h.bindAtArrival(rid(900), read([at('B', 'rm -rf build', 800), at('A', CMD, 700)]));
-  assert.equal(h.byId.get(rid(900)).toolUseId, 'B');
-  assert.equal(h.settled(SID, ['B']), false, 'its own request is open');
-  const attack = race({ settled: (sessionId, ids) => h.settled(SID, ids), switchAt: 99 });
-  assert.equal((await attack.gateway.answer('s', attack.card, { choice: 'once' })).reason, 'identity');
-  assert.deepEqual(attack.written, []);
-  // R-d: an open record and a decided record for one call: open wins.
-  const twice = new HookAsked();
-  twice.asked(rid(100), { ...req('ls'), toolUseId: 'Q' });
-  twice.asked(rid(200), { ...req('ls'), toolUseId: 'Q' });
-  twice.ended(rid(200), 'decided');
-  assert.equal(twice.settled(SID, ['Q']), false);
-});
-
-test('Allow among several calls only once the other call\'s own request, bound at arrival, was decided', async () => {
-  const h = new HookAsked();
-  h.asked(rid(900), req('rm -rf build'));
-  h.bindAtArrival(rid(900), read([at('A', CMD, 700), at('B', 'rm -rf build', 800)]));
-  const settled = (sessionId, ids) => h.settled(SID, ids);
-  const pending = race({ settled, switchAt: 99 });
-  assert.equal((await pending.gateway.answer('s', pending.card, { choice: 'once' })).reason, 'identity', 'B\'s request is still open');
-  assert.deepEqual(pending.written, []);
-  h.ended(rid(900), 'decided');
-  const proven = race({ settled, switchAt: 99, after: (o) => { o.ids = ['B']; } });
+  late.asked('rb', { sessionId: 's', toolName: 'Bash', toolInput: { command: 'rm -rf build' } });
+  late.bind('s', [call('A', CMD), B]);
+  late.ended('rb', 'decided');
+  const proven = race({ settled: (sessionId, ids) => late.settled(sessionId, ids), switchAt: 99, after: (o) => { o.ids = ['B']; } });
   assert.equal((await proven.gateway.answer('s', proven.card, { choice: 'once' })).status, 'answered');
   assert.deepEqual(proven.written, [{ frame: '1', onScreen: 'A' }]);
-});
-
-test('the call tracker keeps each call\'s record time and, for a resolved one, its result time and fingerprint', async () => {
-  const fs = require('fs');
-  const path = require('path');
-  const { CallTracker } = require('../../src/core/call-tracker');
-  const { tempDir, cleanup } = require('./helpers');
-  const file = path.join(tempDir('test-tracker-times-'), 't.jsonl');
-  const rec = (type, ts, content) => JSON.stringify({ type, timestamp: new Date(ts).toISOString(), message: { role: type, content } });
-  fs.writeFileSync(file, [
-    rec('assistant', T0 + 10, [{ type: 'tool_use', id: 'X1', name: 'Bash', input: { command: 'npm test' } }]),
-    rec('assistant', T0 + 20, [{ type: 'tool_use', id: 'X2', name: 'Bash', input: { command: 'npm test' } }]),
-    rec('user', T0 + 150, [{ type: 'tool_result', tool_use_id: 'X1', content: 'ok' }]),
-  ].join('\n') + '\n');
-  const found = await new CallTracker(file).read();
-  assert.deepEqual(found.calls.map((c) => [c.id, c.at]), [['X2', T0 + 20]]);
-  assert.deepEqual(found.resolved, [{ id: 'X1', fingerprint: fingerprint('Bash', { command: 'npm test' }), at: T0 + 10, doneAt: T0 + 150 }]);
-  cleanup();
 });

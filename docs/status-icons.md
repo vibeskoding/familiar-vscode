@@ -6,7 +6,7 @@ A bullet says two things: its **colour** is the session's state, its **shape** i
 
 ## Matrix
 
-Each cell is the image in `media/status/` (`<name>-light.svg` and `<name>-dark.svg`). Running is one turning arc for every location.
+Each cell is the image in `media/status/` (`<name>-light.svg` and `<name>-dark.svg`). Running is one turning arc for every location: a bright arc over three quarters of the circle and a dim track (30 % opacity) for the last quarter (owner, 2026-12-24); it stands still under reduced motion. The composer's ring draws the same mark while a compaction runs.
 
 <!-- matrix:begin -->
 | Location | Idle | Running | Needs input | Done | Killed | Archived |

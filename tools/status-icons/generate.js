@@ -26,7 +26,11 @@ const BREAK_WIDTH = 1.6;
 const DIAGONAL = [315, 135];
 const RING_BREAKS = [310, 130];
 const HALF_RING_BREAKS = [325, 118];
-const ARC = [290, 100];
+// The running mark: a bright arc over three quarters of the circle and a dim track for the last quarter (owner, 2026-12-24: 75:25, it was about 50:50).
+// The composer's busy ring uses the same two numbers (media/panel/composer-logic.js BUSY_ARC_PERCENT, BUSY_TRACK_OPACITY; a test holds them equal).
+const ARC_SHARE = 0.75;
+const ARC_START = 290;
+const ARC = [ARC_START, (ARC_START + 360 * ARC_SHARE) % 360];
 // The running mark's full circle, faint behind the arc, so that the eye centres it like the other glyphs (owner, 2026-12-23).
 const TRACK_OPACITY = 0.3;
 
@@ -68,7 +72,8 @@ const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 1
 function running(colour) {
   const r = RADIUS - RING_WIDTH / 2;
   const style = `<style>@keyframes t{to{transform:rotate(360deg)}}.a{transform-origin:${CENTRE_X}px ${CENTRE_Y}px;animation:t 1.5s steps(30) infinite}@media(prefers-reduced-motion:reduce){.a{animation:none}}</style>`;
-  const arc = `<path class="a" d="M${at(ARC[0], r).join(' ')}A${r} ${r} 0 0 1 ${at(ARC[1], r).join(' ')}" fill="none" stroke="${colour}" stroke-width="${RING_WIDTH}"/>`;
+  const large = ARC_SHARE > 0.5 ? 1 : 0;
+  const arc = `<path class="a" d="M${at(ARC[0], r).join(' ')}A${r} ${r} 0 ${large} 1 ${at(ARC[1], r).join(' ')}" fill="none" stroke="${colour}" stroke-width="${RING_WIDTH}"/>`;
   return `${style}${ring(colour, ` opacity="${TRACK_OPACITY}"`)}${arc}`;
 }
 
@@ -91,4 +96,4 @@ if (require.main === module) {
   for (const [name, text] of Object.entries(images())) fs.writeFileSync(path.join(dir, name), text);
 }
 
-module.exports = { PALETTE, SHAPES, images };
+module.exports = { PALETTE, SHAPES, ARC_SHARE, TRACK_OPACITY, images };

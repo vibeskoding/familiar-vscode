@@ -1,6 +1,10 @@
 {
   "commands": [
     "familiar.addDirectory",
+    "familiar.agentViewKeepOff",
+    "familiar.agentViewOpenFile",
+    "familiar.agentViewSetUp",
+    "familiar.agentViewTurnOn",
     "familiar.archive",
     "familiar.attach",
     "familiar.bookmarks",
@@ -83,6 +87,9 @@
     "familiar.otherFolder"
   ],
   "contextKeys": [
+    "familiar.agentView",
+    "familiar.agentViewKeptOff",
+    "familiar.agentViewOff",
     "familiar.expanded.background",
     "familiar.expanded.projects",
     "familiar.expanded.search",

@@ -18,8 +18,12 @@ const isCacheTtl = (value) => CACHE_TTLS.includes(value);
 /** The keys the panel reads, each with the test of the values it accepts. `ultracode` is read only (the CLI writes it); nothing else is ever touched. */
 const VALID = Object.freeze({ switchModelsOnFlag: isBoolean, ultracode: isBoolean, promptCacheTtl: isCacheTtl });
 const READ_KEYS = Object.freeze(Object.keys(VALID));
-/** The keys a caller writes: the menu switch and the lifetime of the cache clock. */
-const WRITE_KEYS = Object.freeze(['switchModelsOnFlag', 'promptCacheTtl']);
+/**
+ * The keys a caller writes: the menu switch, the lifetime of the cache clock, and `disableAgentView`, which only the sidebar card's Turn On writes,
+ * on the user's click, and only to `false` (src/vscode/agent-view.js; settings-reference.md, read 2026-12-25). It is not read here.
+ */
+const WRITABLE = Object.freeze({ switchModelsOnFlag: isBoolean, promptCacheTtl: isCacheTtl, disableAgentView: (value) => value === false });
+const WRITE_KEYS = Object.freeze(Object.keys(WRITABLE));
 /** The most a settings file may hold: a real one is a few KB; a bigger file (or a device) is unreadable, never parsed. A bound against memory exhaustion, not a product limit. */
 const MAX_BYTES = 1024 * 1024;
 /** A file that does not deliver its bytes (a pipe nobody writes to, a stalled mount) is given up after this long. */
@@ -220,7 +224,7 @@ async function writeNow(options) {
 }
 
 async function writeOnce({ configDir, key, value }) {
-  if (!WRITE_KEYS.includes(key) || !VALID[key](value)) return { ok: false, reason: 'key' };
+  if (!WRITE_KEYS.includes(key) || !WRITABLE[key](value)) return { ok: false, reason: 'key' };
   const file = await targetOf(path.join(configDir, FILE), configDir);
   if (!file) return { ok: false, reason: 'link' };
   let text;

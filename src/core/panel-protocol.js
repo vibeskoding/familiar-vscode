@@ -231,6 +231,8 @@ const INBOUND = Object.freeze({
   'session.takeover': {},
   // The button of the line that says why Send cannot continue this session; the host knows the reason and runs its action.
   'session.fix': {},
+  // The second button of that line while agent view is off: Set Up shows the Background card that explains it (src/vscode/agent-view.js).
+  'session.setup': {},
   'session.showTab': {},
   // ---- Report Issue ----
   'report.ready': {},

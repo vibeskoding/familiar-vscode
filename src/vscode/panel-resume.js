@@ -7,6 +7,7 @@ const { host, model, sources } = require('../core');
 const { locateTranscript } = require('../core/panel-follow');
 const { resumeBlock } = require('../core/session-state');
 const { isTrusted } = require('./cli');
+const agentView = require('./agent-view');
 
 const TAIL_BYTES = 65536;
 /** A folder that does not answer a `stat` in this time (a dead share) is treated as gone. */
@@ -18,6 +19,9 @@ const FIX = Object.freeze({
   noFolder: ['familiar.moveToFolder'],
   cli: ['workbench.action.openSettings', 'familiar.claudePath'],
   untrusted: ['workbench.trust.manage'],
+  // Agent view off: Open in Terminal continues the conversation as an interactive session (extension.js `continueInTerminal`).
+  agentView: ['familiar.attach'],
+  agentViewKept: ['familiar.attach'],
 });
 
 /**
@@ -39,6 +43,8 @@ async function conversationOf(sessionId, cwd, configDir) {
  * user; code.claude.com/docs/en/permissions, checked on CLI 2.1.348 and 2.1.357).
  */
 async function resumePlan({ sessionId, cwd, configDir, listed }) {
+  // Agent view off: nothing can continue in the background, whatever an older listing said.
+  if (agentView.isOff()) return { cwd, blocked: agentView.isKeptOff() ? 'agentViewKept' : 'agentView' };
   if (!listed) return { cwd, blocked: 'cli' };
   const found = await conversationOf(sessionId, cwd, configDir);
   const folder = found.conversation && Boolean(found.cwd) && await host.isDirectoryWithin(found.cwd, FOLDER_CHECK_MS);
@@ -49,7 +55,8 @@ async function resumePlan({ sessionId, cwd, configDir, listed }) {
 function fix(blocked, session) {
   const [command, argument] = FIX[blocked] || [];
   if (!command) return undefined;
-  return vscode.commands.executeCommand(command, ...(blocked === 'noFolder' ? [{ session }] : argument ? [argument] : []));
+  const withSession = blocked === 'noFolder' || blocked === 'agentView' || blocked === 'agentViewKept';
+  return vscode.commands.executeCommand(command, ...(withSession ? [{ session }] : argument ? [argument] : []));
 }
 
 module.exports = { resumePlan, fix };

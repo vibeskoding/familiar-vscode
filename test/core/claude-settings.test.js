@@ -274,12 +274,12 @@ test('write: atomic (a temporary file in the same folder is flushed with fsync, 
   assert.deepEqual(fs.readdirSync(config).filter((n) => n.endsWith('.tmp')), [], 'no temporary file is left');
 });
 
-test('the module uses async fs only, logs nothing, and names no key but the two of the panel', () => {
+test('the module uses async fs only, logs nothing, and names no key but those of the panel and the agent view switch', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'claude-settings.js'), 'utf8');
   assert.doesNotMatch(source, /\b(readFileSync|writeFileSync|renameSync|copyFileSync|statSync|lstatSync|openSync|existsSync|mkdirSync|rmSync|unlinkSync)\b/);
   assert.doesNotMatch(source, /console\.|process\.std/);
   assert.deepEqual([...settings.READ_KEYS], ['switchModelsOnFlag', 'ultracode', 'promptCacheTtl']);
-  assert.deepEqual([...settings.WRITE_KEYS], ['switchModelsOnFlag', 'promptCacheTtl']);
+  assert.deepEqual([...settings.WRITE_KEYS], ['switchModelsOnFlag', 'promptCacheTtl', 'disableAgentView']);
 });
 
 test('write: a change made by another process between the read and the rename is not lost (F-15): the file is re-read, the write retried; after three changes it gives up with `changed`', async () => {

@@ -27,6 +27,7 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 | All sessions of a folder or group | `familiar.group.stop`, `familiar.group.kill`, `familiar.group.archive`, `familiar.group.unarchive`, `familiar.group.remove`, `familiar.group.removeArchived`, `familiar.group.delete`, `familiar.group.moveHere`, `familiar.group.moveToFolder` |
 | Search, sort and tree | `familiar.search`, `familiar.clearSearch`, `familiar.sort`, `familiar.expandAll.projects`, `familiar.collapseAll.projects`, `familiar.expandAll.background`, `familiar.collapseAll.background`, `familiar.expandAll.search`, `familiar.collapseAll.search` |
 | Settings and support | `familiar.openSettings`, `familiar.copyDiagnostics`, `familiar.reportIssue`, `familiar.stopTerminalCards`, `familiar.watchAll`, `familiar.stopWatchingAll` |
+| Background sessions (agent view) off | `familiar.agentViewSetUp`, `familiar.agentViewTurnOn`, `familiar.agentViewKeepOff`, `familiar.agentViewOpenFile` |
 
 The id of the trash command still says "permanently" although its label is **Delete…**; ids do not follow labels.
 
@@ -96,6 +97,9 @@ Familiar sets these keys; you can read them in your own `when` clauses. A key ke
 | `familiar.expanded.projects` | The Projects view is in its expanded state (Collapse All shows) |
 | `familiar.expanded.background` | The Background view is in its expanded state |
 | `familiar.expanded.search` | The Search view is in its expanded state |
+| `familiar.agentViewOff` | Claude Code's background sessions (agent view) are known to be off; unknown counts as on |
+| `familiar.agentView` | Not a boolean: `unknown` (before the first listing), `on`, `offUser`, `offFile`, `offManaged`, `offEnv`, `old` or `gated`: what turns background sessions off |
+| `familiar.agentViewKeptOff` | The user chose Keep Them Off (Set Up undoes it) |
 <!-- public-interface:end -->
 
 ## What is not public

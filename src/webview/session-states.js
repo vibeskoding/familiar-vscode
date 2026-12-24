@@ -118,7 +118,11 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
     if (state === 'deleted') slot.append(goneGlyph(16), h('span', { class: 'ses-slot-text', text: t('st.deleted') }), button('st.deleted.go', goSessions));
     else if (state === 'live') slot.append(h('span', { class: 'ses-slot-text', text: t('st.live') }));
     else if (state === 'held') paintHeld();
-    else if (state === 'blocked') slot.append(goneGlyph(16), h('span', { class: 'ses-slot-text', text: t(`st.blocked.${held.blocked}`) }), button(`st.blocked.${held.blocked}.fix`, () => post('session.fix')));
+    else if (state === 'blocked') {
+      slot.append(goneGlyph(16), h('span', { class: 'ses-slot-text', text: t(`st.blocked.${held.blocked}`) }), button(`st.blocked.${held.blocked}.fix`, () => post('session.fix')));
+      // Agent view off and not kept off by choice: a second button opens the card that says why Familiar needs it and turns it on.
+      if (held.blocked === 'agentView') slot.append(button('st.blocked.agentView.setup', () => post('session.setup')));
+    }
     else if (state === 'readonly' && !held.canTakeOver) slot.append(eyeGlyph(16), h('span', { class: 'ses-slot-text', text: t('st.readonly.exit', { client: held.holder || t('st.readonly.unknown') }) }));
     else if (state === 'readonly') {
       const unknown = !held.holder;

@@ -43,7 +43,7 @@ const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
 const PR_STATES = STATUSES;
 const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 /** Why Send cannot continue a session that is not running (session-state.js `resumeBlock`). */
-const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untrusted']);
+const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untrusted', 'agentView', 'agentViewKept']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({

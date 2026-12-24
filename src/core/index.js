@@ -2,6 +2,7 @@
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
   'added-dirs': require('./added-dirs'),
+  'agent-view': require('./agent-view'),
   'agents-copy': require('./agents-copy'),
   'agents-ledger': require('./agents-ledger'),
   'agents-model': require('./agents-model'),

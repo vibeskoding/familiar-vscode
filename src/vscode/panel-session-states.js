@@ -11,6 +11,7 @@ class PanelSessionStates {
   /** Add the handlers to `router` (the panel's message table). */
   attach(router) {
     router
+      .on('session.setup', () => Promise.resolve(vscode.commands.executeCommand('familiar.agentViewSetUp')).catch(NOOP))
       .on('session.tour', () => Promise.resolve(vscode.commands.executeCommand('workbench.action.openWalkthrough', WALKTHROUGH, false)).catch(NOOP))
       .on('session.goSessions', () => Promise.resolve(vscode.commands.executeCommand(SESSIONS_VIEW_FOCUS)).catch(NOOP));
     return this;

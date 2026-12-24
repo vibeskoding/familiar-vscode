@@ -69,6 +69,11 @@ class PanelSessions {
       }
     }
     if (!folder || this.life.disposed) return;
+    // Agent view off: no background session can start, so the session starts in a terminal of that folder (extension.js `starter`).
+    if (typeof this.starter.off === 'function' && this.starter.off()) {
+      await this.starter.fallback(folder);
+      return;
+    }
     const draft = this.panels.openDraft(folder);
     if (draft) await this.startDraft(draft);
   }

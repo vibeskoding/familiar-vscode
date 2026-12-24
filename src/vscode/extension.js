@@ -31,6 +31,7 @@ const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
+const agentViewState = require('./agent-view');
 const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
@@ -63,6 +64,12 @@ const PROJECTS_POLL_SECONDS = 30;
 const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
 const MAX_POLL_SECONDS = 3600;
 const POLL_LIMITS = { pollSeconds: { min: 2, fallback: 5 }, hiddenPollSeconds: { min: 10, fallback: 30 } };
+// The commands that need agent view (`--bg`, `attach`, `stop`, `rm`, `respawn`, `logs`, `claude agents`). While it is off each says why in one line,
+// and Open in Terminal continues the saved conversation as an interactive session instead (agent-view.js). Their menus stay: no background row is listed then.
+const AGENT_VIEW_COMMANDS = new Set(['familiar.attach', 'familiar.sendToBackground', 'familiar.rename', 'familiar.moveHere', 'familiar.moveToFolder',
+  'familiar.group.moveHere', 'familiar.group.moveToFolder', 'familiar.stop', 'familiar.kill', 'familiar.respawn', 'familiar.remove', 'familiar.logs',
+  'familiar.addDirectory', 'familiar.manageDirectory', 'familiar.openAgentView', 'familiar.group.stop', 'familiar.group.kill', 'familiar.group.remove',
+  'familiar.group.removeArchived']);
 
 /** A poll interval setting in seconds, coerced to a finite number and clamped (the schema minimum is not enforced on read). */
 function pollSeconds(key) {
@@ -210,6 +217,9 @@ function activate(context) {
   // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
   const starter = {
     available: true,
+    // While agent view is off a new session cannot run in the background: it starts in a terminal of the chosen folder instead.
+    off: agentViewState.isOff,
+    fallback: (folder) => startInTerminal(folder),
     start: (cwd, isCancelled, args) => panelNewchat.startSession({
       cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectoryWithin, sleep: (ms) => life.sleep(ms), isCancelled,
     }),
@@ -307,12 +317,14 @@ function activate(context) {
     const startedAt = Date.now();
     try {
       // A refresh within a second of the last listing reuses it: tab events and actions come in bursts, and a listing is a process snapshot.
-      const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
+      // While agent view is off every listing is a fresh run: a listing reused from before it was turned off would say "on" for a moment.
+      const maxAgeMs = forceFresh || agentViewState.isOff() ? 0 : RECENT_LIST_MS;
       forceFresh = false;
       removals.load();
       data.setSessions(await agents.list({ maxAgeMs }));
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
       removals.settle(startedAt - maxAgeMs, data.sessions);
+      await agentView.observe();
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       announceWaiting();
@@ -323,8 +335,14 @@ function activate(context) {
       await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && model.hasPid(s)));
       first = false;
     } catch (e) {
-      health.observe(e);
-      providers.background.error = providers.projects.notice = failureText(e, 'claude agents');
+      if (await agentView.observe(e)) {
+        // Agent view is off: nothing is listed, and the Background card says why instead of an error row (agent-view.js).
+        data.setSessions([]);
+        providers.background.error = providers.projects.notice = undefined;
+      } else {
+        health.observe(e);
+        providers.background.error = providers.projects.notice = failureText(e, 'claude agents');
+      }
     } finally {
       data.agentsLoaded = true;
       redraw();
@@ -439,6 +457,8 @@ function activate(context) {
 
   // ---------- expand / collapse all ----------
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
+  // Agent view (background sessions) on or off, from every agents poll; its card, the chat tab's line and the guarded commands follow it.
+  const agentView = new agentViewState.AgentView({ context, configDir: host.configDir(), life, setContext, refresh: () => { forceFresh = true; tick(); } });
   const syncExpandContext = () => EXPAND_VIEWS.forEach((v) => setContext(`familiar.expanded.${v}`, providers[v].expandedOr()));
   // The Group/Ungroup menu items and the toggle button follow this key.
   const syncGroupingContext = () => setContext(CUSTOM_GROUPING_CONTEXT, groupByMode() === GROUP_CUSTOM);
@@ -487,6 +507,27 @@ function activate(context) {
    * is where the session starts; it goes to the panel, whose starter (epic E7) places the session, and the panel opens a draft tab now.
    */
   const openNewInFamiliar = (folder) => panels.openNew(folder);
+  /** A new interactive session in a terminal of `folder`: what New Session does while agent view is off. */
+  const startInTerminal = (folder) => {
+    status('Background sessions are off, so the new session runs in a terminal.');
+    return terminals.open(`new:${Date.now()}`, `claude · ${path.basename(folder || '') || 'new'}`, [], folder);
+  };
+  const pickSaved = async () => {
+    const items = data.projects.filter((x) => ids.isSessionId(x.sessionId)).map((s) => ({ label: model.labelOf(s), description: model.describe(s), s }));
+    if (!items.length) {
+      notify.info('No saved session in the open folders.');
+      return undefined;
+    }
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Session' });
+    return chosen && chosen.s;
+  };
+  /** Open in Terminal while agent view is off: the saved conversation continues as an interactive session (`claude --resume <id>`) in its folder. */
+  const continueInTerminal = async (arg) => {
+    if (switches.refuseIfOff(switches.ATTACH)) return;
+    // Nothing is listed while agent view is off, so the palette offers the saved conversations of the open folders.
+    const s = arg && arg.session ? arg.session : await pickSaved();
+    if (s && ids.isSessionId(s.sessionId)) await terminals.open(`resume:${s.sessionId}`, `claude · ${model.labelOf(s)}`, ['--resume', s.sessionId], s.cwd);
+  };
 
   /** New Session in this window's folder: the Familiar panel, or with familiar.officialPanel.enabled on, the Claude Code panel (a terminal when that extension is missing). */
   const openNewChat = async () => {
@@ -1024,6 +1065,10 @@ function activate(context) {
     'familiar.openAgentView': () => {
       if (requireTrust('Open Agent View')) terminals.open('agentView', 'claude agents', ['agents'], folders()[0]);
     },
+    'familiar.agentViewTurnOn': () => agentView.turnOn(),
+    'familiar.agentViewKeepOff': () => agentView.keepOff(),
+    'familiar.agentViewSetUp': () => agentView.setup(),
+    'familiar.agentViewOpenFile': () => agentView.openFile(),
   };
 
   const reporter = new Reporter({ context, probe, panels });
@@ -1068,7 +1113,13 @@ function activate(context) {
     if (id !== 'familiar.reportIssue') notify.step(`command:${id}`);
     return fn(...args);
   };
-  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, fn)));
+  const titles = new Map((((context.extension && context.extension.packageJSON) || {}).contributes || {}).commands?.map((c) => [c.command, c.title]) || []);
+  const guarded = (id, fn) => (AGENT_VIEW_COMMANDS.has(id) ? (...args) => {
+    if (!agentViewState.isOff()) return fn(...args);
+    if (id === 'familiar.attach') return continueInTerminal(...args);
+    return agentView.refuseIfOff(titles.get(id) || id);
+  } : fn);
+  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, guarded(id, fn))));
   context.subscriptions.push(
     ...panels.register(),
     ...Object.values(views),
@@ -1081,6 +1132,7 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(onConfigChanged),
     vscode.workspace.onDidChangeWorkspaceFolders(() => refreshAll()),
     vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); panels.refreshAll(); }),
+    agentView,
     { dispose: teardown },
   );
   removals.start().catch(() => undefined);

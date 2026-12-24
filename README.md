@@ -38,6 +38,19 @@
 
 You need Visual Studio Code 1.94 or newer and the [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in. Nothing else: no extra account, no server. It works next to the official Claude Code extension, which is optional.
 
+## Background sessions
+
+Familiar runs each chat of its panel as a Claude Code background session, the kind `claude agents` (agent view) lists. That is what lets a chat keep running after its tab closes, several run at once, and you chat and approve requests from the panel.
+
+They can be off: `disableAgentView` in a Claude Code settings file, the `CLAUDE_CODE_DISABLE_AGENT_VIEW` variable, managed settings from your organization, or a CLI older than 2.1.139. The **Background** section then says which, and who can change it.
+
+| | |
+|---|---|
+| **Still works** | Projects, Search, bookmarks and every transcript. **Open in Terminal** continues a chat as a normal `claude --resume` session; **New Session** opens in a terminal. |
+| **Needs them** | Sending from the chat panel, approval cards, Stop, Restart, Dismiss, Show Recent Output, Rename and moving a session. Each says why in one line. |
+| **Turn On** | Offered only when the switch is in your own `~/.claude/settings.json`. On your click Familiar writes `"disableAgentView": false` there and nothing else, after a backup (`settings.json.familiar-bak`). |
+| **Keep Them Off** | Remembered: the card shrinks to one line. **Familiar: Set Up Background Sessions** brings the choice back. |
+
 ## See it
 
 ![The Familiar side bar lists sessions with a status icon each: done, working, needs input and stopped. Stop, Kill and Delete buttons sit on the row under the pointer.](docs/assets/screenshots/sidebar.png)

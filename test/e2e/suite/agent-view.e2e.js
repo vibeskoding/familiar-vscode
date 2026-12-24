@@ -1,6 +1,6 @@
 'use strict';
 // Agent view off in a real VS Code window (fake CLI with the real CLI's refusals, fixtures/fake-claude.js): the Background card for each state,
-// a real click on its buttons (Turn On writes the user settings file, Keep Them Off writes nothing and is remembered, Set Up undoes it), every
+// a real click on its buttons (Turn On writes the user settings file, Keep It Off writes nothing and is remembered, Set Up undoes it), every
 // change picked up by the next poll without a restart, the chat tab's line with Continue in Terminal and Set up, and no command that throws,
 // spins or starts a background session while it is off. FAMILIAR_E2E_SHOTS names a folder that receives a screenshot of each state.
 const assert = require('node:assert/strict');
@@ -15,6 +15,8 @@ const { waitFor } = require('../lib/wait');
 
 const USER_FILE = path.join(session.fixture.configDir, 'settings.json');
 const LOCAL_FILE = path.join(session.fixture.configDir, 'settings.local.json');
+// The workspace folder's own file: the CLI reads it only when it runs there, so the home folder listing never shows it.
+const FOLDER_FILE = path.join(session.fixture.workspace, '.claude', 'settings.json');
 const USER_TEXT = '{\n  "model": "opus",\n  "disableAgentView": true\n}\n';
 const SHOTS = process.env.FAMILIAR_E2E_SHOTS;
 
@@ -26,6 +28,9 @@ const card = () => session.cdp().evaluate(() => {
   return {
     text: [...content.querySelectorAll('p')].map((p) => p.innerText.trim()).filter(Boolean),
     buttons: [...content.querySelectorAll('.monaco-button')].map((b) => b.innerText.trim()),
+    // A word that cannot wrap shows as a paragraph wider than the section (the 170 px sidebar of a small window).
+    clipped: [...content.querySelectorAll('p, .monaco-button')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.innerText.trim()),
+    width: content.clientWidth,
   };
 });
 
@@ -67,7 +72,7 @@ function setForced(value) {
 const backgroundCalls = () => session.callsSinceReset().map((c) => c.args).filter((a) => a.includes('--bg') || ['attach', 'stop', 'rm', 'respawn', 'logs'].includes(a[0]) || (a[0] === 'agents' && !a.includes('--json')));
 
 function clean() {
-  for (const file of [USER_FILE, `${USER_FILE}.familiar-bak`, LOCAL_FILE]) fs.rmSync(file, { force: true });
+  for (const file of [USER_FILE, `${USER_FILE}.familiar-bak`, LOCAL_FILE, FOLDER_FILE]) fs.rmSync(file, { force: true });
   setForced(undefined);
 }
 
@@ -80,7 +85,7 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
   afterEach(async (t) => {
     if (!t.passed) await session.screenshot(t.name);
     clean();
-    // Undo Keep Them Off, so the next test (and suite) starts from the default.
+    // Undo Keep It Off, so the next test (and suite) starts from the default.
     await vscode.commands.executeCommand('familiar.agentViewSetUp');
     await vscode.commands.executeCommand('familiar.refresh');
   });
@@ -89,15 +94,14 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
   it('turned off in the user settings: the card says why and what it gives; no poll writes the file; Turn On (a real click) writes only that key and the card goes away live', async () => {
     fs.writeFileSync(USER_FILE, USER_TEXT);
     await vscode.commands.executeCommand('familiar.refresh');
-    const shown = await cardSays('the offUser card', (c) => c.buttons.includes('Turn On Background Sessions'));
-    assert.match(shown.text[0], /Background sessions are off in your Claude Code user settings/);
-    assert.match(shown.text.join(' '), /With them on, chats keep running after their tab closes, several run at once, and you chat and approve in the Familiar panel\./);
-    assert.deepEqual(shown.buttons, ['Turn On Background Sessions', 'Keep Them Off']);
+    const shown = await cardSays('the offUser card', (c) => c.buttons.includes('Turn On Agent View'));
+    assert.deepEqual(shown.text, ['Agent view is off in your Claude Code user settings.', 'Turn it on to keep chats running after their tab closes.']);
+    assert.deepEqual(shown.buttons, ['Turn On Agent View', 'Keep It Off']);
     await shot('off-user');
     await session.settle(3);
     assert.equal(fs.readFileSync(USER_FILE, 'utf8'), USER_TEXT, 'nothing written without a click');
     assert.deepEqual(await session.rows('Background'), [], 'no error row');
-    await clickCardButton('Turn On Background Sessions');
+    await clickCardButton('Turn On Agent View');
     await waitFor('the user file to say false', () => JSON.parse(fs.readFileSync(USER_FILE, 'utf8')).disableAgentView === false || undefined);
     assert.deepEqual(JSON.parse(fs.readFileSync(USER_FILE, 'utf8')), { model: 'opus', disableAgentView: false });
     assert.equal(fs.readFileSync(`${USER_FILE}.familiar-bak`, 'utf8'), USER_TEXT);
@@ -105,27 +109,29 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
     await shot('on-again');
   });
 
-  it('Keep Them Off (a real click): writes nothing, the card shrinks to one line; Set Up brings it back; turning it off from outside is picked up live', async () => {
+  it('Keep It Off (a real click): writes nothing, the card shrinks to one line; Set Up brings it back; turning it off from outside is picked up live', async () => {
     await vscode.commands.executeCommand('familiar.refresh');
     await waitFor('the Background rows', async () => ((await session.rows('Background')) || []).length > 0 || undefined);
     fs.writeFileSync(USER_FILE, USER_TEXT);
     await vscode.commands.executeCommand('familiar.refresh');
-    await cardSays('the offUser card', (c) => c.buttons.includes('Keep Them Off'));
-    await clickCardButton('Keep Them Off');
-    const quiet = await cardSays('the quiet card', (c) => c.buttons.length === 1 && c.buttons[0] === 'Set Up Background Sessions');
+    await cardSays('the offUser card', (c) => c.buttons.includes('Keep It Off'));
+    await clickCardButton('Keep It Off');
+    const quiet = await cardSays('the quiet card', (c) => c.buttons.length === 1 && c.buttons[0] === 'Set Up Agent View');
     assert.equal(quiet.text.length, 1);
     assert.equal(fs.readFileSync(USER_FILE, 'utf8'), USER_TEXT);
     await shot('kept-off');
-    await clickCardButton('Set Up Background Sessions');
-    await cardSays('the full card again', (c) => c.buttons.includes('Turn On Background Sessions'));
+    await clickCardButton('Set Up Agent View');
+    await cardSays('the full card again', (c) => c.buttons.includes('Turn On Agent View'));
   });
 
   it('a state Familiar cannot change says who can, and offers no Turn On', async () => {
     const cases = [
-      ['off-managed', () => setForced('setting'), /Only an administrator can turn them on/, ['Keep Them Off']],
-      ['off-env', () => setForced('env'), /CLAUDE_CODE_DISABLE_AGENT_VIEW environment variable/, ['Keep Them Off']],
-      ['off-file', () => fs.writeFileSync(LOCAL_FILE, '{ "disableAgentView": true }\n'), /A Claude Code settings file turns background sessions off/, ['Open That File', 'Keep Them Off']],
-      ['old-cli', () => setForced('old'), /older than background sessions/, ['Refresh', 'Keep Them Off']],
+      // A refusal no readable file explains (the fake CLI stands for an MDM profile): the source is unknown, never "your organization".
+      ['off-unknown', () => setForced('setting'), /cannot find the setting/, ['Open User Settings', 'Refresh', 'Keep It Off']],
+      ['off-env', () => setForced('env'), /DISABLE_.?AGENT_.?VIEW variable turns agent view off/, ['Keep It Off']],
+      ['off-file', () => fs.writeFileSync(LOCAL_FILE, '{ "disableAgentView": true }\n'), /A Claude Code settings file turns agent view off/, ['Open That File', 'Keep It Off']],
+      ['off-folder', () => { fs.mkdirSync(path.dirname(FOLDER_FILE), { recursive: true }); fs.writeFileSync(FOLDER_FILE, '{ "disableAgentView": true }\n'); }, /A Claude Code settings file turns agent view off/, ['Open That File', 'Keep It Off']],
+      ['old-cli', () => setForced('old'), /older than agent view/, ['Refresh', 'Keep It Off']],
     ];
     for (const [name, make, first, buttons] of cases) {
       clean();
@@ -133,6 +139,8 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
       await vscode.commands.executeCommand('familiar.refresh');
       const shown = await cardSays(`the ${name} card`, (c) => first.test(c.text[0] || ''));
       assert.deepEqual(shown.buttons, buttons, name);
+      assert.deepEqual(shown.clipped, [], `${name}: nothing cut off at ${shown.width} px`);
+      assert.ok(shown.text.length <= 2, `${name}: one line why, one line gain`);
       await shot(name);
       assert.equal(fs.existsSync(USER_FILE), false, `${name}: no user file was written`);
     }
@@ -149,7 +157,7 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
         const slot = d.getElementById('ses-slot');
         return slot && !slot.hidden && slot.querySelector('.ses-slot-text') ? { text: slot.querySelector('.ses-slot-text').textContent, buttons: [...slot.querySelectorAll('.ses-button')].map((b) => b.textContent) } : null;
       });
-      assert.equal(line.text, 'Background sessions are off, so this chat cannot continue here.');
+      assert.equal(line.text, 'Agent view is off, so this chat cannot continue here.');
       assert.deepEqual(line.buttons, ['Continue in Terminal', 'Set up']);
       // A webview frame cannot be captured on its own: the whole window, with the tab in it.
       await shot('chat-tab');

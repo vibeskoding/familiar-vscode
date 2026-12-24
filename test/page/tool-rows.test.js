@@ -313,11 +313,12 @@ for (const width of WIDTHS) {
       for (const g of m.gaps) assert.ok(Math.abs(g.gap) <= 0.5, `the ${g.kind} row's pill ends ${g.gap} from the row end`);
       assert.ok(m.head, 'the group header counts the blocked call');
       assert.equal(m.head.count, 'rgb(225, 192, 141)');
-      assert.equal(m.card.cmd, 'rgb(28, 29, 30)');
-      assert.equal(m.card.edge, 'rgb(50, 51, 52)');
+      // docs/ui-standard.md section 7: a tool body is a code box, with the fill and the edge of a fenced block (textCodeBlock, widget border).
+      assert.equal(m.card.cmd, 'rgb(43, 43, 43)');
+      assert.equal(m.card.edge, 'rgb(69, 69, 69)');
       assert.equal(m.card.hook, 'rgb(40, 41, 42)');
-      assert.equal(m.card.diff, 'rgb(28, 29, 30)');
-      assert.equal(m.card.diffEdge, 'rgb(50, 51, 52)');
+      assert.equal(m.card.diff, 'rgb(43, 43, 43)');
+      assert.equal(m.card.diffEdge, 'rgb(69, 69, 69)');
       assert.equal(m.diff.add, 'rgb(34, 54, 43)');
       assert.equal(m.diff.del, 'rgb(57, 40, 39)');
       assert.equal(m.diff.word, 'rgb(43, 89, 61)');

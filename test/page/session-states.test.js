@@ -167,7 +167,7 @@ test('agent view off: the line says why, Continue in Terminal and Set up; kept o
   const { page, posted } = await open('ready', 1);
   try {
     await page.post(SESSION({ live: false, sendContinues: false, blocked: 'agentView' }));
-    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'Background sessions are off, so this chat cannot continue here.');
+    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'Agent view is off, so this chat cannot continue here.');
     const labels = await page.evaluate('[...document.querySelectorAll("#ses-slot .ses-button")].map((b) => b.textContent)');
     assert.deepEqual(labels, ['Continue in Terminal', 'Set up']);
     assert.equal(await sendState(page), 'true', 'Send is off, the box and its draft stay');

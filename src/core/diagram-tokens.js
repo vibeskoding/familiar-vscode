@@ -5,20 +5,12 @@
 // values of the `dg-` colours. The box and the drawing are measured from the reference (contract rows LC-279 to LC-284, dark, CSS px, +/- 1);
 // the separate panel is our own design (the reference shows only the glyph that opens it): "ours" below.
 const SIZES = Object.freeze({
-  // Box: 1 px border, radius 7, 30 above (the action band is inside it) and 21 below; the drawing is centred at its own size, never stretched.
+  // Box: a code box of the UI standard (docs/ui-standard.md section 7, 2026-12-25): its radius, and a header row with the actions at the right
+  // instead of an action band inside a 30 px top padding; the glyphs are the standard's 16. The drawing is centred at its own size, never stretched.
   'dg-border-width': '1px',
-  'dg-radius': '7px',
-  'dg-pad-top': '30px',
-  'dg-pad-bottom': '21px',
-  // Actions: centres 14 below the top; "Show source" 12 px underlined, its right edge 63 from the box edge; glyph boxes 13, centres 17 (copy)
-  // and 43 (expand) from it, so the buttons (24 for the target size) sit 5 from the edge, 2 apart, and the link 8 before the first glyph.
-  'dg-action-top': '2px',
-  'dg-action-right': '3px',
+  'dg-radius': 'var(--familiar-ui-radius)',
   'dg-action-gap': '2px',
-  'dg-link-gap': '5px',
-  'dg-link-size': '12px',
-  'dg-icon-size': '13px',
-  'dg-underline-offset': '3px',
+  'dg-icon-size': 'var(--familiar-ui-icon)',
   // The drawing: UI sans, a step under the chat's 14 px body text (owner, 2026-12-23), nodes with radius 4 and 1 px borders, 1 px edges.
   'dg-font-size': '13px',
   'dg-node-radius': '4px',
@@ -59,9 +51,10 @@ const SIZES = Object.freeze({
   // ---- The separate panel (ours) ----
   'dgv-bar-gap': '4px',
   'dgv-bar-pad': '6px',
-  'dgv-button-height': '24px',
-  'dgv-button-pad': '10px',
-  'dgv-button-radius': '4px',
+  // The buttons of the preview, image viewer and plan review tabs are the UI standard's (docs/ui-standard.md section 4).
+  'dgv-button-height': 'var(--familiar-ui-control-height)',
+  'dgv-button-pad': 'var(--familiar-ui-button-pad-x)',
+  'dgv-button-radius': 'var(--familiar-ui-control-radius)',
   'dgv-level-width': '52px',
   'dgv-stage-pad': '16px',
   'dgv-source-pad': '16px',

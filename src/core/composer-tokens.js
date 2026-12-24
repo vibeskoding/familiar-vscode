@@ -65,7 +65,7 @@ const SIZES = Object.freeze({
   'cmp-pop-ctx': '340px',
   'cmp-pop-gap': '6px',
   'cmp-pop-height': '447px',
-  'cmp-pop-radius': '10px',
+  'cmp-pop-radius': 'var(--familiar-ui-radius)',
   'cmp-row-height': '32px',
   'cmp-filter-height': '36px',
   'cmp-section-height': '26px',

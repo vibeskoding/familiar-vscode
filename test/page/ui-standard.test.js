@@ -66,6 +66,7 @@ async function open(width) {
   await page.post({ type: 'composer.session', ...composerSession() });
   await page.post(protocol.message('report.enabled', { on: true }));
   await page.frames();
+  page.stand = stand;
   return page;
 }
 
@@ -106,6 +107,36 @@ for (const width of [320, 600]) {
     }
   });
 
+  test(`at ${width}: fenced blocks, drawn formats and tool bodies are one box with one header row: label left, 24 px actions right`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.evaluate("(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded=false]')) g.click(); return true; })()");
+      await page.waitFor("document.querySelector('.row-line[data-act] .chev')", { what: 'the tool row' });
+      await page.evaluate("(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()");
+      await page.waitFor("document.querySelector('.row .block') && document.querySelector('figure.code .code-head') && document.querySelector('figure.rnd > .rnd-actions')", { what: 'the code surfaces' });
+      const m = await page.evaluate(`(() => {
+        const look = (q) => { const n = document.querySelector(q); const s = getComputedStyle(n); return [s.borderTopLeftRadius, s.borderTopColor, s.backgroundColor]; };
+        const head = (q) => { const h = document.querySelector(q); const r = h.getBoundingClientRect(); const lab = h.querySelector('.code-lang').getBoundingClientRect();
+          const buttons = [...h.querySelectorAll('.icon-button')].filter((b) => !b.hidden && b.getClientRects().length); const last = buttons[buttons.length - 1].getBoundingClientRect();
+          return { h: Math.round(r.height), label: Math.round(lab.left - r.left), end: Math.round(r.right - last.right), sizes: [...new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().width) + 'x' + Math.round(b.getBoundingClientRect().height)))] }; };
+        return { boxes: [look('figure.code'), look('figure.rnd'), look('.row .block')], fence: head('figure.code .code-head'), drawn: head('figure.rnd > .rnd-actions'), toggle: getComputedStyle(document.querySelector('figure.rnd .rnd-toggle')).textDecorationLine };
+      })()`);
+      assert.deepEqual(m.boxes[1], m.boxes[0], 'a drawn format has the box of a fenced block');
+      assert.deepEqual(m.boxes[2], m.boxes[0], 'a tool body has the box of a fenced block');
+      assert.equal(m.boxes[0][0], '8px');
+      for (const [name, g] of [['fenced block', m.fence], ['drawn format', m.drawn]]) {
+        assert.equal(g.h, 28, `${name}: the header row is 28 high`);
+        assert.ok(Math.abs(g.label - 12) <= 1, `${name}: the label 12 in (${g.label})`);
+        // The last button ends 8 from the edge, so its 16 glyph ends 12 from it, as the label starts 12 in.
+        assert.ok(Math.abs(g.end - 8) <= 1, `${name}: the last action 8 from the edge (${g.end})`);
+        assert.deepEqual(g.sizes, ['24x24'], `${name}: 24 px actions`);
+      }
+      assert.equal(m.toggle, 'none', 'Show source is a quiet action, not an underlined link');
+    } finally {
+      await page.close();
+    }
+  });
+
   test(`at ${width}: /rewind keeps its rail 8 from the numbers and 8 from the text, and its rows equal insets with a scrollbar and without`, { skip }, async () => {
     const page = await open(width);
     try {
@@ -123,6 +154,11 @@ for (const width of [320, 600]) {
         const title = await page.evaluate("(() => { const s = getComputedStyle(document.querySelector('.cv-layer .cv-title')); return [s.fontSize, s.fontWeight]; })()");
         assert.deepEqual(title, ['14px', '600'], 'the title role');
       }
+      await page.post({ type: 'transcript.rewindAsk', epoch: page.stand.session.epoch, item: 0, text: 'Fix the cookie.', later: 1, edits: true, ready: true });
+      await page.waitFor("document.querySelector('.rw-layer .rw-quote')", { what: 'the rewind confirmation' });
+      const quote = await insets(page, '.rw-layer .cv-dialog', '.rw-quote');
+      equal(quote, 'rewind confirmation');
+      assert.ok(quote.every(([l]) => Math.abs(l - 12) <= EPS), `the message 12 from the edge: ${JSON.stringify(quote)}`);
     } finally {
       await page.close();
     }
@@ -192,6 +228,42 @@ for (const width of [320, 600]) {
       const items = await insets(page, '.dgs-pop', '.dgs-item');
       equal(items, 'decisions');
       assert.ok(items.every(([l]) => Math.abs(l - 12) <= EPS), `items 12 from both edges: ${JSON.stringify(items)}`);
+    } finally {
+      await page.close();
+    }
+  });
+  test(`at ${width}: the session menu, History, the task list, Bookmarks and the queued-message editor keep equal insets`, { skip }, async () => {
+    const page = await open(width);
+    const click = (q) => page.evaluate(`document.querySelector(${JSON.stringify(q)}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })), true`);
+    try {
+      await click('#session-menu-button');
+      await page.waitFor("!document.getElementById('session-menu').hidden", { what: 'the menu' });
+      const menu = await insets(page, '#session-menu', '.smn-item');
+      equal(menu, 'session menu');
+      assert.ok(menu.every(([l]) => Math.abs(l - 6) <= EPS), `menu rows 6 from the edge: ${JSON.stringify(menu)}`);
+      await click('#session-menu-button');
+      await click('#history');
+      await page.waitFor("document.querySelectorAll('.history-option').length > 0", { what: 'the History rows' });
+      equal(await insets(page, '#history-pop', '.history-option'), 'History');
+      await click('#history');
+      await page.post({ type: 'transcript.todos', todos: [{ id: 'a', text: 'Read the code', active: '', state: 'done' }, { id: 'b', text: 'Fix it', active: 'Fixing it', state: 'active' }] });
+      await page.frames();
+      await click('#todo');
+      await page.waitFor("document.querySelectorAll('.todo-pop .todo-item').length === 2", { what: 'the task rows' });
+      equal(await insets(page, '.todo-pop', '.todo-item'), 'task list');
+      await click('#todo');
+      await click('#bookmark');
+      await page.post({ type: 'bookmarks.rows', scope: 'this', rev: 1, total: 2, rows: [{ ref: 'r1', first: 'The cookie had no SameSite', state: 'ok', title: 'Login fix', time: '10:02' }, { ref: 'r2', first: 'Added a test', state: 'ok', title: 'Login fix', time: '10:09' }] });
+      await page.waitFor("document.querySelectorAll('.bm-row').length === 2", { what: 'the bookmark rows' });
+      equal(await insets(page, '#pane', '.bm-row'), 'Bookmarks');
+      await click('#bookmark');
+      await page.post({ type: 'queue.items', items: [{ id: 'q1', text: 'held message', files: [] }] });
+      await page.waitFor("document.querySelector('.qi-edit')", { what: 'the queued item' });
+      await click('.qi-edit');
+      await page.waitFor("document.querySelector('.qi-dialog .qi-field')", { what: 'the editor' });
+      const field = await insets(page, '.qi-dialog', '.qi-field');
+      equal(field, 'queued-message editor');
+      assert.ok(field.every(([l]) => Math.abs(l - 12) <= EPS), `the field 12 from the edge: ${JSON.stringify(field)}`);
     } finally {
       await page.close();
     }

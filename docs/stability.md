@@ -98,7 +98,7 @@ Familiar sets these keys; you can read them in your own `when` clauses. A key ke
 | `familiar.expanded.background` | The Background view is in its expanded state |
 | `familiar.expanded.search` | The Search view is in its expanded state |
 | `familiar.agentViewOff` | Claude Code's background sessions (agent view) are known to be off; unknown counts as on |
-| `familiar.agentView` | Not a boolean: `unknown` (before the first listing), `on`, `offUser`, `offFile`, `offManaged`, `offEnv`, `old` or `gated`: what turns background sessions off |
+| `familiar.agentView` | Not a boolean: `unknown` (before the first listing), `on`, `offUser`, `offFile`, `offManaged`, `offUnknown`, `offEnv`, `old` or `gated`: what turns background sessions off |
 | `familiar.agentViewKeptOff` | The user chose Keep Them Off (Set Up undoes it) |
 <!-- public-interface:end -->
 

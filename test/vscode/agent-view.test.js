@@ -21,30 +21,40 @@ const REFUSAL = Object.freeze({
   other: 'Not logged in · Please run /login',
 });
 const USER_TEXT = '{\n  "model": "opus",\n  "disableAgentView": true,\n  "permissions": { "allow": ["Read"] }\n}\n';
-const FOLDER = __dirname;
+const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
+const BG_REFUSAL = "'--bg' is disabled by the 'disableAgentView' setting.";
 
-/** A window whose CLI answers the listing with `answer()` (a refusal key, or undefined for an empty list); every other call is recorded. */
-function windowWith(answer, { userText, globalState } = {}) {
+/**
+ * A window whose CLI answers the listing with `answer()` (a refusal key, or undefined for an empty list) and every other call with `other(args, cwd)`
+ * (default ''); each call is recorded with its folder. The window's one workspace folder is a scratch folder (`w.folder`).
+ */
+function windowWith(answer, { userText, globalState, other, trusted } = {}) {
   const { host } = require('../../src/core');
   const original = { run: host.run, homedir: os.homedir };
   const calls = [];
   const cache = path.resolve(__dirname, '..', '..', '.cache');
   fs.mkdirSync(cache, { recursive: true });
   const home = fs.mkdtempSync(path.join(cache, 'agent-view-home-'));
-  host.run = async (file, args) => {
+  const folder = path.join(home, 'work');
+  fs.mkdirSync(folder);
+  host.run = async (file, args, options = {}) => {
     calls.push(args);
-    const key = args.join(' ') === AGENTS ? answer() : undefined;
+    callCwds.push(options.cwd);
+    const key = args.join(' ') === AGENTS ? await answer() : undefined;
     if (key) throw Object.assign(new Error(REFUSAL[key]), { code: 1 });
-    return args.join(' ') === AGENTS ? '[]' : '';
+    if (args.join(' ') === AGENTS) return '[]';
+    return other ? other(args, options.cwd) : '';
   };
+  const callCwds = [];
   // The listing runs in the home folder, whose `.claude` files the CLI reads as project files: a scratch home, never the real one.
   os.homedir = () => home;
-  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [FOLDER], claudeInstalled: true, globalState });
+  // The Familiar panel's New Session (the fake turns the Claude Code panel hand-off on; it needs no agent view and is not under test here).
+  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath, 'familiar.officialPanel.enabled': false }, folders: [folder], claudeInstalled: true, globalState, trusted });
   const userFile = path.join(run.configDir, 'settings.json');
   if (userText !== undefined) fs.writeFileSync(userFile, userText);
   const contexts = () => new Map(run.fake.state.executed.filter(([id]) => id === 'setContext').map(([, key, value]) => [key, value]));
   return {
-    run, calls, userFile, contexts,
+    run, calls, userFile, contexts, home, folder,
     messages: (level) => run.fake.state.messages.filter((m) => !level || m.level === level),
     rows: (view) => run.fake.state.views[`familiar.${view}`].options.treeDataProvider.getChildren(),
     command: (id, ...args) => run.fake.vscode.commands.executeCommand(id, ...args),
@@ -105,12 +115,13 @@ test('Turn On refuses a file that is not plain JSON: nothing written, one line t
   const w = windowWith(() => 'setting', { userText: broken });
   try {
     w.refresh();
-    // The CLI ignores a broken file, so in real life it would be on; here the refusal stands for a managed source, so the state is managed.
-    await stateIs(w, 'offManaged');
+    // The CLI ignores a broken file, so in real life it would be on; here the refusal stands for a source Familiar cannot read: unknown, not managed.
+    await stateIs(w, 'offUnknown');
     await w.command('familiar.agentViewTurnOn');
     assert.equal(fs.readFileSync(w.userFile, 'utf8'), broken);
     assert.equal(fs.existsSync(`${w.userFile}.familiar-bak`), false);
-    assert.ok(w.messages('info').some((m) => /organization/.test(m.message)), 'it says who can change it');
+    assert.ok(w.messages('info').some((m) => /cannot find the setting/.test(m.message)), 'it says the source is not known');
+    assert.ok(!w.messages().some((m) => /organization|administrator/.test(m.message)), 'no blame without a managed document');
   } finally {
     w.cleanup();
   }
@@ -146,7 +157,7 @@ test('turned off by the environment variable or an old CLI: Turn On writes nothi
   }
 });
 
-test('Keep Them Off is remembered, writes no Claude Code file, and Set Up undoes it', async () => {
+test('Keep It Off is remembered, writes no Claude Code file, and Set Up undoes it', async () => {
   const w = windowWith(() => 'setting', { userText: USER_TEXT });
   try {
     w.refresh();
@@ -163,7 +174,7 @@ test('Keep Them Off is remembered, writes no Claude Code file, and Set Up undoes
   }
 });
 
-test('a window started with Keep Them Off chosen earlier shows the quiet card at once', async () => {
+test('a window started with Keep It Off chosen earlier shows the quiet card at once', async () => {
   const w = windowWith(() => 'setting', { userText: USER_TEXT, globalState: { [KEPT_OFF_KEY]: true } });
   try {
     w.refresh();
@@ -206,8 +217,8 @@ test('another failure (not logged in) keeps the error row and is not an agent vi
 
 test('with agent view off, every command that needs it says why in one line or runs the terminal alternative; none throws or starts a background session', async () => {
   const w = windowWith(() => 'setting', { userText: USER_TEXT });
-  const sessionId = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
-  const saved = { sessionId, cwd: FOLDER, title: 'Saved chat' };
+  const sessionId = SESSION_ID;
+  const saved = { sessionId, cwd: w.folder, title: 'Saved chat' };
   try {
     w.refresh();
     await stateIs(w, 'offUser');
@@ -219,7 +230,7 @@ test('with agent view off, every command that needs it says why in one line or r
       await assert.doesNotReject(w.command(id, { session: saved }), id);
       const said = w.messages('info').slice(before);
       assert.equal(said.length, 1, `${id}: one line`);
-      assert.match(said[0].message, /needs background sessions\. Background sessions are off in your Claude Code settings\.$/, id);
+      assert.match(said[0].message, /needs Claude Code's agent view\. Agent view is off in your Claude Code user settings\.$/, id);
       assert.deepEqual(said[0].items.slice(0, 1), ['Set Up'], id);
     }
     await w.command('familiar.attach', { session: saved });
@@ -233,16 +244,179 @@ test('with agent view off, every command that needs it says why in one line or r
   }
 });
 
-test('Keep Them Off: the refusals become a status line, with no notification to dismiss', async () => {
+test('Keep It Off: the refusals become a status line, with no notification to dismiss', async () => {
   const w = windowWith(() => 'setting', { userText: USER_TEXT, globalState: { [KEPT_OFF_KEY]: true } });
   try {
     w.refresh();
     await stateIs(w, 'offUser');
     const before = w.messages().length;
-    await w.command('familiar.rename', { session: { sessionId: '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f', cwd: FOLDER } });
+    await w.command('familiar.rename', { session: { sessionId: SESSION_ID, cwd: w.folder } });
     assert.equal(w.messages().length, before, 'no notification');
-    assert.ok(w.run.fake.state.status.some((s) => /Rename Session needs background sessions/.test(s)));
+    assert.ok(w.run.fake.state.status.some((s) => /Rename Session needs Claude Code's agent view/.test(s)));
   } finally {
     w.cleanup();
+  }
+});
+
+const terminalsOf = (w) => w.run.fake.state.terminals.map((t) => ({ args: t.options.shellArgs || [], cwd: t.options.cwd }));
+const bgCalls = (w) => w.calls.filter((a) => a.includes('--bg'));
+
+test('D1 off only in a workspace folder (its .claude/settings.json; the home listing works): the card names that file, New Session there opens a terminal, no --bg', async () => {
+  const w = windowWith(() => undefined, { userText: '{}\n' });
+  try {
+    fs.mkdirSync(path.join(w.folder, '.claude'));
+    const file = path.join(w.folder, '.claude', 'settings.json');
+    fs.writeFileSync(file, '{ "disableAgentView": true }\n');
+    w.refresh();
+    await stateIs(w, 'offFile');
+    assert.equal(w.contexts().get('familiar.agentViewOff'), true);
+    await w.command('familiar.newSession');
+    assert.deepEqual(bgCalls(w), [], 'no --bg that the CLI would refuse');
+    assert.equal(terminalsOf(w).filter((t) => t.cwd === w.folder).length, 1, 'one terminal in that folder');
+    await w.command('familiar.agentViewOpenFile');
+    const opened = w.run.fake.state.executed.filter(([id]) => id === 'vscode.open').at(-1);
+    assert.equal(opened && opened[1].fsPath, file, 'Open That File opens the folder\'s file');
+    await w.command('familiar.attach', { session: { sessionId: SESSION_ID, cwd: w.folder } });
+    assert.deepEqual(terminalsOf(w).at(-1).args.slice(-2), ['--resume', SESSION_ID], 'Open in Terminal continues the chat there');
+    fs.rmSync(file);
+    w.refresh();
+    await stateIs(w, 'on');
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('D1 a --bg refused in a folder whose files say nothing: one --bg, the draft says why and opens a terminal; New Session again goes to the terminal, no loop', async () => {
+  const w = windowWith(() => undefined, { userText: '{}\n', other: (args) => { if (args.includes('--bg')) throw Object.assign(new Error(BG_REFUSAL), { code: 1 }); return ''; } });
+  try {
+    w.refresh();
+    await stateIs(w, 'on');
+    await w.command('familiar.newSession');
+    await waitFor(() => terminalsOf(w).some((t) => t.cwd === w.folder), 'the terminal fallback');
+    assert.equal(bgCalls(w).length, 1);
+    await stateIs(w, 'offUnknown');
+    await w.command('familiar.newSession');
+    assert.equal(bgCalls(w).length, 1, 'the second New Session does not try --bg again');
+    assert.equal(terminalsOf(w).filter((t) => t.cwd === w.folder).length, 2);
+    assert.deepEqual(w.messages('error'), []);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('D2 the user settings file is a link into ~/dotfiles (the CLI follows it): offFile with Open That File, never "managed"; Turn On writes nothing through the link', async () => {
+  const w = windowWith(() => 'setting');
+  try {
+    const target = path.join(w.home, 'dotfiles', 'claude-settings.json');
+    fs.mkdirSync(path.dirname(target));
+    fs.writeFileSync(target, USER_TEXT);
+    fs.symlinkSync(target, w.userFile);
+    w.refresh();
+    await stateIs(w, 'offFile');
+    await w.command('familiar.agentViewTurnOn');
+    assert.equal(fs.readFileSync(target, 'utf8'), USER_TEXT, 'the linked file is untouched');
+    assert.equal(fs.lstatSync(w.userFile).isSymbolicLink(), true, 'the link stays a link');
+    assert.ok(!w.messages().some((m) => /organization|administrator/.test(m.message)));
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('D2 a user settings file with a byte order mark (the CLI reads it): offFile, not managed, and nothing written', async () => {
+  const bom = `\ufeff${USER_TEXT}`;
+  const w = windowWith(() => 'setting', { userText: bom });
+  try {
+    w.refresh();
+    await stateIs(w, 'offFile');
+    await w.command('familiar.agentViewTurnOn');
+    assert.equal(fs.readFileSync(w.userFile, 'utf8'), bom);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('D3 Turn On while a poll that read the old file is still running: no "still off" line, the card goes on', async () => {
+  let fileOff = true;
+  let slowMs = 0;
+  const w = windowWith(async () => {
+    const offAtStart = fileOff;
+    if (slowMs) await new Promise((r) => setTimeout(r, slowMs));
+    return offAtStart ? 'setting' : undefined;
+  }, { userText: USER_TEXT });
+  try {
+    w.refresh();
+    await stateIs(w, 'offUser');
+    slowMs = 400;
+    const poll = w.refresh();
+    await new Promise((r) => setTimeout(r, 30));
+    const before = w.messages('info').length;
+    const turnOn = w.command('familiar.agentViewTurnOn');
+    await waitFor(() => /"disableAgentView": false/.test(fs.readFileSync(w.userFile, 'utf8')), 'the write');
+    fileOff = false;
+    await Promise.all([poll, turnOn]);
+    await stateIs(w, 'on');
+    assert.deepEqual(w.messages('info').slice(before).map((m) => m.message), []);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('Keep It Off chosen in another window (the shared memento) reaches this window on its next poll', async () => {
+  const w = windowWith(() => 'setting', { userText: USER_TEXT });
+  try {
+    w.refresh();
+    await stateIs(w, 'offUser');
+    assert.equal(w.contexts().get('familiar.agentViewKeptOff'), false);
+    await w.run.context.globalState.update(KEPT_OFF_KEY, true); // what the other window wrote
+    w.refresh();
+    await waitFor(() => w.contexts().get('familiar.agentViewKeptOff') === true, 'the quiet card here too');
+    await w.run.context.globalState.update(KEPT_OFF_KEY, undefined);
+    w.refresh();
+    await waitFor(() => w.contexts().get('familiar.agentViewKeptOff') === false, 'the full card again');
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('D4 every agent view card is short: one line why, one line gain, then its buttons; no word wider than a 170 px sidebar can wrap', () => {
+  const { MANIFEST } = require('./fake-vscode');
+  const cards = MANIFEST.contributes.viewsWelcome.filter((w) => w.view === 'familiar.background' && /agentView/.test(w.when || ''));
+  assert.equal(cards.length, 9);
+  for (const card of cards) {
+    const lines = card.contents.split('\n');
+    const text = lines.filter((l) => !/^\[.+\]\(.+\)$/.test(l));
+    assert.ok(text.length <= 2, `${card.when}: ${text.length} text lines`);
+    for (const word of text.join(' ').split(/[\s\u200b]+/)) assert.ok(word.length <= 18, `${card.when}: "${word}" cannot wrap`);
+    assert.ok(text.every((l) => l.length <= 100), card.when);
+    if (card.when !== '!familiar.agentViewOff') assert.match(text.join(' '), /agent view/i, `${card.when} names agent view`);
+  }
+});
+
+test('trust is decided per folder: a folder outside the workspace, or any folder of an untrusted window, is never read; the home state applies there', async () => {
+  const offFile = '{ "disableAgentView": true }\n';
+  const av = () => require('../../src/vscode/agent-view');
+  const w = windowWith(() => undefined, { userText: '{}\n' });
+  try {
+    const outside = path.join(w.home, 'elsewhere');
+    fs.mkdirSync(path.join(outside, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(outside, '.claude', 'settings.json'), offFile);
+    w.refresh();
+    await stateIs(w, 'on');
+    assert.deepEqual(await av().offAt(outside), { state: 'on' }, 'not read: outside every workspace folder');
+    fs.mkdirSync(path.join(w.folder, '.claude'));
+    fs.writeFileSync(path.join(w.folder, '.claude', 'settings.json'), offFile);
+    assert.equal((await av().offAt(w.folder)).state, 'offFile', 'read: inside the trusted workspace (true positive)');
+  } finally {
+    w.cleanup();
+  }
+  const u = windowWith(() => undefined, { userText: '{}\n', trusted: false });
+  try {
+    fs.mkdirSync(path.join(u.folder, '.claude'));
+    fs.writeFileSync(path.join(u.folder, '.claude', 'settings.json'), offFile);
+    u.refresh();
+    await stateIs(u, 'on');
+    assert.deepEqual(await av().offAt(u.folder), { state: 'on' }, 'Restricted Mode: the folder\'s own files are not read');
+  } finally {
+    u.cleanup();
   }
 });

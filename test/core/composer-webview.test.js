@@ -318,7 +318,7 @@ test('the context popover: figures left, Compact now beside them, the bar under,
     const hint = t.el('pop').querySelectorAll('.cmp-compact-hint')[0];
     return { label: button.textContent, state: button.getAttribute('data-state'), off: button.getAttribute('aria-disabled'), busy: button.getAttribute('aria-busy') || '', hint: hint.textContent, described: button.getAttribute('aria-describedby') === hint.getAttribute('id'), glyph: button.children[0].getAttribute('class') };
   };
-  assert.deepEqual(state(), { label: 'Compact now', state: 'ready', off: 'false', busy: '', hint: 'Summarises the conversation so far to free up context. The session goes on from the summary.', described: true, glyph: 'icon' });
+  assert.deepEqual(state(), { label: 'Compact now', state: 'ready', off: 'false', busy: '', hint: 'Summarises the conversation to free up context.', described: true, glyph: 'icon' });
   assert.equal(t.page.active, t.el('pop').querySelectorAll('.cmp-compact-button')[0], 'the first open focuses the button');
   t.el('pop').querySelectorAll('.cmp-compact-button')[0].emit('click');
   assert.equal(t.posted('composer.compact').length, 1);
@@ -380,7 +380,7 @@ test('auto-compact window: the size in effect and where from; Auto and the prese
   assert.match(winText(t), /In effect: Auto, tuned for the model/);
   assert.deepEqual(options(t).map((o) => o.textContent), ['Auto', '200k', '400k', '600k', '1M']);
   assert.deepEqual(pressed(t), ['Auto'], 'nothing saved: Auto is what applies');
-  assert.match(winText(t), /saved for Haiku 5\.5 in your user settings, where \/autocompact saves it/);
+  assert.match(winText(t), /Saved for Haiku 5\.5 in your user settings, as \/autocompact does/);
   options(t)[2].emit('click');
   assert.deepEqual(t.posted('composer.compactWindow'), [{ type: 'composer.compactWindow', size: '400k' }]);
   assert.equal(t.el('pop').querySelectorAll('.cmp-win-status')[0].textContent, 'Saving…');

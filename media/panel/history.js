@@ -1,7 +1,7 @@
 'use strict';
 // Familiar chat panel, webview side: the History popover (contract FC-HDR-10), a list of the messages of THIS chat. A search field and a
 // list under the title row; it is a combobox: the focus stays in the field, Up and Down move the highlighted row, Enter jumps to the message,
-// Escape closes and gives the focus back to where it was (the History button, or the message box when Find opened the popover).
+// Escape closes and gives the focus back to the History button, or, when Find (the keybinding) opened the popover, to where it was.
 // With no words the list holds the user's own messages, newest first; with words it holds the user's messages and the assistant's
 // replies that contain them, each with a "You" or "AI" marker and a snippet with the hit marked.
 // The host owns the index and the search (the page holds only pages of the transcript): this page sends the words typed, the number of rows it
@@ -28,6 +28,7 @@
   let shownQuery = '';
   let asked = 0;
   let more = false;
+  /** What had the focus when the keybinding opened the popover; undefined when the History button did. */
   let origin;
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -167,10 +168,11 @@
 
   const popup = { isOpen: () => isOpen, close: () => close(false), contains: (node) => el.pop.contains(node) || el.button.contains(node) };
 
-  function open() {
+  /** `from` is where the focus goes back to; without it, the History button. */
+  function open(from) {
     // A modal popup makes the rest of the panel inert: History would open behind it, with no focus.
     if (el.button.closest('[inert]')) return;
-    origin = document.activeElement;
+    origin = from;
     bridge.opened(popup);
     isOpen = true;
     rows = [];
@@ -187,7 +189,6 @@
     bridge.post('history.open');
   }
 
-  /** Where the focus was when the popover opened, else the History button. */
   function returnFocus() {
     const usable = origin && origin !== document.body && origin.isConnected && !origin.closest('[hidden], [inert]');
     (usable ? origin : el.button).focus();
@@ -219,10 +220,14 @@
     const msg = event.data;
     if (!isObject(msg) || msg.v !== bridge.protocol) return;
     if (msg.type === 'history') show(msg);
-    else if (msg.type === 'history.toggle') (isOpen ? close(true) : open());
+    else if (msg.type === 'history.toggle') (isOpen ? close(true) : open(document.activeElement));
   });
 
-  el.button.addEventListener('click', () => (isOpen ? close(true) : open()));
+  el.button.addEventListener('click', () => {
+    origin = undefined;
+    if (isOpen) close(true);
+    else open();
+  });
   el.search.addEventListener('input', () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => bridge.post('history.query', { query: el.search.value }), DEBOUNCE_MS);

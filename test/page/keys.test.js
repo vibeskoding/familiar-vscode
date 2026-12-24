@@ -200,6 +200,33 @@ test('History opened from the message box gives the focus back to the box, on a 
   }
 });
 
+test('History opened by its button gives the focus back to the button, whatever had the focus before (FC-HDR-10)', { skip }, async () => {
+  const page = await open();
+  try {
+    const active = () => page.evaluate('document.activeElement.id');
+    const click = () => page.evaluate("document.getElementById('history').click(), true");
+    // A click that moves no focus itself (assistive technology, a script): the message box still has it when History opens.
+    await page.evaluate("document.getElementById('cmp-text').focus(), true");
+    await click();
+    await press(page, '#history-search', { key: 'Escape' });
+    assert.equal(await active(), 'history');
+    // Opened by the button and closed by the key: the button still takes the focus.
+    await page.evaluate("document.getElementById('cmp-text').focus(), true");
+    await click();
+    await page.post({ type: 'history.toggle' });
+    await page.frames();
+    assert.equal(await active(), 'history');
+    // Opened by the key and closed by the button: the focus stays on the button the user just used.
+    await page.evaluate("document.getElementById('cmp-text').focus(), true");
+    await page.post({ type: 'history.toggle' });
+    await page.frames();
+    await click();
+    assert.equal(await active(), 'history');
+  } finally {
+    await page.close();
+  }
+});
+
 test('the History toggle does nothing while a modal popup keeps the page', { skip }, async () => {
   const page = await open();
   try {

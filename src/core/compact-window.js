@@ -111,13 +111,28 @@ function decide({ layers, model, env }) {
 }
 
 /**
+ * The settings the window and the auto-compact switch are read from: `{ files, managed }`, the user and project files (command-data.js
+ * `settingsFiles`: project files only when `trusted`) and the managed documents of `managedDir`. One read serves both. Reads only; never throws. O(files).
+ */
+async function readSources({ configDir, cwd, trusted = false, managedDir }) {
+  const [files, managed] = await Promise.all([data.settingsFiles({ configDir, cwd, trusted }).catch(() => []), managedDocs(managedDir).catch(() => [])]);
+  return { files, managed };
+}
+
+/** `sources` as layers highest first, `{ scope, json }`: the managed documents (the last first: a later one wins), then local, project, user. O(files). */
+function layersOf({ files = [], managed = [] }) {
+  const own = ['local', 'project', 'user'].map((scope) => files.find((f) => f.scope === scope)).filter(Boolean);
+  return [...managed.slice().reverse().map((json) => ({ scope: 'managed', json })), ...own.map(({ scope, json }) => ({ scope, json }))];
+}
+
+/**
  * The window in effect for the session's model (`rawModel` as the transcript names it) in `cwd`: managed settings of `platform` (or `managedDir`), the
  * project's files when `trusted`, the user file of `configDir`, and `env` (the host's own CLAUDE_CODE_AUTO_COMPACT_WINDOW; the session's environment is not
  * read). Reads only; never throws. O(files).
  */
-async function inEffect({ configDir, cwd, trusted = false, rawModel, env, platform = process.platform, managedDir = MANAGED_DIRS[platform] }) {
+async function inEffect({ configDir, cwd, trusted = false, rawModel, env, platform = process.platform, managedDir = MANAGED_DIRS[platform], sources }) {
   const model = canonicalModel(rawModel);
-  const [files, managed] = await Promise.all([data.settingsFiles({ configDir, cwd, trusted }).catch(() => []), managedDocs(managedDir).catch(() => [])]);
+  const { files, managed } = sources || await readSources({ configDir, cwd, trusted, managedDir });
   const layers = [{ scope: 'managed', windows: managedWindows(managed, model) }];
   for (const scope of ['local', 'project', 'user']) {
     const file = files.find((f) => f.scope === scope);
@@ -126,15 +141,21 @@ async function inEffect({ configDir, cwd, trusted = false, rawModel, env, platfo
   return decide({ layers, model, env });
 }
 
-/**
- * The context figures of the ring against the window in effect: a window smaller than the model's context replaces the limit, so the share reads "how
- * close to compacting". Auto keeps the model's context: the CLI's tuned window is not reported to a companion **[UNVERIFIED]**. O(1).
- */
-function limitFor(tokens, window, rawModel) {
-  if (!tokens || !window || !Number.isInteger(window.value)) return tokens;
+/** The model's context in tokens: the catalogue's window for `rawModel`, never below the limit the session reports. Undefined without figures. O(1). */
+function contextOf(tokens, rawModel) {
+  if (!tokens) return undefined;
   const known = models.resolve(rawModel || '');
-  const context = known && known.window ? Math.max(known.window, tokens.limit) : tokens.limit;
-  return { ...tokens, limit: Math.min(window.value, context) };
+  return known && known.window ? Math.max(known.window, tokens.limit) : tokens.limit;
+}
+
+/**
+ * The context figures of the ring against the window in effect: while the CLI compacts by itself (`on`, compact-switch.js), a window smaller than the
+ * model's context replaces the limit, so the share reads "how close to compacting". With auto-compact off nothing compacts, so the limit stays the
+ * model's context. Auto keeps the model's context: the CLI's tuned window is not reported to a companion **[UNVERIFIED]**. O(1).
+ */
+function limitFor(tokens, window, rawModel, on = true) {
+  if (!on || !tokens || !window || !Number.isInteger(window.value)) return tokens;
+  return { ...tokens, limit: Math.min(window.value, contextOf(tokens, rawModel)) };
 }
 
 /** The `compactWindow` field of `composer.session` (composer-protocol.js WINDOW): the sizes the user file holds as the command writes them. O(1). */
@@ -197,4 +218,4 @@ async function save({ configDir, model, value }) {
 /** A window as the CLI's command takes it (composer-logic.js `windowArg`). */
 const commandArg = logic.windowArg;
 
-module.exports = { AUTO, MIN_WINDOW, MAX_WINDOW, PRESETS, MANAGED_DIRS, isWindow, parseSize, envWindow, canonicalModel, windowsIn, managedDocs, managedWindows, decide, inEffect, payloadOf, limitFor, render, changed, save, commandArg };
+module.exports = { AUTO, MIN_WINDOW, MAX_WINDOW, PRESETS, MANAGED_DIRS, isWindow, parseSize, envWindow, canonicalModel, windowsIn, managedDocs, managedWindows, decide, readSources, layersOf, inEffect, payloadOf, contextOf, limitFor, render, changed, save, commandArg };

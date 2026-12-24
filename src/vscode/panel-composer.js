@@ -15,6 +15,7 @@ const messageCopy = require('../core/message-copy');
 const { splitImageMentions } = require('../core/message-images');
 const claudeSettings = require('../core/claude-settings');
 const compactWindow = require('../core/compact-window');
+const compactSwitch = require('../core/compact-switch');
 const autoCompact = require('../core/auto-compact');
 const { isWaiting } = require('../core/input-channel');
 const { createClaims } = require('../core/auto-compact-claims');
@@ -246,6 +247,7 @@ class PanelComposer {
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.compactWindow', (e, msg) => this.setCompactWindow(e, msg))
+      .on('composer.autoCompact', (e, msg) => this.setAutoCompact(e, msg.on))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('composer.closeScreen', (e) => this.closeScreen(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
@@ -571,11 +573,17 @@ class PanelComposer {
     if (payload.ultracode === null && typeof composer.flags.ultracode === 'boolean') payload.ultracode = composer.flags.ultracode;
     payload.ttlSetting = composer.flags.promptCacheTtl || null;
     payload.ttlLocked = session.cacheTtlLocked(process.env);
-    // The auto-compact window for this model and where it comes from; the ring's share follows a window of a known size. Only the host's own variable is read.
-    const window = await compactWindow.inEffect({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd), rawModel, env: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, managedDir: this.managedDir });
+    // The auto-compact window for this model, whether the CLI compacts by itself, and where each is decided, from one read of the same files; the ring's
+    // share follows a window of a known size only while auto-compact is on. Only the host's own variables are read, never the session's.
+    const sources = await compactWindow.readSources({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd), managedDir: this.managedDir });
     if (this.disposed || entry.disposed || !entry.ready) return;
+    const window = await compactWindow.inEffect({ rawModel, env: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, sources });
+    const layers = compactWindow.layersOf(sources);
+    const auto = compactSwitch.decide({ layers, env: process.env });
+    const context = compactWindow.contextOf(payload.tokens, rawModel);
     payload.compactWindow = compactWindow.payloadOf(window);
-    payload.tokens = compactWindow.limitFor(payload.tokens, window, rawModel);
+    payload.autoCompact = compactSwitch.payloadOf({ state: auto, window, context, override: compactSwitch.overrideOf({ layers, env: process.env }) });
+    payload.tokens = compactWindow.limitFor(payload.tokens, window, rawModel, auto.on);
     if (!holder) composer.takeover = false;
     await this.readHeld(composer, sessionId, holder, holderAgeMs === undefined ? maxAgeMs : holderAgeMs);
     if (this.disposed || entry.disposed || !entry.ready) return;
@@ -1488,6 +1496,22 @@ class PanelComposer {
       if (facts.working) await this.queueVisible(entry, `/${line}`);
       else await this.runCommand(entry, line);
     }
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /**
+   * Turn On or Turn Off of the context popover: `autoCompactEnabled` written to the user settings by the hardened writer (backup, atomic, other keys
+   * kept, a file that is not plain JSON or a link out of the config folder refused), as the CLI's `/config` toggle does, only on that click and only
+   * when the user file decides (the session's facts say `canToggle`) and the state differs. The CLI reloads its settings files while it runs
+   * (settings.md, "When edits take effect", read 2026-12-25). The page is answered with `composer.autoCompactResult`, then the footer is read again.
+   */
+  async setAutoCompact(entry, on) {
+    const auto = (this.state(entry).facts || {}).autoCompact;
+    if (!auto || !auto.canToggle || auto.on === on) return;
+    const result = await claudeSettings.write({ configDir: this.configDir, key: compactSwitch.SETTING, value: on });
+    const failure = result.ok ? '' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
+    if (failure) this.note(entry, failure);
+    this.panels.post(entry, panelProtocol.message('composer.autoCompactResult', { on, ok: result.ok, text: failure ? copy(failure) : '' }));
     this.refresh(entry).catch(NOOP);
   }
 

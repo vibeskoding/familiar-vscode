@@ -82,6 +82,8 @@ const INBOUND = Object.freeze({
   // The auto-compact window the user picked or typed (`auto`, `400k`, `250000`): the host reads it again with compact-window.js `parseSize` before it saves.
   // `apply` also types `/autocompact <size>` into the live session, which applies it to that session now.
   'composer.compactWindow': { size: { string: 40 }, apply: { optional: 'boolean' } },
+  // Turn On or Turn Off of the context popover: the host writes `autoCompactEnabled` in the user settings only when that file decides it (compact-switch.js).
+  'composer.autoCompact': { on: 'boolean' },
   'composer.terminal': {},
   // Close the screen a slash command left open; the host reads the screen before it sends Esc.
   'composer.closeScreen': {},
@@ -105,6 +107,12 @@ const WINDOW = {
   override: { nullable: { enum: WINDOW_SOURCES } }, writable: 'boolean',
 };
 
+/** Whether the CLI compacts by itself (compact-switch.js `payloadOf`): where that is decided, the variable that turns it off, whether Familiar may switch it, what 100 % of the ring is and where it compacts. */
+const AUTO_COMPACT = {
+  on: 'boolean', source: { enum: WINDOW_SOURCES }, name: { nullable: { enum: ['DISABLE_COMPACT', 'DISABLE_AUTO_COMPACT'] } }, canToggle: 'boolean',
+  scale: { enum: ['window', 'context'] }, at: { nullable: { int: [1, 1e9] } },
+};
+
 /** Host to webview. The `object` entries are built by the host from its own tables. */
 const OUTBOUND = Object.freeze({
   // The view of a command: `rows` of a section and `buttons` carry `action`, the number the page posts back; the host owns what it does.
@@ -125,7 +133,7 @@ const OUTBOUND = Object.freeze({
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeAny: { optional: 'boolean' }, modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
     effortAsk: { optional: { nullable: { shape: { level: { string: 20 }, state: { enum: ['applying', 'queued'] } } } } },
-    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', compactQueued: { optional: 'boolean' }, compactWindow: { optional: { nullable: { shape: WINDOW } } }, ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
+    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', compactQueued: { optional: 'boolean' }, compactWindow: { optional: { nullable: { shape: WINDOW } } }, autoCompact: { optional: { nullable: { shape: AUTO_COMPACT } } }, ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   // The header's folder (the session's directory as the host wants it shown: the parent and the last name, the absolute path for the tooltip) and its git tags
@@ -151,6 +159,8 @@ const OUTBOUND = Object.freeze({
   'composer.cacheTtlResult': { ttl: { enum: ['5m', '1h'] }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
   // The outcome of one `composer.compactWindow`: the size as the page sent it, whether the user settings hold it now, and the sentence to show.
   'composer.compactWindowResult': { size: { string: 40 }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
+  // The outcome of one `composer.autoCompact`: the state asked for, whether the user settings hold it now, and the sentence of a failure.
+  'composer.autoCompactResult': { on: 'boolean', ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.

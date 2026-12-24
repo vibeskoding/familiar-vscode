@@ -192,6 +192,7 @@ const COPY = Object.freeze({
   'trn.scrollEnd': 'Jump to latest',
   'trn.send.sending': 'Sending…',
   'trn.send.queued': 'Sent, waiting for the agent',
+  'trn.send.unrecorded': 'Ran. The CLI keeps no record of it',
   'trn.send.failed': 'Not sent',
   // The held queue above the box: one item per message that waits for the end of the turn.
   'queue.aria': 'Queued messages',
@@ -269,6 +270,7 @@ const COPY = Object.freeze({
   'trn.compactNow.hint': 'Summarises the conversation so far to free up context, then you can send again',
   'trn.compacting': 'Compacting conversation…',
   'trn.live': 'Reply being written',
+  'trn.live.table': 'Writing a table…',
   'trn.compact.show': 'Show the summary',
   'trn.compact.hide': 'Hide the summary',
   'trn.unsupported': 'Unsupported item: {kind}',

@@ -79,6 +79,7 @@ Familiar writes into a session only what you type or pick. Details: [privacy](ht
 - [Session status icons](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/status-icons.md): what each bullet colour and shape means
 - [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md), [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md) and [changelog](CHANGELOG.md)
 - [Support](SUPPORT.md), [security](SECURITY.md), [contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md). Bugs and ideas: [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues)
+- Also from the Familiar family: [Familiar Paste](https://github.com/vibeskoding/familiar-vscode-paste), one paste key for text and screenshots in the terminal ([Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar-paste))
 
 ## Report a problem
 

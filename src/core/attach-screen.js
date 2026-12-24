@@ -12,7 +12,7 @@ const MAX_PENDING_BYTES = 256 * 1024;
 const KILL_MS = 3000;
 
 class AttachScreen {
-  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null)`; `onStatus(count)` with the status line's token counter while one shows; `onEnd()` once, when the process ends on its own or the reader gives up. */
+  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null, held)` (`held`: the text stops before a table still being drawn); `onStatus(count)` with the status line's token counter while one shows; `onEnd()` once, when the process ends on its own or the reader gives up. */
   constructor({ launch, Terminal, cwd, onReply, onStatus, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
     this.launch = launch;
     this.Terminal = Terminal;
@@ -62,7 +62,7 @@ class AttachScreen {
       if (count !== null) this.onStatus(count);
       const reply = parseReply(rows, this.term.cols, this.lines, textWidth);
       if (reply) this.lines = reply.lines;
-      this.onReply(reply ? reply.text : null);
+      this.onReply(reply ? reply.text : null, Boolean(reply && reply.held));
     } catch {
       this.end();
     }

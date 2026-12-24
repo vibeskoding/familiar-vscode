@@ -81,3 +81,19 @@ test('no cap on the number of tracked messages and no age limit on a queued one:
   assert.equal(changes.filter((c) => c[0] === 'm1' && c[1] === 'failed').length, 1, 'a Sending one still does after 15 s');
 });
 
+
+test('Unrecorded settles a Sending or Queued message like Sent: it stops waiting and cannot be retried; a settled or unknown id is ignored', () => {
+  const { tracker, changes } = setup();
+  assert.equal(STATES.UNRECORDED, 'unrecorded');
+  tracker.start('a', { text: '/rename x', queued: true, sessionId: 's' });
+  tracker.start('b', { text: '/color red', sessionId: 's' });
+  tracker.unrecorded('a');
+  tracker.unrecorded('b');
+  assert.deepEqual(changes, [['a', 'queued'], ['b', 'sending'], ['a', 'unrecorded'], ['b', 'unrecorded']]);
+  assert.deepEqual(tracker.pending(), []);
+  assert.equal(tracker.retry('a'), undefined);
+  tracker.unrecorded('a');
+  tracker.unrecorded('nope');
+  tracker.failed('a');
+  assert.equal(changes.length, 4);
+});

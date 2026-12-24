@@ -598,6 +598,14 @@ body.vscode-high-contrast .pinned-bar {
   margin-top: 0;
 }
 
+/* A table the screen still draws is not shown half made: one quiet line stands for it (screen-tables.js). */
+.tx-live[data-held]::after {
+  content: attr(data-held);
+  display: block;
+  margin-top: var(--familiar-tx-para-gap);
+  color: var(--familiar-muted);
+}
+
 .md > :first-child {
   margin-top: 0;
 }

@@ -440,7 +440,7 @@ class PanelDigest {
     if (!dg) return;
     for (const [key, local] of dg.local) {
       if (local.clientId !== clientId) continue;
-      dg.local.set(key, { ...local, state: state === 'failed' ? 'failed' : state === 'queued' ? 'queued' : state === 'sent' ? 'sent' : 'sending' });
+      dg.local.set(key, { ...local, state: state === 'failed' ? 'failed' : state === 'queued' ? 'queued' : state === 'sent' || state === 'unrecorded' ? 'sent' : 'sending' });
       this.publish(entry);
     }
   }

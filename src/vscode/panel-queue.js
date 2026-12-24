@@ -11,7 +11,7 @@ const { createClaims } = require('../core/auto-compact-claims');
 const panelProtocol = require('../core/panel-protocol');
 const protocol = require('../core/composer-protocol');
 const { SendQueue, mergeSaved, savedView } = require('../core/send-queue');
-const { isWaiting } = require('../core/input-channel');
+const { isWaiting, turnRunning } = require('../core/input-channel');
 const { NOOP } = require('./lifecycle');
 
 /** The Memento key of `{ session id: [items] }`. */
@@ -33,12 +33,6 @@ const CHECK_MS = 300;
 const CHECK_AGE_MS = 500;
 
 const isCommand = (text) => text.trim().startsWith('/');
-
-/**
- * True while a turn runs, which is when the CLI would take a message into it. The job's `state` says so: a session whose turn has ended but that still
- * runs background tasks or agents reads `state: done, status: busy` (observed with CLI 2.1.348, 2026-12-22); the CLI is then at its prompt.
- */
-const turnRunning = (row) => (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' : row.state === 'working');
 
 class PanelQueue {
   /** `composer` is the PanelComposer; `timers` and `clock` are test seams. */

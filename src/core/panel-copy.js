@@ -192,6 +192,7 @@ const COPY = Object.freeze({
   'trn.scrollEnd': 'Jump to latest',
   'trn.send.sending': 'Sending…',
   'trn.send.queued': 'Sent, waiting for the agent',
+  'trn.send.unrecorded': 'Ran. The CLI keeps no record of it',
   'trn.send.failed': 'Not sent',
   // The held queue above the box: one item per message that waits for the end of the turn.
   'queue.aria': 'Queued messages',

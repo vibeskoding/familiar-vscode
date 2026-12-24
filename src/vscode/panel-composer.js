@@ -881,12 +881,14 @@ class PanelComposer {
     const entry = this.panels.entries.get(sessionId);
     if (entry) {
       const pending = this.state(entry).pending.get(clientId);
+      // Unrecorded is settled like Sent: the CLI took it, and no transcript item will come for it.
+      const settled = state === 'sent' || state === 'unrecorded';
       if (pending) {
         pending.state = state;
         // The pasted images stay on disk after the message is Sent: the message names them with `@path`, and the session may read them again.
-        if (state === 'sent') this.state(entry).pending.delete(clientId);
+        if (settled) this.state(entry).pending.delete(clientId);
       }
-      if (state === 'sent') this.queue.seen(entry, clientId);
+      if (settled) this.queue.seen(entry, clientId);
       if (state === 'failed') notify.record('send.failed');
       // Not sent: the message goes back above the box with its actions instead of a bubble that can only be retried.
       if (state !== 'failed' || !this.queue.unconfirmed(entry, clientId)) this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));

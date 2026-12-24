@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- Chat panel: a command the CLI runs at once during a turn and keeps no record of (`/rename`, `/color`, `/effort`, `/model` and the like) no longer stays at the bottom as "Sent, waiting for the agent": its bubble says "Ran. The CLI keeps no record of it" and goes; a command the CLI really queued still says it waits, until its record shows. A waiting message also settles once the turn ends while background agents keep the session busy, and the live reply preview no longer shows the summary of a thinking block (with "· summary") as reply text.
 - Background view: **Remove from Group** is shown only for a session that is in a group, not for one listed under Ungrouped.
 - The "needs input" notice appears once per wait in one window only (the one you are in, else the one with the session's tab), never while the tab is in front of you, and its button shows the tab where it already is, in another window too (Go to Window); a click after the wait ended opens nothing new.
 - A session never gets a second chat tab: opening it from the list, Search, Switch Session or the "needs input" notification shows the tab it already has, also a tab a window reload restored that was not looked at yet, and the tab of its job after its id changed; a second tab that exists already closes and the other one is shown.

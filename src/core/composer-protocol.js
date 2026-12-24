@@ -41,7 +41,7 @@ const MAX_CARET = MAX_SEND_CHARS;
 const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
 const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
 const PR_STATES = STATUSES;
-const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
+const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'unrecorded', 'failed']);
 /** Why Send cannot continue a session that is not running (session-state.js `resumeBlock`). */
 const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untrusted', 'agentView', 'agentViewKept']);
 

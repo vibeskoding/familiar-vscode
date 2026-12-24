@@ -31,7 +31,12 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
       if (bytes === frames.KEYS.enter) world.row.waitingFor = undefined;
       if (bytes.startsWith(`${ESC}[200~`)) {
         const text = bytes.slice(6, -(6 + 1));
-        if (world.accept(text, log.writes.length) && !(world.dialogNoRecord && text.startsWith('/'))) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: text.startsWith('/') ? `<command-name>${text.split(' ')[0]}</command-name>` : text } });
+        // During a turn the CLI holds a typed command in its queue and writes a queue entry for it; one it runs at once (/rename) writes only records
+        // without a time stamp (CLI 2.1.357). Either way the command's own record comes later, if ever.
+        const midTurn = /^[/!]/.test(text) && world.row && world.row.state === 'working';
+        if (midTurn && world.runsAtOnce) world.records.push({ type: 'custom-title', customTitle: text, sessionId: SID });
+        else if (midTurn) world.records.push({ type: 'queue-operation', operation: 'enqueue', timestamp: iso(clock.t), sessionId: SID, content: text });
+        else if (world.accept(text, log.writes.length) && !(world.dialogNoRecord && text.startsWith('/'))) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: text.startsWith('/') ? `<command-name>${text.split(' ')[0]}</command-name>` : text } });
         if ((world.dialogOnPaste || world.dialogNoRecord) && world.row && world.row.state !== 'working' && text.startsWith('/')) world.row.waitingFor = 'dialog open';
       }
     },
@@ -1749,5 +1754,75 @@ test('a dialog of a send is shown in the user\'s own attach; the hidden one the 
   assert.equal(own.shown[0].hidden, true, 'the send still holds its attach');
   assert.equal(log.shown, 0);
   assert.ok(reads < 30);
+  channel.dispose();
+});
+
+// ---------- commands the CLI runs during a turn without a record (owner's report, 2026-12-25) ----------
+
+test('a command the CLI runs at once during a turn (/rename, /color, /effort, /model) is Unrecorded at once: it never stays waiting', async () => {
+  for (const text of ['/rename familiar-vscode-paste', '/rename dev/vk/familiar-vscode-paste', '/color red', '/effort high', '/model sonnet']) {
+    const { channel, log, world, clock } = setup({ state: 'working', registry: new Set(['color', 'effort', 'model']) });
+    world.runsAtOnce = true;
+    const result = await channel.send(SID, text, { clientId: 'r1' });
+    assert.equal(result.status, 'sent', text);
+    assert.deepEqual(log.deliveries, [['r1', 'sending'], ['r1', 'queued'], ['r1', 'unrecorded']], text);
+    assert.deepEqual(log.writes, [paste(text)], `${text}: written once`);
+    assert.equal(channel.tracking, false, `${text}: no poll is kept for it`);
+    // The reminder the CLI writes at the end of the turn is no item of the user: nothing settles twice.
+    world.records.push({ type: 'user', isMeta: true, rowSource: 'local', timestamp: iso(clock.t), message: { content: '<system-reminder>named</system-reminder>' } });
+    await channel.poll();
+    assert.deepEqual(channel.drawn(SID, [{ k: 'notice', variant: 'command', name: text.split(' ')[0], detail: text.split(' ').slice(1).join(' '), id: 'n1', i: 0, ts: clock.t }]), [], `${text}: no drawn item claims it`);
+    assert.equal(log.deliveries.length, 3, text);
+    channel.dispose();
+  }
+});
+
+test('a command the CLI queues behind the turn stays Queued while the turn runs, and its record at the end of the turn makes it Sent', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  assert.equal((await channel.send(SID, '/compact', { clientId: 'c1' })).status, 'queued');
+  assert.deepEqual(log.deliveries, [['c1', 'sending'], ['c1', 'queued']]);
+  world.row.row = { state: 'working', status: 'busy' };
+  clock.t += 60000;
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['c1', 'queued'], 'still in the CLI\'s queue while the turn runs');
+  world.records.push({ type: 'system', subtype: 'local_command', uuid: 'l1', timestamp: iso(clock.t), content: '<command-name>/compact</command-name><command-args></command-args>' });
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['c1', 'sent']);
+  assert.equal(channel.tracking, false);
+  channel.dispose();
+});
+
+test('once the turn ends, background agents that keep the job busy do not keep a Queued message: a message is Not sent, a command Unrecorded', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  assert.equal((await channel.send(SID, 'later', { clientId: 'q1' })).status, 'queued');
+  assert.equal((await channel.send(SID, '/compact', { clientId: 'c1' })).status, 'queued');
+  // The turn ended; two background agents still run, so the listing reads busy and the panel's state says working.
+  world.row.row = { state: 'done', status: 'busy' };
+  clock.t += 10000;
+  await channel.poll();
+  assert.deepEqual(log.deliveries.filter(([, state]) => state !== 'sending' && state !== 'queued'), [], 'not before QUEUE_STALE_MS');
+  clock.t += 10000;
+  await channel.poll();
+  assert.deepEqual(log.deliveries.slice(-2), [['q1', 'failed'], ['c1', 'unrecorded']]);
+  assert.equal(channel.tracking, false);
+  assert.equal((await channel.retry('c1')).status, 'unknown', 'a command is never written a second time');
+  channel.dispose();
+});
+
+test('a message adopted after a reload settles the same way: by its record, or once the turn has ended', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.row.row = { state: 'working', status: 'busy' };
+  channel.adopt(SID, 'a1', '/rename x', clock.t - 60000);
+  channel.adopt(SID, 'a2', '/model sonnet', clock.t - 60000);
+  await channel.poll();
+  assert.deepEqual(log.deliveries, [['a1', 'queued'], ['a2', 'queued']], 'kept while the turn runs');
+  world.records.push({ type: 'system', subtype: 'local_command', uuid: 'l2', timestamp: iso(clock.t), content: '<command-name>/model</command-name><command-args>sonnet</command-args>' });
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['a2', 'sent']);
+  world.row.row = { state: 'done', status: 'busy' };
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['a1', 'unrecorded']);
+  assert.equal(channel.tracking, false);
   channel.dispose();
 });

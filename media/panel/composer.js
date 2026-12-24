@@ -1975,9 +1975,10 @@
   /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
   function showDelivery(clientId, state, text) {
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
-    if (state === 'sent' || state === 'queued') boundHope();
+    const settled = state === 'sent' || state === 'unrecorded';
+    if (settled || state === 'queued') boundHope();
     else if (state === 'failed') endHope(true);
-    if (state === 'sent') {
+    if (settled) {
       pending.delete(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
     } else if (state === 'failed' && !unsent.some((u) => u.clientId === clientId)) unsent = [...unsent, { clientId, text }];

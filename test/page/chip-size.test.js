@@ -3,7 +3,8 @@
 // ratios of the owner's screens (1, 1.5, 1.8 = 1.5 with window zoom 1) and 2: (1) the ink height of the lowercase letters inside a chip is at most that of
 // the same letters outside it (the fit aims at 0.87; whole-pixel rows allow 0.8 to 1, a very small x-height stops at 0.87em); (2) the chip box is no taller than the line's text box and its
 // horizontal padding is at most 2 px; (3) the paragraph's line pitch is the same with and without chips. The same size in em and the same box hold in a
-// heading, a table cell and the decisions popover. Heights of letters are read from the pixels of a screenshot. Skipped when no browser is found.
+// heading, a table cell and the decisions popover. The chip font is at most 0.87em; only where 0.87em would draw an x-height below 0.85 of the body's (a
+// screen that snaps an x-height to whole pixels, Windows with Consolas) may it be up to 1em (owner, 2026-12-24), never drawn taller than the text. Heights of letters are read from the pixels of a screenshot. Skipped when no browser is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -33,6 +34,30 @@ const LOWERCASE = 'acemnorsuvwxz'; // letters with no ascender, descender or dot
 const OWNER_SENTENCE = (code) => `punya argumen ${code('workingClock')} dan ${code('digestBlock')} rusak, dan satu case lagi yang cukup panjang untuk pindah ke baris kedua di panel.`;
 const MIN_INK_SHARE = 0.8;
 const MAX_PAD_X = 2;
+const MAX_EM = 0.87;
+const MAX_EM_SNAPPED = 1;
+const MIN_X_SHARE = 0.85; // FC-CODE-01
+
+/** In the page: the x-height that code at MAX_EM would draw, as a share of the body text's, measured on a canvas as the product and FC-CODE-01 measure it. */
+const SHARE_AT_MAX_EM = `(() => {
+  const md = [...document.querySelectorAll('.md')].pop();
+  const ctx = document.createElement('canvas').getContext('2d');
+  const x = (family, size) => { ctx.font = size + 'px ' + family; const m = ctx.measureText('x'); return m.actualBoundingBoxAscent + m.actualBoundingBoxDescent; };
+  const body = getComputedStyle(md);
+  const size = parseFloat(body.fontSize);
+  return x(getComputedStyle(md.querySelector('code.inline')).fontFamily, ${MAX_EM} * size) / x(body.fontFamily, size);
+})()`;
+
+const emLimit = (shareAtMaxEm) => (shareAtMaxEm < MIN_X_SHARE ? MAX_EM_SNAPPED : MAX_EM);
+
+function assertSizeCap(chipSize, bodySize, shareAtMaxEm, label) {
+  const limit = emLimit(shareAtMaxEm);
+  assert.ok(chipSize <= limit * bodySize + 1e-9, `the chip font is at most ${limit} of the body font (${MAX_EM}em draws ${shareAtMaxEm.toFixed(3)} of its x-height): ${label}`);
+}
+
+function assertNeverTaller(m, label) {
+  assert.ok(m.chip <= m.body + 1e-9, `never taller than the body text: ${label}`);
+}
 
 test.before(async () => {
   if (skip) return;
@@ -116,10 +141,10 @@ for (const dpr of [1, 1.5, 1.8, 2]) {
         const label = `${font.name} at ${dpr}: body ink ${m.body.toFixed(2)}, chip ink ${m.chip.toFixed(2)}, chip size ${m.g.chipSize} against body ${m.g.bodySize}, box ${m.g.chip.h} against text box ${m.g.word.h}`;
         t.diagnostic(label);
         assert.ok(m.body > 4, `the body letters have ink: ${label}`);
-        assert.ok(m.chip <= m.body + 1e-9, `never taller than the body text: ${label}`);
+        assertNeverTaller(m, label);
         // A face with a very small x-height stops at the size cap instead.
         assert.ok(m.chip >= MIN_INK_SHARE * m.body || m.g.chipSize >= 0.87 * m.g.bodySize - 0.25, `still readable beside it: ${label}`);
-        assert.ok(m.g.chipSize <= 0.87 * m.g.bodySize + 1e-9, `the chip font is at most 0.87 of the body font: ${label}`);
+        assertSizeCap(m.g.chipSize, m.g.bodySize, await page.evaluate(SHARE_AT_MAX_EM), label);
         // An inline chip is as high as its font's content area (owner, 2026-12-23: it flows as text); a face with a tall one may stand 1 px over.
         assert.ok(m.g.chip.h <= m.g.word.h + 1, `the chip box is taller than the text box: ${label}`);
         assert.ok(m.g.padX <= MAX_PAD_X, `horizontal padding ${m.g.padX}`);
@@ -140,13 +165,17 @@ const chipsOf = (selector) => `[...document.querySelectorAll(${JSON.stringify(se
   const textBox = probe.getBoundingClientRect().height;
   probe.remove();
   const s = getComputedStyle(c);
-  return { em: parseFloat(s.fontSize) / parseFloat(around.fontSize), box: c.getBoundingClientRect().height, textBox, family: s.fontFamily };
+  const ctx = document.createElement('canvas').getContext('2d');
+  const ink = (style, text) => { ctx.font = style.fontSize + ' ' + style.fontFamily; const m = ctx.measureText(text); return m.actualBoundingBoxAscent + m.actualBoundingBoxDescent; };
+  const taller = Object.entries(${JSON.stringify(SHAPES)}).filter(([, text]) => ink(s, text) > ink(around, text)).map(([shape]) => shape);
+  return { em: parseFloat(s.fontSize) / parseFloat(around.fontSize), box: c.getBoundingClientRect().height, textBox, family: s.fontFamily, taller };
 })`;
 
-function assertFitted(chips, where) {
+function assertFitted(chips, where, limit) {
   assert.ok(chips.length > 0, `${where}: a chip is drawn`);
   for (const c of chips) {
-    assert.ok(c.em <= 0.87 + 1e-3, `${where}: ${c.em} em`);
+    assert.ok(c.em <= limit + 1e-3, `${where}: ${c.em} em, at most ${limit}`);
+    assert.deepEqual(c.taller, [], `${where}: glyphs drawn taller than the text around them`);
     assert.ok(c.box <= c.textBox + 1, `${where}: box ${c.box} against text box ${c.textBox}`);
     assert.match(c.family, /Droid Sans Mono/, `${where}: the editor font`);
   }
@@ -156,14 +185,40 @@ test('chip size: the same fit in a heading, a table cell and the decisions popov
   const page = await open(1.8, '# Heading `code` here\n\n| a | b |\n|---|---|\n| `cell` | x |');
   try {
     await useEditorFont(page, EDITOR_FONTS[0].css);
-    assertFitted(await page.evaluate(chipsOf('.md h1 code.inline')), 'heading');
-    assertFitted(await page.evaluate(chipsOf('.md td code.inline')), 'table cell');
+    // The product fits one em value to the body text and every chip takes it, so the limit is decided on the body text.
+    const limit = emLimit(await page.evaluate(SHARE_AT_MAX_EM));
+    assertFitted(await page.evaluate(chipsOf('.md h1 code.inline')), 'heading', limit);
+    assertFitted(await page.evaluate(chipsOf('.md td code.inline')), 'table cell', limit);
     await page.evaluate("document.getElementById('decisions').hidden = false, document.getElementById('decisions').click(), true");
     await page.waitFor("document.querySelector('.dgs-pop') && !document.querySelector('.dgs-pop').hidden", { what: 'the popover' });
     const row = { key: 'd:1', kind: 'decision', n: 1, text: 'Use `fix-overlap` now', choice: 'the `em` size', evidence: 'CLAUDE.md:42', undoable: true, section: 'decided', state: 'open', at: Date.now(), rev: 'a0.1', msg: 'a0', canSend: true };
     await page.post(protocol.message('digest.items', { rows: [row], scanning: false }));
     await page.waitFor("document.querySelector('.dgs-pop code.inline')", { what: 'the row' });
-    assertFitted(await page.evaluate(chipsOf('.dgs-pop code.inline')), 'decisions popover');
+    assertFitted(await page.evaluate(chipsOf('.dgs-pop code.inline')), 'decisions popover', limit);
+  } finally {
+    await page.close();
+  }
+});
+
+test('chip size: a chip drawn too large fails these checks', { skip }, async () => {
+  const page = await open(1);
+  try {
+    await useEditorFont(page, EDITOR_FONTS[0].css);
+    const drawnAt = async (em) => {
+      await page.evaluate(`(() => { for (const c of document.querySelectorAll('.md code.inline')) c.style.fontSize = '${em}em'; return true; })()`);
+      await page.frames();
+      return measure(page, 1);
+    };
+    const [readable, snapped] = [0.875, 0.75]; // the x-height share MAX_EM draws: at or above the floor, and below it
+    const between = await drawnAt(0.9);
+    assert.throws(() => assertSizeCap(between.g.chipSize, between.g.bodySize, readable, '0.9em'), /at most 0\.87/);
+    assertSizeCap(between.g.chipSize, between.g.bodySize, snapped, '0.9em');
+    const over = await drawnAt(1.02);
+    assert.throws(() => assertSizeCap(over.g.chipSize, over.g.bodySize, snapped, '1.02em'), /at most 1 /);
+    const huge = await drawnAt(1.3);
+    assert.throws(() => assertNeverTaller(huge, '1.3em'), /never taller/);
+    const chips = await page.evaluate(chipsOf('.md p code.inline'));
+    assert.throws(() => assertFitted(chips.map((c) => ({ ...c, em: MAX_EM })), '1.3em', MAX_EM_SNAPPED), /drawn taller/);
   } finally {
     await page.close();
   }

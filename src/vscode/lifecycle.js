@@ -85,6 +85,14 @@ class Loop {
     return this.current;
   }
 
+  /** Run now, or once more after the current run; resolves when that later run ends, never with the current one. */
+  triggerNext() {
+    if (!this.running || this.life.disposed) return this.trigger();
+    this.again = true;
+    // The current run's end starts the queued one (afterRun) before its promise settles, so `current` is then the queued run.
+    return this.current.then(() => this.current);
+  }
+
   async execute() {
     try {
       await this.task();

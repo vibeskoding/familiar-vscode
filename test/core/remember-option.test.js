@@ -84,5 +84,6 @@ test('2.1.357: on the captured screens, only the rows seen to hold on the real C
     prefix: '2 Yes, and don’t ask again for: python3 * [local]',
     compound: "2 Yes, and don't ask again for python3 -c 'print(1)' and node -e 'console.log(2)' commands in /w/compound",
     outside: null,
+    planCode: null,
   });
 });

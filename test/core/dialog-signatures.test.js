@@ -126,7 +126,7 @@ test('2.1.357: each captured dialog matches its own call, with the option number
   const numbers = Object.fromEntries(Object.keys(NEWER).map((screen) => [screen, newer(screen) && newer(screen).options.map((o) => o.n).join('')]));
   assert.deepEqual(numbers, {
     bash: '1234', read: '123', fetch: '123', write: '123', plan: '123', question: '123', bashml: '1234', subagent: '1234', prefix: '1234',
-    compound: '1234', outside: '1234',
+    compound: '1234', outside: '1234', planCode: '123',
   });
 });
 
@@ -139,4 +139,13 @@ test('2.1.357: no screen matches the call of another screen, as the session\'s o
   }
   const sub = { ...NEWER.subagent.call };
   assert.equal(matchDialog(NEWER.subagent.rows, NEWER.subagent.cols, sub, { cwd: '/w/subagent' }), undefined, 'a sub-agent\'s dialog is not the session\'s own');
+});
+
+test('a plan whose first line holds code in backticks matches the screen, which draws it without them; another word in it does not', () => {
+  const { call } = NEWER.planCode;
+  assert.match(call.input.plan, /^# Plan: rename `old\.txt` to `new\.txt`\n/);
+  assert.equal(newer('planCode').request, '# Plan: rename `old.txt` to `new.txt`');
+  for (const plan of ['# Plan: rename `old.txt` to `newer.txt`', '# Plan: rename `old.txt` to `new.txt', '# Plan: rename ``old.txt`` to new.txt now']) {
+    assert.equal(newer('planCode', { ...call, input: { plan } }), undefined, plan);
+  }
 });

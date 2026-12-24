@@ -133,8 +133,8 @@ function titled(text, title, fromAgent) {
   return fromAgent ? text.startsWith(title) && FROM_AGENT.test(text.slice(title.length)) : text === title;
 }
 
-/** A plan's first line as the dialog renders it: no heading or bold marks. */
-const rendered = (line) => line.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').trim();
+/** A plan's first line as the dialog renders it: no heading or bold marks, and code without its pair of backticks. */
+const rendered = (line) => line.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/`([^`]+)`/g, '$1').trim();
 
 function plan(rows, cols, call) {
   const first = String((call.input || {}).plan || '').split(/\r\n|\r|\n/).map((l) => l.trim()).find(Boolean);

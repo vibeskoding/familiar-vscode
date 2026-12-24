@@ -623,13 +623,18 @@ class TranscriptSession {
     return { uuid: ix.uuid[ix.recordsOf(i)[0]], raw, later, sameLater, edits };
   }
 
-  /** The user's prompts of the current branch, newest first: `[{ item, text }]`, for the /rewind list. O(bytes of the prompts). */
+  /**
+   * The user's prompts of the current branch, newest first: `[{ item, text, at }]`, for the /rewind list; `at` is the record's time in ms, or
+   * undefined when the record has none. O(bytes of the prompts).
+   */
   async prompts() {
     const out = [];
-    for (let i = this.index.size - 1; i >= 0; i -= 1) {
-      if (this.index.entries[i].kind !== E.USER) continue;
+    const ix = this.index;
+    for (let i = ix.size - 1; i >= 0; i -= 1) {
+      if (ix.entries[i].kind !== E.USER) continue;
       const text = await this.textOf(i);
-      if (text !== undefined) out.push({ item: i, text });
+      const at = ix.time[ix.recordsOf(i)[0]];
+      if (text !== undefined) out.push({ item: i, text, at: at > 0 ? at : undefined });
     }
     return out;
   }

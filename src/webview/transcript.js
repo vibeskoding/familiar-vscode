@@ -922,6 +922,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'command.view'(msg) {
       commandView.show(msg);
     },
+    'command.loading'(msg) {
+      commandView.loading(msg);
+    },
     'transcript.rewindResult'(msg) {
       rewindDialog.result(msg);
     },

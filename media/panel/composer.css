@@ -1334,7 +1334,7 @@ body.vscode-high-contrast .cmp-box {
 
 /* Under the working line (a quiet row, its room around its 13 px text counted): the turn-end gap to the first held message. */
 .working + .qi-list {
-  padding-block-start: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-target-min) - var(--familiar-tx-quiet-size)) / 2);
+  padding-block-start: calc(var(--familiar-tx-turn-end-gap) - (var(--familiar-tx-row-pitch) - var(--familiar-tx-quiet-size)) / 2);
 }
 
 .qi-list[hidden] {

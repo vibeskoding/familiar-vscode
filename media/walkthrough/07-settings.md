@@ -1,6 +1,6 @@
 ## Make it yours
 
-Familiar has 26 settings. The ones worth a look:
+Familiar has 27 settings. The ones worth a look:
 
 - **Approval cards** for terminal sessions (`familiar.cards.terminalSessions`) and for requests already waiting (`familiar.cards.keyAnswers`): on by default.
 - **Claude Code panel hand-off** (`familiar.officialPanel.enabled`): off by default.

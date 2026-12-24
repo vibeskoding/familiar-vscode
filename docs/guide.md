@@ -210,6 +210,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
 | `familiar.contextRing.threshold` | `0` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
+| `familiar.chatLineHeight` | `1.4` | 1.2 to 1.8 | Line height of the chat panel's text as a multiple of its font size; the gaps between paragraphs, list items, tool rows, messages and turns follow it, font sizes stay. Open panels follow at once |
 
 ## Privacy and data
 

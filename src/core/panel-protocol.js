@@ -256,6 +256,9 @@ const OUTBOUND = Object.freeze({
   diff: { diff: { nullable: 'object' } },
   // The session folder and the user's home, for showing a path relative to them (the page never resolves a path), sent with the transcript and when the folder changes.
   'file.paths': { cwd: { optional: PATH }, home: { optional: PATH }, multiCursor: { optional: { enum: ['alt', 'ctrlCmd'] } } },
+  // The chat line height (setting `familiar.chatLineHeight`) in hundredths of the font size, sent when the setting changes; the page takes a value out of
+  // 120 to 180 as the default (line-height.js `normalize`).
+  'panel.lineHeight': { percent: { int: [0, 1000] } },
   'file.stat': { results: { array: { shape: { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } } }, max: MAX_PATHS_PER_MESSAGE } },
   'file.notice': { kind: { enum: ['missing', 'pending', 'refused'] }, path: PATH },
   title: { title: { string: MAX_TITLE_CHARS } },

@@ -43,6 +43,8 @@ function hookOfLastStart() {
 const newestSession = () => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.filter((r) => r.state === 'blocked').pop();
 // The cards are drawn in their own region (`#crd`, card-html.js), above the composer; it is hidden while there is none.
 const cardText = (page) => page.inner((d) => d.getElementById('crd').innerText);
+/** The answered requests: lines in the popup of the composer's approvals button, never above the composer. */
+const historyText = (page) => page.inner((d) => (d.getElementById('crd').hidden ? d.getElementById('crd-history').textContent : ''));
 
 /** Windows builds no approval hook, so a started session gets no settings file (src/core/hook-settings.js). */
 const options = process.platform === 'win32' ? { skip: 'the approval hook is not available on Windows' } : needs('e2', 'e3', 'e4', 'e5', 'e7');
@@ -126,7 +128,7 @@ describe('Chat panel: approval cards (E5)', options, () => {
     const written = await waitFor('the decision file', decision);
     assert.equal(JSON.parse(written).hookSpecificOutput.decision.behavior, 'allow');
     hookTakesDecision();
-    await waitFor('the collapsed line', async () => /Allowed once/.test(await cardText(page)));
+    await waitFor('the line in the popup, and no card above the composer', async () => /Allowed once/.test(await historyText(page)));
     assert.equal(fs.readFileSync(file, 'utf8'), 'const a = 2;\n', 'the panel never edits the file itself: the agent does, after the hook answers');
   });
 
@@ -141,6 +143,6 @@ describe('Chat panel: approval cards (E5)', options, () => {
     const written = await waitFor('the decision file', decision);
     assert.equal(JSON.parse(written).hookSpecificOutput.decision.behavior, 'deny');
     hookTakesDecision();
-    await waitFor('the collapsed line', async () => /Denied/.test(await cardText(page)));
+    await waitFor('the line in the popup, and no card above the composer', async () => /Denied/.test(await historyText(page)));
   });
 });

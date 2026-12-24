@@ -12,6 +12,7 @@ const logic = require('./card-logic');
 const permissionRules = require('./permission-rules');
 const { copy } = require('./card-copy');
 const { dirParts } = require('./header-dir');
+const { visibleLine } = require('./visible-text');
 
 /**
  * A request whose input text is longer than this is drawn as a large card: the head and the tail of the text, how many characters are
@@ -41,6 +42,8 @@ const STEP = /^\s*(?:\d{1,3}[.)])\s+\S/;
 const PENDING_STATES = Object.freeze(['pending', 'sending', 'notSent', 'checking', 'unconfirmed']);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const lines = (value) => value.split(/\r\n|\r|\n/);
+/** `value` as a one-line label of a card: cut at `max`, every hidden or controlling character shown as a token, none dropped. */
+const oneLine = (value, max) => text.cleanDisplay(visibleLine(value), max);
 
 /** Milliseconds since the epoch in a card id (the hook's start time). */
 const idMs = (id) => Math.floor(Number(id.split('-')[0]) / 1e6);
@@ -148,7 +151,7 @@ function headTail(value) {
 const inputChars = (toolInput) => JSON.stringify(toolInput).length;
 
 /** `folder` as the card shows it: `~/…` under the home folder, as the header does. */
-function shownFolder(folder, home) {
+function folderLabel(folder, home) {
   const parts = dirParts(folder, { home });
   return parts ? `${parts.parent}${parts.name}` : folder;
 }
@@ -176,11 +179,11 @@ function permissionBody(request, folders, home) {
   if (command !== undefined) body.title = copy('card.cmd.title');
   else if (edit) {
     const preview = editPreview(toolName, toolInput);
-    body.title = copy('card.edit.title', { file: text.cleanDisplay(nodePath.basename(target), TITLE_CHARS) || target });
+    body.title = copy('card.edit.title', { file: oneLine(nodePath.basename(target), TITLE_CHARS) || target });
     body.preview = { rows: preview.rows, more: preview.more };
     body.partial = preview.partial;
-    body.meta = { file: text.cleanDisplay(nodePath.basename(target), TITLE_CHARS), folder: text.cleanDisplay(shownFolder(nodePath.dirname(target), home), TITLE_CHARS), added: copy('card.edit.added', { n: preview.added }) };
-  } else body.title = copy('card.tool.title', { tool: text.cleanDisplay(toolName, 60) });
+    body.meta = { file: oneLine(nodePath.basename(target), TITLE_CHARS), folder: oneLine(folderLabel(nodePath.dirname(target), home), TITLE_CHARS), added: copy('card.edit.added', { n: preview.added }) };
+  } else body.title = copy('card.tool.title', { tool: oneLine(toolName, 60) });
   body.risks = risk.risks({ toolName, toolInput, cwd: request.cwd, folders });
   body.edit = edit;
   if (large) {
@@ -223,7 +226,7 @@ function build({ id, request, folders = [], home = os.homedir() }) {
   const raw = () => {
     const shown = headTail(JSON.stringify(request.toolInput, null, 2));
     card.kind = 'permission';
-    card.subject = text.cleanDisplay(request.toolName, SUBJECT_CHARS);
+    card.subject = oneLine(request.toolName, SUBJECT_CHARS);
     card.large = shown.hidden ? { hidden: shown.hidden } : undefined;
     card.view = { title: copy('card.raw.title'), input: shown.shown, fields: [], partial: false, canOpen: true, risks: [], options: RAW_OPTIONS };
     return card;
@@ -231,7 +234,7 @@ function build({ id, request, folders = [], home = os.homedir() }) {
   if (kind === 'permission') {
     const body = permissionBody(request, folders, home);
     card.large = body.large;
-    card.subject = text.cleanDisplay(body.input, SUBJECT_CHARS);
+    card.subject = oneLine(body.input, SUBJECT_CHARS);
     card.view = { title: body.title, input: body.input, fields: body.fields, preview: body.preview, meta: body.meta, partial: body.partial === true, canOpen: body.edit || body.large !== undefined, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit, request.always) };
     return card;
   }
@@ -239,8 +242,8 @@ function build({ id, request, folders = [], home = os.homedir() }) {
     const questions = normalizeQuestions(request.toolInput);
     if (!questions) return raw();
     card.questions = questions;
-    card.subject = text.cleanDisplay(questions[0].question, SUBJECT_CHARS);
-    card.view = { title: text.cleanDisplay(questions[0].header || questions[0].question, TITLE_CHARS), questions };
+    card.subject = oneLine(questions[0].question, SUBJECT_CHARS);
+    card.view = { title: oneLine(questions[0].header || questions[0].question, TITLE_CHARS), questions };
     return card;
   }
   const plan = typeof request.toolInput.plan === 'string' ? request.toolInput.plan : '';
@@ -249,7 +252,7 @@ function build({ id, request, folders = [], home = os.homedir() }) {
   const all = lines(plan);
   if (plan.length > MAX_INPUT_CHARS) card.large = { hidden: Math.max(1, plan.length - all.slice(0, PLAN_LINES).reduce((n, l) => n + l.length, 0)) };
   const title = steps === undefined ? copy('card.plan.title') : `${copy('card.plan.title')} · ${copy('card.plan.steps', { n: steps })}`;
-  card.subject = text.cleanDisplay(all.find((l) => l.trim()) || '', SUBJECT_CHARS);
+  card.subject = oneLine(all.find((l) => l.trim()) || '', SUBJECT_CHARS);
   card.view = { title, plan: { rows: all.slice(0, PLAN_LINES), more: Math.max(0, all.length - PLAN_LINES) } };
   return card;
 }
@@ -276,7 +279,7 @@ function outcomeText(card) {
  * A card with no single request: what the session has open, in full, one block per call headed by the agent that made it. It offers nothing.
  */
 function notice({ id, sessionId, calls }) {
-  const input = calls.map((c) => `${c.agent ? `${copy('card.asker', { name: text.cleanDisplay(c.agent, TITLE_CHARS) })}\n` : ''}${text.cleanDisplay(c.name, TITLE_CHARS)}: ${visibleText(risk.rawCommand(c.name, c.input) || JSON.stringify(c.input, null, 2))}`).join('\n\n');
+  const input = calls.map((c) => `${c.agent ? `${copy('card.asker', { name: oneLine(c.agent, TITLE_CHARS) })}\n` : ''}${oneLine(c.name, TITLE_CHARS)}: ${visibleText(risk.rawCommand(c.name, c.input) || JSON.stringify(c.input, null, 2))}`).join('\n\n');
   const view = { title: copy('card.wait.title'), input: input || undefined, fields: [], partial: false, canOpen: false, risks: [] };
   return { id, sessionId, kind: 'notice', toolName: '', request: { sessionId, toolName: '', toolInput: {} }, state: 'pending', t: idMs(id), large: undefined, opened: false, view, subject: copy('card.wait.title') };
 }
@@ -284,7 +287,7 @@ function notice({ id, sessionId, calls }) {
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
   const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
-  if (card.agent) out.asker = copy('card.asker', { name: text.cleanDisplay(card.agent, TITLE_CHARS) });
+  if (card.agent) out.asker = copy('card.asker', { name: oneLine(card.agent, TITLE_CHARS) });
   // A screen of the CLI may be open: the card offers to close it (the host looks at it before any key).
   if (card.screen) out.screen = true;
   if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy(card.why ? `card.why.${card.why}` : card.unverified ? 'card.src.unverified' : 'card.src.waiting') });

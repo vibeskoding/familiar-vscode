@@ -283,14 +283,14 @@
     const checks = [];
     const others = [];
     questions.forEach((q, qi) => {
-      const group = h('fieldset', { cls: 'crd-question' }, [h('legend', { cls: 'crd-legend', text: text(q.question) })]);
-      if (text(q.header)) group.prepend(h('div', { cls: 'crd-header-chip', text: text(q.header) }));
+      const group = h('fieldset', { cls: 'crd-question' }, [fill(h('legend', { cls: 'crd-legend' }), text(q.question))]);
+      if (text(q.header)) group.prepend(fill(h('div', { cls: 'crd-header-chip' }), text(q.header)));
       const boxes = [];
       list(q.options).forEach((o, oi) => {
         const input = h('input', { attrs: { type: q.multi === true ? 'checkbox' : 'radio', name: `q${qi}` } });
         input.disabled = busy;
         boxes.push(input);
-        const label = h('label', { cls: 'crd-choice' }, [h('span', { cls: 'crd-num', text: String(oi + 1) }), input, h('span', { cls: 'crd-choice-text' }, [h('span', { text: isObject(o) ? text(o.label) : '' }), h('span', { cls: 'crd-choice-desc', text: isObject(o) ? text(o.description) : '' })])]);
+        const label = h('label', { cls: 'crd-choice' }, [h('span', { cls: 'crd-num', text: String(oi + 1) }), input, h('span', { cls: 'crd-choice-text' }, [fill(h('span'), isObject(o) ? text(o.label) : ''), fill(h('span', { cls: 'crd-choice-desc' }), isObject(o) ? text(o.description) : '')])]);
         group.append(label);
       });
       const other = h('input', { cls: 'crd-other', attrs: { type: 'text', maxlength: '2000', placeholder: t('card.q.other'), 'aria-label': t('card.q.other') } });
@@ -367,6 +367,9 @@
     return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), ...largeNote, ...counted, note, preview, tooLong, h('div', { cls: 'crd-actions' }, [open, approve, auto, send]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
   }
 
+  /** A question to read, with its options as a list; the words are the agent's, so hidden characters show as chips. */
+  const questionLines = (q) => [fill(h('p', { cls: 'crd-meta' }), text(q.question)), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => fill(h('li'), isObject(o) ? text(o.label) : '')))];
+
   /**
    * The body of a card read from the session: its request is drawn by the parts above, then one button per choice the host offers in `keys`
    * (a question's options and a plan's approval are not offered until their layout can be verified). The buttons stay off while the host checks
@@ -377,7 +380,7 @@
     if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'), button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card)));
     for (const q of list(card.questions)) {
       if (!isObject(q)) continue;
-      out.push(h('p', { cls: 'crd-meta', text: text(q.question) }), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => h('li', { text: isObject(o) ? text(o.label) : '' }))));
+      out.push(...questionLines(q));
     }
     // "always" has no label of its own: it is the dialog's row, as the host sends it.
     const keys = list(card.keys).filter((key) => (key === 'always' ? text(card.always) !== '' : Object.prototype.hasOwnProperty.call(KEY_LABELS, key)));
@@ -408,7 +411,7 @@
     const out = [h('p', { cls: 'crd-hint crd-terminal', text: t('card.terminal.waiting') })];
     for (const q of list(card.questions)) {
       if (!isObject(q)) continue;
-      out.push(h('p', { cls: 'crd-meta', text: text(q.question) }), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => h('li', { text: isObject(o) ? text(o.label) : '' }))));
+      out.push(...questionLines(q));
     }
     if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     return out;

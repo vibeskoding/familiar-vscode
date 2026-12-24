@@ -8,7 +8,6 @@ const { h, markup } = require('./dom');
 const { createRenderer } = require('./markdown');
 const { createCodeBlocks } = require('./code-block');
 const { watchCodeSize } = require('./code-size');
-const { showRows } = require('./table-rows');
 const { createCopier } = require('./copy-feedback');
 const { createCopyMenu } = require('./copy-menu');
 const { createBlockCopy } = require('./block-copy');
@@ -21,7 +20,8 @@ const SKIPPED = 'button, .table-actions, .doc-source';
 const api = acquireVsCodeApi();
 const copy = JSON.parse(document.getElementById('dgv-copy').textContent);
 const t = (key, vars = {}) => String(copy[key] || '').replace(/\{(\w+)\}/g, (whole, name) => (name in vars ? String(vars[name]) : whole));
-const renderMarkdown = createRenderer(t);
+// The plan is what the person approves: drawn verbatim (markdown-verbatim.js).
+const renderMarkdown = createRenderer(t, { verbatim: true });
 const root = document.getElementById('dgv');
 // The plan's code blocks: Wrap and Show more work as in the chat, and code is sized to the text as there. Both last as long as the page.
 const page = new AbortController();
@@ -282,15 +282,9 @@ doc.addEventListener('keydown', (event) => {
 });
 
 const copier = createCopier({ t, clip: (text) => post('clip', { text }) });
-/** The buttons the Markdown renderer draws in the plan: copy a code block, a table or a document card, show a long table whole. */
+/** The buttons the Markdown renderer draws in the plan: copy a code block or a table. */
 const handlers = {
   ...createBlockCopy({ t, copier, menu: createCopyMenu(), renderMarkdown }).actions,
-  'table-more': (button) => {
-    showRows(button, button.getAttribute('aria-expanded') !== 'true', t);
-    // The rows added are text a comment can quote.
-    indexText();
-    paint();
-  },
 };
 
 doc.addEventListener('click', (event) => {

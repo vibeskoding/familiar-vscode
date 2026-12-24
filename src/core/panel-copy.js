@@ -296,6 +296,7 @@ const COPY = Object.freeze({
   'code.mermaid.expand': 'Open the diagram in a separate panel',
   'code.mermaid.copy': 'Copy diagram source',
   'code.mermaid.drawing': 'Drawing diagram…',
+  'code.mermaid.draw': 'Draw diagram',
   'code.mermaid.error': 'Diagram error: {message}',
   // The viewer tabs: the titles of diagrams and the zoom controls.
   'dgv.title': 'Diagram',

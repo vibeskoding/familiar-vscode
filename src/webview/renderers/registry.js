@@ -28,17 +28,19 @@ function formatFor(input, formats = FORMATS) {
 /**
  * The HTML of one fenced block: a format that claims it by its words or content alone (`claim`: a document), else the format detection
  * finds (its own `fence`, else its preview shell), else undefined (the caller draws the code box). `ctx`: `{ text, lang, info, raw, closed,
- * nested, files, t, escapeHtml }` with `lang` normalised. A pure string function (runs in Node too).
+ * nested, verbatim, files, t, escapeHtml }` with `lang` normalised. With `verbatim` (a plan) only a format
+ * that says `verbatim: true` (it shows every character of its source) draws; every other one is refused by default. A pure string function (runs in Node too).
  */
 function fenceHtml(ctx, formats = FORMATS) {
   for (const format of formats) {
-    const claimed = format.claim && format.claim(ctx);
+    const claimed = format.claim && (!ctx.verbatim || format.verbatim) ? format.claim(ctx) : undefined;
     if (claimed !== undefined && claimed !== null) return claimed;
   }
   if (!ctx.lang) return undefined;
   const found = formatFor({ lang: ctx.lang, head: ctx.text }, formats);
   if (!found) return undefined;
   const { format, kind } = found;
+  if (ctx.verbatim && !format.verbatim) return undefined;
   if (format.fence) return format.fence({ ...ctx, kind });
   if (!format.preview || format.trust === 'never') return undefined;
   return shellFigure({ ...ctx, kind, format: format.name, prefix: format.preview.prefix });

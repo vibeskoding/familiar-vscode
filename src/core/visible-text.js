@@ -3,10 +3,10 @@
 // is untrusted: a right-to-left override can reverse the visible end of a name, a terminal escape sequence can mean anything in a terminal,
 // and a zero-width character hides. `visibleText` makes every such character a visible `<U+XXXX>` token (as a chip in the cards of E5),
 // keeping line feeds and tabs; `visibleLine` also turns line breaks into spaces for a one-line label. O(length).
+const { HIDDEN_SOURCE } = require('./card-logic');
 
-// C0 controls except tab and line feed, DEL, C1 controls, the bidirectional formatting characters, the zero-width characters, the line and
-// paragraph separators, the byte order mark and the replacement of a lone carriage return.
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+// The set is the cards' own (media/panel/card-logic.js), so a row and a card never differ in what they show.
+const HIDDEN = new RegExp(HIDDEN_SOURCE, 'gu');
 
 const token = (char) => `<U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`;
 

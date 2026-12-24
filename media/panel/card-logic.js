@@ -8,10 +8,14 @@
   else root.familiarCardLogic = api;
 }(typeof globalThis === 'object' ? globalThis : this, function factory() {
   // FC-CRD-10: these are drawn as a chip "U+" and their hexadecimal code, never as themselves: C0 controls except line feed (tab and a
-  // lone carriage return included), DEL, C1 controls, the bidirectional formatting characters, the zero-width characters and the line and
-  // paragraph separators. A CR LF pair is a real line break and matches first. Beyond the contract's list: the soft hyphen, the invisible
-  // operators (U+2061 to U+2064), the interlinear annotation marks and the tag characters (U+E0000 to U+E007F), which also draw nothing.
-  const SPECIAL = /\r\n|[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/gu;
+  // lone carriage return included), DEL, C1 controls, and everything that draws nothing or reorders the text around it. A CR LF pair is a
+  // real line break and matches first. `HIDDEN_SOURCE` is the same set without tab and line feed, for the text views (core/visible-text.js).
+  // The set: every default-ignorable code point (soft hyphen, bidirectional and zero-width characters, invisible operators, fillers, tag
+  // characters), the line and paragraph separators, the interlinear annotation marks and a lone surrogate. An emoji keeps its variation
+  // selector (a keycap too). The braille blank stays: program output draws with it.
+  const HIDDEN_SOURCE = '[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F\\u2028\\u2029\\uFFF9-\\uFFFB\\uD800-\\uDFFF]'
+    + '|(?![\\uFE0E\\uFE0F])\\p{Default_Ignorable_Code_Point}|(?<!\\p{Extended_Pictographic})[\\uFE0E\\uFE0F](?!\\u20E3)';
+  const SPECIAL = new RegExp(`\\r\\n|\\u0009|${HIDDEN_SOURCE}`, 'gu');
   const MIN_HEX_DIGITS = 4;
 
   /** The hexadecimal code of a code point, upper case, at least four digits. */
@@ -119,5 +123,5 @@
     return view([`card.appr.r.${reason}`], action);
   }
 
-  return { segments, hex, optionForKey, needsBar, maskOf, approvalsOf, approvalsView };
+  return { HIDDEN_SOURCE, segments, hex, optionForKey, needsBar, maskOf, approvalsOf, approvalsView };
 }));

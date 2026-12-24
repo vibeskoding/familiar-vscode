@@ -3,6 +3,8 @@
 // syntax colours of its file, the language taken from the file's extension.
 module.exports = {
   name: 'diff',
+  // Colour only, over the whole source: allowed in text the person approves (registry.js).
+  verbatim: true,
   detect: require('./detect'),
   trust: 'inline',
   page: ({ colour }) => ({

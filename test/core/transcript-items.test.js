@@ -409,6 +409,16 @@ test('a large record is drawn in pages that join to the whole record, on charact
   assert.equal(await s.largePage(0, large.rec, 0), undefined, 'a record that is not of that entry');
 });
 
+test('the pages of a large record show hidden characters: a huge tool input cannot reorder or hide its words', async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.text(`rm\u202e\u200b\u{E0041} ${'x'.repeat(MAX_PARSED_PROMPT_BYTES)}`);
+  const { s } = await sessionOf(t);
+  const [, large] = (await s.window(0, 2)).items;
+  const page = await s.largePage(1, large.rec, 0);
+  assert.ok(page.text.includes('rm<U+202E><U+200B><U+E0041> xxx'), page.text.slice(0, 300));
+});
+
 test('a tool result over the render cap keeps its row with a record the page can read in pages', async () => {
   const t = new Transcript();
   t.user('go');

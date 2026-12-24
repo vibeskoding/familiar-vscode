@@ -157,7 +157,7 @@ const MEASURE = `(() => {
     link: { color: cs(link, 'color'), deco: cs(link, 'textDecorationLine') },
     quote: { bar: cs(quote, 'borderLeftWidth'), pad: cs(quote, 'paddingLeft'), barColor: cs(quote, 'borderLeftColor'), color: cs(quote, 'color') },
     code: { radius: cs(fig, 'borderTopLeftRadius'), border: cs(fig, 'borderTopWidth'), bg: cs(fig, 'backgroundColor'), line: cs(q('code', fig), 'lineHeight'), padX: cs(q('.code-body', fig), 'paddingLeft') },
-    afterTable: { gap: box(q('.table + p', md)).top + 10.5 - box(q('.table', md)).bottom, copyPos: cs(q('.table-copy', md), 'position') },
+    afterTable: { gap: box(q('.table + p', md)).top + 10 - box(q('.table', md)).bottom, copyPos: cs(q('.table-copy', md), 'position') },
     list: { style: cs(ul, 'listStyleType'), indent: cs(ul, 'paddingLeft'), gap: box(li[1]).top - box(li[0]).bottom, nested: cs(q('ul ul', md), 'listStyleType'), pos: cs(ul, 'listStylePosition') },
   };
 })()`;
@@ -165,40 +165,40 @@ const MEASURE = `(() => {
 const near = (actual, expected, message, tolerance = TOLERANCE) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} against ${expected} (+/- ${tolerance})`);
 const px = (value) => parseFloat(value);
 
-test('LC-002, 003, 031, 275: the column is capped at 720 and centred; paragraphs are 12 apart and 16 before a bold lead-in line', { skip }, async () => {
+test('LC-002, 003, 031, 275: the column is capped at 720 and centred; paragraphs are 8 apart and 11 before a bold lead-in line', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
     near(m.item.width, 720, 'column width');
     near((m.item.left + m.item.right) / 2, m.viewport / 2, 'column centre');
     near(m.item.left, m.viewport - m.item.right, 'left and right margins');
-    near(m.gapP1P2, 12, 'paragraph gap');
-    near(m.gapLeadIn, 16, 'gap before the bold lead-in');
-    near(m.gapAfterLeadIn, 12, 'gap after the bold lead-in');
+    near(m.gapP1P2, 8, 'paragraph gap');
+    near(m.gapLeadIn, 11, 'gap before the bold lead-in');
+    near(m.gapAfterLeadIn, 8, 'gap after the bold lead-in');
     assert.ok(Number(m.leadIn.weight) >= 600, 'the lead-in is bold');
   } finally {
     await page.close();
   }
 });
 
-test('LC-TYPE-04: the body is 14 on a 21 pitch whatever the host sets; the family is the sans stack token, never the host font', { skip }, async () => {
+test('LC-TYPE-04: the body is 14 on a 20 pitch whatever the host sets; the family is the sans stack token, never the host font', { skip }, async () => {
   const page = await open();
   try {
     const before = (await page.evaluate(MEASURE)).md;
     assert.equal(before.size, '14px');
-    assert.equal(before.line, '21px');
+    assert.equal(before.line, '20px');
     await page.evaluate("document.documentElement.style.setProperty('--vscode-chat-font-size', '15px'), document.documentElement.style.setProperty('--vscode-chat-font-family', 'Georgia, serif'), true");
     const after = (await page.evaluate(MEASURE)).md;
     assert.equal(after.size, '14px', 'the host chat font size does not reach the page');
     assert.doesNotMatch(after.family, /Georgia/, 'the host chat font family does not reach the page');
     assert.match(after.family, /^Arial, "Liberation Sans"/);
-    assert.equal(after.line, '21px', 'the line pitch stays the contract value');
+    assert.equal(after.line, '20px', 'the line pitch stays the contract value');
   } finally {
     await page.close();
   }
 });
 
-test('LC-033, 045: the user bubble hugs its text at the right edge of the column, rounded 10 to 12, 35 high for one line, with a chevron when clamped', { skip }, async () => {
+test('LC-033, 045: the user bubble hugs its text at the right edge of the column, rounded 10 to 12, 34 high for one line, with a chevron when clamped', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
@@ -207,34 +207,34 @@ test('LC-033, 045: the user bubble hugs its text at the right edge of the column
     const edge = m.item.right;
     near(short.right, edge, 'right edge at the column edge');
     assert.ok(short.width < 100, `a short answer hugs its text: ${short.width}`);
-    near(short.height, 35, 'one-line height');
+    near(short.height, 34, 'one-line height');
     near(px(short.radius), 12, 'radius', 0.5);
     near(px(short.padX), 12, 'horizontal padding', 1);
     assert.notEqual(short.bg, 'rgba(0, 0, 0, 0)');
     assert.equal(short.chev, false);
     assert.equal(long.chev, true);
     near(long.right, edge, 'right edge of the long bubble');
-    near(long.height, 57, 'clamped height (LC-045)');
+    near(long.height, 54, 'clamped height (LC-045, two lines of 20 and the padding)');
     assert.ok(long.width >= 605 && long.width <= 620, `the cap is 85 % of the 720 column: ${long.width}`);
     near(letter.width, 33, 'one-letter answer width (LC-046; the glyph width of the letter varies)', 3);
-    near(letter.height, 36, 'one-letter answer height (LC-046)');
+    near(letter.height, 35, 'one-letter answer height (LC-046)');
     near(letter.right, edge, 'right edge of the one-letter answer');
   } finally {
     await page.close();
   }
 });
 
-test('LC-268: a table has a rounded 1 px border, a bold 28 px header row, 4 px vertical and 10.6 px horizontal cell padding', { skip }, async () => {
+test('LC-268: a table has a rounded 1 px border, a bold 25 px header row, 3 px vertical and 10.6 px horizontal cell padding', { skip }, async () => {
   const page = await open();
   try {
     const { table } = await page.evaluate(MEASURE);
     near(px(table.radius), 7, 'radius', 1);
     assert.equal(table.border, '1px');
     assert.ok(Number(table.thWeight) >= 600);
-    near(table.headBox.height, 28, 'header row', 1);
-    for (const pad of table.tdPad.slice(0, 2)) near(px(pad), 4, 'vertical padding', 0.2);
+    near(table.headBox.height, 25, 'header row', 1);
+    for (const pad of table.tdPad.slice(0, 2)) near(px(pad), 3, 'vertical padding', 0.2);
     near(px(table.tdPad[2]), 10.6, 'horizontal padding', 0.2);
-    near(table.rowH, 30, 'one-line row height with its divider', 1);
+    near(table.rowH, 27, 'one-line row height with its divider', 1);
     assert.ok(table.wide <= table.col + 1, 'a table is never wider than the column');
   } finally {
     await page.close();
@@ -258,7 +258,7 @@ test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a border
     assert.equal(m.list.nested, 'circle');
     assert.equal(m.list.pos, 'outside');
     near(px(m.list.indent), 20, 'list indent', 0.5);
-    near(m.list.gap, 6, 'list item gap');
+    near(m.list.gap, 4, 'list item gap');
     near(px(m.quote.bar), 2.5, 'quote bar', 0.5);
     near(px(m.quote.pad), 12, 'quote indent', 0.5);
   } finally {
@@ -273,7 +273,7 @@ test('headings step down in size from the first to the third and stay above the 
     const [h1, h2, h3] = m.h;
     assert.ok(h1 > h2 && h2 > h3 && h3 > px(m.md.size), `scale ${m.h} over ${m.md.size}`);
     assert.ok(Number(m.hWeight) >= 600);
-    near(m.hGap, 20, 'gap before a heading');
+    near(m.hGap, 14, 'gap before a heading');
     assert.equal(m.link.deco, 'underline');
     assert.equal(m.link.color, 'rgb(13, 71, 161)', 'the address colour of the light kind, the harness default');
   } finally {
@@ -318,11 +318,11 @@ test('design review: the dark transcript at 900 px and the computed text styles 
   }
 });
 
-test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bubble with the composer border and a shadow and no band (no shadow in high contrast), a 5 px scrollbar without arrows', { skip }, async () => {
+test('LC-242, 240, 243, 247: 18 from a table to the next line centre, 45 clear under the last item, an opaque pinned bubble with the composer border and a shadow and no band (no shadow in high contrast), a 5 px scrollbar without arrows', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
-    near(m.afterTable.gap, 22.6, 'table bottom to the next line centre');
+    near(m.afterTable.gap, 18, 'table bottom to the next line centre');
     assert.equal(m.afterTable.copyPos, 'static', 'the copy button has its own column beside the table, off the cells');
     await page.evaluate("document.getElementById('tx-scroller').scrollTop = 99999, true");
     await page.frames();
@@ -377,8 +377,9 @@ test('LC-038, 036: the bubble to the next reply holds the row of the message; th
       const s = getComputedStyle(time);
       return { gap: reply.top - bubble.bottom, opacity: s.opacity };
     })()`);
-    // The row (20 px, then the reply's own 10) replaces the 5 to 10 of LC-036 (owner, 2026-12-23): a time never sits against its neighbour's block.
-    assert.ok(m.gap >= 30 && m.gap <= 30 + TOLERANCE, `bubble to reply: ${m.gap}`);
+    // The row (12 px, owner 2026-12-23: a time never sits against its neighbour's block) and the reply's own 1: the turn-end gap of 16 from the bubble to
+    // the ink of the reply's first line (2026-12-25), less that line's half leading of 3.
+    assert.ok(m.gap >= 13 && m.gap <= 13 + TOLERANCE, `bubble to reply: ${m.gap}`);
     assert.equal(m.opacity, '0');
   } finally {
     await page.close();

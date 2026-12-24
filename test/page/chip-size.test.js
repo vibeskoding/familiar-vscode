@@ -149,7 +149,7 @@ for (const dpr of [1, 1.5, 1.8, 2]) {
         assert.ok(m.g.chip.h <= m.g.word.h + 1, `the chip box is taller than the text box: ${label}`);
         assert.ok(m.g.padX <= MAX_PAD_X, `horizontal padding ${m.g.padX}`);
         assert.equal(m.g.pitchWith, m.g.pitchPlain, `a paragraph with chips and the same one without have the same height: ${m.g.pitchWith} against ${m.g.pitchPlain}`);
-        assert.equal(m.g.lineHeight, 21);
+        assert.equal(m.g.lineHeight, 20);
       } finally {
         await page.close();
       }

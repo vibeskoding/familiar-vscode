@@ -129,7 +129,7 @@ const mouseClick = (page, id) => page.evaluate(`document.getElementById('${id}')
 const highlighted = (page, sel = '[aria-selected="true"]') => page.evaluate(`(async () => { const r = document.querySelector('#cmp-pop ${sel}'); await Promise.all(r.getAnimations().map((a) => a.finished.catch(() => undefined))); const s = getComputedStyle(r); return { id: r.id, bg: s.backgroundColor, rail: s.boxShadow, outline: s.outlineStyle, keys: document.getElementById('cmp-pop').dataset.keys || '', check: Boolean(r.querySelector('use[href="#ci-check"]')) }; })()`);
 const CLEAR = 'rgba(0, 0, 0, 0)';
 
-test('owner 2026-12-24: the check alone marks the current model, centred on its two lines, with "Currently ..." small and muted on the title line; no highlight after a mouse open, a hover still shows, a key open shows the focus', { skip }, async () => {
+test('owner 2026-12-24: the check alone marks the current model, centred on its two lines, with "Currently ..." small and muted on the title line; no highlight after a mouse open, a hover still shows, the focus shows once the keys move', { skip }, async () => {
   for (const width of [320, 900]) {
     const page = await open(width);
     try {
@@ -157,11 +157,15 @@ test('owner 2026-12-24: the check alone marks the current model, centred on its 
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       assert.notEqual((await highlighted(page, '.cmp-model-row[data-current]')).bg, CLEAR, 'a hover fills the row');
       await key(page, 'Escape');
-      // A key open (Enter on the chip clicks it with no pointer count): the focus shows at once.
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+      // A key open (Enter on the chip clicks it with no pointer count) shows nothing either; the focus shows once the keys move (owner, 2026-12-25).
       await page.evaluate("document.getElementById('cmp-model').click(), true");
+      assert.deepEqual(await highlighted(page), { id: 'cmp-opt-model-sonnet', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true }, `${width}: no highlight on a key open`);
+      await key(page, 'Shift');
+      assert.equal((await highlighted(page)).keys, '', 'a key that does not move shows nothing');
+      await key(page, 'ArrowDown');
       const k = await highlighted(page);
-      assert.equal(k.keys, 'true');
-      assert.equal(k.outline, 'solid', 'the focus ring shows on the highlighted row');
+      assert.deepEqual([k.id, k.keys, k.outline, k.bg !== CLEAR], ['cmp-opt-model-haiku', 'true', 'solid', true], 'an arrow key shows the focus ring and the fill on the row it moved to');
     } finally {
       await page.close();
     }
@@ -527,7 +531,7 @@ test('models that do not parse are rows of their own and type the value the CLI 
 
 // ---------- menu polish (spec-diff3 N-95 to N-99, 2026-12-22) ----------
 
-test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb; N-99: the check mark ends 14.4 from the menu edge', { skip }, async () => {
+test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb; the check mark ends as far from the right edge of the menu as the name starts from the left (owner, 2026-12-25; was N-99, 14.4)', { skip }, async () => {
   const page = await open();
   try {
     await openPicker(page);
@@ -535,8 +539,8 @@ test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb;
     assert.equal(slider.overflow, 'hidden');
     assert.ok(slider.radius >= slider.h / 2 - 0.5, `a pill, not a thin line: radius ${slider.radius}`);
     assert.ok(Math.abs(slider.trackH - 17.8) < 0.3 && Math.abs(slider.fillH - 17.8) < 0.3, `the track and its fill are as high as the pill (${slider.trackH}, ${slider.fillH})`);
-    const edge = await page.evaluate("(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect(); const c = document.querySelector('#cmp-pop .cmp-model-row[data-current] svg').getBoundingClientRect(); return pop.right - c.right; })()");
-    assert.ok(Math.abs(edge - 14.4) <= 1.5, `the check mark ends ${edge} from the right edge (reference 14.4)`);
+    const edge = await page.evaluate("(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect(); const row = document.querySelector('#cmp-pop .cmp-model-row[data-current]'); const c = row.querySelector('svg').getBoundingClientRect(); return { right: pop.right - c.right, left: row.querySelector('.cmp-model-name').getBoundingClientRect().left - pop.left }; })()");
+    assert.ok(Math.abs(edge.right - edge.left) <= 1, `the check mark ends ${edge.right} from the right edge, the name starts ${edge.left} from the left`);
   } finally {
     await page.close();
   }
@@ -591,14 +595,15 @@ test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in 
       const header = rows.find((r) => r.classList.contains('cmp-section'));
       return {
         effortLabel: effort.querySelector('.cmp-row-label').textContent, levelColor: getComputedStyle(effort.querySelector('.cmp-level')).color, labelColor: getComputedStyle(effort.querySelector('.cmp-row-label')).color,
-        glyphW: glyph.width, glyphRight: pop.right - glyph.right, hint: byText('MCP servers').querySelector('.cmp-row-hint').textContent, memory: byText('Memory').querySelector('.cmp-row-hint').textContent,
+        glyphW: glyph.width, glyphRight: pop.right - glyph.right, labelLeft: (() => { const r = document.createRange(); r.selectNodeContents(effort.querySelector('.cmp-row-label')); return r.getBoundingClientRect().left - pop.left; })(), hint: byText('MCP servers').querySelector('.cmp-row-hint').textContent, memory: byText('Memory').querySelector('.cmp-row-hint').textContent,
         headerToFirst: centre(rows[rows.indexOf(header) + 1]) - centre(header), pitches, heights, hasFast: Boolean(byText('Fast mode')),
       };
     })()`);
     assert.equal(info.effortLabel, 'Effort (High)');
     assert.equal(info.levelColor, 'rgb(161, 162, 162)', 'the level is muted');
     assert.notEqual(info.levelColor, info.labelColor);
-    assert.ok(Math.abs(info.glyphW - 12.2) < 0.3 && Math.abs(info.glyphRight - 17.2) <= 1.5, `glyph ${info.glyphW} wide, ${info.glyphRight} from the edge`);
+    // Owner 2026-12-25: the glyph ends as far from the right edge as the labels start from the left (was 17.2, N-104).
+    assert.ok(Math.abs(info.glyphW - 12.2) < 0.3 && Math.abs(info.glyphRight - info.labelLeft) <= 1, `glyph ${info.glyphW} wide, ${info.glyphRight} from the right edge, labels ${info.labelLeft} from the left`);
     assert.deepEqual([info.hint, info.memory], ['Connected tools', 'What Claude remembers']);
     // Box centres: header 26 high (centre 13) + the 2.4 N-105 adds + half a 32 row = 31.4 (rows 28 to 32, UI overhaul).
     assert.ok(Math.abs(info.headerToFirst - 31.4) <= 0.6, `header to first row ${info.headerToFirst}`);

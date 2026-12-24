@@ -422,6 +422,8 @@ test('forced colours: a focused control and a selected row keep an outline, whic
   const page = await open({ card: false, media: { features: [{ name: 'forced-colors', value: 'active' }] } });
   try {
     await page.evaluate("document.getElementById('cmp-model').click(), true");
+    // The highlighted row shows once the keys move (owner, 2026-12-25).
+    await page.evaluate("document.getElementById('cmp-pop').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })), true");
     const outline = await page.evaluate("(() => { const s = getComputedStyle(document.querySelector('.cmp-row[aria-selected=true]')); return s.outlineStyle + ' ' + s.outlineWidth; })()");
     assert.match(outline, /^solid [1-9]/, 'the highlighted menu row has an outline');
     await focusOn(page, '#bookmark');

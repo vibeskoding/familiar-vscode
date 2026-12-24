@@ -63,6 +63,29 @@ for (const [id, command] of Object.entries(VIEWS)) {
   });
 }
 
+// A slow machine (CI, windows-latest): the page has its optimistic footer and Compact is pressed before the session was read.
+for (const [name, listed, sent] of [['a running session types /compact', true, ['/compact']], ['an ended session says so and types nothing', false, []]]) {
+  test(`Compact pressed before the session was read waits for the reading: ${name}`, async () => {
+    const input = makeInput();
+    const read = input.agentRow;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    input.agentRow = async () => { await gate; return listed ? read() : undefined; };
+    const { t, panel } = await open(input);
+    try {
+      panel.send({ v: 1, type: 'composer.compact' });
+      assert.deepEqual([input.sent, notes(panel)], [[], []], 'nothing is decided before the session is known');
+      release();
+      await waitFor(() => input.sent.length + notes(panel).length > 0, 'the command or a note');
+      assert.deepEqual(input.sent, sent);
+      assert.equal(notes(panel).length, listed ? 0 : 1);
+    } finally {
+      release();
+      t.cleanup();
+    }
+  });
+}
+
 test('a command queued behind a turn, or not confirmed by the session, is said, never silent', async () => {
   for (const [result, text] of [[{ status: 'queued' }, /^\/output-style is queued until this turn ends/], [{ status: 'failed' }, /^\/output-style was not confirmed by the session/], [{ status: 'noLive' }, /./]]) {
     const { t, panel } = await open(makeInput(result));

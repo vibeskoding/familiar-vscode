@@ -1459,6 +1459,9 @@ class PanelComposer {
   /** Compact: the CLI's command, only when the footer's own rule allows it (not while working, not for an ended session). */
   async compact(entry) {
     const composer = this.state(entry);
+    // Pressed before the first reading has answered (a slow machine; the page shows its optimistic footer by then): not yet known is not
+    // "no live session", so read first. O(records).
+    if (!composer.facts) await this.readAndPost(entry);
     const facts = composer.facts;
     if (!facts || logic.compactBlocked(facts)) {
       // Never silent: the header menu and the error row offer it for any session.

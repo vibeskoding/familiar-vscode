@@ -256,6 +256,14 @@
   });
 
   // The other scripts of the page run before DOMContentLoaded, so their listeners exist when the host answers `ready`.
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => post('ready'));
-  else post('ready');
+  // VS Code's Esc keybinding acts for this tab only while its page has no keyboard focus: the page handles its own keys (src/vscode/panel.js escapeActive).
+  const tellFocus = (focused) => post('panel.focus', { focused });
+  window.addEventListener('focus', () => tellFocus(true));
+  window.addEventListener('blur', () => tellFocus(false));
+  const ready = () => {
+    post('ready');
+    tellFocus(document.hasFocus());
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
+  else ready();
 }());

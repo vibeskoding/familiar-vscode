@@ -228,6 +228,8 @@ const INBOUND = Object.freeze({
   'transcript.retry': {},
   // Reload panel on the page that could not load its files (panel-boot.js).
   'panel.reload': {},
+  // The page gained or lost the keyboard focus: VS Code's Esc keybinding acts only for a tab whose page does not have it (the page handles its own keys).
+  'panel.focus': { focused: 'boolean' },
   'session.takeover': {},
   // The button of the line that says why Send cannot continue this session; the host knows the reason and runs its action.
   'session.fix': {},

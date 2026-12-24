@@ -116,6 +116,8 @@ function load({ stored, transcript = true } = {}) {
   if (transcript) window.familiarTranscript = { setDelivery: (...args) => transcriptCalls.push(args) };
   const document = {
     getElementById: (id) => elements.get(id) || null,
+    // No modal dialog is drawn in this fake page (the page asks before it lets Esc stop a turn).
+    querySelectorAll: () => [],
     body: new Node(page, 'body'),
     createElement: (tag) => new Node(page, tag),
     createElementNS: (ns, tag) => new Node(page, tag),

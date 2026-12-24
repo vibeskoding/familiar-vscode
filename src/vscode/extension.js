@@ -965,6 +965,7 @@ function activate(context) {
     'familiar.switchSession': () => sessionPicker.show(),
     'familiar.panel.focusComposer': () => panels.focusActive('composer'),
     'familiar.panel.history': () => panels.focusActive('history'),
+    'familiar.panel.escape': () => panels.escapeActive(),
     'familiar.openDrawingPreview': (uri) => panels.openDrawingPreview(uri),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);

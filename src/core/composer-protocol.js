@@ -163,6 +163,8 @@ const OUTBOUND = Object.freeze({
   'input.dropped': { clientId: { string: MAX_CLIENT_ID_CHARS } },
   // `onOpen`: the focus of a tab that was just opened; the page takes it only when it has the focus, so it never closes a pick opened meanwhile.
   'composer.focus': { onOpen: { optional: 'boolean' } },
+  // VS Code's Esc keybinding while the tab is active and its page has no focus: the page treats it as one Esc press.
+  'composer.escape': {},
   // The one Focus view setting of all tabs: sent when a page is ready and to every tab when one switches it.
   'composer.focusView': { on: 'boolean' },
 });

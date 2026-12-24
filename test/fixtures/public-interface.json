@@ -50,6 +50,7 @@
     "familiar.openInChatPanel",
     "familiar.openPanel",
     "familiar.openSettings",
+    "familiar.panel.escape",
     "familiar.panel.focusComposer",
     "familiar.panel.history",
     "familiar.refresh",

@@ -6,6 +6,8 @@ const { h } = require('../../dom');
 
 module.exports = {
   name: 'ansi',
+  // It reads sequences out of the text, which hides them: never drawn in text the person approves (registry.js `verbatim`).
+  interprets: true,
   detect: require('./detect'),
   trust: 'inline',
   preview: {

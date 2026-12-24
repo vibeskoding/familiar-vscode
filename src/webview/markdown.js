@@ -81,9 +81,10 @@ function withPaths(text, files) {
 
 /**
  * The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in
- * the text links; `breaks` keeps every line break (a message); `nested` draws the preview of a document card, where a document stays a code box.
+ * the text links; `breaks` keeps every line break (a message); `nested` draws the preview of a document card, where a document stays a code box; `verbatim` draws text the
+ * person approves (a plan): no format reads terminal sequences out of it.
  */
-function createRenderer(t, { parse, files, breaks = false, nested = false } = {}) {
+function createRenderer(t, { parse, files, breaks = false, nested = false, verbatim = false } = {}) {
   let inLink = false;
   let inCell = false;
   const copyIcon = svg('copy');
@@ -92,7 +93,7 @@ function createRenderer(t, { parse, files, breaks = false, nested = false } = {}
     const language = langOf(lang);
     // A fence that is still open (the reply is streaming) is marked: its format shows the source and draws only once it has closed.
     const closed = fenceClosed(raw);
-    const drawn = fenceHtml({ text, lang: language, info: lang, raw, closed, nested, files, t, escapeHtml });
+    const drawn = fenceHtml({ text, lang: language, info: lang, raw, closed, nested, verbatim, files, t, escapeHtml });
     if (drawn !== undefined) return drawn;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
     const digest = String(lang || '').trim() === DIGEST_TAG && closed;

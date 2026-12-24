@@ -341,3 +341,21 @@ test('present marks a card of the key route with its source, its keys and its li
   assert.deepEqual([out.source, out.keys], ['waiting', ['once', 'no']]);
   assert.match(out.srcLine, /^Read from the session/);
 });
+
+test('a title, the folded line, the file, the folder and the agent name show hidden characters and never drop them', () => {
+  const file = path.join(CWD, 'x​y', 'a‮b.js');
+  const edit = make(60, 'Write', { file_path: file, content: 'c' });
+  assert.equal(edit.view.title, 'Make this change to a<U+202E>b.js?');
+  assert.equal(edit.view.meta.file, 'a<U+202E>b.js');
+  assert.match(edit.view.meta.folder, /x<U\+200B>y$/);
+  assert.equal(edit.view.input, file, 'the input stays the text itself: the page draws its chips');
+  assert.equal(make(61, 'Bash', { command: 'r​m -rf x' }).subject, 'r<U+200B>m -rf x');
+  assert.equal(make(62, 'mcp__s__a­b', { q: 1 }).view.title.includes('a<U+00AD>b'), true);
+  const asked = make(63, 'AskUserQuestion', { questions: [{ question: 'Delete‮ it?', header: 'Pi​ck', options: [{ label: 'Yes' }] }] });
+  assert.deepEqual([asked.view.title, asked.subject], ['Pi<U+200B>ck', 'Delete<U+202E> it?']);
+  asked.agent = 'help⁦er';
+  assert.match(model.present(asked).asker, /help<U\+2066>er/);
+  assert.equal(make(64, 'ExitPlanMode', { plan: 'Ship \u{E0041}it' }).subject, 'Ship <U+E0041>it');
+  const notice = model.notice({ id: '1766000000000000000-65', sessionId: 's', calls: [{ name: 'Ba​sh', input: { command: 'ls' } }] });
+  assert.match(notice.view.input, /^Ba<U\+200B>sh: /);
+});

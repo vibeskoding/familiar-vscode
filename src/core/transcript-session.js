@@ -10,6 +10,7 @@ const { TranscriptIndex, K, E, RENDER_CAP } = require('./transcript-index');
 const { foldTodos } = require('./todo-list');
 const items = require('./transcript-items');
 const images = require('./transcript-images');
+const { visibleText } = require('./visible-text');
 const chatText = require('./chat-text');
 const { readRecord } = require('./chat-read');
 
@@ -756,7 +757,8 @@ class TranscriptSession {
         const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[rec] + start);
         const used = start + bytesRead >= total ? bytesRead : wholeChars(buf, bytesRead);
         const next = start + used < total && used > 0 ? start + used : undefined;
-        return { text: buf.toString('utf8', 0, used), total, next };
+        // The record is drawn as text: a hidden or controlling character of a huge tool input shows as a token, as in every row.
+        return { text: visibleText(buf.toString('utf8', 0, used)), total, next };
       } catch {
         return undefined;
       } finally {

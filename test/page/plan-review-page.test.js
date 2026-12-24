@@ -167,6 +167,19 @@ test('select text, comment, see it highlighted and listed; edit and delete it; t
   }
 });
 
+test('a plan is drawn as it was written: every hidden or controlling character is a visible token', { skip }, async () => {
+  const plan = '# Plan\n\nRemove a\u202eb\u200b\u00ad\u001b[8m now.\n\n```ansi\nrm \u001b[8mbuild \u{E0041}\n```';
+  const { page } = await open({ over: { plan, key: planKey(plan) } });
+  try {
+    const shown = await js(page, "document.querySelector('.pln-doc').textContent");
+    assert.ok(shown.includes('Remove a<U+202E>b<U+200B><U+00AD><U+001B>[8m now.'), shown);
+    assert.ok(shown.includes('rm <U+001B>[8mbuild <U+E0041>'), shown);
+    await clean(page);
+  } finally {
+    await page.close();
+  }
+});
+
 test('by keyboard: one tab stop, arrows move between paragraphs, Enter comments, Ctrl+Enter saves, Esc leaves', { skip }, async () => {
   const { page, posted } = await open();
   try {

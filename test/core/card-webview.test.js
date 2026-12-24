@@ -543,3 +543,15 @@ test('at most 100 cards are kept; open ones are never dropped', () => {
   assert.ok(page.list.children.length <= 100);
   assert.ok(page.article(1), 'the pending one stays');
 });
+
+test('the words of a question are the agent\'s: header, question, option and description show hidden characters as chips', () => {
+  const questions = [{ question: 'Keep a‮b?', header: 'h​d', multi: false, options: [{ label: 'y⁦es', description: 'd­x' }] }];
+  const chips = (card) => card.byClass('crd-chip').map((n) => n.attrs['aria-label'].replace('Control character ', ''));
+  const page = load();
+  page.upsert({ id: ID(1), kind: 'question', state: 'pending', t: 1, subject: 'q', title: 'Q', questions });
+  assert.deepEqual(chips(page.article(1)).sort(), ['U+00AD', 'U+200B', 'U+202E', 'U+2066']);
+  for (const [n, extra] of [[2, { source: 'waiting', keys: ['once', 'no'] }], [3, { source: 'terminal', keys: [] }]]) {
+    page.upsert({ id: ID(n), kind: 'question', state: 'pending', t: 1, subject: 'q', title: 'Q', questions, ...extra });
+    assert.deepEqual(chips(page.article(n)).sort(), ['U+202E', 'U+2066'], extra.source);
+  }
+});

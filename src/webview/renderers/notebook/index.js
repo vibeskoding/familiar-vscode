@@ -5,6 +5,7 @@ const { notebookNode } = require('./view');
 
 module.exports = {
   name: 'notebook',
+  interprets: true,
   detect: require('./detect'),
   trust: 'click',
   preview: {

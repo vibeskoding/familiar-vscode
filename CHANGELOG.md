@@ -102,6 +102,7 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 - A read-only session is refused by the extension itself, not only by the chat page.
 - A message is no longer written into a permission prompt that opened after an older session listing had started: the read before a write now waits that listing out and reads again.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
+- What you approve is shown as written. A plan no longer has terminal colour sequences painted out of its text, and soft hyphens, tag characters, fillers, bidirectional and zero-width characters show as visible tokens in tool rows, plans, question cards, card titles and the pages of a very large record. Only command output is coloured.
 
 ### Fixed
 

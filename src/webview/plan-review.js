@@ -6,6 +6,7 @@
 // Complexity: O(text nodes of the plan) per selection, O(comments * text) to place the highlights after a change.
 const { h, markup } = require('./dom');
 const { createRenderer } = require('./markdown');
+const { visibleText } = require('../core/visible-text');
 const { createCodeBlocks } = require('./code-block');
 const { watchCodeSize } = require('./code-size');
 const { showRows } = require('./table-rows');
@@ -21,7 +22,8 @@ const SKIPPED = 'button, .table-actions, .doc-source';
 const api = acquireVsCodeApi();
 const copy = JSON.parse(document.getElementById('dgv-copy').textContent);
 const t = (key, vars = {}) => String(copy[key] || '').replace(/\{(\w+)\}/g, (whole, name) => (name in vars ? String(vars[name]) : whole));
-const renderMarkdown = createRenderer(t);
+// The plan is what the person approves: drawn verbatim, with every hidden or controlling character as a token.
+const renderMarkdown = createRenderer(t, { verbatim: true });
 const root = document.getElementById('dgv');
 // The plan's code blocks: Wrap and Show more work as in the chat, and code is sized to the text as there. Both last as long as the page.
 const page = new AbortController();
@@ -350,7 +352,7 @@ function show(msg) {
     state.drawn = msg.key;
     closeBox(false);
     pop.hidden = true;
-    markup(doc, renderMarkdown(msg.plan));
+    markup(doc, renderMarkdown(visibleText(msg.plan)));
     blocks().forEach((el, i) => { el.tabIndex = i ? -1 : 0; });
     indexText();
     body.scrollTop = 0;

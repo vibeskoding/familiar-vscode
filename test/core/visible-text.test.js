@@ -25,3 +25,10 @@ test('a carriage return and line feed pair is one line break; a lone carriage re
 test('visibleLine: one line, breaks and tabs become single spaces', () => {
   assert.equal(visibleLine('a\n\tb\u202e'), 'a b<U+202E>');
 });
+
+test('characters that draw nothing are visible too: soft hyphen, tag characters, fillers, joiners; emoji, a keycap and braille stay', () => {
+  assert.equal(visibleText('r­m \u{E0041}\u{E007F}͏ᅟㅤﾠ᠎⁥⁪￹'),
+    'r<U+00AD>m <U+E0041><U+E007F><U+034F><U+115F><U+3164><U+FFA0><U+180E><U+2065><U+206A><U+FFF9>');
+  assert.equal(visibleText('a️ b\ud800'), 'a<U+FE0F> b<U+D800>', 'a variation selector after no emoji, and a lone surrogate');
+  assert.equal(visibleText('✔️ ⚠️ 1️⃣ ⠀⣿'), '✔️ ⚠️ 1️⃣ ⠀⣿');
+});

@@ -54,12 +54,13 @@ const icon = (name, cls = '') => markup(h('span', { class: `glyph ${cls}`.trim()
 
 /**
  * `{ render(item) }`. `t(key, vars)` is the copy lookup; `ui` is the page's shared state (`bookmarks` Set of ids, `openGroups` Set of
- * item indexes, `openRows` Map of "item:row" to boolean, `working` and `lastIndex`); `renderMarkdown(source)` returns safe HTML.
+ * item indexes, `openRows` Map of "item:row" to boolean, `working` and `lastIndex`); `renderMarkdown(source)` returns safe HTML,
+ * and `renderPlan(source)` the same for a plan, verbatim.
  */
 /** The CLI's own words for a context that no longer fits (docs/chat-panel/spikes/compaction.md). */
 const TOO_LONG = /^Prompt is too long/;
 
-function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
+function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown, locale, agentBody }) {
   const time = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms) : undefined);
   const clock = (ms) => {
     const d = time(ms);
@@ -71,7 +72,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   };
 
   /** `source` as Markdown inside `box`; a long one in parts that are drawn as they come near the view (long-text.js). */
-  const markdownBox = (box, source, key) => markdownInto(box, source, { long: ui.long, render: renderMarkdown, key, root: ui.root });
+  const markdownBox = (box, source, key, render = renderMarkdown) => markdownInto(box, source, { long: ui.long, render, key, root: ui.root });
 
   /** Rewind to here (LC-037): while the agent works it stays in the tab order, says why ("Stop the turn first") and does nothing. */
   function rewindButton() {
@@ -386,7 +387,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
    */
   function plan(item, r, index) {
     const body = h('div', { class: 'md plan-text' });
-    markdownBox(body, r.body.md, `${item.i}:${index}:plan`);
+    markdownBox(body, r.body.md, `${item.i}:${index}:plan`, renderPlan);
     const outcome = r.outcome ? t(r.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise') : t('tool.plan.waiting');
     return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', 'aria-label': t('tool.plan.title') },
       h('div', { class: 'plan-head' },

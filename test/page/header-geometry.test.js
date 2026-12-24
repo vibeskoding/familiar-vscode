@@ -140,27 +140,28 @@ test('the focus order is folder, diff pill, bookmark, history, approvals, new se
 });
 
 for (const width of [320, 400, 600]) {
-  test(`${width} px: the waiting strip is 12 px text with a 12 glyph 6 before it, the glyph 12 inside the box's left edge, its bottom edge 6 above the composer box`, { skip }, async () => {
+  test(`${width} px: the mode note takes no room above the composer; in the approvals popup it is 12 px text with a 12 glyph 6 before it, inside the panel`, { skip }, async () => {
     const page = await open(width, { notice: 'bypass' });
     try {
+      assert.equal(await page.evaluate("document.getElementById('crd').hidden"), true, 'no card region while there is nothing to answer');
+      await page.evaluate("document.getElementById('cmp-log').click(), true");
+      await page.frames();
       const m = await page.evaluate(`(() => {
-        const n = document.getElementById('crd-notice'); const g = n.querySelector('.crd-notice-glyph'); const t = n.querySelector('.crd-notice-text'); const box = document.getElementById('cmp-box').getBoundingClientRect();
-        const gr = g.getBoundingClientRect(); const tr = t.getBoundingClientRect(); const nr = n.getBoundingClientRect();
-        return { hidden: n.hidden, size: getComputedStyle(t).fontSize, glyphW: gr.width, glyphH: gr.height, gap: tr.left - gr.right, glyphLeft: gr.left - box.left, bottom: box.top - nr.bottom, height: nr.height, colour: getComputedStyle(n).color, text: t.textContent.length > 0, aria: g.getAttribute('aria-hidden') };
+        const n = document.getElementById('crd-notice'); const g = n.querySelector('.crd-notice-glyph'); const t = n.querySelector('.crd-notice-text'); const pop = document.getElementById('crd-log').getBoundingClientRect();
+        const gr = g.getBoundingClientRect(); const tr = t.getBoundingClientRect();
+        return { hidden: n.hidden, size: getComputedStyle(t).fontSize, glyphW: gr.width, glyphH: gr.height, gap: tr.left - gr.right, left: pop.left, right: pop.right, viewport: window.innerWidth, text: t.textContent.length > 0, aria: g.getAttribute('aria-hidden') };
       })()`);
       assert.equal(m.hidden, false);
       assert.equal(m.size, '12px');
       near(m.glyphW, 12, 0.1, 'glyph width');
       near(m.glyphH, 12, 0.1, 'glyph height');
       near(m.gap, 6, 0.5, 'glyph to text');
-      near(m.glyphLeft, 12, 0.5, 'glyph left edge inside the box left edge');
-      near(m.bottom, 6, 0.5, 'strip bottom edge above the composer box');
-      assert.ok(m.height >= 16 && m.height <= 18 || m.height >= 32, `one line is 16 to 18 high (two lines at 320 px are 32): ${m.height}`);
+      assert.ok(m.left >= 0 && m.right <= m.viewport, `the popup is inside the panel: ${m.left} to ${m.right} of ${m.viewport}`);
       assert.equal(m.aria, 'true');
       assert.equal(m.text, true);
       await page.post({ type: 'card.notice', notice: 'none' });
       await page.frames();
-      assert.equal(await page.evaluate("document.querySelectorAll('#crd-notice *').length"), 0, 'nothing of the strip stays in the page when it is gone');
+      assert.equal(await page.evaluate("document.querySelectorAll('#crd-notice *').length"), 0, 'nothing of the note stays in the page when it is gone');
     } finally {
       await page.close();
     }

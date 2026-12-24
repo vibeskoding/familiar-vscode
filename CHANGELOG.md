@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- The "needs input" notice appears once per wait in one window only (the one you are in, else the one with the session's tab), never while the tab is in front of you, and its button shows the tab where it already is, in another window too (Go to Window); a click after the wait ended opens nothing new.
 - A session never gets a second chat tab: opening it from the list, Search, Switch Session or the "needs input" notification shows the tab it already has, also a tab a window reload restored that was not looked at yet, and the tab of its job after its id changed; a second tab that exists already closes and the other one is shown.
 - The "waiting for you" card no longer lists, or claims a wait for, calls that simply run: a call the approval hook answered and a command or sub-agent that was never asked are left out, and a call whose hook request ran out is the one shown.
 - A waiting session with several calls open gets Allow and Deny on its card when the dialog on its screen is the own dialog of exactly one of them (the dialog signatures, read again right before the key); two calls with the same dialog, or a screen that shows none, still give no key.

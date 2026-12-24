@@ -8,7 +8,7 @@ const path = require('path');
 const ids = require('./ids');
 const { isOwnFolder } = require('./util');
 
-const ACTIONS = new Set(['new', 'focus', 'open']);
+const ACTIONS = new Set(['new', 'focus', 'open', 'reveal']);
 const MAX_ENTRIES = 32;
 const MAX_REQUEST_BYTES = 16 * 1024;
 const REQUEST_FILE = /^\d{13}-[0-9a-f]{12}\.json$/;
@@ -29,7 +29,7 @@ function validEntry(e, now, ttlMs) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return undefined;
   if (!ACTIONS.has(e.action) || !ids.isAbsolutePath(e.folder)) return undefined;
   if (e.sessionId !== undefined && !ids.isSessionId(e.sessionId)) return undefined;
-  if (e.action === 'open' && e.sessionId === undefined) return undefined;
+  if ((e.action === 'open' || e.action === 'reveal') && e.sessionId === undefined) return undefined;
   if (e.name !== undefined && (typeof e.name !== 'string' || e.name.length > MAX_NAME_CHARS || CONTROL.test(e.name))) return undefined;
   if (typeof e.at !== 'number' || !Number.isFinite(e.at) || e.at <= now - ttlMs || e.at > now + FUTURE_SLACK_MS) return undefined;
   const out = { action: e.action, folder: e.folder, at: e.at };

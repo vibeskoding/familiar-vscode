@@ -1,11 +1,12 @@
 'use strict';
 // Requests another window left in pending.json. The file is writable by any local process, so a request only ever
-// does something harmless: open a listed session of a folder open here, raise an existing chat tab, start a chat.
+// does something harmless: open a listed session of a folder open here, raise an existing chat tab, start a chat, or show the Familiar
+// tab this window already has of a session (`reveal`, asked by the window that told the user the session needs input).
 const { ids, model } = require('../core');
 
 /**
  * Act on one validated request. `deps`: trusted() -> boolean, folders() -> open folder paths, knownSession(id) ->
- * session of the current listing or undefined, chatTabs(), focusTab(tab), openNewChat(), open(session).
+ * session of the current listing or undefined, chatTabs(), focusTab(tab), openNewChat(), open(session), reveal(sessionId) (shows an open tab only).
  * Nothing here can stop, delete or kill anything.
  */
 async function handleRequest(p, deps) {
@@ -16,6 +17,8 @@ async function handleRequest(p, deps) {
     if (tab) await deps.focusTab(tab);
   } else if (p.action === 'open') {
     await openListed(p, deps);
+  } else if (p.action === 'reveal' && ids.isSessionId(p.sessionId) && deps.reveal) {
+    await deps.reveal(p.sessionId);
   }
 }
 

@@ -55,7 +55,6 @@ const HOLDER_LIVE_AGE_MS = 5000;
 /** The footer read that follows a live read reuses its listing: one made this moment ago is not made again. */
 const LIVE_SHARE_MS = 1000;
 const INDEX_TTL_MS = 30000;
-const COMMANDS_RETRY_MS = 60000;
 /** How long `@` waits for a folder that is still being read before it answers with what it has. */
 const MENTION_WAIT_MS = 150;
 const HELP_URL = 'https://code.claude.com/docs';
@@ -157,9 +156,10 @@ class ComposerState {
     this.timer = undefined;
     /** The hidden-panel notification of this wait was raised (G-12: once per wait). */
     this.waitNotified = false;
-    this.commandsAt = 0;
     this.loadingCommands = false;
+    /** The command and skill names of `commandsFolder`, once read. */
     this.registry = undefined;
+    this.commandsFolder = undefined;
     /** A mode step is being asked or pressed (a second click finds this and does nothing). */
     this.stepping = false;
     /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state }`, so a rebuilt page gets them back. */
@@ -591,7 +591,7 @@ class PanelComposer {
     if (typeof this.panels.syncControls === 'function') this.panels.syncControls(entry);
     this.postFacts(entry);
     for (const observer of this.observers.session) observer(entry);
-    if (payload.live) this.loadCommands(entry).catch(NOOP);
+    this.loadCommands(entry).catch(NOOP);
   }
 
   /** The footer and the menu from the facts held, each sent only when it changed. */
@@ -824,20 +824,25 @@ class PanelComposer {
     this.panels.post(entry, panelProtocol.message('composer.menu', { sections, version, versionTitle: this.extensionVersion ? copy('menu.version.title', { version: this.extensionVersion }) : '' }));
   }
 
-  /** The session's own command list, read once without a model turn (a process that takes seconds), then kept; a failure is tried again after a minute. */
+  /**
+   * The commands and skills of the tab's folder, for a new, stopped or running session alike: asked until a list was read, never awaited by
+   * a send. The registry behind `input.commands` runs the CLI once per folder and spaces the tries after a failure.
+   */
   async loadCommands(entry) {
     const composer = this.state(entry);
-    const sessionId = entry.state.sessionId;
-    if (composer.loadingCommands || composer.registry || !sessionId || typeof this.input.commands !== 'function') return;
-    if (this.clock() - composer.commandsAt < COMMANDS_RETRY_MS) return;
+    const folder = entry.state.cwd;
+    if (composer.loadingCommands || !folder || folder === composer.commandsFolder || typeof this.input.commands !== 'function') return;
     composer.loadingCommands = true;
-    composer.commandsAt = this.clock();
     try {
-      const list = await this.input.commands(sessionId);
-      if (!list || entry.disposed) return;
+      // The job moved (`/cd`): the other folder's skills leave the menu.
+      if (composer.registry) {
+        composer.registry = composer.commandsFolder = undefined;
+        this.postCommands(entry);
+      }
+      const list = await this.input.commands(folder);
+      if (!list || entry.disposed || entry.state.cwd !== folder) return;
       composer.registry = list.names;
-      const names = [...list.names];
-      composer.lastCommands = names.join(' ');
+      composer.commandsFolder = folder;
       this.postCommands(entry);
     } finally {
       composer.loadingCommands = false;
@@ -1317,7 +1322,7 @@ class PanelComposer {
     }
   }
 
-  /** The names the `/` menu filters: the session's own list (read by the registry) and the CLI's, with the CLI's description and argument hint when it gave one. */
+  /** The names the `/` menu filters: the folder's own list (read by the registry) and the CLI's, with the CLI's description and argument hint when it gave one. */
   postCommands(entry) {
     const composer = this.state(entry);
     const snapshot = this.snapshot();

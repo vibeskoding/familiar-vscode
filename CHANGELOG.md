@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Chat panel `/` menu: your own skills and the folder's commands are listed in a new chat and in a stopped session too, not only while a session runs. As before, only in a trusted window and for a folder open in it.
+
 ## [2.0.0] - 2026-12-24
 
 **Meet the Familiar chat panel.** Open any session in the window you are in, whatever its folder, chat with it, and close the tab while it keeps working. A session held by the Claude Code panel opens to read. No command, setting or view id of 1.x is removed or renamed; the major version marks the changed behaviour below. 64 commands and 26 settings in total (12 commands and 13 settings added since 1.0.1).

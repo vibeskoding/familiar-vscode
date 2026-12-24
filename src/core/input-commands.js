@@ -9,6 +9,8 @@ const { SingleFlight } = require('./util');
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,99}$/;
 const LIST_TIMEOUT_MS = 30000;
 const LIST_TTL_MS = 10 * 60 * 1000;
+/** A folder whose list could not be read is not run again before this: each run executes the user's hooks. */
+const LIST_RETRY_MS = 60000;
 const MAX_CACHED_FOLDERS = 20;
 /** The list is about 20 KB: a run that prints more than this is not the list. */
 const LIST_MAX_BYTES = 1024 * 1024;
@@ -74,7 +76,16 @@ function check(text) {
   return { ok: true, name: found[1], cls: classify(found[1]) };
 }
 
-/** A command list per folder: one `claude -p` run per folder at a time, kept LIST_TTL_MS; a folder that fails keeps its last good list. */
+/** `map.set`, the oldest folder dropped beyond MAX_CACHED_FOLDERS. */
+function keep(map, cwd, value) {
+  map.set(cwd, value);
+  while (map.size > MAX_CACHED_FOLDERS) map.delete(map.keys().next().value);
+}
+
+/**
+ * A command list per folder: one `claude -p` run per folder at a time, kept LIST_TTL_MS; a folder that fails keeps its last good list and is
+ * not run again for LIST_RETRY_MS.
+ */
 class CommandRegistry {
   /** `claudePath()` returns the program; `runner` is `host.run`; `clock` and `ttlMs` are test seams. */
   constructor(claudePath, { runner = host.run, clock = Date.now, ttlMs = LIST_TTL_MS } = {}) {
@@ -83,22 +94,25 @@ class CommandRegistry {
     this.clock = clock;
     this.ttlMs = ttlMs;
     this.byFolder = new Map();
+    /** `cwd -> { at, error }` of the folders whose last run failed. */
+    this.failed = new Map();
     this.flight = new SingleFlight();
   }
 
   /**
    * The commands of `cwd` as `{ names: Set, terminal: Set }`. A list older than the lifetime is returned at once and refreshed in the background
    * (one run per folder at a time), so a send never waits for the process; with no list yet the first run is awaited. `fresh` forces a run.
-   * Rejects when none was ever read. O(1) cached, else one process.
+   * Rejects when none was ever read (within LIST_RETRY_MS of a failure without a new run). O(1) cached, else one process.
    */
   async commands(cwd, { fresh = false } = {}) {
     const hit = this.byFolder.get(cwd);
     if (hit && !fresh) {
-      if (this.clock() - hit.at >= this.ttlMs) this.flight.run(cwd, () => this.read(cwd)).catch(() => undefined);
+      if (this.clock() - hit.at >= this.ttlMs) this.load(cwd).catch(() => undefined);
       return hit.value;
     }
     try {
-      return await this.flight.run(cwd, () => this.read(cwd));
+      if (fresh) this.failed.delete(cwd);
+      return await this.load(cwd);
     } catch (err) {
       if (hit) return hit.value;
       throw err;
@@ -108,6 +122,17 @@ class CommandRegistry {
   /** Forget the list of `cwd` (after /reload-skills, /reload-plugins or /add-dir changed it). */
   forget(cwd) {
     this.byFolder.delete(cwd);
+    this.failed.delete(cwd);
+  }
+
+  /** The run of `cwd` that is under way, or a new one; the last error again while the folder waits for its retry. */
+  load(cwd) {
+    const failure = this.failed.get(cwd);
+    if (failure && this.clock() - failure.at < LIST_RETRY_MS) return Promise.reject(failure.error);
+    return this.flight.run(cwd, () => this.read(cwd).catch((error) => {
+      keep(this.failed, cwd, { at: this.clock(), error });
+      throw error;
+    }));
   }
 
   async read(cwd) {
@@ -115,10 +140,10 @@ class CommandRegistry {
     const parsed = parseInit(output);
     if (!parsed) throw Object.assign(new Error('the command list was not in the output'), { code: 'ENOLIST' });
     const value = { names: new Set(parsed.names), terminal: new Set(parsed.terminal) };
-    this.byFolder.set(cwd, { at: this.clock(), value });
-    while (this.byFolder.size > MAX_CACHED_FOLDERS) this.byFolder.delete(this.byFolder.keys().next().value);
+    this.failed.delete(cwd);
+    keep(this.byFolder, cwd, { at: this.clock(), value });
     return value;
   }
 }
 
-module.exports = { CLASS, DETACH, DIALOG, TEXT, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };
+module.exports = { CLASS, DETACH, DIALOG, TEXT, LIST_TTL_MS, LIST_RETRY_MS, classify, parseInit, check, CommandRegistry };

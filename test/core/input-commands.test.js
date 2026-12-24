@@ -95,3 +95,30 @@ test('registry: output without a list is an error with code ENOLIST', async () =
   const registry = new cmd.CommandRegistry(() => 'claude', { runner: async () => '{"type":"result"}' });
   await assert.rejects(registry.commands('/w'), (err) => err.code === 'ENOLIST');
 });
+
+test('registry: a failed read is tried again after LIST_RETRY_MS and not before, for each folder; forget allows it at once', async () => {
+  let now = 1000;
+  let runs = 0;
+  let fail = true;
+  const runner = async () => {
+    runs += 1;
+    if (fail) throw new Error('boom');
+    return init();
+  };
+  const registry = new cmd.CommandRegistry(() => 'claude', { runner, clock: () => now });
+  await assert.rejects(registry.commands('/w'), /boom/);
+  now += cmd.LIST_RETRY_MS - 1;
+  await assert.rejects(registry.commands('/w'), /boom/);
+  assert.equal(runs, 1, 'no second run for the folder, however many chats ask');
+  await assert.rejects(registry.commands('/other'), /boom/);
+  assert.equal(runs, 2);
+  fail = false;
+  now += 1;
+  assert.ok((await registry.commands('/w')).names.has('context'));
+  assert.equal(runs, 3);
+  fail = true;
+  await assert.rejects(registry.commands('/x'), /boom/);
+  fail = false;
+  registry.forget('/x');
+  assert.ok((await registry.commands('/x')).names.has('context'));
+});

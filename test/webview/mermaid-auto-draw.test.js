@@ -72,27 +72,29 @@ test('every source a review timed or slipped past a guard waits', () => {
   ]) manual(source);
 });
 
-test('font size styling waits, however it is spelled; other text styling is drawn', () => {
+test('any style statement waits, whatever it sets: the contents are not read', () => {
   const flow = 'flowchart LR\n  a[Read] --> b';
   for (const source of [
     `${flow}\n  style a font-size:300px`, `${flow}\n  classDef big font-size:300px\n  class a big`, `${flow}\n  classDef default FONT-SIZE : 12px`,
     `${flow}\n  linkStyle 0 font-size:300px`, `${flow}\n  style a fill:#fff,font:300px serif`, `${flow}; style a font-size:300px`,
     `${flow}\n  style a font-size/**/:300px`, `${flow}\n  style a font-size\\ :300px`, `${flow}\n  style a font-siz\\65 :300px`,
     `${flow}\n  style a f\\6f nt-size:300px`, `${flow}; classDef x f/**/ont-size:300px`, 'classDiagram\n  class A\n  style A font-size:300px',
+    `${flow}\n  style a stroke-dash#97;rray:0.001,stroke-width:300px`, `${flow}\n  style a font-siz#101;:300px`,
+    `${flow}\n  style a fill:#f9f,stroke-width:4px`, `${flow}\n  classDef hot stroke-dasharray: 5 5`, `${flow}\n  linkStyle 0 stroke:red`,
+    `${flow}\n  STYLE a fill:red`, 'flowchart LR\n  subgraph s\n    a\n  end style a fill:red', 'C4Context\n  UpdateElementStyle(a, $bgColor="red")',
+    ...['0.001 0.001', '.001', '5 0.001', '5\\,0.001', '1e-3', '0.001px', 'calc(1px / 900)', 'var(--x)', '0#46;001']
+      .map((value) => `${flow}\n  classDef default stroke-width:300px,stroke-dasharray:${value}\n  class a default`),
   ]) manual(source);
-  for (const source of [
-    `${flow}\n  style a font-weight:bold,font-style:italic,font-family:monospace`,
-    `${flow}\n  classDef hot fill:#f9f,stroke:#333,stroke-width:4px,color:#000\n  class a hot`,
-    `${flow}\n  style a stroke-dasharray: 5 5`, `${flow}\n  style a stroke-dasharray:5\\,5,stroke-width:2.5px`, `${flow}\n  linkStyle 0 stroke-dasharray:3px 3px;`,
-    'flowchart LR\n  a["pick a font size"] --> b["C:\\temp"]',
-  ]) auto(source);
 });
 
-test('a dash pattern that is not plain pixels waits: dashes under a pixel on a thick border take seconds to paint', () => {
-  const flow = 'flowchart LR\n  a --> b';
-  for (const value of ['0.001 0.001', '.001', '5 0.001', '5\\,0.001', '1e-3', '0.001px', 'calc(1px / 900)', 'var(--x)', '0#46;001']) {
-    manual(`${flow}\n  classDef default stroke-width:300px,stroke-dasharray:${value}\n  class a default`);
-  }
+test('"font" or an entity anywhere waits, also outside a style statement', () => {
+  for (const source of [
+    'flowchart LR\n  a["pick a font size"] --> b', 'flowchart LR\n  a["FontAwesome"] --> b', 'flowchart LR\n  a["x#35;y"] --> b',
+    'flowchart LR\n  a["#quot;x#quot;"] --> b', 'sequenceDiagram\n  A->>B: font#45;size', 'flowchart LR\n  a --> b\n  st#121;le a fill:red',
+  ]) manual(source);
+  for (const source of [
+    'flowchart LR\n  a["issue #12"] --> b["C:\\temp"]\n  b --> c["C# code; more"]', 'sequenceDiagram\n  A->>B: the stylesheet of the lifestyles page\n  B-->>A: ok',
+  ]) auto(source);
 });
 
 test('a few tags or line breaks in labels are drawn, more wait: 10 drawn, 11 waiting', () => {

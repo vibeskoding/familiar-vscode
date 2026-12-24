@@ -19,11 +19,12 @@
 | "The terminal is heavy. I want a real chat." | A chat panel for every session. |
 | "I have to go to the terminal just to approve something." | Approve from a card in the panel.\* |
 | "I can't type while it is busy." | Queue the next message; send it now, edit or remove each one. |
-| "Which one is waiting for me?" | A colour for every state, and a notice when a background session needs input. |
+| "Which one is waiting for me?" | A colour for every state, and one notice per wait, in one window, when a session needs input. |
+| "Stop, now." | **Esc** stops the running turn; press it twice on an idle session to rewind or clear the draft. |
 | "I fell behind and don't know what to decide." | The **Decisions** button lists open questions; answer with one click.\*\* |
 | "Where was that conversation?" | Search inside every transcript, not just titles. |
-| "It mentions a file and I have to go hunting for it." | File paths in the chat are clickable. |
-| "Prompt is too long, and now I'm stuck." | Familiar compacts once and queues your message again. |
+| "It mentions a file and I have to go hunting for it." | File paths in the chat are clickable, and **Copy** on a link or path copies the real address. |
+| "Prompt is too long, and now I'm stuck." | Familiar compacts once and queues your message again. The context popover sets the auto-compact window and says whether auto-compact is on. |
 | "I want my own slash commands." | The command menu lists what your installed Claude Code offers. |
 | "I also work in the terminal." | Panel and terminal work on the same session. |
 

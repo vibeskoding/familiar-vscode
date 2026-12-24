@@ -99,7 +99,7 @@ Familiar sets these keys; you can read them in your own `when` clauses. A key ke
 | `familiar.expanded.search` | The Search view is in its expanded state |
 | `familiar.agentViewOff` | Claude Code's background sessions (agent view) are known to be off; unknown counts as on |
 | `familiar.agentView` | Not a boolean: `unknown` (before the first listing), `on`, `offUser`, `offFile`, `offManaged`, `offUnknown`, `offEnv`, `old` or `gated`: what turns background sessions off |
-| `familiar.agentViewKeptOff` | The user chose Keep Them Off (Set Up undoes it) |
+| `familiar.agentViewKeptOff` | The user chose Keep It Off (Set Up undoes it) |
 <!-- public-interface:end -->
 
 ## What is not public
@@ -112,7 +112,7 @@ These can change in any release, with a CHANGELOG line only when users see a dif
 | Menu ids (`familiar.background.thisProject`, `familiar.archived.thisProject`), menu groups and the order of buttons | Layout, not interface |
 | Command titles, view names, setting descriptions, walkthrough ids and text, notification and dialog wording | Text that users read |
 | The storage formats below, and any file or key not named on this page | Internal state; see [Persisted state](#persisted-state) for what is promised |
-| The `claude` CLI's own files and output, which Familiar reads | They belong to Claude Code. Familiar degrades when they change; the README names the Claude Code versions it is tested with |
+| The `claude` CLI's own files and output, which Familiar reads | They belong to Claude Code. Familiar degrades when they change; [SUPPORT.md](../SUPPORT.md) names the Claude Code versions it is tested with |
 | Source files, the bundle `dist/extension.js` and its exports | The extension exposes no API object to other extensions |
 | The test hook `FAMILIAR_RESTORE_WINDOW_MS` | Honoured only outside a production install |
 

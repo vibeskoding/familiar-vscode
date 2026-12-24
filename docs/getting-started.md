@@ -1,11 +1,11 @@
 # Getting started
 
-In about 10 minutes you will run a session from Familiar's chat panel, close its tab while it works, find it again, and delete and restore one safely. This tutorial describes Familiar 2.0.0.
+In about 10 minutes you will run a session from Familiar's chat panel, close its tab while it works, find it again, and delete and restore one safely. This tutorial describes Familiar 2.0.1.
 
 ## Before you begin
 
 - Visual Studio Code 1.94 or newer.
-- The Claude Code CLI, signed in, with background sessions. Check in a terminal: `claude agents` should open the agent view.
+- The Claude Code CLI, signed in, with background sessions. Check in a terminal: `claude agents` should open the agent view. If it is off, the **Background** section says why; see [when agent view is off](guide.md#when-agent-view-is-off).
 - A folder open in Visual Studio Code.
 - The official Claude Code extension is not needed.
 

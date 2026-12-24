@@ -20,6 +20,12 @@ const notice = (page) => page.inner((d) => d.getElementById('cmp-notice').innerT
 const inputTerminal = () => vscode.window.terminals.find((t) => t.name === TERMINAL);
 const pasted = (text) => frames().filter((f) => f.frame === 'paste' && f.text === text);
 const screenOpen = (row) => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.some((s) => s.id === row.id && s.waitingFor === 'dialog open');
+/** The open view of a command: it is titled by the view's name (core/composer-copy.js `cmd.title.*`) and then the command itself. */
+const commandView = (page, name, command) => page.wait(`the view of ${command}`, (d, w, heading, typed) => {
+  const title = d.querySelector('.cv-layer:not([hidden]) #cv-title');
+  const part = (selector) => title && title.querySelector(selector) && title.querySelector(selector).textContent;
+  return part('.cv-name') === heading && part('.cv-command') === typed;
+}, name, command);
 
 async function choose(page, id) {
   await page.click('#cmp-cmds');
@@ -61,9 +67,9 @@ describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {
   /** A terminal-only command: the panel says why and types it only on the click. */
   async function askForTerminal(id, command) {
     await choose(page, id);
-    await page.wait('the view of the command', (d, w, title) => !d.querySelector('.cv-layer').hidden && d.getElementById('cv-title').textContent === title, command);
+    await commandView(page, 'In the CLI', command);
     assert.equal(pasted(command).length, 0, 'nothing is typed before the click');
-    await page.click('.cv-layer .cv-buttons .dgs-rec');
+    assert.equal(await page.click('.cv-layer .cv-foot .dgs-rec'), true, 'the view has the button that opens the terminal');
   }
 
   it('a command only the terminal has a screen for says why, and on the click types it once and shows the terminal', async () => {
@@ -85,7 +91,7 @@ describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {
   it('a command the panel has a view for opens it and types nothing', async () => {
     await openSession(BILLING);
     await choose(page, 'mcp');
-    await page.wait('the view', (d) => !d.querySelector('.cv-layer').hidden && d.getElementById('cv-title').textContent === '/mcp');
+    await commandView(page, 'MCP servers', '/mcp');
     assert.equal(frames().length, 0);
   });
 

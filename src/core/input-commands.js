@@ -99,6 +99,13 @@ class CommandRegistry {
     /** `cwd -> { at, error }` of the folders whose last run failed. */
     this.failed = new Map();
     this.flight = new SingleFlight();
+    /** One stamp per folder at a time: every `/` menu opening asks for one, and each walks the folders. */
+    this.stamps = new SingleFlight();
+  }
+
+  /** The stamp of `cwd`, shared with every caller that asks while it is taken. */
+  stampOf(cwd) {
+    return this.stamps.run(cwd, () => this.stamp(cwd));
   }
 
   /**
@@ -128,7 +135,7 @@ class CommandRegistry {
    */
   async refresh(cwd) {
     if (!this.byFolder.has(cwd)) return this.commands(cwd);
-    const stamp = await this.stamp(cwd);
+    const stamp = await this.stampOf(cwd);
     let held = this.byFolder.get(cwd);
     if (held && held.stamp === stamp && this.clock() - held.at < this.ttlMs) return held.value;
     const read = () => this.load(cwd).then(() => { held = this.byFolder.get(cwd) || held; }, () => undefined);
@@ -156,7 +163,7 @@ class CommandRegistry {
   async read(cwd) {
     // The stamp is taken as the run starts: what changes while it runs makes the next opening of the menu read again.
     const [stamp, output] = await Promise.all([
-      this.stamp(cwd),
+      this.stampOf(cwd),
       this.runner(this.claudePath(), ['-p', '/context', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd, timeoutMs: LIST_TIMEOUT_MS, group: true, maxBuffer: LIST_MAX_BYTES }),
     ]);
     const parsed = parseInit(output);

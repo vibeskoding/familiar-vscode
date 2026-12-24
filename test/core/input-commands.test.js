@@ -180,3 +180,27 @@ test('registry refresh: a failed read keeps the last list and is not run again a
   assert.deepEqual([...(await registry.refresh('/w')).names], ['one']);
   assert.equal(state.runs, 2);
 });
+
+test('registry refresh: menu openings that ask at once share one stamp of the folder (security review CS-1)', async () => {
+  let stamps = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const stamp = async () => {
+    stamps += 1;
+    await gate;
+    return 'a';
+  };
+  const runner = async () => JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['one'] });
+  const registry = new cmd.CommandRegistry(() => 'claude', { runner, clock: () => 1000, ttlMs: 100, stamp });
+  const first = registry.commands('/w');
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  await first;
+  stamps = 0;
+  const lists = await Promise.all(Array.from({ length: 5 }, () => registry.refresh('/w')));
+  assert.equal(stamps, 1);
+  assert.ok(lists.every((list) => list.names.has('one')));
+  await registry.refresh('/x').catch(() => undefined);
+  await registry.refresh('/w');
+  assert.equal(stamps, 3, 'one per folder, and a later opening takes a new one');
+});

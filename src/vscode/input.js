@@ -4,6 +4,7 @@
 // created with `hideFromUser: true` and runs `claude attach <job id>` through the same spawn plan as every other terminal of Familiar
 // (a Windows shim resolved or refused). On POSIX it attaches at the size the session has now, so no other client's layout changes
 // (core/attach-plan.js), and it is closed as soon as the session takes another size. It is shown only for a terminal step (DV-3).
+const os = require('os');
 const vscode = require('vscode');
 const { Terminal } = require('@xterm/headless');
 const { host, ids, model, sources } = require('../core');
@@ -139,7 +140,7 @@ class PanelInput {
     this.sizeOf = sizeOf;
     this.sizeWatchMs = sizeWatchMs;
     this.available = true;
-    this.registry = new CommandRegistry(claudePath, { runner, stamp: (cwd) => commandStamp(cwd, this.configDir) });
+    this.registry = new CommandRegistry(claudePath, { runner, stamp: (cwd) => commandStamp(cwd, this.configDir, { stops: [...this.folders(), os.homedir()] }) });
     this.closed = new WeakSet();
     this.tails = new Map();
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));

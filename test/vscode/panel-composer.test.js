@@ -696,6 +696,26 @@ test('mention: the folders added to the session are searched too, written as abs
   }
 });
 
+test('mention: the folders a project\'s settings add are searched only in a trusted workspace that holds the session folder', async () => {
+  const added = path.join(tempDir('test-mention-project-'), 'shared');
+  fs.mkdirSync(added, { recursive: true });
+  fs.writeFileSync(path.join(added, 'util.js'), '');
+  const { t, ask, folder } = await mentionSetup(['a.js']);
+  try {
+    fs.mkdirSync(path.join(folder, '.claude'));
+    fs.writeFileSync(path.join(folder, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: [added] } }));
+    const found = async () => (await ask('util')).items.map((i) => i.path);
+    assert.deepEqual(await found(), [], 'the session folder is not open here');
+    t.fake.state.folders = [folder];
+    t.fake.state.trusted = false;
+    assert.deepEqual(await found(), [], 'an untrusted workspace');
+    t.fake.state.trusted = true;
+    assert.deepEqual(await found(), [path.join(added, 'util.js')]);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('mention: files open in the editor and used last come first', async () => {
   const { t, ask, folder } = await mentionSetup(['a.js', 'm.js', 'z.js']);
   try {

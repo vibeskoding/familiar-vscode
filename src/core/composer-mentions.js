@@ -2,11 +2,15 @@
 // `@` file mentions of the composer (no `vscode` import; FC-CMP-02, P2-099): reading the files and folders of the session's folder and of the
 // folders added to it, ranking them against what was typed, and the text a chosen entry puts into the message.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { realpathNoShare } = require('./safe-path');
 const ids = require('./ids');
 const logic = require('./composer-logic');
 
 const MAX_RESULTS = 50;
+/** The most entries one folder's reading holds: an added folder may be of any size, and its name can come from a repository. */
+const MAX_ENTRIES = 100000;
 /** Folders whose content is never offered: dependencies, version control, build output and caches. */
 const SKIPPED = new Set(['node_modules', '.git', 'dist', 'out', 'build', '.cache', '.venv', '__pycache__']);
 const HIDDEN = /(^|\/)\./;
@@ -23,27 +27,38 @@ function mentionPath(cwd, file) {
 
 /**
  * The files and folders below `root` as `{ rel, dir }` (`/` separators), read breadth first so that what is near is known first. Returns at once:
- * `entries` fills until `done` settles and `finished` is true; `stopped = true` ends the reading. A linked folder is listed and not entered, so
- * no link leads in a circle or out of the folder; one that cannot be read gives nothing. O(entries) time and space.
+ * `entries` fills until `done` settles and `finished` is true; `stopped = true` ends the reading, and so does the `limit` of entries. A linked folder
+ * is listed and not entered, so no link leads in a circle or out of the folder; one that cannot be read gives nothing. `root` and every link are
+ * followed only by `realpathNoShare` (safe-path.js), which goes to a network share only inside the `trusted` folders (the session's own and the
+ * home): a `root` that leads elsewhere gives nothing, a link that does is listed as a file and never looked at. O(entries + path components of
+ * the links) time, O(entries) space.
  */
-function readFolder(root, { readdir = fs.promises.readdir, stat = fs.promises.stat } = {}) {
+function readFolder(root, { readdir = fs.promises.readdir, stat = fs.promises.stat, trusted = [os.homedir()], fsApi = fs, p = path, limit = MAX_ENTRIES } = {}) {
   const read = { entries: [], finished: false, stopped: false, done: undefined };
-  const list = async (rel) => {
+  const resolve = (file) => realpathNoShare(file, trusted, { fsApi, p }).catch(() => undefined);
+  const list = async (dir) => {
     try {
-      return await readdir(path.join(root, rel), { withFileTypes: true });
+      return await readdir(dir, { withFileTypes: true });
     } catch {
       return [];
     }
   };
+  const isLinkedFolder = async (link) => {
+    const real = await resolve(link);
+    return real ? stat(real).then((s) => s.isDirectory(), () => false) : false;
+  };
+  const full = () => read.stopped || read.entries.length >= limit;
   read.done = (async () => {
-    const queue = [''];
-    for (let at = 0; at < queue.length && !read.stopped; at += 1) {
-      for (const item of await list(queue[at])) {
+    const base = await resolve(root);
+    const queue = base ? [''] : [];
+    for (let at = 0; at < queue.length && !full(); at += 1) {
+      for (const item of await list(p.join(base, queue[at]))) {
+        if (full()) break;
         let dir = item.isDirectory();
         if (dir && SKIPPED.has(item.name)) continue;
         const rel = queue[at] ? `${queue[at]}/${item.name}` : item.name;
         if (dir) queue.push(rel);
-        else if (item.isSymbolicLink()) dir = await stat(path.join(root, rel)).then((s) => s.isDirectory(), () => false);
+        else if (item.isSymbolicLink()) dir = await isLinkedFolder(p.join(base, rel));
         read.entries.push({ rel, dir });
       }
     }
@@ -102,4 +117,4 @@ function search(entries, query, { recent = [], limit = MAX_RESULTS } = {}) {
   });
 }
 
-module.exports = { MAX_RESULTS, SKIPPED, mentionPath, readFolder, search };
+module.exports = { MAX_RESULTS, MAX_ENTRIES, SKIPPED, mentionPath, readFolder, search };

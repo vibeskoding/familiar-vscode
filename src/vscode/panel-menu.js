@@ -169,7 +169,8 @@ class PanelMenu {
 
   async readDirs(entry, view) {
     const { cwd, jobId } = entry.state;
-    const rows = await addedDirs.listDirs({ log: view.log, file: await this.panels.transcriptOf(entry), cwd, jobId, configDir: this.configDir });
+    const projectSettings = this.panels.composer.folderTrusted(cwd);
+    const rows = await addedDirs.listDirs({ log: view.log, file: await this.panels.transcriptOf(entry), cwd, jobId, configDir: this.configDir, projectSettings });
     if (entry.dirs !== view) return;
     const shorten = (full) => {
       const parts = dirParts(full, { home: os.homedir() });

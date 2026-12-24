@@ -636,7 +636,6 @@ class PanelCards {
       return;
     }
     this.asked.asked(found.id, found.request);
-    this.bindAsked(found.request.sessionId).catch(() => undefined);
     const rec = this.recOfSession(found.request.sessionId);
     if (rec) this.deliver(rec, found);
     else this.unclaimed.set(found.id, found);
@@ -711,27 +710,10 @@ class PanelCards {
     if (moved) this.push(rec, moved);
   }
 
-  /**
-   * Tie the hook's requests of `sessionId` to their calls (hook-asked.js `bind`): the request names none, so the one open call of its agent with
-   * the same tool and input is its call. Only a complete read of the open calls binds anything. One read of the open calls.
-   */
-  async bindAsked(sessionId) {
-    if (!this.openCalls || typeof sessionId !== 'string') return;
-    const { calls, complete } = await this.openCalls.list(sessionId, {});
-    if (complete) this.asked.bind(sessionId, calls);
-  }
-
-  /** A request ended: its call may be readable now (its tool_use is written before the hook runs, but a read may have raced it). */
-  bindAskedOf(requestId) {
-    const record = this.asked.byId.get(requestId);
-    if (record) this.bindAsked(record.sessionId).catch(() => undefined);
-  }
-
   /** One line of the shared events file: a hook ended (routed by its card id) or a session's state changed (routed by its session id). */
   onEvent(event) {
     if (event.what === 'end' && event.id !== '-') {
       this.asked.ended(event.id, event.reason);
-      this.bindAskedOf(event.id);
       this.unclaimed.delete(event.id);
       const rec = this.recOfCard(event.id);
       if (rec) this.onEnd(rec, event);

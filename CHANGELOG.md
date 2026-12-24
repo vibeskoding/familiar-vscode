@@ -10,20 +10,22 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - Copy link in the chat panel, the plan review tab and the preview tab: hovering or focusing a web address or a file path shows a small copy button at its end. It copies the real address (its tooltip shows it, so a label that names another site is visible) or the absolute path with its line, shows the check mark like the other Copy buttons, and never opens the link. Tab from the link reaches it; Ctrl+C (Cmd+C on a Mac) on a focused link copies it too. Right-click on a link adds **Copy Link**, or **Copy Path** and **Copy Relative Path**, next to Cut, Copy and Paste (new commands `familiar.copyLink`, `familiar.copyLinkPath`, `familiar.copyLinkRelativePath`; 67 commands and 26 settings in total).
 
-### Security
-
-- A side question (`/btw`) can no longer run any tool: the CLI itself refuses every call, whatever your or the folder's allow rules and hooks permit. Before, only the question asked it not to.
-- Opening a diff of a long session no longer holds up Visual Studio Code while the file is rebuilt.
 ### Changed
 
 - With a Claude Code CLI version Familiar has not verified (the CLI updates itself), the once-per-version notice now says in one line which features are off and why: Rewind, the card buttons that type into a waiting session, and the line-by-line reply (Linux and macOS).
 - The chat panel's message box, the pinned prompt, the selection toolbar and the small menus over the text draw a faint hairline in Familiar's orange with a soft shadow, a step stronger while the box has focus, in place of the red or blue edge of the permission mode; the mode stays visible through its label and shield. The pinned prompt is frosted glass: the conversation shows softly through it. High contrast themes keep a solid border, an opaque fill and no blur.
+
 ### Fixed
 
 - Chat panel `/` menu: your own skills and the folder's commands are listed in a new chat and in a stopped session too, not only while a session runs. As before, only in a trusted window and for a folder open in it.
 - Chat panel: `/resume` and `/continue` open the list of all your sessions (Switch Session), and the one you pick opens in a chat tab. They opened the History of the current chat.
 - Chat panel `/` menu: a skill or command you add while a chat is open is listed the next time the menu opens, without reopening the tab.
 - Chat panel: the Decisions button was built with the name "undefined" until its first decision arrived.
+
+### Security
+
+- A side question (`/btw`) can no longer run any tool: the CLI itself refuses every call, whatever your or the folder's allow rules and hooks permit. Before, only the question asked it not to.
+- Opening a diff of a long session no longer holds up Visual Studio Code while the file is rebuilt.
 
 ## [2.0.0] - 2026-12-24
 

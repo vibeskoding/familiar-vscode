@@ -17,7 +17,7 @@ const SID = '00000000-0000-4000-8000-0000000000a1';
 const ROW = { sessionId: SID, name: 'dev/vk/familiar-mobile', summary: 'approve Bash: ls' };
 
 /** Two windows of one machine: `a` and `b`, with their own tabs and focus, beating into one shared folder. */
-function machine({ live = () => true, folderOk = (f) => f } = {}) {
+function machine({ live = () => true, folderOk = (f) => f, folderA = '/work/vibeskoding' } = {}) {
   const shared = tempDir('test-needs-notice-');
   const registry = new WindowRegistry(path.join(shared, 'windows.json'));
   const claims = new NoticeClaims(path.join(shared, 'notices'));
@@ -36,7 +36,7 @@ function machine({ live = () => true, folderOk = (f) => f } = {}) {
     win.beat = () => registry.beat({ pid, startKey: `k${pid}`, intervalMs: 5000, sessions: [...win.tabs], focused: win.focused, folder });
     return win;
   };
-  return { a: make(4101, '/work/vibeskoding'), b: make(4102, '/work/familiar-vscode'), claims, shared };
+  return { a: make(4101, folderA), b: make(4102, '/work/familiar-vscode'), claims, shared };
 }
 
 /** Both windows see the session start to wait, as their polls would. */
@@ -241,4 +241,19 @@ test('the show-only request never opens: a session with no tab here stays unopen
   const deps = { reveal: async () => undefined, open: async () => { opened += 1; }, knownSession: async () => ({ sessionId: SID }), trusted: () => true, folders: () => ['/w'] };
   await handleRequest({ action: 'reveal', sessionId: SID, folder: '/w' }, deps);
   assert.equal(opened, 0);
+});
+
+test('another window\'s folder name is cleaned like every other field: no command link, no control or bidi character, bounded', async () => {
+  for (const folder of ['/work/[x](command:workbench.action.reloadWindow)', '/work/a\u202e[x]\u200b(command:y)', `/work/${'n'.repeat(300)}`]) {
+    const m = machine({ folderA: folder });
+    m.a.tabs.add(SID);
+    m.b.focused = true;
+    await waitStarts(m);
+    const [shown] = m.b.shown;
+    assert.ok(shown, folder);
+    assert.doesNotMatch(shown.text, /\]\(/, 'no Markdown link can form');
+    assert.doesNotMatch(shown.text, /[\u202e\u200b]/);
+    assert.ok(shown.text.length < 300, 'the name is bounded');
+    assert.equal(shown.button, GO, 'the button is a fixed label');
+  }
 });

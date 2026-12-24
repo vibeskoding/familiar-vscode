@@ -1,9 +1,9 @@
 'use strict';
 // The dialogs a key may be written to (no `vscode` import; decision D-9a, condition B5). `matchDialog` reads the rows of the screen of the
-// session (screen-reply.js `readRows`) and answers only when they show, at the bottom, exactly the dialog of one unresolved call: the kind,
-// the command or target, and the option numbers. The layout is private to the CLI, so every version that was driven by the real-CLI contract
-// test (tools/release/dialog-contract.js) is listed, and any other version, layout or text gives undefined: no key. The match is anchored at
-// the last row, so text of the conversation above (a reply that quotes a dialog) is never read as one. Time O(rows x columns).
+// session (screen-reply.js `readScreen`, which leaves out what a side pane shows) and answers only when they show, at the bottom, exactly the
+// dialog of one unresolved call: the kind, the command or target, and the option numbers. The layout is private to the CLI, so every version
+// that was driven by the real-CLI contract test (tools/release/dialog-contract.js) is listed, and any other version, layout or text gives
+// undefined: no key. The match is anchored at the last row, so text of the conversation above (a reply that quotes a dialog) is never read as one. Time O(rows x columns).
 const path = require('path');
 const { oneLine } = require('./waiting-hint');
 
@@ -77,6 +77,8 @@ const QUESTION_FOOTER = '↑/↓ to navigate · enter to select · esc to cancel
 const FREE_LABEL = 'Type something else';
 
 const OPTION = /^(❯ )?([1-9])\. (.+)$/;
+/** The column an option's label starts in; a row indented further continues the label above it. */
+const LABEL_COLUMN = 6;
 /** The row whose command prefix can be edited in place: with the cursor on it, a digit is typed into it instead of picking a row. */
 const EDITABLE = /^Yes, and don['’]t ask again for: /;
 const solid = (row, cols) => row.raw.length >= cols - 2 * row.indent && /^─{20,}$/.test(row.text);
@@ -100,6 +102,23 @@ function optionsOf(rows) {
   return options;
 }
 
+/**
+ * The options of a tool-permission dialog, whose long labels the CLI wraps on a narrow screen (the dialog's own width beside a side pane).
+ * Only a row between "Yes" and "No" may wrap: its digit is never written for a label seen in part, so it is marked `free`.
+ */
+function permissionOptions(rows) {
+  const heads = [];
+  const wrapped = new Set();
+  for (const row of rows) {
+    if (row.indent >= LABEL_COLUMN && heads.length) wrapped.add(heads.length - 1);
+    else heads.push(row);
+  }
+  const options = optionsOf(heads);
+  if (!options || wrapped.has(0) || wrapped.has(options.length - 1)) return undefined;
+  for (const i of wrapped) options[i].free = true;
+  return options;
+}
+
 const lastIndex = (rows, test, from = rows.length - 1) => {
   for (let i = from; i >= 0; i -= 1) if (test(rows[i])) return i;
   return -1;
@@ -115,7 +134,7 @@ function permission(rows, cols, call, cwd) {
   const question = shape.question(request);
   const at = lastIndex(rows, (r) => r.text === question);
   if (at < 2 || !dashed(rows[at - 1])) return undefined;
-  const options = optionsOf(rows.slice(at + 1, -1));
+  const options = permissionOptions(rows.slice(at + 1, -1));
   if (!options || options.length < 2 || options[0].label !== 'Yes' || !/^No\b/.test(options[options.length - 1].label)
     || !options.slice(1, -1).every((o) => o.label.startsWith('Yes, '))) return undefined;
   const top = topRule(rows, cols, at - 2);

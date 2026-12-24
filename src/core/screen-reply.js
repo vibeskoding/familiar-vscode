@@ -4,6 +4,9 @@
 // screen is private to the CLI: every rule here fails closed (null = show nothing), and a dialog, a tool row, a spinner or the input box
 // is never returned as reply text. Time: O(rows x columns + rows x lines of the reply) per parse, one screen and the block read before.
 //
+// On a screen of 110 columns or more the CLI opens its diff pane by itself after a file edit (seen 2.1.348 and 2.1.357): a column of `│`
+// with file content to its right. No reader may see that side: see sidePane.
+//
 // Layout (CLI 2.1.348): a reply block starts with a `●` in column 0 drawn in the text colour (a tool row's `●` is grey or coloured) and
 // its other rows are indented by two; the input box is two full-width rules around a `❯` row; the status row starts in column 0.
 // The screen is as large as the session's terminal at that moment, so it can be short: see stitch.
@@ -25,25 +28,130 @@ const DIALOG = /Do you want to |Esc to cancel|Enter to select|❯ \d\. /;
 /** Rows of the same block that are not words of the reply: a list item, a quote, a fence, a table. A wrapped line is not joined onto them. */
 const NO_JOIN = /^\s*(?:[-*+] |\d{1,3}[.)] |[│┌├└╭╰|>])/;
 
+/** The side pane: the button that closes it ends the screen's first row, and `│` is its left border. */
+const PANE_CLOSE = '✕';
+const PANE_BORDER = '│';
+/** A rule that spans the screen under the pane: of the input box (`─`, with the session's name in it) or of a command's screen (`▔`). */
+const SPANNING_RULE = /^[─▔]$/;
+/** The rows at the top that the pane's own header fills. */
+const HEADER_ROWS = 4;
 /**
- * The visible screen of an xterm buffer as `[{ text, indent, tone, bg }]`, `tone` of the first drawn cell: `text` (the terminal's text
- * colour, or white or black), `grey` (the CLI's secondary text) or `colour`.
+ * How many of the rows beside the pane must show its border. Every reader a key follows takes all of them. The reply preview takes half: the
+ * emulator draws an emoji one cell narrower than the CLI, so a row the CLI redraws only in part can lose its border.
  */
-function readRows(term) {
-  const buffer = term.buffer.active;
-  const rows = [];
-  for (let y = 0; y < term.rows; y += 1) {
-    const line = buffer.getLine(buffer.baseY + y);
-    const text = line ? line.translateToString(true) : '';
-    if (!text.trim()) {
-      rows.push({ text: '', indent: 0, tone: 'text', bg: false });
-      continue;
+const PANE_ROWS = Object.freeze({ all: 1, preview: 0.5 });
+/** The fewest columns either side of the border has (the CLI's pane has 40 to 90, seen on screens of 110 to 500 columns). */
+const MIN_SIDE = 30;
+
+const lineAt = (term, y) => term.buffer.active.getLine(term.buffer.active.baseY + y);
+const charAt = (line, x) => {
+  const cell = line && line.getCell(x);
+  return cell ? cell.getChars() : '';
+};
+
+/** The columns the CLI counts for a drawn cell: the emulator draws an emoji one wide, the CLI two (and one per half of a flag). */
+function cliWidth(chars, width) {
+  if (width !== 1 || /\p{Regional_Indicator}|\p{Emoji_Modifier}/u.test(chars)) return width;
+  return /\p{Emoji_Presentation}|\uFE0F/u.test(chars) ? 2 : width;
+}
+
+/** `[{ x, column }]` of each drawn cell of `line`: its place in the emulator and the column the CLI counts for it. O(cols). */
+function cellsOf(line, cols) {
+  const cells = [];
+  for (let x = 0, column = 0; x < cols; x += 1) {
+    const cell = line.getCell(x);
+    const width = cell ? cell.getWidth() : 0;
+    if (width) {
+      const chars = cell.getChars();
+      cells.push({ x, column, chars });
+      column += cliWidth(chars, width);
     }
-    const indent = text.length - text.trimStart().length;
-    const cell = line.getCell(indent);
-    rows.push({ text, indent, tone: toneOf(cell), bg: Boolean(cell && !cell.isBgDefault()) });
   }
-  return rows;
+  return cells;
+}
+
+/**
+ * The cell of `line` that holds the border of CLI column `at`, or -1. A row the CLI wrote from left to right has it after its emoji at that
+ * column as the CLI counts; one it moved the cursor on has it in that cell.
+ */
+function borderAt(line, at, cols) {
+  if (!line) return -1;
+  const counted = cellsOf(line, cols).find((c) => c.column === at);
+  if (counted && counted.chars === PANE_BORDER) return counted.x;
+  return charAt(line, at) === PANE_BORDER ? at : -1;
+}
+
+/**
+ * True when `line` is a rule across the whole screen. A row of the conversation side beside the pane never is one: it holds the border,
+ * even where a rule of a dialog on the left and one of the pane on the right begin and end the row.
+ */
+function spans(line, cols) {
+  const first = charAt(line, 0);
+  return SPANNING_RULE.test(first) && charAt(line, cols - 1) === first && !line.translateToString(true).includes(PANE_BORDER);
+}
+
+/**
+ * The rows from the top down to the first spanning rule, or to the screen's end, seen with a border in CLI column `at`: the cell to cut
+ * each row at, and how many of them do show the border.
+ */
+function besides(term, at) {
+  const borders = [];
+  let held = 0;
+  for (let y = 0; y < term.rows && !spans(lineAt(term, y), term.cols); y += 1) {
+    const x = borderAt(lineAt(term, y), at, term.cols);
+    if (x >= 0) held += 1;
+    borders.push(x < 0 ? at : x);
+  }
+  return { at, borders, held };
+}
+
+/** The columns the header rows hold a border in, as the CLI and as the emulator count them, left to right. */
+function paneColumns(term) {
+  const cells = Array.from({ length: Math.min(HEADER_ROWS, term.rows) }, (_, y) => cellsOf(lineAt(term, y), term.cols)).flat();
+  const columns = cells.filter((c) => c.chars === PANE_BORDER).flatMap((c) => [c.column, c.x]);
+  return [...new Set(columns)].filter((at) => at >= MIN_SIDE && at <= term.cols - MIN_SIDE).sort((a, b) => a - b);
+}
+
+/**
+ * `{ at, borders }` of the side pane: its border is the CLI's column `at` and the cell `borders[y]` of each row `y` it stands beside;
+ * undefined when the screen shows none. At least the share `share` of those rows must show it; the column most of them show it in wins,
+ * the leftmost of equals. So with every row required: whatever the pane shows is right of its border and cannot move it, and with a dialog
+ * on the screen no column left of it passes, because the dialog's rules are drawn up to the border. Cells, not characters, are counted,
+ * so wide text does not shift the column. O(borders of the header x rows x columns).
+ */
+function sidePane(term, share) {
+  const first = lineAt(term, 0);
+  if (!first || !first.translateToString(true).trimEnd().endsWith(PANE_CLOSE)) return undefined;
+  let best;
+  for (const at of paneColumns(term)) {
+    const found = besides(term, at);
+    if (found.borders.length && found.held >= share * found.borders.length && (!best || found.held > best.held)) best = found;
+  }
+  return best;
+}
+
+/** Row `y` as `{ text, indent, tone, bg }` of its first `end` columns, `tone` of the first drawn cell. */
+function readRow(term, y, end) {
+  const line = lineAt(term, y);
+  const text = line ? line.translateToString(true, 0, end).trimEnd() : '';
+  if (!text) return { text: '', indent: 0, tone: 'text', bg: false };
+  const indent = text.length - text.trimStart().length;
+  const cell = line.getCell(indent);
+  return { text, indent, tone: toneOf(cell), bg: Boolean(cell && !cell.isBgDefault()) };
+}
+
+/**
+ * The visible screen of an xterm buffer without what a side pane shows (`share`: see PANE_ROWS): `{ rows, cols, textWidth }`. `rows` as readRow gives them (`tone`:
+ * the terminal's text colour, or white or black, is `text`; the CLI's secondary text `grey`; else `colour`). `cols` is the width the bottom
+ * of the screen is drawn for (the pane's border when it stands beside a dialog down to the last row) and `textWidth` the width the
+ * conversation is wrapped at.
+ */
+function readScreen(term, share = PANE_ROWS.all) {
+  const pane = sidePane(term, share);
+  const borders = pane ? pane.borders : [];
+  const rows = [];
+  for (let y = 0; y < term.rows; y += 1) rows.push(readRow(term, y, y < borders.length ? borders[y] : term.cols));
+  return { rows, cols: borders.length === term.rows ? pane.at : term.cols, textWidth: pane ? pane.at : term.cols };
 }
 
 function toneOf(cell) {
@@ -163,19 +271,19 @@ function tokenCount(text) {
 
 /**
  * The reply being written on this screen, `width` columns wide: `{ lines, text }` (`lines` as drawn, to pass back as `previous`), or null
- * when the screen does not say so with confidence.
+ * when the screen does not say so with confidence. `textWidth` is narrower than `width` while a side pane is open (readScreen).
  */
-function parseReply(rows, width, previous) {
+function parseReply(rows, width, previous, textWidth = width) {
   const end = inputBoxTop(rows, width);
   if (end < 0) return null;
   const marker = markerOf(rows, end);
   if (marker.kind === 'none') return null;
-  const lines = marker.kind === 'at' ? collect(rows, marker.index + 1, end, width, [rows[marker.index].text.slice(2)]) : stitch(rows, end, width, previous);
+  const lines = marker.kind === 'at' ? collect(rows, marker.index + 1, end, textWidth, [rows[marker.index].text.slice(2)]) : stitch(rows, end, textWidth, previous);
   if (!lines) return null;
   while (lines.length && (!lines[lines.length - 1] || TOOL_SUMMARY.test(lines[lines.length - 1].trim()))) lines.pop();
   const first = (lines[0] || '').trim();
   if (!first || TOOL_CALL.test(first) || TOOL_SUMMARY.test(first) || lines.some((line) => DIALOG.test(line))) return null;
-  return { lines, text: unwrap(lines, width) };
+  return { lines, text: unwrap(lines, textWidth) };
 }
 
-module.exports = { readRows, parseReply, parseStatus, tokenCount };
+module.exports = { readScreen, PANE_ROWS, parseReply, parseStatus, tokenCount };

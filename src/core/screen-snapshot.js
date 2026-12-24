@@ -3,7 +3,7 @@
 // what the caller looks for. It only reads. It ends at the first match, when the attach ends, or after a bounded wait; the attach is closed
 // in every case. O(frames x screen) time, one screen of memory.
 const { AttachScreen } = require('./attach-screen');
-const { readRows } = require('./screen-reply');
+const { readScreen } = require('./screen-reply');
 
 /** An attach draws its first frame within 76 ms (attach-ready.js measurement); this leaves room for a loaded machine. */
 const LOOK_MS = 2000;
@@ -21,7 +21,8 @@ class ScreenLook extends AttachScreen {
     if (this.stopped) return;
     let found;
     try {
-      found = this.match(readRows(this.term), this.term.cols);
+      const { rows, cols } = readScreen(this.term);
+      found = this.match(rows, cols);
     } catch {
       this.end();
       return;

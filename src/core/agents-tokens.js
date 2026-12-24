@@ -77,7 +77,6 @@ const SIZES = Object.freeze({
   'agt-button-height': 'var(--familiar-ui-control-height)',
   'agt-button-width': '117px',
   'agt-button-radius': 'var(--familiar-ui-control-radius)',
-  'agt-scroll-width': '5px',
   'agt-gap-small': '4px',
   'agt-gap': '8px',
   // UNMEASURED motion (the reference's agent mark is not recorded): our own slow pulse; off under reduced motion.
@@ -116,7 +115,6 @@ const COLOURS = Object.freeze({
   'agt-button-border': 'var(--vscode-widget-border)',
   'agt-button-ink': 'var(--vscode-foreground)',
   'agt-underline': 'var(--vscode-descriptionForeground)',
-  'agt-scroll-thumb': 'var(--vscode-scrollbarSlider-background)',
 });
 
 module.exports = { SIZES, COLOURS };

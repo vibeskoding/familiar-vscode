@@ -111,7 +111,7 @@ const SIZES = Object.freeze({
   'pane-header-height': '30px',
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
-  // Scrollbars of the pane lists, the pane detail and the History list (LC-006, LC-125, LC-099): 5 wide, no buttons, no track.
+  // The one scrollbar of every scroller (docs/ui-standard.md section 4; LC-006, LC-125, LC-099): 5 wide, thumb radius 3, no buttons, no track (UI primitives, panel.css).
   'scrollbar-width': '5px',
   'scrollbar-radius': '3px',
   'pane-body-pad': '12px',
@@ -698,7 +698,6 @@ const FIXED = Object.freeze({
     'agt-button-border': '#3B3C3D',
     'agt-button-ink': '#CCCCCC',
     'agt-underline': '#838383',
-    'agt-scroll-thumb': '#767676',
   }),
   // The same for the light kind.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({

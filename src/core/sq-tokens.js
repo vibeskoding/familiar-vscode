@@ -47,8 +47,6 @@ const SIZES = Object.freeze({
   'sq-undo-height': '28px',
   'sq-undo-inset': '12px',
   'sq-error-glyph': '14px',
-  'sq-scrollbar-width': '5px',
-  'sq-scrollbar-radius': '3px',
   // Above the pinned prompt bar and the Bookmarks pane (FC-CGP-05), below the composer's own menus.
   'sq-layer': '5',
   // Our own: the quoted selection above the field, at most three lines.

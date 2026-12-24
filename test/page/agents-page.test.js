@@ -369,7 +369,7 @@ test('a background command: the title is the command, then the shell icon and th
     assert.deepEqual(await text(page, '.agt-output-status'), ['No output yet']);
     assert.equal(await page.evaluate("(() => { const b = document.querySelector('.agt-output-box'); const s = document.querySelector('.agt-output-status'); return s.getBoundingClientRect().top - b.getBoundingClientRect().top < 20; })()"), true, 'at the top left of the box');
     assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog').getBoundingClientRect(); const b = document.querySelector('.agt-output-box').getBoundingClientRect(); return [Math.round(b.left - d.left), Math.round(d.right - b.right)]; })()"), [12, 12], 'the box spans the view on the standard inset of 12');
-    assert.equal(await page.evaluate("[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).some((r) => (r.selectorText || '').includes('.agt-box::-webkit-scrollbar-thumb'))"), true, 'its scrollbar is the thin themed one');
+    assert.deepEqual(await page.evaluate("(() => { const b = document.querySelector('.agt-output-box'); return [getComputedStyle(b, '::-webkit-scrollbar').width, getComputedStyle(b, '::-webkit-scrollbar-thumb').borderTopLeftRadius]; })()"), ['5px', '3px'], 'its scrollbar is the thin themed one of the UI standard');
     assert.equal(await count(page, '.agt-output-head [data-act="output-refresh"]'), 1, 'Refresh is in the header row');
     assert.equal(await count(page, '.agt-view-detail .agt-terminal, .agt-view-detail .agt-btn'), 0, 'the actions are in the footer row, not the body');
     assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-output-box').getBoundingClientRect().height)"), 384);

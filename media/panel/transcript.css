@@ -78,51 +78,6 @@
   margin-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
 }
 
-/* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
-.tx-scroller::-webkit-scrollbar,
-.table-scroll::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-  height: var(--familiar-scrollbar-width);
-}
-
-.tx-scroller::-webkit-scrollbar-button,
-.table-scroll::-webkit-scrollbar-button {
-  display: none;
-}
-
-.tx-scroller::-webkit-scrollbar-thumb,
-.table-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.tx-scroller::-webkit-scrollbar-thumb:hover,
-.table-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
-}
-
-.tx-scroller::-webkit-scrollbar-thumb:active {
-  background: var(--familiar-scrollbar-thumb-active);
-}
-
-.code-body::-webkit-scrollbar {
-  height: var(--familiar-scrollbar-width);
-}
-
-.code-body::-webkit-scrollbar-button,
-.code-body::-webkit-scrollbar-corner {
-  display: none;
-}
-
-.code-body::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.code-body::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
-}
-
 .tx-scroller:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));

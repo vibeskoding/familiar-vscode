@@ -119,21 +119,7 @@
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
-  padding: var(--familiar-sq-body-pad) calc(var(--familiar-sq-body-pad) - var(--familiar-sq-scrollbar-width));
-}
-
-.sq-body::-webkit-scrollbar {
-  width: var(--familiar-sq-scrollbar-width);
-}
-
-.sq-body::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sq-body::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-sq-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
+  padding: var(--familiar-sq-body-pad) calc(var(--familiar-sq-body-pad) - var(--familiar-scrollbar-width));
 }
 
 .sq-question {

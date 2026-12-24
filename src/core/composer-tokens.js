@@ -95,7 +95,6 @@ const SIZES = Object.freeze({
   'cmp-switch-height': '18px',
   'cmp-switch-thumb': '14px',
   'cmp-switch-pad': '2px',
-  'cmp-scrollbar': '5px',
   'cmp-slider-width': '76px',
   'cmp-slider-height': '17.8px',
   'cmp-slider-thumb': '14px',

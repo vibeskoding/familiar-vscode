@@ -1,6 +1,43 @@
 /* Familiar chat panel: layout of the header and the Bookmarks pane (contract layout-contract.md 0.2).
    Only the custom properties of src/core/panel-tokens.js are used: no literal colour and no literal measure. */
 
+/* ---- UI primitives (docs/ui-standard.md, "Implementation"): the one rule of each shared control of the chat panel and the Report Issue tab. A view
+   adds the class and keeps only what differs from it; the viewer tabs carry the same block (diagram-viewer.css). ---- */
+
+/* Scrollbar (section 4): 5 wide, thumb radius 3, no track, no buttons, on every scroller. The webview's default styles set scrollbar-color on the
+   page, which turns ::-webkit-scrollbar off (Chromium 121+) and draws a wide classic bar; auto on the root, which every scroller inherits, keeps
+   the bar below. A view's own rule (a class) outranks these. */
+html {
+  scrollbar-color: auto;
+}
+
+::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--familiar-scrollbar-thumb-active);
+}
+
 html,
 body {
   height: 100%;
@@ -568,7 +605,6 @@ body:has(#cmp-box[data-drop="true"]) {
   padding: 0 calc(var(--familiar-ui-row-inset) - var(--familiar-scrollbar-width));
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
   list-style: none;
 }
 
@@ -950,37 +986,6 @@ body:has(#cmp-box[data-drop="true"]) {
   }
 }
 
-/* Scrollbars (LC-006, LC-125): 5 wide, a rounded thumb, no arrows and no track. */
-.pane-body::-webkit-scrollbar,
-.bm-list::-webkit-scrollbar,
-.bm-detail::-webkit-scrollbar,
-.history-list::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-  height: var(--familiar-scrollbar-width);
-}
-
-.pane-body::-webkit-scrollbar-track,
-.bm-list::-webkit-scrollbar-track,
-.bm-detail::-webkit-scrollbar-track,
-.history-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.pane-body::-webkit-scrollbar-thumb,
-.bm-list::-webkit-scrollbar-thumb,
-.bm-detail::-webkit-scrollbar-thumb,
-.history-list::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.pane-body::-webkit-scrollbar-thumb:hover,
-.bm-list::-webkit-scrollbar-thumb:hover,
-.bm-detail::-webkit-scrollbar-thumb:hover,
-.history-list::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
-}
-
 
 /* Task list button and popover (owner order 2026-12-22, ours): the button sits between the context text and the diff pill, shown only while the
    session has a list; a small mark on it says "in progress" or "all done" (the tooltip says the same in words). The popover lies under the button, over
@@ -1077,15 +1082,6 @@ body:has(#cmp-box[data-drop="true"]) {
 
 .todo-pop .todo-more {
   margin: var(--familiar-history-pad) var(--familiar-history-gap) 0;
-}
-
-.todo-pop-body::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-}
-
-.todo-pop-body::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
 }
 
 /* VS Code puts `code { padding: 1px 3px; border-radius: 4px; background; color }` in every webview. Only the inline chip of prose (`code.inline`)
@@ -1229,7 +1225,6 @@ code {
   padding: 0 calc(var(--familiar-ui-row-inset) - var(--familiar-scrollbar-width));
   overflow: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
   list-style: none;
 }
 
@@ -1724,7 +1719,6 @@ body:not([data-report="on"]) .report-link {
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
   padding: var(--familiar-focus-width) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
 }
 
@@ -1763,7 +1757,6 @@ body:not([data-report="on"]) .report-link {
   font: inherit;
   line-height: var(--familiar-ui-small-line);
   resize: vertical;
-  scrollbar-color: auto;
 }
 
 textarea.rpt-input {
@@ -1796,7 +1789,6 @@ textarea.rpt-mono {
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-ui-radius);
   background: var(--familiar-code-bg);
-  scrollbar-color: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1811,39 +1803,6 @@ textarea.rpt-mono {
   width: var(--familiar-ui-check);
   height: var(--familiar-ui-check);
   margin: 0;
-}
-
-/* Thin bars on every scroller of the dialog: 5 wide, a rounded thumb, no track, no buttons. */
-.rpt-body::-webkit-scrollbar,
-.rpt-input::-webkit-scrollbar,
-.rpt-preview::-webkit-scrollbar,
-.dirs-list::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-  height: var(--familiar-scrollbar-width);
-}
-
-.rpt-body::-webkit-scrollbar-track,
-.rpt-input::-webkit-scrollbar-track,
-.rpt-preview::-webkit-scrollbar-track,
-.dirs-list::-webkit-scrollbar-track,
-.rpt-body::-webkit-scrollbar-corner,
-.rpt-input::-webkit-scrollbar-corner,
-.rpt-preview::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-.rpt-body::-webkit-scrollbar-button,
-.rpt-input::-webkit-scrollbar-button,
-.rpt-preview::-webkit-scrollbar-button {
-  display: none;
-}
-
-.rpt-body::-webkit-scrollbar-thumb,
-.rpt-input::-webkit-scrollbar-thumb,
-.rpt-preview::-webkit-scrollbar-thumb,
-.dirs-list::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
 }
 
 .rpt-images {

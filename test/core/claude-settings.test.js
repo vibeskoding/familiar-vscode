@@ -274,12 +274,32 @@ test('write: atomic (a temporary file in the same folder is flushed with fsync, 
   assert.deepEqual(fs.readdirSync(config).filter((n) => n.endsWith('.tmp')), [], 'no temporary file is left');
 });
 
-test('the module uses async fs only, logs nothing, and names no key but those of the panel and the agent view switch', () => {
+test('the module uses async fs only, logs nothing, and names no key but those of the panel, the agent view switch and the auto-compact switch', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'claude-settings.js'), 'utf8');
   assert.doesNotMatch(source, /\b(readFileSync|writeFileSync|renameSync|copyFileSync|statSync|lstatSync|openSync|existsSync|mkdirSync|rmSync|unlinkSync)\b/);
   assert.doesNotMatch(source, /console\.|process\.std/);
   assert.deepEqual([...settings.READ_KEYS], ['switchModelsOnFlag', 'ultracode', 'promptCacheTtl']);
-  assert.deepEqual([...settings.WRITE_KEYS], ['switchModelsOnFlag', 'promptCacheTtl', 'disableAgentView']);
+  assert.deepEqual([...settings.WRITE_KEYS], ['switchModelsOnFlag', 'promptCacheTtl', 'disableAgentView', 'autoCompactEnabled']);
+});
+
+test('write autoCompactEnabled: a boolean only; every other key kept, a first copy, a link out of the config folder and a file that is not plain JSON refused', async () => {
+  const { config, file } = fresh('autocompact');
+  const before = '{\n  "model": "opus",\n  "autoCompactEnabled": false,\n  "env": { "A": "1" }\n}\n';
+  fs.writeFileSync(file, before);
+  for (const value of ['true', 1, null, undefined]) assert.deepEqual(await settings.write({ configDir: config, key: 'autoCompactEnabled', value }), { ok: false, reason: 'key' }, String(value));
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'a refused value writes nothing');
+  assert.deepEqual(await settings.write({ configDir: config, key: 'autoCompactEnabled', value: true }), { ok: true, changed: true });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{\n  "model": "opus",\n  "autoCompactEnabled": true,\n  "env": { "A": "1" }\n}\n', 'only the value changed, in place');
+  assert.equal(fs.readFileSync(`${file}${settings.BACKUP_SUFFIX}`, 'utf8'), before);
+  assert.deepEqual(await settings.write({ configDir: config, key: 'autoCompactEnabled', value: true }), { ok: true, changed: false }, 'already so: nothing written');
+  fs.writeFileSync(file, '{ // a comment\n "autoCompactEnabled": false }');
+  assert.deepEqual(await settings.write({ configDir: config, key: 'autoCompactEnabled', value: true }), { ok: false, reason: 'parse' });
+  const outside = fresh('autocompact-out');
+  const target = path.join(tempDir('test-settings-autocompact-target-'), 'settings.json');
+  fs.writeFileSync(target, '{"autoCompactEnabled":false}');
+  fs.symlinkSync(target, outside.file);
+  assert.deepEqual(await settings.write({ configDir: outside.config, key: 'autoCompactEnabled', value: true }), { ok: false, reason: 'link' });
+  assert.equal(fs.readFileSync(target, 'utf8'), '{"autoCompactEnabled":false}');
 });
 
 test('write: a change made by another process between the read and the rename is not lost (F-15): the file is re-read, the write retried; after three changes it gives up with `changed`', async () => {

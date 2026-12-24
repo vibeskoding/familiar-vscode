@@ -320,3 +320,40 @@ test('the window choice at 320 and 600 px: inside the panel, by keyboard only; a
     }
   }
 });
+
+// Auto-compact off (owner, 2026-12-25): one line with Turn On inside the popover at 320 px, reached by keyboard, nothing posted before the press.
+test('auto-compact off at 320 and 600 px: one state line with Turn On inside the popover, the window drawn as not in effect, posted only on Enter', { skip }, async () => {
+  for (const width of [320, 600]) {
+    const auto = { on: false, source: 'user', name: null, canToggle: true, scale: 'context', at: null };
+    const page = await open(width, { tokens: { used: 940000, limit: 1000000 }, compactWindow: { ...WINDOW, value: 700000, source: 'user', saved: '700k' }, autoCompact: auto });
+    const posted = [];
+    page.onMessage = (m) => posted.push(m);
+    try {
+      await page.post({ type: 'command.open', target: 'context' });
+      await page.frames();
+      const layout = await page.evaluate(`(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect();
+        const row = document.querySelector('.cmp-auto-row'); const state = document.querySelector('.cmp-auto-state'); const button = document.querySelector('.cmp-auto-toggle');
+        const r = (n) => n.getBoundingClientRect(); const line = parseFloat(getComputedStyle(state).lineHeight) || 20;
+        const field = document.querySelector('.cmp-win-field');
+        return { inside: [r(row), r(button)].every((b) => b.left >= pop.left - 0.5 && b.right <= pop.right + 0.5 && b.width > 0), oneLine: r(state).height <= line * 1.5,
+          text: state.innerText, button: button.innerText, height: r(button).height, save: r(document.querySelector('.cmp-win-save')).height, options: [...document.querySelectorAll('.cmp-win-option')].map((n) => getComputedStyle(n).color), fieldCurrent: field.dataset.current,
+          fieldEdge: getComputedStyle(field).borderTopColor, groupEdge: getComputedStyle(document.querySelector('.cmp-win-choices')).borderTopColor,
+          muted: getComputedStyle(state).color, figures: document.querySelector('.cmp-ctx-figures').innerText }; })()`);
+      assert.ok(layout.inside, `the state line and Turn On stay inside the popover at ${width}`);
+      assert.ok(layout.oneLine, `the state is one line at ${width}`);
+      assert.deepEqual([layout.text, layout.button], ['Auto-compact is off (your user settings)', 'Turn On']);
+      assert.equal(layout.height, layout.save, 'Turn On is the popover\'s own button, as high as Save');
+      assert.ok(layout.options.every((c) => c === layout.muted), 'the sizes are muted while auto-compact is off');
+      assert.deepEqual([layout.fieldCurrent, layout.fieldEdge], ['true', layout.groupEdge], 'the saved 700k in the field is not marked as in effect');
+      assert.match(layout.figures, /94% of the model's context \(1M\)/);
+      assert.equal(posted.filter((m) => m.type === 'composer.autoCompact').length, 0, 'nothing before the press');
+      await page.evaluate("document.querySelector('.cmp-auto-toggle').focus(), true");
+      await key(page, 'Enter', 'Enter', 13, '\r');
+      await page.frames();
+      assert.deepEqual(posted.filter((m) => m.type === 'composer.autoCompact').map((m) => m.on), [true]);
+      assert.deepEqual(await page.evaluate('window.__errors'), []);
+    } finally {
+      await page.close();
+    }
+  }
+});

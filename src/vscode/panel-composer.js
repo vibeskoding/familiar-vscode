@@ -1507,7 +1507,11 @@ class PanelComposer {
    */
   async setAutoCompact(entry, on) {
     const auto = (this.state(entry).facts || {}).autoCompact;
-    if (!auto || !auto.canToggle || auto.on === on) return;
+    // A click that the state overtook (already so, or a file above now decides) writes nothing; the page is still answered so it stops waiting.
+    if (!auto || !auto.canToggle || auto.on === on) {
+      this.panels.post(entry, panelProtocol.message('composer.autoCompactResult', { on, ok: Boolean(auto) && auto.on === on, text: '' }));
+      return;
+    }
     const result = await claudeSettings.write({ configDir: this.configDir, key: compactSwitch.SETTING, value: on });
     const failure = result.ok ? '' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
     if (failure) this.note(entry, failure);

@@ -175,6 +175,9 @@ test('hostile sources: a script, a javascript: link, a click callback, an img on
   ];
   const { page, done } = await open(reply(...hostile));
   try {
+    // Those that are not plain (mermaid/auto-draw.js) are drawn by the reader's button.
+    await page.waitFor(`document.querySelectorAll('figure.diagram .diagram-toggle').length === ${hostile.length}`, { what: 'every block' });
+    await page.evaluate("[...document.querySelectorAll('figure.diagram .diagram-toggle')].filter((b) => b.textContent === 'Draw diagram').forEach((b) => b.click()), true");
     await page.waitFor(`document.querySelectorAll('figure.diagram').length === ${hostile.length} && [...document.querySelectorAll('.diagram-status')].every((s) => s.dataset.state !== 'drawing' && (s.dataset.state === 'error' || true)) && document.querySelectorAll('figure.diagram .diagram-box img').length + document.querySelectorAll('.diagram-status[data-state="error"]').length === ${hostile.length}`, { what: 'every hostile diagram settled', ms: 60000 });
     const svgs = await page.evaluate("[...document.querySelectorAll('figure.diagram .diagram-box img')].map((img) => decodeURIComponent(img.src.split(',')[1]))");
     for (const svg of svgs) {

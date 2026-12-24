@@ -870,6 +870,9 @@ test('appsec F-2: a diagram cannot switch on HTML labels or a font with a remote
   ].join('\n'));
   const { page, done } = await open(t);
   try {
+    // A directive or front matter is never drawn by itself: the reader's button, and the protections hold for what it draws.
+    await page.waitFor("document.querySelectorAll('figure.diagram .diagram-toggle').length === 2", { what: 'both blocks' });
+    await page.evaluate("[...document.querySelectorAll('figure.diagram .diagram-toggle')].filter((b) => b.textContent === 'Draw diagram').forEach((b) => b.click()), true");
     await page.waitFor("document.querySelectorAll('figure.diagram img').length === 2", { what: 'both diagrams', ms: 30000 });
     const svgs = await page.evaluate("[...document.querySelectorAll('figure.diagram img')].map((img) => decodeURIComponent(img.src.split(',')[1]))");
     for (const svg of svgs) {

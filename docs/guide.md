@@ -1,6 +1,6 @@
 # Familiar guide
 
-The detailed reference for Familiar 2.0.0: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
+The detailed reference for Familiar 2.0.1: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
 
 > In folklore, a familiar is a spirit bound to its master that keeps working while the master sleeps.
 
@@ -16,7 +16,7 @@ Familiar is free, MIT-licensed, has no telemetry and makes no network calls of i
 ## Quick start
 
 1. Install the Claude Code CLI and check that background sessions work: `claude agents` opens the agent view.
-2. Install Familiar from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) (or [Open VSX](https://open-vsx.org/extension/vibeskoding/familiar)). It needs VS Code 1.94 or newer.
+2. Install Familiar from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) (or [Open VSX](https://open-vsx.org/extension/vibeskoding/familiar)). It needs Visual Studio Code 1.94 or newer.
 3. Click the **Familiar** icon in the activity bar.
 4. In **Projects**, click **New Session**, or click a saved conversation to open it in the Familiar panel: a tab of this window, whatever the session's folder (this project, a folder below it, or a folder outside every open folder; no other window opens and nothing is asked).
 5. Click a session in **Background** to open it the same way.
@@ -152,13 +152,26 @@ The **⋯** button at the end of the panel header opens the session's menu: **Op
 ### Queue, agents and compaction
 
 - **Queue.** Each queued message has **Send now**, **Edit** and **Remove from queue** (with **Undo**).
-- **Agents window.** It lists the main agent, sub-agents and background commands. Open it from the Agents row of the command menu.
+- **Agents window.** It lists the main agent, sub-agents and background commands. Open it from the Agents row of the command menu. An agent's detail shows its time, tokens, tool calls, type, model and mode, then its Report and Prompt, with **Open transcript** and, while it runs, **Stop in terminal**.
+- **Esc.** It closes an open popover first, then stops the running turn, from anywhere in the tab. A turn the panel cannot stop says why. On an idle session, press **Esc** twice within 0.8 s: with an empty box it opens **/rewind**, otherwise it clears the draft (Ctrl+Z or Up brings it back).
 - **Auto-compact.** After a "Prompt is too long" error the CLI did not handle, Familiar sends `/compact` once and queues the message again (`familiar.autoCompact`).
 - **Enter** sends at once, also while a turn runs. The **Queue** button holds a message.
 - **History** searches the messages of this chat and jumps to the one you pick. Up and Down arrow in the message box recall what you sent.
 - **Links.** Ctrl+click (Cmd+click on a Mac) opens a path or URL, also inside code blocks; with `editor.multiCursorModifier` set to Ctrl/Cmd, use Alt (Option) instead. A plain click only selects.
+- **Copy link.** Point at or Tab to a web address or file path and a small copy button appears at its end; it copies the real address, or the absolute path with its line, without opening it. Ctrl+C (Cmd+C on a Mac) on a focused link does the same. Right-click adds **Copy Link**, or **Copy Path** and **Copy Relative Path**. This also works in the plan review and preview tabs.
 - **Formats.** Mermaid, draw.io, Excalidraw, math, tables and images are drawn. A picture inside the session's folder shows at once and one elsewhere loads when you click; a remote image stays its alt text, and an `svg` block starts at its source. Graphviz, HTML and scripts are shown as source and never run.
 - **Report Issue** (Command Palette or a view's `…` menu) prepares a GitHub issue that you read and submit. Credentials, email and IP addresses, and user, host and home folder names are removed from the text; images are not redacted, so black out private areas before you attach them. Turn it off with `familiar.reportIssue.enabled`.
+
+### Context and auto-compact
+
+The context popover, opened from the context ring, says what 100% of the ring is (your auto-compact window or the model's context) and has **Compact now**.
+
+- **Auto-compact window.** How full the context gets before the CLI compacts by itself. Choose Auto, 200k, 400k, 600k, 1M or your own size (at least 100k). It is saved for the session's model in your user settings, as `/autocompact` does, so the terminal uses it too. A higher scope (environment variable, managed or project settings) wins, and the popover says so. A running session takes the new size with **Apply to this session**.
+- **On or off.** The popover says when auto-compact is off and what turns it off. **Turn On** or **Turn Off** is offered only when your user settings decide it; it writes `autoCompactEnabled` there on your click, after a backup.
+
+### When agent view is off
+
+Panel chats run as Claude Code background sessions (agent view). If it is off, **Background** shows a short card with what turns it off. **Turn On Agent View** appears only for your own user settings file, when Familiar can edit it safely. **Keep It Off** is remembered in every window; **Familiar: Set Up Agent View** brings the card back. Meanwhile New Session and Open in Terminal use a terminal, and a saved session's chat tab offers **Continue in Terminal**. The [README](../README.md#agent-view-background-sessions) lists what still works.
 
 ### More in the Familiar panel
 
@@ -192,7 +205,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.keepOnClose` | `true` | true / false | With the hand-off on: closing a Claude Code chat tab continues its session in Background under the same id |
 | `familiar.continueOnClose` | `true` | true / false | With the hand-off on: if the assistant was working when the tab closed, continue the interrupted step: Familiar sends one short prompt that says it comes from Familiar and asks to continue where it left off |
 | `familiar.autoHandoff` | `true` | true / false | With the hand-off on: when a Claude Code chat tab opens for a background session, stop the background process and let the panel take over (a session that is working, has background tasks running or whose background work Familiar cannot read is kept alive and attached in a terminal instead) |
-| `familiar.notify` | `true` | true / false | Show a notice with an Open button when a background session starts waiting for input |
+| `familiar.notify` | `true` | true / false | Show a notice when a background session starts waiting for input. It appears once per wait, in one window (the one you are in, else the one with the session's tab), never while that tab is in front of you. Its button is **Open**, or **Go to Window** when another window has the tab |
 | `familiar.pollSeconds` | `5` | 2 or more | Seconds between refreshes while a Familiar view or a chat tab is open |
 | `familiar.hiddenPollSeconds` | `30` | 10 or more | Seconds between refreshes otherwise (keeps the badge and notices current) |
 | `familiar.claudePath` | empty | path; machine scope | Path of the `claude` CLI. Empty: `~/.local/bin/claude` if it exists, else `claude` on PATH |

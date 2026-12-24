@@ -34,6 +34,14 @@ Familiar is free and maintained in spare time. There is no guaranteed response t
 
 Reports from macOS and Windows are the most useful ones right now: use the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml).
 
+### Quick answers
+
+| Question | Where |
+|---|---|
+| The Background section says agent view is off | [When agent view is off](docs/guide.md#when-agent-view-is-off) |
+| Auto-compact, the context ring and its window | [Context and auto-compact](docs/guide.md#context-and-auto-compact) |
+| **Esc**, copying links, line height (`familiar.chatLineHeight`) and the needs-input notice | [The guide](docs/guide.md) |
+
 ## Where to report
 
 | What | Where |

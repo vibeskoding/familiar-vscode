@@ -63,5 +63,6 @@ jobs:
           FAMILIAR_REQUIRE_BROWSER: '1'
         run: |
           node tools/ci-mac-diag.js
-          node --test --test-concurrency=1 --test-reporter=tap test/page/glyph-box.test.js test/page/budgets.test.js test/page/scroll-perf.test.js || true
-          node --test --test-concurrency=1 --test-reporter=tap --test-name-pattern='D-1' test/page/page.test.js || true
+          for n in 1 2 3 4 5 6; do node --test --test-concurrency=1 --test-reporter=tap test/page/budgets.test.js | grep -E 'render budgets|^not ok|^# fail|^    [0-9]+:' || true; done
+          node --test --test-concurrency=1 --test-reporter=tap test/page/glyph-box.test.js test/page/chip-size.test.js test/page/scroll-perf.test.js || true
+          node --test --test-concurrency=1 --test-reporter=tap test/page/page.test.js || true

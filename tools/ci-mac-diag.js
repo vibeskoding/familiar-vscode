@@ -65,6 +65,14 @@ async function glyph(chrome, server) {
     const by = {};
     for (const b of boxes) (by[b.sel] ||= []).push(inkHeight(img, { x: b.x * dpr, y: b.y * dpr, w: b.w * dpr, h: b.h * dpr }) / dpr);
     say(`glyph dom dpr${dpr} png${img.width}`, by);
+    await page.evaluate("document.querySelectorAll('body > div[style*=\"999999\"]').forEach((d) => d.remove()), true");
+    const sizes = [11.55, 11.8, 12.05, 12.3];
+    const at = await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('.md p code.inline')); const fam = s.fontFamily; return ${JSON.stringify(sizes)}.map((size, n) => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;z-index:999999;background:#fff;color:#000;width:30px;height:40px;line-height:40px;text-align:center;top:10px;left:' + (10 + n * 34) + 'px'; const x = document.createElement('span'); x.textContent = 'x'; x.style.fontFamily = fam; x.style.fontSize = size + 'px'; d.append(x); document.body.append(d); return { size, x: 10 + n * 34 }; }); })()`);
+    await page.frames();
+    const again = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 200, height: 60, scale: 1 }, captureBeyondViewport: false });
+    const picture = decodePng(Buffer.from(again.data, 'base64'));
+    say(`glyph candidates dpr${dpr}`, at.map((b) => [b.size, inkHeight(picture, { x: b.x * dpr, y: 11 * dpr, w: 28 * dpr, h: 37 * dpr }) / dpr]));
+    say(`glyph page dpr${dpr}`, await page.evaluate("[document.documentElement.style.getPropertyValue('--familiar-tx-inline-code-size'), document.documentElement.style.getPropertyValue('--familiar-tx-code-size')]"));
     await page.close();
   }
 }
@@ -87,28 +95,30 @@ async function scroll(chrome, server) {
     t.user(`Question number ${i}`);
     t.text(`Answer ${i}\n\n${'A line of the answer that is long enough to wrap in a narrow panel. '.repeat(1 + (i % 7))}\n\n- item one\n- item two`);
   }
-  for (let k = 0; k < 8; k += 1) {
+  let raced = 0;
+  for (let k = 0; k < 40; k += 1) {
     const { page, stand } = await openWith(chrome, server, t, { width: 1000, height: 700 }, SPY);
     await page.evaluate("(() => { window.__log.push([Math.round(performance.now()), 'TEST-SCROLL']); const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight * 0.4; return true; })()");
     await sleep(700);
     await page.frames();
     await stand.idle();
     const ok = Boolean(stand.scroll && stand.scroll.stick === false && stand.scroll.anchor > 50);
-    say(`scroll run${k}`, { ok, scroll: stand.scroll });
-    if (!ok) {
-      const log = await page.evaluate('window.__log');
-      const at = log.findIndex((e) => e[1] === 'TEST-SCROLL');
-      say(`scroll run${k} log`, log.slice(Math.max(0, at - 15), at + 30));
-    }
+    const log = await page.evaluate('window.__log');
+    const at = log.findIndex((e) => e[1] === 'TEST-SCROLL');
+    const event = log.findIndex((e, n) => n > at && e[1] === 'scroll');
+    const between = log.slice(at + 1, event < 0 ? at + 20 : event).filter((e, n) => n > 0);
+    if (between.length) raced += 1;
+    if (!ok || between.length) say(`scroll run${k}`, { ok, scroll: stand.scroll, between: between.slice(0, 12), after: ok ? undefined : log.slice(at, at + 30) });
     await page.close();
   }
+  say('scroll raced runs of 40', raced);
 }
 
 async function traceOf(chrome, fn) {
   const events = [];
   let on = true;
   chrome.cdp.on('Tracing.dataCollected', (p) => { if (on) events.push(...p.value); });
-  await chrome.cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink.user_timing', 'v8', 'toplevel'] } });
+  await chrome.cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink.user_timing', 'v8', 'toplevel', '__metadata'] } });
   await fn();
   const done = new Promise((resolve) => chrome.cdp.on('Tracing.tracingComplete', resolve));
   await chrome.cdp.send('Tracing.end');
@@ -119,7 +129,8 @@ async function traceOf(chrome, fn) {
 
 /** The main-thread tasks over 40 ms, with the events inside each that took 3 ms or more. */
 function longOf(events) {
-  const tasks = events.filter((e) => e.ph === 'X' && e.name === 'RunTask' && e.dur > 40000);
+  const main = new Set(events.filter((e) => e.name === 'thread_name' && e.args && e.args.name === 'CrRendererMain').map((e) => `${e.pid}/${e.tid}`));
+  const tasks = events.filter((e) => e.ph === 'X' && e.name === 'RunTask' && e.dur > 40000 && main.has(`${e.pid}/${e.tid}`));
   return tasks.map((task) => ({
     ms: task.dur / 1000,
     cpu: task.tdur === undefined ? undefined : task.tdur / 1000,
@@ -195,14 +206,14 @@ async function baseline(chrome, server, label) {
   const exe = browser.findBrowser();
   const server = await browser.startServer();
   const steps = (process.env.DIAG_STEPS || 'glyph,scroll,budgets,frames').split(',');
-  for (const flag of [false, true]) {
+  for (const flag of process.env.DIAG_STEPS === 'budgets' ? [false] : [false, true]) {
     gpu = flag;
     const chrome = await browser.launchBrowser(exe, { ttlMs: 900000 });
     const label = flag ? 'gpu-default' : 'disable-gpu';
     try {
       const info = await chrome.cdp.send('SystemInfo.getInfo');
       say(`gpu ${label}`, { devices: info.gpu.devices.map((d) => d.deviceString), features: info.gpu.featureStatus, version: (await chrome.cdp.send('Browser.getVersion')).product });
-      if (steps.includes('frames')) await baseline(chrome, server, label);
+      if (steps.includes('frames')) for (let k = 0; k < 3; k += 1) await baseline(chrome, server, `${label} ${k}`);
       if (!flag) {
         if (steps.includes('glyph')) await glyph(chrome, server);
         if (steps.includes('scroll')) await scroll(chrome, server);

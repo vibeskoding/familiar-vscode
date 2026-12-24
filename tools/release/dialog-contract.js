@@ -18,7 +18,9 @@ const { writeRecord, KINDS } = require('./dialog-contract-record');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const BASE = path.join(ROOT, '.cache', 'dialog-contract');
-const HOME = path.join(BASE, 'home');
+// A HOME of this run alone: its background service is then started by the CLI under test. A service that another version left running in a
+// shared HOME would serve the new session with that version.
+const HOME = path.join(BASE, `home-${process.pid}`);
 const CLI_TIMEOUT_MS = 60000;
 const WAIT_TRIES = 60;
 const POLL_MS = 2000;
@@ -55,6 +57,11 @@ const CASES = Object.freeze({
   },
   multiline: { prompt: 'Use the Bash tool to run exactly this command, which has two lines:\necho one > a.txt\necho two > b.txt', key: ANSWER_KEYS.deny, proof: ({ cwd, error }) => error && !exists(cwd, 'a.txt') },
 });
+
+/** Why the job (`state` of its state.json) is no run of `version`, or undefined. O(1). */
+function wrongCli(state, version) {
+  return state.cliVersion === version ? undefined : `the session ran CLI ${state.cliVersion}, not ${version}`;
+}
 
 /** The same kind of call with another target: the screen of the real call must not match it. */
 function other(call) {
@@ -158,6 +165,8 @@ async function runCase(kind, context) {
   try {
     const row = await until(() => rows().find((r) => r.name === name && r.status === 'waiting'), WAIT_TRIES, POLL_MS);
     if (!row) return 'the session never waited';
+    const wrong = wrongCli(JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'jobs', row.id, 'state.json'), 'utf8')), version);
+    if (wrong) return wrong;
     attach = typingAttach(bin, row.id, cwd, env);
     await sleep(ATTACH_MS);
     const reader = dialogReader({ row: async () => ({ jobId: row.id, cwd: row.cwd, row }), claudePath: () => bin, cliVersion: () => version, versions: [version], env, Terminal });
@@ -218,7 +227,7 @@ async function main() {
   process.exitCode = passed ? 0 : 1;
 }
 
-module.exports = { CASES };
+module.exports = { CASES, wrongCli };
 
 if (require.main === module) {
   main().catch((error) => {

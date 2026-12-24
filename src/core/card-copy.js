@@ -65,6 +65,11 @@ const COPY = Object.freeze({
   'card.state.plan.feedback': 'Feedback sent; kept planning',
   'card.state.elsewhere': 'Answered on {client}',
   'card.state.expired': 'Expired',
+  // Why a request expired (ours), one line under the outcome of its history entry. Only a cause the host saw is named; anything else is `unknown`.
+  'card.expired.timeout': 'No answer within {minutes} minutes. If the session still asks, answer where it runs', // ours
+  'card.expired.stopped': 'The turn stopped before an answer', // ours
+  'card.expired.changed': 'The request changed or closed, so your answer was not sent', // ours
+  'card.expired.unknown': 'Closed before an answer was confirmed. If the session still asks, answer where it runs', // ours
   'card.state.failed': 'Not sent',
   'card.state.show': 'Show this request',
   'card.error.retry': 'Retry',
@@ -106,7 +111,7 @@ const COPY = Object.freeze({
   'card.notice.nokey': 'Approvals are unavailable on this machine: the system key storage did not answer', // ours
   'card.appr.r.nokey': 'Not watched: this window has no signing key, so answer where the session runs.',
   'card.appr.r.nospool': 'Not watched: this window is not listening for requests yet, so answer where the session runs.',
-  'card.notice.bypass': 'No approvals needed in this mode', // ours
+  'card.notice.bypass': 'Bypass mode: Claude Code rarely asks, but a request can still appear here', // ours
   'card.log.name': 'Approvals', // ours
   'card.log.new': 'Approvals, {n} new', // ours
   'card.region.aria': 'Requests waiting for you', // ours

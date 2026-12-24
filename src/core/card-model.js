@@ -11,6 +11,7 @@ const risk = require('./card-risk');
 const logic = require('./card-logic');
 const permissionRules = require('./permission-rules');
 const { copy } = require('./card-copy');
+const { WAIT_SECONDS } = require('./hook-settings');
 const { dirParts } = require('./header-dir');
 const { visibleInputLine } = require('./visible-text');
 
@@ -265,6 +266,19 @@ const OUTCOME_COPY = Object.freeze({
   answer: 'card.state.answer', approve: 'card.state.plan.ok', auto: 'card.state.plan.auto', autoEdits: 'card.state.plan.autoEdits', autoBypass: 'card.state.plan.autoBypass', revise: 'card.state.plan.revise', feedback: 'card.state.plan.feedback',
 });
 
+/**
+ * Why a card expired, as the host saw it: `timeout` (the hook's wait ran out), `stopped` (the asker's turn stopped or was interrupted), `changed`
+ * (the request file was replaced or gone when the answer was written, so nothing was written) or `unknown` (any other end). Only these are named.
+ */
+const EXPIRY_CAUSES = Object.freeze(['timeout', 'stopped', 'changed', 'unknown']);
+const SECONDS_PER_MINUTE = 60;
+
+/** The one line under "Expired" that says why; a cause the host did not record reads as unknown. */
+function expiryText(card) {
+  const cause = EXPIRY_CAUSES.includes(card.expiry) ? card.expiry : 'unknown';
+  return copy(`card.expired.${cause}`, { minutes: Math.round(WAIT_SECONDS / SECONDS_PER_MINUTE) });
+}
+
 /** The collapsed line's words for a state: the outcome of an answer, "Answered on {client}", or "Expired"; undefined while the card is open. */
 function outcomeText(card) {
   if (card.state === 'answered') return copy(OUTCOME_COPY[card.outcome] || 'card.state.answer');
@@ -300,6 +314,7 @@ function present(card) {
   }
   const line = outcomeText(card);
   if (line) out.outcome = line;
+  if (card.state === 'expired') out.expiry = expiryText(card);
   if (card.resolvedAt) out.resolvedAt = card.resolvedAt;
   return out;
 }
@@ -410,8 +425,9 @@ class CardStore {
     return this.move(id, 'elsewhere', { client });
   }
 
-  expired(id) {
-    return this.move(id, 'expired');
+  /** Card `id` expired for `cause` (one of EXPIRY_CAUSES; anything else is recorded as unknown). */
+  expired(id, cause) {
+    return this.move(id, 'expired', { expiry: EXPIRY_CAUSES.includes(cause) ? cause : 'unknown' });
   }
 
   stale(id) {
@@ -442,5 +458,5 @@ class CardStore {
 }
 
 module.exports = {
-  NO_REQUEST, notice, MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
+  NO_REQUEST, notice, MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, expiryText, EXPIRY_CAUSES, questionAnswers, parsePicks, outcomeOf, CardStore,
 };

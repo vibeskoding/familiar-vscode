@@ -104,15 +104,16 @@
    * What the approvals button and its popover say for state `s` (from `approvalsOf`): `name` is the copy key of the button's name and tooltip,
    * `watched` picks its glyph, `lines` the copy keys of the popover's sentences (one, or two with the key route off), `actions` the one button for
    * the next step, if there is one (the message the page posts and the copy key of its label): the terminal setting that is off, the key route
-   * that is off, or, for a session that is not watched and has a live background job Familiar can attach to, its terminal. A session in a mode
-   * that asks for no approvals has no button. O(1).
+   * that is off, or, for a session that is not watched and has a live background job Familiar can attach to, its terminal. A session in bypass
+   * mode (it rarely asks, but can) has no button. O(1).
    */
   function approvalsView(s) {
     const watched = WATCHED_ROUTES.includes(s.route);
     const all = watchView(s);
     const view = (lines, action) => ({ name: `card.appr.${s.state}`, watched, lines: [...lines, ...all.lines], actions: action ? [action] : [], ...(all.buttons.length ? { watch: all.buttons } : {}) });
-    if (s.route === 'bypass') return view(['card.notice.bypass']);
+    // A waiting request wins over the mode: in bypass a hook or the CLI can still ask, and the popover then says so.
     if (s.state === 'pending') return view(['card.appr.s.pending']);
+    if (s.route === 'bypass') return view(['card.notice.bypass']);
     if (watched) {
       return s.keys ? view(['card.appr.s.watching']) : view(['card.appr.s.watching', 'card.appr.keys'], { type: 'approvals.settings', label: 'card.appr.settings' });
     }

@@ -31,6 +31,8 @@ const { WaitingCards, jobRow } = require('./panel-waiting');
 const SEND_TIMEOUT_MS = 10000;
 /** After a request file disappears, the hook's own end event is awaited this long before the card reads "Expired". */
 const GONE_GRACE_MS = 1000;
+/** The session events that expire what is still open, and the cause each lets a card name: a denial by the CLI is not a stopped turn. */
+const TURN_ENDS = Object.freeze({ Stop: 'stopped', Interrupt: 'stopped', PermissionDenied: 'unknown' });
 /** Spool folders and settings files untouched for this long belong to sessions that are gone. */
 const STALE_FOLDER_MS = 14 * 24 * 60 * 60 * 1000;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
@@ -679,12 +681,12 @@ class PanelCards {
     if (!item) return;
     if (item.state === 'sending' && this.spool.wrote(id)) {
       const taken = await fs.promises.access(this.spool.paths.dec(id)).then(() => false, () => true);
-      this.finish(rec, id, taken ? () => rec.store.answered(id, item.pendingOutcome) : () => rec.store.expired(id));
+      this.finish(rec, id, taken ? () => rec.store.answered(id, item.pendingOutcome) : () => rec.store.expired(id, 'unknown'));
       return;
     }
     const timer = this.life.setTimeout(() => {
       rec.timers.delete(`gone:${id}`);
-      this.finish(rec, id, () => rec.store.expired(id));
+      this.finish(rec, id, () => rec.store.expired(id, 'unknown'));
     }, GONE_GRACE_MS);
     if (timer) rec.timers.set(`gone:${id}`, timer);
   }
@@ -721,7 +723,8 @@ class PanelCards {
     const ours = item.state === 'sending' && this.spool.wrote(item.id);
     if (event.reason === 'decided') this.finish(rec, item.id, () => (ours ? rec.store.answered(item.id, item.pendingOutcome) : rec.store.elsewhere(item.id, copyTable.copy(CLIENT.window))));
     else if (event.reason === 'cancelled' && rec.cancelled.has(item.id)) return;
-    else this.finish(rec, item.id, () => rec.store.expired(item.id));
+    // Only the hook's own wait running out is a known cause; a signal, a lost lease or a cancel from elsewhere is not one the card can name.
+    else this.finish(rec, item.id, () => rec.store.expired(item.id, event.reason === 'timeout' ? 'timeout' : 'unknown'));
   }
 
   /** A state event of the session: a tool that ran means someone answered in the terminal; a stopped turn expires what is still open. */
@@ -732,12 +735,12 @@ class PanelCards {
         this.cancel(rec, open.id);
         this.finish(rec, open.id, () => rec.store.elsewhere(open.id, copyTable.copy(CLIENT.terminal)));
       }
-    } else if (event.ev === 'Stop' || event.ev === 'Interrupt' || event.ev === 'PermissionDenied') {
+    } else if (Object.prototype.hasOwnProperty.call(TURN_ENDS, event.ev)) {
       for (const open of rec.store.pending()) {
         // The main turn can end while a background agent still waits, so only the asker's own end expires its card.
         if (open.state !== 'pending' || open.source === 'waiting' || open.request.agentId !== event.agent) continue;
         this.cancel(rec, open.id);
-        this.finish(rec, open.id, () => rec.store.expired(open.id));
+        this.finish(rec, open.id, () => rec.store.expired(open.id, TURN_ENDS[event.ev]));
       }
     }
   }
@@ -825,7 +828,7 @@ class PanelCards {
     } catch (e) {
       if (e && e.code === 'CHANGED') {
         this.cancel(rec, item.id);
-        this.finish(rec, item.id, () => rec.store.expired(item.id));
+        this.finish(rec, item.id, () => rec.store.expired(item.id, 'changed'));
       } else this.notSent(rec, item.id);
       return;
     }

@@ -444,10 +444,24 @@
     return node;
   }
 
-  /** The original card, read-only: what it asked, and nothing to press. */
+  /** When a card was settled (its request's start while it has no such time). */
+  const settledAt = (card) => clock(Number.isFinite(card.resolvedAt) ? card.resolvedAt : card.t);
+
+  /**
+   * The header of a settled request: the tool glyph, the outcome and the time, and, for an expired one, the line that says why. Never the
+   * request's own title: that is a question ("Run this command?") and this one is answered.
+   */
+  function resultHead(card) {
+    const outcome = text(card.outcome);
+    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), h('h3', { cls: 'crd-title', text: outcome, attrs: { title: outcome } }), h('span', { cls: 'crd-time', text: settledAt(card) })]);
+    const why = card.state === 'expired' ? text(card.expiry) : '';
+    return why ? [row, h('p', { cls: 'crd-meta crd-expiry', text: why })] : [row];
+  }
+
+  /** The original card, read-only: what became of it and when, then what it asked, and nothing to press. */
   function readOnlyCard(card) {
-    const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': card.title } });
-    node.append(head(card), ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': text(card.outcome) || card.title } });
+    node.append(...resultHead(card), ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));
@@ -463,7 +477,7 @@
       glyph(STATE_GLYPHS[card.state] || 'info', 'crd-state'),
       h('span', { cls: 'crd-outcome', text: text(card.outcome) }),
       h('span', { cls: 'crd-subject', text: text(card.subject) }),
-      h('span', { cls: 'crd-time', text: clock(Number.isFinite(card.resolvedAt) ? card.resolvedAt : card.t) }),
+      h('span', { cls: 'crd-time', text: settledAt(card) }),
     ]);
     line.addEventListener('click', () => {
       entry.open = !entry.open;

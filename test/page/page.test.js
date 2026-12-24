@@ -586,7 +586,7 @@ async function openTwoAt(width) {
 
 const scrollTo = (page, y) => page.evaluate(`(() => { document.getElementById('tx-scroller').scrollTop = ${y}; return true; })()`);
 
-test('the sticky prompt is one floating bubble: one line until opened, opaque with a shadow, no border, no band behind it, and it takes no room', { skip }, async () => {
+test('the sticky prompt is one floating bubble: one line until opened, frosted glass with a shadow and the composer box edge, no band behind it, and it takes no room', { skip }, async () => {
   const { page, done, secondTop } = await openTwoAt(400);
   try {
     await scrollTo(page, secondTop - 300);
@@ -601,7 +601,7 @@ test('the sticky prompt is one floating bubble: one line until opened, opaque wi
         clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
         chevron: !!bar.parentElement.querySelector('.pinned-chev'),
-        fill: s.backgroundImage, shadow: s.boxShadow, band: bar.parentElement.children.length,
+        fill: s.backgroundColor, blur: s.backdropFilter, shadow: s.boxShadow, band: bar.parentElement.children.length,
         beside: (() => { const b = bar.getBoundingClientRect(); const hit = document.elementFromPoint(document.querySelector('.tx-spacer').getBoundingClientRect().left + 4, b.top + b.height / 2); return Boolean(hit && hit.closest('#tx-scroller') && !hit.closest('.tx-pinned')); })(),
       };
     })()`);
@@ -615,7 +615,9 @@ test('the sticky prompt is one floating bubble: one line until opened, opaque wi
     const toggled = await page.evaluate(`(() => { const more = ${BAR}.parentElement.querySelector('.pinned-chev'); const text = ${BAR}.querySelector('.pinned-text'); const at = () => [more.getAttribute('aria-expanded'), more.getAttribute('aria-label'), text.getBoundingClientRect().height > 30]; const rest = at(); more.click(); const open = at(); more.click(); return { rest, open, closed: at() }; })()`);
     assert.deepEqual(toggled, { rest: ['false', 'Show the full message', false], open: ['true', 'Show less', true], closed: ['false', 'Show the full message', false] }, 'the chevron opens the prompt in place and closes it');
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
-    assert.match(m.fill, /linear-gradient/, 'the bubble fill lies over the panel fill, so its own text stays readable');
+    // Frosted glass (owner, 2026-12-24): its text keeps 4.5:1 over what scrolls under it, measured in bottom-edge.test.js (E5).
+    assert.notEqual(m.fill, 'rgba(0, 0, 0, 0)', 'the bubble has a fill');
+    assert.equal(m.blur, 'blur(10px)', 'the text under the bubble is blurred');
     assert.notEqual(m.shadow, 'none', 'a soft shadow lifts the bubble off the text under it');
     assert.equal(m.band, 2, 'only the bubble and its chevron: no band or divider behind them');
     assert.equal(m.beside, true, 'beside the bubble the conversation shows and takes the pointer');

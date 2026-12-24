@@ -51,7 +51,7 @@ describe('Decision digest: a card in the panel and the click that answers it (fa
     });
     makeIdle(LOGIN);
     page = await PanelPage.open(LOGIN);
-    await page.wait('the composer to know the session is live', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
+    await page.composerReady('the composer to know the session is live');
     await page.wait('the card to show its option buttons', (d, w, sel, n) => d.querySelectorAll(sel).length === n, BUTTON, labels.length);
     return page;
   }

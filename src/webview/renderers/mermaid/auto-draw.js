@@ -25,7 +25,9 @@ const NOT_PLAIN = [/%%\{/, /^\s*---/, /@/, /[\u0000-\u0008\u000b\u000c\u000e-\u0
   /style\b|classDef/i, /font/i, /#\w+;/,
   // Maths in a label is set by the library one macro at a time, which can take half a minute; sanitising can join two `$` into the
   // opening pair, so four anywhere wait as well.
-  /\$\$/, /(?:\$[^$]*){4}/];
+  /\$\$/, /(?:\$[^$]*){4}/,
+  // A character reference can spell any of the above (`&dollar;`), so any named or numeric one waits.
+  /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i];
 /** A tag (`<br>`, `<b>`; not an arrow) or a literal `\n`. */
 const BREAK = /<\/?[a-z]|\\n/gi;
 /** A link between two things, in any of the types' spellings. */

@@ -129,3 +129,11 @@ test('maths in a label waits for the button, a lone price does not', () => {
   assert.strictEqual(drawsOnDemand('flowchart TD\n  a["$<script></script>$ x $<b></b>$"]'), true);
   assert.strictEqual(drawsOnDemand('flowchart TD\n  a["cost $5"] --> b["$10"]'), false);
 });
+
+test('a character reference waits for the button', () => {
+  const { drawsOnDemand } = require('../../src/webview/renderers/mermaid/auto-draw');
+  const assert = require('node:assert');
+  assert.strictEqual(drawsOnDemand('classDiagram\n  class A["&dollar;&dollar;x&dollar;&dollar;<b></b>"]'), true);
+  assert.strictEqual(drawsOnDemand('flowchart TD\n  a["&#36;&#36;x&#x24;&#x24;"]'), true);
+  assert.strictEqual(drawsOnDemand('flowchart TD\n  a["this & that; then"] --> b'), false);
+});

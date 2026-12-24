@@ -340,7 +340,7 @@ for (const theme of ['dark', 'light']) {
   });
 }
 
-test('the model picker marks the current model with a tint, a rail and an accent check, its text still at 4.5:1 in dark and light; a tag is a chip', { skip }, async () => {
+test('the model picker marks the current model with the check alone (no tint, no rail, no bold name), its text still at 4.5:1 in dark and light; a tag is a chip', { skip }, async () => {
   for (const theme of ['dark', 'light']) {
     const { page } = await openThemed(400, theme);
     try {
@@ -348,15 +348,16 @@ test('the model picker marks the current model with a tint, a rail and an accent
       const { current, ...picker } = caps.pickerOf(undefined, null);
       void current;
       await page.post({ type: 'composer.capabilities', picker, toggles: caps.togglesOf(undefined, null) });
-      await page.post({ type: 'command.open', target: 'model' });
+      // A mouse open: a click with a pointer count, so no key drives the list.
+      await page.evaluate("document.getElementById('cmp-model').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })), true");
       await page.waitFor("document.querySelector('#cmp-pop .cmp-model-row[data-current=\"true\"]')", { what: 'the picker' });
       const facts = await page.evaluate(`(() => {
         const row = document.querySelector('#cmp-pop .cmp-model-row[data-current="true"]');
+        const other = document.querySelector('#cmp-pop .cmp-model-row:not([data-current])');
         const s = getComputedStyle(row);
-        return { bg: s.backgroundColor, rail: s.boxShadow, check: getComputedStyle(row.querySelector('.icon')).color, link: getComputedStyle(document.documentElement).getPropertyValue('--vscode-textLink-foreground').trim() };
+        return { bg: s.backgroundColor, rail: s.boxShadow, outline: s.outlineStyle, weight: getComputedStyle(row.querySelector('.cmp-model-name')).fontWeight, otherWeight: getComputedStyle(other.querySelector('.cmp-model-name')).fontWeight, check: Boolean(row.querySelector('.icon')) };
       })()`);
-      assert.notEqual(facts.bg, 'rgba(0, 0, 0, 0)', `${theme}: tinted`);
-      assert.match(facts.rail, /inset/, `${theme}: a rail`);
+      assert.deepEqual(facts, { bg: 'rgba(0, 0, 0, 0)', rail: 'none', outline: 'none', weight: facts.otherWeight, otherWeight: facts.otherWeight, check: true }, `${theme}: only the check marks it`);
       const ratios = await page.evaluate(CONTRAST.replace("check('name', '.cv-name');", "check('name', '#cmp-pop .cmp-model-row[data-current=\"true\"] .cmp-model-name'); check('hint', '#cmp-pop .cmp-model-row[data-current=\"true\"] .cmp-model-hint'); check('now', '#cmp-pop .cmp-model-now');"));
       for (const name of ['name', 'hint', 'now']) assert.ok(ratios[name] >= 4.5, `${theme}: ${name} ${ratios[name]}:1`);
     } finally {

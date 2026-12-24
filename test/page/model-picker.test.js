@@ -123,6 +123,74 @@ test('step 1 lists Default and the families with description and price; the curr
   }
 });
 
+/** A mouse click on a footer button: a click with a pointer count, as a real click has (a key press on a button clicks with none). */
+const mouseClick = (page, id) => page.evaluate(`document.getElementById('${id}').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })), true`);
+/** The look of the highlighted row of the open picker once its hover fade has ended: its fill, edge and outline, and the open popover's key state. */
+const highlighted = (page, sel = '[aria-selected="true"]') => page.evaluate(`(async () => { const r = document.querySelector('#cmp-pop ${sel}'); await Promise.all(r.getAnimations().map((a) => a.finished.catch(() => undefined))); const s = getComputedStyle(r); return { id: r.id, bg: s.backgroundColor, rail: s.boxShadow, outline: s.outlineStyle, keys: document.getElementById('cmp-pop').dataset.keys || '', check: Boolean(r.querySelector('use[href="#ci-check"]')) }; })()`);
+const CLEAR = 'rgba(0, 0, 0, 0)';
+
+test('owner 2026-12-24: the check alone marks the current model, centred on its two lines, with "Currently ..." small and muted on the title line; no highlight after a mouse open, a hover still shows, a key open shows the focus', { skip }, async () => {
+  for (const width of [320, 900]) {
+    const page = await open(width);
+    try {
+      await mouseClick(page, 'cmp-model');
+      await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"model\"] .cmp-model-row')", { what: 'the picker' });
+      assert.deepEqual(await highlighted(page), { id: 'cmp-opt-model-sonnet', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true }, `${width}: the current row is highlighted for the keys but shows nothing`);
+      const g = await page.evaluate(`(() => {
+        const row = document.querySelector('#cmp-pop .cmp-model-row[data-current]'); const r = row.getBoundingClientRect(); const c = row.querySelector('svg').getBoundingClientRect();
+        const name = row.querySelector('.cmp-model-name'); const now = row.querySelector('.cmp-model-now'); const hint = row.querySelector('.cmp-model-hint');
+        const n = name.getBoundingClientRect(); const w = now.getBoundingClientRect(); const h = hint.getBoundingClientRect();
+        const other = document.querySelector('#cmp-pop .cmp-model-row:not([data-current]) .cmp-model-name');
+        return { mid: (c.top + c.bottom) / 2 - (r.top + r.bottom) / 2, inTitle: now.parentElement.className, nowRight: w.left - n.right, nowAbove: h.top - w.bottom, nowSize: parseFloat(getComputedStyle(now).fontSize), nameSize: parseFloat(getComputedStyle(name).fontSize),
+          nowColour: getComputedStyle(now).color, hintColour: getComputedStyle(hint).color, weight: getComputedStyle(name).fontWeight, otherWeight: getComputedStyle(other).fontWeight, over: document.getElementById('cmp-pop').scrollWidth - document.getElementById('cmp-pop').clientWidth };
+      })()`);
+      assert.ok(Math.abs(g.mid) <= 1, `${width}: the check sits at the row's vertical middle (${g.mid})`);
+      assert.equal(g.inTitle, 'cmp-model-title', 'the session model is part of the title line');
+      assert.ok(g.nowRight > 0 && g.nowAbove >= -0.5, `${width}: right of the name, above the description (${g.nowRight}, ${g.nowAbove})`);
+      assert.ok(g.nowSize < g.nameSize, `smaller than the title (${g.nowSize} < ${g.nameSize})`);
+      assert.equal(g.nowColour, g.hintColour, 'muted like the description');
+      assert.equal(g.weight, g.otherWeight, 'the name of the current model is not bolder than the others');
+      assert.equal(g.over, 0, `${width}: nothing scrolls sideways`);
+      await shot(page, `picker-current-${width}`);
+      // A hover still shows: a real pointer over the current row.
+      const at = await page.evaluate("(() => { const r = document.querySelector('#cmp-pop .cmp-model-row[data-current]').getBoundingClientRect(); return { x: r.left + 20, y: r.top + 5 }; })()");
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      assert.notEqual((await highlighted(page, '.cmp-model-row[data-current]')).bg, CLEAR, 'a hover fills the row');
+      await key(page, 'Escape');
+      // A key open (Enter on the chip clicks it with no pointer count): the focus shows at once.
+      await page.evaluate("document.getElementById('cmp-model').click(), true");
+      const k = await highlighted(page);
+      assert.equal(k.keys, 'true');
+      assert.equal(k.outline, 'solid', 'the focus ring shows on the highlighted row');
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('owner 2026-12-24: the mode and cache lifetime pickers follow the same rule: the check marks the current choice, nothing else after a mouse open; the keys show the focus', { skip }, async () => {
+  const page = await open(400, 800, { ttlSetting: '1h' });
+  try {
+    await mouseClick(page, 'cmp-mode');
+    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"mode\"] .cmp-row')", { what: 'the mode picker' });
+    assert.deepEqual(await highlighted(page), { id: 'cmp-opt-mode-default', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true });
+    await key(page, 'ArrowDown');
+    const moved = await highlighted(page);
+    assert.equal(moved.keys, 'true');
+    assert.notEqual(moved.bg, CLEAR, 'a key move fills the highlighted row');
+    assert.equal(moved.outline, 'solid');
+    await key(page, 'Escape');
+    await mouseClick(page, 'cmp-clock');
+    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"ttl\"] .cmp-ttl-option')", { what: 'the cache lifetime picker' });
+    assert.deepEqual(await highlighted(page, '.cmp-ttl-option[data-current]'), { id: 'cmp-opt-ttl-1h', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true }, 'no fill and no edge on the current lifetime');
+    await key(page, 'ArrowLeft');
+    const ttl = await highlighted(page);
+    assert.deepEqual([ttl.keys, ttl.bg !== CLEAR, ttl.outline], ['true', true, 'solid'], 'the keys show where they are');
+  } finally {
+    await page.close();
+  }
+});
+
 test('a family opens its versions in the same surface (title with a back arrow); the current version is checked, the newest tagged Latest; a version switches and closes', { skip }, async () => {
   const page = await open();
   try {

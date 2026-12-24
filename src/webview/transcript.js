@@ -1170,7 +1170,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     composer: () => (window.familiarComposer && typeof window.familiarComposer.insertQuote === 'function' ? window.familiarComposer : undefined),
     side: () => sideQuestion,
     ensureIcon: panel.ensureIcon,
-    gap: token('sel-gap'), margin: token('sel-margin'),
+    gap: token('sel-gap'), margin: token('sel-margin'), inset: token('sel-caret-inset'),
   });
 
   // ---------- code size, theme, lifecycle ----------

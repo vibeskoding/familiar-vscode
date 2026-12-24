@@ -1,6 +1,6 @@
 'use strict';
 // The selection toolbar and the blink of a held selection (wave 3, owner report): a selection survives live updates with the same nodes, the
-// page no longer copies on select, and the toolbar (Copy, Quote, Side question) sits next to the end of the selection at every width.
+// page no longer copies on select, and the toolbar (Copy, Quote, Side question) floats above the selection, pointing at it, at every width.
 // Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -79,6 +79,8 @@ async function drag(page, from = 6, to = 60) {
   }
   await mouse('mouseReleased', points.b, 0);
   await page.waitFor("document.querySelector('.tx-selbar') && document.querySelector('.tx-selbar') && !document.querySelector('.tx-selbar').hidden", { what: 'the toolbar' });
+  // The bar grows in from its caret: measure it once the entrance has ended.
+  await page.evaluate("Promise.all(document.querySelector('.tx-selbar').getAnimations().map((a) => a.finished)).then(() => true)");
   await page.frames();
   return points.b;
 }
@@ -179,7 +181,7 @@ test('the toolbar is not shown while the pointer is still down, and goes when th
 });
 
 for (const width of [320, 600, 1190]) {
-  test(`position at ${width} px: below the end of the selection, near where the pointer was let go, inside the transcript area`, { skip }, async () => {
+  test(`position at ${width} px: above the selection (clear of the next line), near where the pointer was let go, inside the transcript area`, { skip }, async () => {
     const { page, done } = await open(sample(), { width, height: 700 });
     try {
       const release = await drag(page, 6, 40);
@@ -191,6 +193,8 @@ for (const width of [320, 600, 1190]) {
       const centre = (b.left + b.right) / 2;
       assert.ok(Math.abs(centre - release.x) <= b.width / 2 + 1, `centred near the release point (${centre} vs ${release.x})`);
       assert.ok(b.top - s.lastBottom < 16 || s.firstTop - b.bottom < 16, 'close to the text');
+      assert.equal(await ev(page, "document.querySelector('.tx-selbar').dataset.side"), 'above', 'room above: it floats over the line before, not the next one');
+      assert.ok(b.bottom <= s.firstTop, 'above the first line');
       await shot(page, `bar-${width}`);
     } finally {
       await done();
@@ -211,6 +215,35 @@ test('flip: a selection on the last line above the composer puts the toolbar abo
     const area = await ev(page, "(() => { const r = document.getElementById('tx-scroller').getBoundingClientRect(); return { bottom: r.bottom }; })()");
     assert.ok(b.bottom <= area.bottom, 'never over the composer');
     assert.ok(b.top >= s.lastBottom || b.bottom <= s.firstTop, 'never over the selection');
+  } finally {
+    await done();
+  }
+});
+
+test('the bar reads as a floating surface: a fill lifted off the dark page, an edge, two shadows, a caret on the selected text, and no entrance under reduced motion', { skip }, async () => {
+  const { page, done } = await open(sample());
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-widget-shadow', '#0000005c'), true");
+    await drag(page, 6, 40);
+    const look = await ev(page, `{
+      const b = document.querySelector('.tx-selbar');
+      const style = getComputedStyle(b);
+      const caret = getComputedStyle(b, '::before');
+      const tip = b.getBoundingClientRect();
+      const r = getSelection().getRangeAt(0).getClientRects()[0];
+      return { fill: style.backgroundColor, page: getComputedStyle(document.body).backgroundColor, edge: style.borderTopWidth + ' ' + style.borderTopStyle,
+        shadows: style.boxShadow.split(/px, /).length, caret: caret.content, caretFill: caret.backgroundColor, caretX: tip.left + parseFloat(caret.left),
+        lineLeft: r.left, lineRight: r.right, animation: style.animationName };
+    }`);
+    assert.notEqual(look.fill, look.page, 'the fill is not the page colour');
+    assert.equal(look.edge, '1px solid');
+    assert.equal(look.shadows, 2, 'a contact shadow and a wide one');
+    assert.equal(look.caret, '""', 'the caret is drawn');
+    assert.equal(look.caretFill, look.fill, 'in the bar\'s own fill');
+    assert.ok(look.caretX >= look.lineLeft - 1 && look.caretX <= look.lineRight + 1, `the caret points at the selected line ${JSON.stringify(look)}`);
+    assert.equal(look.animation, 'mo-pop-in', 'it grows in');
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    assert.equal(await ev(page, "getComputedStyle(document.querySelector('.tx-selbar')).animationName"), 'none', 'no entrance under reduced motion');
   } finally {
     await done();
   }

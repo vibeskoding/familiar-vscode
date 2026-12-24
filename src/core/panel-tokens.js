@@ -304,6 +304,13 @@ const SIZES = Object.freeze({
   'history-radius': '10px',
   'history-row-radius': '5px',
   'history-shadow': '0 4px 16px',
+  // The floating surfaces that lie over the text (the selection toolbar, the inline notice, the copy menu): a tight contact shadow under a wide
+  // soft one, so they read as lifted off the page and not as one more box in it (ours).
+  'float-shadow-near': '0 1px 2px',
+  'float-shadow-far': '0 8px 24px',
+  // A dark theme's shadow barely shows on a dark page, so there the fill keeps this share of the widget colour and takes the rest from the text
+  // colour: one step lighter than the page (Dark Modern: #202020 to #353535). A light page shows the shadow and keeps the plain widget colour.
+  'float-keep': '88%',
   // A row of the session menu: 7 above and below its line, 32 high as every menu row.
   'menu-row-pad-y': '7px',
   // The empty and failed states of the transcript: their title a step above the body.
@@ -315,9 +322,13 @@ const SIZES = Object.freeze({
   'appr-dot-inset': '2px',
   'appr-dot-ring': '1.5px',
   'appr-pop-gap': '8px',
-  // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
+  // Selection toolbar (ours, no measured reference): 28 high like a menu row, 8 from the text (its caret reaches about 6 of that), 8 from the edges
+  // of the transcript area. The caret is a square of 8 turned 45 degrees, half outside the bar; its centre stays 16 from either end
+  // (the 10 of the corner plus half its own diagonal).
   'sel-height': '28px',
-  'sel-gap': '6px',
+  'sel-gap': '8px',
+  'sel-caret': '8px',
+  'sel-caret-inset': '16px',
   'sel-margin': '8px',
   'sel-pad': '2px',
   'sel-button-pad': '8px',
@@ -461,6 +472,10 @@ const COLOURS = Object.freeze({
   // History popover: the editor widget look, the list selection colours and the input colours of the theme.
   'widget-fg': 'var(--vscode-editorWidget-foreground)',
   shadow: 'var(--vscode-widget-shadow)',
+  // The floating surfaces over the text: the editor's own widget colours (find and hover widgets); a high-contrast theme's contrast border first, so
+  // that the edge is solid there. In a dark theme the stylesheet lifts the fill towards the text colour (`float-keep`).
+  'float-bg': 'var(--vscode-editorWidget-background)',
+  'float-border': 'var(--vscode-contrastBorder, var(--vscode-editorWidget-border))',
   'list-active-bg': 'var(--vscode-list-activeSelectionBackground)',
   'list-active-fg': 'var(--vscode-list-activeSelectionForeground)',
   'input-bg': 'var(--vscode-input-background)',

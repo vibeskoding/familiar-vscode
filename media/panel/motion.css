@@ -134,6 +134,18 @@ button[data-act$='copy'] svg {
   animation: mo-fade-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
 }
 
+/* The selection toolbar grows from its caret as it fades in, each time it appears (not while it follows the selection). */
+@keyframes mo-pop-in {
+  from {
+    opacity: 0;
+    scale: var(--familiar-mo-pop-scale);
+  }
+}
+
+.tx-selbar:not([hidden]) {
+  animation: mo-pop-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
+}
+
 /* The decision digest popover fades in (120 ms; instant under reduced motion because the duration token is 0s there). */
 .dgs-pop:not([hidden]) {
   animation: mo-fade-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
@@ -295,6 +307,7 @@ button[data-act$='copy'] svg {
   .mo-chev-open,
   .mo-chev-close,
   .cmp-pop,
+  .tx-selbar:not([hidden]),
   .history:not([hidden]),
   .pane.mo-slide:not([hidden]),
   .tx-latest:not([hidden]) {

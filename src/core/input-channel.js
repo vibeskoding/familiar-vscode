@@ -590,7 +590,7 @@ class InputChannel {
           this.delivery.unrecorded(clientId);
           this.undrawn.delete(clientId);
         }
-        return { status: 'sent', recorded: false };
+        return { status: 'sent' };
       }
       if (command) entry.command = { clientId, looks: 0 };
       return { status: 'queued' };

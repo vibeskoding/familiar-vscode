@@ -235,14 +235,17 @@ test('hostile text is drawn as text: markup stays text, hidden characters become
 });
 
 test('long text clamps past 6 lines with Show more; 1,000 options page by 12 and nothing is dropped; the DOM stays small', { skip }, async () => {
-  const many = { v: 1, items: [{ kind: 'question', id: 'M-1', text: Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n'), options: Array.from({ length: 1000 }, (_, i) => ({ label: `opt ${i}` })) }] };
+  const many = { v: 1, items: [{ kind: 'question', id: 'M-1', text: Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n\n'), options: Array.from({ length: 1000 }, (_, i) => ({ label: `opt ${i}` })) }] };
   const { page, sent, ids, done } = await open((tr) => [tr.text(fence(many))]);
   try {
     await watch(page, sent);
     await state(page, [hostRow({ key: 'q:M-1', kind: 'question', id: 'M-1', text: many.items[0].text, options: many.items[0].options.map((o) => ({ label: o.label, rec: false, safe: true })), sends: many.items[0].options.map((o) => `M-1: ${o.label}`), msg: ids[0], rev: `${ids[0]}.dddd` })]);
     await page.waitFor("document.querySelector('.dgs-card [data-act=opt]')", { what: 'the options' });
     assert.equal(await count(page, '.dgs-card [data-act=opt]'), 12);
-    assert.equal(await count(page, '.dgs-card .dgs-clamp'), 1);
+    // Twelve paragraphs, so the text really is past its lines. It is cut a frame or two after the card is drawn (a resize observer): wait for the cut
+    // itself, not for the class the row starts with, which the fit removes.
+    await page.waitFor("document.querySelector('.dgs-card [data-act=text-toggle]')", { what: 'the cut text' });
+    assert.match(await evaluate(page, "document.querySelector('.dgs-card .dgs-text').textContent"), /…/);
     await click(page, '.dgs-card [data-act=more-options]');
     assert.equal(await count(page, '.dgs-card [data-act=opt]'), 24);
     const total = await evaluate(page, 'document.querySelectorAll("*").length');

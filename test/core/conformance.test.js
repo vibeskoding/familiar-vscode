@@ -18,9 +18,7 @@ const IMPLEMENTATIONS = { ...model, ...shellRecord, cacheClock: cacheClock.cache
 const PENDING = {};
 
 // Cases where we differ from the corpus on purpose: our result and the reason. A stale entry fails.
-const DIFFERENCES = {
-  'transcriptView/an-empty-reply-text-is-still-a-reply': { ours: { ok: [] }, reason: 'a blank reply would draw an empty block with an action row; we draw nothing, as for a blank prompt' },
-};
+const DIFFERENCES = {};
 
 const suites = loadCorpus();
 

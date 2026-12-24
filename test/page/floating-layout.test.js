@@ -227,9 +227,9 @@ test('the pinned prompt sits just below the header and follows its height', { sk
     await page.waitFor("document.querySelector('.pinned-bar')", { what: 'the pinned prompt' });
     await page.evaluate(`(() => { const s = document.getElementById('tx-scroller'); const p = document.getElementById('tx-pinned'); for (let i = 0; i < 400 && p.style.getPropertyValue('--familiar-tx-pinned-next'); i += 1) s.scrollTop += 1; return true; })()`);
     await page.frames();
-    const m = JSON.parse(await page.evaluate(`JSON.stringify((() => ({ header: document.querySelector('.header').getBoundingClientRect().bottom, bar: document.querySelector('.pinned-bar').getBoundingClientRect().top, mask: document.querySelector('.pinned-mask').getBoundingClientRect().top }))())`));
+    const m = JSON.parse(await page.evaluate(`JSON.stringify((() => ({ header: document.querySelector('.header').getBoundingClientRect().bottom, bar: document.querySelector('.pinned-bar').getBoundingClientRect().top, wrap: document.querySelector('.pinned-wrap').getBoundingClientRect().top }))())`));
     assert.ok(m.bar >= m.header - 0.5, `the pinned bar (top ${m.bar}) is below the header (bottom ${m.header})`);
-    assert.ok(Math.abs(m.mask - m.header) <= 1, `the pinned mask starts at the header (${m.mask} against ${m.header})`);
+    assert.ok(Math.abs(m.wrap - m.header) <= 1, `the pinned prompt starts at the header (${m.wrap} against ${m.header})`);
   } finally {
     await page.close();
   }

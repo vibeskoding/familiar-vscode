@@ -150,9 +150,10 @@
 }
 
 /* Stuck prompt (FC-TRN-16, LC-263 to LC-265): the user's own bubble held at the top, right-aligned on the column, hugging its text up to the
-   bubble cap, one line until its chevron opens it (UI overhaul). A zero-height sticky anchor, so showing or hiding it never moves the rows. An
-   opaque band covers the whole strip behind it and ends in a divider (a hard edge, no fade), so no text shows through or around the bubble. The next
-   prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
+   bubble cap, one line until its chevron opens it (UI overhaul). A zero-height sticky anchor, so showing or hiding it never moves the rows. Only
+   the bubble floats (owner, 2026-12-24): no band and no divider behind it, so the conversation stays in view and scrolls under and beside it; its
+   own fill is opaque and a soft shadow lifts it off the text below. The next prompt's item pushes the wrap out as it arrives, so it is gone when a
+   jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
   /* The sticky edge is the scroller's content edge, which the header-height padding already puts under the header. */
@@ -168,16 +169,12 @@
   margin-inline: auto;
   padding-block: var(--familiar-tx-pinned-top);
   transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100%)));
+  /* The wrap spans the column: only the bubble and its chevron take the pointer, so the text beside the bubble can still be clicked and selected. */
+  pointer-events: none;
 }
 
-.pinned-mask {
-  position: absolute;
-  inset: 0;
-  inset-inline: calc(var(--familiar-scrollbar-width) - var(--familiar-column-margin));
-  /* A mix of the text colour, not a border variable: several themes define none, and the edge must show in every one. */
-  border-bottom: var(--familiar-divider-width) solid color-mix(in srgb, currentColor 18%, transparent);
-  background: var(--familiar-bg);
-  pointer-events: none;
+.pinned-wrap > * {
+  pointer-events: auto;
 }
 
 .pinned-bar {
@@ -197,6 +194,19 @@
   font-size: var(--familiar-tx-quiet-size);
   text-align: start;
   cursor: pointer;
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+/* High contrast: a theme there has no shadow colour, so the bubble's edge is a border in the widget border colour (the contrast colour there). */
+body.vscode-high-contrast .pinned-bar {
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .pinned-bar {
+    border: var(--familiar-divider-width) solid ButtonText;
+  }
 }
 
 .pinned-bar:focus-visible {

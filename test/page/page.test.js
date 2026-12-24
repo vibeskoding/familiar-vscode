@@ -578,7 +578,7 @@ const PUSH = `new DOMMatrix(getComputedStyle(${BAR}.parentElement).transform).m4
 async function openTwoAt(width) {
   const opened = await open(twoPrompts(), { width, height: 500 });
   const { page } = opened;
-  await page.evaluate("(() => { const r = document.documentElement.style; r.setProperty('--vscode-editor-background', '#111'); r.setProperty('--vscode-editorWidget-background', '#222'); return true; })()");
+  await page.evaluate("(() => { const r = document.documentElement.style; r.setProperty('--vscode-editor-background', '#111'); r.setProperty('--vscode-editorWidget-background', '#222'); r.setProperty('--vscode-widget-shadow', '#00000066'); return true; })()");
   await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = Math.floor(s.scrollHeight / 2); return true; })()");
   await page.waitFor(`${SECOND_TOP} !== null`, { what: 'the second prompt drawn' });
   return { ...opened, secondTop: await page.evaluate(SECOND_TOP) };
@@ -586,7 +586,7 @@ async function openTwoAt(width) {
 
 const scrollTo = (page, y) => page.evaluate(`(() => { document.getElementById('tx-scroller').scrollTop = ${y}; return true; })()`);
 
-test('the sticky prompt is one bubble: one line until opened, opaque, no border, and it takes no room', { skip }, async () => {
+test('the sticky prompt is one floating bubble: one line until opened, opaque with a shadow, no border, no band behind it, and it takes no room', { skip }, async () => {
   const { page, done, secondTop } = await openTwoAt(400);
   try {
     await scrollTo(page, secondTop - 300);
@@ -601,8 +601,8 @@ test('the sticky prompt is one bubble: one line until opened, opaque, no border,
         clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
         chevron: !!bar.parentElement.querySelector('.pinned-chev'),
-        edge: getComputedStyle(bar.parentElement.querySelector('.pinned-mask')).borderBottomWidth,
-        cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top - parseFloat(getComputedStyle(document.getElementById('tx-scroller')).paddingTop)) }; })(),
+        fill: s.backgroundImage, shadow: s.boxShadow, band: bar.parentElement.children.length,
+        beside: (() => { const b = bar.getBoundingClientRect(); const hit = document.elementFromPoint(document.querySelector('.tx-spacer').getBoundingClientRect().left + 4, b.top + b.height / 2); return Boolean(hit && hit.closest('#tx-scroller') && !hit.closest('.tx-pinned')); })(),
       };
     })()`);
     assert.equal(m.bars, 1, 'one sticky bubble');
@@ -615,9 +615,10 @@ test('the sticky prompt is one bubble: one line until opened, opaque, no border,
     const toggled = await page.evaluate(`(() => { const more = ${BAR}.parentElement.querySelector('.pinned-chev'); const text = ${BAR}.querySelector('.pinned-text'); const at = () => [more.getAttribute('aria-expanded'), more.getAttribute('aria-label'), text.getBoundingClientRect().height > 30]; const rest = at(); more.click(); const open = at(); more.click(); return { rest, open, closed: at() }; })()`);
     assert.deepEqual(toggled, { rest: ['false', 'Show the full message', false], open: ['true', 'Show less', true], closed: ['false', 'Show the full message', false] }, 'the chevron opens the prompt in place and closes it');
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
-    assert.equal(m.edge, '1px', 'the band under the bar ends in a divider, not a fade');
-    assert.ok(m.cover.above > 0 && m.cover.side > 0, `the mask reaches past the bar above and at the sides: ${JSON.stringify(m.cover)}`);
-    assert.equal(m.cover.top, 0, 'the mask starts under the header, so nothing shows between the header and the bar');
+    assert.match(m.fill, /linear-gradient/, 'the bubble fill lies over the panel fill, so its own text stays readable');
+    assert.notEqual(m.shadow, 'none', 'a soft shadow lifts the bubble off the text under it');
+    assert.equal(m.band, 2, 'only the bubble and its chevron: no band or divider behind them');
+    assert.equal(m.beside, true, 'beside the bubble the conversation shows and takes the pointer');
   } finally {
     await done();
   }

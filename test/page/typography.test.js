@@ -318,7 +318,7 @@ test('design review: the dark transcript at 900 px and the computed text styles 
   }
 });
 
-test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bar on a band that ends in a divider, a 5 px scrollbar without arrows', { skip }, async () => {
+test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bubble with a shadow and no band (a border in high contrast), a 5 px scrollbar without arrows', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
@@ -330,27 +330,35 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
       const scroller = document.getElementById('tx-scroller');
       const items = [...document.querySelectorAll('.tx-item')];
       const last = items[items.length - 1];
+      // The colours VS Code always sets: the widget shadow in a dark or light theme, the widget border in a high-contrast one.
+      const root = document.documentElement.style;
+      root.setProperty('--vscode-widget-shadow', '#00000066');
+      root.setProperty('--vscode-editorWidget-border', '#6fc3df');
       const wrap = document.createElement('div');
       wrap.className = 'pinned-wrap';
-      wrap.innerHTML = '<div class="pinned-mask"></div><button class="pinned-bar"></button>';
+      wrap.innerHTML = '<button class="pinned-bar"></button>';
       document.getElementById('tx-pinned').append(wrap);
       const bar = wrap.querySelector('.pinned-bar');
       const s = getComputedStyle(bar);
       const out = {
         clear: scroller.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom,
-        barBg: s.backgroundColor, barImage: s.backgroundImage, barBorder: s.borderTopWidth, edge: getComputedStyle(wrap.querySelector('.pinned-mask')).borderBottomWidth, cover: getComputedStyle(wrap.querySelector('.pinned-mask')).backgroundColor,
+        barBg: s.backgroundColor, barImage: s.backgroundImage, barBorder: s.borderTopWidth, shadow: s.boxShadow, wrapBg: getComputedStyle(wrap).backgroundColor,
+        contrast: (() => { document.body.classList.add('vscode-high-contrast'); const c = getComputedStyle(bar); const out = { border: c.borderTopWidth, shadow: c.boxShadow }; document.body.classList.remove('vscode-high-contrast'); return out; })(),
         bar: getComputedStyle(scroller, '::-webkit-scrollbar').width,
         button: getComputedStyle(scroller, '::-webkit-scrollbar-button').display,
       };
       wrap.remove();
+      root.removeProperty('--vscode-widget-shadow');
+      root.removeProperty('--vscode-editorWidget-border');
       return out;
     })()`);
     assert.ok(end.clear >= 45 - TOLERANCE, `clear space under the last item: ${end.clear}`);
     assert.match(end.barImage, /linear-gradient/, 'the bubble fill lies over the panel fill');
     assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)', 'the panel fill is opaque');
     assert.equal(end.barBorder, '0px', 'no border: the header divider is the only line above it');
-    assert.equal(end.edge, '1px', 'the band under the bar ends in a divider');
-    assert.notEqual(end.cover, 'rgba(0, 0, 0, 0)', 'the mask behind the bar and around its corners is opaque');
+    assert.notEqual(end.shadow, 'none', 'a soft shadow lifts the bubble off the conversation');
+    assert.equal(end.wrapBg, 'rgba(0, 0, 0, 0)', 'no band behind the bubble: the conversation shows around it');
+    assert.deepEqual(end.contrast, { border: '1px', shadow: 'none' }, 'high contrast: a border instead of the shadow');
     assert.equal(end.bar, '5px');
     assert.equal(end.button, 'none');
   } finally {

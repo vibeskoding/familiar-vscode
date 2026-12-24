@@ -93,16 +93,19 @@ test('LC-090 to LC-100: the command menu is a popover above the box with the fil
     const list = await rect(page, '.cmp-list');
     assert.ok(version.top >= list.bottom - TOLERANCE, 'the version line is below the list');
     const versionText = await page.evaluate("(() => { const n = document.querySelector('.cmp-version'); const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(); return n.getBoundingClientRect().right - b.right; })()");
-    near(versionText, 19, 'the version line ends 19 from the right edge');
+    // Owner 2026-12-25: equal insets; the version line ends as far from the right edge as the labels start from the left (was 19, LC-100).
+    near(versionText, 12, 'the version line ends 12 from the right edge');
     const switches = await page.evaluate("[...document.querySelectorAll('.cmp-switch')].map((s) => [Math.round(s.getBoundingClientRect().width), Math.round(s.getBoundingClientRect().height), s.dataset.on])");
     assert.deepEqual(switches.slice(0, 1), [[32, 18, 'true']], 'the Workflows switch is on, 32 x 18');
     await page.evaluate("document.querySelector('.cmp-slider').scrollIntoView({ block: 'center' }), true");
     const slider = await rect(page, '.cmp-slider');
     const popNow = await rect(page, '#cmp-pop');
     assert.deepEqual([Math.round(slider.width), Math.round(slider.height * 10) / 10], [76, 17.8], 'the effort track is 76 x 17.8 (LC-358)');
-    near(popNow.right - slider.right, 17.2, 'controls end 17.2 from the right edge (LC-355)');
-    const ends = await page.evaluate("[...document.querySelectorAll('.cmp-switch, .cmp-slider')].map((n) => Math.round(document.getElementById('cmp-pop').getBoundingClientRect().right - n.getBoundingClientRect().right))");
-    assert.ok(ends.length >= 2 && ends.every((e) => Math.abs(e - 17.2) <= TOLERANCE), `switches and the track end 17.2 from the right (${ends})`);
+    // Owner 2026-12-25: controls end as far from the right edge as the labels start from the left (was 17.2, LC-355).
+    const labelStart = await page.evaluate("(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#cmp-pop .cmp-row-label')); return r.getBoundingClientRect().left - document.getElementById('cmp-pop').getBoundingClientRect().left; })()");
+    near(popNow.right - slider.right, labelStart, `controls end ${labelStart} from the right edge, where the labels start from the left`);
+    const ends = await page.evaluate("[...document.querySelectorAll('.cmp-switch, .cmp-slider')].map((n) => document.getElementById('cmp-pop').getBoundingClientRect().right - n.getBoundingClientRect().right)");
+    assert.ok(ends.length >= 2 && ends.every((e) => Math.abs(e - labelStart) <= TOLERANCE), `switches and the track end ${labelStart} from the right (${ends})`);
     await page.evaluate("document.querySelector('.cmp-list').scrollTop = 0, true");
     await shot(page, 'command-menu');
   } finally {

@@ -2,9 +2,10 @@
 // The open tool calls of ONE transcript file, tracked over the whole file (no `vscode` import). A tail window cannot prove that nothing
 // else is open, and "nothing else is open" is what lets a card offer a key, so the file is read from its start once and then only what was
 // appended. Anything that was not fully read is reported: a line over the cap or damaged (for good, until the file is rewritten) and a last
-// line still being written (for this read). Time O(appended bytes) per read, memory O(one line + open calls + resolved call ids).
+// line still being written (for this read). Time O(appended bytes) per read, memory O(one line + open calls + resolved calls, each an id,
+// a fingerprint and two times).
 const { openRegular, readLines } = require('./util');
-const { blocksOf } = require('./pending-call');
+const { blocksOf, fingerprint } = require('./pending-call');
 const { LIMITS } = require('./hook-protocol');
 
 /** How many bytes before the read position tell an append from a rewrite. */
@@ -32,6 +33,8 @@ class CallTracker {
     this.mark = Buffer.alloc(0);
     this.open = new Map();
     this.done = new Set();
+    /** Resolved calls, `{ id, fingerprint, at, doneAt }` (record times, epoch ms, or undefined): which twins a hook request could have been about. */
+    this.resolved = new Map();
     this.damaged = false;
   }
 
@@ -49,10 +52,17 @@ class CallTracker {
       this.damaged = true;
       return;
     }
+    const time = Date.parse(record.timestamp);
+    const at = Number.isFinite(time) ? time : undefined;
     for (const block of blocksOf(record, this.side)) {
       if (block.type === 'tool_use' && typeof block.id === 'string' && block.id && typeof block.name === 'string' && block.name && !this.done.has(block.id)) {
-        this.open.set(block.id, { id: block.id, name: block.name, input: block.input });
+        this.open.set(block.id, { id: block.id, name: block.name, input: block.input, at });
       } else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+        const was = this.open.get(block.tool_use_id);
+        if (was) {
+          const input = was.input && typeof was.input === 'object' && !Array.isArray(was.input) ? was.input : {};
+          this.resolved.set(was.id, { id: was.id, fingerprint: fingerprint(was.name, input), at: was.at, doneAt: at });
+        }
         this.open.delete(block.tool_use_id);
         this.done.add(block.tool_use_id);
       }
@@ -99,7 +109,7 @@ class CallTracker {
     } finally {
       if (!streaming) await handle.close();
     }
-    return { calls: [...this.open.values()], complete: !this.damaged && this.offset === this.size };
+    return { calls: [...this.open.values()], resolved: [...this.resolved.values()], complete: !this.damaged && this.offset === this.size };
   }
 }
 

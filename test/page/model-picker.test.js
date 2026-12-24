@@ -213,6 +213,63 @@ test('a model the catalogue does not list is the checked first row under its raw
   }
 });
 
+/** The text of the slider's row and where its thumb is, as a step 0 to 4. */
+const EFFORT_ROW = "(() => { const row = document.getElementById('cmp-opt-effort'); const s = row.querySelector('.cmp-slider').getBoundingClientRect(); const t = row.querySelector('.cmp-slider-thumb').getBoundingClientRect(); return [row.querySelector('.cmp-model-name').textContent, Math.round((t.left + t.width / 2 - s.left - 9) / 14)]; })()";
+const stepAt = (page, step) => page.evaluate(`(() => { const s = document.querySelector('#cmp-opt-effort .cmp-slider').getBoundingClientRect(); return { x: s.left + (${step} + 0.5) * s.width / 5, y: s.top + s.height / 2 }; })()`);
+const mouse = (page, type, at, buttons) => page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount: 1 });
+const footerEffort = (page) => page.evaluate("document.getElementById('cmp-model-effort').textContent");
+
+test('a drag on the effort slider moves the thumb with the pointer, survives a footer update and asks for the level it is dropped on, also outside the track', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    await mouse(page, 'mousePressed', await stepAt(page, 2), 1);
+    await mouse(page, 'mouseMoved', await stepAt(page, 0), 1);
+    assert.deepEqual((await page.evaluate(EFFORT_ROW))[1], 0, 'the thumb follows the pointer');
+    // The session reports something else while the button is down (a poll, a token count): the drag goes on.
+    await page.post(sessionOf({ agents: 1 }));
+    const over = await stepAt(page, 4);
+    await mouse(page, 'mouseMoved', { x: over.x, y: over.y - 60 }, 1);
+    assert.deepEqual((await page.evaluate(EFFORT_ROW))[1], 4);
+    await mouse(page, 'mouseReleased', { x: over.x, y: over.y - 60 }, 0);
+    await page.frames();
+    assert.deepEqual(sent(page, 'composer.effort').map((m) => m.effort), ['max'], 'one choice, the level under the release');
+    assert.deepEqual(await page.evaluate(EFFORT_ROW), ['Effort (Max, applying…)', 4]);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the chosen effort stays through footer updates that do not know it yet, shows as pending until the host confirms, and falls back when the host drops it', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    await key(page, 'ArrowDown');
+    await mouse(page, 'mousePressed', await stepAt(page, 0), 1);
+    await mouse(page, 'mouseReleased', await stepAt(page, 0), 0);
+    await page.frames();
+    // A read that began before the choice reached the host still says High: nothing snaps back.
+    await page.post(sessionOf({ agents: 2 }));
+    assert.deepEqual(await page.evaluate(EFFORT_ROW), ['Effort (Low, applying…)', 0]);
+    assert.equal(await footerEffort(page), 'Low, applying…');
+    await page.post(sessionOf({ effortAsk: { level: 'low', state: 'queued' } }));
+    assert.deepEqual(await page.evaluate(EFFORT_ROW), ['Effort (Low, queued)', 0]);
+    assert.equal(await footerEffort(page), 'Low, queued');
+    await page.post(sessionOf({ effort: 'low', effortAsk: null }));
+    assert.deepEqual(await page.evaluate(EFFORT_ROW), ['Effort (Low)', 0]);
+    // A choice the host could not apply: pending, then the level the session has.
+    await mouse(page, 'mousePressed', await stepAt(page, 3), 1);
+    await mouse(page, 'mouseReleased', await stepAt(page, 3), 0);
+    await page.post(sessionOf({ effort: 'low', effortAsk: { level: 'xhigh', state: 'applying' } }));
+    await page.post(sessionOf({ effort: 'low' }));
+    await page.frames();
+    assert.deepEqual(await page.evaluate(EFFORT_ROW), ['Effort (Low)', 0]);
+    assert.equal(await footerEffort(page), 'Low');
+  } finally {
+    await page.close();
+  }
+});
+
 test('the effort slider shows the level (five dots, a thumb), a click on a step and Left or Right ask for /effort through an enumerated level; the thumb moves at once', { skip }, async () => {
   const page = await open();
   try {
@@ -226,7 +283,7 @@ test('the effort slider shows the level (five dots, a thumb), a click on a step 
     await shot(page, 'picker-effort-high');
     await page.evaluate("(() => { const s = document.querySelector('#cmp-opt-effort .cmp-slider').getBoundingClientRect(); document.querySelector('#cmp-opt-effort .cmp-slider').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: s.left + 66, clientY: s.top + 9 })); })(), true");
     assert.deepEqual(sent(page, 'composer.effort').map((m) => m.effort), ['max']);
-    assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (Max)', 'the thumb moves before the CLI confirms');
+    assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (Max, applying…)', 'the thumb moves before the CLI confirms');
     assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), false, 'the picker stays open');
     assert.equal(await page.evaluate("document.querySelector('#cmp-pop [aria-selected=\"true\"]').id"), 'cmp-opt-effort', 'the row of the slider stays highlighted after a click');
     await key(page, 'ArrowLeft');
@@ -234,7 +291,8 @@ test('the effort slider shows the level (five dots, a thumb), a click on a step 
     assert.deepEqual(sent(page, 'composer.effort').map((m) => m.effort), ['max', 'xhigh', 'high']);
     await key(page, 'ArrowRight');
     assert.equal(sent(page, 'composer.effort').at(-1).effort, 'xhigh');
-    // The CLI's confirmation (the session says medium) replaces what was drawn.
+    // The host takes the choice over (pending), and the CLI's confirmation replaces what was drawn.
+    await page.post(sessionOf({ effort: 'high', effortAsk: { level: 'xhigh', state: 'applying' } }));
     await page.post(sessionOf({ effort: 'medium' }));
     assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (Medium)');
     assert.equal(await page.evaluate("[document.getElementById('cmp-model-name').textContent, document.getElementById('cmp-model-effort').textContent].filter(Boolean).join(' ')"), 'Sonnet 5.6 Medium');

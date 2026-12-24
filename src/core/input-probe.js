@@ -179,20 +179,48 @@ function latestOf(records, key, fromReply) {
   });
 }
 
+/** The CLI's own line for a level it set, as drawn on the screen (CLI 2.1.357): indented, with or without the result corner. */
+const EFFORT_LINE = /^\s+(?:⎿\s*)?Set effort level to (low|medium|high|xhigh|max) \((?:saved as your default|this session only)/;
+
+/** The level of the newest such line on the screen rows, or undefined. O(rows). */
+function effortOnScreen(rows) {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const found = EFFORT_LINE.exec(rows[i].text);
+    if (found) return found[1];
+  }
+  return undefined;
+}
+
+/**
+ * True when the transcript tells the effort of a time after `at`: a switch of the effort or the model written since, or a reply of a turn that
+ * began since. A reply of the turn that was already running at `at` is no news: its request left with the old level. O(n).
+ */
+function effortToldSince(records, at) {
+  let turnAt;
+  return records.some((record) => {
+    if (inputKind(record) === 'prompt') turnAt = Date.parse(record.timestamp);
+    if (cacheClock.isReply(record)) return typeof record.effort === 'string' && turnAt >= at;
+    const change = switchOf(record);
+    return Boolean(change && (change.effort || change.model) && Date.parse(record.timestamp) >= at);
+  });
+}
+
 /**
  * The session facts the footer shows, from transcript records: `{ mode, model, effort, ultracode, contextTokens }`, each undefined when the tail has
  * none. The mode is the last `permission-mode` record; the model and effort are the newest of the last main-thread reply and the last switch the
- * CLI confirmed (`/model`, `/effort`), so a change made in the terminal shows at once; ultracode is the last confirmed switch. O(n).
+ * CLI confirmed (`/model`, `/effort`), so a change made in the terminal shows at once; ultracode is the last confirmed switch. `set`
+ * (`{ effort, at }`) is a level the panel saw the CLI take without a record: it stands until the transcript tells something newer. O(n).
  */
-function sessionInfo(records) {
+function sessionInfo(records, set) {
+  const told = () => latestOf(records, 'effort', (r) => (typeof r.effort === 'string' ? r.effort : undefined));
   return {
     // The mode is on the `permission-mode` records and on every prompt; it appears in the transcript only when one of them is written, not when Shift+Tab is pressed.
     mode: lastOf(records, (r) => ((r.type === 'permission-mode' || r.type === 'user') && typeof r.permissionMode === 'string' ? r.permissionMode : undefined)),
     model: latestOf(records, 'model', (r) => (r.message && typeof r.message.model === 'string' ? r.message.model : undefined)),
-    effort: latestOf(records, 'effort', (r) => (typeof r.effort === 'string' ? r.effort : undefined)),
+    effort: set && !effortToldSince(records, set.at) ? set.effort : told(),
     ultracode: lastOf(records, (r) => { const change = switchOf(r); return change && change.ultracode !== undefined ? change.ultracode : undefined; }),
     contextTokens: lastOf(records, contextTokens),
   };
 }
 
-module.exports = { matchKey, commandSays, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };
+module.exports = { matchKey, commandSays, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo, effortOnScreen, effortToldSince };

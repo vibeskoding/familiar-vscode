@@ -13,8 +13,11 @@ const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
 const { modeReader } = require('../core/mode-screen');
+const { lookAtScreen } = require('../core/screen-snapshot');
 const { driveRewind, rewindScreen } = require('../core/rewind-screen');
 const { closableScreen } = require('../core/cli-screens');
+const probes = require('../core/input-probe');
+const { sessionScreen } = require('../core/session-screen');
 const { waitingPlan } = require('../core/waiting-plan');
 const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
@@ -37,6 +40,8 @@ const FOLDER_CHECK_MS = 500;
 const FOOTER_MAX_AGE_MS = 1500;
 /** A confirm poll reads the transcript every 100 ms; the folder behind it changes only after `/cd`, so a listing this old is enough. */
 const PROBE_MAX_AGE_MS = 5000;
+/** How long a look waits for the CLI's effort line: an attach to type the command (about 2.5 s) and the CLI's answer. */
+const EFFORT_LOOK_MS = 12000;
 /** How often an open attach checks that the session still has its size. */
 const SIZE_WATCH_MS = 1000;
 /** A job without a process has no client to disturb: its attach wakes it at this size. */
@@ -158,6 +163,8 @@ class PanelInput {
     // The dialog on the screen, read right before a key (condition B5): without it no key is written.
     const screen = dialogReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
     this.rewinder = rewindScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
+    // Waits for the line of a level: the look starts before the command is typed, and the typing needs an attach of its own.
+    this.effortScreen = sessionScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform, look: (options) => lookAtScreen({ ...options, waitMs: EFFORT_LOOK_MS }) });
     this.modes = modeReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
@@ -344,6 +351,15 @@ class PanelInput {
 
   addDir(sessionId, folder) {
     return this.channel.addDir(sessionId, folder);
+  }
+
+  /**
+   * True when the session's screen shows that the CLI set the effort to `level`, waiting for it: the only sign of a `/effort` typed while a turn
+   * works (CLI 2.1.357 writes no record then). False where no screen can be read.
+   */
+  async effortShown(sessionId, level) {
+    const match = () => (rows) => (probes.effortOnScreen(rows) === level ? true : undefined);
+    return Boolean(await this.effortScreen(sessionId, match).catch(() => undefined));
   }
 
   rewindSupported() {

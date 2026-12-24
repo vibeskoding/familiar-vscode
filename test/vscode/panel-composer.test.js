@@ -1398,6 +1398,95 @@ test('thumbnail: an image chip gets its picture once for the page to shrink; a f
   }
 });
 
+// ---------- the effort level ----------
+
+/** A working session whose running reply carries Low, with a channel that answers as `sendResult` and a screen that says `shown`. */
+async function effortSetup({ working = true, sendResult = { status: 'queued' }, shown = true } = {}) {
+  const input = makeInput();
+  input.state.records = [{ type: 'user', timestamp: new Date(NOW - 90000).toISOString(), message: { role: 'user', content: 'go' } }, reply({ effort: 'low' })];
+  if (working) input.state.row.state = input.state.row.row.state = 'working';
+  input.state.sendResult = sendResult;
+  input.state.sendDelay = 30;
+  input.calls.looks = [];
+  input.effortShown = async (sessionId, level) => { input.calls.looks.push(level); return shown; };
+  return open({ input });
+}
+
+const effortOf = (panel) => { const facts = panel.got('composer.session').at(-1); return [facts.effort, facts.effortAsk || null]; };
+
+test('effort mid-turn: pending at once, then the chosen level stays although the transcript has no record of it', async () => {
+  const { t, panel, input, entry } = await effortSetup();
+  try {
+    assert.deepEqual(effortOf(panel), ['low', null]);
+    panel.send({ v: 1, type: 'composer.effort', effort: 'high' });
+    await waitFor(() => effortOf(panel)[1], 'pending');
+    assert.deepEqual(effortOf(panel), ['low', { level: 'high', state: 'applying' }]);
+    await waitFor(() => effortOf(panel)[0] === 'high', 'applied');
+    assert.deepEqual(effortOf(panel), ['high', null]);
+    assert.deepEqual([input.calls.send[0][1], input.calls.looks], ['/effort high', ['high']]);
+    assert.deepEqual(notices(panel), ['Effort set to High. It applies from your next message; the running turn keeps the old level.']);
+    // The running turn keeps its old level (CLI 2.1.357), and its reply is written afterwards: the choice stands.
+    input.state.records.push(reply({ effort: 'low', timestamp: new Date(Date.now() + 1000).toISOString() }));
+    await t.panels.composer.refresh(entry);
+    assert.equal(effortOf(panel)[0], 'high');
+    // A new turn answers with another level (changed in a terminal): the transcript tells the truth again.
+    input.state.records.push({ type: 'user', timestamp: new Date(Date.now() + 2000).toISOString(), message: { role: 'user', content: 'more' } }, reply({ effort: 'medium', timestamp: new Date(Date.now() + 3000).toISOString() }));
+    await t.panels.composer.refresh(entry);
+    assert.equal(effortOf(panel)[0], 'medium');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('effort that the CLI queues behind the turn: says so and stays pending until the transcript shows it', async () => {
+  const { t, panel, input, entry } = await effortSetup({ shown: false });
+  try {
+    panel.send({ v: 1, type: 'composer.effort', effort: 'max' });
+    await waitFor(() => (effortOf(panel)[1] || {}).state === 'queued', 'queued');
+    assert.deepEqual(effortOf(panel), ['low', { level: 'max', state: 'queued' }]);
+    assert.match(notices(panel).join(' '), /\/effort max/);
+    input.state.records.push({ type: 'user', timestamp: new Date(Date.now() + 1000).toISOString(), message: { role: 'user', content: '<local-command-stdout>Set effort level to max (this session only): x</local-command-stdout>' } });
+    await t.panels.composer.refresh(entry);
+    assert.deepEqual(effortOf(panel), ['max', null]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('effort that cannot be applied: the pending choice goes, the old level is shown and the reason is said; an idle session needs no screen', async () => {
+  const refused = await effortSetup({ sendResult: { status: 'refused', reason: 'waiting' } });
+  try {
+    refused.panel.send({ v: 1, type: 'composer.effort', effort: 'high' });
+    await waitFor(() => notices(refused.panel).length === 1 && !effortOf(refused.panel)[1], 'refused');
+    assert.equal(effortOf(refused.panel)[0], 'low');
+  } finally {
+    refused.t.cleanup();
+  }
+  const idle = await effortSetup({ working: false, sendResult: { status: 'sent' } });
+  try {
+    idle.panel.send({ v: 1, type: 'composer.effort', effort: 'xhigh' });
+    await waitFor(() => effortOf(idle.panel)[0] === 'xhigh' && !effortOf(idle.panel)[1], 'applied');
+    assert.deepEqual([idle.input.calls.looks, notices(idle.panel)], [[], []]);
+  } finally {
+    idle.t.cleanup();
+  }
+});
+
+test('growth: a new reply updates the context ring within a second while the turn goes on', async () => {
+  const input = makeInput();
+  input.state.records = [reply()];
+  input.state.row.state = input.state.row.row.state = 'working';
+  const { t, panel, entry } = await open({ input });
+  try {
+    assert.equal(panel.got('composer.session').at(-1).tokens.used, 120015);
+    input.state.records.push(reply({ message: { model: 'claude-haiku-5-5', usage: { input_tokens: 5, cache_read_input_tokens: 150000 } } }));
+    t.panels.composer.onGrow(entry);
+    await waitFor(() => panel.got('composer.session').at(-1).tokens.used === 150005, 'the ring');
+  } finally {
+    t.cleanup();
+  }
+});
+
 // ---------- live state at transcript growth (latency) ----------
 
 test('growth: the live state is read at once, the footer and the transcript line follow it, and a snapshot of the views poll does not undo it', async () => {

@@ -87,6 +87,10 @@ const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'c
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** The sessions seen in Bypass, newest last, so the picker keeps offering it after a switch away; the list is bounded. */
 const BYPASS_KEY = 'familiar.panel.bypassSessions';
+/** The effort levels the CLI was seen to set, by session: `{ effort, at }`. Kept PRESS_MAX_AGE_MS, so a reload or a second window shows them. */
+const EFFORT_KEY = 'familiar.panel.effortSet';
+/** A burst of records costs one read of the footer: the context ring follows the turn within this long. */
+const GROW_REFRESH_MS = 500;
 const MAX_BYPASS_SESSIONS = 200;
 /** The note for a switch that did not reach its mode, by the result of `walkTo`. */
 const WALK_NOTE = Object.freeze({ absent: 'cmp.note.mode.absent', stuck: 'cmp.note.mode', lost: 'cmp.note.mode.lost', noLive: 'cmp.note.noLive', failed: 'cmp.note.mode' });
@@ -102,6 +106,8 @@ const SEND_ROW_AGE_MS = 2000;
 
 /** The delivery results after which the CLI never got the text. */
 const WRITTEN_NOTHING = new Set(['refused', 'noLive', 'failed', 'detach']);
+/** The pending effort as the page is told it, or null. */
+const shownAsk = (ask) => (ask ? { level: ask.level, state: ask.state } : null);
 const isCompact = (text) => {
   const parts = logic.slashParts(text.trim());
   return Boolean(parts) && parts.name === 'compact';
@@ -126,6 +132,9 @@ class ComposerState {
     /** Follows a compaction while the tab is hidden, when the footer's clock stands still. */
     this.hiddenTimer = undefined;
     this.hiddenReading = false;
+    /** An effort level chosen here and not confirmed yet: `{ level, state: 'applying'|'queued', at }`. */
+    this.effortAsk = undefined;
+    this.growTimer = undefined;
     /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
     this.takeover = false;
     /** The Claude Code panel holds (or held, until a job runs) the session of this tab: `{ where, tab, pid }` while it holds it. */
@@ -469,6 +478,7 @@ class PanelComposer {
   drop(entry) {
     const composer = this.state(entry);
     this.stopTimer(entry);
+    clearTimeout(composer.growTimer);
     if (this.status) this.status.drop(entry);
     composer.attachments.clear();
     composer.pending.clear();
@@ -573,16 +583,56 @@ class PanelComposer {
     composer.records = records;
     payload.compacting = await this.autoCompactStep(entry, records, payload);
     if (this.disposed || entry.disposed || !entry.ready) return;
+    this.settleEffort(composer, sessionId, records, payload);
     composer.facts = payload;
     if (typeof this.panels.syncControls === 'function') this.panels.syncControls(entry);
-    const signature = JSON.stringify(payload);
-    if (signature !== composer.last) {
-      composer.last = signature;
-      this.panels.post(entry, panelProtocol.message('composer.session', payload));
-    }
-    this.postMenu(entry);
+    this.postFacts(entry);
     for (const observer of this.observers.session) observer(entry);
     if (payload.live) this.loadCommands(entry).catch(NOOP);
+  }
+
+  /** The footer and the menu from the facts held, each sent only when it changed. */
+  postFacts(entry) {
+    const composer = this.state(entry);
+    const signature = JSON.stringify(composer.facts);
+    if (signature !== composer.last) {
+      composer.last = signature;
+      this.panels.post(entry, panelProtocol.message('composer.session', composer.facts));
+    }
+    this.postMenu(entry);
+  }
+
+  /**
+   * The effort of this reading: a level seen set without a record (mid-turn) stands over an older transcript, and a queued choice ends when the
+   * transcript tells the effort of a later time. Read at the last moment, so an older read never posts over a newer choice. O(records).
+   */
+  settleEffort(composer, sessionId, records, payload) {
+    const ask = composer.effortAsk;
+    if (ask && ask.state === 'queued' && probes.effortToldSince(records, ask.at)) composer.effortAsk = undefined;
+    const set = sessionId ? this.effortSet(sessionId) : undefined;
+    if (set) payload.effort = probes.sessionInfo(records, set).effort || null;
+    payload.effortAsk = shownAsk(composer.effortAsk);
+  }
+
+  /** The pending choice drawn at once, ahead of the next reading. */
+  postEffortAsk(entry) {
+    const composer = this.state(entry);
+    if (!composer.facts) return;
+    composer.facts = { ...composer.facts, effortAsk: shownAsk(composer.effortAsk) };
+    this.postFacts(entry);
+  }
+
+  effortSet(sessionId) {
+    const map = this.memento && this.memento.get(EFFORT_KEY);
+    const found = map && map[sessionId];
+    return found && Number.isFinite(found.at) && this.clock() - found.at < PRESS_MAX_AGE_MS ? found : undefined;
+  }
+
+  async rememberEffort(sessionId, effort) {
+    if (!this.memento) return;
+    const map = { ...(this.memento.get(EFFORT_KEY) || {}), [sessionId]: { effort, at: this.clock() } };
+    for (const [id, set] of Object.entries(map)) if (!(this.clock() - set.at < PRESS_MAX_AGE_MS)) delete map[id];
+    await this.memento.update(EFFORT_KEY, map);
   }
 
   /**
@@ -706,12 +756,23 @@ class PanelComposer {
     const composer = this.state(entry);
     if (this.disposed || entry.disposed || !entry.ready || !entry.state.sessionId || typeof this.input.agentRow !== 'function') return;
     if (typeof this.input.wake === 'function') this.input.wake(entry.state.sessionId);
+    this.refreshAfterGrowth(entry, composer);
     if (composer.live) {
       composer.liveAgain = true;
       return;
     }
     composer.live = true;
     this.liveReads(entry, composer).catch(NOOP).finally(() => { composer.live = false; });
+  }
+
+  /** New records carry new footer facts (the context used, the effort): one read per GROW_REFRESH_MS while they arrive. */
+  refreshAfterGrowth(entry, composer) {
+    if (composer.growTimer !== undefined) return;
+    composer.growTimer = setTimeout(() => {
+      composer.growTimer = undefined;
+      this.refresh(entry, { maxAgeMs: LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS }).catch(NOOP);
+    }, GROW_REFRESH_MS);
+    if (typeof composer.growTimer.unref === 'function') composer.growTimer.unref();
   }
 
   async liveReads(entry, composer) {
@@ -751,7 +812,7 @@ class PanelComposer {
     const facts = composer.facts || {};
     const sections = menu.build({
       handled: this.handled,
-      facts: { caps: capabilities.togglesOf(this.snapshot(), facts.modelRaw), efforts: facts.efforts, switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
+      facts: { caps: capabilities.togglesOf(this.snapshot(), facts.modelRaw), efforts: facts.efforts, switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effortAsk ? facts.effortAsk.level : facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
     const version = facts.agentVersion ? copy('menu.version', { agentVersion: facts.agentVersion }) : '';
     const signature = JSON.stringify([sections, version, this.extensionVersion]);
@@ -1180,11 +1241,21 @@ class PanelComposer {
 
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
   async runCommand(entry, line, failKey = 'cmp.note.command.failed') {
+    // A command behind a running turn leaves nothing to see until the turn ends: say so.
+    if (await this.sendCommand(entry, line, failKey) === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command: `/${line}` });
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /** Type `/line` into the session and note why when it could not be. Resolves the send's status, `held` for a chat still starting, or undefined. */
+  async sendCommand(entry, line, failKey) {
     const sessionId = entry.state.sessionId;
-    if (this.draft(entry)) return this.holdCommand(entry, `/${line}`);
+    if (this.draft(entry)) {
+      this.holdCommand(entry, `/${line}`);
+      return 'held';
+    }
     if (!sessionId || !this.active) {
       this.note(entry, 'cmp.note.noLive');
-      return;
+      return undefined;
     }
     const command = `/${line}`;
     const result = await this.input.send(sessionId, command);
@@ -1192,9 +1263,7 @@ class PanelComposer {
       const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
       this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error', { command });
     } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
-    // A command behind a running turn leaves nothing to see until the turn ends: say so.
-    else if (result.status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command });
-    this.refresh(entry).catch(NOOP);
+    return result.status;
   }
 
   /** A command chosen for a chat that is still starting: held with its messages and typed when the session is ready. */
@@ -1292,12 +1361,37 @@ class PanelComposer {
     this.panels.post(entry, panelProtocol.message('composer.notice', { text: answer.text.replace(/\s+/g, ' ').trim().slice(0, protocol.MAX_NOTICE_CHARS), tone: 'error' }));
   }
 
-  /** The effort slider: a level the CLI reports for the current model, typed as `/effort <level>`. */
+  /**
+   * The effort slider: a level the CLI reports for the current model, typed as `/effort <level>`. The choice is drawn as pending until the CLI
+   * is seen to take it: by the record it writes, or, mid-turn where it writes none, by its line on the screen. A choice that could not be
+   * typed goes, and the note says why. A newer choice takes over an older one.
+   */
   async setEffort(entry, level) {
-    const facts = this.state(entry).facts || {};
+    const composer = this.state(entry);
+    const facts = composer.facts || {};
     const allowed = facts.efforts || capabilities.effortsFor(this.snapshot(), facts.modelRaw);
     if (!allowed.includes(level)) return this.note(entry, 'cmp.note.model');
-    return this.runCommand(entry, `effort ${level}`, 'cmp.note.model');
+    const sessionId = entry.state.sessionId;
+    const ask = { level, state: 'applying', at: this.clock() };
+    composer.effortAsk = ask;
+    this.postEffortAsk(entry);
+    const canLook = sessionId && typeof this.input.effortShown === 'function';
+    // Mid-turn the line is on screen for a few seconds: the look starts before the command is typed.
+    let shown = canLook && facts.working ? this.input.effortShown(sessionId, level) : undefined;
+    const status = await this.sendCommand(entry, `effort ${level}`, 'cmp.note.model');
+    if (status === 'queued' && canLook && !shown) shown = this.input.effortShown(sessionId, level);
+    const onScreen = status === 'queued' && Boolean(await shown);
+    if (composer.effortAsk !== ask) return undefined;
+    if (status === 'sent' || onScreen) {
+      await this.rememberEffort(sessionId, level);
+      if (composer.effortAsk === ask) composer.effortAsk = undefined;
+      if (onScreen) this.note(entry, 'cmp.note.effort.busy', 'info', { level: copy(`cmp.effort.${level}`) });
+    } else if (status === 'queued' || status === 'held') {
+      ask.state = 'queued';
+      this.postEffortAsk(entry);
+      if (status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command: `/effort ${level}` });
+    } else composer.effortAsk = undefined;
+    return this.refresh(entry).catch(NOOP);
   }
 
   /** The Ultracode toggle: the CLI's own `/effort ultracode on|off`, typed visibly, only where the CLI lists it. */
@@ -1690,7 +1784,10 @@ class PanelComposer {
     this.editor.dispose();
     this.stopTracking();
     this.queue.dispose();
-    for (const entry of this.panels.entries.values()) this.stopTimer(entry);
+    for (const entry of this.panels.entries.values()) {
+      this.stopTimer(entry);
+      clearTimeout(this.state(entry).growTimer);
+    }
   }
 }
 

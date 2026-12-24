@@ -22,7 +22,7 @@
   const TTLS = ['5m', '1h'];
   /** The choice made in the open cache lifetime popover: `{ ttl, pending }`, then `{ ttl, ok, error }`. */
   let ttlSave = null;
-  /** How long a level or switch the user just chose is drawn before the session's own state (confirmed by the CLI through the transcript) replaces it. */
+  /** How long a switch the user just chose is drawn while the host has said nothing about it. */
   const PENDING_MS = 4000;
   /** The levels shown when the host names none (an older host, a test page): the five the CLI has had since the slider was designed. */
   const DEFAULT_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -61,9 +61,12 @@
   let commandInfo = new Map();
   /** The model picker's step: '' is the list of families, else the id of the family whose versions it lists. */
   let modelStep = '';
-  /** A level or switch chosen in the picker and not confirmed yet: `{ effort, ultracode }`. */
+  /** A level or switch chosen in the picker that the host has not taken over yet: `{ effort, ultracode }`. */
   let chosen = {};
   let pendingTimer;
+  /** The effort track under a pressed pointer, and whether a redraw waits for its release. */
+  let dragging = null;
+  let redrawHeld = false;
   let focusView = Boolean((api.getState() || {}).focusView);
   let focused = false;
   let popKind = '';
@@ -423,8 +426,8 @@
     el.tasks.title = el.tasks.getAttribute('aria-label');
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = session.model || '';
-    el['model-effort'].textContent = session.effort ? effortWord(session.effort) : '';
-    el.model.hidden = !session.model && !session.effort;
+    el['model-effort'].textContent = shownEffort() ? effortText(shownEffort()) : '';
+    el.model.hidden = !session.model && !shownEffort();
     const clock = session.clock;
     el.clock.hidden = !clock.visible;
     el.clock.dataset.state = clock.state;
@@ -735,23 +738,76 @@
     if (levels().length !== 5 && levels().length > 1) track.style.setProperty('--familiar-cmp-slider-pitch', `${(SLIDER_WIDTH - 2 * SLIDER_EDGE) / (levels().length - 1)}px`);
     else track.style.setProperty('--familiar-cmp-slider-pitch', `${SLIDER_PITCH_FIVE}px`);
     track.append(h('span', { cls: 'cmp-slider-thumb' }));
-    if (onPick) {
-      // A click lands on the nearest of the five steps: the slider is the control, the row around it only carries the label.
-      track.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const box = track.getBoundingClientRect();
-        onPick(Math.max(0, Math.min(levels().length - 1, Math.floor(((event.clientX - box.left) / box.width) * levels().length))));
-      });
-    }
+    if (onPick) dragToPick(track, onPick);
     return track;
   }
 
-  /** The level `index` of the slider, asked of the CLI as `/effort <level>`; the thumb moves at once and the session's own state takes over when it arrives. */
+  /**
+   * The slider is the control, the row around it only carries the label: a press on the track holds the pointer, the thumb follows it over the
+   * nearest step, and the release picks that step, also outside the track. A click without a pointer (assistive technology) picks too.
+   */
+  function dragToPick(track, onPick) {
+    const stepAt = (event) => {
+      const box = track.getBoundingClientRect();
+      return Math.max(0, Math.min(levels().length - 1, Math.floor(((event.clientX - box.left) / box.width) * levels().length)));
+    };
+    const follow = (step) => {
+      delete track.dataset.unknown;
+      track.style.setProperty('--cmp-level', String(step));
+      track.querySelectorAll('.cmp-slider-dot').forEach((dot, i) => { dot.dataset.filled = String(i <= step); });
+    };
+    track.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      track.setPointerCapture(event.pointerId);
+      dragging = track;
+      follow(stepAt(event));
+    });
+    track.addEventListener('pointermove', (event) => {
+      if (dragging === track) follow(stepAt(event));
+    });
+    track.addEventListener('pointerup', (event) => {
+      if (dragging !== track) return;
+      const step = stepAt(event);
+      dragging = null;
+      onPick(step);
+      redrawAfterDrag();
+    });
+    // The system took the pointer: nothing is picked, the level shown before comes back.
+    track.addEventListener('pointercancel', () => {
+      dragging = null;
+      redrawHeld = true;
+      redrawAfterDrag();
+    });
+    track.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (event.detail === 0) onPick(stepAt(event));
+    });
+  }
+
+  /** True while a drag is on: the popover is not redrawn under the pointer, it is once the drag ends. */
+  function heldByDrag() {
+    if (!dragging || !dragging.isConnected) return false;
+    redrawHeld = true;
+    return true;
+  }
+
+  function redrawAfterDrag() {
+    if (!redrawHeld) return;
+    redrawHeld = false;
+    if (popKind === 'model') openModelMenu(modelStep, true);
+    else redrawMenu();
+  }
+
+  /** The level `index` of the slider, asked of the CLI as `/effort <level>`: the thumb moves at once, shown as pending until the host confirms. */
   function chooseEffort(index) {
-    if (index < 0 || index >= levels().length) return;
-    chosen = { ...chosen, effort: levels()[index] };
+    const level = levels()[index];
+    if (!level || level === shownEffort()) return;
+    chosen = { ...chosen, effort: level };
     holdPending();
-    post('composer.effort', { effort: levels()[index] });
+    post('composer.effort', { effort: level });
+    renderFooterFacts();
+    layoutFooter();
     if (popKind === 'model') {
       active = options().findIndex((n) => n.id === 'cmp-opt-effort');
       openModelMenu(modelStep, true);
@@ -762,11 +818,18 @@
     clearTimeout(pendingTimer);
     pendingTimer = setTimeout(() => {
       chosen = {};
+      renderAll();
       if (popKind === 'model') openModelMenu(modelStep, true);
     }, PENDING_MS);
   }
 
-  const shownEffort = () => chosen.effort || session.effort;
+  /** The host's pending choice, else the one just made here, else what the session has. */
+  const shownEffort = () => (session.effortAsk && session.effortAsk.level) || chosen.effort || session.effort;
+  /** The word of `level`, saying that it is being applied or waits for the turn while it is not confirmed. */
+  function effortText(level) {
+    const state = session.effortAsk ? session.effortAsk.state : chosen.effort ? 'applying' : '';
+    return state ? t(`cmp.effort.${state}`, { level: effortWord(level) }) : effortWord(level);
+  }
 
   /** A switch row's state: true or false only when the host read it, otherwise null (unknown, drawn neutral and exposed as mixed). */
   const switchState = (r) => (typeof r.on === 'boolean' ? r.on : null);
@@ -825,7 +888,7 @@
   /** The host's rows or command names changed while the menu is open (it may have opened before they arrived): draw them, keeping the highlighted row. */
   function redrawMenu() {
     const filter = popKind === 'menu' && el.pop.querySelector('.cmp-filter');
-    if (!filter) return;
+    if (!filter || heldByDrag()) return;
     const keep = active;
     filter.dispatchEvent(new Event('input'));
     setActive(keep);
@@ -1064,10 +1127,10 @@
     if (all.length < 2) return undefined;
     const level = shownEffort();
     const at = all.indexOf(level);
-    const label = level ? t('cmp.effort.row', { level: effortWord(level) }) : t('cmp.effort');
+    const label = level ? t('cmp.effort.row', { level: effortText(level) }) : t('cmp.effort');
     const step = (by) => () => chooseEffort(Math.max(0, Math.min(all.length - 1, (at < 0 ? Math.floor(all.length / 2) : at) + by)));
     const node = controlRow({ id: 'effort', label, control: slider(Math.max(at, 0), chooseEffort), left: step(-1), right: step(1) });
-    node.setAttribute('aria-label', t('cmp.effort.slider') + (level ? `: ${effortWord(level)}` : ''));
+    node.setAttribute('aria-label', t('cmp.effort.slider') + (level ? `: ${effortText(level)}` : ''));
     if (at < 0) node.querySelector('.cmp-slider').dataset.unknown = 'true';
     return node;
   }
@@ -1127,6 +1190,7 @@
    * changed, or a level was chosen) and keeps the highlighted row. The menu is built when it opens, not with the page.
    */
   function openModelMenu(step, keep) {
+    if (keep && heldByDrag()) return;
     const family = catalogue ? catalogue.families.find((f) => f.id === step) : undefined;
     modelStep = family ? family.id : '';
     const before = active;
@@ -1769,8 +1833,10 @@
       const waitChanged = (session.waiting === true) !== (msg.waiting === true);
       if (hope && msg.working) endHope(false);
       session = hope && !msg.working ? { ...msg, working: true } : msg;
-      chosen = {};
-      clearTimeout(pendingTimer);
+      // A chosen level stays until the host says it took it over (its pending level) or the session shows it: a read that began earlier knows neither.
+      const awaited = msg.effortAsk || msg.effort === chosen.effort ? undefined : chosen.effort;
+      chosen = awaited ? { effort: awaited } : {};
+      if (!awaited) clearTimeout(pendingTimer);
       renderAll();
       const tx = window.familiarTranscript;
       if (tx && tx.setContextLimit) tx.setContextLimit(session.tokens ? session.tokens.limit : undefined);

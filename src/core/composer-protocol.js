@@ -107,6 +107,7 @@ const OUTBOUND = Object.freeze({
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeAny: { optional: 'boolean' }, modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
+    effortAsk: { optional: { nullable: { shape: { level: { string: 20 }, state: { enum: ['applying', 'queued'] } } } } },
     tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },

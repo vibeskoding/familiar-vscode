@@ -10,6 +10,7 @@
 //   events.jsonl     one metadata line per event (never the tool input), appended by every hook process
 // Everything read from these files is untrusted input: size caps and schema checks here, before anything is shown or acted on.
 const ids = require('./ids');
+const permissionRules = require('./permission-rules');
 
 const PROTOCOL = 1;
 const LIMITS = Object.freeze({
@@ -71,7 +72,8 @@ function kindOf(toolName) {
 
 /**
  * A request file's content as a clean request: `{ sessionId, cwd?, mode?, toolName, toolInput }`, or `{ ok: false, reason }`
- * (`size`, `json`, `shape`, `session`, `tool`, `input`). The tool input stays whole (the card shows it verbatim); it is data, never
+ * (`size`, `json`, `shape`, `session`, `tool`, `input`). `always` is
+ * the CLI's own "don't ask again" proposal, only when all of it can be offered (permission-rules.js). The tool input stays whole (the card shows it verbatim); it is data, never
  * evaluated, and its text is bounded by the request cap. O(size).
  */
 function parseRequest(raw) {
@@ -94,6 +96,8 @@ function parseRequest(raw) {
     request.agentId = payload.agent_id;
     if (typeof payload.agent_type === 'string' && payload.agent_type.length <= TOOL_NAME_CHARS) request.agentType = payload.agent_type;
   }
+  const always = permissionRules.offerable(payload.permission_suggestions);
+  if (always) request.always = always;
   return request;
 }
 
@@ -149,7 +153,7 @@ const AUTO_CHOICE_MODES = Object.freeze(['auto', 'acceptEdits', 'bypassPermissio
 
 /**
  * The decision JSON for an answer, built only from the stored request (never from the page):
- *   permission: `{ choice: 'once' | 'session' | 'no' | 'tell', note? }` ('session' = edit freely for this session; edit tools only)
+ *   permission: `{ choice: 'once' | 'session' | 'always' | 'no' | 'tell', note? }` ('session' = edit freely for this session, edit tools only; 'always' = the CLI's own proposal, unchanged)
  *   question:   `{ answers: { [question text]: label(s) joined by ", " } }`, or `{ skip: true }`
  *   plan:       `{ choice: 'approve' | 'auto' | 'revise', note? }` or `{ choice: 'feedback', message }`, the CLI's own dialog choices: `approve`
  *               (manually approve edits: mode `default`), `auto` (the first option: `mode` of AUTO_CHOICE_MODES, default `auto`), `revise` and `feedback` (keep planning; the message reaches the session)
@@ -166,6 +170,7 @@ function buildDecision(kind, request, answer) {
 function permissionDecision(request, { choice, note }) {
   if (choice === 'once') return wrap({ behavior: 'allow' });
   if (choice === 'session') return EDIT_TOOLS.includes(request.toolName) ? wrap({ behavior: 'allow', updatedPermissions: ACCEPT_EDITS }) : undefined;
+  if (choice === 'always') return request.always ? wrap({ behavior: 'allow', updatedPermissions: request.always }) : undefined;
   if (choice === 'no') return wrap({ behavior: 'deny', message: 'The user denied this request.' });
   if (choice === 'tell') return wrap({ behavior: 'deny', message: cleanNote(note, 'The user denied this request.') });
   return undefined;

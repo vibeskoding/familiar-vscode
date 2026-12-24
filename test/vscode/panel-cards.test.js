@@ -427,6 +427,27 @@ hookTest('each kind of answer builds its own decision from the stored request', 
   sim.dispose();
 });
 
+hookTest('"always" answers with exactly the proposal of the request, signed; a request without one takes no "always"', async () => {
+  const sim = setup();
+  await sim.start();
+  const proposal = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'make' }], behavior: 'allow', destination: 'localSettings' }];
+  const id = nextId();
+  fs.writeFileSync(sim.paths.req(id), JSON.stringify({ session_id: SID, cwd: CWD, permission_mode: 'default', tool_name: 'Bash', tool_input: { command: 'make' }, permission_suggestions: proposal }), { mode: 0o600 });
+  await sim.scan();
+  assert.deepEqual(sim.last(id).options.map((o) => o.key), ['once', 'always', 'no', 'tell']);
+  // The page cannot send a rule of its own: its message carries the choice only.
+  await sim.send('card.answer', { id, choice: 'always' });
+  assert.deepEqual(sim.dec(id), { behavior: 'allow', updatedPermissions: proposal });
+  await sim.consume(id);
+  assert.equal(sim.last(id).outcome, 'Allowed, not to be asked again');
+
+  const bare = await sim.request('Bash', { command: 'ls' });
+  await sim.send('card.answer', { id: bare, choice: 'always' });
+  assert.equal(sim.dec(bare), undefined);
+  assert.equal(sim.last(bare).state, 'pending');
+  sim.dispose();
+});
+
 hookTest('an answer that does not fit its card is dropped and writes nothing: wrong choice for the kind, edit-freely on a command, bad picks, unknown or repeated id', async () => {
   const sim = setup();
   await sim.start();

@@ -9,6 +9,7 @@ const text = require('./text');
 const hook = require('./hook-protocol');
 const risk = require('./card-risk');
 const logic = require('./card-logic');
+const permissionRules = require('./permission-rules');
 const { copy } = require('./card-copy');
 const { dirParts } = require('./header-dir');
 
@@ -21,7 +22,7 @@ const MAX_INPUT_CHARS = 200000;
 const LARGE_HEAD_CHARS = 6000;
 const LARGE_TAIL_CHARS = 2000;
 /** The answers that grant something; a large card keeps them off until its full text was opened. */
-const GRANTS = Object.freeze(['once', 'session', 'approve', 'auto', 'answer']);
+const GRANTS = Object.freeze(['once', 'session', 'always', 'approve', 'auto', 'answer']);
 const MAX_HISTORY = 20;
 const SUBJECT_CHARS = 80;
 const TITLE_CHARS = 120;
@@ -199,9 +200,11 @@ function requestDocument(toolName, toolInput) {
   return out.join('\n');
 }
 
-const optionsOf = (edit) => [
+/** `always` is the CLI's own proposal of the request, or undefined: its choice is never the first one, so it is never the selected row. */
+const optionsOf = (edit, always) => [
   { key: 'once', label: copy('card.opt.once') },
   ...(edit ? [{ key: 'session', label: copy('card.opt.session') }] : []),
+  ...(always ? [{ key: 'always', label: permissionRules.describe(always) }] : []),
   { key: 'no', label: copy('card.opt.no') },
   { key: 'tell', label: copy('card.opt.tell') },
 ];
@@ -229,7 +232,7 @@ function build({ id, request, folders = [], home = os.homedir() }) {
     const body = permissionBody(request, folders, home);
     card.large = body.large;
     card.subject = text.cleanDisplay(body.input, SUBJECT_CHARS);
-    card.view = { title: body.title, input: body.input, fields: body.fields, preview: body.preview, meta: body.meta, partial: body.partial === true, canOpen: body.edit || body.large !== undefined, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit) };
+    card.view = { title: body.title, input: body.input, fields: body.fields, preview: body.preview, meta: body.meta, partial: body.partial === true, canOpen: body.edit || body.large !== undefined, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit, request.always) };
     return card;
   }
   if (kind === 'question') {
@@ -255,7 +258,7 @@ function build({ id, request, folders = [], home = os.homedir() }) {
 const grantLocked = (card, choice) => card.large !== undefined && !card.opened && GRANTS.includes(choice);
 
 const OUTCOME_COPY = Object.freeze({
-  once: 'card.state.once', session: 'card.state.session', no: 'card.state.no', tell: 'card.state.tell', skip: 'card.state.no',
+  once: 'card.state.once', session: 'card.state.session', always: 'card.state.always', no: 'card.state.no', tell: 'card.state.tell', skip: 'card.state.no',
   answer: 'card.state.answer', approve: 'card.state.plan.ok', auto: 'card.state.plan.auto', autoEdits: 'card.state.plan.autoEdits', autoBypass: 'card.state.plan.autoBypass', revise: 'card.state.plan.revise', feedback: 'card.state.plan.feedback',
 });
 
@@ -285,6 +288,8 @@ function present(card) {
   // A screen of the CLI may be open: the card offers to close it (the host looks at it before any key).
   if (card.screen) out.screen = true;
   if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy(card.why ? `card.why.${card.why}` : card.unverified ? 'card.src.unverified' : 'card.src.waiting') });
+  // The dialog's own "don't ask again" row, word for word; a row that names no place is headed by where the CLI saves it.
+  if (out.source === 'waiting' && card.keys.includes('always')) out.always = card.always.local ? `${copy('card.always.local')}\n${card.always.label}` : card.always.label;
   // R4: a prompt that waits in a session Familiar cannot answer. No keys, no button: the card only says where it waits.
   if (card.source === 'terminal') Object.assign(out, { source: 'terminal', keys: [], srcLine: copy('card.terminal.waiting') });
   if (card.large) {

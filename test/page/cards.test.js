@@ -441,3 +441,53 @@ test('a notice card from the host is drawn, and takes the place of the card with
     await shot(page, 'notice');
   } finally { await page.close(); }
 });
+
+const ALWAYS_WORDS = `Always allow in this project, only for you (.claude/settings.local.json):\nBash(echo ${'x'.repeat(900)} ‮<img src=x>)\nBash(npm test:*)`;
+const ALWAYS_OPTIONS = [{ key: 'once', label: 'Allow once' }, { key: 'always', label: ALWAYS_WORDS }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }];
+const press = (key) => `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })), true`;
+/** Every part of the long choice is drawn: its box is as high as its text, and nothing runs out sideways. */
+const WHOLE = "(() => { const b = document.querySelector('[data-key=\"always\"]'); const l = b.querySelector('.crd-option-label'); return b.scrollHeight <= b.clientHeight + 1 && l.scrollWidth <= l.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth; })()";
+
+test('"always" of a hook card: never the selected row, the rule whole and as text, a long rule wraps', { skip }, async () => {
+  const page = await open([{ ...CARDS.command, options: ALWAYS_OPTIONS }], { width: 320, height: 700 });
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  try {
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => e.getAttribute('data-key'))"), ['once', 'always', 'no', 'tell']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => getComputedStyle(e).backgroundColor)"), ['rgb(0, 120, 212)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"always\"] .crd-option-label').textContent"), ALWAYS_WORDS.replace('‮', 'U+202E'));
+    assert.equal(await page.evaluate("document.querySelectorAll('[data-key=\"always\"] .crd-chip').length"), 1, 'a hidden character is a chip');
+    assert.equal(await page.evaluate("document.querySelectorAll('#crd img').length"), 0, 'rule text is never markup');
+    assert.equal(await page.evaluate(WHOLE), true, 'wrapped, nothing cut');
+    assert.equal(await page.evaluate("document.querySelector('.crd-card').classList.contains('crd-long')"), true);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-options')).position"), 'static', 'a long choice covers nothing: the list scrolls the card');
+    await shot(page, 'always');
+    await page.evaluate("document.querySelector('.crd-card').focus(), true");
+    await page.evaluate(press('Enter'));
+    assert.deepEqual(posted.filter((m) => m.type === 'card.answer'), [], 'Enter on the card picks nothing');
+    await page.evaluate("document.getElementById('crd-review').click(), true");
+    assert.notEqual(await page.evaluate("document.activeElement.getAttribute('data-key')"), 'always');
+    await page.evaluate(press('2'));
+    await page.frames();
+    assert.deepEqual(posted.filter((m) => m.type === 'card.answer').map((m) => m.choice), ['always'], 'its own number picks it');
+  } finally { await page.close(); }
+});
+
+test('"always" of a card read from the session: between Allow once and Deny, and Esc still only denies', { skip }, async () => {
+  const read = { ...CARDS.command, source: 'waiting', srcLine: 'Read from the session.', keys: ['once', 'always', 'no'], options: undefined, always: 'Yes, and don’t ask again for: python3 *' };
+  const page = await open([read]);
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  try {
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-actions .crd-btn')].map((b) => [b.getAttribute('data-key'), b.textContent, b.className, b.getAttribute('aria-keyshortcuts')])"), [
+      ['once', 'Allow once', 'crd-btn crd-primary', null],
+      ['always', read.always, 'crd-btn', null],
+      ['no', 'Deny and stop this turn', 'crd-btn', 'Escape'],
+    ]);
+    assert.equal(await page.evaluate("document.querySelector('.crd-card').classList.contains('crd-long')"), false);
+    await shot(page, 'always-read');
+    await page.evaluate("document.querySelector('.crd-card').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
+    await page.frames();
+    assert.deepEqual(posted.filter((m) => m.type === 'card.answer').map((m) => m.choice), ['no']);
+  } finally { await page.close(); }
+});

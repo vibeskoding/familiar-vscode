@@ -77,6 +77,8 @@ const QUESTION_FOOTER = '↑/↓ to navigate · enter to select · esc to cancel
 const FREE_LABEL = 'Type something else';
 
 const OPTION = /^(❯ )?([1-9])\. (.+)$/;
+/** The row whose command prefix can be edited in place: with the cursor on it, a digit is typed into it instead of picking a row. */
+const EDITABLE = /^Yes, and don['’]t ask again for: /;
 const solid = (row, cols) => row.raw.length >= cols - 2 * row.indent && /^─{20,}$/.test(row.text);
 const dashed = (row) => /^╌{20,}$/.test(row.text);
 
@@ -122,6 +124,7 @@ function permission(rows, cols, call, cwd) {
   if (open < 0) return undefined;
   const texts = (from, to) => rows.slice(from, to).map((r) => r.text);
   if (!shape.target({ head: texts(top + 2, open), body: texts(open + 1, at - 1), request, cwd })) return undefined;
+  for (const option of options) if (option.cursor && EDITABLE.test(option.label)) option.free = true;
   return { request, options };
 }
 

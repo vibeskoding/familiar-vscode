@@ -464,6 +464,42 @@ test('B5: Allow needs option 1 of the screen to be the plain Yes; Deny does not'
   assert.equal((await denied.gateway.answer(SID, cardOf('t1', 'Bash', BASH), { choice: 'no' })).status, 'answered');
 });
 
+const PREFIX_ROW = 'Yes, and don’t ask again for: echo *';
+const remembering = async (sessionId, call) => call && { tool: call.name, request: '', options: [{ n: 1, label: 'Yes' }, { n: 2, label: PREFIX_ROW }, { n: 3, label: 'No' }] };
+
+test('offer: the "don\'t ask again" row of the call\'s own dialog, read without writing; nothing for another screen, two calls or the setting off', async () => {
+  const card = cardOf('t1', 'Bash', BASH);
+  const shown = setup({ signature: remembering });
+  assert.deepEqual(await shown.gateway.offer(SID, card), { n: 2, label: PREFIX_ROW, local: true });
+  assert.deepEqual([shown.log.writes, shown.log.opened], [[], 0]);
+  const none = [
+    ['another tool on the screen', { signature: async () => ({ tool: 'Read', request: '', options: [{ n: 1, label: 'Yes' }, { n: 2, label: PREFIX_ROW }] }) }, card],
+    ['no dialog', { signature: async () => undefined }, card],
+    ['two calls', { signature: remembering, records: [use('t1', 'Bash', BASH), use('t2', 'Bash', BASH)] }, card],
+    ['another call', { signature: remembering }, cardOf('t2', 'Bash', BASH)],
+    ['a plan card', { signature: remembering }, cardOf('t1', 'Bash', BASH, 'plan')],
+    ['setting off', { signature: remembering, enabled: () => false }, card],
+  ];
+  for (const [name, options, asked] of none) assert.equal(await setup(options).gateway.offer(SID, asked), undefined, name);
+});
+
+test('"always" writes the digit of the row only while the screen shows those words at that digit', async () => {
+  const card = cardOf('t1', 'Bash', BASH);
+  const choice = { choice: 'always', label: PREFIX_ROW, digit: 2 };
+  const takesTwo = (key, world) => {
+    if (key === '2') {
+      world.records.push(result('t1'));
+      world.raw = { ...WORKING };
+    }
+  };
+  const ok = setup({ signature: remembering, onKey: takesTwo });
+  assert.deepEqual(await ok.gateway.answer(SID, card, choice), { status: 'answered' });
+  assert.deepEqual(ok.log.writes, ['2']);
+  const changed = setup({ signature: async (sessionId, call) => ({ tool: call.name, request: '', options: [{ n: 1, label: 'Yes' }, { n: 2, label: 'Yes, and switch to auto mode' }] }) });
+  assert.deepEqual(await changed.gateway.answer(SID, card, choice), { status: 'refused', reason: 'signature' });
+  assert.deepEqual(changed.log.writes, []);
+});
+
 test('B5: the screen is read once per key, after the attach, and never by the check that enables the buttons', async () => {
   const seen = [];
   const { gateway, log } = setup({ onKey: takes('t1'), signature: async (sessionId, call) => { seen.push(log.opened); return shownDialog(sessionId, call); } });

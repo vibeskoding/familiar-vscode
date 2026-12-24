@@ -287,7 +287,7 @@ No lease, no folder, a folder that is a link or owned by someone else, a request
 
 ### E5-4. The panel builds every decision; the page sends a choice (2026-12-22)
 
-The page sends `card.answer` with a choice, a note, or two flat strings for a question (`picks`, `others`); the host checks them against the request it stored and builds the JSON. "Allow and edit freely for this session" exists only for edit tools and is `setMode acceptEdits` for the session; no "always allow" rule is built from `permission_suggestions` (the contract's four choices have none). Free text is cleaned of controls, bidi and tag characters and capped at 2,000 characters.
+The page sends `card.answer` with a choice, a note, or two flat strings for a question (`picks`, `others`); the host checks them against the request it stored and builds the JSON. "Allow and edit freely for this session" exists only for edit tools and is `setMode acceptEdits` for the session; "Always allow" (owner, 2026-12-24) returns the request's `permission_suggestions` unchanged as `updatedPermissions`, and only when every entry is an allow rule (with any added folders): a mode change (`setMode`), a folder alone (seen on CLI 2.1.357: it did not stop the next prompt), a deny or ask rule or an unknown field offers nothing, and no rule is built or widened by Familiar (`src/core/permission-rules.js`). On the key route the choice is the dialog's own row, from a closed list of rows whose effect was observed (`src/core/answer-keys.js`). Free text is cleaned of controls, bidi and tag characters and capped at 2,000 characters.
 
 ### E5-6. The user sees every field of what they allow (2026-12-22, contract M-16)
 

@@ -137,6 +137,7 @@ module.exports = {
   'call-tracker': require('./call-tracker'),
   'open-calls': require('./open-calls'),
   'pending-call': require('./pending-call'),
+  'permission-rules': require('./permission-rules'),
   'plugin-env': require('./plugin-env'),
   'pr-lookup': require('./pr-lookup'),
   'program-cache': require('./program-cache'),

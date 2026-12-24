@@ -406,6 +406,24 @@ test('a stopped background job leaves with its folder, never stopped, and Restor
   }
 });
 
+test('a move that does not happen leaves the watcher untold, so a later outside dismiss of the job still counts', async () => {
+  const t = setup();
+  try {
+    const jobDir = path.join(t.configDir, 'jobs', JOB_ID);
+    fs.mkdirSync(jobDir, { recursive: true });
+    fs.writeFileSync(path.join(jobDir, 'state.json'), JSON.stringify({ sessionId: SESSION_ID, cwd: t.cwd }));
+    const idle = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, cwd: t.cwd };
+    // The session is resumed after the question: the check right before the move refuses.
+    t.setListing((n) => [n === 1 ? idle : { ...idle, pid: process.pid }]);
+    await t.deletion.run(t.session);
+    assert.equal(messages(t, 'error').length, 1);
+    assert.equal(fs.existsSync(jobDir), true);
+    assert.deepEqual(t.calls.order.filter((o) => o.startsWith('removed')), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a stopped background row without a job folder gets no CLI command either; its files still go', async () => {
   const t = setup();
   try {

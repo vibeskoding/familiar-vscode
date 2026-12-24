@@ -84,7 +84,7 @@ function restoreFailure(e) {
 /**
  * The deletion flow. `deps`: agents (AgentsSource), handing (Set of the sessions this window is opening or moving: `Handoff.handing`),
  * acquireLock(sessionId) (the cross-window session lock: a release function, or undefined when another window holds it), jobRemoved(id) (a job
- * folder is about to leave: not an outside dismiss), confirm(message, detail, button) (one question, true
+ * folder has left: not an outside dismiss), confirm(message, detail, button) (one question, true
  * only when the button was chosen), stopJob(row) (stops a job and waits for it to end), forget(s) (drop groups and archive marks),
  * refresh(), and optionally claim(s) (cancels a waiting Dismiss) and queuedOf(sessionId) (the messages held for its chat tab).
  */
@@ -287,8 +287,9 @@ class Deletion {
    * and Delete erases nothing. O(items).
    */
   async deleteOne(s, plan, title, freshness = {}) {
-    if (this.deps.jobRemoved) for (const item of plan.items.filter((i) => i.kind === 'job')) this.deps.jobRemoved(path.basename(item.from));
     const done = await trash.executeDelete(plan, { isRunning: () => this.isRunning(s.sessionId, freshness), title });
+    // Told only once the folders are gone: the watcher looks again after its settle time, well after this.
+    if (this.deps.jobRemoved) for (const item of plan.items.filter((i) => i.kind === 'job')) this.deps.jobRemoved(path.basename(item.from));
     this.deps.forget(s);
     return done;
   }

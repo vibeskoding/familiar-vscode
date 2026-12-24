@@ -15,7 +15,8 @@ const SIZES = Object.freeze({
   'crd-scroll-min': '48px',
   // LC-065: one pixel accent border (radius 12, the composer's, UI overhaul); LC-066: rows 25 high, selected row radius 5; LC-175: bar 32 high, radius 8; LC-177: collapsed line 28 high.
   'crd-radius': '12px',
-  'crd-option-radius': '5px',
+  // Controls of the UI standard (docs/ui-standard.md section 4): 26 high on a 4 radius. The card keeps the composer's 12 corner it stands on.
+  'crd-option-radius': 'var(--familiar-ui-control-radius)',
   'crd-bar-radius': '8px',
   'crd-bar-height': '32px',
   'crd-button-height': '24px',
@@ -31,7 +32,7 @@ const SIZES = Object.freeze({
   'crd-log-count-line': '11px',
   'crd-log-count-pad': '2px',
   'crd-notice-line': '16px',
-  'crd-option-height': '25px',
+  'crd-option-height': 'var(--familiar-ui-control-height)',
   'crd-small-size': '12px',
   'crd-chip-pad': '4px',
   'crd-dot-size': '8px',

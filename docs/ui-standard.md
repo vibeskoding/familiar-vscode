@@ -39,7 +39,8 @@ edge, with and without a scrollbar: the scroller uses `scrollbar-gutter: stable 
 Row highlights are inset 6 from both edges (the 5 px gutter plus 1); row text starts 12 from both edges.
 
 ## 3. Surfaces: dialog, popover, menu, pane
-- One radius: **8** for every floating surface and every code box; **4** for controls, rows, chips and tags; 12 only for message bubbles.
+- One radius: **8** for every floating surface and every code box; **4** for controls, rows, chips and tags; 12 only for message bubbles
+  and the approval cards that stand on the composer (they share its corner).
 - 1 px `widget.border`, `widget.shadow`, one fill (`editorWidget.background`, lifted 12 % to the foreground in dark themes).
 - Anatomy, top to bottom:
   1. **Title row**: 8 top, 12 sides; optional 16 px glyph, 8 gap, title (Title role); secondary facts (Small, muted) on the same row after a
@@ -60,7 +61,7 @@ Row highlights are inset 6 from both edges (the 5 px gutter plus 1); row text st
 | Input, select | 26 high, padding 0 8, radius 4, Body text, 1 px `input.border` (`dropdown.*` for select), focus 1 px `focusBorder` |
 | Textarea | Input rules, padding 4 8, vertical resize only; mono content uses Mono 12.25 / 18 |
 | Checkbox, radio | 16 x 16, `checkbox.*` colours, 8 to its label (Body) |
-| Segmented control | One row of equal segments, 26 high, radius 4 outside. Selected = filled (`button.background`). No check mark in a segment |
+| Segmented control | One row of equal segments, 26 high, radius 4 outside. Selected = a check mark before its label in the title colour, no fill (as every picker; owner 2026-12-25: one mark is enough) |
 | Selected row in a list or menu | Check mark only, no fill. A fill means hover or keyboard focus, never selection |
 | Chip, tag | 18 high, padding 0 6, radius 4, Small text, tint of its colour at 10 %, no border (a dashed edge only for a draft state) |
 | Scrollbar | 5 wide, thumb radius 3, `scrollbarSlider.*`, no track, no buttons, on every scroller including textareas and code boxes; `scrollbar-color: auto` so the webview's default does not bring back the native bar |

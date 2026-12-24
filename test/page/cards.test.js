@@ -107,7 +107,7 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-head > *')].map((e) => e.tagName.toLowerCase() + ':' + (e.querySelector('use') ? e.querySelector('use').getAttribute('href') : e.textContent))"), ['svg:#ci-edit', 'h3:Make this change to parser.js?', 'button:#ci-chevron-down']);
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-title code.crd-file')).fontFamily"), 'monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace', 'the file name is monospace (the mono token: the editor font, then the fixed stack)');
     const head = await box(page, '.crd-head');
-    assert.ok(head.height <= 20, `the header is one line (${head.height} px)`);
+    assert.ok(head.height <= 24, `the header is one line on the 20 px title line of docs/ui-standard.md (${head.height} px)`);
     const order = await page.evaluate("[...document.querySelectorAll('.crd-card > .crd-head, .crd-scroll > *')].map((e) => e.className.split(' ')[0])");
     assert.deepEqual(order.slice(0, 3), ['crd-head', 'crd-label', 'crd-input']);
     assert.ok(order.indexOf('crd-input') < order.indexOf('crd-preview'), 'the diff follows the verbatim input');

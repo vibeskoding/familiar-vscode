@@ -2452,7 +2452,7 @@ body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-me
   height: 100%;
   padding: 0 var(--familiar-sel-button-pad);
   border: 0;
-  border-radius: var(--familiar-tx-block-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: transparent;
   color: inherit;
   font: inherit;

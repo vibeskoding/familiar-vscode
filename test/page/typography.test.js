@@ -318,7 +318,7 @@ test('design review: the dark transcript at 900 px and the computed text styles 
   }
 });
 
-test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bubble with a shadow and no band (a border in high contrast), a 5 px scrollbar without arrows', { skip }, async () => {
+test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bubble with the composer border and a shadow and no band (no shadow in high contrast), a 5 px scrollbar without arrows', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
@@ -355,7 +355,7 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
     assert.ok(end.clear >= 45 - TOLERANCE, `clear space under the last item: ${end.clear}`);
     assert.match(end.barImage, /linear-gradient/, 'the bubble fill lies over the panel fill');
     assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)', 'the panel fill is opaque');
-    assert.equal(end.barBorder, '0px', 'no border: the header divider is the only line above it');
+    assert.equal(end.barBorder, '1px', 'the composer box\'s edge (owner, 2026-12-24; the colour is pinned in bottom-edge.test.js)');
     assert.notEqual(end.shadow, 'none', 'a soft shadow lifts the bubble off the conversation');
     assert.equal(end.wrapBg, 'rgba(0, 0, 0, 0)', 'no band behind the bubble: the conversation shows around it');
     assert.deepEqual(end.contrast, { border: '1px', shadow: 'none' }, 'high contrast: a border instead of the shadow');

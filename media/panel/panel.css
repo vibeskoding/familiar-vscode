@@ -38,6 +38,36 @@ textarea {
   font-size: var(--familiar-font-size);
 }
 
+/* The composer box's edge colour: neutral, the focus colour in auto mode, the danger colour with permissions bypassed, the drop colour while a file is
+   dragged over it. It is set on the body, so the pinned prompt and the small floating surfaces (the selection toolbar, the copy menu, which lies on the
+   body, and the inline notice) draw the same edge as the box at all times (owner, 2026-12-24). */
+body {
+  --cmp-edge: var(--familiar-cmp-border);
+}
+
+body:has(#cmp-box[data-border="danger"]) {
+  --cmp-edge: var(--familiar-cmp-bypass-border);
+}
+
+body:has(#cmp-box[data-border="accent"]) {
+  --cmp-edge: var(--familiar-focus);
+}
+
+body:has(#cmp-box[data-drop="true"]) {
+  --cmp-edge: var(--familiar-cmp-drop-border);
+}
+
+@media (forced-colors: active) {
+  body {
+    --cmp-edge: ButtonText;
+  }
+
+  body:has(#cmp-box[data-border="danger"]),
+  body:has(#cmp-box[data-border="accent"]) {
+    --cmp-edge: Highlight;
+  }
+}
+
 /* Floating layout (owner decision A, 2026-12-22): the body, and with it the transcript, is as tall as the panel. The header floats over its top and
    the dock (task list, cards, composer) over its bottom; panel.js measures both and sets --familiar-hdr-h and --familiar-cmp-h on the panel, which
    the transcript uses as its paddings, so the first and the last line can always be scrolled clear of them. The fade is a strip outside each bar

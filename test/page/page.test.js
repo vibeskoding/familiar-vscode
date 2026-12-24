@@ -610,7 +610,7 @@ test('the sticky prompt is one floating bubble: one line until opened, opaque wi
     assert.equal(m.lines, 1, 'clamped to one line');
     assert.equal(m.clipped, true, 'the overflow is cut');
     assert.equal(m.chevron, true, 'a cut prompt shows the chevron');
-    assert.equal(m.border, '0px', 'no second border under the header divider');
+    assert.equal(m.border, '1px', 'the composer box\'s edge (owner, 2026-12-24)');
     assert.equal(m.anchor, 0, 'the anchor takes no room, so nothing shifts when it appears or leaves');
     const toggled = await page.evaluate(`(() => { const more = ${BAR}.parentElement.querySelector('.pinned-chev'); const text = ${BAR}.querySelector('.pinned-text'); const at = () => [more.getAttribute('aria-expanded'), more.getAttribute('aria-label'), text.getBoundingClientRect().height > 30]; const rest = at(); more.click(); const open = at(); more.click(); return { rest, open, closed: at() }; })()`);
     assert.deepEqual(toggled, { rest: ['false', 'Show the full message', false], open: ['true', 'Show less', true], closed: ['false', 'Show the full message', false] }, 'the chevron opens the prompt in place and closes it');

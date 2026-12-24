@@ -362,10 +362,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return more;
   }
 
-  // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049).
+  // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049). Set on the button's parent, so the disc
+  // cleared around the button (transcript.css) shares the centre.
   const placeLatest = () => {
     const column = el.spacer.getBoundingClientRect();
-    el.latest.style.setProperty('--familiar-tx-column-centre', `${column.left - el.latest.parentElement.getBoundingClientRect().left + column.width / 2}px`);
+    const box = el.latest.parentElement;
+    box.style.setProperty('--familiar-tx-column-centre', `${column.left - box.getBoundingClientRect().left + column.width / 2}px`);
   };
   new ResizeObserver(placeLatest).observe(el.scroller);
   placeLatest();

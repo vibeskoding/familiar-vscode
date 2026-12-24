@@ -118,7 +118,9 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: var(--familiar-sq-body-pad);
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: auto;
+  padding: var(--familiar-sq-body-pad) calc(var(--familiar-sq-body-pad) - var(--familiar-sq-scrollbar-width));
 }
 
 .sq-body::-webkit-scrollbar {
@@ -344,10 +346,10 @@
 .sq-ask {
   flex: none;
   box-sizing: border-box;
-  width: var(--familiar-sq-ask-width);
+  min-width: var(--familiar-sq-ask-width);
   height: var(--familiar-sq-field-height);
-  padding: 0;
-  border: 0;
+  padding: 0 var(--familiar-ui-button-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-sq-button-bg);
   border-radius: var(--familiar-sq-row-radius);
   background: var(--familiar-sq-button-bg);
   color: var(--familiar-sq-button-fg);

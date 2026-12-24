@@ -196,8 +196,10 @@
   width: fit-content;
   max-width: var(--familiar-tx-bubble-max);
   margin-inline-start: auto;
-  padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
-  border: 0;
+  /* The composer box's edge, in its current colour (panel.css; the widget border on a page with no composer); the padding gives the border's width back, so the bubble keeps its size. */
+  padding: calc(var(--familiar-tx-bubble-pad-y) - var(--familiar-divider-width)) calc(var(--familiar-tx-bubble-pad-x) - var(--familiar-divider-width));
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--cmp-edge, var(--familiar-widget-border));
   border-radius: var(--familiar-tx-bubble-radius);
   /* The bubble fill laid over the panel fill, so a translucent theme colour never lets the text below show through. */
   background: linear-gradient(var(--familiar-bubble-bg), var(--familiar-bubble-bg)), var(--familiar-bg);
@@ -209,16 +211,9 @@
   box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
 }
 
-/* High contrast: a theme there has no shadow colour, so the bubble's edge is a border in the widget border colour (the contrast colour there). */
+/* High contrast: a theme there has no shadow colour; the border alone is the bubble's edge. */
 body.vscode-high-contrast .pinned-bar {
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   box-shadow: none;
-}
-
-@media (forced-colors: active) {
-  .pinned-bar {
-    border: var(--familiar-divider-width) solid ButtonText;
-  }
 }
 
 .pinned-bar:focus-visible {
@@ -235,7 +230,7 @@ body.vscode-high-contrast .pinned-bar {
 
 /* Only a cut prompt has the chevron: its own button, over the bubble's end, that opens the prompt in place. */
 .pinned-bar.clamped {
-  padding-inline-end: calc(var(--familiar-tx-action-pitch) + var(--familiar-tx-note-gap));
+  padding-inline-end: calc(var(--familiar-tx-action-pitch) + var(--familiar-tx-note-gap) - var(--familiar-divider-width));
 }
 
 .pinned-wrap > .pinned-chev {
@@ -2374,16 +2369,21 @@ body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-me
   cursor: pointer;
 }
 
-/* The button never lies on a bubble or a line: while it shows, the strip it stands in, down to the dock, is cleared, with a short fade above it.
-   Only paint, no layout, so the scroll position never moves. */
+/* The button never lies on readable text, and no band of plain background lies between the last line and the composer (owner, 2026-12-24): the list
+   keeps its own bottom fade, which ends at the dock's top edge, and only a soft disc around the button is cleared, so the lines beside it run down to
+   the fade. The disc is opaque to a half gap past the button's edge and fades out over the next gap and a half. Only paint, no layout, so the scroll
+   position never moves. */
 .transcript:has(> .tx-latest:not([hidden]))::after {
+  --clear: calc(var(--familiar-tx-scroll-button) + 4 * var(--familiar-tx-scroll-gap));
   content: '';
   position: absolute;
   z-index: 2;
-  inset-inline: 0 var(--familiar-scrollbar-width);
-  bottom: var(--familiar-cmp-h, 0px);
-  height: calc(var(--familiar-tx-scroll-button) + 3 * var(--familiar-tx-scroll-gap));
-  background: linear-gradient(transparent, var(--familiar-bg) calc(2 * var(--familiar-tx-scroll-gap)));
+  left: var(--familiar-tx-column-centre, 50%);
+  bottom: calc(var(--familiar-cmp-h, 0px) + var(--familiar-tx-scroll-gap) + var(--familiar-tx-scroll-button) / 2 - var(--clear) / 2);
+  width: var(--clear);
+  height: var(--clear);
+  margin-left: calc(-1 * var(--clear) / 2);
+  background: radial-gradient(circle closest-side, var(--familiar-bg) calc(var(--familiar-tx-scroll-button) / 2 + var(--familiar-tx-scroll-gap) / 2), transparent);
   pointer-events: none;
 }
 

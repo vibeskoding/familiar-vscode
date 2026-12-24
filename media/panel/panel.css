@@ -36,6 +36,32 @@ textarea {
      popover, card and notice below inherits the stack. */
   font-family: var(--familiar-font-sans);
   font-size: var(--familiar-font-size);
+  /* The composer box's edge colour: neutral, the focus colour in auto mode, the danger colour with permissions bypassed, the drop colour while a file is
+     dragged over it. It is set here, on the panel, so the pinned prompt draws the same edge as the box at all times (owner, 2026-12-24). */
+  --cmp-edge: var(--familiar-cmp-border);
+}
+
+.panel:has(#cmp-box[data-border="danger"]) {
+  --cmp-edge: var(--familiar-cmp-bypass-border);
+}
+
+.panel:has(#cmp-box[data-border="accent"]) {
+  --cmp-edge: var(--familiar-focus);
+}
+
+.panel:has(#cmp-box[data-drop="true"]) {
+  --cmp-edge: var(--familiar-cmp-drop-border);
+}
+
+@media (forced-colors: active) {
+  .panel {
+    --cmp-edge: ButtonText;
+  }
+
+  .panel:has(#cmp-box[data-border="danger"]),
+  .panel:has(#cmp-box[data-border="accent"]) {
+    --cmp-edge: Highlight;
+  }
 }
 
 /* Floating layout (owner decision A, 2026-12-22): the body, and with it the transcript, is as tall as the panel. The header floats over its top and

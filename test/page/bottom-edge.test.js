@@ -1,0 +1,226 @@
+'use strict';
+// The bottom edge of the chat list and the floating pinned prompt (owner, 2026-12-24), in a real browser in dark, light and high contrast. Rules, reusable
+// by the mobile app:
+//   E1  the list's bottom fade ends at the dock's top edge (the composer box, or a pending card above it): no flat band of plain background between the
+//       last visible text and the dock, with or without the jump-to-latest button, idle, streaming, with a queued message and with a card;
+//   E2  the jump button stays above the dock;
+//   E3  the pinned prompt has a border of the composer box's current colour and width (neutral, focus, the permission mode's colour), and keeps its shadow
+//       where the theme has one (none in high contrast). Its outer size does not change.
+// Set FAMILIAR_SHOTS_DIR to also write screenshots.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { Transcript } = require('../core/transcript-fixture');
+const { composerSession } = require('../support/composer-session');
+const { tempDir, cleanup } = require('../core/helpers');
+const browser = require('./browser');
+const { StandIn } = require('./stand-in');
+const { DARK } = require('./dark-theme');
+const { decodePng } = require('./png');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+const WIDTH = 600;
+const HEIGHT = 640;
+// The public defaults of Light Modern and of the dark high contrast theme, as the host sets them on the page.
+const LIGHT = {
+  ...DARK, '--vscode-foreground': '#3b3b3b', '--vscode-descriptionForeground': '#3b3b3b', '--vscode-icon-foreground': '#3b3b3b', '--vscode-editor-background': '#ffffff',
+  '--vscode-panel-border': '#e5e5e5', '--vscode-editorWidget-border': '#c8c8c8', '--vscode-editorWidget-background': '#f8f8f8', '--vscode-input-background': '#ffffff',
+  '--vscode-input-foreground': '#3b3b3b', '--vscode-input-border': '#cecece', '--vscode-widget-border': '#e5e5e5', '--vscode-quickInput-background': '#f8f8f8',
+  '--vscode-focusBorder': '#005fb8', '--vscode-widget-shadow': '#00000029', '--vscode-inputValidation-errorBorder': '#be1100',
+};
+const CONTRAST = {
+  ...DARK, '--vscode-foreground': '#ffffff', '--vscode-descriptionForeground': '#ffffffb3', '--vscode-icon-foreground': '#ffffff', '--vscode-editor-background': '#000000',
+  '--vscode-panel-border': '#6fc3df', '--vscode-editorWidget-border': '#6fc3df', '--vscode-editorWidget-background': '#0c141f', '--vscode-input-background': '#000000',
+  '--vscode-input-foreground': '#ffffff', '--vscode-input-border': '#6fc3df', '--vscode-widget-border': '#6fc3df', '--vscode-quickInput-background': '#000000',
+  '--vscode-focusBorder': '#f38518', '--vscode-contrastBorder': '#6fc3df', '--vscode-inputValidation-errorBorder': '#f48771',
+};
+const THEMES = {
+  dark: { cls: ['vscode-dark'], vars: { ...DARK, '--vscode-widget-shadow': '#0000005c', '--vscode-inputValidation-errorBorder': '#be1100' } },
+  light: { cls: ['vscode-light'], vars: LIGHT },
+  contrast: { cls: ['vscode-dark', 'vscode-high-contrast'], vars: CONTRAST },
+};
+// A colour no theme uses, laid on the list in place of its text: every pixel of the bottom edge then shows how much of the list the fade lets through.
+const PROBE = [255, 0, 255];
+const CARD = { id: 'toolu_bottom_edge_0001', kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'npm test', title: 'Run this command?', input: 'npm test', risks: [], options: [{ key: 'once', label: 'Allow once' }, { key: 'deny', label: 'Deny' }], fields: [] };
+
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await browser.startServer({ composer: true, cards: true });
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+  cleanup();
+});
+
+/** A long conversation: a first prompt (the one that gets pinned) and replies long enough to scroll in any panel. */
+function transcript() {
+  const t = new Transcript();
+  t.user('The first prompt, pinned while its answer scrolls by');
+  for (let i = 0; i < 24; i += 1) t.text(`Answer ${i}. ${'A line of the reply that is long enough to wrap on the panel. '.repeat(4)}`);
+  return t;
+}
+
+async function open(theme) {
+  const file = path.join(tempDir('test-page-'), 's.jsonl');
+  fs.writeFileSync(file, transcript().text_());
+  const stand = new StandIn({ file });
+  const page = await browser.openPage(chrome, server, { width: WIDTH, height: HEIGHT, theme: THEMES[theme].cls[0] });
+  page.onMessage = stand.attach(page);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await browser.load(page);
+  await page.evaluate(`(() => { const v = ${JSON.stringify(THEMES[theme].vars)}; for (const k in v) document.documentElement.style.setProperty(k, v[k]);
+    document.body.classList.add(...${JSON.stringify(THEMES[theme].cls)}); document.body.style.background = v['--vscode-editor-background']; return true; })()`);
+  await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the first items' });
+  await page.waitFor('window.familiarComposer', { what: 'the composer' });
+  await page.post({ type: 'composer.session', ...composerSession() });
+  await page.post({ type: 'card.init', notice: 'none' });
+  await page.frames();
+  return page;
+}
+
+const shotsDir = process.env.FAMILIAR_SHOTS_DIR;
+async function shot(page, name, half = 'bottom') {
+  if (!shotsDir) return;
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: half === 'bottom' ? HEIGHT / 2 : 0, width: WIDTH, height: HEIGHT / 2, scale: 2 } });
+  fs.mkdirSync(shotsDir, { recursive: true });
+  fs.writeFileSync(path.join(shotsDir, `bottom-${name}.png`), Buffer.from(data, 'base64'));
+}
+
+const scrollTo = async (page, where) => {
+  await page.evaluate(`(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = ${where === 'end' ? 's.scrollHeight' : 'Math.round(s.scrollHeight / 3)'}; return true; })()`);
+  await page.waitFor(`document.getElementById('tx-latest').hidden === ${where === 'end'}`, { what: `the jump button ${where === 'end' ? 'hidden' : 'shown'}` });
+  await page.frames();
+};
+
+/** How much of the list the bottom fade covers, per pixel row from 80 above the dock's top edge to it, in a column away from the jump button: 0 is the
+    list in full, 1 is the panel background. O(rows). */
+async function fadeProfile(page) {
+  const at = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+    const s = document.getElementById('tx-scroller');
+    s.style.background = 'rgb(${PROBE.join(',')})';
+    document.getElementById('tx-rows').style.visibility = 'hidden';
+    const dock = document.getElementById('dock');
+    const latest = document.getElementById('tx-latest').getBoundingClientRect();
+    return { top: dock.getBoundingClientRect().top, bg: getComputedStyle(dock).backgroundColor, latest: { left: latest.left, right: latest.right, top: latest.top, bottom: latest.bottom }, x: Math.round(s.getBoundingClientRect().left + ${WIDTH} / 5) };
+  })())`));
+  await page.frames();
+  const bg = at.bg.match(/\d+/g).slice(0, 3).map(Number);
+  const span = Math.max(...PROBE.map((c, k) => Math.abs(c - bg[k])));
+  const coverAt = (img, i) => 1 - Math.max(...[0, 1, 2].map((k) => Math.abs(img.data[i + k] - bg[k]))) / span;
+  // Beside the button (the gap's half out from its left and right edges, at its middle): the list is cleared there, so no text lies against it.
+  let beside = null;
+  if (at.latest.bottom > 0) {
+    const mid = Math.round((at.latest.top + at.latest.bottom) / 2);
+    const half = 4;
+    const side = async (x) => decodePng(Buffer.from((await page.send('Page.captureScreenshot', { format: 'png', clip: { x: Math.round(x), y: mid, width: 1, height: 1, scale: 1 } })).data, 'base64'));
+    beside = Math.min(coverAt(await side(at.latest.left - half), 0), coverAt(await side(at.latest.right + half - 1), 0));
+  }
+  const rows = 80;
+  const top = Math.round(at.top);
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: at.x, y: top - rows, width: 1, height: rows, scale: 1 } });
+  await page.evaluate("(() => { document.getElementById('tx-scroller').style.background = ''; document.getElementById('tx-rows').style.visibility = ''; return true; })()");
+  const img = decodePng(Buffer.from(data, 'base64'));
+  const cover = [];
+  for (let y = 0; y < img.height; y++) cover.push(coverAt(img, y * img.width * img.channels));
+  // Rows counted up from the dock's top edge: 1 is the row just above it.
+  const solid = cover.reduce((n, c, y) => (c >= 0.99 ? Math.max(n, rows - y) : n), 0);
+  return { solid, edge: cover[rows - 1], top, latestBottom: at.latest.bottom, beside };
+}
+
+const STATES = {
+  idle: { on: async () => {}, off: async () => {}, shown: 'true' },
+  streaming: {
+    on: (page) => page.post({ type: 'composer.session', ...composerSession({ working: true }) }),
+    off: (page) => page.post({ type: 'composer.session', ...composerSession() }),
+    shown: "document.getElementById('cmp-box').dataset.working === 'true'",
+  },
+  queued: {
+    on: (page) => page.post({ type: 'queue.items', items: [{ id: 'q1', text: 'A queued follow-up', files: [] }] }),
+    off: (page) => page.post({ type: 'queue.items', items: [] }),
+    shown: "document.querySelectorAll('.qi').length === 1 && document.getElementById('cmp-queue-items').getBoundingClientRect().height > 0",
+  },
+  card: {
+    on: (page) => page.post({ type: 'card.upsert', card: CARD }),
+    off: (page) => page.post({ type: 'card.upsert', card: { ...CARD, state: 'answered', outcome: 'Allowed once', resolvedAt: 1766000060000 } }),
+    shown: "!document.getElementById('crd').hidden && document.querySelectorAll('.crd-card').length === 1",
+  },
+};
+
+for (const theme of Object.keys(THEMES)) {
+  test(`${theme}: the list's bottom fade ends at the dock's top edge, with no band of plain background, idle, streaming, queued and with a card`, { skip }, async () => {
+    const page = await open(theme);
+    try {
+      for (const [name, state] of Object.entries(STATES)) {
+        await state.on(page);
+        await page.waitFor(state.shown, { what: `the ${name} state` });
+        await page.frames();
+        for (const where of ['middle', 'end']) {
+          await scrollTo(page, where);
+          await shot(page, `${theme}-${name}-${where}`);
+          const p = await fadeProfile(page);
+          const what = `${theme}, ${name}, scrolled to the ${where}`;
+          assert.ok(p.solid <= 4, `${what}: the fade reaches the plain background ${p.solid} px above the dock; at most 4 (no band between the fade and the dock)`);
+          assert.ok(p.edge >= 0.9, `${what}: the fade sits on the dock's edge (cover ${p.edge.toFixed(2)} on the row above it)`);
+          if (where === 'middle') {
+            assert.ok(p.latestBottom <= p.top - 8, `${what}: the jump button (bottom ${p.latestBottom}) stays above the dock (top ${p.top})`);
+            assert.ok(p.beside >= 0.95, `${what}: the list is cleared right beside the button (cover ${p.beside.toFixed(2)}), so it lies on no text`);
+          }
+        }
+        await state.off(page);
+        await page.frames();
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+const EDGE = `JSON.stringify((() => {
+  const bar = document.querySelector('#tx-pinned .pinned-bar');
+  const box = document.getElementById('cmp-box');
+  const b = getComputedStyle(bar);
+  const c = getComputedStyle(box);
+  const r = bar.getBoundingClientRect();
+  return { bar: [b.borderTopColor, b.borderTopWidth, b.borderTopStyle], box: [c.borderTopColor, c.borderTopWidth, c.borderTopStyle], same: ['Right', 'Bottom', 'Left'].every((s) => b['border' + s + 'Color'] === b.borderTopColor),
+    shadow: b.boxShadow, size: [r.width, r.height], border: box.dataset.border };
+})())`;
+
+for (const theme of Object.keys(THEMES)) {
+  test(`${theme}: the pinned prompt's border follows the composer box's border in every state and keeps the shadow`, { skip }, async () => {
+    const page = await open(theme);
+    try {
+      await scrollTo(page, 'middle');
+      await page.waitFor("!document.getElementById('tx-pinned').hidden && document.querySelector('#tx-pinned .pinned-bar')", { what: 'the pinned prompt' });
+      const seen = new Set();
+      let size;
+      for (const [mode, focus] of [['default', false], ['default', true], ['auto', true], ['bypassPermissions', true], ['bypassPermissions', false]]) {
+        await page.post({ type: 'composer.session', ...composerSession({ mode, modes: ['default', 'plan', 'auto', 'bypassPermissions'] }) });
+        await page.evaluate(`(document.getElementById('cmp-text').${focus ? 'focus' : 'blur'}(), true)`);
+        await page.frames();
+        const m = JSON.parse(await page.evaluate(EDGE));
+        const what = `${theme}, ${mode}, ${focus ? 'focused' : 'not focused'} (${m.border})`;
+        if (focus) await shot(page, `${theme}-pinned-${m.border}`, 'top');
+        seen.add(m.border);
+        assert.deepEqual(m.bar, m.box, `${what}: the bubble's border is the box's`);
+        assert.equal(m.same, true, `${what}: one colour all round`);
+        if (theme === 'contrast') assert.equal(m.shadow, 'none', `${what}: no shadow in high contrast`);
+        else assert.notEqual(m.shadow, 'none', `${what}: the shadow stays`);
+        size = size || m.size;
+        assert.deepEqual(m.size, size, `${what}: the bubble keeps its size`);
+      }
+      assert.deepEqual([...seen].sort(), ['accent', 'danger', 'neutral'], 'every border state of the box was checked');
+    } finally {
+      await page.close();
+    }
+  });
+}

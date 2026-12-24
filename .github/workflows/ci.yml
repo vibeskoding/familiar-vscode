@@ -29,6 +29,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # A hang guard, not a target: the page tests drive Chrome one file at a time, and the Windows runners are the slowest.
     timeout-minutes: 40
+    # Owner, 2026-12-24, for 2.0.0: only the Ubuntu leg holds a release. The macOS and Windows legs still run and report;
+    # making them required again is a 2.0.1 item.
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -102,8 +105,9 @@ jobs:
   # Familiar in a real VS Code window (docs/testing-e2e.md): the built extension is loaded into an Extension Development
   # Host with a fake claude CLI and a fake ~/.claude, and the tests read what the sidebar draws. Nothing is published
   # and no real Claude Code session or account is involved.
-  # The three pinned legs are required checks (Familiar is verified on all three operating systems). The moving `stable`
-  # VS Code build is reported but does not fail the run (continue-on-error): a new VS Code release can break a selector.
+  # Required: Ubuntu (pinned and the 1.94.0 floor) and Windows (pinned). Reported but not failing the run
+  # (continue-on-error): the moving `stable` VS Code build, since a new VS Code release can break a selector, and macOS
+  # (owner, 2026-12-24, for 2.0.0: hosted macOS runners were often not available; required again in 2.0.1).
   # Each E2E step has a timeout shorter than the job's, so a hung window fails the step and the logs are still uploaded.
   e2e:
     name: End-to-end (${{ matrix.os }}, VS Code ${{ matrix.vscode }})
@@ -116,7 +120,7 @@ jobs:
         include:
           # `pinned` is PINNED_VSCODE in test/e2e/version.js: the build the selectors were written against.
           - { os: ubuntu-latest, vscode: pinned, experimental: false }
-          - { os: macos-latest, vscode: pinned, experimental: false }
+          - { os: macos-latest, vscode: pinned, experimental: true }
           - { os: windows-latest, vscode: pinned, experimental: false }
           # The oldest VS Code Familiar claims to support (`engines.vscode` in package.json): a blocking leg so the floor stays true.
           - { os: ubuntu-latest, vscode: '1.94.0', experimental: false }

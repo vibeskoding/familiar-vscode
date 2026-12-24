@@ -198,6 +198,12 @@ function activate(context) {
     life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
+    // Open terminal shows the user's own attach (the one Open in Terminal of the list shows too), at the size of the editor's terminal.
+    showAttach: async ({ jobId, cwd, row }) => {
+      const key = `attach:${jobId}`;
+      const terminal = await terminals.open(key, `claude · ${model.labelOf(row || { id: jobId })}`, ['attach', jobId], cwd);
+      return terminal ? { isClosed: () => terminal.exitStatus !== undefined || !terminals.has(key) } : undefined;
+    },
   });
   // History lists the saved conversations of every folder, from a source of its own (a source's caches hold only what its last listing saw).
   const historySource = new projects.ProjectsSource({ configDir: host.configDir() });

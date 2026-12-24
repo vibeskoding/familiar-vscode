@@ -10,6 +10,7 @@ const card = require('../core/card-model');
 const { openCalls, hasResult, fingerprint } = require('../core/pending-call');
 const hint = require('../core/waiting-hint');
 const waitingRequest = require('../core/waiting-request');
+const { candidates } = require('../core/hook-asked');
 
 /** A pre-flight that cannot confirm yet (the transcript may lag the dialog by a moment) is tried this often before the card says "Not confirmed". */
 const CHECK_TRIES = 3;
@@ -37,8 +38,10 @@ class WaitingCards {
    * card to the page; `foldersOf(rec, request)` the folders for the risk hints; `life` has `setTimeout` and `clearTimeout`; `plan(sessionId)`
    * reads the session's plan file (src/core/waiting-plan.js).
    */
-  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, plan = async () => undefined, open, now = Date.now }) {
+  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, plan = async () => undefined, open, evidence = () => undefined, now = Date.now }) {
     this.gateway = gateway;
+    /** `evidence(rec)`: `{ covered, asked }`, whether the approval hook covers the session and what it was asked (hook-asked.js), or undefined. */
+    this.evidence = evidence;
     this.needs = needs;
     this.plan = plan;
     /** Reads every open call of a session, its sub-agents' included (src/core/open-calls.js); by default only the session's own transcript. */
@@ -92,9 +95,17 @@ class WaitingCards {
   async build(rec, sessionId, situation, { since = 0, again } = {}) {
     rec.building = true;
     try {
-      const { calls, complete } = await this.open.list(sessionId, { since });
+      const listed = await this.open.list(sessionId, { since });
+      const { complete } = listed;
+      const kept = this.runningOut(rec, listed.calls);
+      if (!kept.length && listed.calls.length) {
+        // Every open call runs (the hook answered it or was never asked): the listing still says "waiting" for a moment; no card claims it.
+        for (const item of this.openOf(rec).filter((c) => c.state !== 'sending')) await this.retire(rec, item);
+        return;
+      }
+      const calls = kept;
       const needs = await this.needs(sessionId).catch(() => undefined);
-      const found = waitingRequest.pick({ situation, calls, complete, needs });
+      const found = waitingRequest.pick({ situation, calls, complete, needs, narrowed: calls.length < listed.calls.length });
       // A plan approval the transcript does not hold yet is shown from the plan file, for review only.
       const unrecorded = situation === 'permission' && complete && !found.calls.length && String(needs).trim() === hint.PLAN_LINE;
       const plan = unrecorded ? await this.plan(sessionId).catch(() => undefined) : undefined;
@@ -127,6 +138,16 @@ class WaitingCards {
     } finally {
       rec.building = false;
     }
+  }
+
+  /**
+   * The open calls without those that run, in a session the approval hook covers (hook-asked.js); all of them otherwise. The calls open at the
+   * first look of this tab are remembered: their requests may have come and gone before this window watched. O(calls).
+   */
+  runningOut(rec, calls) {
+    if (!rec.before) rec.before = new Set(calls.map((c) => c.id));
+    const evidence = this.evidence(rec);
+    return evidence && evidence.covered ? candidates(calls, evidence.asked, rec.before) : calls;
   }
 
   /** The card of the call that was picked, else the notice that lists what is open. */

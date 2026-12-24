@@ -152,10 +152,19 @@ class PanelSessions {
     }
   }
 
-  /** The tab follows its job to `change.sessionId`; where that session already has a tab of its own, this tab stays and the next redraw tries again. */
+  /**
+   * The tab follows its job to `change.sessionId`. Where that session already has a tab of its own, this one is a second view of the same job and
+   * closes (what it held stays saved under its old id); the user who was looking at it is shown the other one.
+   */
   moveTo(entry, change) {
     const from = entry.state.sessionId;
-    if (!this.panels.rekey(entry, change.sessionId)) return;
+    if (!this.panels.rekey(entry, change.sessionId)) {
+      const holder = this.panels.entries.get(change.sessionId);
+      const looking = entry.panel.active;
+      entry.panel.dispose();
+      if (looking && holder && !holder.disposed) holder.panel.reveal(undefined, false);
+      return;
+    }
     const rows = this.panels.sessionRows(change.sessionId);
     this.panels.update(entry, { sessionId: change.sessionId, jobId: change.jobId, ...(change.cwd ? { cwd: change.cwd } : {}) });
     // The new session shows the name the job carries; without one the tab keeps the title it had.

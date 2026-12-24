@@ -197,7 +197,7 @@ test('nothing stays above the composer but a card to answer: the mode note and t
     await page.frames();
     assert.equal(await shown('#crd-log'), true);
     assert.equal(await page.evaluate("document.getElementById('cmp-log').getAttribute('aria-expanded')"), 'true');
-    assert.equal(await page.evaluate("document.querySelector('#crd-log #crd-notice').textContent"), 'Bypass mode: Claude Code rarely asks, but a request can still appear here');
+    assert.deepEqual(await page.evaluate("(() => { const n = document.querySelector('#crd-log #crd-notice'); return [n.querySelector('.crd-notice-text').textContent, n.title]; })()"), ['Bypass mode: rarely asks', 'Bypass mode: Claude Code rarely asks, but a request can still appear here']);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#crd-log .crd-outcome')].map((e) => e.textContent)"), ['This request is no longer open', 'Allowed once'], 'newest first');
     assert.equal(await badge(), null, 'seen once opened');
     const fit = await page.evaluate("(() => { const p = document.getElementById('crd-log').getBoundingClientRect(); return p.top >= 0 && p.left >= 0 && p.right <= window.innerWidth && p.bottom <= document.getElementById('cmp-footer').getBoundingClientRect().bottom; })()");

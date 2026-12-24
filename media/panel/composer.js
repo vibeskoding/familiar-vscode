@@ -986,6 +986,7 @@
   /** The model picker, with the keys in its list (also when the box opened it) and, for Effort, the slider highlighted. */
   function openPicker(row) {
     openModelMenu('');
+    el.pop.dataset.keys = 'true';
     const list = el.pop.querySelector('.cmp-list');
     list.tabIndex = -1;
     list.focus({ preventScroll: true });
@@ -1100,11 +1101,16 @@
   /** The family whose versions hold the current model, or undefined (no catalogue yet, or a model the catalogue does not list). */
   const currentFamily = () => (catalogue ? catalogue.families.find((f) => f.versions.some((v) => v.key === session.modelKey)) : undefined);
 
-  /** A two-line row of the model picker: title (and an optional tag), the description and price below it, a check mark at the right for the current one. */
+  /**
+   * A two-line row of the model picker: the title (an optional tag, and on the current row the model the session runs, small and muted), the
+   * description and price below it, and the check mark of the current one at the right, centred on both lines. The check alone marks it.
+   */
   function modelRow({ id, title, tag, hint, now, checked, run, left }) {
-    const head = h('span', { cls: 'cmp-model-title' }, [h('span', { cls: 'cmp-model-name', text: title }), ...(tag ? [h('span', { cls: 'cmp-model-tag', text: tag })] : [])]);
+    const head = h('span', { cls: 'cmp-model-title' }, [
+      h('span', { cls: 'cmp-model-name', text: title }), ...(tag ? [h('span', { cls: 'cmp-model-tag', text: tag })] : []), ...(now ? [h('span', { cls: 'cmp-model-now', text: now })] : []),
+    ]);
     const node = h('li', { cls: 'cmp-row cmp-model-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-checked': String(Boolean(checked)), tabindex: '-1' } }, [
-      head, h('span', { cls: 'cmp-model-hint', text: hint || '' }), ...(now ? [h('span', { cls: 'cmp-model-now', text: now })] : []), checked ? icon('check') : h('span'),
+      head, h('span', { cls: 'cmp-model-hint', text: hint || '' }), checked ? icon('check') : h('span'),
     ]);
     if (checked) node.dataset.current = 'true';
     node.addEventListener('click', run);
@@ -2045,9 +2051,18 @@
   el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));
   el.add.addEventListener('click', () => post('composer.attach'));
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
-  el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
-  el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
-  el.clock.addEventListener('click', () => (popKind === 'ttl' ? closePop(true) : openTtlMenu()));
+  /** A picker opened by a key (Enter or Space on its button: a click with no pointer count) shows where the keys are at once; a mouse open shows none. */
+  const pickerOpener = (kind, openIt) => (event) => {
+    if (popKind === kind) {
+      closePop(true);
+      return;
+    }
+    openIt();
+    if (event.detail === 0) el.pop.dataset.keys = 'true';
+  };
+  el.mode.addEventListener('click', pickerOpener('mode', () => openModeMenu()));
+  el.model.addEventListener('click', pickerOpener('model', () => openModelMenu('')));
+  el.clock.addEventListener('click', pickerOpener('ttl', () => openTtlMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));

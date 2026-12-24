@@ -140,7 +140,7 @@ test('the focus order is folder, diff pill, bookmark, history, approvals, new se
 });
 
 for (const width of [320, 400, 600]) {
-  test(`${width} px: the mode note takes no room above the composer; in the approvals popup it is 12 px text with a 12 glyph 6 before it, inside the panel`, { skip }, async () => {
+  test(`${width} px: the mode note takes no room above the composer; in the approvals popup it is 12 px text with a 12 glyph 6 before it, at the right of the title line (a warning a full line below), inside the panel`, { skip }, async () => {
     const page = await open(width, { notice: 'bypass' });
     try {
       assert.equal(await page.evaluate("document.getElementById('crd').hidden"), true, 'no card region while there is nothing to answer');
@@ -159,6 +159,26 @@ for (const width of [320, 400, 600]) {
       assert.ok(m.left >= 0 && m.right <= m.viewport, `the popup is inside the panel: ${m.left} to ${m.right} of ${m.viewport}`);
       assert.equal(m.aria, 'true');
       assert.equal(m.text, true);
+      // Owner 2026-12-24: the short note sits on the title line at the right; on a panel too narrow for both it wraps below, never cut.
+      const line = await page.evaluate(`(() => {
+        const pop = document.getElementById('crd-log'); const inner = pop.getBoundingClientRect().right - parseFloat(getComputedStyle(pop).paddingRight) - parseFloat(getComputedStyle(pop).borderRightWidth);
+        const title = document.querySelector('.crd-log-title').getBoundingClientRect(); const n = document.getElementById('crd-notice'); const r = n.getBoundingClientRect(); const t = n.querySelector('.crd-notice-text');
+        return { mid: (r.top + r.bottom) / 2 - (title.top + title.bottom) / 2, below: r.top - title.bottom, right: inner - r.right, cut: t.scrollWidth - t.clientWidth, over: pop.scrollWidth - pop.clientWidth, title: n.title };
+      })()`);
+      assert.ok(Math.abs(line.mid) <= 1 || line.below >= 0, `${width}: on the title line or wrapped below it (${line.mid}, ${line.below})`);
+      if (width >= 400) near(line.mid, 0, 1, 'on the title line');
+      near(line.right, 0, 0.5, 'right-aligned with the popup content');
+      assert.equal(line.cut, 0, 'the short words are whole');
+      assert.equal(line.over, 0, 'nothing scrolls sideways');
+      assert.match(line.title, /^Bypass mode: Claude Code rarely asks, but a request can still appear here$/);
+      await page.post({ type: 'card.notice', notice: 'nokey' });
+      await page.frames();
+      const warn = await page.evaluate(`(() => {
+        const title = document.querySelector('.crd-log-title').getBoundingClientRect(); const n = document.getElementById('crd-notice'); const r = n.getBoundingClientRect(); const pop = document.getElementById('crd-log');
+        return { below: r.top - title.bottom, text: n.textContent, over: pop.scrollWidth - pop.clientWidth, overflow: getComputedStyle(n.querySelector('.crd-notice-text')).textOverflow };
+      })()`);
+      assert.ok(warn.below >= 0, `${width}: the warning is a full line below the title (${warn.below})`);
+      assert.deepEqual([warn.text, warn.over, warn.overflow], ['Approvals are unavailable on this machine: the system key storage did not answer', 0, 'clip'], 'the warning reads in full');
       await page.post({ type: 'card.notice', notice: 'none' });
       await page.frames();
       assert.equal(await page.evaluate("document.querySelectorAll('#crd-notice *').length"), 0, 'nothing of the note stays in the page when it is gone');

@@ -116,7 +116,11 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
 
   it('shows Projects, Background and Archived, and Projects lists the saved conversations', async () => {
     assert.deepEqual(await session.titles(), ['Projects', 'Background', 'Archived']);
-    const projects = (await session.rows('Projects')).map((r) => r.text);
+    // The tree fills as the saved conversations are read: wait for them before judging what is and is not drawn.
+    const projects = await waitFor('Projects to list the saved conversations', async () => {
+      const texts = (await session.rows('Projects')).map((r) => r.text);
+      return SAVED.filter((s) => s.folder === 'alpha').every((s) => has(texts, s.title)) && texts.some((t) => t.startsWith('docs')) ? texts : undefined;
+    });
     for (const saved of SAVED.filter((s) => s.folder === 'alpha')) assert.ok(has(projects, saved.title), `Projects lists "${saved.title}"`);
     assert.ok(projects.some((t) => t.startsWith('docs')), 'the docs subfolder is a node of the Projects tree');
     assert.ok(!has(projects, SAVED[1].title), 'a conversation of a collapsed subfolder is not drawn before it is opened');

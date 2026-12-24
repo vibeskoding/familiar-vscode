@@ -73,7 +73,7 @@ const SIZES = Object.freeze({
   'agt-box-pad': '10px',
   'agt-output-height': '384px',
   'agt-trace-prompt-lines': '3',
-  'agt-trace-prompt-radius': '8px',
+  'agt-trace-prompt-radius': 'var(--familiar-ui-radius)',
   'agt-button-height': 'var(--familiar-ui-control-height)',
   'agt-button-width': '117px',
   'agt-button-radius': 'var(--familiar-ui-control-radius)',

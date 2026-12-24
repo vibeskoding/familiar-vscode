@@ -10,7 +10,13 @@ const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 // The header and the transcript each have a stylesheet; both follow the same rules.
 const css = ['panel.css', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8')).join('\n');
 const composerTokens = require('../../src/core/composer-tokens');
-const px = (name) => Number.parseFloat(tokens.SIZES[name]);
+/** The value of token `name`, following a `var(--familiar-*)` alias to the token it names (a surface token that points at its UI-standard value). */
+const resolve = (name) => {
+  const value = tokens.ALL[name];
+  const alias = /^var\(--familiar-([a-z0-9-]+)\)$/.exec(value);
+  return alias ? resolve(alias[1]) : value;
+};
+const px = (name) => Number.parseFloat(resolve(name));
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {
   const expected = {
@@ -20,7 +26,7 @@ test('the measured values of the layout contract (LC rows) are the token values'
     'header-glyph-inset-column': 6, 'header-glyph-inset-wide': 28, 'header-title-inset-wide': 11,
   };
   for (const [name, value] of Object.entries(expected)) assert.equal(px(name), value, name);
-  assert.equal(tokens.SIZES['header-title-weight'], '600');
+  assert.equal(resolve('header-title-weight'), '600');
   assert.equal(PANE_OVERLAY_BELOW_PX, 640);
 });
 

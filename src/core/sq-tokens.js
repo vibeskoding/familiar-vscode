@@ -18,7 +18,7 @@ const SIZES = Object.freeze({
   'sq-button-size': 'var(--familiar-ui-icon-button)',
   'sq-button-gap': '4px',
   'sq-button-inset': 'var(--familiar-ui-space-m)',
-  'sq-icon-size': '16px',
+  'sq-icon-size': 'var(--familiar-ui-icon)',
   // LC-162: body padding 12; question 13 px weight 600; answer 6 below it; 16 between exchanges; earlier ones at 60 % in 28 high buttons.
   'sq-body-pad': '12px',
   'sq-text-size': 'var(--familiar-font-size)',
@@ -26,7 +26,7 @@ const SIZES = Object.freeze({
   'sq-exchange-gap': '16px',
   'sq-earlier-opacity': '0.6',
   'sq-earlier-height': '28px',
-  'sq-small-size': '12px',
+  'sq-small-size': 'var(--familiar-ui-small-size)',
   'sq-older-gap': '8px',
   'sq-row-radius': 'var(--familiar-ui-control-radius)',
   // LC-163: the note row sits 8 below the answer.

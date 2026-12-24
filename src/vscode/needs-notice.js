@@ -7,6 +7,12 @@
 // folder open); only a session no window has opens here. Complexity: O(windows x tabs) per session that starts to wait.
 const path = require('path');
 const { electNotifier } = require('../core/notice-owner');
+const { forNotice } = require('../core/text');
+
+/** The most of another window's folder name a notice shows. */
+const MAX_FOLDER_LABEL_CHARS = 80;
+/** Another window's folder as a notice may name it: its last part, cleaned like every other field (no control or bidi character, no Markdown link). */
+const folderLabel = (folder) => forNotice(path.basename(folder), MAX_FOLDER_LABEL_CHARS);
 
 const OPEN = 'Open';
 const GO = 'Go to Window';
@@ -62,7 +68,8 @@ class NeedsNotice {
     if (notifier !== this.deps.pid || !await this.deps.claims.claim(sessionId, this.deps.pid)) return;
     this.claimed.add(sessionId);
     const elsewhere = holder !== undefined && holder !== this.deps.pid ? await this.cleaned(picture.find((w) => w.pid === holder)) : undefined;
-    const where = elsewhere ? ` It is open in another window${elsewhere.folder ? ` (${path.basename(elsewhere.folder)})` : ''}.` : '';
+    const label = elsewhere && elsewhere.folder ? folderLabel(elsewhere.folder) : '';
+    const where = elsewhere ? ` It is open in another window${label ? ` (${label})` : ''}.` : '';
     const summary = row.summary ? this.deps.summaryOf(row) : '';
     const text = `"${this.deps.labelOf(row)}" needs input${summary ? `: ${summary}` : ''}.${where}`;
     this.deps.show(text, elsewhere ? GO : OPEN).then((choice) => {

@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 
 - The chat panel's message box, the pinned prompt, the selection toolbar and the small menus over the text draw a faint hairline in Familiar's orange with a soft shadow, a step stronger while the box has focus, in place of the red or blue edge of the permission mode; the mode stays visible through its label and shield. The pinned prompt is frosted glass: the conversation shows softly through it. High contrast themes keep a solid border, an opaque fill and no blur.
+### Fixed
+
+- Chat panel `/` menu: your own skills and the folder's commands are listed in a new chat and in a stopped session too, not only while a session runs. As before, only in a trusted window and for a folder open in it.
 
 ## [2.0.0] - 2026-12-24
 

@@ -266,16 +266,14 @@ class PanelInput {
   }
 
   /**
-   * The commands of the session's folder, read without a model turn; undefined when they cannot be read. The probe runs the CLI in that folder
-   * (its hooks and MCP servers start), so it runs only in a trusted window and for a folder that passes the same rule as the diff count
-   * (E2, panel-trust); otherwise nothing is spawned and the static lists stand in.
+   * The commands and skills of folder `cwd`, read without a model turn and without a session; undefined when they cannot be read. The probe
+   * runs the CLI in that folder (its hooks and MCP servers start), so it runs only in a trusted window and for a folder that passes the same
+   * rule as the diff count (E2, panel-trust); otherwise nothing is spawned and the static lists stand in.
    */
-  async commands(sessionId) {
-    const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS });
-    if (!row) return undefined;
-    const trust = panelTrust.folderTrust(row.cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
-    if (!isTrusted() || trust !== panelTrust.TRUSTED) return undefined;
-    return this.registry.commands(row.cwd).catch(() => undefined);
+  async commands(cwd) {
+    const trust = panelTrust.folderTrust(cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
+    if (trust !== panelTrust.TRUSTED) return undefined;
+    return this.registry.commands(cwd).catch(() => undefined);
   }
 
   /** What a typed text is (see `check`): no command is refused, so no list is needed here. */

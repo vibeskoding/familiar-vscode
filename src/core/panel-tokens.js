@@ -103,26 +103,28 @@ const SIZES = Object.freeze({
   'bm-empty-gap': '12px',
   // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
   // are kept as measured; ours are marked.
-  'tx-body-line': '21px',
+  // Body pitch 20 on the 14 px body, about 1.4 (owner, 2026-12-25: the 1.5 of LC-030 read too loose); every vertical gap of a reply is the old one times 0.7.
+  'tx-body-line': '20px',
   'tx-small-size': '12px',
   // A quote block in the user's own message (ours, owner 2026-12-23: like a reply quote in a messenger): text a step under the body size, the
   // lines it shows before "Show more", its padding, corner, and the room around it.
   'tx-quote-size': '13px',
-  'tx-quote-line': '20px',
+  'tx-quote-line': '18px',
   'tx-quote-lines': '3',
   'tx-quote-pad-x': '10px',
   'tx-quote-pad-y': '6px',
   'tx-quote-radius': '6px',
-  'tx-quote-gap': '6px',
+  'tx-quote-gap': '4px',
   'tx-tiny-size': '11px',
   // Tool activity reads a step under the reply (UI overhaul): the answer first, the work quiet.
   'tx-quiet-size': '13px',
-  // The vertical scale of a reply (UI overhaul): 6 between list items, 12 between blocks, 16 before a bold lead-in line, 20 before a heading and 8 after it.
-  'tx-para-gap': '12px',
-  'tx-leadin-gap': '16px',
-  'tx-heading-gap': '20px',
-  'tx-after-heading': '8px',
-  'tx-list-gap': '6px',
+  // The vertical scale of a reply (UI overhaul, tightened by 0.7 on 2026-12-25, ratios kept): 4 between list items, 8 between blocks, 11 before a bold lead-in
+  // line, 14 before a heading and 6 after it.
+  'tx-para-gap': '8px',
+  'tx-leadin-gap': '11px',
+  'tx-heading-gap': '14px',
+  'tx-after-heading': '6px',
+  'tx-list-gap': '4px',
   // A list's text starts where a tool row's text does, so markers and status dots share one gutter.
   'tx-list-indent': '20px',
   'tx-bubble-pad-x': '12px',
@@ -132,12 +134,14 @@ const SIZES = Object.freeze({
   'tx-slash-weight': '600',
   // Inline code and file chips keep the normal weight inside bold text, headings and table heads (owner, 2026-12-22).
   'tx-inline-code-weight': '400',
-  'tx-reply-gap': '12px',
-  'tx-group-gap': '8px',
-  'tx-turn-gap': '48px',
-  // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
+  // Reply 8 and turn 32 (0.7 of 12 and 48). A quiet row (tool group, notice) is a 24 high target around a 13 px line, 4.75 of room above and below its
+  // text: 6 to the text around it shows the same space as 8 between two paragraphs (about 12.5 from text to text).
+  'tx-reply-gap': '8px',
+  'tx-group-gap': '6px',
+  'tx-turn-gap': '32px',
+  // A user bubble right after another one (no measured value, ours): 7, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
   // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
-  'tx-user-gap': '10px',
+  'tx-user-gap': '7px',
   'tx-note-line': '14px',
   'tx-note-gap': '4px',
   // Space before a chip's thumbnail, so the picture sits inside the chip's fill and not on its edge.
@@ -162,7 +166,7 @@ const SIZES = Object.freeze({
   'tx-table-radius': '7px',
   'tx-code-radius': '8px',
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
-  'tx-cell-pad-y': '4px',
+  'tx-cell-pad-y': '3px',
   'tx-cell-min-width': '3ch',
   'tx-cell-path-width': '20ch',
   // Inline code chip, N-84 (spec-diff3): 3.9 CSS px from the fill edge to the glyph ink on both sides; with the 1 px border and the glyph's side bearing that is 2 of padding,
@@ -183,7 +187,7 @@ const SIZES = Object.freeze({
   'tx-mention-pad-y': '1.3px',
   // Inline code chip height (LC-040), the th row of a table (LC-268: 27.2 high), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
-  'tx-th-pad-y': '3.4px',
+  'tx-th-pad-y': '2.4px',
   'tx-bubble-max': '85%',
   // 20, 17 and 15 on the 14 px body (UI overhaul).
   'tx-heading-xl': '1.43em',
@@ -206,8 +210,9 @@ const SIZES = Object.freeze({
   'dock-floor': '125px',
   'hdr-layer': '4',
   'dock-layer': '3',
-  'tx-table-after-gap': '12px',
-  'tx-group-height': '29px',
+  'tx-table-after-gap': '8px',
+  // Quiet rows (2026-12-25): a group header, a tool row and an agent row are each one click target high (target-min), so a run of rows keeps close to the text pitch.
+  'tx-group-height': '24px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
   'tx-group-rows-gap': '1px',
@@ -218,8 +223,8 @@ const SIZES = Object.freeze({
   'tx-chevron-gap': '6px',
   'tx-chevron-gap-text': '10px',
   'tx-chevron-inset': '4px',
-  'tx-row-pitch': '31px',
-  'tx-agent-pitch': '25.6px',
+  'tx-row-pitch': '24px',
+  'tx-agent-pitch': '24px',
   'tx-agent-mark': '12px',
   'tx-dot': '8px',
   'tx-dot-center': '22.6px',
@@ -270,8 +275,8 @@ const SIZES = Object.freeze({
   'tx-working-elapsed-slot': '8ch',
   'tx-working-dot': '4px',
   'tx-working-dot-dim': '0.5',
-  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text, 10 above and below.
-  'tx-system-pad': '10px',
+  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text; a notice is a quiet row (tx-group-gap above it), the compacting row keeps 7 above and below.
+  'tx-system-pad': '7px',
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',

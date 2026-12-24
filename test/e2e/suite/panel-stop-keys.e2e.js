@@ -18,6 +18,7 @@ const COMMAND_MENU = { key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifi
 const STOP_BOUND_MS = 15000;
 // The input channel opens its terminal (about 1 s) before it writes: a test that shows no Esc was written outwaits it.
 const NO_WRITE_MS = 2500;
+const FOCUS_NOTE_MS = 300;
 
 /** One real key press on the workbench page: the browser hands it to whatever has the focus, a webview frame included. */
 async function keyboard(event) {
@@ -110,6 +111,24 @@ describe('Chat panel: Esc stops the turn from anywhere in the tab', needs('e2', 
     await stopped(page);
   });
 
+  it('from the tab title in the editor tabs', async () => {
+    const focused = await session.cdp().evaluate(() => {
+      const tab = document.querySelector('.editor-group-container.active .tabs-container .tab.active');
+      if (!tab) return false;
+      tab.focus();
+      return document.activeElement === tab;
+    });
+    assert.equal(focused, true, 'the active tab title has the focus');
+    // The page tells the host that it lost the focus (panel.focus); a person's next key comes later than this.
+    await waitPast(FOCUS_NOTE_MS, 'the page tells the host it lost the focus');
+    await keyboard(ESCAPE);
+    await stopped(page).catch(async (err) => {
+      // Tells a keybinding that did not fire from a command that does not reach the page.
+      await vscode.commands.executeCommand('familiar.panel.escape');
+      const direct = await waitFor('the Esc of the command', () => escapes() >= 1, { timeoutMs: STOP_BOUND_MS }).then(() => 'works', () => 'fails too');
+      throw new Error(`${err.message}; the command run directly ${direct}`);
+    });
+  });
   it('right after the tab is revealed again (its page is drawn anew), with no click in it', async () => {
     await vscode.commands.executeCommand('workbench.action.files.newUntitledFile');
     await waitFor('the text editor to have the focus', () => session.cdp().evaluate(() => Boolean(document.activeElement && document.activeElement.closest('.monaco-editor'))));
@@ -121,22 +140,6 @@ describe('Chat panel: Esc stops the turn from anywhere in the tab', needs('e2', 
     await stopped(page);
   });
 
-  it('from the tab title in the editor tabs', async () => {
-    const focused = await session.cdp().evaluate(() => {
-      const tab = document.querySelector('.editor-group-container.active .tabs-container .tab.active');
-      if (!tab) return false;
-      tab.focus();
-      return document.activeElement === tab;
-    });
-    assert.equal(focused, true, 'the active tab title has the focus');
-    await keyboard(ESCAPE);
-    await stopped(page).catch(async (err) => {
-      // Tells a keybinding that did not fire from a command that does not reach the page.
-      await vscode.commands.executeCommand('familiar.panel.escape');
-      const direct = await waitFor('the Esc of the command', () => escapes() >= 1, { timeoutMs: STOP_BOUND_MS }).then(() => 'works', () => 'fails too');
-      throw new Error(`${err.message}; the command run directly ${direct}`);
-    });
-  });
 });
 
 describe('Chat panel: Esc twice on an idle session with an empty box opens /rewind', needs('e2', 'e3', 'e4'), () => {

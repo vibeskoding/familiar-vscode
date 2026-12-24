@@ -60,7 +60,7 @@ test('the default keybindings: Find (Ctrl+F, Cmd+F on a Mac) for History, and Es
   }, {
     // Esc of every other place keeps its job: a quick pick, a notification, a text editor, a view, a field, the webview's find.
     command: 'familiar.panel.escape', key: 'escape',
-    when: "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationToastsVisible && !notificationCenterVisible && !webviewFindWidgetVisible",
+    when: "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationCenterVisible && !webviewFindWidgetVisible",
   }]);
   assert.equal(contributes.menus.commandPalette.find((e) => e.command === 'familiar.panel.escape').when, 'false', 'a key, not a palette command');
   // VS Code's own find widget would answer the same key on top of History.

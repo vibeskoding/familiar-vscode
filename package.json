@@ -194,7 +194,7 @@
       {
         "command": "familiar.panel.escape",
         "key": "escape",
-        "when": "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationToastsVisible && !notificationCenterVisible && !webviewFindWidgetVisible"
+        "when": "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationCenterVisible && !webviewFindWidgetVisible"
       }
     ],
     "commands": [

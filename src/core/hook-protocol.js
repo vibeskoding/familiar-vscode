@@ -31,7 +31,7 @@ const CARD_ID = /^\d{10,20}-\d{1,10}$/;
 const TOOL_NAME_CHARS = 200;
 const MODE_CHARS = 40;
 const AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-/** The id of the tool call a request is about, when the CLI sends it (it is evidence about that one call, hook-asked.js). */
+/** The id of the tool call a request is about, if a CLI sends it (2.1.357 does not, checked 2026-12-25; hook-asked.js binds by call instead). */
 const TOOL_USE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const EVENT_NAMES = Object.freeze(['PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const EVENT_WHATS = Object.freeze(['request', 'end', 'state']);

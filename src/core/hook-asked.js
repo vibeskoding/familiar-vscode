@@ -4,7 +4,9 @@
 // (`decided`) runs, and a call whose hook ended without a decision (`undecided`: its wait ran out, it was cancelled or lost) is now asked in
 // the CLI's own dialog. The evidence only ever NAMES a call; it never hides one (security review KN-1: a hook that failed, an identical
 // earlier call or a record that was pushed out make it ambiguous). A request that carries the call's `tool_use_id` is evidence about that call
-// alone; one without it is matched by tool and input, which identical calls share. Bounded: at most MAX_ASKED requests, decided ones go first.
+// alone. CLI 2.1.357 sends none (checked live 2026-12-25: the PermissionRequest input has no `tool_use_id`, PreToolUse has one), so a
+// request is bound to its call by `bindable`: the ONE open call of the same agent with the same tool and input; twins bind nothing. One
+// without a call is matched by tool and input, which identical calls share. Bounded: at most MAX_ASKED requests, decided ones go first.
 const { fingerprint } = require('./pending-call');
 
 const MAX_ASKED = 512;
@@ -22,6 +24,7 @@ class HookAsked {
     if (typeof id !== 'string' || !request || typeof request.sessionId !== 'string' || typeof request.toolName !== 'string') return;
     if (this.byId.has(id)) return;
     const record = { sessionId: request.sessionId.toLowerCase(), fingerprint: fingerprint(request.toolName, request.toolInput || {}), outcome: OUTCOMES.open };
+    if (typeof request.agentId === 'string') record.agentId = request.agentId;
     if (typeof request.toolUseId === 'string') record.toolUseId = request.toolUseId;
     this.byId.set(id, record);
     if (this.byId.size > this.max) this.evict();
@@ -42,6 +45,24 @@ class HookAsked {
   ended(id, reason) {
     const found = this.byId.get(id);
     if (found) found.outcome = reason === 'decided' ? OUTCOMES.decided : OUTCOMES.undecided;
+  }
+
+  /**
+   * Bind the requests of `sessionId` that name no call yet to their call among `calls` (the session's open calls, sub-agents' included, from a
+   * complete read): a request binds only when exactly one open call of its own agent has its tool and input and no other request holds that
+   * call. Anything else binds nothing (fails closed). O(kept x calls).
+   */
+  bind(sessionId, calls) {
+    if (!Array.isArray(calls)) return;
+    const records = this.recordsOf(sessionId);
+    const held = new Set(records.map((r) => r.toolUseId).filter(Boolean));
+    for (const record of records) {
+      if (record.toolUseId) continue;
+      const same = calls.filter((c) => c && c.fingerprint === record.fingerprint && (c.agentId || undefined) === record.agentId);
+      if (same.length !== 1 || held.has(same[0].id)) continue;
+      record.toolUseId = same[0].id;
+      held.add(same[0].id);
+    }
   }
 
   /** The records of `sessionId`, oldest first. O(kept). */

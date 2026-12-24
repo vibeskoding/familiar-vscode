@@ -131,3 +131,24 @@ test('the user\'s own settings and state file that lead to a share are not follo
   assert.deepEqual(await data.mcpServers(f.at), []);
   assert.deepEqual(f.evil(), []);
 });
+
+test('a project MCP server carries its approval: rejected beats every approval, then enable-all or the named list, else not approved yet; others carry none', async () => {
+  const root = tempDir('test-command-data-mcp-');
+  const configDir = path.join(root, 'config');
+  const cwd = path.join(root, 'work');
+  const local = path.join(cwd, '.claude', 'settings.local.json');
+  write(path.join(configDir, 'settings.json'), { enabledMcpjsonServers: ['both', 'named', 42], disabledMcpjsonServers: ['both'] });
+  write(path.join(configDir, '.claude.json'), { mcpServers: { mine: { command: 'x' } } });
+  write(path.join(cwd, '.mcp.json'), { mcpServers: { both: { command: 'a' }, named: { command: 'b' }, waiting: { command: 'c' }, 'Ünïcode': { command: 'd' } } });
+  write(local, { disabledMcpjsonServers: 'not a list' });
+  const at = { configDir, cwd, trusted: true };
+  const approvals = async (files) => (await data.mcpServers({ ...at, files })).map((s) => [s.name, s.approval]);
+  assert.deepEqual(await approvals(await data.settingsFiles(at)), [['mine', undefined], ['both', 'rejected'], ['named', 'approved'], ['waiting', 'pending'], ['Ünïcode', 'pending']]);
+  // Only `true` approves every server, and a rejection still wins.
+  write(local, { enableAllProjectMcpServers: 'true' });
+  assert.deepEqual((await approvals(await data.settingsFiles(at))).map(([, a]) => a), [undefined, 'rejected', 'approved', 'pending', 'pending']);
+  write(local, { enableAllProjectMcpServers: true });
+  assert.deepEqual((await approvals(await data.settingsFiles(at))).map(([, a]) => a), [undefined, 'rejected', 'approved', 'approved', 'approved']);
+  // Without the settings files nothing is approved: the CLI's dialog decides.
+  assert.deepEqual((await approvals(undefined)).map(([, a]) => a), [undefined, 'pending', 'pending', 'pending', 'pending']);
+});

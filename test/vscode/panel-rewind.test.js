@@ -118,8 +118,10 @@ test('typed /rewind lists the messages, newest first; a pick asks the same confi
     panel.send({ v: 1, type: 'command.run', name: 'rewind' });
     await waitFor(() => panel.got('command.view').length, 'the list');
     const [view] = panel.got('command.view');
-    assert.deepEqual(view.sections[0].rows.map((r) => r.label), ['second', 'first']);
-    panel.send({ v: 1, type: 'command.act', seq: view.seq, id: view.sections[0].rows[1].action });
+    // The current point leads the list and is not a target; the messages follow with their numbers.
+    assert.deepEqual(view.sections[0].rows.map((r) => [r.label, r.n, r.current]), [['Now', undefined, true], ['second', 2, undefined], ['first', 1, undefined]]);
+    assert.equal(view.sections[0].rows[0].action, undefined);
+    panel.send({ v: 1, type: 'command.act', seq: view.seq, id: view.sections[0].rows[2].action });
     await waitFor(() => panel.got('transcript.rewindAsk').length, 'the question');
     assert.deepEqual([panel.got('transcript.rewindAsk')[0].epoch, panel.got('transcript.rewindAsk')[0].text], [epoch, 'first']);
     assert.equal(input.calls.length, 0);

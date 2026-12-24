@@ -142,7 +142,7 @@
   padding-bottom: var(--familiar-tx-end-clear);
 }
 
-/* The rows layer is moved by one transform. Never add will-change here (render spike R5). */
+/* The rows layer is moved by its `top` (list.js): sticky headers inside it need its real position. Never add will-change here (render spike R5). */
 .tx-rows {
   position: absolute;
   inset-inline: 0;

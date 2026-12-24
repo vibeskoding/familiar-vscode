@@ -251,7 +251,8 @@ class VirtualList {
     for (const el of fresh) this.settle(el);
     let seen = top + this.measure(order, first, firstVisible);
     this.watch(order);
-    this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
+    // Placed by `top`, not a transform: a sticky header inside a row is placed from the layout position, which a transform does not change.
+    this.rows.style.top = `${this.fen.prefix(first)}px`;
     this.spacer.style.height = `${this.fen.total}px`;
     // The view's position is read again only when this pass moved it past what is known: a read after the writes above forces a layout of its own.
     const moved = this.holdItem() | this.followArrival();

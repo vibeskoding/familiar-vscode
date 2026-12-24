@@ -243,6 +243,62 @@ test('shell commands, flags, strings, variables, literals and builtins are each 
   }
 });
 
+/** A conversation long enough that the list holds only part of it and has moved its rows, ending in an email card and a code block. */
+function longTurns(lines) {
+  const t = new Transcript();
+  for (let n = 0; n < 60; n += 1) {
+    t.user(`question ${n}`);
+    t.text(`Answer ${n}.\n\nMore of answer ${n}.`);
+  }
+  t.user('write the email and the command');
+  const body = Array.from({ length: lines }, (_, i) => `Line ${i} of the letter.`);
+  t.text(['Draft:', '', '```email', 'Subject: Done', '', 'Hi team,', '', ...body, '', 'Salam', '```', '', 'Command:', '', '```bash', ...body.map((_, i) => `echo ${i}`), '```', '', 'After.', '', ...Array.from({ length: 30 }, (_, i) => `Paragraph ${i}.\n`)].join('\n'));
+  return t;
+}
+
+/** Where the header of `selector` is, against its block, the view and the pinned prompt. */
+const HEADER = (selector) => `(() => { const f = document.querySelector('${selector}'); const r = (e) => e.getBoundingClientRect(); const pinned = document.querySelector('.tx-pinned');
+  const bar = !pinned.hidden && pinned.querySelector('.pinned-bar');
+  return { head: r(f.querySelector('.code-head')).top - r(f).top, under: r(f.querySelector('.code-head')).top - (bar ? r(bar).bottom : r(document.getElementById('tx-scroller')).top), below: r(f).bottom - r(f.querySelector('.code-head')).bottom, pinned: Boolean(bar), shifted: r(document.getElementById('tx-rows')).top - r(document.querySelector('.tx-spacer')).top > 1000 }; })()`;
+/** Put the top of `selector` this far under the top of the view (negative: above it). */
+const PLACE = (selector, at) => `(() => { const s = document.getElementById('tx-scroller'); s.scrollTop += document.querySelector('${selector}').getBoundingClientRect().top - s.getBoundingClientRect().top - (${at}); return true; })()`;
+
+for (const [kind, lines] of [['short', 1], ['tall', 25]]) {
+  test(`${kind} document card and code block far down a long chat: the header is at the top of its block, with and without the pinned prompt`, { skip }, async () => {
+    const file = path.join(tempDir('test-codeblock-'), 's.jsonl');
+    fs.writeFileSync(file, longTurns(lines).text_());
+    const stand = new StandIn({ file });
+    const page = await browser.openPage(chrome, server, { width: 800, height: 600, theme: 'vscode-dark' });
+    page.onMessage = stand.attach(page);
+    try {
+      await browser.load(page);
+      await page.waitFor("document.querySelector('figure.doc') && document.querySelector('figure.code')", { what: 'the blocks' });
+      for (const selector of ['figure.doc', 'figure.code']) {
+        // In the middle of the view: nothing covers the block's top, so its header is there.
+        await page.evaluate(PLACE(selector, 200));
+        await new Promise((r) => setTimeout(r, 150));
+        const free = await page.evaluate(HEADER(selector));
+        assert.equal(free.shifted, true, 'the list has moved its rows');
+        assert.ok(Math.abs(free.head) <= 1.5, `${selector} free: ${JSON.stringify(free)}`);
+        // Its top just above the view, under the pinned prompt: a tall block keeps its header below the prompt, a short one keeps it at its own top.
+        await page.evaluate(PLACE(selector, -20));
+        await new Promise((r) => setTimeout(r, 150));
+        const past = await page.evaluate(HEADER(selector));
+        if (kind === 'short') assert.ok(Math.abs(past.head) <= 1.5, `${selector} short: ${JSON.stringify(past)}`);
+        else assert.ok(past.under >= -1 && past.under <= 40 && past.below >= -0.5 && past.head > 1.5, `${selector} stuck: ${JSON.stringify(past)}`);
+      }
+      // At the end of the conversation the prompt of this turn may be in view and nothing is pinned.
+      await page.evaluate(PLACE('figure.doc', 120));
+      await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); const u = [...document.querySelectorAll('.tx-item.user')].pop(); s.scrollTop += u.getBoundingClientRect().top - s.getBoundingClientRect().top - 40; return true; })()");
+      await new Promise((r) => setTimeout(r, 150));
+      const own = await page.evaluate(HEADER('figure.doc'));
+      assert.ok(Math.abs(own.head) <= 1.5, `with the prompt itself in view: ${JSON.stringify(own)}`);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
 test('all 24 languages are highlighted, and every token colour reads on the block in dark, light and high contrast', { skip }, async () => {
   assert.deepEqual(Object.keys(SAMPLES).sort(), [...LANGUAGES].sort());
   const markdown = LANGUAGES.map((name) => `\`\`\`${name}\n${SAMPLES[name]}\n\`\`\``).join('\n\n');

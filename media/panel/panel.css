@@ -684,15 +684,20 @@ body:has(#cmp-box[data-drop="true"]) {
   display: flex;
   box-sizing: border-box;
   height: var(--familiar-bm-scope-height);
-  margin-block: calc((var(--familiar-bm-scope-row) - var(--familiar-bm-scope-height)) / 2);
+  margin-block: var(--familiar-bm-scope-gap);
   margin-inline: var(--familiar-bm-row-inset-start) var(--familiar-bm-row-inset-end);
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-bm-row-radius);
   overflow: hidden;
 }
 
+/* The segmented control of docs/ui-standard.md: the current scope is marked by a check before its label in the title colour, never a fill. */
 .bm-seg {
   flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--familiar-ui-space-s);
   min-width: 0;
   padding: 0;
   border: 0;
@@ -700,7 +705,26 @@ body:has(#cmp-box[data-drop="true"]) {
   color: var(--familiar-muted);
   font: inherit;
   font-size: var(--familiar-bm-small-size);
+  line-height: var(--familiar-ui-small-line);
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.bm-seg-check {
+  display: none;
+  flex: none;
+}
+
+.bm-seg-check .icon {
+  display: block;
+  width: var(--familiar-bm-small-size);
+  height: var(--familiar-bm-small-size);
+}
+
+.bm-seg-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bm-seg + .bm-seg {
@@ -708,8 +732,11 @@ body:has(#cmp-box[data-drop="true"]) {
 }
 
 .bm-seg[aria-checked="true"] {
-  background: var(--familiar-pressed);
   color: var(--familiar-fg);
+}
+
+.bm-seg[aria-checked="true"] .bm-seg-check {
+  display: inline-flex;
 }
 
 .bm-seg:hover:not([aria-checked="true"]) {
@@ -845,8 +872,8 @@ body:has(#cmp-box[data-drop="true"]) {
   padding-inline: var(--familiar-bm-button-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-bm-button-radius);
-  background: transparent;
-  color: var(--familiar-fg);
+  background: var(--familiar-bm-button-bg);
+  color: var(--familiar-bm-button-fg);
   font: inherit;
   cursor: pointer;
 }
@@ -857,13 +884,13 @@ body:has(#cmp-box[data-drop="true"]) {
 
 .bm-show:hover,
 .bm-show-all:hover {
-  background: var(--familiar-hover);
+  background: var(--familiar-bm-button-hover);
 }
 
 .bm-show[aria-disabled="true"] {
   opacity: var(--familiar-disabled-opacity);
   cursor: default;
-  background: transparent;
+  background: var(--familiar-bm-button-bg);
 }
 
 .bm-seg:focus-visible,

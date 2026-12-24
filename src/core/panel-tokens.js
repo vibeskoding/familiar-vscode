@@ -51,6 +51,8 @@ const SIZES = Object.freeze({
   'ui-check': '16px',
   'ui-chip-height': '18px',
   'ui-chip-pad-x': '6px',
+  // The tint of a chip or tag: its colour at 10 % over the surface.
+  'ui-chip-tint': '10%',
   // Rows: one line 28 (the body line + 4 + 4, so it follows familiar.chatLineHeight), two lines 44; a row's highlight 6 in from both edges (the 5 px scrollbar gutter kept on both edges plus 1) and its
   // text 6 further in, so 12 from the edge; the rail of a timeline 8 from the numbers and 8 from the text.
   'ui-row-inset': '6px',
@@ -114,9 +116,10 @@ const SIZES = Object.freeze({
   'scrollbar-radius': '3px',
   'pane-body-pad': '12px',
   // ---- E7b ---- Bookmarks pane body: the scope toggle (LC-170), list rows (LC-122, LC-123, LC-171), the list region height (LC-126:
-  // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). Row insets are 9.5 left, 13 right.
-  'bm-scope-row': '36px',
-  'bm-scope-height': '24px',
+  // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). The scope toggle and the buttons follow docs/ui-standard.md section 4.
+  // The scope toggle: the segmented control of docs/ui-standard.md, 26 high (it was 24 in a 36 row), 4 above and below it.
+  'bm-scope-height': 'var(--familiar-ui-control-height)',
+  'bm-scope-gap': 'var(--familiar-ui-space-s)',
   'bm-small-size': '12px',
   // Rows 6 from both edges of the pane with their text 12 in, 28 high on the 32 pitch (docs/ui-standard.md: equal insets; it was 9.5 and 13).
   'bm-row-inset-start': 'var(--familiar-ui-row-inset)',
@@ -130,9 +133,10 @@ const SIZES = Object.freeze({
   'bm-list-max': '160px',
   'bm-twoline-list-max': '192px',
   'bm-divider-gap': '13px',
-  'bm-button-height': '24px',
-  'bm-button-pad-x': '10px',
-  'bm-button-radius': '4px',
+  // Show in session and Show all sessions: the secondary button of docs/ui-standard.md (it was 24 high, 10 at the sides, no fill).
+  'bm-button-height': 'var(--familiar-ui-control-height)',
+  'bm-button-pad-x': 'var(--familiar-ui-button-pad-x)',
+  'bm-button-radius': 'var(--familiar-ui-control-radius)',
   'bm-undo-height': '28px',
   'bm-empty-gap': '12px',
   // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
@@ -458,6 +462,10 @@ const COLOURS = Object.freeze({
   'rpt-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
   'rpt-primary-bg': 'var(--vscode-button-background)',
   'rpt-primary-fg': 'var(--vscode-button-foreground)',
+  // The secondary button of the Bookmarks pane (docs/ui-standard.md section 4).
+  'bm-button-bg': 'var(--vscode-button-secondaryBackground)',
+  'bm-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
+  'bm-button-hover': 'var(--vscode-button-secondaryHoverBackground)',
   'rpt-contrast': 'var(--vscode-contrastBorder, var(--vscode-button-background))',
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours

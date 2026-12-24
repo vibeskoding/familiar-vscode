@@ -35,9 +35,11 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
   const nodes = new Map();
 
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+  // Each segment: the check (drawn only on the current one, by the stylesheet) and its label.
+  const segment = (scope) => h('button', { type: 'button', class: 'bm-seg', role: 'radio', 'data-scope': scope }, markup(h('span', { class: 'bm-seg-check', 'aria-hidden': 'true' }), svg('check')), h('span', { class: 'bm-seg-label' }));
   const segs = {
-    this: h('button', { type: 'button', class: 'bm-seg', role: 'radio', 'data-scope': 'this' }),
-    all: h('button', { type: 'button', class: 'bm-seg', role: 'radio', 'data-scope': 'all' }),
+    this: segment('this'),
+    all: segment('all'),
   };
   const scopeBar = h('div', { class: 'bm-scope', role: 'radiogroup' }, segs.this, segs.all);
   const list = h('div', { class: 'bm-list', role: 'listbox' });
@@ -55,8 +57,8 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
   const selectedRow = () => ui.rows.find((r) => r.ref === ui.selected);
 
   function relabel() {
-    segs.this.textContent = t('bm.scope.this');
-    segs.all.textContent = t('bm.scope.all');
+    segs.this.querySelector('.bm-seg-label').textContent = t('bm.scope.this');
+    segs.all.querySelector('.bm-seg-label').textContent = t('bm.scope.all');
     scopeBar.setAttribute('aria-label', t('bm.scope.aria'));
     list.setAttribute('aria-label', t(ui.scope === 'all' ? 'bm.list.aria.all' : 'bm.list.aria'));
     show.textContent = t('bm.show');

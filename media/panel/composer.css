@@ -84,7 +84,7 @@ body.vscode-high-contrast .cmp-box {
 .cmp-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--familiar-cmp-pop-gap);
+  gap: var(--familiar-ui-space-s);
   padding: var(--familiar-cmp-chips-top) var(--familiar-cmp-pad-x) var(--familiar-cmp-chips-bottom);
   /* No limit on the number of chips: past half the box's own height cap the row scrolls, so the text stays in view. */
   max-height: calc(var(--familiar-cmp-max-height) / 2);
@@ -98,10 +98,11 @@ body.vscode-high-contrast .cmp-box {
   box-sizing: border-box;
   max-width: 100%;
   height: var(--familiar-cmp-chip-height);
-  padding: 0 var(--familiar-cmp-chip-pad);
+  padding: 0 var(--familiar-ui-chip-pad-x);
   border-radius: var(--familiar-cmp-chip-radius);
-  background: var(--familiar-cmp-chip-bg);
+  background: color-mix(in srgb, var(--familiar-fg) var(--familiar-ui-chip-tint), transparent);
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .cmp-chip-item .cmp-chip-name {
@@ -232,7 +233,7 @@ body.vscode-high-contrast .cmp-box {
   color: var(--familiar-cmp-error);
 }
 
-/* Footer: 26 high, items 8 apart, the right group last; it never wraps (FC-CMP-11). */
+/* Footer: 26 high, items 8 apart, the right group last, 5 from the box's left, right and bottom edges; it never wraps (FC-CMP-11). */
 .cmp-footer {
   display: flex;
   align-items: center;
@@ -264,6 +265,7 @@ body.vscode-high-contrast .cmp-box {
   color: var(--familiar-icon);
   font-family: inherit;
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
   cursor: pointer;
 }
 
@@ -396,6 +398,7 @@ body.vscode-high-contrast .cmp-box {
   gap: var(--familiar-cmp-pop-gap);
   color: var(--familiar-icon);
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .cmp-clock[data-state="cooling"] .cmp-clock-text,
@@ -472,7 +475,7 @@ body.vscode-high-contrast .cmp-box {
   fill-opacity: 0.4;
 }
 
-/* Send, queue and stop: 26 square, radius 6 (LC-081 to LC-083). */
+/* Send, queue and stop: 26 square, the control radius 4 (LC-081 to LC-083 measured 6; docs/ui-standard.md section 4). */
 .cmp-action {
   width: var(--familiar-cmp-action-size);
   height: var(--familiar-cmp-action-size);
@@ -1726,10 +1729,11 @@ body.vscode-high-contrast .cmp-box {
 }
 
 .qi-file {
-  padding: 0 var(--familiar-cmp-chip-pad);
+  padding: 0 var(--familiar-ui-chip-pad-x);
   border-radius: var(--familiar-cmp-chip-radius);
-  background: var(--familiar-cmp-chip-bg);
+  background: color-mix(in srgb, var(--familiar-fg) var(--familiar-ui-chip-tint), transparent);
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .qi-buttons {

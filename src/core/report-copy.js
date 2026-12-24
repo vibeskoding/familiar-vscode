@@ -3,7 +3,7 @@
 const COPY = Object.freeze({
   title: 'Report Issue',
   close: 'Close',
-  intro: 'Familiar sends nothing. A GitHub page opens with this report; you read it and submit it with your own account. Writing is optional.',
+  intro: 'Nothing is sent until you submit it on GitHub yourself.',
   problem: 'Problem Familiar recorded',
   problemNone: 'None of these',
   clear: 'Clear list',

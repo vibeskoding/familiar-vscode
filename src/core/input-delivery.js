@@ -1,9 +1,10 @@
 'use strict';
-// The delivery state of a message typed in the panel (no `vscode` import; FC-TRN-21, parity row P2-302): Sending, Queued, Sent or Not
-// sent. A pure state machine: the caller feeds it what it saw (`written`, `seen`, `failed`, `tick`) and it reports each change through
-// `onChange(clientId, state)`. It never sends anything itself, so a Retry that arrives after the message showed up cannot send twice.
+// The delivery state of a message typed in the panel (no `vscode` import; FC-TRN-21, parity row P2-302): Sending, Queued, Sent, Not
+// sent, or Unrecorded (a command the CLI took and keeps no record of). A pure state machine: the caller feeds it what it saw (`written`,
+// `seen`, `failed`, `tick`) and it reports each change through `onChange(clientId, state)`. It never sends anything itself, so a Retry
+// that arrives after the message showed up cannot send twice.
 
-const STATES = Object.freeze({ SENDING: 'sending', QUEUED: 'queued', SENT: 'sent', FAILED: 'failed' });
+const STATES = Object.freeze({ SENDING: 'sending', QUEUED: 'queued', SENT: 'sent', UNRECORDED: 'unrecorded', FAILED: 'failed' });
 /** A message still Sending after this long without showing in the transcript becomes Not sent. */
 const SENDING_TIMEOUT_MS = 15000;
 /**
@@ -55,6 +56,17 @@ class DeliveryTracker {
     const item = this.items.get(clientId);
     if (!item) return;
     this.set(item, STATES.SENT);
+    this.items.delete(clientId);
+  }
+
+  /**
+   * The CLI took it and its transcript will never show it: a command it ran at once in the middle of a turn, or one that left its queue at the end
+   * of the turn without a record. Settled like Sent (never Retry: a second write would run the command twice), in its own state so the page says so.
+   */
+  unrecorded(clientId) {
+    const item = this.items.get(clientId);
+    if (!item) return;
+    this.set(item, STATES.UNRECORDED);
     this.items.delete(clientId);
   }
 

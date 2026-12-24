@@ -49,6 +49,45 @@ function take(left, source) {
   return inside;
 }
 
+/**
+ * What the CLI did with command `text`, written at `sentAt` while a turn ran, as its transcript `records` tell it: `record` (it ran the command and
+ * wrote the command's own record), `queued` (its queue entry: the command runs when the turn ends), or undefined (neither, yet). A command the CLI
+ * runs at once in the middle of a turn (/rename, /color and the like) leaves neither: /rename wrote only a `custom-title` record, which has no
+ * time stamp, and a meta reminder at the end of the turn (CLI 2.1.357, 2026-12-25). A shell input (`!cmd`) may be queued with or without its `!`.
+ * O(records).
+ */
+function commandFate(records, text, sentAt) {
+  const key = commandKey(text);
+  if (!key) return undefined;
+  const queuedAs = new Set([key, key.replace(/^!/, '')]);
+  let fate;
+  for (const record of records) {
+    if (!(Date.parse(record && record.timestamp) >= sentAt - EARLY_STAMP_MS)) continue;
+    const source = fromRecord(record);
+    if (source && source.command && source.says === key) return 'record';
+    if (queuedAs.has(probes.queuedText(record))) fate = 'queued';
+  }
+  return fate;
+}
+
+/**
+ * The items of `left` (`[{ id, text, sentAt }]`) that `record` holds, taken out of it: a prompt that says their text (one record can hold several:
+ * the CLI joins queued messages), or the CLI's own record of a command as typed. Only a record stamped at or after an item's send counts. For the
+ * scan of a whole transcript after a reload, where no oldest-left fallback may apply. O(left).
+ */
+function heldBy(record, left) {
+  const source = fromRecord(record);
+  const found = [];
+  if (!source || !source.says) return found;
+  for (let at = left.length - 1; at >= 0; at -= 1) {
+    const item = left[at];
+    const command = commandKey(item.text);
+    const hit = source.command ? command === source.says : !command && probes.matchKey(item.text) && source.says.includes(probes.matchKey(item.text));
+    if (hit && source.at >= item.sentAt) found.push(...left.splice(at, 1));
+  }
+  return found;
+}
+
 class Claims {
   constructor() {
     this.used = new Set();
@@ -84,4 +123,4 @@ class Claims {
   }
 }
 
-module.exports = { Claims, fromRecord, fromItem, commandKey, EARLY_STAMP_MS };
+module.exports = { Claims, fromRecord, fromItem, commandKey, commandFate, heldBy, EARLY_STAMP_MS };

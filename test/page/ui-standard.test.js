@@ -1,8 +1,8 @@
 'use strict';
 // The UI standard (docs/ui-standard.md) measured in the real page at 320 and 600 px, dark: one mono size and line on every code surface, equal left
 // and right insets in the dialogs and popovers with and without a scrollbar, the /rewind rail 8 from the numbers and 8 from the text, a section
-// heading with room under it and no divider, and the title row and controls of Manage Directory and Report Issue. Skipped, with the reason, when no
-// browser is found.
+// heading with room under it and no divider, the title row and controls of Manage Directory and Report Issue, the composer's chips and footer, the
+// Bookmarks scope toggle and buttons, and the one-line /rewind subtitle and Report Issue intro at 600. Skipped, with the reason, when no browser is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -15,6 +15,8 @@ const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const { composerSession } = require('../support/composer-session');
 const protocol = require('../../src/core/panel-protocol');
+const { COPY: COMPOSER_COPY } = require('../../src/core/composer-copy');
+const { COPY: REPORT_COPY } = require('../../src/core/report-copy');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -22,6 +24,8 @@ browser.requireBrowser(test, executable);
 const THEME = { ...DARK, '--vscode-textCodeBlock-background': '#2b2b2b', '--vscode-editor-font-size': '14px', '--vscode-button-secondaryBackground': '#313131', '--vscode-button-secondaryForeground': '#cccccc' };
 /** The mono line of the standard and the tolerance of a measured inset (half a pixel of layout rounding). */
 const MONO_LINE = '18px';
+const SMALL = ['12px', '16px'];
+const PNG_8X4 = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAQ0lEQVR4nA3LQQHAQAwCQZxEClIiBSm3TpASK+38RxIjLFZEPFFxQjJjbNbEPFNzRgoTHDYkvNBw+UeZ4rIl5ZWWKx+03y3N8IcT5wAAAABJRU5ErkJggg==';
 const EPS = 0.5;
 let chrome;
 let server;
@@ -75,12 +79,16 @@ const INSETS = `(root, rows) => { const d = document.querySelector(root); const 
   const l = r.left + parseFloat(s.borderLeftWidth); const e = r.right - parseFloat(s.borderRightWidth);
   return [...d.querySelectorAll(rows)].filter((n) => n.getClientRects().length).map((n) => { const b = n.getBoundingClientRect(); return [Math.round((b.left - l) * 10) / 10, Math.round((e - b.right) * 10) / 10]; }); }`;
 const insets = (page, root, rows) => page.evaluate(`(${INSETS})(${JSON.stringify(root)}, ${JSON.stringify(rows)})`);
+/** The number of lines `node` (a selector, or the first node whose text is `text`) is drawn on, with its size and line. */
+const LINES = `(q, text) => { const n = text ? [...document.querySelectorAll(q)].find((e) => e.textContent === text) : document.querySelector(q); const s = getComputedStyle(n);
+  return { lines: Math.round(n.getBoundingClientRect().height / parseFloat(s.lineHeight)), role: [s.fontSize, s.lineHeight] }; }`;
+const lines = (page, q, text) => page.evaluate(`(${LINES})(${JSON.stringify(q)}, ${JSON.stringify(text || '')})`);
 const equal = (pairs, what) => {
   assert.ok(pairs.length > 0, `${what}: rows to measure`);
   for (const [l, r] of pairs) assert.ok(Math.abs(l - r) <= EPS, `${what}: left ${l} and right ${r} differ`);
 };
 const rewindView = (rows) => ({
-  type: 'command.view', seq: 3, title: '/rewind', heading: 'Rewind', icon: 'cv-rewind', note: 'Pick the message to go back to',
+  type: 'command.view', seq: 3, title: '/rewind', heading: 'Rewind', icon: 'cv-rewind', note: COMPOSER_COPY['cmd.rewind.pick'],
   sections: [{ rows: [{ label: 'Now', hint: 'The conversation as it is', current: true, chips: [{ text: 'Current', tone: 'info' }] },
     ...Array.from({ length: rows }, (_, k) => ({ label: `message ${k}`, n: rows - k, time: `${k}m`, action: k }))] }],
 });
@@ -153,6 +161,9 @@ for (const width of [320, 600]) {
         equal(await insets(page, '.cv-layer .cv-dialog', '.cv-row'), `/rewind with ${rows} rows`);
         const title = await page.evaluate("(() => { const s = getComputedStyle(document.querySelector('.cv-layer .cv-title')); return [s.fontSize, s.fontWeight]; })()");
         assert.deepEqual(title, ['14px', '600'], 'the title role');
+        const sub = await lines(page, '.cv-layer .cv-sub');
+        assert.deepEqual(sub.role, SMALL, 'the subtitle is one Small line');
+        if (width === 600) assert.equal(sub.lines, 1, 'the subtitle fits one line at 600');
       }
       await page.post({ type: 'transcript.rewindAsk', epoch: page.stand.session.epoch, item: 0, text: 'Fix the cookie.', later: 1, edits: true, ready: true });
       await page.waitFor("document.querySelector('.rw-layer .rw-quote')", { what: 'the rewind confirmation' });
@@ -205,6 +216,9 @@ for (const width of [320, 600]) {
       assert.deepEqual(g.input, [26, '4px']);
       assert.deepEqual(g.buttons, [[26, '4px'], [26, '4px']]);
       equal(await insets(page, '.rpt-dialog', '.rpt-input'), 'Report Issue');
+      const intro = await lines(page, '.rpt-dialog .rpt-muted', REPORT_COPY.intro);
+      assert.deepEqual(intro.role, SMALL, 'the intro is Small');
+      if (width === 600) assert.equal(intro.lines, 1, 'the intro fits one line at 600');
     } finally {
       await page.close();
     }
@@ -232,6 +246,63 @@ for (const width of [320, 600]) {
       await page.close();
     }
   });
+  test(`at ${width}: the composer's chips are standard chips 12 from the box edges and 4 apart, and its footer sits 5 from the left, right and bottom edges in the Small role`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.post({ type: 'composer.session', ...composerSession({ tokens: { used: 90000, limit: 200000 }, agents: 2, clock: { visible: true, state: 'warm', minutes: 4, ttl: '5m' } }) });
+      for (let k = 0; k < 2; k += 1) {
+        await page.evaluate(`(() => { const b = Uint8Array.from(atob(${JSON.stringify(PNG_8X4)}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([b], 'shot.png', { type: 'image/png' }));
+          document.getElementById('cmp-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true; })()`);
+      }
+      await page.waitFor("document.querySelectorAll('.cmp-chip-item').length === 2", { what: 'two chips' });
+      await page.frames();
+      const g = await page.evaluate(`(() => { const box = document.getElementById('cmp-box'); const b = box.getBoundingClientRect(); const bs = getComputedStyle(box);
+        const inner = { l: b.left + parseFloat(bs.borderLeftWidth), r: b.right - parseFloat(bs.borderRightWidth), t: b.top + parseFloat(bs.borderTopWidth), b: b.bottom - parseFloat(bs.borderBottomWidth) };
+        const chips = [...document.querySelectorAll('.cmp-chip-item')]; const c0 = chips[0].getBoundingClientRect(); const c1 = chips[1].getBoundingClientRect(); const cs = getComputedStyle(chips[0]);
+        const items = [...document.getElementById('cmp-footer').children].filter((n) => n.getClientRects().length && !n.classList.contains('cmp-spacer'));
+        const first = items[0].getBoundingClientRect(); const last = items[items.length - 1].getBoundingClientRect();
+        const text = ['cmp-model-name', 'cmp-mode-name', 'cmp-clock-text'].map((id) => { const s = getComputedStyle(document.getElementById(id)); return [s.fontSize, s.lineHeight]; });
+        return { chip: { top: c0.top - inner.t, left: c0.left - inner.l, gap: c1.left - c0.right, h: c0.height, radius: cs.borderTopLeftRadius, pad: [cs.paddingLeft, cs.paddingRight], role: [cs.fontSize, cs.lineHeight], border: cs.borderTopWidth, tint: cs.backgroundColor },
+          foot: { left: first.left - inner.l, right: inner.r - last.right, bottom: inner.b - last.bottom }, radii: items.filter((n) => n.matches('.cmp-btn, .cmp-chip')).map((n) => [n.id, getComputedStyle(n).borderTopLeftRadius]), text }; })()`);
+      assert.ok(Math.abs(g.chip.top - 12) <= EPS && Math.abs(g.chip.left - 12) <= EPS, `chips 12 from the top and the left (${g.chip.top}, ${g.chip.left})`);
+      assert.ok(Math.abs(g.chip.gap - 4) <= EPS, `chips 4 apart (${g.chip.gap})`);
+      assert.equal(g.chip.h, 24, 'the chip holds its 24 x 21 thumbnail');
+      assert.deepEqual([g.chip.radius, g.chip.pad, g.chip.role, g.chip.border], ['4px', ['6px', '6px'], SMALL, '0px'], 'the chip of the standard');
+      assert.match(g.chip.tint, /^(color\(srgb|rgba\()/, `the chip is a tint, not an opaque fill (${g.chip.tint})`);
+      assert.ok(Math.abs(g.foot.left - g.foot.right) <= EPS && Math.abs(g.foot.bottom - g.foot.left) <= EPS, `the footer 5 from left, right and bottom: ${JSON.stringify(g.foot)}`);
+      assert.ok(Math.abs(g.foot.left - 5) <= EPS, `the footer inset (${g.foot.left})`);
+      for (const [id, radius] of g.radii) assert.equal(radius, '4px', `${id}: the control radius`);
+      for (const role of g.text) assert.deepEqual(role, SMALL, 'footer text in the Small role');
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`at ${width}: the Bookmarks scope toggle is a 26 px segmented control marked by a check alone, and its buttons are 26 px secondary buttons`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      await page.evaluate("document.getElementById('bookmark').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })), true");
+      await page.post({ type: 'bookmarks.rows', scope: 'this', rev: 1, total: 2, rows: [{ ref: 'r1', first: 'The cookie had no SameSite', state: 'ok', title: 'Login fix', time: '10:02' }, { ref: 'r2', first: 'Added a test', state: 'ok', title: 'Login fix', time: '10:09' }] });
+      await page.waitFor("document.querySelectorAll('.bm-row').length === 2 && document.querySelector('.bm-show').getClientRects().length", { what: 'the rows and Show in session' });
+      const button = (q) => `(() => { const n = document.querySelector('${q}'); const s = getComputedStyle(n); return [Math.round(n.getBoundingClientRect().height), s.borderTopLeftRadius, s.paddingLeft, s.backgroundColor !== 'rgba(0, 0, 0, 0)']; })()`;
+      const g = await page.evaluate(`(() => { const bar = document.querySelector('.bm-scope'); const segs = [...document.querySelectorAll('.bm-seg')];
+        const seg = (n) => { const c = n.querySelector('.bm-seg-check'); const s = getComputedStyle(n); return { checked: n.getAttribute('aria-checked'), check: getComputedStyle(c).display !== 'none', fill: s.backgroundColor, ink: s.color, name: n.textContent }; };
+        return { h: Math.round(bar.getBoundingClientRect().height), radius: getComputedStyle(bar).borderTopLeftRadius, segs: segs.map(seg), title: getComputedStyle(document.querySelector('.bm-row .bm-first')).color }; })()`);
+      assert.deepEqual([g.h, g.radius], [26, '4px'], 'the segmented control is 26 high, radius 4');
+      assert.deepEqual(g.segs.map((s) => [s.checked, s.check]), [['true', true], ['false', false]], 'a check on the current scope only');
+      assert.equal(g.segs[0].fill, g.segs[1].fill, 'no fill marks the current scope');
+      assert.equal(g.segs[0].ink, g.title, 'the current scope in the title colour');
+      assert.notEqual(g.segs[1].ink, g.segs[0].ink, 'the other scope muted');
+      assert.deepEqual(g.segs.map((s) => s.name), ['This session', 'All sessions'], 'the check adds nothing to the name');
+      assert.deepEqual(await page.evaluate(button('.bm-show')), [26, '4px', '12px', true], 'Show in session');
+      await page.post({ type: 'bookmarks.rows', scope: 'this', rev: 2, total: 3, rows: [] });
+      await page.waitFor("document.querySelector('.bm-show-all')", { what: 'Show all sessions' });
+      assert.deepEqual(await page.evaluate(button('.bm-show-all')), [26, '4px', '12px', true], 'Show all sessions');
+    } finally {
+      await page.close();
+    }
+  });
+
   test(`at ${width}: the session menu, History, the task list, Bookmarks and the queued-message editor keep equal insets`, { skip }, async () => {
     const page = await open(width);
     const click = (q) => page.evaluate(`document.querySelector(${JSON.stringify(q)}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })), true`);

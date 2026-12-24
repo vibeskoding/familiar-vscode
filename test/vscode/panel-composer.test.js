@@ -258,6 +258,24 @@ test('delivery states from the channel reach the page of their session only', as
   }
 });
 
+test('an Unrecorded command reaches its page and leaves the waiting list like a Sent one: a rebuilt page does not draw it again', async () => {
+  const { t, panel, input, entry } = await open();
+  try {
+    input.state.sendResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'composer.send', text: '/rename familiar-vscode-paste', clientId: 'r1', attachments: [] });
+    await waitFor(() => input.calls.send.length === 1, 'the send');
+    await waitFor(() => entry.composer.pending.has('r1'), 'the waiting bubble');
+    t.panels.composer.onDelivery(sid(1), 'r1', 'unrecorded');
+    await flush();
+    assert.deepEqual(panel.got('input.delivery').map((m) => [m.clientId, m.state]).at(-1), ['r1', 'unrecorded']);
+    assert.equal(entry.composer.pending.has('r1'), false);
+    await t.panels.composer.onReady(entry);
+    assert.deepEqual(panel.got('input.pending').at(-1).items, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('while a message waits the host polls once a second, and stops by itself when none waits', async () => {
   const { t, input } = await open();
   try {

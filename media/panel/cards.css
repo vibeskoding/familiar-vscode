@@ -121,38 +121,17 @@
   min-width: 0;
 }
 
-.crd-list::-webkit-scrollbar,
-.crd-input::-webkit-scrollbar,
-.crd-preview::-webkit-scrollbar {
-  width: var(--familiar-crd-scrollbar-width);
-  height: var(--familiar-crd-scrollbar-width);
-}
-
-.crd-list::-webkit-scrollbar-track,
-.crd-input::-webkit-scrollbar-track,
-.crd-preview::-webkit-scrollbar-track,
-.crd-list::-webkit-scrollbar-corner,
-.crd-input::-webkit-scrollbar-corner,
-.crd-preview::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-.crd-list::-webkit-scrollbar-thumb,
-.crd-input::-webkit-scrollbar-thumb,
-.crd-preview::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-crd-scrollbar-radius);
-  background: var(--familiar-crd-scrollbar-thumb);
+/* The scrollbars are the page-wide ones (panel.css, UI primitives); their thumb keeps the theme's own slider colour (no fixed dark value). */
+.crd-list,
+.crd-input,
+.crd-preview,
+.crd-scroll {
+  --familiar-scrollbar-thumb: var(--familiar-crd-scrollbar-thumb);
 }
 
 /* The list's own thumb is not drawn until the pointer is over the list or focus is in it: at rest it would sit on the edge of a card (N-71, the reference card has none there). */
 .crd-list:not(:hover):not(:focus-within)::-webkit-scrollbar-thumb {
   background: transparent;
-}
-
-.crd-list::-webkit-scrollbar-thumb:hover,
-.crd-input::-webkit-scrollbar-thumb:hover,
-.crd-preview::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-crd-scrollbar-thumb-hover);
 }
 
 .crd-list {
@@ -183,15 +162,6 @@
 
 .crd-card > :not(.crd-scroll) {
   flex: none;
-}
-
-.crd-scroll::-webkit-scrollbar {
-  width: var(--familiar-crd-scrollbar-width);
-}
-
-.crd-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-crd-scrollbar-radius);
-  background: var(--familiar-crd-scrollbar-thumb);
 }
 
 /* A card taller than the room it has scrolls in the list; its choices and buttons stay at the bottom of the view while the card is in it, so Allow, Deny and the rest are never out of reach. */

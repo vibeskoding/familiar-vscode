@@ -70,11 +70,11 @@ const SIZES = Object.freeze({
   // Header (LC-010 to LC-023, LC-025).
   // LC-276: the header block is 34.4 in the reference against 35.6 measured for our 36; LC-274: title 14, weight 600.
   'header-height': '35px',
-  'header-title-size': '14px',
-  'header-title-weight': '600',
+  'header-title-size': 'var(--familiar-ui-title-size)',
+  'header-title-weight': 'var(--familiar-ui-title-weight)',
   'header-pill-height': '23px',
   'header-pill-pad-x': '5px',
-  'header-pill-radius': '4px',
+  'header-pill-radius': 'var(--familiar-ui-control-radius)',
   'header-pill-size': '12px',
   'header-figure-gap': '8px',
   // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); our buttons sit right of the pill (Q-21): its 2 right margin
@@ -101,7 +101,7 @@ const SIZES = Object.freeze({
   'rpt-width': '560px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
-  'header-icon-size': '16px',
+  'header-icon-size': 'var(--familiar-ui-icon)',
   // Distance of the last glyph centre from the column edge (LC-012), and with the pane open from the panel edge (LC-025).
   'header-glyph-inset-column': '6px',
   'header-glyph-inset-wide': '28px',
@@ -111,7 +111,7 @@ const SIZES = Object.freeze({
   'pane-header-height': '30px',
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
-  // Scrollbars of the pane lists, the pane detail and the History list (LC-006, LC-125, LC-099): 5 wide, no buttons, no track.
+  // The one scrollbar of every scroller (docs/ui-standard.md section 4; LC-006, LC-125, LC-099): 5 wide, thumb radius 3, no buttons, no track (UI primitives, panel.css).
   'scrollbar-width': '5px',
   'scrollbar-radius': '3px',
   'pane-body-pad': '12px',
@@ -120,30 +120,26 @@ const SIZES = Object.freeze({
   // The scope toggle: the segmented control of docs/ui-standard.md, 26 high (it was 24 in a 36 row), 4 above and below it.
   'bm-scope-height': 'var(--familiar-ui-control-height)',
   'bm-scope-gap': 'var(--familiar-ui-space-s)',
-  'bm-small-size': '12px',
+  'bm-small-size': 'var(--familiar-ui-small-size)',
   // Rows 6 from both edges of the pane with their text 12 in, 28 high on the 32 pitch (docs/ui-standard.md: equal insets; it was 9.5 and 13).
   'bm-row-inset-start': 'var(--familiar-ui-row-inset)',
   'bm-row-inset-end': 'var(--familiar-ui-row-inset)',
   'bm-row-height': 'var(--familiar-ui-row-height)',
   'bm-row-pitch': '32px',
   'bm-row-pad': 'var(--familiar-ui-row-pad-x)',
-  'bm-row-radius': '4px',
+  'bm-row-radius': 'var(--familiar-ui-control-radius)',
   'bm-twoline-height': '44px',
   'bm-twoline-pitch': '48px',
   'bm-list-max': '160px',
   'bm-twoline-list-max': '192px',
   'bm-divider-gap': '13px',
-  // Show in session and Show all sessions: the secondary button of docs/ui-standard.md (it was 24 high, 10 at the sides, no fill).
-  'bm-button-height': 'var(--familiar-ui-control-height)',
-  'bm-button-pad-x': 'var(--familiar-ui-button-pad-x)',
-  'bm-button-radius': 'var(--familiar-ui-control-radius)',
   'bm-undo-height': '28px',
   'bm-empty-gap': '12px',
   // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
   // are kept as measured; ours are marked.
   // Body pitch 20 on the 14 px body, about 1.4 (owner, 2026-12-25: the 1.5 of LC-030 read too loose); every vertical gap of a reply is the old one times 0.7.
   'tx-body-line': '20px',
-  'tx-small-size': '12px',
+  'tx-small-size': 'var(--familiar-ui-small-size)',
   // A quote block in the user's own message (ours, owner 2026-12-23: like a reply quote in a messenger): text a step under the body size, the
   // lines it shows before "Show more", its padding, corner, and the room around it.
   'tx-quote-size': '13px',
@@ -210,7 +206,7 @@ const SIZES = Object.freeze({
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
   'tx-table-radius': '7px',
-  'tx-code-radius': '8px',
+  'tx-code-radius': 'var(--familiar-ui-radius)',
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
   'tx-cell-pad-y': '3px',
   'tx-cell-min-width': '3ch',
@@ -225,9 +221,9 @@ const SIZES = Object.freeze({
   'tx-chip-line': '0',
   // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
   'tx-chip-gap': '-1px',
-  'tx-chip-radius': '4px',
+  'tx-chip-radius': 'var(--familiar-ui-control-radius)',
   // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
-  'tx-mention-radius': '4px',
+  'tx-mention-radius': 'var(--familiar-ui-control-radius)',
   'tx-mention-pad-x': '4px',
   // 1.3 above and below the text's content area (14 high) gives the measured 16.7; an inline box's vertical padding does not move the lines.
   'tx-mention-pad-y': '1.3px',
@@ -457,15 +453,15 @@ const COLOURS = Object.freeze({
   'ref-muted': 'var(--vscode-input-placeholderForeground)',
   // Toggled-on glyph (LC-026): the accent colour; contract names no variable, a link colour keeps contrast in every theme.
   accent: 'var(--vscode-textLink-foreground)',
-  // The buttons of the Report Issue dialog: the theme's own primary and secondary button.
-  'rpt-button-bg': 'var(--vscode-button-secondaryBackground)',
-  'rpt-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
-  'rpt-primary-bg': 'var(--vscode-button-background)',
-  'rpt-primary-fg': 'var(--vscode-button-foreground)',
-  // The secondary button of the Bookmarks pane (docs/ui-standard.md section 4).
-  'bm-button-bg': 'var(--vscode-button-secondaryBackground)',
-  'bm-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
-  'bm-button-hover': 'var(--vscode-button-secondaryHoverBackground)',
+  // The one text button of docs/ui-standard.md section 4 (`.ui-btn`, `.ui-btn-primary`): the theme's own secondary and primary button.
+  'ui-btn-bg': 'var(--vscode-button-secondaryBackground)',
+  'ui-btn-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
+  'ui-btn-hover': 'var(--vscode-button-secondaryHoverBackground)',
+  // The edge of a secondary button: the widget edge, as the Report Issue and Bookmarks buttons drew it.
+  'ui-btn-border': 'var(--vscode-editorWidget-border)',
+  'ui-btn-primary-bg': 'var(--vscode-button-background)',
+  'ui-btn-primary-fg': 'var(--vscode-button-foreground)',
+  'ui-btn-primary-hover': 'var(--vscode-button-hoverBackground)',
   'rpt-contrast': 'var(--vscode-contrastBorder, var(--vscode-button-background))',
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours
@@ -691,7 +687,6 @@ const FIXED = Object.freeze({
     'agt-button-border': '#3B3C3D',
     'agt-button-ink': '#CCCCCC',
     'agt-underline': '#838383',
-    'agt-scroll-thumb': '#767676',
   }),
   // The same for the light kind.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({

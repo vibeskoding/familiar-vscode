@@ -23,7 +23,7 @@ const panelTrust = require('../core/panel-trust');
 const { BookmarkReader } = require('../core/bookmark-reader');
 const { Bookmarks } = require('../core/bookmarks');
 const { isTrusted } = require('./cli');
-const { focusTab } = require('./editor');
+const { focusTab, cfg } = require('./editor');
 const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
@@ -83,7 +83,7 @@ const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
 
 /** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
 /** The chat line height setting, a number in range or the default. */
-const lineHeightSetting = () => lineHeight.normalize(vscode.workspace.getConfiguration('familiar').get('chatLineHeight'));
+const lineHeightSetting = () => lineHeight.normalize(cfg().get('chatLineHeight'));
 
 class Entry {
   constructor(key, panel, state) {
@@ -155,7 +155,7 @@ class ChatPanels {
       counted: (entry) => this.transcripts.syncWorking(entry),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
-      enabled: () => isTrusted() && vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,
+      enabled: () => isTrusted() && cfg().get('streaming.enabled') !== false,
       pidOf: (entry) => {
         const row = (this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || []).find((r) => r.pid && r.id === entry.state.jobId);
         return row && row.pid;
@@ -262,7 +262,7 @@ class ChatPanels {
       }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry), openReport: (entry) => Boolean(this.reporter && this.reporter.show({ entry, feature: 'other' })) },
-      input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
+      input, cli, folders, ringAt: () => cfg().get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => cfg().get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: attachmentsDir,
       memento: context.globalState, life,
     }).register(this.router);
@@ -278,8 +278,8 @@ class ChatPanels {
     this.digest = new PanelDigest({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, update: (entry, patch) => this.update(entry, patch), mark: (entry, source, on) => this.badge.mark(entry, source, on), onEmit: (listener) => this.onDidEmit(listener) },
       composer: this.composer,
-      enabled: () => vscode.workspace.getConfiguration('familiar.digest').get('enabled') !== false,
-      answerMode: () => (vscode.workspace.getConfiguration('familiar.digest').get('answerMode') === 'draft' ? 'draft' : 'send'),
+      enabled: () => cfg().get('digest.enabled') !== false,
+      answerMode: () => (cfg().get('digest.answerMode') === 'draft' ? 'draft' : 'send'),
     }).register(this.router);
     // The side question popup (/btw): answered by a fork of the session that is never saved; the box and the menu raise its events.
     this.sideQuestions = new PanelSideQuestion({
@@ -335,22 +335,25 @@ class ChatPanels {
       this.preview.serialize(),
       this.planReview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
-      // The modifier that opens a link follows the editor's multi-cursor setting, at once.
-      vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
-      }),
+      vscode.workspace.onDidChangeConfiguration((e) => this.onSettings(e)),
       this.events,
       this.stream,
-      vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),
-      // The chat line height applies to every open panel at once (a page opened later builds with it).
-      vscode.workspace.onDidChangeConfiguration((e) => {
-        if (!e.affectsConfiguration('familiar.chatLineHeight')) return;
-        const message = panelProtocol.message('panel.lineHeight', { percent: Math.round(lineHeightSetting() * 100) });
-        for (const entry of this.entries.values()) this.post(entry, message);
-      }),
       this.sessionEvents.subscribe((event) => this.onSessionEvent(event)),
       // ---- E3 ----
     ];
+  }
+
+  /**
+   * A settings change, in one listener: the modifier that opens a link follows the editor's multi-cursor setting, streaming follows its
+   * switch, and the chat line height applies to every open panel (a page opened later builds with it), all at once. O(open panels).
+   */
+  onSettings(e) {
+    if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
+    if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll();
+    if (e.affectsConfiguration('familiar.chatLineHeight')) {
+      const message = panelProtocol.message('panel.lineHeight', { percent: Math.round(lineHeightSetting() * 100) });
+      for (const entry of this.entries.values()) this.post(entry, message);
+    }
   }
 
   trustOf(cwd) {

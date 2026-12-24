@@ -17,6 +17,7 @@
 // wraps, Esc and a click on the backdrop close, the focus returns to the opener. Time: O(rows drawn) per answer, at most ROWS_PAGE drawn until
 // "Show earlier agents".
 const { h, markup } = require('./dom');
+const { glyph, closeButton } = require('./glyph');
 const { svg } = require('../core/panel-icons');
 const { createLongText, markdownInto } = require('./long-text');
 const format = require('../core/panel-format');
@@ -69,7 +70,6 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   const timeOf = (row, now) => (elapsed(row, now) === undefined ? '' : format.duration(elapsed(row, now), t));
   const tokensOf = (row) => (row.tokens === undefined ? '' : t('agt.tokens', { n: format.tokens(row.tokens, t) }));
   const join = (parts) => parts.filter(Boolean).join(' · ');
-  const icon = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
 
   /** What the main row says beside its name: "{model} · {n} tokens in context" (an absent part is left out with its dot). */
   const subOf = (row) => (row.kind !== 'main' ? '' : join([row.model, row.ctx === undefined ? '' : t('agt.tokens.ctx', { n: format.figure(row.ctx, t) })]));
@@ -88,13 +88,13 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   // ---------- building (once, on the first open) ----------
 
   function build() {
-    const close = h('button', { type: 'button', class: 'icon-button agt-close', 'aria-label': t('agt.close'), title: t('agt.close') }, icon('close'));
-    const title = h('h2', { class: 'agt-title', id: 'agents-title', text: t('agt.title') });
+    const close = closeButton({ label: t('agt.close'), cls: 'icon-button agt-close' });
+    const title = h('h2', { class: 'ui-title agt-title', id: 'agents-title', text: t('agt.title') });
     const subtitle = h('p', { class: 'agt-subtitle' });
     const headList = h('div', { class: 'agt-head agt-head-list' }, title, subtitle);
-    const back = h('button', { type: 'button', class: 'icon-button agt-back', 'aria-label': t('agt.back'), title: t('agt.back') }, icon('chevron-right'));
+    const back = h('button', { type: 'button', class: 'ui-icon-button icon-button agt-back', 'aria-label': t('agt.back'), title: t('agt.back') }, glyph('chevron-right'));
     const dMark = mark('done');
-    const dTitle = h('h2', { class: 'agt-title agt-title-detail', id: 'agents-detail-title' });
+    const dTitle = h('h2', { class: 'ui-title agt-title agt-title-detail', id: 'agents-detail-title' });
     const meta1 = h('p', { class: 'agt-meta' });
     const meta2 = h('p', { class: 'agt-meta' });
     const headDetail = h('div', { class: 'agt-head agt-head-detail', hidden: true }, back, dMark, dTitle, meta1, meta2);
@@ -103,7 +103,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const listA = h('div', { class: 'agt-list', role: 'list', 'aria-label': t('agt.list.aria') });
     const listC = h('div', { class: 'agt-list agt-list-tasks', role: 'list', 'aria-label': t('agt.bg') });
     const doneToggle = (group) => h('button', { type: 'button', class: 'agt-toggle agt-done-toggle', 'data-act': 'done', 'data-group': group, 'aria-expanded': 'false', hidden: true },
-      h('span', { class: 'agt-done-text' }), icon('chevron-right'));
+      h('span', { class: 'agt-done-text' }), glyph('chevron-right'));
     const doneA = doneToggle('agents');
     const doneC = doneToggle('tasks');
     const listAD = h('div', { class: 'agt-list agt-list-done', role: 'list', 'aria-label': t('agt.done.agents.aria'), hidden: true });
@@ -227,7 +227,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const tokens = h('span', { class: 'agt-tokens' });
     const m = mark(row.state);
     const button = h('button', { type: 'button', class: 'agt-row', 'data-ref': row.ref, tabindex: '-1' }, m, row.kind === 'command' ? commandIcon() : undefined,
-      h('span', { class: 'agt-main' }, name, row.kind === 'main' ? sub : undefined), h('span', { class: 'agt-fig' }, tokens, time), h('span', { class: 'agt-chev' }, icon('chevron-right')));
+      h('span', { class: 'agt-main' }, name, row.kind === 'main' ? sub : undefined), h('span', { class: 'agt-fig' }, tokens, time), h('span', { class: 'agt-chev' }, glyph('chevron-right')));
     const item = h('div', { class: 'agt-item', role: 'listitem' }, button);
     return { item, button, mark: m, name, sub, time, tokens, cache: {} };
   }
@@ -434,7 +434,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   /** A disclosure: its words, then a chevron that says whether it is open. */
   const disclosure = (act, open, label, attrs = {}) => h('button', { type: 'button', class: 'agt-toggle', 'data-act': act, 'aria-expanded': String(open), ...attrs },
-    h('span', { class: 'agt-toggle-text', text: label }), icon(open ? 'chevron-down' : 'chevron-right'));
+    h('span', { class: 'agt-toggle-text', text: label }), glyph(open ? 'chevron-down' : 'chevron-right'));
 
   /** Open or close a disclosure in place: no redraw, so the focus, its ring state and the scroll position stay as they were. */
   function disclose(button, open, label) {
@@ -445,7 +445,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   /** One titled section of a detail view: the heading row (its title, then what acts on it at the end), then the body. */
   const section = (name, head, ...body) => h('section', { class: `agt-sec agt-sec-${name}`, 'aria-labelledby': `agt-sec-${name}` }, h('div', { class: 'agt-sec-head' }, ...head), ...body);
-  const sectionTitle = (name, ...kids) => h('h3', { class: 'agt-sec-title', id: `agt-sec-${name}` }, ...kids);
+  const sectionTitle = (name, ...kids) => h('h3', { class: 'ui-section agt-sec-title', id: `agt-sec-${name}` }, ...kids);
 
   /** The Report section: the report, or one line that says the truth about its absence (still working, or ended without one). */
   function reportBlock(row, info) {
@@ -561,7 +561,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (info && info.prompt) {
       const long = info.prompt.length > LONG_CHARS || info.prompt.split('\n').length > LONG_LINES;
       kids.push(h('div', { class: `agt-trace-prompt${long && !ui.trace.promptOpen ? ' clamped' : ''}` }, h('div', { class: 'agt-trace-text', text: info.prompt }),
-        long ? h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'trace-prompt', 'aria-expanded': String(ui.trace.promptOpen) }, ui.trace.promptOpen ? t('agt.less') : t('agt.more'), icon(ui.trace.promptOpen ? 'chevron-down' : 'chevron-right')) : undefined));
+        long ? h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'trace-prompt', 'aria-expanded': String(ui.trace.promptOpen) }, ui.trace.promptOpen ? t('agt.less') : t('agt.more'), glyph(ui.trace.promptOpen ? 'chevron-down' : 'chevron-right')) : undefined));
     }
     if (ui.trace.state === 'loading') kids.push(h('p', { class: 'agt-muted', role: 'status', text: t('agt.sub.loading') }));
     else if (ui.trace.state === 'none' || (!ui.trace.rows.length && ui.trace.total === 0)) kids.push(h('p', { class: 'agt-muted', text: t('agt.trace.none') }));

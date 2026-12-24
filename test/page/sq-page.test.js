@@ -240,7 +240,7 @@ test('Tab and Shift+Tab stay inside the popup', { skip }, async () => {
   assert.equal(await t.page.evaluate('document.activeElement.dataset.act'), 'clear', 'wrapped to the first stop');
   await t.page.evaluate("document.querySelector('.sq-frame [data-act=clear]').focus(), true");
   await key(t.page, '.sq-frame [data-act=clear]', 'Tab', ', shiftKey: true');
-  assert.equal(await t.page.evaluate('document.activeElement.className'), 'sq-ask', 'wrapped to the last stop');
+  assert.equal(await t.page.evaluate("document.activeElement.classList.contains('sq-ask')"), true, 'wrapped to the last stop');
   await t.done();
 });
 

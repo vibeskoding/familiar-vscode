@@ -1,0 +1,172 @@
+{
+  "note": "Copies of a UI-standard rule that part A of the reuse plan did not remove, with the reason. test/core/ui-reuse.test.js fails when a count rises or a new name appears, and when a count falls or a name goes (then lower this file). Counts are per file; names are token or class names.",
+  "counts": {
+    "G1": {
+      "rule": "a ::-webkit-scrollbar rule outside the primitive blocks of panel.css and diagram-viewer.css",
+      "files": {
+        "media/panel/cards.css": [
+          1,
+          "the card list hides its thumb at rest (N-71): a real override of the shared bar"
+        ],
+        "media/panel/transcript.css": [
+          1,
+          "the transcript's thumb travels only between the floating header and dock (track margin): a real override"
+        ]
+      }
+    },
+    "G2": {
+      "rule": "the Title role (ui-title-size, a 600, 700 or bold weight) on a -title or -head selector outside .ui-title",
+      "files": {
+        "media/panel/agents.css": [
+          2,
+          ".agt-title keeps the role for the queued-message editor (queue.js is changed elsewhere); .dgs-card-title is a Decisions card title; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "media/panel/cards.css": [
+          2,
+          "the approval card titles (.crd-title, .crd-log-title), a key-route surface; reuse plan part B (docs/ui-reuse-plan.md), B-13"
+        ],
+        "media/panel/composer.css": [
+          1,
+          ".cmp-ttl-title, the prompt-cache popover title, moves with the segmented control; reuse plan part B (docs/ui-reuse-plan.md), B-1"
+        ],
+        "media/panel/panel.css": [
+          2,
+          ".pane-title (Bookmarks pane header, LC-121) and .todo-pop-title (on a normal line: a Title line would move its rows); reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "media/panel/transcript.css": [
+          2,
+          ".status-title and .plan-title, cards inside the transcript, not title rows of a surface; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "src/webview/renderers/alerts/style.css": [
+          1,
+          "the label of a Markdown alert in the transcript, not a title row"
+        ]
+      }
+    },
+    "G3": {
+      "rule": "a close glyph put in a button by hand instead of closeButton(), or a 24 x 24 icon button sized outside .ui-icon-button",
+      "files": {
+        "media/panel/agents.css": [
+          2,
+          ".agt-close and .agt-back stay sized for the queued-message editor's close (queue.js is changed elsewhere); .cv-tile is an icon tile, not a button; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "media/panel/transcript.css": [
+          1,
+          "the 24 px actions of code, drawn-block and table headers (.icon-button); reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "src/webview/file-links.js": [
+          1,
+          "the file notice's dismiss, at the 25 px action pitch: closeButton() would make it 24; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "src/webview/queue.js": [
+          1,
+          "the queued-message editor's close: queue.js is changed elsewhere; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "src/webview/renderers/full-view.js": [
+          1,
+          "the full view's close, at the 25 px action pitch: closeButton() would make it 24; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "media/panel/composer.js": [
+          1,
+          "a chip's remove button: a classic script with its own icon(), not bundled with glyph.js; reuse plan part B (docs/ui-reuse-plan.md), B-6"
+        ]
+      }
+    },
+    "G4": {
+      "rule": "a glyph span written out, or a local icon or glyph helper, outside src/webview/glyph.js",
+      "files": {
+        "src/webview/command-view.js": [
+          1,
+          "its glyph() makes a tile or lead icon without the glyph class and gives null for an unknown name, not the shared span"
+        ],
+        "src/webview/queue.js": [
+          1,
+          "queue.js is changed elsewhere; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "src/webview/selection-bar.js": [
+          1,
+          "the selection toolbar's glyph() sizes its own glyph box; reuse plan part B (docs/ui-reuse-plan.md)"
+        ],
+        "media/panel/composer.js": [
+          1,
+          "a classic script with its own h() and icon(); reuse plan part B (docs/ui-reuse-plan.md), B-6"
+        ],
+        "media/panel/cards.js": [
+          1,
+          "a key-route file with its own h() and glyph(); reuse plan part B (docs/ui-reuse-plan.md), B-6"
+        ]
+      }
+    },
+    "G5": {
+      "rule": "a mono rule off the Mono role (size tx-code-size, tx-inline-code-size or its editor cap; line tx-code-line)",
+      "files": {
+        "media/panel/composer.css": [
+          1,
+          "the shell-mode text field: an inline size and a 16 px line; reuse plan part B (docs/ui-reuse-plan.md), B-8"
+        ],
+        "media/panel/transcript.css": [
+          1,
+          "inline code (code.inline) sets its own line height, which the standard says it never does; reuse plan part B (docs/ui-reuse-plan.md), B-8"
+        ]
+      }
+    }
+  },
+  "names": {
+    "G6": {
+      "rule": "a surface size token holding a literal equal to a ui-* value of the same kind",
+      "names": {
+        "agt-main-size": "Body text of an Agents row (14), not the Title role",
+        "agt-link-size": "Body text of an Agents link (14), not the Title role",
+        "chat-font-size": "the body size of the transcript (14): the same number as the Title size by design",
+        "font-size": "the body size (14): the same number as the Title size by design",
+        "crd-state-glyph-size": "a glyph of the approval cards; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "crd-small-glyph-size": "a glyph of the approval cards; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "crd-fold-glyph-size": "a glyph of the approval cards; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "crd-notice-line": "the line of a card notice; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "cmp-code-line": "the line of the shell-mode field; reuse plan part B (docs/ui-reuse-plan.md), B-8",
+        "cmp-footer-height": "the composer footer row, a layout height (LC contract), not a control",
+        "cmp-notice-line": "the line of the composer notice; reuse plan part B (docs/ui-reuse-plan.md)",
+        "cmp-section-height": "a composer popover section row; reuse plan part B (docs/ui-reuse-plan.md)",
+        "cmp-switch-height": "a switch of the composer popovers, not a chip",
+        "qi-state-size": "the queued-message state text (queue code is changed elsewhere)",
+        "dg-node-radius": "a corner inside a drawn diagram, not a surface",
+        "dg-axis-size": "axis text inside a drawn diagram",
+        "dgs-badge-size": "the Decisions count badge; reuse plan part B (docs/ui-reuse-plan.md)",
+        "header-pill-size": "the header's diff pill text (contract LC-276)",
+        "header-gtag-size": "the header's git tags (owner 2026-12-22), as high as the pill",
+        "tx-slash-weight": "a slash command name in a sent bubble, not a title",
+        "tx-chev-size": "a chevron glyph of a transcript row"
+      }
+    },
+    "G7": {
+      "rule": "a colour token naming the theme's button colours besides ui-btn-*",
+      "names": {
+        "crd-option-border": "the approval cards, a key-route surface; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "crd-primary-bg": "the approval cards, a key-route surface; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "crd-primary-fg": "the approval cards, a key-route surface; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "crd-primary-hover": "the approval cards, a key-route surface; reuse plan part B (docs/ui-reuse-plan.md), B-13",
+        "cv-seg-on-bg": "the filled segment of the command views' segmented control; reuse plan part B (docs/ui-reuse-plan.md), B-1",
+        "cv-seg-on-fg": "the filled segment of the command views' segmented control; reuse plan part B (docs/ui-reuse-plan.md), B-1",
+        "cmp-switch-on": "a switch, not a button",
+        "cmp-slider-fill": "a slider, not a button",
+        "cmp-dot-fill": "a slider dot, not a button",
+        "dg-bar-fill": "a colour inside a drawn diagram",
+        "dg-bar-active-fill": "a colour inside a drawn diagram",
+        "dg-bar-done-fill": "a colour inside a drawn diagram",
+        "dg-text-light": "a colour inside a drawn diagram",
+        "rpt-contrast": "the high-contrast edge of Report Issue (contrastBorder, the button colour only as its fallback)"
+      }
+    },
+    "G8": {
+      "rule": "a segmented-control class (-seg, -segs, -choices)",
+      "names": {
+        "cv-segs": "one of the four segmented controls; one ARIA model is chosen first; reuse plan part B (docs/ui-reuse-plan.md), B-1",
+        "cv-seg": "one of the four segmented controls; one ARIA model is chosen first; reuse plan part B (docs/ui-reuse-plan.md), B-1",
+        "rw-choices": "one of the four segmented controls; one ARIA model is chosen first; reuse plan part B (docs/ui-reuse-plan.md), B-1",
+        "cmp-ttl-choices": "one of the four segmented controls; one ARIA model is chosen first; reuse plan part B (docs/ui-reuse-plan.md), B-1",
+        "cmp-win-choices": "one of the four segmented controls; one ARIA model is chosen first; reuse plan part B (docs/ui-reuse-plan.md), B-1",
+        "bm-seg": "one of the four segmented controls; one ARIA model is chosen first; reuse plan part B (docs/ui-reuse-plan.md), B-1"
+      }
+    }
+  }
+}

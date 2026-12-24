@@ -78,51 +78,6 @@
   margin-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
 }
 
-/* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
-.tx-scroller::-webkit-scrollbar,
-.table-scroll::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-  height: var(--familiar-scrollbar-width);
-}
-
-.tx-scroller::-webkit-scrollbar-button,
-.table-scroll::-webkit-scrollbar-button {
-  display: none;
-}
-
-.tx-scroller::-webkit-scrollbar-thumb,
-.table-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.tx-scroller::-webkit-scrollbar-thumb:hover,
-.table-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
-}
-
-.tx-scroller::-webkit-scrollbar-thumb:active {
-  background: var(--familiar-scrollbar-thumb-active);
-}
-
-.code-body::-webkit-scrollbar {
-  height: var(--familiar-scrollbar-width);
-}
-
-.code-body::-webkit-scrollbar-button,
-.code-body::-webkit-scrollbar-corner {
-  display: none;
-}
-
-.code-body::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.code-body::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
-}
-
 .tx-scroller:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
@@ -1045,7 +1000,9 @@ figure.doc[data-view='source'] > .doc-preview {
   display: none;
 }
 
-.icon-button {
+/* The transcript's action button, at the action pitch. A title row's close (.ui-icon-button, panel.css UI primitives) keeps its 24 px: the
+   :where() adds no specificity, so every rule that sized .icon-button before still does. */
+.icon-button:where(:not(.ui-icon-button)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2186,8 +2143,8 @@ span.del {
   padding: 0 var(--familiar-cmp-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-cmp-btn-radius);
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font-size: var(--familiar-cmp-small-size);
   white-space: nowrap;
 }

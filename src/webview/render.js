@@ -5,6 +5,7 @@
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
+const { glyph } = require('./glyph');
 const { quoteNodes } = require('./quote');
 const { svg } = require('../core/panel-icons');
 const { summarize, phrase } = require('../core/tool-summary');
@@ -50,7 +51,6 @@ function tallyText(tally, t) {
   }).filter(Boolean).join(' \u00b7 ');
 }
 
-const icon = (name, cls = '') => markup(h('span', { class: `glyph ${cls}`.trim(), 'aria-hidden': 'true' }), svg(name));
 
 /**
  * `{ render(item) }`. `t(key, vars)` is the copy lookup; `ui` is the page's shared state (`bookmarks` Set of ids, `openGroups` Set of
@@ -78,7 +78,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
   function rewindButton() {
     const off = Boolean(ui.working);
     const label = t('trn.rewind');
-    return h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon('discard'));
+    return h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, glyph('discard'));
   }
 
   /**
@@ -89,7 +89,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
   function reachUser(bubble, item) {
     const message = bubble.parentElement;
     if (message.querySelector(':scope > .user-row')) return;
-    const copy = h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, icon('copy'));
+    const copy = h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, glyph('copy'));
     bubble.append(h('div', { class: 'user-tools' }, rewindButton(), copy));
     message.append(h('div', { class: 'user-row' }, item ? stamp(item.ts) : undefined));
   }
@@ -178,18 +178,18 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const bubble = flat ? h('div', { class: `bubble bubble-text${slash}`, ...label }, ...parts) : h('div', { class: 'bubble', ...label },
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
-      shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
+      shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, glyph('chevron-down')) : undefined);
     return h('div', { class: `tx-item user${item.afterActions ? ' after-actions' : ''}` }, bubble,
-      item.unread ? h('div', { class: 'user-unread' }, icon('info'), h('span', { class: 'note-text', text: unsupportedText(item.unread) })) : undefined);
+      item.unread ? h('div', { class: 'user-unread' }, glyph('info'), h('span', { class: 'note-text', text: unsupportedText(item.unread) })) : undefined);
   }
 
   function actions(item) {
     const on = ui.bookmarks.has(item.id);
     const label = on ? t('trn.bookmark.off') : t('trn.bookmark');
     return h('div', { class: `actions-row${item.last === 2 ? ' always' : ''}` },
-      h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, icon('copy')),
-      item.md ? h('button', { type: 'button', class: 'icon-button copy-more', 'data-act': 'copy-menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': t('trn.copyOptions'), title: t('trn.copyOptions') }, icon('chevron-down')) : undefined,
-      item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, icon('bookmark', 'outline'), icon('bookmark-solid', 'solid')) : undefined,
+      h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, glyph('copy')),
+      item.md ? h('button', { type: 'button', class: 'icon-button copy-more', 'data-act': 'copy-menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': t('trn.copyOptions'), title: t('trn.copyOptions') }, glyph('chevron-down')) : undefined,
+      item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, glyph('bookmark', 'outline'), glyph('bookmark-solid', 'solid')) : undefined,
       stamp(item.ts));
   }
 
@@ -309,7 +309,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
 
   /** The status line under a message card: whether the recipient still works or is done, with a small document glyph, `message-log` (inert: the recipient's transcript is not reachable from here). */
   function messageStatus(row) {
-    return h('div', { class: 'msg-status muted' }, h('span', { text: t(row.state === 'pending' ? 'trn.msg.running' : 'trn.msg.done') }), icon('message-log', 'msg-glyph'));
+    return h('div', { class: 'msg-status muted' }, h('span', { text: t(row.state === 'pending' ? 'trn.msg.running' : 'trn.msg.done') }), glyph('message-log', 'msg-glyph'));
   }
 
   /**
@@ -328,8 +328,8 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const key = `s${item.i}:${index}:${k}`;
     const open = ui.openGroups.has(key);
     const label = t(open ? 'tool.note.hide' : 'tool.note.show');
-    const line = h('div', { class: 'notice-line', 'data-act': 'sysnote', 'data-key': key }, icon('info'), h('span', { class: 'note-text', text: t('tool.note') }),
-      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'sysnote', 'data-key': key, 'aria-expanded': String(open), 'aria-label': `${t('tool.note')}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
+    const line = h('div', { class: 'notice-line', 'data-act': 'sysnote', 'data-key': key }, glyph('info'), h('span', { class: 'note-text', text: t('tool.note') }),
+      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'sysnote', 'data-key': key, 'aria-expanded': String(open), 'aria-label': `${t('tool.note')}. ${label}`, title: label }, glyph(open ? 'chevron-down' : 'chevron-right')));
     return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
   }
 
@@ -359,8 +359,8 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       descMore,
       r.file ? fileParts(r, item, index) : undefined,
       h('span', { class: 'meta' }, meta(r)),
-      (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
-      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' || r.kind === 'agent' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': [t(`tool.kind.${r.kind}`), r.file ? r.file.name : r.desc].filter(Boolean).join(' ') }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
+      (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, glyph('go-to-file')) : undefined,
+      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' || r.kind === 'agent' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': [t(`tool.kind.${r.kind}`), r.file ? r.file.name : r.desc].filter(Boolean).join(' ') }, glyph(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
     // A read row's path sits on its own line under the row, from the label start (LC-205); edit and write rows keep it on the row line.
     if (r.kind === 'read' && r.file) wrap.append(h('div', { class: 'path path-line', title: r.file.path, text: r.file.shown || r.file.path }));
@@ -430,7 +430,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       sum.added || sum.removed ? h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined) : undefined,
       h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
         isRunning ? dotted('running-count', t('tool.running.n', { n: live })) : undefined, held && sum.count ? dotted('running-count', t('tool.waiting.n', { n: held })) : undefined),
-      icon(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
+      glyph(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
     const wrap = h('div', { class: 'tx-item group', 'data-state': state }, head);
     if (open) {
       // At most `limit` full rows are in the DOM; the rest of the group is one button away (rows already fetched show at once, the others are
@@ -440,7 +440,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       const waiting = view.remainingCalls;
       const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, at.length ? at[i] : i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
-      if (state === 'done') list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group' }, t('tool.collapse'), icon('chevron-down')));
+      if (state === 'done') list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group' }, t('tool.collapse'), glyph('chevron-down')));
       wrap.append(list);
     } else if (peek.length) {
       wrap.append(h('div', { class: 'group-rows peek', role: 'list' }, peek.map((r, i) => row(item, r, i))));
@@ -460,7 +460,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
     const open = ui.openGroups.has(`s${key}`);
     const label = t(labelKey);
-    const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
+    const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, glyph(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
     return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` }, head, ...(open ? [
       h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
       long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': `s${key}`, text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
@@ -476,7 +476,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: '$' }), h('code', { class: 'code-text', text: command })));
     if (item.pending) body.append(h('div', { class: 'shell-label muted', text: t('shell.running') }));
     return h('div', { class: 'tx-item shell' },
-      h('div', { class: 'shell-head muted' }, icon('terminal'), h('span', { text: t('shell.label') }), stamp(item.ts)), body, parts);
+      h('div', { class: 'shell-head muted' }, glyph('terminal'), h('span', { text: t('shell.label') }), stamp(item.ts)), body, parts);
   }
 
   /** The context window a compaction's "before" figure is a share of: the session's own window, or the large one when the figure does not fit it. */
@@ -500,7 +500,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
       else labelNode.title = t(item.after === undefined ? 'trn.compact.tip.before' : 'trn.compact.tip', { ...vars, before: format.figure(item.before, t), after: item.after === undefined ? '' : format.figure(item.after, t) });
     }
     const head = h('div', { class: 'divider wavy', 'data-act': item.summary ? 'compact' : undefined }, waveSpan('rule'), labelNode,
-      item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined,
+      item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, glyph(open ? 'chevron-down' : 'chevron-right')) : undefined,
       waveSpan('rule'));
     const wrap = h('div', { class: 'tx-item compact' }, head);
     if (open && item.summary) markdownBox(wrap.appendChild(h('div', { class: 'block md summary' })), item.summary, `${item.i}:summary`);
@@ -522,10 +522,10 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
     // One line (owner, 2026-12-25): a text that does not fit ends in an ellipsis and gets the chevron (transcript.js `fitNotice`), which shows it whole.
     // A failed notice shows the error glyph in the error colour, named for a screen reader; the text itself is always in the page.
-    const glyph = state === 'failed' ? markup(h('span', { class: 'glyph notice-error', role: 'img', 'aria-label': noticeStatus(item.status) }), svg('warning')) : icon('info');
-    const line = h('div', { class: 'notice-line', 'data-act': item.detail || open ? 'notice' : undefined }, glyph, h('span', { class: 'note-text', text }),
+    const mark = state === 'failed' ? markup(h('span', { class: 'glyph notice-error', role: 'img', 'aria-label': noticeStatus(item.status) }), svg('warning')) : glyph('info');
+    const line = h('div', { class: 'notice-line', 'data-act': item.detail || open ? 'notice' : undefined }, mark, h('span', { class: 'note-text', text }),
       item.status ? h('span', { class: 'notice-status', 'data-state': state, text: `\u00b7 ${noticeStatus(item.status)}` }) : undefined,
-      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', hidden: !(item.detail || open), 'aria-expanded': String(open), 'aria-label': `${text}${item.status ? `, ${noticeStatus(item.status)}` : ''}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
+      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', hidden: !(item.detail || open), 'aria-expanded': String(open), 'aria-label': `${text}${item.status ? `, ${noticeStatus(item.status)}` : ''}. ${label}`, title: label }, glyph(open ? 'chevron-down' : 'chevron-right')));
     const wrap = h('div', { class: `tx-item notice${open ? ' open' : ''}`, 'data-variant': item.variant, 'data-detail': item.detail ? '' : undefined }, line);
     if (open && item.detail) wrap.append(h('pre', { class: 'block notice-detail code-text', text: item.detail }));
     return wrap;
@@ -534,8 +534,8 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
   /** The words of an unsupported row, the type cut for the line. */
   const unsupportedText = (type) => t('trn.unsupported', { kind: String(type || '?').slice(0, 40) + (String(type || '').length > 40 ? '\u2026' : '') });
 
-  function note(cls, glyph, text, action, ...more) {
-    return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action, ...more);
+  function note(cls, name, text, action, ...more) {
+    return h('div', { class: `tx-item note ${cls}` }, glyph(name), h('span', { class: 'note-text', text }), action, ...more);
   }
 
   /**
@@ -549,7 +549,7 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     if (item.k === 'error') el.querySelector('.glyph').replaceWith(markup(h('span', { class: 'glyph notice-error', role: 'img', 'aria-label': t('trn.notice.status.failed') }), svg('warning')));
     const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
     const text = [...el.querySelectorAll('.note-text')].pop();
-    text.after(h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', hidden: !open, 'aria-expanded': String(open), 'aria-label': `${el.querySelector('.note-text').textContent}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
+    text.after(h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', hidden: !open, 'aria-expanded': String(open), 'aria-label': `${el.querySelector('.note-text').textContent}. ${label}`, title: label }, glyph(open ? 'chevron-down' : 'chevron-right')));
   }
 
   /**

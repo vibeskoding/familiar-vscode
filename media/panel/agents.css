@@ -83,10 +83,11 @@
   border-block-end: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
 
+/* The queued-message editor (queue.js) takes this title too, without .ui-title: the Title role stays declared here until it moves (reuse plan, B). */
 .agt-title {
   margin: 0;
   padding-inline-end: var(--familiar-agt-icon-hit);
-  font-size: var(--familiar-agt-title-size);
+  font-size: var(--familiar-ui-title-size);
   font-weight: var(--familiar-agt-title-weight);
   line-height: var(--familiar-agt-title-line);
   color: var(--familiar-agt-title-ink);
@@ -131,6 +132,8 @@
   inset-block-start: calc(var(--familiar-agt-title-top) + (var(--familiar-agt-title-line) - var(--familiar-agt-mark)) / 2);
 }
 
+/* The queued-message editor (queue.js) builds its close without .ui-icon-button, so the button geometry stays declared here until it moves
+   (reuse plan, B); the other closes and Back carry .ui-icon-button as well. */
 .agt-close,
 .agt-back {
   position: absolute;
@@ -186,40 +189,17 @@
 .agt-scroll {
   /* Equal insets with or without a scrollbar (docs/ui-standard.md section 2): the gutter is kept on both edges and every inset below takes its width
      back on both sides, so nothing moves when a bar appears and the left and right edges match. */
-  --agt-start: calc(var(--familiar-agt-band-start) - var(--familiar-agt-scroll-width));
-  --agt-end: calc(var(--familiar-agt-band-end) - var(--familiar-agt-scroll-width));
-  --agt-task-start: calc(var(--familiar-agt-task-band-start) - var(--familiar-agt-scroll-width));
-  --agt-sec-start: calc(var(--familiar-agt-section-inset-start) - var(--familiar-agt-scroll-width));
-  --agt-pad-start: calc(var(--familiar-agt-pad) - var(--familiar-agt-scroll-width));
-  --agt-pad-end: calc(var(--familiar-agt-pad-end) - var(--familiar-agt-scroll-width));
-  --agt-tree-shift: calc(-1 * var(--familiar-agt-scroll-width));
+  --agt-start: calc(var(--familiar-agt-band-start) - var(--familiar-scrollbar-width));
+  --agt-end: calc(var(--familiar-agt-band-end) - var(--familiar-scrollbar-width));
+  --agt-task-start: calc(var(--familiar-agt-task-band-start) - var(--familiar-scrollbar-width));
+  --agt-sec-start: calc(var(--familiar-agt-section-inset-start) - var(--familiar-scrollbar-width));
+  --agt-pad-start: calc(var(--familiar-agt-pad) - var(--familiar-scrollbar-width));
+  --agt-pad-end: calc(var(--familiar-agt-pad-end) - var(--familiar-scrollbar-width));
+  --agt-tree-shift: calc(-1 * var(--familiar-scrollbar-width));
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
-}
-
-.agt-scroll::-webkit-scrollbar-button,
-.agt-scroll::-webkit-scrollbar-track,
-.agt-scroll::-webkit-scrollbar-corner,
-.agt-box::-webkit-scrollbar-button,
-.agt-box::-webkit-scrollbar-track,
-.agt-box::-webkit-scrollbar-corner {
-  display: none;
-  background: transparent;
-}
-
-.agt-scroll::-webkit-scrollbar,
-.agt-box::-webkit-scrollbar {
-  width: var(--familiar-agt-scroll-width);
-  height: var(--familiar-agt-scroll-width);
-}
-
-.agt-scroll::-webkit-scrollbar-thumb,
-.agt-box::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-agt-scroll-thumb);
 }
 
 .agt-view {
@@ -399,7 +379,7 @@
   content: "";
   position: absolute;
   inset-block: calc(-1 * var(--familiar-agt-row-gap)) 0;
-  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-agt-scroll-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
+  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-scrollbar-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-agt-tree);
 }
 
@@ -411,7 +391,7 @@
   content: "";
   position: absolute;
   inset-block-start: calc(var(--familiar-agt-title-centre) - var(--familiar-agt-gap));
-  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-agt-scroll-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
+  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-scrollbar-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
   width: var(--familiar-agt-tick-width);
   height: var(--familiar-agt-gap);
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-agt-tree);
@@ -531,9 +511,6 @@
 
 .agt-sec-title {
   margin: 0;
-  font-size: var(--familiar-agt-small-size);
-  font-weight: var(--familiar-agt-title-weight);
-  line-height: var(--familiar-agt-line);
   color: var(--familiar-agt-muted-ink);
 }
 
@@ -871,20 +848,8 @@ body.vscode-high-contrast .agt-prompt {
   display: none;
 }
 
-.dgs-pop-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
-}
-
 .dgs-pop-title {
   flex: none;
-  margin: 0;
-  font-size: var(--familiar-ui-title-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-tx-body-line);
 }
 
 .dgs-summary-line {
@@ -911,14 +876,14 @@ body.vscode-high-contrast .agt-prompt {
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: 0;
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
   font: inherit;
   cursor: pointer;
 }
 
 .dgs-new:hover {
-  background: var(--familiar-dgs-primary-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
 /* Equal insets with or without a scrollbar: the 5 px gutter is kept on both edges and the padding is the inset less it (docs/ui-standard.md section 2). */
@@ -927,30 +892,12 @@ body.vscode-high-contrast .agt-prompt {
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
   padding-inline: calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
   padding-block-end: var(--familiar-ui-space-l);
 }
 
-.dgs-scroll::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-}
-
-.dgs-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
-}
-
 /* A section heading of the standard (owner 2026-12-25: "Decided for you" was too tight): 12 above, 4 below, and no divider under it; dividers only
    part the items of its list. */
-.dgs-section {
-  margin: var(--familiar-ui-space-l) 0 var(--familiar-ui-space-s);
-  padding: 0;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-ui-small-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-ui-small-line);
-}
 
 .dgs-list > .dgs-item:first-child {
   border-block-start-color: transparent;
@@ -1108,8 +1055,8 @@ body.vscode-high-contrast .agt-prompt {
   padding: 0 var(--familiar-dgs-act-pad);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font: inherit;
   font-size: var(--familiar-dgs-small-size);
   line-height: normal;
@@ -1119,7 +1066,7 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-more:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .dgs-more:focus-visible {
@@ -1202,8 +1149,8 @@ body.vscode-high-contrast .agt-prompt {
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font: inherit;
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -1211,7 +1158,7 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-btn:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .dgs-btn[aria-disabled="true"] {
@@ -1220,13 +1167,13 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-rec {
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
   border-color: var(--familiar-dgs-contrast);
 }
 
 .dgs-rec:hover {
-  background: var(--familiar-dgs-primary-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
 .dgs-outline {
@@ -1450,10 +1397,6 @@ body.vscode-high-contrast .dgs-card {
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--familiar-cv-chip-pad);
-  margin: 0;
-  font-size: var(--familiar-agt-title-size);
-  font-weight: var(--familiar-agt-title-weight);
-  line-height: var(--familiar-agt-title-line);
   padding-block: calc((var(--familiar-cv-tile) - var(--familiar-agt-title-line)) / 2);
   color: var(--familiar-agt-title-ink);
 }
@@ -1488,10 +1431,7 @@ body.vscode-high-contrast .dgs-card {
 
 .cv-head .cv-close {
   position: static;
-  flex: none;
   margin: 0;
-  width: var(--familiar-cv-tile);
-  height: var(--familiar-cv-tile);
 }
 
 /* The filter field of a long list. */
@@ -1556,12 +1496,8 @@ body.vscode-high-contrast .dgs-card {
   display: flex;
   align-items: center;
   gap: var(--familiar-cv-chip-pad);
-  margin: var(--familiar-cv-heading-gap) 0 var(--familiar-cv-heading-gap-below);
   padding: 0 var(--familiar-cv-row-pad-x);
   color: var(--familiar-agt-muted-ink);
-  font-size: var(--familiar-cv-heading-size);
-  font-weight: var(--familiar-cv-heading-weight);
-  line-height: var(--familiar-cv-hint-line);
 }
 
 .cv-body > :first-child > .cv-heading:first-child {
@@ -1602,12 +1538,8 @@ body.vscode-high-contrast .dgs-card {
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--cv-gap, var(--familiar-cv-row-gap));
   align-items: center;
-  box-sizing: border-box;
   width: 100%;
-  min-height: var(--familiar-cv-row-min);
-  padding: var(--familiar-cv-row-pad-y) var(--familiar-cv-row-pad-x);
   border: 0;
-  border-radius: var(--familiar-cv-row-radius);
   background: transparent;
   color: var(--familiar-agt-text-ink);
   font: inherit;
@@ -1947,15 +1879,6 @@ body.vscode-high-contrast .dgs-card {
 .cv-skeleton-c { width: var(--familiar-cv-skeleton-c); }
 
 /* ----- footer ----- */
-
-.cv-foot {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-cv-foot-pad) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
-}
 
 .cv-foot[hidden] {
   display: none;

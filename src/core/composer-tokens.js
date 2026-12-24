@@ -28,7 +28,7 @@ const SIZES = Object.freeze({
   'cmp-action-size': '26px',
   'cmp-action-radius': 'var(--familiar-ui-control-radius)',
   'cmp-icon': '16px',
-  'cmp-small-size': '12px',
+  'cmp-small-size': 'var(--familiar-ui-small-size)',
   'cmp-notice-line': '16px',
   'cmp-btn-size': '24px',
   // Queued item above the box (LC-390 to LC-396, one capture each): a dashed 1 px box, radius 9, 36 high; the text 11.7 in, the actions area 71.7 (three 23.9 buttons)
@@ -45,7 +45,7 @@ const SIZES = Object.freeze({
   'qi-glyph': '14px',
   'qi-state-size': '12px',
   'qi-max-width': 'calc(100% - 32px)',
-  'cmp-btn-radius': '4px',
+  'cmp-btn-radius': 'var(--familiar-ui-control-radius)',
   // Attachment chip (LC-085) and the size strip (LC-182). The chip is the standard chip (radius 4, padding 0 6, Small on 16, a 10 % tint) except its
   // height: 24, the icon button's, because it holds the 24 x 21 thumbnail and its own view and remove buttons (an 18 tag cannot).
   'cmp-chip-height': '24px',
@@ -95,7 +95,6 @@ const SIZES = Object.freeze({
   'cmp-switch-height': '18px',
   'cmp-switch-thumb': '14px',
   'cmp-switch-pad': '2px',
-  'cmp-scrollbar': '5px',
   'cmp-slider-width': '76px',
   'cmp-slider-height': '17.8px',
   'cmp-slider-thumb': '14px',
@@ -137,9 +136,6 @@ const COLOURS = Object.freeze({
   'cmp-row-active': 'var(--vscode-list-activeSelectionBackground)',
   'cmp-focus': 'var(--vscode-focusBorder, currentColor)',
   'cmp-row-active-fg': 'var(--vscode-list-activeSelectionForeground)',
-  'cmp-button-bg': 'var(--vscode-button-background)',
-  'cmp-button-fg': 'var(--vscode-button-foreground)',
-  'cmp-button-hover': 'var(--vscode-button-hoverBackground)',
   'cmp-activity': 'var(--vscode-progressBar-background)',
   // The context pie: the idle purple of docs/status-icons.md (FIXED in every theme kind); this variable is the fallback.
   'cmp-pie': 'var(--vscode-charts-purple)',

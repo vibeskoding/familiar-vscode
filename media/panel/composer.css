@@ -482,7 +482,7 @@ body.vscode-high-contrast .cmp-box {
   padding: 0;
   border-radius: var(--familiar-cmp-action-radius);
   background: var(--familiar-cmp-activity);
-  color: var(--familiar-cmp-button-fg);
+  color: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-action .icon {
@@ -604,14 +604,12 @@ body.vscode-high-contrast .cmp-box {
   padding: 0;
   /* Equal insets left and right, with or without a scrollbar (owner, 2026-12-25): the gutter is kept on both edges and the padding is the
      row inset less that gutter, so the rows sit the row inset from either edge. */
-  padding-inline: max(0px, calc(var(--familiar-cmp-row-inset) - var(--familiar-cmp-scrollbar)));
+  padding-inline: max(0px, calc(var(--familiar-cmp-row-inset) - var(--familiar-scrollbar-width)));
   overflow-y: auto;
   scroll-padding-block: var(--familiar-cmp-edge-fade);
   scrollbar-gutter: stable both-edges;
-  /* The webview's default styles set scrollbar-color on the page, which turns ::-webkit-scrollbar off (Chromium 121+) and draws a wide
-     classic bar; auto here keeps the 5 px bar below in Visual Studio Code too. */
-  scrollbar-color: auto;
-  scrollbar-width: auto;
+  /* The thumb keeps the theme's own slider colour (no fixed dark value); the bar itself is the page-wide one (panel.css, UI primitives). */
+  --familiar-scrollbar-thumb: var(--familiar-cmp-scrollbar-thumb);
   list-style: none;
   display: grid;
   /* The lead and trail tracks are the row's padding: the label starts 12 from the box edge and the value ends 12 from the other. */
@@ -623,16 +621,6 @@ body.vscode-high-contrast .cmp-box {
 
 .cmp-list > * {
   grid-column: 1 / -1;
-}
-
-/* The scrollbar is 5 wide in the right gutter (LC-099). */
-.cmp-list::-webkit-scrollbar {
-  width: var(--familiar-cmp-scrollbar);
-}
-
-.cmp-list::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-cmp-scrollbar);
-  background: var(--familiar-cmp-scrollbar-thumb);
 }
 
 /* A row without a hint lets its label run over the hint column, so only rows with a hint decide where that column starts (LC-093). */
@@ -957,7 +945,7 @@ body.vscode-high-contrast .cmp-box {
   width: var(--familiar-cmp-slider-thumb);
   height: var(--familiar-cmp-slider-thumb);
   border-radius: 50%;
-  background: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-fg);
   transform: translateY(-50%);
 }
 
@@ -998,7 +986,7 @@ body.vscode-high-contrast .cmp-box {
 .cmp-switch[data-on="true"]::before {
   width: var(--familiar-cmp-switch-thumb);
   height: var(--familiar-cmp-switch-thumb);
-  background: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-switch[data-on="unknown"] {
@@ -1301,8 +1289,8 @@ body.vscode-high-contrast .cmp-box {
   flex: none;
   white-space: nowrap;
   border-color: transparent;
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
 }
 
 .cmp-ctx-head .cmp-pop-button:not([aria-disabled="true"]):hover {
@@ -1316,19 +1304,19 @@ body.vscode-high-contrast .cmp-box {
   display: inline-flex;
   align-items: center;
   gap: var(--familiar-cmp-pop-gap);
-  background: var(--familiar-cmp-button-bg);
-  color: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-ctx-head .cmp-compact-button:not([aria-disabled="true"]):hover {
-  background: var(--familiar-cmp-button-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
 .cmp-ctx-head .cmp-compact-button[data-state="queued"],
 .cmp-ctx-head .cmp-compact-button[data-state="running"] {
   opacity: 1;
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
 }
 
 .cmp-compact-button .icon,
@@ -1458,7 +1446,7 @@ body.vscode-high-contrast .cmp-box {
 }
 
 .cmp-win-field[data-current="true"] {
-  border-color: var(--familiar-dgs-primary-bg);
+  border-color: var(--familiar-ui-btn-primary-bg);
 }
 
 .cmp-win-field[aria-invalid="true"] {

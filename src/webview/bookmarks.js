@@ -7,6 +7,7 @@
 // would miss (a hidden tab rebuilds it), and shows every row, so rebuilding the list on each message is O(n) for n bookmarks.
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
+const { glyph } = require('./glyph');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const model = require('./bookmarks-model');
 const { jump: footnoteJump } = require('./footnotes');
@@ -44,8 +45,8 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
   const scopeBar = h('div', { class: 'bm-scope', role: 'radiogroup' }, segs.this, segs.all);
   const list = h('div', { class: 'bm-list', role: 'listbox' });
   const empty = h('div', { class: 'bm-empty', role: 'status', hidden: true });
-  const show = h('button', { type: 'button', class: 'bm-show' });
-  const toggle = h('button', { type: 'button', class: 'icon-button bookmark on bm-toggle', 'aria-pressed': 'true' }, markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('bookmark')));
+  const show = h('button', { type: 'button', class: 'ui-btn bm-show' });
+  const toggle = h('button', { type: 'button', class: 'icon-button bookmark on bm-toggle', 'aria-pressed': 'true' }, glyph('bookmark'));
   const actions = h('div', { class: 'bm-actions' }, show, toggle);
   const detail = h('div', { class: 'bm-detail', tabindex: '0', role: 'region' });
   const detailWrap = h('div', { class: 'bm-detail-wrap', hidden: true }, actions, detail);
@@ -101,7 +102,7 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
     empty.replaceChildren();
     if (kind === 'none') return;
     if (kind === 'scope') {
-      empty.append(h('p', { class: 'bm-empty-title', text: t('bm.empty.scope') }), h('button', { type: 'button', class: 'bm-show-all', text: t('bm.showAll') }));
+      empty.append(h('p', { class: 'bm-empty-title', text: t('bm.empty.scope') }), h('button', { type: 'button', class: 'ui-btn bm-show-all', text: t('bm.showAll') }));
       return;
     }
     empty.append(h('p', { class: 'bm-empty-title', text: t('bm.empty') }), h('p', { class: 'bm-empty-hint', text: t('bm.empty.hint') }));

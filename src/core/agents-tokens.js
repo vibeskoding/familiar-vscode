@@ -20,7 +20,6 @@ const SIZES = Object.freeze({
   'agt-pad': 'var(--familiar-ui-space-l)',
   'agt-pad-end': 'var(--familiar-ui-space-l)',
   // Title row and header (LC-323, LC-324, LC-328).
-  'agt-title-size': 'var(--familiar-ui-title-size)',
   'agt-title-weight': 'var(--familiar-ui-title-weight)',
   'agt-title-line': 'var(--familiar-tx-body-line)',
   'agt-title-line-wrap': 'var(--familiar-tx-body-line)',
@@ -73,11 +72,10 @@ const SIZES = Object.freeze({
   'agt-box-pad': '10px',
   'agt-output-height': '384px',
   'agt-trace-prompt-lines': '3',
-  'agt-trace-prompt-radius': '8px',
+  'agt-trace-prompt-radius': 'var(--familiar-ui-radius)',
   'agt-button-height': 'var(--familiar-ui-control-height)',
   'agt-button-width': '117px',
   'agt-button-radius': 'var(--familiar-ui-control-radius)',
-  'agt-scroll-width': '5px',
   'agt-gap-small': '4px',
   'agt-gap': '8px',
   // UNMEASURED motion (the reference's agent mark is not recorded): our own slow pulse; off under reduced motion.
@@ -116,7 +114,6 @@ const COLOURS = Object.freeze({
   'agt-button-border': 'var(--vscode-widget-border)',
   'agt-button-ink': 'var(--vscode-foreground)',
   'agt-underline': 'var(--vscode-descriptionForeground)',
-  'agt-scroll-thumb': 'var(--vscode-scrollbarSlider-background)',
 });
 
 module.exports = { SIZES, COLOURS };

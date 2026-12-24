@@ -12,13 +12,10 @@ const SIZES = Object.freeze({
   // LC-161: title row 36 high, title 13 px weight 600 at 12; buttons 26 square, glyph 16, 4 apart, 6 from the edge.
   // The title row of the standard (docs/ui-standard.md section 3): 8 above and below a 24 close control, the title in the Title role.
   'sq-title-height': 'calc(2 * var(--familiar-ui-space-m) + var(--familiar-ui-icon-button))',
-  'sq-title-size': 'var(--familiar-ui-title-size)',
   'sq-title-weight': 'var(--familiar-ui-title-weight)',
   'sq-title-pad': 'var(--familiar-ui-space-l)',
-  'sq-button-size': 'var(--familiar-ui-icon-button)',
   'sq-button-gap': '4px',
   'sq-button-inset': 'var(--familiar-ui-space-m)',
-  'sq-icon-size': '16px',
   // LC-162: body padding 12; question 13 px weight 600; answer 6 below it; 16 between exchanges; earlier ones at 60 % in 28 high buttons.
   'sq-body-pad': '12px',
   'sq-text-size': 'var(--familiar-font-size)',
@@ -26,7 +23,7 @@ const SIZES = Object.freeze({
   'sq-exchange-gap': '16px',
   'sq-earlier-opacity': '0.6',
   'sq-earlier-height': '28px',
-  'sq-small-size': '12px',
+  'sq-small-size': 'var(--familiar-ui-small-size)',
   'sq-older-gap': '8px',
   'sq-row-radius': 'var(--familiar-ui-control-radius)',
   // LC-163: the note row sits 8 below the answer.
@@ -47,8 +44,6 @@ const SIZES = Object.freeze({
   'sq-undo-height': '28px',
   'sq-undo-inset': '12px',
   'sq-error-glyph': '14px',
-  'sq-scrollbar-width': '5px',
-  'sq-scrollbar-radius': '3px',
   // Above the pinned prompt bar and the Bookmarks pane (FC-CGP-05), below the composer's own menus.
   'sq-layer': '5',
   // Our own: the quoted selection above the field, at most three lines.
@@ -65,9 +60,6 @@ const COLOURS = Object.freeze({
   'sq-input-border': 'var(--vscode-input-border, var(--vscode-widget-border))',
   'sq-input-fg': 'var(--vscode-input-foreground)',
   'sq-placeholder': 'var(--vscode-input-placeholderForeground)',
-  'sq-button-bg': 'var(--vscode-button-background)',
-  'sq-button-fg': 'var(--vscode-button-foreground)',
-  'sq-button-hover': 'var(--vscode-button-hoverBackground)',
   'sq-undo-bg': 'var(--vscode-editorWidget-background)',
   'sq-link': 'var(--vscode-textLink-foreground)',
   'sq-error': 'var(--vscode-errorForeground)',

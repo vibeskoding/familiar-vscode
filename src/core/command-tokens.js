@@ -27,7 +27,6 @@ const SIZES = Object.freeze({
   'cv-hint-size': 'var(--familiar-ui-small-size)',
   'cv-hint-line': 'var(--familiar-ui-small-line)',
   // Section headings: the Section role, 12 above, 4 below; the count after them is muted.
-  'cv-heading-size': 'var(--familiar-ui-small-size)',
   'cv-heading-weight': 'var(--familiar-ui-title-weight)',
   'cv-heading-gap': 'var(--familiar-ui-space-l)',
   'cv-heading-gap-below': 'var(--familiar-ui-space-s)',
@@ -66,7 +65,6 @@ const SIZES = Object.freeze({
   // The rewind confirmation (rewind-dialog.js): the message as a card with a 3 rail at its start; each choice a row whose radio marks it.
   'cv-quote-rail': '3px',
   // Footer: 8 above the buttons, 12 at the sides and below.
-  'cv-foot-pad': 'var(--familiar-ui-space-m)',
   // Choice groups (/autocompact sizes, /fast on and off): one segmented control of the standard.
   'cv-seg-height': 'var(--familiar-ui-control-height)',
   'cv-seg-radius': 'var(--familiar-ui-control-radius)',

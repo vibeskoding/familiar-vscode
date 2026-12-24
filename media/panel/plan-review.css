@@ -1,22 +1,5 @@
-/* Familiar: the plan review tab, over the viewer tab styles' custom properties (src/core/panel-tokens.js). No literal colour or measure. */
-
-html,
-body.dgv {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  background: var(--familiar-bg);
-  color: var(--familiar-fg);
-  font-family: var(--familiar-font-sans);
-  font-size: var(--familiar-font-size);
-}
-
-.dgv-root {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
+/* Familiar: the plan review tab, over the viewer tab styles' custom properties (src/core/panel-tokens.js). No literal colour or measure.
+   The page, its scrollbars and .dgv-button come from diagram-viewer.css, which the tab loads first (src/vscode/panel-plan.js). */
 
 .pln-body {
   position: relative;
@@ -204,30 +187,6 @@ body.dgv {
 .pln-item > .pln-actions,
 .pln-box > .pln-actions {
   margin-top: var(--familiar-pln-gap);
-}
-
-.dgv-button {
-  min-height: var(--familiar-dgv-button-height);
-  padding: 0 var(--familiar-dgv-button-pad);
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-dgv-button-radius);
-  background: none;
-  color: var(--familiar-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.dgv-button:hover:not(:disabled) {
-  background: var(--familiar-hover);
-}
-
-.dgv-button:disabled {
-  opacity: var(--familiar-disabled-opacity);
-  cursor: default;
-}
-
-.dgv-button:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
 .dgv-button.pln-primary {

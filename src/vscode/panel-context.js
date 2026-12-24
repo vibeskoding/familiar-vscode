@@ -2,13 +2,14 @@
 // The editor the user was last in, for the context chips of the composer (FC-CMP-05, P2-075, P2-076). While the Familiar panel has focus
 // the active text editor is undefined, so the last file editor that is still visible stands in for it. Only local files count.
 const vscode = require('vscode');
+const { cfg } = require('./editor');
 
 const COALESCE_MS = 80;
 /** How many files used in an editor are remembered for `@`, the last first: a list of habits, not of content. */
 const RECENT_FILES = 200;
 
 /** The setting `familiar.composer.<name>`, read on every use; on unless it is the boolean `false`. */
-const enabled = (name) => vscode.workspace.getConfiguration('familiar').get(`composer.${name}`) !== false;
+const enabled = (name) => cfg().get(`composer.${name}`) !== false;
 
 /** `{ path, start, end }` of `editor` (1-based lines; `start` and `end` undefined for an empty selection), or undefined for anything but a local file. O(1). */
 function readEditor(editor) {

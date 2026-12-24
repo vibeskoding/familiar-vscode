@@ -7,6 +7,7 @@
 // A hidden tab rebuilds the page: the popup is then closed and the host holds every exchange. The host keeps every exchange; the popup draws the newest, 5 earlier ones, and 5 more each time "older questions" is pressed, so drawing is O(shown).
 const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
+const { closeButton } = require('./glyph');
 const { svg } = require('../core/panel-icons');
 const { use } = require('../core/composer-icons');
 
@@ -53,12 +54,11 @@ function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate 
 
   const ui = { open: false, items: [], pending: null, reason: null, undo: false, expanded: null, earlierShown: EARLIER_SHOWN, lastKey: '', context: '', opener: null, copied: null, copiedTimer: undefined };
 
-  const title = h('h2', { class: 'sq-title', id: 'sq-title' });
-  const clear = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'clear' });
+  const title = h('h2', { class: 'ui-title sq-title', id: 'sq-title' });
+  const clear = h('button', { type: 'button', class: 'ui-icon-button sq-icon', 'data-act': 'clear' });
   if (panel.ensureIcon) panel.ensureIcon('trash');
   markup(clear, use('trash'));
-  const close = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'close' });
-  markup(close, svg('close'));
+  const close = closeButton({ label: t('sq.close'), cls: 'sq-icon', 'data-act': 'close' });
   const head = h('div', { class: 'sq-head' }, title, h('div', { class: 'sq-head-actions' }, clear, close));
   const body = h('div', { class: 'sq-body', tabindex: '0' });
   const reason = h('p', { class: 'sq-reason', hidden: true });
@@ -72,7 +72,7 @@ function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate 
   const unsent = (panel.api?.getState() || {}).sqDraft;
   if (typeof unsent === 'string') field.value = unsent;
   const keepField = () => panel.remember?.({ sqDraft: field.value });
-  const ask = h('button', { type: 'button', class: 'sq-ask', 'data-act': 'ask' });
+  const ask = h('button', { type: 'button', class: 'ui-btn ui-btn-primary sq-ask', 'data-act': 'ask' });
   const fieldRow = h('div', { class: 'sq-field' }, field, ask);
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
   const frame = h('div', { class: 'sq-frame', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sq-title', tabindex: '-1' }, head, body, reason, undoBar, contextBox, fieldRow);
@@ -128,7 +128,7 @@ function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate 
   }
 
   function noteRow(item) {
-    const copy = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'copy', 'data-id': String(item.id) });
+    const copy = h('button', { type: 'button', class: 'ui-icon-button sq-icon', 'data-act': 'copy', 'data-id': String(item.id) });
     markup(copy, svg(ui.copied === item.id ? 'check' : 'copy'));
     if (ui.copied === item.id) copy.dataset.state = 'ok';
     const label = ui.copied === item.id ? t('sq.copied') : t('sq.copy');

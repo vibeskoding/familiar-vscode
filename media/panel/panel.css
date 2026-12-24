@@ -1,6 +1,156 @@
 /* Familiar chat panel: layout of the header and the Bookmarks pane (contract layout-contract.md 0.2).
    Only the custom properties of src/core/panel-tokens.js are used: no literal colour and no literal measure. */
 
+/* ---- UI primitives (docs/ui-standard.md, "Implementation"): the one rule of each shared control of the chat panel and the Report Issue tab. A view
+   adds the class and keeps only what differs from it; the viewer tabs carry the same block (diagram-viewer.css). ---- */
+
+/* Scrollbar (section 4): 5 wide, thumb radius 3, no track, no buttons, on every scroller. The webview's default styles set scrollbar-color on the
+   page, which turns ::-webkit-scrollbar off (Chromium 121+) and draws a wide classic bar; auto on the root, which every scroller inherits, keeps
+   the bar below. A view's own rule (a class) outranks these. */
+html {
+  scrollbar-color: auto;
+}
+
+::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--familiar-scrollbar-thumb-active);
+}
+
+/* Title row (section 3): 8 above and below, 12 at the left, 8 at the right to the 24 px close; the title in the Title role. */
+.ui-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
+}
+
+.ui-title {
+  margin: 0;
+  font-size: var(--familiar-ui-title-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-tx-body-line);
+}
+
+/* Icon button (section 4): 24 x 24, a 16 glyph, radius 4, the toolbar hover. Built by glyph.js closeButton() for every close of a title row.
+   The transcript's .icon-button (25 px action pitch, transcript.css) leaves it alone. */
+.ui-icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-ui-icon-button);
+  height: var(--familiar-ui-icon-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-ui-control-radius);
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.ui-icon-button:hover {
+  background: var(--familiar-hover);
+}
+
+.ui-icon-button .glyph,
+.ui-icon-button > svg {
+  display: block;
+  width: var(--familiar-ui-icon);
+  height: var(--familiar-ui-icon);
+}
+
+.ui-icon-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
+}
+
+/* Text button (section 4): 26 high, padding 0 12, radius 4, Body text, a 1 px edge; the theme's secondary button, or with .ui-btn-primary its
+   primary one (the edge in the fill colour). A view keeps only its focus ring and its own width. */
+.ui-btn {
+  box-sizing: border-box;
+  min-height: var(--familiar-ui-control-height);
+  padding: 0 var(--familiar-ui-button-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-ui-btn-border);
+  border-radius: var(--familiar-ui-control-radius);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ui-btn:not([aria-disabled="true"]):hover {
+  background: var(--familiar-ui-btn-hover);
+}
+
+.ui-btn-primary {
+  border-color: var(--familiar-ui-btn-primary-bg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
+}
+
+.ui-btn-primary:not([aria-disabled="true"]):hover {
+  background: var(--familiar-ui-btn-primary-hover);
+}
+
+.ui-btn[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+/* Footer (section 3): 8 above, 12 at the sides and below, buttons right-aligned 8 apart (the primary last). */
+.ui-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
+}
+
+/* Section heading (section 6): the Section role, 12 above and 4 below, muted. */
+.ui-section {
+  margin: var(--familiar-ui-space-l) 0 var(--familiar-ui-space-s);
+  padding: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-ui-small-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-ui-small-line);
+}
+
+/* One-line row (section 5): 28 high (the body line + 4 + 4, so it follows familiar.chatLineHeight), padding 0 6, radius 4. A view keeps its
+   layout (flex or grid, gap) and its colours. */
+.ui-row {
+  box-sizing: border-box;
+  min-height: var(--familiar-ui-row-height);
+  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
+  border-radius: var(--familiar-ui-control-radius);
+  line-height: var(--familiar-tx-body-line);
+}
+
 html,
 body {
   height: 100%;
@@ -568,7 +718,6 @@ body:has(#cmp-box[data-drop="true"]) {
   padding: 0 calc(var(--familiar-ui-row-inset) - var(--familiar-scrollbar-width));
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
   list-style: none;
 }
 
@@ -576,11 +725,6 @@ body:has(#cmp-box[data-drop="true"]) {
   display: flex;
   align-items: center;
   gap: var(--familiar-history-gap);
-  box-sizing: border-box;
-  min-height: var(--familiar-ui-row-height);
-  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
-  border-radius: var(--familiar-history-row-radius);
-  line-height: var(--familiar-tx-body-line);
   cursor: pointer;
 }
 
@@ -865,32 +1009,8 @@ body:has(#cmp-box[data-drop="true"]) {
   margin-block-end: var(--familiar-pane-title-gap);
 }
 
-.bm-show,
-.bm-show-all {
-  box-sizing: border-box;
-  height: var(--familiar-bm-button-height);
-  padding-inline: var(--familiar-bm-button-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-bm-button-radius);
-  background: var(--familiar-bm-button-bg);
-  color: var(--familiar-bm-button-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
 .bm-show-all {
   margin-block-start: var(--familiar-bm-empty-gap);
-}
-
-.bm-show:hover,
-.bm-show-all:hover {
-  background: var(--familiar-bm-button-hover);
-}
-
-.bm-show[aria-disabled="true"] {
-  opacity: var(--familiar-disabled-opacity);
-  cursor: default;
-  background: var(--familiar-bm-button-bg);
 }
 
 .bm-seg:focus-visible,
@@ -948,37 +1068,6 @@ body:has(#cmp-box[data-drop="true"]) {
   .bm-seg[aria-checked="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
   }
-}
-
-/* Scrollbars (LC-006, LC-125): 5 wide, a rounded thumb, no arrows and no track. */
-.pane-body::-webkit-scrollbar,
-.bm-list::-webkit-scrollbar,
-.bm-detail::-webkit-scrollbar,
-.history-list::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-  height: var(--familiar-scrollbar-width);
-}
-
-.pane-body::-webkit-scrollbar-track,
-.bm-list::-webkit-scrollbar-track,
-.bm-detail::-webkit-scrollbar-track,
-.history-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.pane-body::-webkit-scrollbar-thumb,
-.bm-list::-webkit-scrollbar-thumb,
-.bm-detail::-webkit-scrollbar-thumb,
-.history-list::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.pane-body::-webkit-scrollbar-thumb:hover,
-.bm-list::-webkit-scrollbar-thumb:hover,
-.bm-detail::-webkit-scrollbar-thumb:hover,
-.history-list::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
 }
 
 
@@ -1044,7 +1133,7 @@ body:has(#cmp-box[data-drop="true"]) {
 }
 
 .todo-pop-title {
-  font-weight: 600;
+  font-weight: var(--familiar-ui-title-weight);
 }
 
 .todo-pop-count {
@@ -1079,15 +1168,6 @@ body:has(#cmp-box[data-drop="true"]) {
   margin: var(--familiar-history-pad) var(--familiar-history-gap) 0;
 }
 
-.todo-pop-body::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-}
-
-.todo-pop-body::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
-}
-
 /* VS Code puts `code { padding: 1px 3px; border-radius: 4px; background; color }` in every webview. Only the inline chip of prose (`code.inline`)
    is a chip here: command lines, diff rows and card titles are flat. */
 code {
@@ -1119,12 +1199,7 @@ code {
 }
 
 .smn-item {
-  box-sizing: border-box;
-  min-height: var(--familiar-ui-row-height);
-  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
-  line-height: var(--familiar-tx-body-line);
   border: 0;
-  border-radius: var(--familiar-history-row-radius);
   background: transparent;
   color: inherit;
   font-family: inherit;
@@ -1202,25 +1277,7 @@ code {
 }
 
 .dirs-head {
-  flex: none;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
-}
-
-.dirs-title {
-  margin: 0;
-  font-size: var(--familiar-ui-title-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-tx-body-line);
-}
-
-.dirs-head .icon-button {
-  width: var(--familiar-ui-icon-button);
-  height: var(--familiar-ui-icon-button);
-  border-radius: var(--familiar-ui-control-radius);
 }
 
 .dirs-list {
@@ -1229,7 +1286,6 @@ code {
   padding: 0 calc(var(--familiar-ui-row-inset) - var(--familiar-scrollbar-width));
   overflow: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
   list-style: none;
 }
 
@@ -1237,10 +1293,6 @@ code {
   display: flex;
   align-items: center;
   gap: var(--familiar-ui-space-m);
-  box-sizing: border-box;
-  min-height: var(--familiar-ui-row-height);
-  padding: var(--familiar-ui-row-pad-y) var(--familiar-ui-row-pad-x);
-  line-height: var(--familiar-tx-body-line);
 }
 
 .dirs-path {
@@ -1270,15 +1322,6 @@ code {
 
 .dirs-hint {
   padding: var(--familiar-ui-space-s) var(--familiar-ui-space-l) 0;
-}
-
-.dirs-actions {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--familiar-ui-space-m);
-  padding: var(--familiar-ui-space-l);
 }
 
 .dirs-dialog:focus {
@@ -1578,8 +1621,8 @@ button.gtag:hover {
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font-family: inherit;
   font-size: var(--familiar-dgs-small-size);
   line-height: normal;
@@ -1588,7 +1631,7 @@ button.gtag:hover {
 }
 
 .mini-button:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .mini-button:focus-visible {
@@ -1661,8 +1704,6 @@ body:not([data-report="on"]) .report-link {
   outline: none;
 }
 
-.rpt-head,
-.rpt-actions,
 .rpt-row,
 .rpt-check {
   display: flex;
@@ -1672,49 +1713,7 @@ body:not([data-report="on"]) .report-link {
 }
 
 .rpt-head {
-  flex: none;
-  flex-wrap: nowrap;
   justify-content: space-between;
-  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-m) var(--familiar-ui-space-l);
-}
-
-.rpt-actions {
-  flex: none;
-  justify-content: flex-end;
-  padding: var(--familiar-ui-space-m) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
-}
-
-.rpt-title {
-  margin: 0;
-  font-size: var(--familiar-ui-title-size);
-  font-weight: var(--familiar-ui-title-weight);
-  line-height: var(--familiar-tx-body-line);
-}
-
-.rpt-close {
-  display: grid;
-  place-items: center;
-  flex: none;
-  box-sizing: border-box;
-  width: var(--familiar-ui-icon-button);
-  height: var(--familiar-ui-icon-button);
-  padding: 0;
-  border: 0;
-  border-radius: var(--familiar-ui-control-radius);
-  background: transparent;
-  color: var(--familiar-icon);
-  cursor: pointer;
-}
-
-.rpt-close:hover {
-  background: var(--familiar-hover);
-}
-
-.rpt-close .glyph,
-.rpt-close svg {
-  display: block;
-  width: var(--familiar-ui-icon);
-  height: var(--familiar-ui-icon);
 }
 
 .rpt-body {
@@ -1724,7 +1723,6 @@ body:not([data-report="on"]) .report-link {
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: auto;
   padding: var(--familiar-focus-width) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
 }
 
@@ -1763,7 +1761,6 @@ body:not([data-report="on"]) .report-link {
   font: inherit;
   line-height: var(--familiar-ui-small-line);
   resize: vertical;
-  scrollbar-color: auto;
 }
 
 textarea.rpt-input {
@@ -1796,7 +1793,6 @@ textarea.rpt-mono {
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-ui-radius);
   background: var(--familiar-code-bg);
-  scrollbar-color: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1811,39 +1807,6 @@ textarea.rpt-mono {
   width: var(--familiar-ui-check);
   height: var(--familiar-ui-check);
   margin: 0;
-}
-
-/* Thin bars on every scroller of the dialog: 5 wide, a rounded thumb, no track, no buttons. */
-.rpt-body::-webkit-scrollbar,
-.rpt-input::-webkit-scrollbar,
-.rpt-preview::-webkit-scrollbar,
-.dirs-list::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-  height: var(--familiar-scrollbar-width);
-}
-
-.rpt-body::-webkit-scrollbar-track,
-.rpt-input::-webkit-scrollbar-track,
-.rpt-preview::-webkit-scrollbar-track,
-.dirs-list::-webkit-scrollbar-track,
-.rpt-body::-webkit-scrollbar-corner,
-.rpt-input::-webkit-scrollbar-corner,
-.rpt-preview::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-.rpt-body::-webkit-scrollbar-button,
-.rpt-input::-webkit-scrollbar-button,
-.rpt-preview::-webkit-scrollbar-button {
-  display: none;
-}
-
-.rpt-body::-webkit-scrollbar-thumb,
-.rpt-input::-webkit-scrollbar-thumb,
-.rpt-preview::-webkit-scrollbar-thumb,
-.dirs-list::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
 }
 
 .rpt-images {
@@ -1896,31 +1859,7 @@ textarea.rpt-mono {
 }
 
 /* Buttons of the standard: 26 high, 12 at the sides, 4 radius, a 1 px edge; the primary is filled and edged in its own colour. */
-.rpt-btn {
-  box-sizing: border-box;
-  min-height: var(--familiar-ui-control-height);
-  padding: 0 var(--familiar-ui-button-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
-  border-radius: var(--familiar-ui-control-radius);
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.rpt-primary {
-  border-color: var(--familiar-rpt-primary-bg);
-  background: var(--familiar-rpt-primary-bg);
-  color: var(--familiar-rpt-primary-fg);
-}
-
-.rpt-btn[aria-disabled="true"] {
-  opacity: var(--familiar-disabled-opacity);
-  cursor: default;
-}
-
 .rpt-btn:focus-visible,
-.rpt-close:focus-visible,
 .rpt-input:focus-visible,
 .rpt-preview:focus-visible,
 .rpt-check input:focus-visible {

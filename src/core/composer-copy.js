@@ -200,7 +200,7 @@ const COPY = Object.freeze({
   'cmd.status.open': 'Open /status in a terminal',
   'cmd.help.note': 'Commands of this session. Type / in the box to use one',
   'cmd.help.none': 'The command list is not available yet',
-  'cmd.rewind.pick': 'Pick the message to go back to. You confirm before anything changes',
+  'cmd.rewind.pick': 'Pick a message. Nothing changes until you confirm',
   'cmd.rewind.none': 'No message to go back to yet',
   'cmd.permissions.note': 'Read only. Rules added during a session are not listed',
   'cmd.permissions.none': 'No rules in the settings files of this session',

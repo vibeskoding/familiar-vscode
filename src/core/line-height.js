@@ -43,6 +43,8 @@ function lineTokens(multiple) {
   for (const name of LINES) if (name !== 'tx-body-line') out[name] = `${Math.round(px(name) * k)}px`;
   for (const name of GAPS) out[name] = `${tenth(px(name) * k)}px`;
   for (const name of ROWS) out[name] = `${Math.max(target, Math.round(px(name) * k))}px`;
+  // The room around a quiet row's text follows the row, in whole pixels (the table's 5 in 24).
+  out['tx-quiet-room'] = `${Math.floor((Number.parseFloat(out['tx-row-pitch']) - px('tx-quiet-size')) / 2)}px`;
   return out;
 }
 
@@ -53,6 +55,6 @@ function lineHeightCss(multiple) {
 }
 
 /** Every token name the setting may change (the page clears them all before it applies a new value). */
-const SCALED = Object.freeze([...LINES, ...GAPS, ...ROWS, HEADING_LINE]);
+const SCALED = Object.freeze([...LINES, ...GAPS, ...ROWS, HEADING_LINE, 'tx-quiet-room']);
 
 module.exports = { DEFAULT, MIN, MAX, SCALED, normalize, lineTokens, lineHeightCss };

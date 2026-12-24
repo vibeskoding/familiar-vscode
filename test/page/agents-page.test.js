@@ -276,14 +276,14 @@ test('the empty state shows only its words; at 320 px the dialog is the panel mi
   }
 });
 
-test('the agent detail: back arrow, mark, title, status and figures, type, model and mode; the report clamped to five lines with Show more and Show as written; Prompt collapsed; the tool-call count; Open transcript', { skip }, async () => {
+test('the agent detail: back arrow, mark, title, status, time, tokens and tool calls, type, model and mode; a Report section clamped to five lines with Show more and Show as written; Prompt collapsed; one row of actions: Open transcript and Stop in terminal, no dead button', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
     await openAgent(page, { detail: { ...DETAIL, report: REPORT, reportAt: Date.now() } });
     assert.deepEqual(kinds(sent, 'agents.detail').map((m) => m.ref), ['a2']);
     assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'detail');
     assert.deepEqual(await text(page, '.agt-head-detail .agt-title'), ['Check the parser']);
-    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running. 1m 5s · 221.7k tokens', 'reviewer · Sonnet 5.5 · background']);
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running. 1m 5s · 221.7k tokens · 14 tool calls', 'reviewer · Sonnet 5.5 · background'], 'every figure is in the header');
     assert.equal(await page.evaluate("document.querySelector('.agt-meta .sr-only').textContent"), 'Running. ', 'the word is spoken, not shown');
     assert.equal(await page.evaluate("document.querySelector('.agt-head-detail .agt-mark').title"), 'Running');
     assert.equal(await page.evaluate("document.activeElement.className.includes('agt-dialog')"), true, 'the focus rests on the dialog: no outline shows on open');
@@ -294,7 +294,8 @@ test('the agent detail: back arrow, mark, title, status and figures, type, model
     await page.waitFor("document.querySelector('.agt-report')", { what: 'the report' });
     assert.equal(await count(page, '.agt-report h1'), 1, 'Markdown is drawn');
     assert.equal(await page.evaluate("document.querySelector('.agt-report').classList.contains('clamped')"), true, 'a long report starts clamped');
-    assert.deepEqual(await text(page, '.agt-link'), ['Show as written']);
+    assert.deepEqual(await text(page, '.agt-sec-title'), ['Report', 'Prompt'], 'two titled sections');
+    assert.deepEqual(await text(page, '.agt-sec-report .agt-sec-head .agt-link'), ['Show as written'], 'the switch sits in the Report heading row');
     assert.equal(await page.evaluate("(() => { const r = document.querySelector('.agt-report'); return r.getBoundingClientRect().height <= 5 * 21.2 + 1; })()"), true, 'five lines at 21.2');
     await click(page, '[data-act="report-more"]');
     assert.deepEqual(await text(page, '[data-act="report-more"]'), ['Show less']);
@@ -303,19 +304,23 @@ test('the agent detail: back arrow, mark, title, status and figures, type, model
     assert.match((await text(page, '.agt-report'))[0], /^# Findings/, 'as written: the Markdown source');
     assert.equal(await count(page, '.agt-report h1'), 0);
     assert.deepEqual(await text(page, '.agt-prompt-toggle'), ['Prompt']);
-    assert.equal(await count(page, '.agt-prompt'), 0, 'Prompt starts folded');
-    await click(page, '.agt-prompt-toggle');
-    assert.deepEqual(await text(page, '.agt-prompt'), ['Review <b>the</b> parser']);
-    assert.deepEqual(await text(page, '.agt-calls'), ['14 tool calls']);
-    assert.equal(await count(page, '.agt-call'), 0, 'the calls themselves are in the trace view');
-    assert.equal(await page.evaluate("document.querySelector('.agt-stop-btn').getAttribute('aria-disabled')"), 'true');
-    assert.deepEqual(await text(page, '#agt-stop-reason'), ['Stopping one agent is not available in this version']);
-    await click(page, '.agt-stop-btn');
+    assert.deepEqual(await page.evaluate("[document.querySelector('.agt-prompt').hidden, document.querySelector('.agt-prompt-toggle').getAttribute('aria-expanded'), document.querySelector('.agt-prompt-toggle').getAttribute('aria-controls')]"), [true, 'false', 'agt-prompt-text'], 'Prompt starts folded');
+    // The disclosure opens in place: the same button keeps the focus, nothing is rebuilt.
+    await page.evaluate("(() => { const b = document.querySelector('.agt-prompt-toggle'); b.dataset.same = '1'; b.focus(); b.click(); return true; })()");
+    assert.deepEqual(await page.evaluate("[document.activeElement.dataset.same, document.activeElement.getAttribute('aria-expanded'), document.querySelector('.agt-prompt').hidden]"), ['1', 'true', false]);
+    assert.deepEqual(await text(page, '.agt-prompt'), ['Review <b>the</b> parser'], 'the prompt is text, never markup');
+    assert.deepEqual(await page.evaluate("(() => { const p = getComputedStyle(document.querySelector('.agt-prompt')); return [p.overflowY, p.borderTopStyle, p.whiteSpace]; })()"), ['visible', 'none', 'pre-wrap'], 'no field and no scroll of its own: it reads like the chat');
+    assert.deepEqual(await page.evaluate(`(() => { const d = document.querySelector('.agt-dialog').getBoundingClientRect(); return ['.agt-meta', '.agt-sec-report', '.agt-prompt', '.agt-actions'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left - d.left), Math.round(d.right - r.right)]; }); })()`),
+      [[16, 16], [16, 16], [16, 16], [16, 16]], 'one inset on both sides for every block');
+    assert.equal(await count(page, '.agt-call, .agt-calls'), 0, 'the calls themselves are in the trace view; their count is in the header');
+    assert.equal(await count(page, '.agt-dialog [aria-disabled="true"], .agt-dialog button[disabled]'), 0, 'no dead button');
+    assert.deepEqual(await page.evaluate("(() => { const b = document.querySelector('.agt-terminal'); const tip = document.getElementById(b.getAttribute('aria-describedby')); return [b.hidden, b.textContent, b.title, tip.textContent]; })()"),
+      [false, 'Stop in terminal', 'Opens the session terminal. Stopping one agent from here is not available yet', 'Opens the session terminal. Stopping one agent from here is not available yet'], 'the way to stop it, explained in its tooltip and to a screen reader');
     await click(page, '[data-act="terminal"]');
     await page.frames();
-    assert.equal(sent.filter((m) => /stop/.test(m.type)).length, 0, 'the disabled button sends nothing');
+    assert.equal(sent.filter((m) => /stop/.test(m.type)).length, 0);
     assert.equal(sent.filter((m) => m.type === 'composer.terminal').length, 1);
-    assert.deepEqual(await page.evaluate("(() => { const f = document.querySelector('.agt-footer'); const b = document.querySelector('.agt-action'); return [f.hidden, b.textContent, Math.round(b.getBoundingClientRect().height)]; })()"), [false, 'Open transcript', 26]);
+    assert.deepEqual(await page.evaluate("(() => { const f = document.querySelector('.agt-footer'); const b = document.querySelector('.agt-action'); const s = document.querySelector('.agt-terminal'); return [f.hidden, b.textContent, Math.round(b.getBoundingClientRect().height), Math.round(s.getBoundingClientRect().top - b.getBoundingClientRect().top)]; })()"), [false, 'Open transcript', 26, 0], 'one row of actions');
     await shot(page, 'detail-agent');
     // Back returns to the list with the focus on the row.
     await click(page, '.agt-back');
@@ -331,24 +336,25 @@ test('a detail field the data lacks is left out with its dot: no model, no mode,
   const { page, done } = await open(plain());
   try {
     await openAgent(page, { index: 3, detail: { ref: 'a4', prompt: null, report: null, agentType: 'explorer', total: 0, canOpen: false, canStop: false } });
-    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Finished. 12s · 4.2k tokens', 'explorer']);
-    assert.deepEqual(await text(page, '.agt-subhead, .agt-view-detail > p.agt-muted'), ['The agent has not written a report', '0 tool calls']);
-    assert.equal(await page.evaluate("document.querySelector('.agt-footer').hidden"), true, 'nothing to open without a file');
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Finished. 12s · 4.2k tokens · 1 tool call', 'explorer']);
+    assert.deepEqual(await text(page, '.agt-report-state'), ['Ended without a report'], 'a finished agent says it ended without one');
+    assert.equal(await page.evaluate("document.querySelector('.agt-footer').hidden"), true, 'nothing to open without a file, and nothing to stop once finished');
     await click(page, '.agt-prompt-toggle');
     assert.deepEqual(await text(page, '.agt-prompt'), ['The prompt is not available']);
-    assert.equal(await count(page, '.agt-stop-btn'), 0, 'a finished agent has no Stop');
+    assert.equal(await page.evaluate("document.querySelector('.agt-terminal').hidden"), true, 'a finished agent has no Stop');
     await click(page, '.agt-back');
     await click(page, '.agt-row', 1);
     await post(page, 'agents.detail', { ...DETAIL, model: undefined, mode: undefined });
     await page.waitFor("document.querySelector('.agt-meta:nth-of-type(2)')", { what: 'the detail' });
-    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running. 1m 5s · 221.7k tokens', 'reviewer'], 'no model and no mode: no dots');
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running. 1m 5s · 221.7k tokens · 14 tool calls', 'reviewer'], 'no model and no mode: no dots');
+    assert.deepEqual(await text(page, '.agt-report-state'), ['Still working. The report appears here when it ends'], 'a running agent says the report is still to come');
     await clean(page);
   } finally {
     await done();
   }
 });
 
-test('a background command: the title is the command, then the shell icon and the time, an Output box 384 high kept at its end, "No output yet", Stop disabled with its reason', { skip }, async () => {
+test('a background command: the title is the command, then the shell icon and the time, an Output box 384 high kept at its end and as wide as the view, "No output yet", Stop in terminal with its reason', { skip }, async () => {
   const { page, sent, done } = await open(plain());
   try {
     await openAgent(page, { index: 4, detail: undefined });
@@ -360,8 +366,10 @@ test('a background command: the title is the command, then the shell icon and th
     await page.waitFor("document.querySelector('.agt-output-status')", { what: 'the empty output' });
     assert.deepEqual(await text(page, '.agt-output-status'), ['No output yet']);
     assert.equal(await page.evaluate("(() => { const b = document.querySelector('.agt-output-box'); const s = document.querySelector('.agt-output-status'); return s.getBoundingClientRect().top - b.getBoundingClientRect().top < 20; })()"), true, 'at the top left of the box');
-    assert.equal(await page.evaluate("(() => { const b = document.querySelector('.agt-output-box').getBoundingClientRect().bottom; const s = document.querySelector('.agt-stop-btn').getBoundingClientRect().top; return Math.round(s - b); })()"), 41, 'Stop sits 41 under the box: Refresh is in the header row');
-    assert.equal(await count(page, '.agt-output-head [data-act="output-refresh"]'), 1);
+    assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog').getBoundingClientRect(); const b = document.querySelector('.agt-output-box').getBoundingClientRect(); return [Math.round(b.left - d.left), Math.round(d.right - b.right)]; })()"), [16, 16], 'the box spans the view on one inset');
+    assert.equal(await page.evaluate("[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).some((r) => (r.selectorText || '').includes('.agt-box::-webkit-scrollbar-thumb'))"), true, 'its scrollbar is the thin themed one');
+    assert.equal(await count(page, '.agt-output-head [data-act="output-refresh"]'), 1, 'Refresh is in the header row');
+    assert.equal(await count(page, '.agt-view-detail .agt-terminal, .agt-view-detail .agt-btn'), 0, 'the actions are in the footer row, not the body');
     assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-output-box').getBoundingClientRect().height)"), 384);
     assert.deepEqual(await text(page, '[data-act="output-toggle"]'), ['Output']);
     await post(page, 'agents.outputText', { ref: 'a5', state: 'ok', text: 'step 1\n<img src=x onerror="window.__pwned=2">\n', bytes: 100, size: 400, more: true });
@@ -376,8 +384,8 @@ test('a background command: the title is the command, then the shell icon and th
     await click(page, '[data-act="output-refresh"]');
     await page.frames();
     assert.deepEqual(kinds(sent, 'agents.output').slice(1).map((m) => m.bytes), [400, 100]);
-    assert.equal(await page.evaluate("document.querySelector('.agt-stop-btn').getAttribute('aria-disabled')"), 'true');
-    assert.deepEqual(await text(page, '#agt-stop-reason'), ['Stopping one background task is not available in this version']);
+    assert.deepEqual(await page.evaluate("[document.querySelector('.agt-terminal').hidden, document.querySelector('.agt-action').hidden, document.querySelector('.agt-terminal').getAttribute('aria-disabled')]"), [false, true, null], 'only Stop in terminal, and it works');
+    assert.deepEqual(await text(page, '#agt-stop-tip'), ['Opens the session terminal. Stopping one background task from here is not available yet']);
     await post(page, 'agents.outputText', { ref: 'a5', state: 'gone', text: '', bytes: 0, size: 0, more: false });
     await page.waitFor("document.querySelector('.agt-output-status')?.textContent === 'The output file is not available'", { what: 'the gone state' });
     await click(page, '[data-act="output-toggle"]');
@@ -522,13 +530,45 @@ test('live: a second-by-second update patches the same nodes, keeps the focus, c
     assert.deepEqual(await text(page, '.agt-name').then((n) => n.slice(0, 4)), ['Session', 'fresh', '<img src=x onerror="window.__pwned=1">', 'Check the parser'], 'the finished one moved to its group');
     assert.deepEqual(await page.evaluate("['a1', 'a2', 'a4'].map((r) => document.querySelector('.agt-row[data-ref=\"' + r + '\"]').dataset.tag)"), ['0', '1', '3'], 'the same nodes, patched');
     assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a4', 'the focus stays on the row it was on');
-    assert.equal(await page.evaluate("document.querySelector('.agt-dialog .sr-only').textContent"), 'Check the parser finished');
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog > .sr-only[role=status]').textContent"), 'Check the parser finished');
     // A detail header counts the clock too, and a row that vanishes returns to the list.
     await click(page, '.agt-row[data-ref="a7"]');
     const meta = (await text(page, '.agt-meta:not([hidden])'))[0];
     await page.waitFor(`document.querySelector('.agt-meta').textContent !== ${JSON.stringify(meta)}`, { what: 'the header clock', timeout: 4000 });
     await post(page, 'agents.rows', { rev: 3, rows: [ROWS[0]], running: 0 });
     await page.waitFor("document.querySelector('.agt-dialog').dataset.view === 'list' && document.querySelectorAll('.agt-row').length === 0", { what: 'the empty list' });
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('live detail: a running agent says it is still working; a new tool call moves the header count and reads the detail again without rebuilding the body; as it ends Stop in terminal leaves and the report takes the working line\'s place', { skip }, async () => {
+  const { page, sent, done } = await open(plain());
+  try {
+    await openAgent(page);
+    await page.waitFor("document.querySelector('.agt-report-state')", { what: 'the working line' });
+    assert.deepEqual(await text(page, '.agt-report-state'), ['Still working. The report appears here when it ends']);
+    assert.equal(await page.evaluate("document.querySelector('.agt-terminal').hidden"), false);
+    await click(page, '.agt-prompt-toggle');
+    await page.evaluate("(() => { document.querySelector('.agt-sec-report').dataset.same = '1'; document.querySelector('.agt-prompt-toggle').focus(); return true; })()");
+    const more = ROWS.map((r) => (r.ref === 'a2' ? { ...r, tools: 15 } : r));
+    await post(page, 'agents.rows', { rev: 2, rows: more, running: runningOf(more) });
+    await page.waitFor("document.querySelector('.agt-meta').textContent.includes('15 tool calls')", { what: 'the live count' });
+    assert.equal(kinds(sent, 'agents.detail').length, 2, 'read again on a new tool call');
+    await post(page, 'agents.detail', { ...DETAIL, total: 15 });
+    await page.frames();
+    assert.deepEqual(await page.evaluate("[document.querySelector('.agt-sec-report').dataset.same, document.activeElement.className, document.querySelector('.agt-prompt').hidden]"), ['1', 'agt-toggle agt-prompt-toggle', false], 'not rebuilt: the focus and the open prompt stay');
+    const ended = more.map((r) => (r.ref === 'a2' ? { ...r, state: 'done' } : r));
+    await post(page, 'agents.rows', { rev: 3, rows: ended, running: runningOf(ended) });
+    await page.waitFor("document.querySelector('.agt-terminal').hidden", { what: 'Stop in terminal leaving' });
+    assert.equal(kinds(sent, 'agents.detail').length, 3, 'read once more as it ends');
+    assert.deepEqual(await text(page, '.agt-report-state'), ['Still working. The report appears here when it ends'], 'nothing claims a missing report before the answer is in');
+    assert.deepEqual(await page.evaluate("[document.querySelector('.agt-footer').hidden, document.querySelector('.agt-action').hidden]"), [false, false], 'Open transcript stays');
+    await post(page, 'agents.detail', { ...DETAIL, total: 15, report: 'All **done**.' });
+    await page.waitFor("document.querySelector('.agt-report strong')", { what: 'the report' });
+    assert.equal(await count(page, '.agt-report-state'), 0);
+    assert.deepEqual(await page.evaluate("[document.querySelector('.agt-prompt').hidden, document.activeElement.className]"), [false, 'agt-toggle agt-prompt-toggle'], 'the open prompt stays open and keeps the focus');
     await clean(page);
   } finally {
     await done();

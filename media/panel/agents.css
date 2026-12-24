@@ -195,17 +195,22 @@
 
 .agt-scroll::-webkit-scrollbar-button,
 .agt-scroll::-webkit-scrollbar-track,
-.agt-scroll::-webkit-scrollbar-corner {
+.agt-scroll::-webkit-scrollbar-corner,
+.agt-box::-webkit-scrollbar-button,
+.agt-box::-webkit-scrollbar-track,
+.agt-box::-webkit-scrollbar-corner {
   display: none;
   background: transparent;
 }
 
-.agt-scroll::-webkit-scrollbar {
+.agt-scroll::-webkit-scrollbar,
+.agt-box::-webkit-scrollbar {
   width: var(--familiar-agt-scroll-width);
   height: var(--familiar-agt-scroll-width);
 }
 
-.agt-scroll::-webkit-scrollbar-thumb {
+.agt-scroll::-webkit-scrollbar-thumb,
+.agt-box::-webkit-scrollbar-thumb {
   border-radius: var(--familiar-scrollbar-radius);
   background: var(--familiar-agt-scroll-thumb);
 }
@@ -501,9 +506,37 @@
 
 /* ----- detail ----- */
 
-.agt-link {
+/* Every block of a detail view stands on the header's inset: agt-pad at the start, the scroll gutter plus --agt-pad-end at the end. Sections
+   (Report, Prompt) share one heading row, a small muted title with what acts on the section at its end, and a divider between them. */
+.agt-sec + .agt-sec {
+  margin-block-start: var(--familiar-agt-divider-gap);
+  padding-block-start: var(--familiar-agt-divider-gap);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
+}
+
+.agt-sec-head {
   display: flex;
-  margin-block-end: var(--familiar-agt-gap-small);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-agt-gap);
+  min-height: var(--familiar-agt-button-height);
+}
+
+.agt-sec-title {
+  margin: 0;
+  font-size: var(--familiar-agt-small-size);
+  font-weight: var(--familiar-agt-title-weight);
+  line-height: var(--familiar-agt-line);
+  color: var(--familiar-agt-muted-ink);
+}
+
+.agt-sec-head + * {
+  margin-block-start: var(--familiar-agt-gap-small);
+}
+
+.agt-report-state {
+  margin-block-end: 0;
+  line-height: var(--familiar-agt-report-line);
 }
 
 .agt-report {
@@ -514,6 +547,10 @@
 
 .agt-report.raw {
   white-space: pre-wrap;
+}
+
+.agt-report > :first-child {
+  margin-block-start: 0;
 }
 
 .agt-report.clamped {
@@ -530,20 +567,50 @@
   margin-block: var(--familiar-agt-gap) 0;
   padding: 0;
   border: 0;
+  border-radius: var(--familiar-agt-gap-small);
   background: transparent;
   color: var(--familiar-agt-title-ink);
   font: inherit;
   cursor: pointer;
 }
 
-.agt-prompt-toggle {
-  display: flex;
-  margin-block-start: var(--familiar-agt-pad);
+.agt-toggle:focus-visible {
+  outline-offset: var(--familiar-agt-gap-small);
+}
+
+/* The Prompt disclosure is its section's title: the title's type, brighter on hover. */
+.agt-sec-title .agt-toggle {
+  margin: 0;
+  color: inherit;
+}
+
+.agt-sec-title .agt-toggle:hover {
+  color: var(--familiar-agt-title-ink);
+}
+
+/* The prompt reads like the chat's own text on the trace view's prompt fill: no border, no field, no scroll of its own (the dialog scrolls). */
+.agt-prompt {
+  box-sizing: border-box;
+  padding: var(--familiar-agt-box-pad);
+  border-radius: var(--familiar-agt-trace-prompt-radius);
+  background: var(--familiar-agt-prompt-fill);
+  color: var(--familiar-agt-title-ink);
+  line-height: var(--familiar-agt-report-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agt-prompt.agt-muted {
+  color: var(--familiar-agt-muted-ink);
+}
+
+body.vscode-high-contrast .agt-prompt {
+  border: var(--familiar-divider-width) solid var(--familiar-agt-border);
 }
 
 .agt-box {
   box-sizing: border-box;
-  width: min(var(--familiar-agt-box-width), 100%);
+  width: 100%;
   margin-block-start: var(--familiar-agt-gap);
   padding: var(--familiar-agt-box-pad);
   overflow: auto;
@@ -553,23 +620,19 @@
   color: var(--familiar-agt-text-ink);
 }
 
-.agt-prompt {
-  max-height: var(--familiar-agt-prompt-max);
-  margin-inline: 0;
-  font: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.agt-calls {
-  margin: var(--familiar-agt-gap) 0 0;
-}
-
 .agt-output-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--familiar-agt-gap);
+}
+
+.agt-output-head .agt-toggle {
+  margin: 0;
+}
+
+.agt-earlier {
+  margin-block-start: var(--familiar-agt-gap);
 }
 
 .agt-output-box.bare {
@@ -616,16 +679,18 @@
   min-height: var(--familiar-agt-line);
 }
 
-.agt-actions {
-  display: flex;
-  gap: var(--familiar-agt-gap);
-  align-items: center;
-  margin-block-start: var(--familiar-agt-stop-gap);
+/* One row of actions under the scroll, on the header's inset and behind a divider like the header's; it wraps at 320. */
+.agt-footer {
+  flex: none;
+  padding: var(--familiar-agt-divider-gap) var(--familiar-agt-pad-end) var(--familiar-agt-pad) var(--familiar-agt-pad);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
 
-.agt-stop-reason {
-  margin: var(--familiar-agt-gap-small) 0 0;
-  font-size: var(--familiar-agt-small-size);
+.agt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--familiar-agt-gap);
 }
 
 .agt-btn {
@@ -644,23 +709,8 @@
   background: var(--familiar-agt-hover);
 }
 
-.agt-btn[aria-disabled="true"] {
-  opacity: var(--familiar-disabled-opacity);
-  cursor: not-allowed;
-}
-
-.agt-btn[aria-disabled="true"]:hover {
-  background: var(--familiar-agt-surface);
-}
-
-.agt-stop-btn {
-  width: var(--familiar-agt-stop-width);
-  padding-inline: 0;
-}
-
-.agt-footer {
-  flex: none;
-  padding: var(--familiar-agt-gap) var(--familiar-agt-button-inset) var(--familiar-agt-button-inset);
+.agt-btn:focus-visible {
+  outline-offset: var(--familiar-focus-width);
 }
 
 .agt-action {

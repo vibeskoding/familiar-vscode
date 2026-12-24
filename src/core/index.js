@@ -33,6 +33,7 @@ module.exports = {
   'card-tokens': require('./card-tokens'),
   'claude-settings': require('./claude-settings'),
   'code-language': require('./code-language'),
+  'link-copy': require('./link-copy'),
   'link-gesture': require('./link-gesture'),
   'resume-copy': require('./resume-copy'),
   'text-parts': require('./text-parts'),

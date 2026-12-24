@@ -15,6 +15,7 @@ const { liveTail } = require('./live-tail');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { createLinkGesture } = require('./link-gesture');
+const { createLinkCopy } = require('./link-copy');
 const { mountClickFocus } = require('./click-focus');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
@@ -158,6 +159,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const renderMarkdown = (source) => markdown(source);
   const copier = createCopier({ t, clip: (text) => post('transcript.clip', { text }), announce: (text) => { live.textContent = text; } });
   /** A clipboard write that no button waits for: its answer is taken off the queue all the same. */
+  // A web address or a found path has a Copy link button while the pointer or the focus is on it (link-copy.js).
+  createLinkCopy({ t, copier, root, where: () => files.where() }).listen(filesAbort.signal);
   const clipQuietly = (text, done = () => {}) => copier.request(undefined, () => post('transcript.clip', { text }), done);
   /** The Markdown of the reply whose row holds `button`, when the page holds it all (a user message and an over-large reply do not). */
   const replyOf = (button) => {

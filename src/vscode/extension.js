@@ -41,6 +41,7 @@ const { SessionWatch } = require('./session-watch');
 const watchAllSessions = require('./watch-all');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
+const { contextText } = require('../core/link-copy');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
@@ -83,6 +84,12 @@ function folderUri(p) {
   const base = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   const local = vscode.Uri.file(p);
   return base && base.uri.scheme !== 'file' ? base.uri.with({ path: local.path }) : local;
+}
+
+/** Write the text field `field` of a webview context menu's context to the clipboard; a context without it copies nothing. */
+async function copyFromContext(context, field) {
+  const text = contextText(context, field);
+  if (text) await vscode.env.clipboard.writeText(text);
 }
 
 let teardownCurrent = () => undefined;
@@ -983,6 +990,10 @@ function activate(context) {
       const dir = folderOf(arg) ? folderOf(arg).path : (await pick(arg, (x) => ids.isAbsolutePath(x.cwd)) || {}).cwd;
       if (dir) await vscode.env.clipboard.writeText(dir);
     },
+    // The webview context menu on a link of the chat, plan or preview page: the text the page put in the link's `data-vscode-context` (link-copy.js).
+    'familiar.copyLink': (context) => copyFromContext(context, 'familiarCopy'),
+    'familiar.copyLinkPath': (context) => copyFromContext(context, 'familiarCopy'),
+    'familiar.copyLinkRelativePath': (context) => copyFromContext(context, 'familiarCopyRelative'),
     'familiar.search': () => searching.openBox(),
     'familiar.clearSearch': () => searching.run(''),
     'familiar.sort': async () => {

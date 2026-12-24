@@ -460,6 +460,8 @@ const COPY = Object.freeze({
   'link.file.refused': 'This path was not opened: {path}',
   'link.file.dismiss': 'Dismiss',
   'link.file.line': 'line {line}',
+  'link.copy.url': 'Copy link',
+  'link.copy.path': 'Copy path',
   'link.footnote': 'Footnote {n}',
   'link.footnoteBack': 'Back to the text',
 });
@@ -511,12 +513,12 @@ function transcriptCopy() {
 
 /** The strings of the preview panel: the zoom strings, its own, and every format's (`render.`, `code.`). The tab title is read by the host only. */
 function previewCopy() {
-  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy'].some((p) => key.startsWith(p)) && key !== 'prv.title');
+  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 
 /** The strings of the plan review tab. */
-const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy', 'trn.copied'].some((p) => key.startsWith(p))));
+const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p))));
 
 /** The zoom strings the image viewer and the preview panel share. */
 const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);

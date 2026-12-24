@@ -2245,15 +2245,47 @@ button.shell-label:focus-visible {
    or code under them. A dark page hides a shadow, so there the fill is lifted. A page with no composer keeps the widget edge. */
 .tx-selbar,
 .tx-notice,
-.copy-menu {
+.copy-menu,
+.lnc {
   border: var(--familiar-divider-width) solid;
   border-color: var(--cmp-edge, var(--familiar-float-border));
   background: var(--familiar-float-bg);
   box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
 }
 
-body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-menu) {
+body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-menu, .lnc) {
   background: color-mix(in srgb, var(--familiar-float-bg) var(--familiar-float-keep), var(--familiar-fg));
+}
+
+/* Copy link (src/webview/link-copy.js): the floating surface of the selection toolbar as one icon button at the end of the link it copies. */
+.lnc {
+  position: fixed;
+  top: var(--familiar-lnc-y, 0);
+  left: var(--familiar-lnc-x, 0);
+  z-index: var(--familiar-sel-layer);
+  margin: 0;
+  border-radius: var(--familiar-tx-block-radius);
+  color: var(--familiar-muted);
+}
+
+.lnc[hidden] {
+  display: none;
+}
+
+.lnc:hover {
+  background: color-mix(in srgb, var(--familiar-float-bg) var(--familiar-float-keep), var(--familiar-fg));
+  color: var(--familiar-fg);
+}
+
+.lnc:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+@media (forced-colors: active) {
+  .lnc {
+    border-color: ButtonText;
+  }
 }
 
 .tx-selbar {

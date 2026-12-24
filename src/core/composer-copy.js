@@ -211,7 +211,7 @@ const COPY = Object.freeze({
   'cmd.title.fast': 'Fast mode',
   'cmd.title.copy': 'Copy',
   'cmd.title.context': 'Context',
-  'cmd.title.terminal': 'Runs in the terminal',
+  'cmd.title.terminal': 'In the CLI',
   'cmd.scope.short.user': 'User',
   'cmd.scope.short.project': 'Project',
   'cmd.scope.short.local': 'Local',

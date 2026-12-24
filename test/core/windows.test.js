@@ -25,6 +25,22 @@ test('parseWindow accepts a fresh heartbeat and nothing else', () => {
   assert.equal(parse(entry({ startKey: 'k'.repeat(100) })).startKey.length, 100, 'limit');
 });
 
+test('parseWindow: a heartbeat keeps a folder only when it is a plain local absolute path (the rule safeFolder applies before it opens one)', () => {
+  for (const folder of ['/work/app', '/work/app/', `/${'a'.repeat(1023)}`]) assert.equal(parse(entry({ folder })).folder, folder, folder.slice(0, 20));
+  const dropped = ['//server/share', '\\\\server\\share', 'relative/x', '/work/a\u0085b', '/work/a\u2028b', '/work/a\u0007b', `/${'a'.repeat(1024)}`, '/work/../etc', 42, null];
+  for (const folder of dropped) {
+    const got = parse(entry({ folder }));
+    assert.ok(got, `the heartbeat itself stays valid (${JSON.stringify(String(folder).slice(0, 20))})`);
+    assert.equal('folder' in got, false, JSON.stringify(String(folder).slice(0, 20)));
+  }
+});
+
+test('parseWindow: the session ids of a heartbeat are canonical UUIDs (ids.js), any case; one bad id drops the list', () => {
+  const sid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  assert.deepEqual(parse(entry({ sessions: [sid, sid.toUpperCase()] })).sessions, [sid, sid.toUpperCase()]);
+  for (const sessions of [[`${sid}\n`], [sid, 'x'], [sid.slice(1)], [5], 'sid']) assert.equal('sessions' in parse(entry({ sessions })), false, JSON.stringify(sessions));
+});
+
 test('parseWindow: time window and limits (ttl, ttl +- 1, future slack)', () => {
   assert.equal(parse(entry({ at: NOW - 15000 })), undefined, 'exactly ttl old is expired');
   assert.ok(parse(entry({ at: NOW - 14999 })));

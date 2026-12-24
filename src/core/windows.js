@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { isOwnFolder } = require('./util');
+const { isSessionId } = require('./ids');
+const { plainLocalFolder } = require('./local-folder');
 
 const DEFAULT_TTL_MS = 15000;
 const FUTURE_SLACK_MS = 5000;
@@ -31,15 +33,16 @@ function validInterval(value) {
  * The entry `{ pid, startKey, at[, intervalMs] }`, or undefined when `e` is not a valid heartbeat at `now`. A heartbeat
  * expires after `max(ttlMs, 3 x its own intervalMs)`: a window that polls rarely is not declared dead after a few seconds.
  */
-/** What a window may say about itself besides being alive: the sessions it has a chat tab of, whether it has the focus, its first folder. */
+/**
+ * What a window may say about itself besides being alive: the sessions it has a chat tab of (session ids, ids.js), whether it has the focus,
+ * its first folder (a plain local absolute path, local-folder.js: the rule notice-owner.js applies before it opens one). O(sessions + folder).
+ */
 const MAX_SESSIONS = 30;
-const MAX_FOLDER_CHARS = 1024;
-const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function extrasOf(e) {
   const out = {};
-  if (Array.isArray(e.sessions) && e.sessions.length <= MAX_SESSIONS && e.sessions.every((s) => typeof s === 'string' && SESSION_ID.test(s))) out.sessions = e.sessions;
+  if (Array.isArray(e.sessions) && e.sessions.length <= MAX_SESSIONS && e.sessions.every((s) => typeof s === 'string' && isSessionId(s))) out.sessions = e.sessions;
   if (typeof e.focused === 'boolean') out.focused = e.focused;
-  if (typeof e.folder === 'string' && e.folder.length <= MAX_FOLDER_CHARS && path.isAbsolute(e.folder) && !/[\u0000-\u001f]/.test(e.folder)) out.folder = e.folder;
+  if (plainLocalFolder(e.folder) !== undefined) out.folder = e.folder;
   return out;
 }
 

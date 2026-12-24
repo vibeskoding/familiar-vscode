@@ -7,16 +7,13 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { hasUnsafe, isNetworkPath, isAbsolute } = require('./path-scan');
+const { plainLocalFolder, MAX_FOLDER_CHARS } = require('./local-folder');
 
 /** A claim that its window stopped renewing (closed, crashed) may be taken over after this long. */
 const CLAIM_TTL_MS = 60000;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 const CLAIM_FILE = /^[0-9a-f]{64}\.claim$/;
-/** The longest folder another window's heartbeat may name; anything longer is not believed. */
-const MAX_FOLDER_CHARS = 1024;
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 const lower = (id) => String(id).toLowerCase();
 const holds = (w, sessionId) => Array.isArray(w.sessions) && w.sessions.some((s) => lower(s) === lower(sessionId));
@@ -108,10 +105,8 @@ class NoticeClaims {
  * existing folder (`isDirectory(folder)`, bounded by its caller). O(length + known).
  */
 async function safeFolder(folder, { known = [], isDirectory = async () => false } = {}) {
-  if (typeof folder !== 'string' || !folder || folder.length > MAX_FOLDER_CHARS || CONTROL.test(folder)) return undefined;
-  if (isNetworkPath(folder) || !isAbsolute(folder) || hasUnsafe(folder)) return undefined;
-  const clean = path.normalize(folder);
-  if (clean !== folder && `${clean}${path.sep}` !== folder) return undefined;
+  const clean = plainLocalFolder(folder);
+  if (clean === undefined) return undefined;
   if (known.some((f) => typeof f === 'string' && path.normalize(f) === clean)) return clean;
   return (await Promise.resolve(isDirectory(clean)).catch(() => false)) === true ? clean : undefined;
 }

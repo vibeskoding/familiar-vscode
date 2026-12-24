@@ -1,8 +1,10 @@
 'use strict';
-// What the approval hook was asked, per session (no `vscode` import): the evidence that tells the call a waiting session's dialog is about from
-// the calls that simply run. Every permission dialog of a session the hook covers goes through the hook first, so a call the hook answered
+// What the approval hook was asked, per session (no `vscode` import): the evidence that points the waiting card at the call a waiting
+// session's dialog is about. Every permission dialog of a session the hook covers goes through the hook first, so a call the hook answered
 // (`decided`) runs, and a call whose hook ended without a decision (`undecided`: its wait ran out, it was cancelled or lost) is now asked in
-// the CLI's own dialog. Bounded: at most MAX_ASKED requests are kept, the oldest go first. O(1) per request and end.
+// the CLI's own dialog. The evidence only ever NAMES a call; it never hides one (security review KN-1: a hook that failed, an identical
+// earlier call or a record that was pushed out make it ambiguous). A request that carries the call's `tool_use_id` is evidence about that call
+// alone; one without it is matched by tool and input, which identical calls share. Bounded: at most MAX_ASKED requests, decided ones go first.
 const { fingerprint } = require('./pending-call');
 
 const MAX_ASKED = 512;
@@ -11,16 +13,29 @@ const OUTCOMES = Object.freeze({ open: 'open', decided: 'decided', undecided: 'u
 class HookAsked {
   constructor({ max = MAX_ASKED } = {}) {
     this.max = max;
-    /** Request id to `{ sessionId, fingerprint, outcome }`, oldest first. */
+    /** Request id to `{ sessionId, fingerprint, toolUseId?, outcome }`, oldest first. */
     this.byId = new Map();
   }
 
-  /** A request file was read: `request` is `{ sessionId, toolName, toolInput }`. */
+  /** A request file was read: `request` is `{ sessionId, toolName, toolInput, toolUseId? }`. */
   asked(id, request) {
     if (typeof id !== 'string' || !request || typeof request.sessionId !== 'string' || typeof request.toolName !== 'string') return;
     if (this.byId.has(id)) return;
-    this.byId.set(id, { sessionId: request.sessionId.toLowerCase(), fingerprint: fingerprint(request.toolName, request.toolInput || {}), outcome: OUTCOMES.open });
-    if (this.byId.size > this.max) this.byId.delete(this.byId.keys().next().value);
+    const record = { sessionId: request.sessionId.toLowerCase(), fingerprint: fingerprint(request.toolName, request.toolInput || {}), outcome: OUTCOMES.open };
+    if (typeof request.toolUseId === 'string') record.toolUseId = request.toolUseId;
+    this.byId.set(id, record);
+    if (this.byId.size > this.max) this.evict();
+  }
+
+  /** One record goes: the oldest decided one, so an open or undecided record (a call that may be asking) is kept the longest. O(kept). */
+  evict() {
+    for (const [id, record] of this.byId) {
+      if (record.outcome === OUTCOMES.decided) {
+        this.byId.delete(id);
+        return;
+      }
+    }
+    this.byId.delete(this.byId.keys().next().value);
   }
 
   /** The hook of request `id` ended for `reason` (`decided`, `timeout`, `cancelled`, ...). */
@@ -29,36 +44,44 @@ class HookAsked {
     if (found) found.outcome = reason === 'decided' ? OUTCOMES.decided : OUTCOMES.undecided;
   }
 
+  /** The records of `sessionId`, oldest first. O(kept). */
+  recordsOf(sessionId) {
+    if (typeof sessionId !== 'string') return [];
+    const wanted = sessionId.toLowerCase();
+    return [...this.byId.values()].filter((r) => r.sessionId === wanted);
+  }
+
   /**
-   * Fingerprint to outcome for the requests of `sessionId`; when one call was asked twice, a request that is open or undecided wins over a
-   * decided one (that call may still be asked). O(kept requests).
+   * `{ byCall, byPrint }` for `sessionId`: the outcome of each request that named its call (tool_use id), and per tool and input the outcome
+   * that matters most (open or undecided over decided: an identical call may still be asking). O(kept).
    */
   of(sessionId) {
-    const out = new Map();
-    if (typeof sessionId !== 'string') return out;
-    const wanted = sessionId.toLowerCase();
-    for (const { sessionId: s, fingerprint: fp, outcome } of this.byId.values()) {
-      if (s !== wanted) continue;
-      if (out.get(fp) !== OUTCOMES.decided && out.has(fp)) continue;
-      out.set(fp, outcome);
+    const byCall = new Map();
+    const byPrint = new Map();
+    for (const { fingerprint: fp, toolUseId, outcome } of this.recordsOf(sessionId)) {
+      if (toolUseId) byCall.set(toolUseId, outcome);
+      if (!byPrint.has(fp) || byPrint.get(fp) === OUTCOMES.decided) byPrint.set(fp, outcome);
     }
-    return out;
+    return { byCall, byPrint };
+  }
+
+  /** True only when every call of `callIds` has a request that named it by tool_use id and was decided: none of them can be asking. O(kept). */
+  settled(sessionId, callIds) {
+    if (!Array.isArray(callIds)) return false;
+    const { byCall } = this.of(sessionId);
+    return callIds.every((id) => byCall.get(id) === OUTCOMES.decided);
   }
 }
 
 /**
- * The calls of `calls` that may be the one the CLI's dialog asks about, in a session the hook covers: a call whose hook request is open or
- * ended undecided, a call that was already open before this window was watching (`before`, a set of call ids: its request may have come and
- * gone unseen), and every call that is not a tool permission. A call the hook decided runs, and so does a tool call (a command, a sub-agent)
- * that opened while the hook was watching and never asked. O(calls).
+ * The calls of `calls` the evidence points at as asking now: a request for it (by tool_use id, else by tool and input) that is open or ended
+ * undecided. Calls with no such evidence are not pointed at, and nothing is taken off the list: this only chooses what the card names. O(calls).
  */
-function candidates(calls, asked, before) {
+function likelyAsking(calls, asked) {
   return calls.filter((call) => {
-    const outcome = asked.get(call.fingerprint);
-    if (outcome) return outcome !== OUTCOMES.decided;
-    // Only a tool permission is asked through the hook for certain; a question or a plan may reach the user another way.
-    return call.kind !== 'permission' || before.has(call.id);
+    const outcome = asked.byCall.get(call.id) || asked.byPrint.get(call.fingerprint);
+    return outcome === OUTCOMES.open || outcome === OUTCOMES.undecided;
   });
 }
 
-module.exports = { HookAsked, candidates, OUTCOMES, MAX_ASKED };
+module.exports = { HookAsked, likelyAsking, OUTCOMES, MAX_ASKED };

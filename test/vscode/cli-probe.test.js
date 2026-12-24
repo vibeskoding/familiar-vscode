@@ -65,7 +65,7 @@ test('an untested version shows one non-modal notice, and never again for the sa
     assert.equal(note.level, 'info');
     assert.equal(note.modal, false);
     assert.deepEqual(note.items, [], 'no button: the notice only informs');
-    assert.match(note.message, /2\.1\.348 and 2\.1\.353/);
+    assert.match(note.message, /2\.1\.348, 2\.1\.353 and 2\.1\.357/);
     assert.match(note.message, /yours is 2\.9\.9\./);
     assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9']);
     // A refresh runs more polls but not the probe, and shows nothing more.
@@ -231,7 +231,7 @@ test('changing familiar.claudePath runs one new probe, and Copy Diagnostics and 
     await waitFor(() => w.versionCalls().length === 2, 'the second probe');
     await delay(SETTLE_MS);
     assert.equal(w.versionCalls().length, 2, 'exactly one new probe');
-    assert.match(await diagnosticsOf(w.run), /^Claude Code CLI: 2\.9\.9 \(not in the tested list: 2\.1\.348 and 2\.1\.353\)$/m);
+    assert.match(await diagnosticsOf(w.run), /^Claude Code CLI: 2\.9\.9 \(not in the tested list: 2\.1\.348, 2\.1\.353 and 2\.1\.357\)$/m);
     assert.equal(w.notices().length, 1);
     assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9']);
     const [first, second] = w.versionCalls();

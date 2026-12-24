@@ -49,7 +49,7 @@ test('a reader runs only for a working session with a visible panel, and ends wi
 
 test('on a CLI version not tested yet the reader gives the token counter, and no reply text', async () => {
   const counted = [];
-  const s = setup({ version: '2.1.357', counted: (e) => counted.push(e.screenCount.text) });
+  const s = setup({ version: '9.9.9', counted: (e) => counted.push(e.screenCount.text) });
   const e = s.entry();
   s.stream.sync(e);
   await wait(5);

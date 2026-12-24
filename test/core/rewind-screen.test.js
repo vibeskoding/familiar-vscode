@@ -112,6 +112,7 @@ test('only a version whose dialog was read is driven, and only where a screen ca
   const make = (version, platform) => rewindScreen({ cliVersion: () => version, platform }).supported();
   assert.equal(make('2.1.348', 'linux'), true);
   assert.equal(make('2.1.348', 'darwin'), true);
+  assert.equal(make('2.1.357', 'linux'), true);
   assert.equal(make('2.1.348', 'win32'), false);
   assert.equal(make('2.1.349', 'linux'), false);
   assert.equal(make(undefined, 'linux'), false);

@@ -4,7 +4,7 @@
 // last), with a draft in the box the first pair only clears it; Enter opens "Restore to the point before you sent this message:" with the
 // message quoted and numbered choices, and a digit chooses at once. After a restore the CLI puts the old message back in its prompt box and
 // writes nothing to the transcript. Every key is pressed only after the screen showed what it will act on, and a key other than Esc only
-// after a second look right before it is written. Another version: not driven.
+// after a second look right before it is written. Driven again on 2.1.357 (2026-12-24). Another version: not driven.
 const { sessionScreen, READABLE } = require('./session-screen');
 const { SIGNED_VERSIONS } = require('./dialog-signatures');
 const { ESC, KEYS, REWIND_GAP_MS } = require('./input-frames');

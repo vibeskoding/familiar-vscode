@@ -32,6 +32,8 @@ function fixture({ cwd = path.join(h.REPO, 'work', 'repo') } = {}) {
     jobA: put('jobs/99ee0aa8/state.json', JSON.stringify({ sessionId: SID, state: 'done', providerEnv: { KEY: MARKER } })),
     jobB: put('jobs/aabbccdd/state.json', JSON.stringify({ resumeSessionId: SID, state: 'done' })),
     jobOther: put('jobs/11223344/state.json', JSON.stringify({ sessionId: OTHER, resumeSessionId: OTHER })),
+    // A job now running another conversation that was resumed from this one: it is that conversation's, not this one's.
+    jobForked: put('jobs/55667788/state.json', JSON.stringify({ sessionId: OTHER, resumeSessionId: SID })),
     jobBroken: put('jobs/deadbeef/state.json', '{broken'),
     jobBig: put('jobs/cafebabe/state.json', JSON.stringify({ sessionId: SID, pad: 'x'.repeat(1024 * 1024 + 10) })),
     draft: put('jobs/.draft-1/state.json', JSON.stringify({ sessionId: SID })),
@@ -144,7 +146,7 @@ test('executeDelete and restore round trip: items move under their rel path, man
   assert.equal(fs.readFileSync(path.join(trashDir, 'file-history', SID, 'abc123@v1'), 'utf8'), 'older file text', 'm13: file history moved');
   assert.equal(fs.readFileSync(path.join(trashDir, 'tasks', SID, '1.json'), 'utf8'), '{"id":1}', 'm13: task list moved');
   assert.equal(fs.readFileSync(f.files.sharedHistory, 'utf8'), '{"display":"a prompt of any session"}\n', 'history.jsonl is shared and untouched');
-  for (const keep of ['jobOther', 'jobBroken', 'jobBig', 'draft', 'pins', 'otherTranscript', 'otherEnv', 'otherHistory', 'otherTasks', 'sharedHistory', 'settings']) assert.equal(fs.existsSync(f.files[keep]), true, `${keep} stays`);
+  for (const keep of ['jobOther', 'jobForked', 'jobBroken', 'jobBig', 'draft', 'pins', 'otherTranscript', 'otherEnv', 'otherHistory', 'otherTasks', 'sharedHistory', 'settings']) assert.equal(fs.existsSync(f.files[keep]), true, `${keep} stays`);
   if (process.platform !== 'win32') {
     assert.equal(fs.statSync(trashDir).mode & 0o777, 0o700);
     assert.equal(fs.statSync(path.join(trashDir, 'manifest.json')).mode & 0o777, 0o600);

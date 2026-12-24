@@ -49,6 +49,7 @@ body.dgv {
   background: none;
   color: var(--familiar-fg);
   font: inherit;
+  line-height: var(--familiar-tx-body-line);
   white-space: nowrap;
   cursor: pointer;
 }

@@ -1355,8 +1355,8 @@ body.vscode-high-contrast .cmp-box {
   font-size: var(--familiar-cmp-small-size);
 }
 
-/* The auto-compact window: a rule, the title with the size in effect, one control of equal parts (the current one filled like the primary button, with
-   a check, as the cache lifetime's), and a field for a size of the user's own. */
+/* The auto-compact window: a rule, the title with the size in effect, one control of equal parts (the current one marked by its check alone, as the
+   cache lifetime's and every picker's: docs/ui-standard.md section 4, owner 2026-12-25 "one is enough"), and a field for a size of the user's own. */
 .cmp-win-rule {
   height: var(--familiar-divider-width);
   margin: calc(2 * var(--familiar-cmp-pop-gap)) 0 var(--familiar-cmp-pop-gap);
@@ -1397,7 +1397,6 @@ body.vscode-high-contrast .cmp-box {
   color: var(--familiar-fg);
   font-family: inherit;
   font-size: var(--familiar-cmp-small-size);
-  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1413,10 +1412,7 @@ body.vscode-high-contrast .cmp-box {
 }
 
 .cmp-win-option[data-current="true"] {
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
-  outline: var(--familiar-divider-width) solid var(--familiar-dgs-contrast);
-  outline-offset: calc(-1 * var(--familiar-divider-width));
+  color: var(--familiar-cmp-title-checked);
 }
 
 .cmp-win-option:focus-visible,

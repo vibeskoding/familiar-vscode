@@ -48,7 +48,8 @@ const COPY = Object.freeze({
   // Compact now, by state: what a click does, or why it cannot (owner, 2026-12-24: the button must say what it does and where it stands).
   'cmp.ctx.compacting.short': 'Compacting…',
   'cmp.ctx.compact.queuedLabel': 'Queued',
-  'cmp.ctx.compact.ready': 'Summarises the conversation so far to free up context. The session goes on from the summary.',
+  // Helper text is one short line (docs/ui-standard.md section 4, owner 2026-12-25: the popover was wordy).
+  'cmp.ctx.compact.ready': 'Summarises the conversation to free up context.',
   'cmp.ctx.compact.after': 'The session is working: compaction waits in the queue and runs when this turn ends.',
   'cmp.ctx.compact.queued': 'Waiting in the queue above the box. It runs when this turn ends; remove it there to cancel.',
   'cmp.ctx.compact.running': 'Summarising the conversation. Messages you send now wait until it ends.',
@@ -56,7 +57,7 @@ const COPY = Object.freeze({
   'cmp.ctx.compact.held': 'Unavailable: {client} has this session open. Compact it there.',
   // The auto-compact window of the context popover (compact-window.js).
   'cmp.win.title': 'Auto-compact window',
-  'cmp.win.hint': 'How full the context gets before the CLI compacts by itself. It is capped at the model\'s context window.',
+  'cmp.win.hint': 'How full the context gets before the CLI compacts.',
   'cmp.win.now': 'In effect: {size}, {from}',
   'cmp.win.unknown': 'Shown once the session names its model',
   'cmp.win.auto': 'Auto',
@@ -75,7 +76,7 @@ const COPY = Object.freeze({
   'cmp.win.bad.min': 'The CLI needs at least 100k tokens',
   'cmp.win.bad.max': 'Type at most 1,000,000,000 tokens',
   'cmp.win.noModel': 'The session has not named its model yet. Choose a size after its next reply.',
-  'cmp.win.scope': 'A size you pick is saved for {model} in your user settings, where /autocompact saves it, so the terminal uses it too.',
+  'cmp.win.scope': 'Saved for {model} in your user settings, as /autocompact does.',
   'cmp.win.over.env': 'An environment variable of this editor sets {size}, which wins over every setting.',
   'cmp.win.over.managed': 'Managed settings set {size} and win over your user settings, so a size saved here does not apply.',
   'cmp.win.over.local': 'This project\'s local settings set {size}, which win over your user settings.',
@@ -103,7 +104,7 @@ const COPY = Object.freeze({
   'cmp.ttl.1h.hint': 'Writes cost 2x',
   'cmp.ttl.current': '(current)',
   'cmp.ttl.default': 'Not chosen yet: 1 hour on a subscription within plan usage, otherwise 5 minutes.',
-  'cmp.ttl.scope': 'Applies from the next request, in every session here. Helpers and compaction keep 5 minutes.',
+  'cmp.ttl.scope': 'Applies from the next request, in every session here.',
   'cmp.ttl.saving': 'Saving…',
   'cmp.ttl.saved': 'Saved',
   'cmp.ttl.unsupported': 'This version of the CLI cannot choose the lifetime (it needs 2.1.242 or later).',

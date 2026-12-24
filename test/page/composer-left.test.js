@@ -227,7 +227,7 @@ test('the context popover at 320 and 600 px: the figures and Compact now share o
         assert.ok(g.barT >= Math.max(g.btnB, g.figT) - 1, `the bar is under the row (${at})`);
         assert.ok(g.btnH <= 30 && g.btnW <= 140, `the button is compact (${at}): ${g.btnW} by ${g.btnH}`);
         assert.equal(g.disabled, 'false', `never disabled by a turn (${at})`);
-        assert.match(g.hint, working ? /waits in the queue and runs when this turn ends/ : /^Summarises the conversation so far to free up context/);
+        assert.match(g.hint, working ? /waits in the queue and runs when this turn ends/ : /^Summarises the conversation to free up context\.$/);
         assert.equal(g.described, 'cmp-compact-hint', 'the line is the button\'s description');
         assert.notEqual(g.bg, 'rgba(0, 0, 0, 0)', `a filled button, not a link (${at})`);
         assert.doesNotMatch(g.text, /Wait for the turn to end/);

@@ -97,7 +97,7 @@ body.dgv {
 .pln-item,
 .pln-box {
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-pln-radius);
+  border-radius: var(--familiar-ui-radius);
   background: var(--familiar-widget-bg);
   padding: var(--familiar-pln-gap);
 }
@@ -159,9 +159,10 @@ body.dgv {
 .pln-input {
   box-sizing: border-box;
   width: 100%;
-  padding: var(--familiar-pln-gap);
+  padding: var(--familiar-ui-input-pad-y) var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-crd-input-border);
   border-radius: var(--familiar-pln-radius);
+  line-height: var(--familiar-tx-body-line);
   background: var(--familiar-crd-input-bg);
   color: var(--familiar-crd-input-fg);
   font: inherit;

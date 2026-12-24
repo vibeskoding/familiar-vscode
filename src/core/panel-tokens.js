@@ -394,7 +394,7 @@ const SIZES = Object.freeze({
   // The plan review tab: padding, gaps, corner, the comments column and the plan's line length.
   'pln-pad': '16px',
   'pln-gap': '8px',
-  'pln-radius': '6px',
+  'pln-radius': 'var(--familiar-ui-control-radius)',
   'pln-side-width': '18rem',
   'pln-measure': '76ch',
 });

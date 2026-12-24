@@ -51,9 +51,10 @@ const SIZES = Object.freeze({
   // ---- The separate panel (ours) ----
   'dgv-bar-gap': '4px',
   'dgv-bar-pad': '6px',
-  'dgv-button-height': '24px',
-  'dgv-button-pad': '10px',
-  'dgv-button-radius': '4px',
+  // The buttons of the preview, image viewer and plan review tabs are the UI standard's (docs/ui-standard.md section 4).
+  'dgv-button-height': 'var(--familiar-ui-control-height)',
+  'dgv-button-pad': 'var(--familiar-ui-button-pad-x)',
+  'dgv-button-radius': 'var(--familiar-ui-control-radius)',
   'dgv-level-width': '52px',
   'dgv-stage-pad': '16px',
   'dgv-source-pad': '16px',

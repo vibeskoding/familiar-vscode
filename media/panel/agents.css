@@ -991,6 +991,7 @@ body.vscode-high-contrast .agt-prompt {
   min-width: 0;
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
   color: var(--familiar-muted);
 }
 

@@ -521,17 +521,23 @@ const screenOf = (id, reads = []) => async (sessionId, calls) => {
   return call && { call, signature: { tool: call.name, request: call.input.command, options: [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }] } };
 };
 
-test('several: the call whose dialog the screen shows is checked and answered; the screen is read again right before the key', async () => {
+test('several: the call whose dialog the screen shows is checked; without hook evidence only Deny goes, with it Allow; the screen is read every time', async () => {
   const reads = [];
   const { gateway, log } = setup({ records: SEVERAL, shown: screenOf('t1', reads), needs: async () => undefined, onKey: takes('t1') });
   const check = await gateway.check(SID, cardOf('t1', 'Bash', BASH));
-  assert.deepEqual(check, { ok: true, jobId: 'aa000001', identified: true });
+  assert.deepEqual(check, { ok: true, jobId: 'aa000001', identified: false, several: ['t2', 't1'] }, 'not identified: the other call may be asking');
   assert.equal(log.opened, 0, 'the check writes nothing and opens no input terminal');
   assert.deepEqual(await gateway.which(SID, SEVERAL.map((r) => ({ ...r.message.content[0], kind: 'permission' }))).then((x) => x && x.call.id), 't1');
-  const out = await gateway.answer(SID, cardOf('t1', 'Bash', BASH), ONCE);
-  assert.equal(out.status, 'answered');
-  assert.deepEqual(log.writes, ['1']);
+  assert.equal((await gateway.answer(SID, cardOf('t1', 'Bash', BASH), ONCE)).reason, 'identity');
+  assert.deepEqual(log.writes, []);
+  assert.equal((await gateway.answer(SID, cardOf('t1', 'Bash', BASH), { choice: 'no' })).status, 'answered');
+  assert.deepEqual(log.writes, ['\u001b']);
   assert.ok(reads.length >= 4, `the screen is read for every pre-flight (${reads.length})`);
+  const proven = setup({ records: SEVERAL, shown: screenOf('t1'), needs: async () => undefined, onKey: takes('t1') });
+  proven.gateway.setEvidence((sessionId, ids) => ids.length === 1 && ids[0] === 't2');
+  assert.equal((await proven.gateway.check(SID, cardOf('t1', 'Bash', BASH))).identified, true);
+  assert.equal((await proven.gateway.answer(SID, cardOf('t1', 'Bash', BASH), ONCE)).status, 'answered');
+  assert.deepEqual(proven.log.writes, ['1']);
 });
 
 test('several: a card of the other call, a screen that names none, a read that fails, or the setting off: 0 bytes', async () => {

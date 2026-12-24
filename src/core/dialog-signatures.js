@@ -12,8 +12,10 @@ const SIGNED_VERSIONS = Object.freeze(['2.1.348', '2.1.357']);
 
 // With background agents running, the footer also offers to stop them.
 const AMEND_FOOTER = /^tab to amend(?: · ctrl\+x ctrl\+k twice to stop background agents)? · esc to cancel$/;
-/** A dialog of a sub-agent's call names its agent after the title. */
-const FROM_AGENT = /^ · from the .+ agent$/;
+/** A dialog of a sub-agent's call names its agent after the title: ` · from the <agent> agent`. */
+const fromAgent = (label) => ` · from the ${label} agent`;
+/** The names a sub-agent's dialog may give it (its name, what it was asked for, its type; open-calls.js), or none when they are not known. */
+const agentLabels = (call) => (Array.isArray(call.agentLabels) ? call.agentLabels : [call.agent]).filter((l) => typeof l === 'string' && l.length > 0);
 /** The bar the CLI puts before a long row. */
 const unbarred = (row) => String(row).replace(/^│ /, '');
 const PROCEED = 'Do you want to proceed?';
@@ -138,18 +140,38 @@ function permission(rows, cols, call, cwd) {
   if (!options || options.length < 2 || options[0].label !== 'Yes' || !/^No\b/.test(options[options.length - 1].label)
     || !options.slice(1, -1).every((o) => o.label.startsWith('Yes, '))) return undefined;
   const top = topRule(rows, cols, at - 2);
-  if (top < 0 || !titled(rows[top + 1].text, shape.title, Boolean(call.agentId))) return undefined;
+  if (top < 0 || !titled(rows[top + 1].text, shape.title, call)) return undefined;
   const open = rows.findIndex((r, i) => i > top + 1 && i < at - 1 && dashed(r));
-  if (open < 0) return undefined;
+  if (open < 0 || !alone(rows, cols, top, at)) return undefined;
   const texts = (from, to) => rows.slice(from, to).map((r) => r.text);
   if (!shape.target({ head: texts(top + 2, open), body: texts(open + 1, at - 1), request, cwd })) return undefined;
   for (const option of options) if (option.cursor && EDITABLE.test(option.label)) option.free = true;
   return { request, options };
 }
 
-/** True when `text` is the title of the dialog, naming an agent exactly when the call is a sub-agent's. */
-function titled(text, title, fromAgent) {
-  return fromAgent ? text.startsWith(title) && FROM_AGENT.test(text.slice(title.length)) : text === title;
+/** A row that reads like the title of a tool-permission dialog (of the session or of a sub-agent). */
+const TITLES = Object.values(PERMISSION).map((shape) => shape.title);
+const titleLike = (text) => TITLES.some((t) => text === t || text.startsWith(`${t} · from the `));
+
+/**
+ * True when the dialog between its top rule `top` and its question `at` is the only one there (security review KR-4): no row inside it is a
+ * full rule or a title (text the tool input put there could otherwise move the anchor), and the stretch above the top rule, up to the rule
+ * before it, holds no title either (the anchor would then sit inside another dialog). Fails closed. O(rows).
+ */
+function alone(rows, cols, top, at) {
+  for (let i = top + 2; i < at; i += 1) if (solid(rows[i], cols) || titleLike(rows[i].text)) return false;
+  const before = topRule(rows, cols, top - 1);
+  for (let i = Math.max(0, before + 1); i < top; i += 1) if (titleLike(rows[i].text)) return false;
+  return true;
+}
+
+/**
+ * True when `text` is the title of the dialog: exactly the title for the session's own call; for a sub-agent's call the title naming THAT
+ * agent, by one of its own labels (security review KR-2). A sub-agent call whose labels are not known matches no dialog.
+ */
+function titled(text, title, call) {
+  if (!call.agentId) return text === title;
+  return agentLabels(call).some((label) => text === `${title}${fromAgent(label)}`);
 }
 
 /** A plan's first line as the dialog renders it: no heading or bold marks, and code without its pair of backticks. */

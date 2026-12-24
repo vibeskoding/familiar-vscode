@@ -163,6 +163,8 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
       await shot('chat-tab');
       await page.click('#ses-slot .ses-button');
       await waitFor('the terminal of the saved session', () => vscode.window.terminals.find((t) => t.name.includes('claude')) || undefined);
+      // Until the CLI in it has started: it is slow on Windows, and a call logged later would count against the next suite.
+      await waitFor('the CLI to continue the conversation', () => session.callsSinceReset().some((c) => c.args[0] === '--resume' && c.args[1] === saved.sessionId) || undefined);
     } finally {
       page.close();
     }

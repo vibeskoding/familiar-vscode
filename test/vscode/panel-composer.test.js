@@ -1811,7 +1811,10 @@ test('cache lifetime: the choice is written to the CLI user settings with the ha
     await flush();
     assert.equal(fs.statSync(file).mtimeMs, before, 'an unchanged choice writes nothing');
     panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '1h' });
-    await waitFor(() => JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl === '1h', 'the second choice');
+    await waitFor(() => JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl === '1h', 'the second choice').catch((error) => {
+      // Timed out once on the Windows runner: say what the panel was told and what the file holds.
+      throw new Error(`${error.message}: ${JSON.stringify({ notices: notices(panel), results: panel.got('composer.cacheTtlResult'), file: fs.readFileSync(file, 'utf8') })}`);
+    });
     panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '90m' });
     await flush();
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl, '1h', 'a value the CLI does not accept never reaches the writer');

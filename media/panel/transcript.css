@@ -1388,8 +1388,20 @@ button[data-act$='copy'][data-state='fade'] svg {
 
 /* ----- tool-call group (LC-140 to LC-144, LC-200 to LC-206) ----- */
 
-/* A group sits close to what it follows: its own row is 29 high around one quiet line. */
-.tx-item.group {
+/* A quiet row (a group, a notice) sits close to what it follows: its own row is one target high around one quiet line, so the group gap shows the
+   same space between its text and the text around it as the paragraph gap does between two paragraphs. Quiet rows in a run follow each other on
+   the row pitch. */
+.tx-item.group,
+.tx-item.notice {
+  padding-top: var(--familiar-tx-group-gap);
+}
+
+.tx-item:is(.group, .notice) + .tx-item:is(.group, .notice) {
+  padding-top: 0;
+}
+
+.tx-item:is(.group, .notice) + .tx-item.reply,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice):last-child) ~ .tx-tail > .tx-live:first-child {
   padding-top: var(--familiar-tx-group-gap);
 }
 
@@ -1523,7 +1535,7 @@ span.del {
   display: none;
 }
 
-/* A finished open group: header centre to first row centre 31.0 (LC-201); a running one with agent rows gets 27.4 from the row pitch (LC-140). */
+/* A finished open group: header centre to first row centre 25, one row pitch and the rows gap (LC-201 measured 31.0 on the looser scale before 2026-12-25). */
 .tx-item.group[data-state="done"] .group-head {
   margin-block-end: var(--familiar-tx-group-rows-gap);
 }
@@ -1544,7 +1556,7 @@ span.del {
   position: relative;
 }
 
-/* A running agent or background command: a disc with a lighter halo, 12 across, on a tighter pitch, 25.6 (LC-142). */
+/* A running agent or background command: a disc with a lighter halo, 12 across, on the agent pitch (LC-142 measured 25.6 on the looser scale). */
 .row[data-kind="agent"] .row-line,
 .row[data-state="running"][data-bg] .row-line {
   min-height: var(--familiar-tx-agent-pitch);
@@ -1972,9 +1984,9 @@ span.del {
 }
 
 /* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
-   10 above and below, at the column left; the status word is plain muted text (an error colour when it failed), the detail folds under it. */
+   a quiet row at the column left (its room above is the group's, see there); the status word is plain muted text (an error colour when it failed),
+   the detail folds under it. */
 .tx-item.notice {
-  padding-block: var(--familiar-tx-system-pad);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
 }
@@ -1982,6 +1994,7 @@ span.del {
 .notice-line {
   display: flex;
   align-items: center;
+  min-height: var(--familiar-target-min);
   gap: var(--familiar-tx-system-gap);
 }
 

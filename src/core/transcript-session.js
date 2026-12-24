@@ -80,13 +80,15 @@ function wholeChars(buf, length) {
 
 /** Estimated height (CSS px) of an entry before it is measured; the page corrects it (spike: mean error 0.5, total +12 %). */
 function estimateHeight(kind, bytes, records) {
-  const LINE = 21;
+  // The transcript's body pitch, row pitch and gaps (panel-tokens.js tx-body-line, tx-row-pitch, tx-turn-gap, tx-group-gap).
+  const LINE = 20;
+  const ROW = 24;
   const lines = (n, perLine) => Math.max(1, Math.ceil(n / perLine));
-  if (kind === E.USER) return Math.min(120, 35 + LINE * Math.min(lines(bytes, 90) - 1, 3));
-  if (kind === E.ASSISTANT) return Math.min(2400, 30 + LINE * lines(Math.min(bytes, 60000), 100));
-  if (kind === E.TOOLS) return 28 + 31 * Math.min(Math.ceil(records / 2), 12);
-  if (kind === E.COMPACT) return 56;
-  if (kind === E.NOTICE) return 32;
+  if (kind === E.USER) return Math.min(120, 34 + LINE * Math.min(lines(bytes, 90) - 1, 3));
+  if (kind === E.ASSISTANT) return Math.min(2400, 26 + LINE * lines(Math.min(bytes, 60000), 100));
+  if (kind === E.TOOLS) return 22 + ROW * Math.min(Math.ceil(records / 2), 12);
+  if (kind === E.COMPACT) return 40;
+  if (kind === E.NOTICE) return 30;
   return 28;
 }
 

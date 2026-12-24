@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const av = require('../../src/core/agent-view');
 const { removeTreeBestEffort } = require('../support/remove-tree');
+const { tempDir } = require('./helpers');
 
 // Exact stderr lines of the real CLI (exit 1 each).
 const CLI = Object.freeze({
@@ -88,11 +89,8 @@ test('decideFolder: a folder\'s own true turns it off there with that file; its 
   assert.deepEqual(av.decideFolder({ layers: [], global: on }), on);
 });
 
-const scratch = () => {
-  const root = path.resolve(__dirname, '..', '..', '.cache');
-  fs.mkdirSync(root, { recursive: true });
-  return fs.mkdtempSync(path.join(root, 'agent-view-core-'));
-};
+// Under <repo>/.cache through the shared helper, which refuses any other place (guard.test.js).
+const scratch = () => tempDir('agent-view-core-');
 
 test('readSettingsFile reads like the CLI: a link is followed, a byte order mark dropped; comments, a dangling link and a missing file give nothing', async () => {
   const dir = scratch();

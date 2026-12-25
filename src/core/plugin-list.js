@@ -4,7 +4,7 @@
 // each action. Every value from the CLI is checked before it becomes an argument: an id or name that could read as an option is refused.
 // Nothing that can carry a secret leaves: a marketplace URL is shown by its host only. O(entries) per call.
 const { redactReport } = require('./redact');
-const { showHidden } = require('./text');
+const { showHidden, showHiddenProse } = require('./text');
 
 /** A plugin id (`name@marketplace`) or marketplace name as the CLI prints them; never starts with `-`, so it cannot be read as an option. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,199}(@[A-Za-z0-9][A-Za-z0-9._:+-]{0,199})?$/;
@@ -13,6 +13,8 @@ const SCOPES = Object.freeze(['user', 'project', 'local']);
 const MAX_SOURCE = 2048;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value, max = 2000) => (typeof value === 'string' ? redactReport(showHidden(value)).slice(0, max) : '');
+/** A description or summary: prose, so an emoji keeps its variation selector. */
+const prose = (value, max = 2000) => (typeof value === 'string' ? redactReport(showHiddenProse(value)).slice(0, max) : '');
 
 /** `stdout` of a `--json` listing as a value, or undefined. */
 function parse(stdout) {
@@ -27,7 +29,7 @@ function parse(stdout) {
 function installedOf(raw) {
   if (!isObject(raw) || typeof raw.id !== 'string' || !ID.test(raw.id)) return undefined;
   return {
-    id: raw.id, name: text(raw.displayName, 200) || raw.id.split('@')[0], summary: text(raw.summary || raw.description), version: text(raw.version, 80),
+    id: raw.id, name: text(raw.displayName, 200) || raw.id.split('@')[0], summary: prose(raw.summary || raw.description), version: text(raw.version, 80),
     scope: typeof raw.scope === 'string' ? raw.scope : '', enabled: raw.enabled === true, builtin: raw.id.endsWith('@builtin'),
     errors: Array.isArray(raw.errors) ? raw.errors.map((e) => text(e, 500)).filter(Boolean) : [],
   };
@@ -36,7 +38,7 @@ function installedOf(raw) {
 /** One plugin a marketplace offers; undefined for one with no usable id. */
 function availableOf(raw) {
   if (!isObject(raw) || typeof raw.pluginId !== 'string' || !ID.test(raw.pluginId)) return undefined;
-  return { id: raw.pluginId, name: text(raw.name, 200), marketplace: text(raw.marketplaceName, 200), description: text(raw.description), version: text(raw.version, 80) };
+  return { id: raw.pluginId, name: text(raw.name, 200), marketplace: text(raw.marketplaceName, 200), description: prose(raw.description), version: text(raw.version, 80) };
 }
 
 /** `{ installed, available }` from `plugin list --json` (an array) or `--json --available` (an object). */

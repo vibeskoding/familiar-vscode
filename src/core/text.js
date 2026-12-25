@@ -153,11 +153,21 @@ function wrapLines(value, { width, firstWidth = width, maxLines = Infinity } = {
 /** True when `value` has a character `cleanDisplay` would remove (a path that shows differently from what it is). O(length). */
 const hasInvisible = (value) => HAS_INVISIBLE.test(String(value));
 
-/** Characters that are not seen or that move text around: the invisible class above plus the C1 controls and the line separators. */
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
+/**
+ * Characters that are not seen or that move text around, from Unicode properties: controls (Cc, C1 included), format characters (Cf: zero-width,
+ * bidi), line and paragraph separators (Zl, Zp) and every default-ignorable code point (Hangul fillers, variation selectors, tags), the class
+ * redact.js drops as ignorable. One definition for identifiers, rules and commands the views show; chat text does not use it.
+ */
+const HIDDEN_SOURCE = '[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]';
+const HIDDEN = new RegExp(HIDDEN_SOURCE, 'gu');
+/** The same class without the variation selectors (U+FE00 to U+FE0F), which only style the character before them, such as an emoji: for prose. */
+const HIDDEN_PROSE = new RegExp(`(?![\\uFE00-\\uFE0F])${HIDDEN_SOURCE}`, 'gu');
+const mark = (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`;
 /** `text` with every hidden character shown as `<U+XXXX>`, so what is shown is what is there (a name, a rule or a command read from a file). O(length). */
-const showHidden = (text) => String(text).replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
-/** True when `text` holds a hidden character (HIDDEN). O(length). */
-const hasHidden = (text) => new RegExp(HIDDEN.source, 'u').test(String(text));
+const showHidden = (text) => String(text).replace(HIDDEN, mark);
+/** `showHidden` for prose (a description, a summary): an emoji keeps its variation selector. O(length). */
+const showHiddenProse = (text) => String(text).replace(HIDDEN_PROSE, mark);
+/** True when `text` holds a hidden character. O(length). */
+const hasHidden = (text) => new RegExp(HIDDEN_SOURCE, 'u').test(String(text));
 
-module.exports = { showHidden, hasHidden, MAX_DISPLAY_CHARS, cleanDisplay, hasInvisible, forNotice, sanitizeError, wrapLines, displayWidth };
+module.exports = { showHidden, showHiddenProse, hasHidden, MAX_DISPLAY_CHARS, cleanDisplay, hasInvisible, forNotice, sanitizeError, wrapLines, displayWidth };

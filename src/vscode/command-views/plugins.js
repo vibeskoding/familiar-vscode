@@ -44,7 +44,7 @@ async function list(cv, entry, said0) {
 /**
  * Run one `claude plugin` action and draw the list again with what the CLI said; a refusal is drawn with Back. `ask` puts the confirmation first.
  */
-async function act(cv, entry, { action, args, ask, label, scope, back }) {
+async function act(cv, entry, { action, args, ask, label, scope, back, shownArgs }) {
   const { edits } = cv;
   const at = await edits.place(entry);
   if (!at.writable) return edits.message(edits.readOnlyNote(at), back, 'error');
@@ -58,7 +58,7 @@ async function act(cv, entry, { action, args, ask, label, scope, back }) {
     return list(cv, entry, said(result.json && result.json.message) || copy('ce.done'));
   };
   if (!ask) return apply();
-  return edits.confirm({ change: label, where: { command: plugins.commandLine(args), ...(scope ? { file: edits.fileOf(at, scope) } : {}) }, label, apply, back });
+  return edits.confirm({ change: label, where: { command: plugins.commandLine(shownArgs || args), ...(scope ? { file: edits.fileOf(at, scope) } : {}) }, label, apply, back });
 }
 
 /** One installed plugin: its facts and errors; enable or disable, and uninstall for a marketplace plugin. */
@@ -154,7 +154,9 @@ function addMarket(cv, entry, value = '', refused) {
       go: (text) => {
         const args = plugins.argsOf('marketplace-add', { source: text });
         if (!args) return addMarket(cv, entry, text, copy('plugin.market.add.bad'));
-        return act(cv, entry, { action: 'marketplace-add', args, ask: true, label: copy('plugin.market.add.what', { source: args[3] }), scope: 'user', back: () => addMarket(cv, entry, text) });
+        const shown = plugins.shownSource(args[3]);
+        const label = copy(shown.hidden ? 'plugin.market.add.whatHidden' : 'plugin.market.add.what', { source: shown.text });
+        return act(cv, entry, { action: 'marketplace-add', args, ask: true, label, shownArgs: [...args.slice(0, 3), shown.text, ...args.slice(4)], scope: 'user', back: () => addMarket(cv, entry, text) });
       },
     }],
   };

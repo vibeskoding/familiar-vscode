@@ -5,6 +5,14 @@ const assert = require('node:assert/strict');
 const { redactReport, CLASSES } = require('../../src/core/redact');
 const { reportFingerprint } = require('../../src/core/report');
 const vectors = require('../fixtures/report-vectors.json');
+const { cpuMs, bestCpuMs } = require('../support/cpu-time');
+
+/** The CPU-time budget of one hostile 64k text (the wall-clock number an idle machine kept, now without a busy runner's waits). */
+const HOSTILE_64K_MS = 1000;
+/** Doubling an input's size: a linear cost doubles, a quadratic one quadruples; 3 lies between with room for noise. */
+const GROWTH_LIMIT = 3;
+/** CPU time of a few ms is mostly timer and JIT noise: a cost this small is linear enough whatever its ratio. */
+const TIMER_SLACK_MS = 10;
 
 test('no hostile sample leaves its marked part or this machine\'s names behind', () => {
   for (const v of vectors.redact) assert.doesNotMatch(redactReport(v.in, vectors.context), /canary|\bada\b|workbench/i, v.in);
@@ -107,18 +115,35 @@ test('every hostile 64k text is redacted quickly', () => {
   for (const unit of units) {
     for (const head of ['', 'ghp_', 'eyJaaaa']) {
       const text = head + unit.repeat(Math.ceil(65536 / unit.length));
-      const started = Date.now();
-      redactReport(text, vectors.context);
-      assert.ok(Date.now() - started < 1000, `${JSON.stringify(head + unit)}: ${Date.now() - started} ms`);
+      // CPU time, the least of up to 3 runs (test/support/cpu-time.js): a backtracking pattern is slow in every run; a loaded runner only stretched the wall clock.
+      const ms = bestCpuMs(() => redactReport(text, vectors.context), { enough: HOSTILE_64K_MS });
+      assert.ok(ms <= HOSTILE_64K_MS, `${JSON.stringify(head + unit)}: ${ms} ms of CPU`);
     }
   }
 });
 
-test('hostile sizes stay linear', () => {
-  const inputs = ['a'.repeat(200000), 'password='.repeat(20000), '-----BEGIN '.repeat(20000), 'a.'.repeat(100000), '1.'.repeat(100000), 'a:'.repeat(100000), `${'a'.repeat(100000)}@`, `http://${'a'.repeat(100000)}`, '-eyJ'.repeat(40000), 'aa://'.repeat(40000), 'a@'.repeat(80000), 'mysql '.repeat(20000), ' -u '.repeat(40000), '/home/'.repeat(30000), '_key'.repeat(40000), 'A1/'.repeat(60000), 'password '.repeat(40000), 'aa://a:'.repeat(20000), 'password:\n '.repeat(20000), '/a/'.repeat(60000), '+1 '.repeat(60000), '1 '.repeat(100000), 'a@a:'.repeat(40000), '<token'.repeat(40000), 'sshpass '.repeat(20000), 'define("'.repeat(20000), `define("${'KEY'.repeat(40)} `.repeat(1500), '<a.'.repeat(60000), '<'.repeat(200000), `<${'token'.repeat(30)}`.repeat(1500), 'AUTH a '.repeat(30000), '>'.repeat(200000), 'net use '.repeat(20000), 'vault login -a '.repeat(12000), 'mongo '.repeat(30000), 'keytool '.repeat(20000), '-key-'.repeat(40000), 'login '.repeat(30000), 'redis-cli '.repeat(20000), 'name="key'.repeat(20000), 'secrets:\n- '.repeat(20000), ' -p'.repeat(60000), 'a:1:'.repeat(50000), '~/a'.repeat(60000), '\\\\a\\'.repeat(40000)];
-  const started = Date.now();
-  for (const text of inputs) redactReport(text, vectors.context);
-  assert.ok(Date.now() - started < 6000, `${Date.now() - started} ms`);
+test('hostile sizes stay linear: doubling each hostile input at most triples its cost (linear doubles it, quadratic quadruples it)', () => {
+  /** The hostile inputs at `scale` of their full size (about 200,000 characters each). */
+  const inputsAt = (scale) => {
+    const n = (count) => Math.round(count * scale);
+    return ['a'.repeat(n(200000)), 'password='.repeat(n(20000)), '-----BEGIN '.repeat(n(20000)), 'a.'.repeat(n(100000)), '1.'.repeat(n(100000)), 'a:'.repeat(n(100000)), `${'a'.repeat(n(100000))}@`, `http://${'a'.repeat(n(100000))}`, '-eyJ'.repeat(n(40000)), 'aa://'.repeat(n(40000)), 'a@'.repeat(n(80000)), 'mysql '.repeat(n(20000)), ' -u '.repeat(n(40000)), '/home/'.repeat(n(30000)), '_key'.repeat(n(40000)), 'A1/'.repeat(n(60000)), 'password '.repeat(n(40000)), 'aa://a:'.repeat(n(20000)), 'password:\n '.repeat(n(20000)), '/a/'.repeat(n(60000)), '+1 '.repeat(n(60000)), '1 '.repeat(n(100000)), 'a@a:'.repeat(n(40000)), '<token'.repeat(n(40000)), 'sshpass '.repeat(n(20000)), 'define("'.repeat(n(20000)), `define("${'KEY'.repeat(40)} `.repeat(n(1500)), '<a.'.repeat(n(60000)), '<'.repeat(n(200000)), `<${'token'.repeat(30)}`.repeat(n(1500)), 'AUTH a '.repeat(n(30000)), '>'.repeat(n(200000)), 'net use '.repeat(n(20000)), 'vault login -a '.repeat(n(12000)), 'mongo '.repeat(n(30000)), 'keytool '.repeat(n(20000)), '-key-'.repeat(n(40000)), 'login '.repeat(n(30000)), 'redis-cli '.repeat(n(20000)), 'name="key'.repeat(n(20000)), 'secrets:\n- '.repeat(n(20000)), ' -p'.repeat(n(60000)), 'a:1:'.repeat(n(50000)), '~/a'.repeat(n(60000)), '\\\\a\\'.repeat(n(40000))];
+  };
+  // A ratio of two CPU times taken side by side (test/support/cpu-time.js): a loaded or slower runner stretches both alike,
+  // so the check does not depend on the machine, where the earlier 6 s wall-clock bound on the whole set failed on loaded runners
+  // (2026-12-25) and could still pass a quadratic input that was fast at this size. The absolute cost of each input is held by the 64k test above.
+  const [half, full] = [inputsAt(0.5), inputsAt(1)];
+  const slow = [];
+  const linear = (halfMs, fullMs) => fullMs <= GROWTH_LIMIT * halfMs + TIMER_SLACK_MS;
+  for (let i = 0; i < full.length; i += 1) {
+    let [halfMs, fullMs] = [cpuMs(() => redactReport(half[i], vectors.context)), cpuMs(() => redactReport(full[i], vectors.context))];
+    // Measured again only when the pair looks super-linear: the least of 3 of each side decides.
+    for (let again = 1; again < 3 && !linear(halfMs, fullMs); again += 1) {
+      halfMs = Math.min(halfMs, cpuMs(() => redactReport(half[i], vectors.context)));
+      fullMs = Math.min(fullMs, cpuMs(() => redactReport(full[i], vectors.context)));
+    }
+    if (!linear(halfMs, fullMs)) slow.push(`${JSON.stringify(full[i].slice(0, 24))}: ${halfMs.toFixed(1)} -> ${fullMs.toFixed(1)} ms`);
+  }
+  assert.deepEqual(slow, [], 'inputs whose cost grew faster than linear');
 });
 
 test('fingerprint vectors', () => {

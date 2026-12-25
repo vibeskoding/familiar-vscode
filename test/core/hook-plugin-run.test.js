@@ -16,9 +16,14 @@ test.after(h.cleanup);
 
 const POSIX = process.platform !== 'win32';
 const ALLOW = hook.buildDecision('permission', {}, { choice: 'once' });
-/** Single-run limit for the no-lease exit: the node start-up dominates (about 40 ms measured on Linux, 2026-12-22). */
-const NO_LEASE_P95_MS = process.platform === 'linux' ? 100 : 300;
+/**
+ * The no-lease exit may cost this much beyond a bare start of the same program (median of paired runs). The earlier bound was 100 ms for the
+ * whole run at p95, about 40 ms of it the node start-up (Linux, 2026-12-22); a loaded runner stretches that start-up and failed the p95
+ * (CI 2026-12-25; 207 to 245 ms at load 38 on 16 cores, where the hook's own part stayed at 34 to 36 ms).
+ */
+const NO_LEASE_OWN_MS = process.platform === 'linux' ? 60 : 250;
 const RUNS = 20;
+const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1];
 
 /** The PermissionRequest command of a rendered plugin whose hook programs are the repository's own (as the extension copies them). */
 function pluginCommand(spool) {
@@ -54,20 +59,24 @@ test('the plugin hook entry is exec form, waits ten minutes by default and its C
   assert.deepEqual(dflt.args.slice(-3), ['600', '600', '2000'], 'wait, patience, and the 2 s the terminal plugin gives a window to acknowledge');
 });
 
-test('no window listening: exit 0 at once with no output and no request file, p95 of 20 runs under the limit', { skip: !POSIX }, async () => {
+test('no window listening: exit 0 at once with no output and no request file; over 20 runs it costs little more than starting the program', { skip: !POSIX }, async () => {
   const spool = fx.makeSpool({ lease: false });
   const entry = pluginCommand(spool);
-  const times = [];
+  // Each run is paired with a bare start of the same command line's program, taken right before it: the load of the moment slows both, and
+  // the difference is what the hook itself does. Waiting of any kind (the ack patience, a poll) would add to every run, so the median shows it.
+  const program = entry.args.indexOf(process.execPath);
+  assert.ok(program >= 0, 'the hook runs this node');
+  const bare = { ...entry, args: [...entry.args.slice(0, program + 1), '-e', ''] };
+  const own = [];
   for (let i = 0; i < RUNS; i += 1) {
+    const start = await runEntry(bare, { stdin: '' });
     const run = await runEntry(entry);
     assert.equal(run.code, 0);
     assert.equal(run.stdout, '');
-    times.push(run.ms);
+    own.push(run.ms - start.ms);
   }
   assert.deepEqual(fx.requests(spool), []);
-  times.sort((a, b) => a - b);
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1];
-  assert.ok(p95 < NO_LEASE_P95_MS, `p95 ${p95} ms of ${times.join(',')}`);
+  assert.ok(median(own) < NO_LEASE_OWN_MS, `median ${median(own)} ms beyond a bare start: ${own.join(',')}`);
 });
 
 test('no window listening, many sessions: each one exits at once, none writes anything', { skip: !POSIX }, async () => {

@@ -24,6 +24,13 @@ const setAll = (pairs) => (json) => {
   return out;
 };
 
+/** Every excluded command, allowed host and writable folder in effect, as `[{ list, value, exact, scope }]`. O(list entries). */
+const limitsOf = (files, cliVersion) => {
+  const { lists } = box.stateOf(files, { cliVersion });
+  return ['excluded', 'hosts', 'writable'].flatMap((list) => lists[list].map((item) => ({ list, ...item })));
+};
+const sameLimits = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
 const from = (scope) => (scope ? copy(`cmd.scope.${scope}`) : copy('sandbox.default'));
 
 async function view(cv, entry, saved, options = {}) {
@@ -49,10 +56,17 @@ async function view(cv, entry, saved, options = {}) {
   if (!at.writable) return { note, sections };
   const back = () => view(cv, entry, undefined, options);
   // Whether a widening pick asks is decided at the click, from the files as they are then: another program may have changed them since the draw.
-  const change = (pairs, what, widening) => async () => {
-    const apply = () => edits.save(at, 'local', setAll(pairs), (done) => view(cv, entry, done, options), back);
-    if (!widening || edits.holds(at, await data.settingsFiles(at), 'local', pairs)) return apply();
-    return edits.confirm({ change: what, where: { file: edits.fileOf(at, 'local') }, label: copy('sandbox.apply'), apply, back });
+  // Auto-allow runs commands without a question inside the limits the lists set, so its question lists every limit as written; a limit that would be
+  // shown masked, marked or cut sends the user to /sandbox in a terminal, and limits that changed since the question are not saved.
+  const change = (pairs, what, widening, limited) => async () => {
+    const files = await data.settingsFiles(at);
+    const shown = limitsOf(files, cv.commands.facts(entry).agentVersion);
+    const save = () => edits.save(at, 'local', setAll(pairs), (done) => view(cv, entry, done, options), back);
+    if (!widening || edits.holds(at, files, 'local', pairs)) return save();
+    if (limited && shown.some((l) => !l.exact)) return edits.message(copy('sandbox.auto.inTerminal'), back, 'error');
+    const apply = async () => (!limited || sameLimits(shown, limitsOf(await data.settingsFiles(at), cv.commands.facts(entry).agentVersion)) ? save() : edits.message(copy('sandbox.auto.changed'), back, 'error'));
+    const details = limited ? { heading: copy('sandbox.auto.limits'), rows: shown.map((l) => ({ label: l.value, hint: copy(`sandbox.${l.list}`), mono: true })) } : undefined;
+    return edits.confirm({ change: what, where: { file: edits.fileOf(at, 'local') }, label: copy('sandbox.apply'), apply, back, details });
   };
   const modeGroup = copy('sandbox.mode');
   const strictGroup = copy('sandbox.strict');
@@ -61,7 +75,7 @@ async function view(cv, entry, saved, options = {}) {
     note, sections,
     buttons: [
       ...Object.keys(box.MODES).map((mode) => ({
-        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode)),
+        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode), mode === 'auto'),
       })),
       ...[true, false].map((strict) => {
         const pairs = [[['sandbox', 'allowUnsandboxedCommands'], !strict]];

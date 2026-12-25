@@ -132,7 +132,7 @@ function mountCommandView({ root, post, t }) {
       ...(isText(row.time) && row.time ? [h('span', { class: 'cv-time', text: String(row.time), title: isText(row.tip) ? String(row.tip) : undefined })] : []),
     ];
     const parts = [leadOf(row), h('span', { class: 'cv-main' }, label, hint), trail.length ? h('span', { class: 'cv-trail' }, trail) : null, meterOf(row.meter)];
-    const attrs = { class: 'ui-row cv-row', tabindex: '-1', 'data-mono': row.mono === true ? '' : undefined, 'data-mono-value': row.monoValue === true ? '' : undefined, 'data-current': row.current === true ? '' : undefined, 'data-tone': row.tone === 'error' ? 'error' : undefined };
+    const attrs = { class: 'ui-row cv-row', tabindex: '-1', 'data-mono': row.mono === true ? '' : undefined, 'data-mono-value': row.monoValue === true ? '' : undefined, 'data-current': row.current === true ? '' : undefined, 'data-whole': row.whole === true ? '' : undefined, 'data-tone': row.tone === 'error' ? 'error' : undefined };
     if (!isAction(row.action)) {
       const item = h('li', attrs, ...parts);
       item.dataset.text = searchText(row);

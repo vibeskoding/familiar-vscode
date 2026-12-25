@@ -91,6 +91,19 @@ test('the view is drawn as text; a click posts the number of the action and clos
   await page.close();
 });
 
+test('a row of a confirmation is drawn whole: no line clamp, its spaces kept; an ordinary row still clamps at two lines', { skip }, async () => {
+  const { page } = await open();
+  const long = `--root=${'segment/'.repeat(80)}end  two  spaces`;
+  await page.post({ type: 'command.view', seq: 9, title: '/mcp', sections: [{ rows: [{ label: long, mono: true, whole: true }, { label: long, mono: true }] }], buttons: [] });
+  await page.waitFor("document.querySelector('.cv-layer') && !document.querySelector('.cv-layer').hidden", { what: 'the view' });
+  const [whole, clamped] = await page.evaluate("[...document.querySelectorAll('.cv-label')].map((l) => ({ shown: l.clientHeight, all: l.scrollHeight, lines: Math.round(l.clientHeight / parseFloat(getComputedStyle(l).lineHeight)), space: getComputedStyle(l).whiteSpace }))");
+  assert.equal(whole.shown, whole.all, 'nothing of the whole row is cut');
+  assert.ok(whole.lines > 2, `the whole row wraps over ${whole.lines} lines`);
+  assert.equal(whole.space, 'pre-wrap');
+  assert.ok(clamped.all > clamped.shown, 'an ordinary row keeps its clamp');
+  await page.close();
+});
+
 test('in a new chat that is still starting the command asks the host too, and is not held as a message', { skip }, async () => {
   const { page, sent } = await open();
   await page.post({ type: 'composer.session', ...composerSession({ live: false }), draft: true });

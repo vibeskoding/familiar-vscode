@@ -25,11 +25,7 @@ const setAll = (pairs) => (json) => {
 };
 
 /** Every excluded command, allowed host and writable folder in effect, as `[{ list, value, exact, scope }]`. O(list entries). */
-const limitsOf = (files, cliVersion) => {
-  const { lists } = box.stateOf(files, { cliVersion });
-  return ['excluded', 'hosts', 'writable'].flatMap((list) => lists[list].map((item) => ({ list, ...item })));
-};
-const sameLimits = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const limitsOf = (lists) => ['excluded', 'hosts', 'writable'].flatMap((list) => lists[list].map((item) => ({ list, ...item })));
 
 const from = (scope) => (scope ? copy(`cmd.scope.${scope}`) : copy('sandbox.default'));
 
@@ -56,16 +52,20 @@ async function view(cv, entry, saved, options = {}) {
   if (!at.writable) return { note, sections };
   const back = () => view(cv, entry, undefined, options);
   // Whether a widening pick asks is decided at the click, from the files as they are then: another program may have changed them since the draw.
-  // Auto-allow runs commands without a question inside the limits the lists set, so its question lists every limit as written; a limit that would be
-  // shown masked, marked or cut sends the user to /sandbox in a terminal, and limits that changed since the question are not saved.
+  // Auto-allow runs commands without a question inside the limits the sandbox settings set, so its question shows strict mode and every limit as
+  // written. Settings with a key it does not show, a value of the wrong type, or a value that would be masked or marked send the user to /sandbox
+  // in a terminal; at the click the whole raw `sandbox` object of every file is compared with what was shown.
   const change = (pairs, what, widening, limited) => async () => {
     const files = await data.settingsFiles(at);
-    const shown = limitsOf(files, cv.commands.facts(entry).agentVersion);
     const save = () => edits.save(at, 'local', setAll(pairs), (done) => view(cv, entry, done, options), back);
     if (!widening || edits.holds(at, files, 'local', pairs)) return save();
-    if (limited && shown.some((l) => !l.exact)) return edits.message(copy('sandbox.auto.inTerminal'), back, 'error');
-    const apply = async () => (!limited || sameLimits(shown, limitsOf(await data.settingsFiles(at), cv.commands.facts(entry).agentVersion)) ? save() : edits.message(copy('sandbox.auto.changed'), back, 'error'));
-    const details = limited ? { heading: copy('sandbox.auto.limits'), rows: shown.map((l) => ({ label: l.value, hint: copy(`sandbox.${l.list}`), mono: true })) } : undefined;
+    const now = box.stateOf(files, { cliVersion: cv.commands.facts(entry).agentVersion });
+    const shown = limitsOf(now.lists);
+    if (limited && (!box.allShown(files) || shown.some((l) => !l.exact))) return edits.message(copy('sandbox.auto.inTerminal'), back, 'error');
+    const seen = box.sandboxFingerprint(files);
+    const apply = async () => (!limited || box.sandboxFingerprint(await data.settingsFiles(at)) === seen ? save() : edits.message(copy('sandbox.auto.changed'), back, 'error'));
+    const strictRow = { label: copy(now.strict ? 'cmd.on' : 'cmd.off'), hint: copy('sandbox.strict') };
+    const details = limited ? { heading: copy('sandbox.auto.limits'), rows: [strictRow, ...shown.map((l) => ({ label: l.value, hint: copy(`sandbox.${l.list}`), mono: true }))] } : undefined;
     return edits.confirm({ change: what, where: { file: edits.fileOf(at, 'local') }, label: copy('sandbox.apply'), apply, back, details });
   };
   const modeGroup = copy('sandbox.mode');

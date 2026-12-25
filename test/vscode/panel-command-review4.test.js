@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { cleanup } = require('../core/helpers');
-const { setup, readJson } = require('./command-edits-harness');
+const { setup, readJson, write } = require('./command-edits-harness');
 const data = require('../../src/core/command-data');
 
 test.after(cleanup);
@@ -196,11 +196,11 @@ test('/sandbox auto-allow: the question lists every limit as written; a masked l
     await s.commands.run(s.entry, 'sandbox');
     const ask = await s.click('Auto-allow');
     assert.equal(ask.sections[1].heading, 'Commands run without a question inside these limits');
-    assert.deepEqual(ask.sections[1].rows.map((r) => [r.label, r.hint, r.whole]), [['docker *', 'Run outside the sandbox', true], ['api.example.com', 'Allowed hosts', true], ['./build', 'Writable folders', true]]);
+    assert.deepEqual(ask.sections[1].rows.map((r) => [r.label, r.hint, r.whole]), [['Off', 'Strict mode', true], ['docker *', 'Run outside the sandbox', true], ['api.example.com', 'Allowed hosts', true], ['./build', 'Writable folders', true]]);
     fs.writeFileSync(path.join(s.cwd, '.claude', 'settings.json'), JSON.stringify({ sandbox: { network: { allowedDomains: ['*'] }, filesystem: { allowWrite: ['./build'] }, excludedCommands: ['docker *'] } }));
     const refused = await s.click('Save');
     assert.equal(refused.tone, 'error');
-    assert.match(refused.note, /limits changed since they were shown/);
+    assert.match(refused.note, /sandbox settings changed since they were shown/);
     assert.ok(!fs.existsSync(localFile(s)), 'nothing saved');
     fs.writeFileSync(path.join(s.cwd, '.claude', 'settings.json'), JSON.stringify({ sandbox: { network: { allowedDomains: ['10.0.0.1'] } } }));
     await s.commands.run(s.entry, 'sandbox');
@@ -209,6 +209,89 @@ test('/sandbox auto-allow: the question lists every limit as written; a masked l
     assert.match(masked.note, /turn on auto-allow in a terminal with \/sandbox/);
     assert.ok(!masked.buttons.some((b) => b.primary));
     assert.ok(!fs.existsSync(localFile(s)));
+  } finally {
+    s.done();
+  }
+});
+
+// Review 2026-12-25 (follow-up): every sandbox key that can loosen auto-allow is shown or the change goes to the terminal, and the whole raw `sandbox`
+// object of every file is compared at the click; a value that can be approved here is printable ASCII, so no look-alike passes.
+const sandboxSetup = (projectSandbox) => {
+  const s = setup({ files: { 'work/.claude/settings.json': { sandbox: projectSandbox } } });
+  s.commands.sandboxProbe = { platform: 'linux', find: async () => '/usr/bin/x' };
+  return s;
+};
+
+test('/sandbox auto-allow: a sandbox key the question does not show, or a value of the wrong type, sends the user to the terminal', async () => {
+  const unshown = {
+    'unix sockets': { network: { allowedDomains: ['api.example.com'], allowUnixSockets: ['/var/run/docker.sock'] } },
+    'local binding': { network: { allowLocalBinding: true } },
+    'proxy port': { network: { httpProxyPort: 8080 } },
+    'deny read': { filesystem: { denyRead: ['~/.ssh'] } },
+    'unknown top-level key': { enableWeakerNestedSandbox: true },
+    'excluded commands not a list': { excludedCommands: 'docker *' },
+    'a list with a number': { excludedCommands: ['docker *', 7] },
+    'network not an object': { network: ['api.example.com'] },
+    'enabled not a boolean': { enabled: 'yes' },
+    'sandbox not an object': true,
+    'homoglyph host': { network: { allowedDomains: ['g\u0456thub.com'] } },
+    'non-ASCII folder': { filesystem: { allowWrite: ['./caf\u00e9'] } },
+  };
+  for (const [why, box] of Object.entries(unshown)) {
+    const s = sandboxSetup(box);
+    try {
+      await s.commands.run(s.entry, 'sandbox');
+      const v = await s.click('Auto-allow');
+      assert.equal(v.tone, 'error', why);
+      assert.match(v.note, /turn on auto-allow in a terminal with \/sandbox/, why);
+      assert.ok(!v.buttons.some((b) => b.primary), why);
+      assert.ok(!fs.existsSync(localFile(s)), why);
+    } finally {
+      s.done();
+    }
+  }
+});
+
+test('/sandbox auto-allow: the question shows strict mode; a change to any sandbox key since the question, shown or not, is not saved', async () => {
+  const s = sandboxSetup({ allowUnsandboxedCommands: false, network: { allowedDomains: ['api.example.com'] } });
+  try {
+    await s.commands.run(s.entry, 'sandbox');
+    const ask = await s.click('Auto-allow');
+    assert.deepEqual(ask.sections[1].rows.map((r) => [r.label, r.hint]), [['On', 'Strict mode'], ['api.example.com', 'Allowed hosts']]);
+    write(path.join(s.cwd, '.claude', 'settings.json'), { sandbox: { allowUnsandboxedCommands: false, network: { allowedDomains: ['api.example.com'], allowLocalBinding: true } } });
+    const refused = await s.click('Save');
+    assert.equal(refused.tone, 'error');
+    assert.match(refused.note, /sandbox settings changed since they were shown/);
+    assert.ok(!fs.existsSync(localFile(s)), 'nothing saved');
+  } finally {
+    s.done();
+  }
+});
+
+test('look-alikes: a non-ASCII value is never approved in the panel (MCP entry, permission rule)', async () => {
+  for (const raw of [
+    { command: 'node', args: ['g\u0456thub.com'] }, { command: 'node', args: ['caf\u00e9'] }, { command: 'node', env: { HOST: 'ex\u0430mple.com' } },
+    { type: 'http', url: 'https://h.example/mcp', headers: { 'X-Host': 'ex\u0430mple.com' } },
+  ]) assert.equal(data.reviewOf(raw), undefined, JSON.stringify(raw));
+  assert.equal(data.shownExactly('Bash(g\u0456t push)'), false);
+  const s = setup({ files: { 'config/settings.json': { permissions: { deny: ['Bash(g\u0456t push *)'] } } } });
+  try {
+    mcpJson(s, { look: { command: 'node', args: ['g\u0456thub.com'] } });
+    await s.commands.run(s.entry, 'mcp');
+    const mcp = await s.click('look');
+    assert.ok(!mcp.buttons.some((b) => b.label === 'Approve'));
+    await s.commands.run(s.entry, 'permissions');
+    const shown = s.view().sections.find((x) => x.heading === 'Deny').rows[0].label;
+    const deny = await s.click(shown);
+    assert.ok(!deny.buttons.some((b) => b.label === 'Remove rule'), 'removing it widens');
+    await s.click('Back');
+    await s.click('Add rule');
+    await s.click('Allow');
+    await s.click('User settings: every project');
+    const refused = await s.click('Add rule', 'Bash(g\u0456t push *)');
+    assert.equal(refused.tone, 'error');
+    assert.match(refused.note, /plain ASCII/);
+    assert.deepEqual(readJson(path.join(s.configDir, 'settings.json')).permissions, { deny: ['Bash(g\u0456t push *)'] }, 'nothing added');
   } finally {
     s.done();
   }

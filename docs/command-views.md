@@ -57,8 +57,10 @@ and Stats tabs.
 |---|---|---|---|
 | Mode in effect and the file it comes from; strict mode; excluded commands, allowed hosts and writable folders (read only); on Linux whether `bwrap` and `socat` are found | Mode: auto-allow, regular permissions, no sandbox; strict sandbox mode on or off | `sandbox.enabled` and `sandbox.autoAllowBashIfSandboxed`, `sandbox.allowUnsandboxedCommands` in the local settings file, where `/sandbox` saves them | Auto-allow, no sandbox, strict mode off |
 
-Auto-allow's question lists every excluded command, allowed host and writable folder in effect; one that would be shown masked or marked sends the user
-to `/sandbox` in a terminal, and limits that changed since the question are not saved.
+Auto-allow's question shows strict mode and every excluded command, allowed host and writable folder in effect. A `sandbox` key it does not show
+(anything but `enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands`, `excludedCommands`, `network.allowedDomains`, `filesystem.allowWrite`),
+a value of the wrong type, a file that cannot be read, or a value that is not printable ASCII or would be masked sends the user to `/sandbox` in a
+terminal; at the click the hash of every file's whole raw `sandbox` object is compared with the one shown.
 
 Terminal-only: Windows (the CLI has no sandbox there; WSL2 has), editing the folder, host and credential lists (the CLI's Config tab
 only shows them; the docs point to the settings files), installing the dependencies.
@@ -68,7 +70,7 @@ only shows them; the docs point to the settings files), installing the dependenc
 |---|---|---|---|
 | Mode, default modes, directories (as before), allow, ask and deny rules with their file | Add a rule to user, project or local settings; remove a rule | `permissions.allow\|ask\|deny` arrays | Adding an allow rule; removing an ask or deny rule |
 
-Removing an ask or deny rule whose text is shown masked or marked is not offered; it is removed in its settings file.
+Adding an allow rule, or removing an ask or deny rule, is offered only for a rule in printable ASCII with nothing masked; any other is changed in its settings file.
 
 Terminal-only: the Auto mode tab (classifier rules), recent auto-mode denials (only the running CLI has them), rules added during a
 session; removing a directory.
@@ -81,7 +83,7 @@ session; removing a directory.
 Approve (mcp.md, read 2026-12-25) is offered only when the question can show the whole entry as written: stdio `command`, every `args` item and
 every `env` name and value; http, sse or ws the full `url` and every header name and value. No Approve, and the user approves in the CLI's own
 dialog, when the entry holds any other key (`headersHelper`, `oauth`, `timeout`, `alwaysLoad`, unknown keys), a `${...}` expansion, a value the
-redaction masks (an absolute or home path, an IP address, a token shape) or the marks change, loose spaces, a url that is not ASCII, has a user part,
+redaction masks (an absolute or home path, an IP address, a token shape), a character outside printable ASCII, loose spaces, a url that is not ASCII, has a user part,
 uses another scheme or is not written as the URL parser writes it back, or a field of the wrong type. At the click the hash of the whole raw entry is
 compared with the one shown.
 

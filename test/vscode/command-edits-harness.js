@@ -17,13 +17,16 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
  * A config tree, a session folder and PanelCommands with a stub CLI. `cli(args)` answers each call (a string of stdout, or an Error); `trusted`
  * is the folder's trust; `draft` a chat that has not started.
  */
-function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, facts = {} } = {}) {
+function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, facts = {}, nested = false } = {}) {
   const root = tempDir('test-command-edits-');
   const configDir = path.join(root, 'config');
-  const cwd = path.join(root, 'work');
+  // `nested`: the session runs in work/sub of the repository work, so its local settings file is work/.claude/settings.local.json.
+  const repo = path.join(root, 'work');
+  const cwd = nested ? path.join(repo, 'sub') : repo;
   fs.mkdirSync(configDir, { recursive: true });
-  // The session folder is a repository root of its own: without it the local settings file would resolve to the checkout these tests run in.
-  fs.mkdirSync(path.join(cwd, '.git'), { recursive: true });
+  fs.mkdirSync(cwd, { recursive: true });
+  // The repository has a root of its own: without it the local settings file would resolve to the checkout these tests run in.
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
   for (const [rel, value] of Object.entries(files)) write(path.join(root, rel), value);
   const fake = createFake({ folders: [cwd], trusted });
   const hook = installFake(fake);
@@ -55,7 +58,7 @@ function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, fa
     return view();
   };
   const labels = (v = view()) => v.sections.flatMap((s) => s.rows.map((r) => r.label));
-  return { commands, entry, posted, typed, notes, calls, root, cwd, configDir, view, click, labels, done: () => hook.uninstall() };
+  return { commands, entry, posted, typed, notes, calls, root, cwd, repo, configDir, view, click, labels, done: () => hook.uninstall() };
 }
 
 module.exports = { setup, write, readJson };

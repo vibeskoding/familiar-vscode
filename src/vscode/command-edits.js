@@ -98,15 +98,22 @@ class CommandEdits {
   }
 
   /**
-   * Edit the settings file of `scope` with `change(json)` (settings-edit.js) and go on to `then(saved)`, where `saved` is the note to show; a refusal
-   * is said in its own step with Back. Never writes outside a trusted folder.
+   * Edit the settings file of `scope` with `change(json)` (settings-edit.js) and go on to `then(note, tone)` with what happened; a refusal is said in
+   * its own step with Back. `from` is the path an entry was read from: the change edits that file or nothing. A `removal` that changed nothing did
+   * not happen (the entry moved or went meanwhile) and is said as such, never as saved. Never writes outside a trusted folder.
    */
-  async save(at, scope, change, then, back) {
+  async save(at, scope, change, then, back, { from, removal = false } = {}) {
     const file = this.fileOf(at, scope);
     if (!at.writable) return this.message(this.readOnlyNote(at), back, 'error');
-    const result = await settings.edit({ scope, configDir: at.configDir, cwd: at.cwd, root: at.root, change });
+    const result = await settings.edit({ scope, configDir: at.configDir, cwd: at.cwd, root: at.root, change, expect: from });
     if (!result.ok) return this.message(copy(`ce.write.${result.reason}`, { file }), back, 'error');
+    if (!result.changed) return removal ? then(copy('ce.gone', { file }), 'error') : then(copy('ce.already', { file }));
     return then(copy('ce.saved', { file }));
+  }
+
+  /** Whether an entry read from `file` under `scope` is in the file a change to `scope` writes (an older local file in the folder itself is not). */
+  writes(at, scope, file) {
+    return scope === 'user' || file === this.pathOf(at, scope);
   }
 
   /**

@@ -62,15 +62,15 @@ async function settingsFiles({ configDir, cwd, root, trusted = false, fsApi = fs
 }
 
 /**
- * `[{ kind, scope, rule, index }]` of the allow, ask and deny lists, and the default mode each file sets. `index` is the rule's place in its list, so
- * a change finds the very entry that was shown (the shown text is redacted and may not equal the file's).
+ * `[{ kind, scope, file, rule, index }]` of the allow, ask and deny lists, and the default mode each file sets. `file` and `index` are where the rule
+ * was read, so a change edits that very entry (the shown text is redacted and may not equal the file's).
  */
 function permissionsOf(files) {
   const rules = [];
   const modes = [];
-  for (const { scope, json } of files) {
+  for (const { scope, file, json } of files) {
     const p = json && isObject(json.permissions) ? json.permissions : {};
-    for (const kind of RULE_KINDS) (Array.isArray(p[kind]) ? p[kind] : []).forEach((rule, index) => { if (typeof rule === 'string') rules.push({ kind, scope, rule: clean(rule), index }); });
+    for (const kind of RULE_KINDS) (Array.isArray(p[kind]) ? p[kind] : []).forEach((rule, index) => { if (typeof rule === 'string') rules.push({ kind, scope, file, rule: clean(rule), index }); });
     if (typeof p.defaultMode === 'string') modes.push({ scope, mode: clean(p.defaultMode) });
   }
   return { rules, modes };
@@ -144,7 +144,11 @@ async function mcpServers({ configDir, cwd, trusted = false, files = [], fsApi =
   const [shared] = await projectFiles(cwd, trusted, ['.mcp.json'], { fsApi, p, home });
   const sources = [['user', state && state.mcpServers], ['local', project.mcpServers], ['project', shared && ((await readObject(shared)) || {}).mcpServers]];
   const approval = approvalOf(files);
-  return sources.flatMap(([scope, servers]) => (isObject(servers) ? Object.entries(servers).map(([name, raw]) => ({ ...serverOf(name, raw, scope), ...(scope === 'project' ? { approval: approval(name) } : {}) })) : []));
+  // Servers turned off in /mcp are kept per project in the state file (mcp.md, "Where disabled servers are stored", read 2026-12-25).
+  const off = new Set(namesIn(project.disabledMcpServers));
+  return sources.flatMap(([scope, servers]) => (isObject(servers) ? Object.entries(servers).map(([name, raw]) => ({
+    ...serverOf(name, raw, scope), ...(scope === 'project' ? { approval: approval(name) } : {}), ...(off.has(name) ? { disabled: true } : {}),
+  })) : []));
 }
 
 /** `[{ scope, file, keys: [{ key, value }] }]`: `value` is null for a setting that is only named. */

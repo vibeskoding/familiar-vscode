@@ -27,7 +27,7 @@ function cleanRule(text) {
 /** Whether a change widens what runs without a question. */
 const widens = (change, kind) => (change === 'add' ? kind === 'allow' : kind !== 'allow');
 
-async function list(cv, entry, saved) {
+async function list(cv, entry, saved, tone) {
   const { commands, edits } = cv;
   const at = await edits.place(entry);
   const files = await data.settingsFiles(at);
@@ -39,11 +39,11 @@ async function list(cv, entry, saved) {
   ];
   const sections = KINDS.map((kind) => ({
     heading: copy(`cmd.permissions.${kind}`), tone: TONES[kind],
-    rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)], ...(at.writable ? { go: () => rule(cv, entry, r) } : {}) })),
+    rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)], ...(at.writable ? { go: () => rule(cv, entry, r, edits.writes(at, r.scope, r.file)) } : {}) })),
   }));
   const started = !commands.starting(entry);
   return {
-    note: saved || edits.readOnlyNote(at) || copy(rules.length ? 'perm.note' : 'cmd.permissions.none'),
+    note: saved || edits.readOnlyNote(at) || copy(rules.length ? 'perm.note' : 'cmd.permissions.none'), ...(tone ? { tone } : {}),
     sections: [{ rows: now }, await commands.dirsSection(entry, at.cwd), ...sections],
     buttons: [
       at.writable ? { label: copy('perm.add'), primary: true, go: () => pickKind(cv, entry) } : undefined,
@@ -54,23 +54,28 @@ async function list(cv, entry, saved) {
   };
 }
 
-/** Save `change` to `scope`, asking first when `ask`; then the list. */
-async function change(cv, entry, { scope, edit, what, ask, label, back }) {
+/** Save `change` to `scope` (to the file `from` when it edits an entry read there), asking first when `ask`; then the list. */
+async function change(cv, entry, { scope, edit, what, ask, label, back, from, removal }) {
   const { edits } = cv;
   const at = await edits.place(entry);
-  const apply = () => edits.save(at, scope, edit, (saved) => list(cv, entry, saved), back);
+  const apply = () => edits.save(at, scope, edit, (note, tone) => list(cv, entry, note, tone), back, { from, removal });
   return ask ? edits.confirm({ change: what, where: { file: edits.fileOf(at, scope) }, label, apply, back }) : apply();
 }
 
-/** One rule: where it is, and Remove. The entry is found by its place and checked against the text shown. */
-function rule(cv, entry, r) {
+/**
+ * One rule: where it is, and Remove when its file is one a change writes. The entry is found in that file by its place and checked against the text
+ * shown.
+ */
+function rule(cv, entry, r, removable) {
   const back = () => list(cv, entry);
   const edit = (json) => removeAt(json, ['permissions', r.kind], r.index, (value) => typeof value === 'string' && data.clean(value) === r.rule);
   const what = copy('perm.remove.what', { rule: r.rule, kind: copy(`cmd.permissions.${r.kind}`) });
   return {
     note: copy(`perm.kind.${r.kind}`),
     sections: [{ rows: [{ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)] }] }],
-    buttons: [{ label: copy('ce.back'), go: back }, { label: copy('perm.remove'), go: () => change(cv, entry, { scope: r.scope, edit, what, ask: widens('remove', r.kind), label: copy('perm.remove'), back: () => rule(cv, entry, r) }) }],
+    buttons: [{ label: copy('ce.back'), go: back }, ...(removable ? [{
+      label: copy('perm.remove'), go: () => change(cv, entry, { scope: r.scope, edit, what, ask: widens('remove', r.kind), label: copy('perm.remove'), back: () => rule(cv, entry, r, removable), from: r.file, removal: true }),
+    }] : [])],
   };
 }
 

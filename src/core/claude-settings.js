@@ -429,12 +429,15 @@ async function editOnce(file, change, backup) {
  * not an object is refused and never repaired, a backup beside the user file on its first write (never replaced; none in a project), an atomic replace compared again
  * before the rename, one writer per file in this process, up to MAX_TRIES when another writer lands. The file is written as JSON with its own
  * indent and line ends, so a hand-aligned list may be laid out anew (the CLI writes it the same way). Resolves `{ ok, changed, file }` or
- * `{ ok: false, reason }` with `scope`, `link`, `parse`, `shape`, `changed` or `write`. O(file size).
+ * `{ ok: false, reason }` with `scope`, `link`, `parse`, `shape`, `changed`, `write`, or `elsewhere` when `expect` (the path an entry was read from) is
+ * not the file of `scope`. O(file size).
  */
-async function edit({ scope, configDir, cwd, root, change }) {
+async function edit({ scope, configDir, cwd, root, change, expect }) {
   if (!SCOPES.includes(scope)) return { ok: false, reason: 'scope' };
   const place = await placeOf({ scope, configDir, cwd, root });
   if (place.reason) return { ok: false, reason: place.reason };
+  // A change to an entry that was read from a file edits that file or nothing (a rule of an older local file is not looked for in the new one).
+  if (expect !== undefined && place.file !== expect) return { ok: false, reason: 'elsewhere' };
   return queuedOn(place.file, async () => {
     let result;
     for (let i = 0; i < MAX_TRIES; i += 1) {

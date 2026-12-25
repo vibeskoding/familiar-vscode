@@ -114,7 +114,7 @@ test('/skills: a pick into a state the model sees asks unless the local file alr
   try {
     await held.commands.run(held.entry, 'skills');
     await held.click('deploy');
-    assert.match((await held.click('On')).note, /^Saved in/);
+    assert.match((await held.click('On')).note, /already holds this: nothing changed$/);
   } finally {
     held.done();
   }

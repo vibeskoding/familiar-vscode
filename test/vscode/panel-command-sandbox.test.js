@@ -140,7 +140,7 @@ test('/sandbox: a widening pick asks unless the local file already holds exactly
   try {
     await held.commands.run(held.entry, 'sandbox');
     const v = await held.click('Auto-allow');
-    assert.match(v.note, /^Saved in/, 'the file already holds it: no question');
+    assert.match(v.note, /already holds this: nothing changed$/, 'the file already holds it: no question, and no claim of a change');
   } finally {
     held.done();
   }

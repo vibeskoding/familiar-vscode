@@ -42,6 +42,7 @@ Copy link, a more compact and consistent chat panel, auto-compact controls, and 
 
 - Scrolling up while the chat updates no longer snaps the view back to the end.
 - macOS, on a screen that is not Retina: inline code is no longer drawn visibly smaller than the text around it.
+- A decision or question whose first line is very long no longer freezes Visual Studio Code when you ask to have it explained.
 - Windows: saving a setting from the panel (cache lifetime, auto-compact, agent view) no longer fails with "The settings file could not be written" when another process has the file open for a moment.
 - Delete Session no longer moves the background job of another conversation that was resumed from the deleted one.
 - Delete Session no longer loses a background job's scratch files. It ran `claude rm` before moving the files, and that command erases the job's folder (its `tmp/` files included), so **Restore Deleted Session** could not bring them back. Delete now only moves the folder to Familiar's trash, which also takes the row out of Background.

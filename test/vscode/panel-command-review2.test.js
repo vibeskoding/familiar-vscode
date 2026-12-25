@@ -165,7 +165,7 @@ test('F4: a user or local address with a hidden part says where the full address
   const s = setup({ cli: (args) => `Added HTTP MCP server docs with URL: ${args[args.length - 1]} to local config\n` });
   try {
     const ask = await addHttp(s, 'Local: only you, in this project', `https://mcp.example.com/mcp?key=${KEY}`);
-    assert.match(ask.sections[0].rows[0].label, /the part after the host.s path is not shown; the full address is kept in ~\/\.claude\.json/);
+    assert.match(ask.sections[0].rows[0].label, /the part after the host.s path is not shown; the full address is kept in the CLI.s own config file/);
     const done = await s.click((x) => x.primary === true);
     assert.equal(done.note, 'Added the server docs');
     assert.ok(!JSON.stringify(s.posted).includes(KEY));

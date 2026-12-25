@@ -160,7 +160,7 @@ const COPY = Object.freeze({
   'mcp.url': 'Address',
   'mcp.add.go': 'Add server',
   'mcp.add.what': 'Add the HTTP server {name} at {url}',
-  'mcp.add.whatHidden': 'Add the HTTP server {name} at {url}; the part after the host\u2019s path is not shown; the full address is kept in ~/.claude.json',
+  'mcp.add.whatHidden': 'Add the HTTP server {name} at {url}; the part after the host\u2019s path is not shown; the full address is kept in the CLI\u2019s own config file',
   'mcp.add.secretInProject': 'This address has a user part, query or fragment, which can hold a secret, and .mcp.json is shared with the repository. Pick Local or User, or add it with a header in a terminal',
   'mcp.added': 'Added the server {name}',
   'mcp.removed': 'Removed the server {name}',

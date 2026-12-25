@@ -30,6 +30,10 @@ Views for skills, plugins and the sandbox, editable command views, and fixes for
 - Windows: the session list that Familiar reuses for a moment is now dated from when the CLI answered, not from the end of the slower process query after it, so it is no longer taken for fresher than it is.
 - Windows: a transcript rewritten in place at the same size within the file system's timestamp precision (a restore or a sync) is now read again from the start, instead of the panel keeping what the old file said.
 
+### Security
+
+- Report Issue: a token with an accent or a strike-through mark inside it is now taken out of the text whole; part or all of it could stay readable in the preview and the issue.
+
 ## [2.0.1] - 2026-12-25
 
 Copy link, a more compact and consistent chat panel, auto-compact controls, and fixes for stuck messages, duplicate tabs and notices, Esc, and Delete.

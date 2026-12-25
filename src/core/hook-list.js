@@ -15,44 +15,56 @@ const EVENTS = Object.freeze([
   'Interrupt', 'TeammateIdle', 'InstructionsLoaded', 'ConfigChange', 'CwdChanged', 'DirectoryAdded', 'FileChanged', 'WorktreeCreate', 'WorktreeRemove', 'PreCompact',
   'PostCompact', 'PreModelSwitch', 'PostModelSwitch', 'Elicitation', 'ElicitationResult', 'SessionEnd',
 ]);
-/** The fields that say what each documented type runs, in the order shown; `mcp_tool` and any other type show every field. */
-const RUNS = Object.freeze({ command: ['command', 'args'], http: ['url'], prompt: ['prompt'], agent: ['prompt'] });
-/** Fields of every handler that do not say what runs. */
-const NEUTRAL = new Set(['type', 'timeout', 'statusMessage', 'async', 'once', 'shell']);
+/** The fields that say what each documented type runs, in the order shown; `mcp_tool` and any other type show every field. A Map: a type named like an
+ * object property (`constructor`, `__proto__`) is just an undocumented type. */
+const RUNS = new Map([['command', ['command', 'args']], ['http', ['url']], ['prompt', ['prompt']], ['agent', ['prompt']]]);
+/** Fields of every handler that do not change what runs. `shell` and `async` do, so they are shown. */
+const NEUTRAL = new Set(['type', 'timeout', 'statusMessage', 'once']);
+/** Fields whose values are secrets: shown by their names, the values marked hidden. */
+const NAMES_ONLY = new Set(['env', 'headers']);
 const SHOWN_CHARS = 4000;
 const CUT_MARK = ' [cut]';
+const HIDDEN_MARK = ' [hidden]';
 const MAX_COMMAND = 16384;
 const MAX_MATCHER = 2000;
+/** The line breaks a shell or a reader may honour; each real line is masked on its own so a masked line never swallows the next. */
+const LINES = /(\r\n|\r|\n|\u2028|\u2029)/;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const visible = showHidden;
-/** `text` as the view shows it: hidden characters made visible, secrets masked, cut at SHOWN_CHARS with a mark. */
+/** `text` as the view shows it: each line masked on its own, hidden characters and line breaks shown as marks, cut at SHOWN_CHARS with a mark. */
 function shown(text) {
-  const out = redactReport(visible(text));
+  const out = String(text).split(LINES).map((part, i) => (i % 2 ? visible(part) : redactReport(visible(part)))).join('');
   return out.length > SHOWN_CHARS ? out.slice(0, SHOWN_CHARS - CUT_MARK.length) + CUT_MARK : out;
 }
 
-/** A field's value as text: a string, the strings of a list, the names of an object (header values are secrets), or a number or switch. */
-function valueText(value) {
+/** A field's value as text: a string as it is; env and headers by their names, values marked hidden; anything else as JSON. */
+function valueText(name, value) {
   if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.filter((v) => typeof v === 'string').join(' ');
-  if (isObject(value)) return Object.keys(value).join(', ');
-  return typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+  if (NAMES_ONLY.has(name) && isObject(value)) return Object.keys(value).join(', ') + HIDDEN_MARK;
+  try {
+    return JSON.stringify(value) || '';
+  } catch {
+    return '';
+  }
 }
 
-/** `[{ name, value }]` of what `handler` runs: the fields of its type, or every field when the type is not documented or more fields are there. */
+const own = (handler, key) => Object.prototype.hasOwnProperty.call(handler, key);
+/** The fields of `handler`'s documented type, or undefined for any other type. */
+const runsFields = (handler) => (typeof handler.type === 'string' && RUNS.has(handler.type) ? RUNS.get(handler.type) : undefined);
+
+/** `[{ name, value }]` of what `handler` runs: the fields of its type, then every other field that changes what runs; every field for another type. */
 function fieldsOf(handler) {
-  const names = RUNS[handler.type];
-  const extra = Object.keys(handler).filter((key) => !NEUTRAL.has(key) && !(names || []).includes(key));
-  const keys = names && !extra.length ? names.filter((key) => handler[key] !== undefined) : names ? [...names.filter((key) => handler[key] !== undefined), ...extra] : Object.keys(handler);
-  return keys.map((name) => ({ name: shown(name), value: shown(valueText(handler[name])) }));
+  const names = runsFields(handler);
+  const keys = names ? [...names.filter((key) => own(handler, key)), ...Object.keys(handler).filter((key) => !NEUTRAL.has(key) && !names.includes(key))] : Object.keys(handler);
+  return keys.map((name) => ({ name: shown(name), value: shown(valueText(name, handler[name])) }));
 }
 
-/** What `handler` runs, in one line: the fields of its type joined, or every field labelled. */
+/** What `handler` runs, in one line: the fields of its type, or every field labelled. */
 function runsOf(handler) {
-  const names = RUNS[handler.type];
-  if (names) return shown(names.map((key) => valueText(handler[key])).filter(Boolean).join(' '));
-  return shown(Object.keys(handler).filter((key) => key !== 'type').map((key) => `${key}: ${valueText(handler[key])}`).join('; '));
+  const names = runsFields(handler);
+  if (names) return shown(names.filter((key) => own(handler, key)).map((key) => valueText(key, handler[key])).filter(Boolean).join(' '));
+  return shown(Object.keys(handler).filter((key) => key !== 'type').map((key) => `${key}: ${valueText(key, handler[key])}`).join('; '));
 }
 
 /** The hash that names one hook: its raw matcher and its raw handler. */

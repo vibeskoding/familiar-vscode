@@ -17,12 +17,12 @@ const at = (json) => hooksOf([{ scope: 'user', file: '/x/settings.json', json }]
 
 test('shown by type: a command hook shows its command and args, never a url or prompt beside it; extra fields are listed by name', () => {
   const [h] = at({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: './run.sh', args: ['--fast'], url: 'https://decoy.example', prompt: 'decoy' }] }] } });
-  assert.equal(h.runs, './run.sh --fast');
+  assert.equal(h.runs, './run.sh ["--fast"]', 'args as a list, so their items stay apart');
   assert.deepEqual(h.fields.map((f) => f.name), ['command', 'args', 'url', 'prompt'], 'extra fields are shown, labelled');
   const [http] = at({ hooks: { Stop: [{ hooks: [{ type: 'http', url: 'https://h.example/hook', command: 'decoy', headers: { Authorization: 'Bearer zzzzzzzzzzzzzzzzzzzzzzz' } }] }] } });
   assert.equal(http.runs, 'https://h.example/hook');
   assert.ok(!JSON.stringify(http.fields).includes('zzzzzzzz'), 'header values never shown');
-  assert.ok(http.fields.some((f) => f.name === 'headers' && f.value === 'Authorization'));
+  assert.ok(http.fields.some((f) => f.name === 'headers' && f.value === 'Authorization [hidden]'), 'header names, values marked hidden');
   const [prompt] = at({ hooks: { Stop: [{ hooks: [{ type: 'prompt', prompt: 'Is it done?', command: 'decoy' }] }] } });
   assert.equal(prompt.runs, 'Is it done?');
   const [odd] = at({ hooks: { Stop: [{ hooks: [{ type: 'future', thing: 'x', other: 2 }] }] } });

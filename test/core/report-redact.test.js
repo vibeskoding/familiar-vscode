@@ -94,6 +94,45 @@ test('noise at the start of a token and inside it, of any kinds: the token is st
   }
 });
 
+test('an accent or strike-through mark inside a token does not end it: no part of the token stays, wherever the marks are', () => {
+  const body = 'Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2';
+  const tokens = [`ghp_${body}`, `sk-ant-api03-${body}`, `glpat-${body.slice(0, 20)}`, 'AKIAABCDEFGH23456789'];
+  /** The longest piece of `token` that `out` still shows, its marks taken away. */
+  const visible = (out, token) => {
+    const bare = out.normalize('NFKD').replace(/\p{M}/gu, '');
+    let longest = 0;
+    for (let i = 0; i < token.length; i += 1) while (i + longest < token.length && bare.includes(token.slice(i, i + longest + 1))) longest += 1;
+    return longest;
+  };
+  // Composes with some letters, never composes, encloses; more marks on one letter than one run of the pattern takes.
+  for (const mark of ['\u0301', '\u0336', '\u20dd', '\u0301'.repeat(70)]) {
+    for (const token of tokens) {
+      const prefix = /^(?:ghp_|sk-ant-|glpat-|AKIA)/.exec(token)[0].length;
+      const marked = {
+        'after the prefix': `${token.slice(0, prefix + 1)}${mark}${token.slice(prefix + 1)}`, 'inside the prefix': `${token[0]}${mark}${token.slice(1)}`,
+        'every 10': token.replace(/.{10}/g, `$&${mark}`), 'on each': token.replace(/./g, `$&${mark}`), 'on the last': `${token}${mark}`,
+      };
+      for (const [where, text] of Object.entries(marked)) {
+        for (const form of [text, text.normalize('NFC')]) {
+          // The second text has a terminal colour as the token's only boundary: the start is found at the seam.
+          for (const before of ['value ', 'value\x1b[32m']) {
+            const out = redactReport(`${before}${form} !`, vectors.context);
+            assert.ok(visible(out, token) <= 2, `${JSON.stringify(mark.slice(0, 1))} ${where}, ${prefix} characters of prefix: ${visible(out, token)} characters stay`);
+            // Joined to the word before it, a long token takes that word along (`long-run`), as it does without marks.
+            assert.match(out.replace(/\p{M}/gu, ''), before.endsWith(' ') ? /^value \[redacted\] !$/ : /^(?:value)?\[redacted\] !$/, 'the words around it stay');
+          }
+        }
+      }
+    }
+  }
+});
+
+test('accented prose stays as it was written, composed or not, also beside a token that is taken out', () => {
+  const prose = ['Le résumé a été envoyé à Zoë, où ça s\u2019arrête déjà.', 'Tiếng Việt: phiên làm việc không mở được sau khi cập nhật.', 'Crossed o\u0336u\u0336t\u0336 words, हिन्दी, ภาษาไทยที่นี่, é, 100 % n\u0303'];
+  for (const text of prose.flatMap((each) => [each, each.normalize('NFD')])) assert.equal(redactReport(text, vectors.context), text);
+  assert.equal(redactReport('Échec déjà vu : ghp_Ab1Cd2\u0301Ef3Gh4 arrêté', vectors.context), 'Échec déjà vu : [redacted] arrêté');
+});
+
 test('this machine\'s names and an IPv4 are taken out where noise is their only boundary, at either end', () => {
   const kinds = ['\x1b[0m', '\x1b[32m', '\x1b]0;t\x07', '\0', '\f', '\x85', '​', '⁣', '️', '%00', '%1B', '%7f', '%C2%85'];
   const known = [['ada', '[user]', ''], ['workbench', '[host]', ''], ['workbench.example.net', '[host]', ''], ['10.20.30.40', '[ip]', ''], ['10.20.30.40', '[ip]', '.22']];
@@ -113,7 +152,7 @@ test('this machine\'s names and an IPv4 are taken out where noise is their only 
 });
 
 test('every hostile 64k text is redacted quickly', () => {
-  const units = ['\x1b[', '\x1b]', '\x1b]8;', 'ghp_ ', 'ghp_a1b2 ', 'sk-ant- a1b2\n', 'eyJaaaa.', 'eyJaaaa \n', 'eyJ', 'pw ', 'tskey-', '\uFDFA', '\u200b', ' \n', 'a1b2 ', 'a\0b\x1b[0mc​d ', 'ghp_\0a1\x1b[0mb2​', 'a\x1b[0m', 'eyJ\x1b[0m', 'password=\x1b[0m', 'SG.\0', '1\0', 'a\0', 'A1/\0', 'ada\0', 'workbench\x1b[0m', '10.20.30.40\0', '1.2.3.4.5\x1b[0m', '%00', 'ada%00', 'a\0b\x1b[0mc\u200b%00d ', '1.\0\x1b[0m\u200b%00', 'ver.10.20.30.40 '];
+  const units = ['\x1b[', '\x1b]', '\x1b]8;', 'ghp_ ', 'ghp_a1b2 ', 'sk-ant- a1b2\n', 'eyJaaaa.', 'eyJaaaa \n', 'eyJ', 'pw ', 'tskey-', '\uFDFA', '\u200b', ' \n', 'a1b2 ', 'a\0b\x1b[0mc​d ', 'ghp_\0a1\x1b[0mb2​', 'a\x1b[0m', 'eyJ\x1b[0m', 'password=\x1b[0m', 'SG.\0', '1\0', 'a\0', 'A1/\0', 'ada\0', 'workbench\x1b[0m', '10.20.30.40\0', '1.2.3.4.5\x1b[0m', '%00', 'ada%00', 'a\0b\x1b[0mc\u200b%00d ', '1.\0\x1b[0m\u200b%00', 'ver.10.20.30.40 ', 'a\u0301', 'a\u0336\0', 'ghp_\0a1\u0301\x1b[0mb2\u200b', 'a\u0301\0b\x1b[0mc\u200b%00d '];
   for (const unit of units) {
     for (const head of ['', 'ghp_', 'eyJaaaa']) {
       const text = head + unit.repeat(Math.ceil(65536 / unit.length));

@@ -168,12 +168,14 @@ const CONTROLS = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
 /** The same controls percent-encoded (`%00`, `%C2%85`): matched as noise, never removed from the text that is shown. */
 const PERCENT_CONTROLS = /%(?:0[0-8BbCcEeFf]|1[0-9A-Fa-f]|7[Ff]|[Cc]2%[89][0-9A-Fa-f])/g;
 const ANY_CONTROLS = new RegExp(`${CONTROLS.source}|${PERCENT_CONTROLS.source}`, 'g');
-/** A look-alike is made plain (NFKC), unless that would put a space into a value and end it early. */
-const plainForm = (run) => {
-  const plain = run.normalize('NFKC');
-  return /\s/.test(plain) && !/\s/.test(run) ? run : plain;
-};
-const LOOK_ALIKES = [/[^\x00-\x7F]\p{M}{0,32}|[\x00-\x7F]\p{M}{1,32}/gu, plainForm];
+/** `plain`, the plain form of `run`, unless that would put a space into a value and end it early. */
+const unlessSpaced = (run, plain) => (/\s/.test(plain) && !/\s/.test(run) ? run : plain);
+/** One character with its combining marks. */
+const MARKED = /[^\x00-\x7F]\p{M}{0,32}|[\x00-\x7F]\p{M}{1,32}/gu;
+/** A look-alike is made plain (NFKC). */
+const LOOK_ALIKES = [MARKED, (run) => unlessSpaced(run, run.normalize('NFKC'))];
+/** A letter without its accents, however it is composed: a mark inside a token (an accent, a strike-through) must not end it. */
+const ACCENTS = [MARKED, (run) => unlessSpaced(run, run.normalize('NFKD').replace(/\p{M}+/gu, ''))];
 const IGNORABLES = [/\p{Default_Ignorable_Code_Point}/gu, ''];
 /** A mark in a replacement; what stands before and after it is kept text. */
 const MARK = /\[[a-z-]{2,20}\]|~/g;
@@ -369,7 +371,8 @@ function masked(doc, hidden) {
  * Every class runs over every form of the text and everything any of them takes out is taken out, so a normalisation can
  * only add redaction. The forms: the text as it is, and its plain form with terminal sequences, controls and invisible
  * characters each removed or turned into a space, in every combination; percent-encoded controls are read both as written
- * (the form shown) and as controls. A text with nothing to take out keeps its own characters.
+ * (the form shown) and as controls. The joined forms are read once more without accents and other combining marks. A text
+ * with nothing to take out keeps its own characters.
  * Anything but a string is ''. O(patterns x length).
  */
 function redactReport(text, context = {}, extra = []) {
@@ -389,7 +392,8 @@ function redactReport(text, context = {}, extra = []) {
   const [main, ...others] = controls.flatMap((each) => gaps.map((gap) => fold(normalised(lines, [SEQUENCES, each, IGNORABLES[0]].map((pattern, i) => [pattern, gap[i]])))));
   // The forms where everything is joined: with the encoded bytes (shown), and without them.
   const joinedForms = controls.length > 1 ? [main, others[gaps.length - 1]] : [main];
-  const forms = [[apply([plain], raw, context), context], ...[main, ...others].map((doc) => [doc, own])];
+  const unaccented = joinedForms.map((doc) => normalised(doc, [ACCENTS])).filter((doc, i) => doc.text !== joinedForms[i].text);
+  const forms = [[apply([plain], raw, context), context], ...[main, ...others, ...unaccented].map((doc) => [doc, own])];
   const hidden = [];
   const read = new Set();
   for (const [doc, names] of forms) {
@@ -399,7 +403,7 @@ function redactReport(text, context = {}, extra = []) {
     for (const each of chains) apply(each, doc, names, hidden);
     atEdges(doc, names, hidden);
   }
-  for (const doc of joinedForms) atSeams(chains.flat(), doc, own, hidden);
+  for (const doc of [...joinedForms, ...unaccented]) atSeams(chains.flat(), doc, own, hidden);
   // With nothing to take out, invisible characters stay (an emoji joiner is one).
   return hidden.length ? masked(main, hidden) : apply([plain], normalised(lines, [[SEQUENCES, ''], [CONTROLS, '']]), own).text;
 }

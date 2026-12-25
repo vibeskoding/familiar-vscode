@@ -141,10 +141,18 @@ class CommandEdits {
     return { ok: true, out, json };
   }
 
-  /** Type `/line` into the session (queued behind a running turn, held for a chat that is starting). */
+  /**
+   * Type `/line` into the session (queued behind a running turn, held for a chat that is starting) and resolve `{ note, tone }` for the view: a send
+   * that did not reach the session (no live session, refused, failed) is an error there, never "typed".
+   */
   async typed(entry, line) {
-    await this.commands.composer.runCommand(entry, line);
-    return copy('ce.typed', { command: `/${line}` });
+    const { composer } = this.commands;
+    const command = `/${line}`;
+    const status = await composer.sendCommand(entry, line);
+    composer.refresh(entry).catch(() => undefined);
+    if (status === 'sent') return { note: copy('ce.typed', { command }) };
+    if (status === 'queued' || status === 'held') return { note: copy(`ce.typed.${status}`, { command }) };
+    return { note: copy('ce.typed.not', { command }), tone: 'error' };
   }
 }
 

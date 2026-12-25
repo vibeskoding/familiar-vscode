@@ -9,7 +9,7 @@ const { copy } = require('../../core/panel-copy');
 const GLOBAL_KEYS = Object.freeze(options.OPTIONS.filter((o) => o.where === 'global').map((o) => o.setting));
 const whereText = (scope) => (scope === 'global' ? copy('config.global') : copy(`cmd.scope.${scope}`));
 
-async function list(cv, entry, saved) {
+async function list(cv, entry, saved, tone) {
   const { commands, edits } = cv;
   const at = await edits.place(entry);
   const files = await data.settingsFiles(at);
@@ -24,7 +24,7 @@ async function list(cv, entry, saved) {
     rows: keys ? keys.map(({ key, value }) => (value === null ? { label: key, mono: true, chips: [hidden] } : { label: key, mono: true, value })) : [{ label: copy('cmd.config.unreadable'), icon: 'error', tone: 'error' }],
   }));
   return {
-    note: saved || edits.readOnlyNote(at) || copy('config.note'),
+    note: saved || edits.readOnlyNote(at) || copy('config.note'), ...(tone ? { tone } : {}),
     sections: [{ heading: copy('config.options'), rows }, ...fileSections],
     buttons: commands.openButtons(entry, at, files),
   };
@@ -37,7 +37,10 @@ function detail(cv, entry, o, found) {
   const pick = (value) => () => {
     const line = options.lineOf(o.key, value);
     if (!line) return back();
-    const apply = async () => list(cv, entry, await cv.edits.typed(entry, line));
+    const apply = async () => {
+      const { note, tone } = await cv.edits.typed(entry, line);
+      return list(cv, entry, note, tone);
+    };
     if (!options.WIDENING.has(`${o.key}=${value}`)) return apply();
     return cv.edits.confirm({ change: copy(`config.widen.${o.key}`), where: { command: `/${line}` }, label: copy('config.apply'), apply, back: here });
   };

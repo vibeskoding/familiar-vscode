@@ -70,7 +70,10 @@ async function list(cv, entry, saved, tone) {
 /** Type `/mcp <verb> <name>` into the session, asking first when `ask`; then the list with what was typed. */
 function typed(cv, entry, s, verb, ask, back) {
   const line = `mcp ${verb} ${s.key}`;
-  const apply = async () => list(cv, entry, await cv.edits.typed(entry, line));
+  const apply = async () => {
+    const { note, tone } = await cv.edits.typed(entry, line);
+    return list(cv, entry, note, tone);
+  };
   if (!ask) return apply();
   return cv.edits.confirm({ change: copy(`mcp.${verb}.what`, { name: s.name }), where: { command: `/${line}` }, label: copy(`mcp.${verb}`), apply, back });
 }

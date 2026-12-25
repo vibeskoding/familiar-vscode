@@ -173,3 +173,47 @@ test('F4: a user or local address with a hidden part says where the full address
     s.done();
   }
 });
+
+// ---------- F5: whether a widening pick asks is decided at the click, from the files as they are then ----------
+
+test('F5: a local file changed after the view was drawn does not let a widening pick skip its question', async () => {
+  const s = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: true, autoAllowBashIfSandboxed: true } } } });
+  try {
+    sandboxReady(s);
+    await s.commands.run(s.entry, 'sandbox');
+    fs.writeFileSync(localFile(s), JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: false } }));
+    const v = await s.click('Auto-allow');
+    assert.equal(v.sections[0].rows[0].label, 'sandbox.enabled: true, sandbox.autoAllowBashIfSandboxed: true', 'the question is shown');
+    assert.equal(readJson(localFile(s)).sandbox.autoAllowBashIfSandboxed, false, 'nothing written yet');
+  } finally {
+    s.done();
+  }
+  const k = setup({ files: { 'config/skills/deploy/SKILL.md': '---\nname: deploy\n---\n', 'work/.claude/settings.local.json': { skillOverrides: { deploy: 'on' } } } });
+  try {
+    await k.commands.run(k.entry, 'skills');
+    await k.click('deploy');
+    fs.writeFileSync(localFile(k), JSON.stringify({ skillOverrides: { deploy: 'off' } }));
+    const v = await k.click('On');
+    assert.equal(v.sections[0].rows[0].label, 'skillOverrides.deploy: on');
+  } finally {
+    k.done();
+  }
+});
+
+// ---------- F6: a command that did not reach the session is said in the view, not as typed ----------
+
+test('F6: no live session, a refused or a failed send is an error in the view; a queued or held one says so', async () => {
+  for (const [status, re, tone] of [['noLive', /was not typed/, 'error'], ['refused', /was not typed/, 'error'], ['failed', /was not typed/, 'error'], ['startFailed', /was not typed/, 'error'], ['queued', /queued/, undefined], ['held', /once the session has started/, undefined], ['sent', /^Typed \/mcp disable files/, undefined]]) {
+    const s = setup({ sendStatus: status });
+    try {
+      fs.writeFileSync(path.join(s.configDir, '.claude.json'), JSON.stringify({ mcpServers: { files: { command: 'x' } } }));
+      await s.commands.run(s.entry, 'mcp');
+      await s.click('files');
+      const v = await s.click('Turn off');
+      assert.match(v.note, re, String(status));
+      assert.equal(v.tone, tone, String(status));
+    } finally {
+      s.done();
+    }
+  }
+});

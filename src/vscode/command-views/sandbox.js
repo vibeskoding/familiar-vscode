@@ -48,9 +48,10 @@ async function view(cv, entry, saved, options = {}) {
   const note = saved || edits.readOnlyNote(at) || copy('sandbox.note');
   if (!at.writable) return { note, sections };
   const back = () => view(cv, entry, undefined, options);
-  const change = (pairs, what, ask) => async () => {
+  // Whether a widening pick asks is decided at the click, from the files as they are then: another program may have changed them since the draw.
+  const change = (pairs, what, widening) => async () => {
     const apply = () => edits.save(at, 'local', setAll(pairs), (done) => view(cv, entry, done, options), back);
-    if (!ask) return apply();
+    if (!widening || edits.holds(at, await data.settingsFiles(at), 'local', pairs)) return apply();
     return edits.confirm({ change: what, where: { file: edits.fileOf(at, 'local') }, label: copy('sandbox.apply'), apply, back });
   };
   const modeGroup = copy('sandbox.mode');
@@ -60,11 +61,11 @@ async function view(cv, entry, saved, options = {}) {
     note, sections,
     buttons: [
       ...Object.keys(box.MODES).map((mode) => ({
-        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode) && !edits.holds(at, files, 'local', box.modeKeys(mode))),
+        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode)),
       })),
       ...[true, false].map((strict) => {
         const pairs = [[['sandbox', 'allowUnsandboxedCommands'], !strict]];
-        return { label: copy(strict ? 'cmd.on' : 'cmd.off'), group: strictGroup, current: strict === state.strict, go: change(pairs, pairsText(pairs), !strict && !edits.holds(at, files, 'local', pairs)) };
+        return { label: copy(strict ? 'cmd.on' : 'cmd.off'), group: strictGroup, current: strict === state.strict, go: change(pairs, pairsText(pairs), !strict) };
       }),
     ],
   };

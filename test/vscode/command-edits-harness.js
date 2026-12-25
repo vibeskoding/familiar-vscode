@@ -18,7 +18,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
  * A config tree, a session folder and PanelCommands with a stub CLI. `cli(args)` answers each call (a string of stdout, or an Error); `trusted`
  * is the folder's trust; `draft` a chat that has not started.
  */
-function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, facts = {}, nested = false, realGit = false } = {}) {
+function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, facts = {}, nested = false, realGit = false, sendStatus = 'sent' } = {}) {
   const root = tempDir('test-command-edits-');
   const configDir = path.join(root, 'config');
   // `nested`: the session runs in work/sub of the repository work, so its local settings file is work/.claude/settings.local.json.
@@ -46,7 +46,7 @@ function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, fa
   const entry = { state: { sessionId: 's1', cwd }, tx: { inited: true, session: { epoch: 1, prompts: async () => [] } } };
   const composer = {
     state: () => ({ facts: { mode: 'default', ...facts } }), draft: () => draft, addedDirs: async () => [], switchFacts: () => ({}), snapshot: () => undefined,
-    folderTrusted: () => trusted, runCommand: async (e, line) => typed.push(line), terminal: async () => undefined, note: (e, key, tone) => notes.push([key, tone]),
+    folderTrusted: () => trusted, runCommand: async (e, line) => typed.push(line), sendCommand: async (e, line) => { typed.push(line); return sendStatus; }, refresh: async () => undefined, terminal: async () => undefined, note: (e, key, tone) => notes.push([key, tone]),
   };
   const run = async (file, args, options) => {
     calls.push({ file, args, cwd: options.cwd, timeoutMs: options.timeoutMs, group: options.group });

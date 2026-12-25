@@ -19,23 +19,24 @@ async function list(edits, entry, saved) {
   const stateChip = (s) => (s.fixed ? { text: copy('skills.fixed'), tone: 'muted', icon: 'cv-lock' } : { text: copy(`skills.state.${s.state}`), tone: TONES[s.state] });
   const rows = skills.map((s) => ({
     label: s.name, mono: true, hint: cut(s.description), chips: [stateChip(s), { text: copy(`skills.${s.source}`), tone: 'scope' }],
-    ...(at.writable && !s.fixed ? { go: () => detail(edits, entry, s, files) } : {}),
+    ...(at.writable && !s.fixed ? { go: () => detail(edits, entry, s) } : {}),
   }));
   const note = saved || edits.readOnlyNote(at) || copy(rows.length ? 'skills.note' : 'skills.none');
   return { note, sections: [{ rows }] };
 }
 
 /** One skill: its description and the four states, the current one pressed. */
-function detail(edits, entry, skill, files) {
+function detail(edits, entry, skill) {
   const back = () => list(edits, entry);
   const group = copy('skills.group');
   const pick = (state) => async () => {
     const at = await edits.place(entry);
     const apply = () => edits.save(at, 'local', (json) => setIn(json, ['skillOverrides', skill.name], state), (saved) => list(edits, entry, saved), back);
     // A state the model sees asks first unless the local file already holds it: the state shown may be the default or another file's.
-    if (!SEEN_BY_MODEL.has(state) || edits.holds(at, files, 'local', [[['skillOverrides', skill.name], state]])) return apply();
+    // Decided at the click, from the files as they are then.
+    if (!SEEN_BY_MODEL.has(state) || edits.holds(at, await data.settingsFiles(at), 'local', [[['skillOverrides', skill.name], state]])) return apply();
     return edits.confirm({
-      change: copy('skills.change', { name: skill.name, state }), where: { file: edits.fileOf(at, 'local') }, label: copy('skills.confirm', { name: skill.name }), apply, back: () => detail(edits, entry, skill, files),
+      change: copy('skills.change', { name: skill.name, state }), where: { file: edits.fileOf(at, 'local') }, label: copy('skills.confirm', { name: skill.name }), apply, back: () => detail(edits, entry, skill),
     });
   };
   // The states explained; the pressed segment below is the one mark of the current state.

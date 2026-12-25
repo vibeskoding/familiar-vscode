@@ -1,15 +1,16 @@
-# Key route release approval, 2.1.0
+# Key route release approval, 2.1.1
 
 Approved: 2026-12-25
 Owner: ifundeasy
-Commit: 15c2aa7e3eee6401898957c751ee324bd1f9c068
+Commit: 0940b664ff82f3cdf4e1959ff1990f26ca3ebaba
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code on the owner's instruction of 2026-12-25: "go" (to release), then "A" to the question whether Claude Code records this
-approval for 2.1.0 only, on the same terms as 2.0.1, with the remaining risks accepted until 2.2.0, after the two Medium findings are fixed.
-The owner did not type this file and did not re-read the key-route changes: the release was delegated on the condition that the tests, the security
-review, the real-CLI contract and CI are green. This instruction covers 2.1.0 only. The wording of the F-6 residual below is the security
-reviewer's and is more detailed than the summary the owner answered.
+Recorded by Claude Code on the owner's instruction of 2026-12-25: "oke A" to the proposal of the 2.1.1 release, which said that the answer counts as
+the go to release it. The owner did not type this file, was not asked about this file again and did not re-read the key-route changes. The terms and
+accepted risks are those of 2.1.0 (owner's answer "A" of the same day), unchanged; this record covers 2.1.1 only.
+What changed on the key route since 2.1.0: an idle background session no longer counts as working (model.js, sources.js, input-channel.js,
+transcript-index.js). Security review of that change: GO for 4e779bf3, after two findings of 9078fed8 were fixed.
+The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
 real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the release code (record committed)

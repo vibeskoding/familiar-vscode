@@ -151,6 +151,13 @@ async function mcpServers({ configDir, cwd, trusted = false, files = [], fsApi =
   })) : []));
 }
 
+/** The values of `keys` among the CLI's global config keys of its state file (settings-reference.md, "Global config settings"), and nothing else of it. */
+async function globalValues({ configDir, keys, fsApi = fs, p = path, home = os.homedir() }) {
+  const [kept] = await filesWithin([stateFile(configDir, home, p)], [configDir, home], { fsApi, p });
+  const state = kept && await readObject(kept, STATE_MAX_BYTES);
+  return Object.fromEntries(keys.filter((key) => state && ['boolean', 'string'].includes(typeof state[key])).map((key) => [key, state[key]]));
+}
+
 /** `[{ scope, file, keys: [{ key, value }] }]`: `value` is null for a setting that is only named. */
 function configOf(files) {
   const shown = (key, value) => {
@@ -189,4 +196,4 @@ async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = pa
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }
 
-module.exports = { clean, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };
+module.exports = { clean, globalValues, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };

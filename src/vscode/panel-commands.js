@@ -25,6 +25,7 @@ const { pluginsView } = require('./command-views/plugins');
 const { sandboxView } = require('./command-views/sandbox');
 const { permissionsView } = require('./command-views/permissions');
 const { mcpView } = require('./command-views/mcp');
+const { configView } = require('./command-views/config');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -338,16 +339,10 @@ class PanelCommands {
     return { note: copy(rows.length ? 'cmd.hooks.note' : 'cmd.hooks.none'), sections: [{ rows }], buttons: this.openButtons(entry, at, files) };
   }
 
-  async config(entry) {
-    const at = await this.folder(entry);
-    const files = await data.settingsFiles(at);
-    const hidden = { text: copy('cmd.config.hidden'), icon: 'cv-lock', tone: 'muted' };
-    const sections = data.configOf(files).map(({ scope, keys }) => ({
-      heading: copy(`cmd.scope.${scope}`),
-      rows: keys ? keys.map(({ key, value }) => (value === null ? { label: key, mono: true, chips: [hidden] } : { label: key, mono: true, value })) : [{ label: copy('cmd.config.unreadable'), icon: 'error', tone: 'error' }],
-    }));
-    return { note: copy(files.length ? 'cmd.config.note' : 'cmd.config.none'), sections, buttons: this.openButtons(entry, at, files) };
+  config(entry) {
+    return configView({ commands: this, edits: this.edits }, entry);
   }
+
 }
 
 module.exports = { PanelCommands };

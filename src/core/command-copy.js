@@ -156,6 +156,17 @@ const COPY = Object.freeze({
   'mcp.url': 'Address',
   'mcp.add.go': 'Add server',
   'mcp.add.what': 'Add the HTTP server {name} at {url}',
+  // ---- /config ----
+  'config.note': 'Pick an option to change it: the panel types /config key=value into the session, and the CLI saves it as its own menu does',
+  'config.options': 'Options',
+  'config.default': 'Default',
+  'config.global': 'The CLI\u2019s own config file',
+  'config.detail': 'A pick is typed into the session as /config key=value',
+  'config.detail.starting': 'A pick is typed into the session once it has started',
+  'config.apply': 'Type it',
+  'config.widen.useAutoModeDuringPlan': 'Let auto mode approve actions while in plan mode',
+  'config.widen.workflows': 'Turn on workflows: scripts that run steps without asking for each',
+  'config.widen.workflowKeywordTriggerEnabled': 'Let a keyword in a message start a workflow',
 });
 
 module.exports = { COPY };

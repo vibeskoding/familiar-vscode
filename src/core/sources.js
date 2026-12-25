@@ -9,6 +9,7 @@ const model = require('./model');
 const { forkParentsIn } = require('./projects');
 const { CopyFinder, firstMessageOf } = require('./forks');
 const { SingleFlight } = require('./util');
+const { countPending } = require('./work-scan');
 
 const TAIL_BYTES = 262144;
 const MAX_STATE_BYTES = 1024 * 1024;
@@ -97,6 +98,7 @@ class AgentsSource {
    * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). A full listing younger
    * than `maxAgeMs` is used as it is; concurrent calls share one run. `fresh` is the read before a write: a run already in flight began before this
    * call and cannot show a prompt that opened since, so it is waited out. O(sessions) and one external command; on Windows it avoids a PowerShell query.
+   * The one transcript read is that of `withPendingTasks`, for the rare row that needs it.
    */
   listLight({ maxAgeMs = 0, fresh = false } = {}) {
     const young = (at) => maxAgeMs > 0 && this.clock() - at < maxAgeMs;
@@ -110,7 +112,7 @@ class AgentsSource {
   runLight() {
     return this.flight.run('light', async () => {
       const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
-      const rows = model.withHiddenJobs(raw, model.dedupeBySession(raw));
+      const rows = await Promise.all(model.withHiddenJobs(raw, model.dedupeBySession(raw)).map((s) => this.withPendingTasks(s)));
       this.lastLight = { at: this.clock(), rows };
       return rows;
     });
@@ -139,7 +141,7 @@ class AgentsSource {
     const marked = raw.map((s) => (failed ? { ...this.mark(s, table, others), panelUnknown: true } : this.mark(s, table, others)));
     const rows = model.withHiddenJobs(marked, model.dedupeBySession(marked));
     this.forgetJobsNotIn(rows);
-    const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(s)))));
+    const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(await this.withPendingTasks(s))))));
     this.forgetForksNotIn(result);
     this.last = { at: answeredAt, startedAt, rows: result };
     return result;
@@ -182,6 +184,18 @@ class AgentsSource {
     if (row.ppid === process.pid) return { ...marked, inPanel: true };
     const registered = parent && others.get(row.ppid) === parent.startKey;
     return parent && (registered || model.isExtensionHost(parent.command)) ? { ...marked, inOtherWindow: true } : marked;
+  }
+
+  /**
+   * Add `pendingTasks` to a job listed `working` with an idle process when its transcript shows background tasks still running,
+   * so it keeps reading as working (`model.stateOf`). Only such rows are read: the transcript once, then only what was added.
+   * A count that cannot be read adds nothing (the CLI says idle; the stop guard reads it again and fails closed).
+   */
+  async withPendingTasks(s) {
+    if (!model.isIdleWorking(s)) return s;
+    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    const count = file ? await countPending(file, s.startedAt).catch(() => undefined) : undefined;
+    return count > 0 ? { ...s, pendingTasks: count } : s;
   }
 
   /**

@@ -739,3 +739,48 @@ test('the protocol carries every byte position of a paged record: a record over 
   assert.doesNotThrow(() => panelProtocol.message('transcript.largePage', { ...base, text: page.text, total: page.total, ...(page.next === undefined ? {} : { next: page.next }) }));
   assert.equal(panelProtocol.parseInbound({ v: panelProtocol.PROTOCOL_VERSION, type: 'transcript.large', ...base }).ok, true, 'the next page can be asked for');
 });
+
+const commandRecords = (t, name, output = 'ok') => {
+  t.add('user', { isMeta: true, message: { role: 'user', content: '<local-command-caveat>Caveat.</local-command-caveat>' } });
+  t.user(`<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args></command-args>`);
+  t.user(`<local-command-stdout>${output}</local-command-stdout>`);
+};
+const turnOf = async (t) => (await sessionOf(t)).s.turnState();
+
+test('turnState: a local command and isMeta records open no turn', async () => {
+  const only = new Transcript();
+  commandRecords(only, 'rename');
+  commandRecords(only, 'rename');
+  assert.equal((await turnOf(only)).open, false, 'a session only renamed, never prompted');
+  const after = new Transcript();
+  after.user('q');
+  after.text('a');
+  commandRecords(after, 'model');
+  after.add('user', { isMeta: true, message: { role: 'user', content: '<system-reminder>r</system-reminder>' } });
+  assert.equal((await turnOf(after)).open, false);
+  const failed = new Transcript();
+  failed.user('q');
+  failed.text('a');
+  failed.user('<command-name>/x</command-name>');
+  failed.user('<local-command-stderr>no</local-command-stderr>');
+  assert.equal((await turnOf(failed)).open, false);
+});
+
+test('turnState: a turn stays open around a local command, a prompt command and a task notification', async () => {
+  const mid = new Transcript();
+  mid.user('go');
+  mid.tool('Read', { file_path: '/w/a' });
+  commandRecords(mid, 'model');
+  assert.equal((await turnOf(mid)).open, true, 'a local command in a running turn');
+  const skill = new Transcript();
+  skill.user('q');
+  skill.text('a');
+  skill.user('<command-message>commit</command-message>\n<command-name>/commit</command-name>');
+  skill.add('user', { isMeta: true, message: { role: 'user', content: 'expanded prompt' } });
+  assert.equal((await turnOf(skill)).open, true, 'a command with no output yet starts a model turn');
+  const note = new Transcript();
+  note.user('q');
+  note.text('a');
+  note.user('<task-notification><task-id>b1</task-id><status>completed</status></task-notification>');
+  assert.equal((await turnOf(note)).open, true);
+});

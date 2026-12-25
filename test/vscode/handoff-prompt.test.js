@@ -110,12 +110,12 @@ test('an idle session stopped after the user confirmed a tab event opens without
   }
 });
 
-test('the job of Familiar\'s own /cd is stopped for the hand-off without a prompt, although its state reads as working', async () => {
+test('the job of Familiar\'s own /cd is stopped for the hand-off without a prompt, although the CLI never reported it done', async () => {
   const x = setup();
   try {
-    // A fresh /cd job has a process and no state yet: the session state says working, the guard knows it is idle.
+    // A fresh /cd job has a process, no state yet and an idle status: not working, but the guard keeps any other such job.
     const row = x.row({ status: 'idle' });
-    assert.equal(x.t.core.model.stateOf(row), 'working');
+    assert.equal(x.t.core.model.isIdleWorking(row), true);
     x.t.rows.push(row);
     await x.handoff.handToPanel(row, undefined, { ownCdJob: JOB_ID });
     assert.deepEqual(x.calls.stop, [JOB_ID]);

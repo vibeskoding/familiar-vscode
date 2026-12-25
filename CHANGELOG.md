@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- A background session whose process is idle no longer shows as working (the list's spinning mark, the chat panel's running line and Stop): the CLI can list such a session as `working`, for one only renamed and never prompted. It still shows as working while background tasks run, and Familiar still does not stop it on its own. A slash command that runs locally (`/rename`, `/model`) no longer counts as the start of a turn.
+
 ## [2.1.0] - 2026-12-25
 
 Views for skills, plugins and the sandbox, editable command views, and fixes for lost job files, stale background tasks and messages that would not send. 72 commands and 27 settings in total (unchanged since 2.0.1).

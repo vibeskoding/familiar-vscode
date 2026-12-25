@@ -142,6 +142,7 @@ function classify(head, view, big) {
     else if (flags.includes(FLAG_SUMMARY)) out.kind = K.SUMMARY;
     else if (text.includes(SHELL_CONTENT)) Object.assign(out, shellKind(text, doc, view));
     else out.kind = text.includes(TOOL_RESULT) ? K.TOOLRESULT : injectedKind(text, doc, view);
+    if (out.kind === K.NOTICE) out.command = commandPartOf(text);
   } else if (name === 'assistant') {
     out.kind = flags.includes(FLAG_ERROR) ? K.ERROR : assistantKind(text, doc, view);
     if (out.kind === K.TOOLUSE) {
@@ -165,6 +166,13 @@ function injectedKind(text, doc, view) {
   if (!tag) return saysNothing(text) ? K.SKIP : K.USER;
   if (notice.isHidden(tag[1])) return view && hasReadableText(doc, view) ? K.USER : K.SKIP;
   return notice.variantOf(tag[1]) ? K.NOTICE : K.USER;
+}
+
+/** `command` or `output` for the notice record of a slash command, else undefined (a task notification). */
+function commandPartOf(text) {
+  const tag = OUTER_TAG_RE.exec(text);
+  const variant = tag && notice.variantOf(tag[1]);
+  return variant === 'command' || variant === 'output' ? variant : undefined;
 }
 
 /** Whether the whole record `view` holds text or an image outside its hidden blocks. A line that does not parse holds none. */
@@ -273,6 +281,8 @@ class TranscriptIndex {
     this.truncated = false;
     this.shellPrompt = new Map();
     this.toolMeta = new Map();
+    /** A local command's own records (`<command-name>` and its output), record -> the notice variant; they open no turn. */
+    this.commands = new Map();
     /** Assistant records that report output tokens: record -> `{ id, n }` (one message writes several records with the same usage). */
     this.outputs = new Map();
     /** Records that write the task list (the calls and the results that name a created task), in file order; `todoVersion` rises with each. */
@@ -344,6 +354,23 @@ class TranscriptIndex {
     this.markLast(0);
     this.epoch += 1;
     return true;
+  }
+
+  /**
+   * The kind of the newest record of the chain that says where the turn stands, or SKIP. Skipped records say nothing, nor does a
+   * finished local command (its output and the command record before it). A command with no output yet counts: it may be a
+   * prompt command, which starts a turn. O(records from the end).
+   */
+  turnKind() {
+    let finished = false;
+    for (let p = this.chain.length - 1; p >= 0; p -= 1) {
+      const rec = this.chain[p];
+      const part = this.commands.get(rec);
+      if (part === 'output') finished = true;
+      else if (finished && part === 'command') finished = false;
+      else if (this.kind[rec] !== K.SKIP) return this.kind[rec];
+    }
+    return K.SKIP;
   }
 
   /** The index of the entry that starts the last turn (the last user entry, or 0). O(entries from the end). */
@@ -419,6 +446,7 @@ class TranscriptIndex {
     if (c.kind === K.UNSUPPORTED) this.typeName.set(at, c.type.slice(0, MAX_NAME));
     if (c.prompt !== undefined) this.shellPrompt.set(at, c.prompt);
     if (c.tool) this.toolMeta.set(at, c.tool);
+    if (c.command) this.commands.set(at, c.command);
     if (c.type === 'assistant' && view) {
       const usage = outputOf(view);
       if (usage) this.outputs.set(at, usage);

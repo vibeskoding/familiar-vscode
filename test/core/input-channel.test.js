@@ -1843,3 +1843,12 @@ test('a message adopted after a reload settles the same way: by its record, or o
   assert.equal(channel.tracking, false);
   channel.dispose();
 });
+
+test('turnRunning: an idle process has no turn running, whatever the job state says', () => {
+  const { turnRunning } = require('../../src/core/input-channel');
+  const of = (state, status) => turnRunning({ state: 'done', row: { state, status } });
+  assert.equal(of('working', 'idle'), false);
+  assert.equal(of('working', 'busy'), true);
+  assert.equal(of('working', undefined), true);
+  assert.equal(of('done', 'busy'), false);
+});

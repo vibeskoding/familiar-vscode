@@ -530,3 +530,17 @@ test('security: a fresh light listing waits out a run already in flight and read
   assert.deepEqual([(await older)[0].state, (await shared)[0].state], ['working', 'working']);
   assert.deepEqual((await Promise.all(fresh)).map((rows) => rows[0].state), ['blocked', 'blocked']);
 });
+
+test('AgentsSource: an idle job listed working carries its count of running background tasks, in both listings', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const launch = { type: 'user', timestamp: '2026-12-25T10:00:00.000Z', message: { role: 'user', content: [] }, toolUseResult: { backgroundTaskId: 'b1' } };
+  h.writeJsonl(sources.transcriptOf(SID, cwd, cfg), [h.user('go'), launch]);
+  h.writeJsonl(sources.transcriptOf(SID2, cwd, cfg), [h.user('<command-name>/rename</command-name>')]);
+  const row = (id, sessionId, extra) => ({ id, sessionId, kind: 'background', cwd, pid: 42, state: 'working', status: 'idle', ...extra });
+  const { runner } = fakeRunner([row('aa000001', SID), row('aa000002', SID2)]);
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner });
+  for (const rows of [await src.listLight(), await src.list()]) {
+    assert.deepEqual(rows.map((r) => [r.pendingTasks, model.stateOf(r)]), [[1, 'working'], [undefined, 'done']]);
+  }
+});

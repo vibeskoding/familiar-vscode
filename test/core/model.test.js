@@ -659,3 +659,38 @@ test('a blocked job whose process is gone is finished, not waiting for the user:
     assert.deepEqual([m.needsUser(live), m.statusOf(live), m.stateWord(live)], [true, 'input', 'needs input'], JSON.stringify(live));
   }
 });
+
+// The CLI lists some jobs `state: working` with `status: idle` (seen on a job only renamed, never prompted): no turn runs.
+test('an idle process is not working, unless a background task of the session still runs', () => {
+  const idle = bg({ state: 'working', status: 'idle', pid: 4, lastActivity: NOW - 3 * DAY });
+  assert.equal(m.stateOf(idle), 'done');
+  assert.equal(m.statusOf(idle), 'idle', 'the CLI never said the turn is done, so no Done mark');
+  assert.equal(m.isWorkingJob(idle), false);
+  assert.equal(m.isLiveJob(idle), false);
+  assert.equal(m.isRunningJob(idle), true, 'its process still runs');
+  assert.equal(m.lastActive(idle, NOW), NOW - 3 * DAY, 'not active now');
+  assert.equal(m.isIdleWorking(idle), true);
+  assert.equal(m.stateOf(bg({ status: 'idle', pid: 4 })), 'done', 'no state at all');
+  assert.equal(m.stateOf(bg({ state: 'new-thing', status: 'idle', pid: 4 })), 'done');
+  for (const pendingTasks of [0, -1, '2', true]) assert.equal(m.stateOf({ ...idle, pendingTasks }), 'done', String(pendingTasks));
+  const busyElsewhere = { ...idle, pendingTasks: 1 };
+  assert.equal(m.stateOf(busyElsewhere), 'working');
+  assert.equal(m.statusOf(busyElsewhere), 'running');
+  assert.equal(m.isWorkingJob(busyElsewhere), true);
+  assert.equal(m.lastActive(busyElsewhere, NOW), NOW);
+  assert.equal(m.isIdleWorking(busyElsewhere), false);
+});
+
+test('an idle status changes no other state', () => {
+  const at = (extra) => m.stateOf(bg({ status: 'idle', pid: 4, ...extra }));
+  assert.equal(at({ state: 'blocked' }), 'waiting');
+  assert.equal(at({ state: 'working', waitingFor: 'dialog' }), 'waiting');
+  assert.equal(at({ state: 'failed' }), 'stopped');
+  assert.equal(at({ state: 'stopped' }), 'stopped');
+  assert.equal(m.statusOf(bg({ state: 'done', status: 'idle', pid: 4 })), 'done');
+  assert.equal(m.stateOf(bg({ state: 'working', pid: 4 })), 'working', 'no status is not idle');
+  assert.equal(m.stateOf(bg({ state: 'working', status: 'busy', pid: 4 })), 'working');
+  assert.equal(m.isIdleWorking(bg({ state: 'done', status: 'idle', pid: 4 })), false);
+  assert.equal(m.isIdleWorking(bg({ status: 'idle', pid: 4 })), true, 'no state: not reported done, so the stop guard keeps it');
+  assert.equal(m.isIdleWorking({ kind: 'interactive', status: 'idle', state: 'working', pid: 4 }), false);
+});

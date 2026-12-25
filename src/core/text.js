@@ -164,7 +164,12 @@ const HIDDEN = new RegExp(HIDDEN_SOURCE, 'gu');
 const HIDDEN_PROSE = new RegExp(`(?![\\uFE00-\\uFE0F])${HIDDEN_SOURCE}`, 'gu');
 const mark = (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`;
 /** `text` with every hidden character shown as `<U+XXXX>`, so what is shown is what is there (a name, a rule or a command read from a file). O(length). */
-const showHidden = (text) => String(text).replace(HIDDEN, mark);
+/**
+ * A space other than U+0020, or a character NFKC would change (a fullwidth colon, a ligature): redact.js folds such look-alikes, so in an identifier
+ * they are marked before it sees them, and the text shown stays the text there. O(1) per character.
+ */
+const LOOK_ALIKE = (c) => (/\p{Zs}/u.test(c) && c !== ' ') || c.normalize('NFKC') !== c;
+const showHidden = (text) => String(text).replace(HIDDEN, mark).replace(/[^\x00-\x7f]/gu, (c) => (LOOK_ALIKE(c) ? mark(c) : c));
 /** `showHidden` for prose (a description, a summary): an emoji keeps its variation selector. O(length). */
 const showHiddenProse = (text) => String(text).replace(HIDDEN_PROSE, mark);
 /** True when `text` holds a hidden character. O(length). */

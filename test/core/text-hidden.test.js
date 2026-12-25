@@ -24,3 +24,15 @@ test('prose keeps the variation selectors of an emoji; identifiers and commands 
 test('chat text keeps emoji as it did: the chat cleaner is not this class', () => {
   assert.equal(text.cleanDisplay('ok \u26a0\ufe0f'), 'ok \u26a0\ufe0f');
 });
+
+// Independent review F7 (2026-12-25): the redaction folds look-alikes (NFKC) and turns a no-break space into a space, so a rule could show as
+// another string. Every space other than U+0020 and every character NFKC would change is marked before the redaction sees it.
+test('F7: look-alikes and odd spaces in an identifier are marked, so the redaction cannot turn them into other characters', () => {
+  const data = require('../../src/core/command-data');
+  assert.equal(data.clean('Bash(a b)'), 'Bash(a<U+00A0>b)');
+  assert.equal(data.clean('Read(x：y)'), 'Read(x<U+FF1A>y)');
+  assert.equal(data.clean('a＝b'), 'a<U+FF1D>b');
+  assert.equal(data.clean('ﬁle'), '<U+FB01>le', 'a ligature');
+  assert.equal(data.clean('café 日本'), 'café 日本', 'ordinary letters stay');
+  assert.equal(text.showHiddenProse('a b'), 'a b', 'prose is not marked');
+});

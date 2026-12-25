@@ -199,14 +199,15 @@ test('P8 a needs-input notification whose Open button is pressed opens only the 
   try {
     const other = t.dir('elsewhere');
     t.write(other, sid(1));
-    await t.command('familiar.refresh');
-    await waitFor(() => t.stub.calls.length >= 1, 'the first listing');
+    // The first listing announces nothing, and passes run one at a time: only when a second one starts has the first been handled.
+    const listings = () => t.stub.calls.filter((a) => a[0] === 'agents').length;
+    for (let pass = 1; pass <= 2; pass += 1) {
+      await t.command('familiar.refresh');
+      await waitFor(() => listings() >= pass, `listing ${pass}`);
+    }
     t.rows.push(job(1, { cwd: other, state: 'blocked', status: 'waiting', pid: DEAD_PID, waitingFor: 'dialog open' }));
     await t.command('familiar.refresh');
-    await waitFor(() => t.run.fake.state.panels.length === 1, 'the Familiar panel opened').catch((error) => {
-      // What the window said and ran instead (a failure seen on the Windows runner only).
-      throw new Error(`${error.message}: ${JSON.stringify({ info: t.messages('info'), warning: t.messages('warning'), error: t.messages('error'), calls: t.stub.calls })}`);
-    });
+    await waitFor(() => t.run.fake.state.panels.length === 1, 'the Familiar panel opened');
     assert.deepEqual(t.started(), []);
     assert.deepEqual(t.run.fake.state.opened, []);
     assert.deepEqual(t.run.fake.state.terminals, []);

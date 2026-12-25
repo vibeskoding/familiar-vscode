@@ -24,6 +24,7 @@ const { skillsView } = require('./command-views/skills');
 const { pluginsView } = require('./command-views/plugins');
 const { sandboxView } = require('./command-views/sandbox');
 const { permissionsView } = require('./command-views/permissions');
+const { mcpView } = require('./command-views/mcp');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -39,7 +40,6 @@ const META = Object.freeze({
 });
 /** A view that is not drawn this long after the command shows its frame with placeholder rows meanwhile (ms). */
 const LOADING_AFTER_MS = 150;
-const APPROVAL_TONES = Object.freeze({ approved: 'ok', rejected: 'error', pending: 'warn' });
 
 const short = (file, home = os.homedir()) => (file === home || file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
 const tokens = (n) => (n >= 1000000 && n % 100000 === 0 ? `${n / 1000000}m` : `${Math.round(n / 1000)}k`);
@@ -327,14 +327,8 @@ class PanelCommands {
     return { note: copy(rows.length ? 'cmd.memory.note' : 'cmd.memory.none'), sections: [{ rows }] };
   }
 
-  async mcp(entry) {
-    const at = await this.folder(entry);
-    const servers = await data.mcpServers({ ...at, files: await data.settingsFiles(at) });
-    const rows = servers.map((s) => ({
-      label: s.name, hint: s.target, icon: s.transport === 'stdio' ? 'cv-server' : 'globe',
-      chips: [{ text: s.transport }, ...(s.approval ? [{ text: copy(`cmd.mcp.${s.approval}`), tone: APPROVAL_TONES[s.approval] }] : []), scopeChip(s.scope)],
-    }));
-    return { note: copy(rows.length ? 'cmd.mcp.note' : 'cmd.mcp.none'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'mcp', 'cmd.mcp.open')] };
+  mcp(entry) {
+    return mcpView({ commands: this, edits: this.edits }, entry);
   }
 
   async hooks(entry) {

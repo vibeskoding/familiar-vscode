@@ -13,6 +13,8 @@ const COPY = Object.freeze({
   'ce.confirm.file': 'File',
   'ce.confirm.command': 'Command',
   'ce.saved': 'Saved in {file}',
+  'ce.savedExcluded': 'Saved in {file}, and {pattern} added to {excludes} to keep it out of git, as the CLI does',
+  'ce.write.gitignore': '{file} was not created: it could not be kept out of git. Add {pattern} to your git ignore file first',
   'ce.already': '{file} already holds this: nothing changed',
   'ce.gone': 'It was not removed: {file} no longer has it where it was. The list is read again',
   'ce.write.elsewhere': 'It was not changed: it is in another file than {file}. Edit it in its own file',

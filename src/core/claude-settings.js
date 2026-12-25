@@ -430,19 +430,26 @@ async function editOnce(file, change, backup) {
  * before the rename, one writer per file in this process, up to MAX_TRIES when another writer lands. The file is written as JSON with its own
  * indent and line ends, so a hand-aligned list may be laid out anew (the CLI writes it the same way). Resolves `{ ok, changed, file }` or
  * `{ ok: false, reason }` with `scope`, `link`, `parse`, `shape`, `changed`, `write`, or `elsewhere` when `expect` (the path an entry was read from) is
- * not the file of `scope`. O(file size).
+ * not the file of `scope`, or `gitignore` when `beforeNew(file)` (called for a local file that does not exist yet) could not keep it out of git;
+ * `excluded` names the excludes file it added the CLI's pattern to. O(file size).
  */
-async function edit({ scope, configDir, cwd, root, change, expect }) {
+async function edit({ scope, configDir, cwd, root, change, expect, beforeNew }) {
   if (!SCOPES.includes(scope)) return { ok: false, reason: 'scope' };
   const place = await placeOf({ scope, configDir, cwd, root });
   if (place.reason) return { ok: false, reason: place.reason };
+  // A new local file is kept out of git first, as the CLI does (git-exclude.js); when that cannot be done it is not created.
+  let kept = {};
+  if (scope === 'local' && beforeNew && !await fs.promises.lstat(place.file).then(() => true, () => false)) {
+    kept = await beforeNew(place.file);
+    if (!kept.ok) return { ok: false, reason: 'gitignore' };
+  }
   // A change to an entry that was read from a file edits that file or nothing (a rule of an older local file is not looked for in the new one).
   if (expect !== undefined && place.file !== expect) return { ok: false, reason: 'elsewhere' };
   return queuedOn(place.file, async () => {
     let result;
     for (let i = 0; i < MAX_TRIES; i += 1) {
       result = await editOnce(place.file, change, scope === 'user');
-      if (result.reason !== 'changed') return result;
+      if (result.reason !== 'changed') return kept.added && result.ok ? { ...result, excluded: kept.added } : result;
     }
     return result;
   });

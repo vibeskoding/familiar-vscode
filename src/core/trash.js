@@ -491,7 +491,7 @@ async function returnJobScratch(kept, { fsp = fs.promises } = {}) {
  * `remove()` (the caller's `claude rm <jobId>`) with the job's scratch files kept first (`keepJobScratch`). When they cannot
  * be kept, `remove` is not called and the error says why. When `remove` fails, or the job folder is still there after it (the
  * CLI kept the job; it erases the folder before it exits, checked with 2.1.357, 2026-12-25), the files go back (`returnJobScratch`).
- * Resolves what `remove` resolves; rejects with its error.
+ * Resolves what `remove` resolves; rejects with its error, which also says the files stay in the trash when they could not go back.
  */
 async function removeJobKeepingScratch({ configDir, jobId, cwd, remove, now = Date.now(), fsp = fs.promises }) {
   let kept;
@@ -500,11 +500,16 @@ async function removeJobKeepingScratch({ configDir, jobId, cwd, remove, now = Da
   } catch (err) {
     throw fail(`Job ${jobId} was not removed: its scratch files (tmp) could not be moved to Familiar's trash (${err.code || err.message})`, err.code, { cause: err });
   }
+  let result;
   try {
-    return await remove();
-  } finally {
-    if (kept) await returnJobScratch(kept, { fsp });
+    result = await remove();
+  } catch (err) {
+    if (!kept || await returnJobScratch(kept, { fsp })) throw err;
+    // The job made a new tmp meanwhile: the moved files stay in the trash, and the user is told where.
+    throw fail(`${String(err.message).replace(/[.\s]+$/, '')}. Its scratch files (tmp) stay in Familiar's trash: Restore Deleted Session… brings them back`, err.code, { cause: err });
   }
+  if (kept) await returnJobScratch(kept, { fsp });
+  return result;
 }
 
 /** The manifest as Familiar keeps it, or undefined when it breaks the schema. */

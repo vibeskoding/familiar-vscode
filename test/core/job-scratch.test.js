@@ -203,7 +203,11 @@ test('removeJobKeepingScratch: when the files cannot go back (a new tmp appeared
     fs.writeFileSync(path.join(g.tmp, 'new.txt'), 'new');
     throw new Error('rm failed');
   };
-  await assert.rejects(trash.removeJobKeepingScratch({ configDir: g.cfg, jobId: JOB, remove, now: NOW }), /rm failed/);
+  await assert.rejects(trash.removeJobKeepingScratch({ configDir: g.cfg, jobId: JOB, remove, now: NOW }), (e) => {
+    assert.match(e.message, /^rm failed\. Its scratch files \(tmp\) stay in Familiar's trash: Restore Deleted Session… brings them back$/, 'the user is told (N2)');
+    assert.equal(e.cause.message, 'rm failed');
+    return true;
+  });
   assert.deepEqual(fs.readdirSync(g.tmp), ['new.txt'], 'the new tmp is not replaced');
   const [entry] = await trash.listTrash({ configDir: g.cfg });
   assert.equal(fs.readFileSync(path.join(entry.dir, 'jobs', JOB, 'tmp', 'a.txt'), 'utf8'), 'old');

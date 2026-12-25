@@ -2,10 +2,15 @@
 // Where the CLI keeps a project's local settings file (no `vscode` import). From settings.md, "Where Claude Code keeps the local file in a git
 // repository" (read 2026-12-25): at the root of the git repository that holds the session's folder, the main checkout's root for a worktree; in
 // the folder itself outside a repository, when the root is the home folder, on Windows, or when the root, its `.git` or its `.claude` is not
-// owned by the user. Complexity: O(depth) `lstat` calls, at most MAX_PARENTS, plus two bounded reads for a worktree.
+// owned by the user. A worktree's pointer files come with the folder, so they are followed only when they prove each other: the `.git` file names a
+// folder that is a direct child of `<common>/worktrees/`, and that folder's own `gitdir` file names this `.git` file back. Pointer files are read
+// with the bounded reader (no link, regular files only), and no path that leaves for a network share is asked about (safe-path.js).
+// Callers ask only for a trusted folder. Complexity: O(depth) `lstat` calls, at most MAX_PARENTS, plus three bounded reads for a worktree.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { boundedText } = require('./claude-settings');
+const { mayReach } = require('./safe-path');
 
 /** As many folders above the session's own as are searched for `.git` (the memory view walks the same depth). */
 const MAX_PARENTS = 40;
@@ -14,31 +19,29 @@ const MAX_POINTER_BYTES = 4096;
 
 const lstat = (fsApi, file) => fsApi.promises.lstat(file).catch(() => undefined);
 
-/** The first line of a small file, or undefined. */
-async function firstLine(fsApi, file) {
+/** The first line of a small pointer file, or undefined: a link, a pipe, a file over MAX_POINTER_BYTES or one on a share it may not reach is not read. */
+async function firstLine(file, reach) {
+  if (!reach(file)) return undefined;
   try {
-    const handle = await fsApi.promises.open(file, 'r');
-    try {
-      const buffer = Buffer.alloc(MAX_POINTER_BYTES);
-      const { bytesRead } = await handle.read(buffer, 0, MAX_POINTER_BYTES, 0);
-      return buffer.toString('utf8', 0, bytesRead).split(/\r?\n/)[0].trim();
-    } finally {
-      await handle.close();
-    }
+    return (await boundedText(file, { maxBytes: MAX_POINTER_BYTES })).split(/\r?\n/)[0].trim();
   } catch {
     return undefined;
   }
 }
 
-/** The main checkout of the worktree whose `.git` file is `gitFile`, or undefined when it cannot be told. */
-async function mainCheckout(gitFile, { fsApi, p }) {
-  const line = await firstLine(fsApi, gitFile);
-  const found = /^gitdir:\s*(.+)$/.exec(line || '');
+/**
+ * The main checkout of the worktree whose `.git` file is `gitFile`, or undefined when it cannot be told or the pointers do not prove each other:
+ * `gitdir` must be `<common>/worktrees/<name>`, `<common>` named by its `commondir`, ending in `.git`; and `<gitdir>/gitdir` must name `gitFile`.
+ */
+async function mainCheckout(gitFile, { p, reach }) {
+  const found = /^gitdir:\s*(.+)$/.exec(await firstLine(gitFile, reach) || '');
   if (!found) return undefined;
   const gitdir = p.resolve(p.dirname(gitFile), found[1]);
-  const common = await firstLine(fsApi, p.join(gitdir, 'commondir'));
+  const common = await firstLine(p.join(gitdir, 'commondir'), reach);
   const commonDir = common ? p.resolve(gitdir, common) : undefined;
-  return commonDir && p.basename(commonDir) === '.git' ? p.dirname(commonDir) : undefined;
+  if (!commonDir || p.basename(commonDir) !== '.git' || p.dirname(gitdir) !== p.join(commonDir, 'worktrees')) return undefined;
+  const back = await firstLine(p.join(gitdir, 'gitdir'), reach);
+  return back && p.resolve(gitdir, back) === gitFile ? p.dirname(commonDir) : undefined;
 }
 
 /** True when every path that exists among `files` belongs to user `uid` (always true where there are no owners to compare). */
@@ -54,11 +57,13 @@ async function ownedBy(files, uid, fsApi) {
  */
 async function localRoot(cwd, { fsApi = fs, p = path, home = os.homedir(), platform = process.platform, uid = typeof process.getuid === 'function' ? process.getuid() : undefined } = {}) {
   if (!cwd || platform === 'win32') return cwd;
+  // The session's folder and the home are the user's own; any other share is never asked about.
+  const reach = (target) => mayReach(target, [cwd, home], p);
   let dir = p.resolve(cwd);
   for (let i = 0; i < MAX_PARENTS; i += 1) {
-    const git = await lstat(fsApi, p.join(dir, '.git'));
+    const git = reach(dir) ? await lstat(fsApi, p.join(dir, '.git')) : undefined;
     if (git) {
-      const root = git.isFile() ? await mainCheckout(p.join(dir, '.git'), { fsApi, p }) : dir;
+      const root = git.isFile() ? await mainCheckout(p.join(dir, '.git'), { p, reach }) : git.isDirectory() ? dir : undefined;
       if (!root || root === home) return cwd;
       return await ownedBy([root, p.join(root, '.git'), p.join(root, '.claude')], uid, fsApi) ? root : cwd;
     }

@@ -391,7 +391,7 @@ function serialise(json, text) {
 }
 
 /** One try of `edit`: see there. */
-async function editOnce(file, change) {
+async function editOnce(file, change, backup) {
   let text;
   let mode = FILE_MODE;
   try {
@@ -414,7 +414,9 @@ async function editOnce(file, change) {
   if (next === undefined) return { ok: true, changed: false, file };
   if (next.reason) return { ok: false, reason: next.reason };
   try {
-    if (text !== undefined) await backupOnce(file);
+    // A copy beside a project or local file would sit in the working tree, where it can be committed with what it holds (an `env` token):
+    // only the user file, in the user's own config folder, gets one.
+    if (text !== undefined && backup) await backupOnce(file);
     return await replace(file, serialise(next, text), mode, text) ? { ok: true, changed: true, file } : { ok: false, reason: 'changed' };
   } catch {
     return { ok: false, reason: 'write' };
@@ -424,7 +426,7 @@ async function editOnce(file, change) {
 /**
  * Change the settings file of `scope` ('user', 'project' or 'local') with `change(json)`, a pure function (settings-edit.js) that returns the new
  * object, undefined for no change, or `{ reason }`. The rules of `write` hold: bounded read with no link followed, a file that is not plain JSON or
- * not an object is refused and never repaired, a backup beside the file on the first write (never replaced), an atomic replace compared again
+ * not an object is refused and never repaired, a backup beside the user file on its first write (never replaced; none in a project), an atomic replace compared again
  * before the rename, one writer per file in this process, up to MAX_TRIES when another writer lands. The file is written as JSON with its own
  * indent and line ends, so a hand-aligned list may be laid out anew (the CLI writes it the same way). Resolves `{ ok, changed, file }` or
  * `{ ok: false, reason }` with `scope`, `link`, `parse`, `shape`, `changed` or `write`. O(file size).
@@ -436,7 +438,7 @@ async function edit({ scope, configDir, cwd, root, change }) {
   return queuedOn(place.file, async () => {
     let result;
     for (let i = 0; i < MAX_TRIES; i += 1) {
-      result = await editOnce(place.file, change);
+      result = await editOnce(place.file, change, scope === 'user');
       if (result.reason !== 'changed') return result;
     }
     return result;

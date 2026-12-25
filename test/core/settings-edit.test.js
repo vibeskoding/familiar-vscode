@@ -68,6 +68,7 @@ test('local root: the repository root, the main checkout of a worktree, the fold
   const wt = path.join(dir, 'wt');
   write(path.join(wt, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'w')}\n`);
   write(path.join(repo, '.git', 'worktrees', 'w', 'commondir'), '../..\n');
+  write(path.join(repo, '.git', 'worktrees', 'w', 'gitdir'), `${path.join(wt, '.git')}\n`);
   assert.equal(await localRoot(path.join(wt), { home: path.join(dir, 'home') }), repo);
   write(path.join(dir, 'odd', '.git'), 'not a pointer');
   assert.equal(await localRoot(path.join(dir, 'odd'), { home: path.join(dir, 'home') }), path.join(dir, 'odd'));
@@ -177,4 +178,48 @@ test('widening: into on or name-only from user-only or off asks; every other mov
   assert.equal(widens('on', 'name-only'), false);
   assert.equal(widens('on', 'off'), false);
   assert.equal(widens('off', 'user-only'), false);
+});
+
+// ---------- security review 2026-12-25 (two Medium findings) ----------
+
+test('local root: a worktree pointer that does not prove itself is not followed (gitdir outside <common>/worktrees, no back pointer, or a link)', async () => {
+  const dir = tempDir('test-places-hostile-');
+  const home = path.join(dir, 'home');
+  const victim = path.join(dir, 'victim');
+  fs.mkdirSync(path.join(victim, '.git', 'worktrees', 'w'), { recursive: true });
+  // 1: gitdir is not a child of <commondir>/worktrees.
+  const fake = path.join(dir, 'fake-gitdir');
+  write(path.join(fake, 'commondir'), `${path.join(victim, '.git')}\n`);
+  const a = path.join(dir, 'a');
+  write(path.join(a, '.git'), `gitdir: ${fake}\n`);
+  assert.equal(await localRoot(a, { home }), a);
+  // 2: a real-looking worktree folder whose back pointer names another checkout.
+  const b = path.join(dir, 'b');
+  write(path.join(b, '.git'), `gitdir: ${path.join(victim, '.git', 'worktrees', 'w')}\n`);
+  write(path.join(victim, '.git', 'worktrees', 'w', 'commondir'), '../..\n');
+  write(path.join(victim, '.git', 'worktrees', 'w', 'gitdir'), `${path.join(dir, 'elsewhere', '.git')}\n`);
+  assert.equal(await localRoot(b, { home }), b);
+  // The same worktree with its back pointer naming b's .git file is followed.
+  write(path.join(victim, '.git', 'worktrees', 'w', 'gitdir'), `${path.join(b, '.git')}\n`);
+  assert.equal(await localRoot(b, { home }), victim);
+  if (!POSIX) return;
+  // 3: a pointer file that is a link is not read.
+  const c = path.join(dir, 'c');
+  fs.mkdirSync(c);
+  write(path.join(dir, 'pointer'), `gitdir: ${path.join(victim, '.git', 'worktrees', 'w')}\n`);
+  fs.symlinkSync(path.join(dir, 'pointer'), path.join(c, '.git'));
+  assert.equal(await localRoot(c, { home }), c);
+});
+
+test('edit: no backup is written beside a project or local file (it could be committed with what it holds); the user file keeps its first copy', async () => {
+  const t = tree('no-project-backup');
+  for (const [scope, name] of [['project', 'settings.json'], ['local', 'settings.local.json']]) {
+    const file = path.join(t.cwd, '.claude', name);
+    write(file, { env: { TOKEN: 'x' } });
+    assert.equal((await settings.edit({ ...t, scope, change: (json) => edit.addToList(json, ['permissions', 'deny'], 'Read') })).changed, true);
+    assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith('.familiar-bak')), [], scope);
+  }
+  write(path.join(t.configDir, 'settings.json'), {});
+  await settings.edit({ ...t, scope: 'user', change: (json) => edit.setIn(json, ['a'], 1) });
+  assert.ok(fs.existsSync(path.join(t.configDir, 'settings.json.familiar-bak')));
 });

@@ -8,6 +8,10 @@ const host = require('../core/host');
 const settings = require('../core/claude-settings');
 const { localRoot } = require('../core/settings-places');
 const { copy } = require('../core/panel-copy');
+const { redactReport } = require('../core/redact');
+
+/** One line of what the CLI said, with anything that looks like a secret masked. */
+const said = (value) => redactReport(String(value || '').split('\n')[0]).slice(0, 300);
 
 /** A CLI subcommand that reads gets this long; one that installs or downloads gets INSTALL_TIMEOUT_MS. */
 const READ_TIMEOUT_MS = 60000;
@@ -41,7 +45,8 @@ class CommandEdits {
   /** The session's folders and trust: `{ configDir, cwd, root, trusted, writable }`; `root` holds the local settings file. */
   async place(entry) {
     const at = await this.commands.folder(entry);
-    const root = at.cwd ? await localRoot(at.cwd) : undefined;
+    // The repository's pointer files are looked at only in a trusted folder; elsewhere nothing local is read or written anyway.
+    const root = at.cwd && at.trusted === true ? await localRoot(at.cwd) : undefined;
     return { ...at, root, writable: at.trusted === true && Boolean(at.cwd) };
   }
 
@@ -59,12 +64,13 @@ class CommandEdits {
 
   /**
    * The confirmation step: what changes, where, and one button that does it. `apply()` resolves the next body; Cancel goes `back()`.
-   * `where` is `{ file }` or `{ command }`.
+   * `where` names the file, the CLI command, or both: `{ file?, command? }`.
    */
   confirm({ change, where, label, apply, back }) {
     const rows = [
       { label: change, hint: copy('ce.confirm.change'), mono: true, icon: 'warning' },
-      where.file ? { label: where.file, hint: copy('ce.confirm.file'), mono: true, icon: 'file' } : { label: where.command, hint: copy('ce.confirm.command'), mono: true, icon: 'terminal' },
+      ...(where.command ? [{ label: where.command, hint: copy('ce.confirm.command'), mono: true, icon: 'terminal' }] : []),
+      ...(where.file ? [{ label: where.file, hint: copy('ce.confirm.file'), mono: true, icon: 'file' }] : []),
     ];
     return { note: copy('ce.confirm.note'), sections: [{ rows }], buttons: [{ label: copy('ce.cancel'), go: back }, { label, primary: true, go: apply }] };
   }
@@ -87,22 +93,23 @@ class CommandEdits {
   }
 
   /**
-   * Run `claude <args>` in the session's folder (never a shell, its own process group, a timeout) and resolve `{ ok, json, reason }`: `json` is the
-   * last JSON line of its output; `reason` a one-line failure for the view (the CLI's own message for an exit with a result line).
+   * Run `claude <args>` (never a shell, its own process group, a timeout) in the session's folder when it may be changed here, else in the home folder,
+   * and resolve `{ ok, out, json, reason }`: `out` is stdout, `json` its last JSON line; `reason` a one-line failure for the view (the CLI's own
+   * message when it printed a result).
    */
   async cli(at, args, { timeoutMs = READ_TIMEOUT_MS } = {}) {
     let out;
     try {
-      out = await this.run(this.claudePath() || 'claude', args, { cwd: at.cwd || os.homedir(), timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, group: true });
+      out = await this.run(this.claudePath() || 'claude', args, { cwd: at.writable ? at.cwd : os.homedir(), timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, group: true });
     } catch (err) {
       if (host.isMissingProgram(err)) return { ok: false, reason: copy('ce.cli.missing', { setting: 'familiar.claudePath' }) };
       if (err && err.code === 'ETIMEDOUT') return { ok: false, reason: copy('ce.cli.timeout') };
       const json = lastJson(err && err.stdout);
-      return { ok: false, json, reason: copy('ce.cli.failed', { reason: (json && typeof json.message === 'string' ? json.message : String(err && err.message || '')).split('\n')[0].slice(0, 300) }) };
+      return { ok: false, json, reason: copy('ce.cli.failed', { reason: said(json && typeof json.message === 'string' ? json.message : err && err.message) }) };
     }
     const json = lastJson(out);
-    if (json && json.outcome === 'failed') return { ok: false, json, reason: copy('ce.cli.failed', { reason: String(json.message || '').split('\n')[0].slice(0, 300) }) };
-    return { ok: true, json };
+    if (json && json.outcome === 'failed') return { ok: false, json, reason: copy('ce.cli.failed', { reason: said(json.message) }) };
+    return { ok: true, out, json };
   }
 
   /** Type `/line` into the session (queued behind a running turn, held for a chat that is starting). */
@@ -112,4 +119,4 @@ class CommandEdits {
   }
 }
 
-module.exports = { CommandEdits, lastJson, short, READ_TIMEOUT_MS, INSTALL_TIMEOUT_MS };
+module.exports = { CommandEdits, lastJson, said, short, READ_TIMEOUT_MS, INSTALL_TIMEOUT_MS };

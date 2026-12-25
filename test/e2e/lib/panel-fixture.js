@@ -39,12 +39,6 @@ async function listedIdle(row) {
   });
 }
 
-/** Waits until the sidebar no longer draws `row` in Background: the views' listing has seen its job go. */
-async function listedGone(row) {
-  await vscode.commands.executeCommand('familiar.refresh');
-  await waitFor(`"${row.name}" gone from Background`, async () => !((await session.rows('Background')) || []).some((r) => r.text.includes(row.name)));
-}
-
 /** The frames the fake `claude attach` parsed since the last reset: `{ frame, text?, submitted? }`. */
 const frames = () => session.attachLog().filter((e) => e.kind === 'frame');
 
@@ -93,4 +87,4 @@ function endedAt(pid) {
   return alive(pid) ? 0 : Date.now();
 }
 
-module.exports = { listedIdle, listedGone, writers, attachedAt, endedAt, inputActivity, isScreenRead, LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity };
+module.exports = { listedIdle, writers, attachedAt, endedAt, inputActivity, isScreenRead, LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity };

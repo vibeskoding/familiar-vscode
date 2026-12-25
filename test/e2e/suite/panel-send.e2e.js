@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
-const { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, listedIdle, listedGone, frames, attachedBytes, attachActivity, writers, attachedAt, endedAt } = require('../lib/panel-fixture');
+const { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, listedIdle, frames, attachedBytes, attachActivity, writers, attachedAt, endedAt } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -367,10 +367,9 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
   });
 
   it('sends to a saved session that claude agents does not list: continued under its own id, then written', async () => {
+    // No wait for the views to see the job go: a Send that still takes the session for live finds no job when it writes (noLive, nothing
+    // written) and continues it then (Windows CI, where a listing takes seconds, 2026-12-25).
     session.changeSessions((all) => all.filter((r) => r.id !== BILLING.id));
-    // Until the views' listing has seen the job go, Send takes the session for live, writes nothing and gives the text back (Windows CI, where a
-    // listing takes seconds, 2026-12-25): the test is about a session that is not listed.
-    await listedGone(BILLING);
     await continuesOnSend(BILLING, 'Pick this up again');
   });
 

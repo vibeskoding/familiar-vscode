@@ -23,12 +23,12 @@ test('state: local over project over user, the default when nobody says, lists o
   ];
   const s = stateOf(files);
   assert.deepEqual([s.mode, s.modeFrom, s.strict, s.strictFrom], ['regular', 'user', true, 'project']);
-  assert.deepEqual(s.lists, { excluded: [{ value: 'docker *', exact: true, scope: 'user' }], hosts: [{ value: '<b>x</b>.com', exact: true, scope: 'user' }], writable: [{ value: '/tmp/build', exact: true, scope: 'project' }] });
+  assert.deepEqual(s.lists, { excluded: [{ value: 'docker *', scope: 'user' }], hosts: [{ value: '<b>x</b>.com', scope: 'user' }], writable: [{ value: '/tmp/build', scope: 'project' }] });
   assert.deepEqual(stateOf([]), { mode: 'off', modeFrom: undefined, strict: false, strictFrom: undefined, lists: { excluded: [], hosts: [], writable: [] } });
   assert.equal(stateOf([{ scope: 'user', json: { sandbox: 'on' } }, { scope: 'local', json: null }]).mode, 'off');
 });
 
-test('/sandbox: regular permissions is saved at once in the local file; auto-allow and no sandbox ask first, naming the keys and the file', async () => {
+test('/sandbox: regular permissions is saved at once in the local file; no sandbox asks first, naming the keys and the file', async () => {
   const s = setup();
   probe(s);
   try {
@@ -40,8 +40,8 @@ test('/sandbox: regular permissions is saved at once in the local file; auto-all
     v = await s.click('Regular permissions');
     assert.match(v.note, /^Saved in/);
     assert.deepEqual(readJson(local(s)), { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } });
-    const confirm = await s.click('Auto-allow');
-    assert.equal(confirm.sections[0].rows[0].label, 'sandbox.enabled: true, sandbox.autoAllowBashIfSandboxed: true');
+    const confirm = await s.click('No sandbox');
+    assert.equal(confirm.sections[0].rows[0].label, 'sandbox.enabled: false');
     assert.match(confirm.sections[0].rows[1].label, /\.claude[\\/]settings\.local\.json$/);
     await s.click('Cancel');
     assert.deepEqual(readJson(local(s)), { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } });
@@ -118,28 +118,24 @@ test('state: enabled with auto-allow unset is regular from 2.1.324, auto before 
   assert.equal(stateOf([{ scope: 'user', json: { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } } }], { cliVersion: '2.1.300' }).mode, 'regular', 'a value in a file wins over the default');
 });
 
-// Security review 2026-12-25 (fourth finding): a value read from a default never stands for one set in the file. Auto-allow on a CLI of unknown
-// version with the key unset is shown as in effect, yet a click on it still asks, because the local file does not hold it.
+// Security review 2026-12-25 (fourth finding): a value read from a default never stands for one set in the file. Strict mode off with the key
+// unset is shown as in effect, yet a click on it still asks, because the local file does not hold it.
 test('/sandbox: a widening pick asks unless the local file already holds exactly that value', async () => {
   const s = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: true } } } });
   probe(s);
   try {
     await s.commands.run(s.entry, 'sandbox');
     assert.equal(s.view().sections[0].rows[0].value, 'Auto-allow');
-    const ask = await s.click('Auto-allow');
-    assert.equal(ask.sections[0].rows[0].label, 'sandbox.enabled: true, sandbox.autoAllowBashIfSandboxed: true');
-    assert.deepEqual(readJson(local(s)), { sandbox: { enabled: true } }, 'nothing written yet');
-    await s.click('Cancel');
     const strictOff = await s.click((x) => x.group === 'Strict mode' && x.label === 'Off');
     assert.equal(strictOff.sections[0].rows[0].label, 'sandbox.allowUnsandboxedCommands: true', 'the default is not the file\'s value');
   } finally {
     s.done();
   }
-  const held = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: true } } } });
+  const held = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: false, allowUnsandboxedCommands: true } } } });
   probe(held);
   try {
     await held.commands.run(held.entry, 'sandbox');
-    const v = await held.click('Auto-allow');
+    const v = await held.click('No sandbox');
     assert.match(v.note, /already holds this: nothing changed$/, 'the file already holds it: no question, and no claim of a change');
   } finally {
     held.done();

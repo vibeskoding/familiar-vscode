@@ -1,8 +1,7 @@
 'use strict';
 // What the views of /permissions, /hooks, /mcp, /config and /memory read (no `vscode` import). Reads only; nothing
 // is ever written here. Nothing that can hold a secret leaves this module: no `env` or header value, no token, no command line, no URL path or
-// query, except in the `review` of a project's .mcp.json server (a file shared with the repository), and there only values the report's redaction
-// finds nothing in. A permission rule, a matcher and a name go through the report's redaction. Project files are read only for a trusted folder and
+// query. A permission rule, a matcher and a name go through the report's redaction. Project files are read only for a trusted folder and
 // never through a link that leaves it (claude-settings.js, safe-path.js). O(files + entries), every file bounded.
 const fs = require('fs');
 const os = require('os');
@@ -10,7 +9,7 @@ const path = require('path');
 const settings = require('./claude-settings');
 const { filesWithin } = require('./safe-path');
 const crypto = require('crypto');
-const { redactReport, HIDDEN: SECRET_MARK } = require('./redact');
+const { redactReport } = require('./redact');
 const { showHidden, hasHidden } = require('./text');
 
 /** The CLI's state file holds every project it saw, so it is far larger than a settings file. */
@@ -33,8 +32,8 @@ const fingerprint = (value) => crypto.createHash('sha256').update(String(value))
 /** Printable ASCII and the space: nothing else can be told from a look-alike on the page. */
 const ASCII_TEXT = /^[\x20-\x7e]*$/;
 /**
- * Whether `text` is shown exactly as written: printable ASCII only (a non-ASCII letter can be a look-alike of another), no `${` (the CLI expands
- * it in an MCP entry, mcp.md), no space at either end or doubled (a page collapses them), and nothing the redaction masks. O(length).
+ * Whether `text` is shown exactly as written: printable ASCII only (a non-ASCII letter can be a look-alike of another), no `${`, no space at
+ * either end or doubled (a page collapses them), and nothing the redaction masks. O(length).
  */
 const shownExactly = (text) => typeof text === 'string' && ASCII_TEXT.test(text) && !text.includes('${') && !/^ | $| {2}/.test(text) && !hasHidden(text) && clean(text) === text;
 
@@ -111,105 +110,38 @@ function hooksOf(files) {
   return out;
 }
 
-/** A program path or name as a stdio entry names it: no space, no `=`, no quote. */
-const PROGRAM_PATH = /^[A-Za-z0-9_@%+:,./~\\-]{1,4096}$/;
-
 /** The transports a `url` entry may declare (mcp.md, read 2026-12-25; `streamable-http` is an alias of `http`). */
 const REMOTE = Object.freeze({ http: 'http', 'streamable-http': 'http', sse: 'sse', ws: 'ws' });
 
 /**
- * A server entry as the CLI reads it (mcp.md, read 2026-12-25): no `type`, or `stdio`, is a stdio server that runs `command`; `http` (or
- * `streamable-http`), `sse` and `ws` connect to `url`. `{ transport, target, ambiguous }`: `target` is the program's file name or the address's host,
- * as a list shows it. An entry the CLI would skip or could read two ways (a `url` with no type, fields of the other transport, an unknown type,
- * nothing plain to run) is `ambiguous`.
+ * A server entry as a list shows it (mcp.md, read 2026-12-25): no `type`, or `stdio`, is a stdio server that runs `command`; `http` (or
+ * `streamable-http`), `sse` and `ws` connect to `url`. `{ transport, target }`: `target` is the program's file name or the address's host.
  */
 function resolveServer(raw) {
   const entry = isObject(raw) ? raw : {};
-  const has = (key) => entry[key] !== undefined;
   const type = entry.type === undefined ? 'stdio' : entry.type;
   if (type === 'stdio') {
-    const program = typeof entry.command === 'string' ? entry.command.trim() : '';
-    const base = path.basename(program);
-    const plain = PROGRAM_PATH.test(program) && showHidden(program) === program && !redactReport(program).includes(SECRET_MARK);
-    return { transport: 'stdio', target: PROGRAM.test(base) ? clean(base) : '', ambiguous: !plain || has('url') };
+    const base = path.basename(typeof entry.command === 'string' ? entry.command.trim() : '');
+    return { transport: 'stdio', target: PROGRAM.test(base) ? clean(base) : '' };
   }
   const transport = typeof type === 'string' && Object.prototype.hasOwnProperty.call(REMOTE, type) ? REMOTE[type] : undefined;
+  if (!transport) return { transport: 'other', target: '' };
   let host = '';
   try {
     host = typeof entry.url === 'string' ? new URL(entry.url).hostname : '';
   } catch {
     host = '';
   }
-  if (!transport) return { transport: 'other', target: '', ambiguous: true };
-  return { transport, target: host ? clean(host) : '', ambiguous: !host || has('command') || has('args') };
+  return { transport, target: host ? clean(host) : '' };
 }
 
-/**
- * The keys an entry may hold for its Approve question to show all of it (mcp.md, read 2026-12-25): any other key (`headersHelper`, `oauth`,
- * `timeout`, `alwaysLoad`, an unknown one) is not shown, so such an entry is approved in the terminal.
- */
-const REVIEW_KEYS = Object.freeze({ stdio: new Set(['type', 'command', 'args', 'env']), remote: new Set(['type', 'url', 'headers']) });
-/** The schemes each remote transport connects with. */
-const SCHEMES = Object.freeze({ http: ['http:', 'https:'], sse: ['http:', 'https:'], ws: ['ws:', 'wss:'] });
-const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,255}$/;
-/** An HTTP header name (RFC 9110 token). */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/;
-const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
-const isStrings = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
-const isStringMap = (value, name) => isObject(value) && Object.entries(value).every(([k, v]) => name.test(k) && typeof v === 'string');
-
-/** The rows of a stdio entry, or undefined when a field is not of its type: the program, each argument, each environment variable. */
-function stdioRows({ command, args = [], env = {} }) {
-  if (typeof command !== 'string' || !PROGRAM_PATH.test(command) || !isStrings(args) || args.includes('') || !isStringMap(env, ENV_NAME)) return undefined;
-  return [{ field: 'command', text: command }, ...args.map((text, i) => ({ field: 'arg', n: i + 1, of: args.length, text })), ...Object.entries(env).map(([k, v]) => ({ field: 'env', text: `${k}=${v}`, parts: [k, v] }))];
-}
-
-/**
- * The rows of a remote entry, or undefined: the address only when it is printable ASCII, has no user part, uses a scheme of its transport and is
- * written as the URL parser writes it back (so no host, port or path is read other than shown); then each header.
- */
-function remoteRows({ url, headers = {} }, transport) {
-  if (typeof url !== 'string' || !PRINTABLE_ASCII.test(url) || !isStringMap(headers, HEADER_NAME)) return undefined;
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return undefined;
-  }
-  const canonical = parsed.href === url || (parsed.pathname === '/' && !parsed.search && !parsed.hash && parsed.href === `${url}/`);
-  if (!canonical || !SCHEMES[transport].includes(parsed.protocol) || parsed.username || parsed.password) return undefined;
-  return [{ field: 'url', text: url }, ...Object.entries(headers).map(([k, v]) => ({ field: 'header', text: `${k}: ${v}`, parts: [k, v] }))];
-}
-
-/**
- * What an Approve question shows of a project server: `{ transport, rows: [{ field, text, n?, of? }] }` with every value of the entry, each shown
- * exactly as written, or undefined when that is not possible (a key outside its transport's list, a field of the wrong type, a `${` expansion, a
- * value with a hidden, look-alike or masked character or loose spaces): fail closed, the entry is then approved in the terminal. O(entry size).
- */
-function reviewOf(raw) {
-  if (!isObject(raw)) return undefined;
-  const type = raw.type === undefined ? 'stdio' : raw.type;
-  const transport = type === 'stdio' ? 'stdio' : typeof type === 'string' && Object.prototype.hasOwnProperty.call(REMOTE, type) ? REMOTE[type] : undefined;
-  if (!transport || !Object.keys(raw).every((key) => REVIEW_KEYS[transport === 'stdio' ? 'stdio' : 'remote'].has(key))) return undefined;
-  const rows = transport === 'stdio' ? stdioRows(raw) : remoteRows(raw, transport);
-  if (!rows || !rows.every((r) => shownExactly(r.text) && (r.parts || []).every(shownExactly))) return undefined;
-  return { transport, rows: rows.map(({ parts, ...r }) => r) };
-}
-
-/**
- * A server as the views list it. A project server (from .mcp.json, which the repository controls) also carries `fingerprint`, the hash of its whole
- * raw entry, and its `review` when every value can be shown (`reviewOf`): Approve is offered only with a review and acts only on that very entry.
- */
+/** A server as the views list it. Approving a project server is the CLI's own dialog (owner, 2026-12-25): nothing here reads more of the entry. */
 function serverOf(name, raw, scope) {
-  const { transport, target, ambiguous } = resolveServer(raw);
+  const { transport, target } = resolveServer(raw);
   // `key` is the name as the file writes it, kept only when it is exactly what is shown: a name whose shown form dropped or masked a character is
   // never used to act (it could name another server).
   const shown = clean(name);
-  const review = scope === 'project' && !ambiguous ? reviewOf(raw) : undefined;
-  return {
-    name: shown, ...(shown === name ? { key: name } : {}), scope, transport, target, ...(ambiguous ? { ambiguous: true } : {}),
-    ...(scope === 'project' ? { fingerprint: fingerprint(JSON.stringify(raw)) } : {}), ...(review ? { review } : {}),
-  };
+  return { name: shown, ...(shown === name ? { key: name } : {}), scope, transport, target };
 }
 
 /** The CLI keeps its state file beside the default config folder, and inside one that was moved. */
@@ -298,4 +230,4 @@ async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = pa
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }
 
-module.exports = { serverOf, resolveServer, reviewOf, shownExactly, clean, fingerprint, globalValues, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };
+module.exports = { serverOf, resolveServer, shownExactly, clean, fingerprint, globalValues, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };

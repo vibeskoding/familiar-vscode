@@ -89,18 +89,16 @@ class CommandEdits {
 
   /**
    * The confirmation step: what changes, where, and one button that does it. `apply()` resolves the next body; Cancel goes `back()`.
-   * `where` names the file, the CLI command, or both: `{ file?, command? }`. `details` (`{ heading, rows }`) lists everything the change lets run or
-   * allows, one value per row. Every row is drawn whole (`whole`: never clamped, spaces kept), so the question shows all of what it names.
+   * `where` names the file, the CLI command, or both: `{ file?, command? }`. Every row is drawn whole (`whole`: never clamped, spaces kept), so
+   * the question shows all of what it names.
    */
-  confirm({ change, where, label, apply, back, details }) {
+  confirm({ change, where, label, apply, back }) {
     const rows = [
       { label: change, hint: copy('ce.confirm.change'), mono: true, icon: 'warning' },
       ...(where.command ? [{ label: where.command, hint: copy('ce.confirm.command'), mono: true, icon: 'terminal' }] : []),
       ...(where.file ? [{ label: where.file, hint: copy('ce.confirm.file'), mono: true, icon: 'file' }] : []),
     ];
-    const whole = (row) => ({ ...row, whole: true });
-    const sections = [{ rows: rows.map(whole) }, ...(details && details.rows.length ? [{ heading: details.heading, rows: details.rows.map(whole) }] : [])];
-    return { note: copy('ce.confirm.note'), sections, buttons: [{ label: copy('ce.cancel'), go: back }, { label, primary: true, go: apply }] };
+    return { note: copy('ce.confirm.note'), sections: [{ rows: rows.map((row) => ({ ...row, whole: true })) }], buttons: [{ label: copy('ce.cancel'), go: back }, { label, primary: true, go: apply }] };
   }
 
   /** A step that only says something, with Back. */

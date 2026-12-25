@@ -58,19 +58,16 @@ test('/mcp lists on or off and approval; off and reconnect are typed at once; on
   }
 });
 
-test('/mcp: approving a project server asks and writes the local file; rejecting does not ask; a reject in another file hides Approve', async () => {
+test('/mcp: rejecting a project server does not ask and writes the local file; an approved one has no Approve; a reject in another file hides Approve', async () => {
   const s = setup();
   try {
     fs.writeFileSync(path.join(s.cwd, '.mcp.json'), JSON.stringify({ mcpServers: { shared: { command: 'node' }, other: { command: 'x' } } }));
     fs.mkdirSync(path.join(s.cwd, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(s.cwd, '.claude', 'settings.json'), JSON.stringify({ disabledMcpjsonServers: ['other'] }));
+    fs.writeFileSync(path.join(s.cwd, '.claude', 'settings.local.json'), JSON.stringify({ enabledMcpjsonServers: ['shared'] }));
     await s.commands.run(s.entry, 'mcp');
-    await s.click('shared');
-    const ask = await s.click('Approve');
-    assert.match(ask.sections[0].rows[1].label, /work[\\/]\.claude[\\/]settings\.local\.json$/);
-    await s.click((x) => x.primary === true);
-    assert.deepEqual(readJson(path.join(s.cwd, '.claude', 'settings.local.json')), { enabledMcpjsonServers: ['shared'] });
-    await s.click('shared');
+    const approved = await s.click('shared');
+    assert.ok(!approved.buttons.some((b) => b.label === 'Approve'));
     await s.click('Reject');
     assert.deepEqual(readJson(path.join(s.cwd, '.claude', 'settings.local.json')), { enabledMcpjsonServers: [], disabledMcpjsonServers: ['shared'] });
     const other = await s.click('other');

@@ -2,6 +2,7 @@
 // Reversible session deletion (no `vscode` import): a session's files move into `<configDir>/trash/familiar-<UTC>/`
 // next to a manifest, and can be moved back. The manifest is untrusted input on restore (any local process may write
 // it): every item is checked against a fixed shape, joined with `safeJoin`, and re-checked against real paths.
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
@@ -426,12 +427,21 @@ async function scratchOf(configDir, jobId, fsp) {
   return from;
 }
 
-/** Session id, folder and title of a job for its trash manifest, from its state.json; throws when the state names no session. */
+/**
+ * The session id that stands for a job whose state names no session: all zeros but the version and variant digits, so it is recognisably made up,
+ * with 12 hex digits of the job id's SHA-256 last, so the same job always gets the same one. A manifest needs a session id; restoring a `job` item
+ * does not use it.
+ */
+const syntheticSessionId = (jobId) => `00000000-0000-4000-8000-${crypto.createHash('sha256').update(String(jobId).toLowerCase()).digest('hex').slice(0, 12)}`;
+
+/**
+ * Session id, folder and title of a job for its trash manifest, from its state.json. A state that names no session (none, or an id that is not one)
+ * gets the synthetic owner (independent review F8, 2026-12-25): refusing it made Dismiss and Remove All fail for such a job.
+ */
 async function scratchOwner(configDir, jobId, cwd) {
   const read = await sources.readJobState(configDir, jobId);
   const job = (read && read.job) || {};
-  const sessionId = [job.sessionId, job.resumeSessionId].find(ids.isSessionId);
-  if (!sessionId) throw fail(`Familiar cannot tell which session job ${jobId} belongs to, so its scratch files could not be kept`, 'ENOSESSION');
+  const sessionId = [job.sessionId, job.resumeSessionId].find(ids.isSessionId) || syntheticSessionId(jobId);
   const folder = [job.cwd, cwd].find((c) => ids.isAbsolutePath(c)) || configDir;
   const name = typeof job.name === 'string' && job.name.trim() ? job.name : `job ${jobId}`;
   return { sessionId, cwd: folder, title: text.cleanDisplay(`${name} (scratch files of job ${jobId})`, MAX_TITLE_CHARS) };
@@ -488,7 +498,7 @@ async function removeJobKeepingScratch({ configDir, jobId, cwd, remove, now = Da
   try {
     kept = await keepJobScratch({ configDir, jobId, cwd, now, fsp });
   } catch (err) {
-    throw fail(`Job ${jobId} was not removed: its scratch files (tmp) could not be moved to Familiar's trash (${err.code === 'ENOSESSION' ? 'its session is unknown' : err.code || err.message})`, err.code, { cause: err });
+    throw fail(`Job ${jobId} was not removed: its scratch files (tmp) could not be moved to Familiar's trash (${err.code || err.message})`, err.code, { cause: err });
   }
   try {
     return await remove();

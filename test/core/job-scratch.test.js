@@ -83,12 +83,21 @@ test('keepJobScratch refuses invalid input before touching anything', async () =
   assert.ok(fs.existsSync(path.join(g.tmp, 'a.txt')));
 });
 
-test('keepJobScratch: a state that names no session keeps the files in place and throws ENOSESSION', async () => {
+// Independent review F8 (2026-12-25): a job whose state names no session was refused, so Dismiss and Remove All failed for it. The files are now
+// kept under a synthetic owner: a fixed, recognisable session id made from the job id, the folder, and the title "job <id>".
+test('keepJobScratch: a state that names no session keeps the files under a synthetic owner, and restore puts them back', async () => {
   for (const state of [null, { sessionId: 'not-an-id' }]) {
     const g = jobWith({ 'a.txt': 'a' }, { state });
-    await assert.rejects(trash.keepJobScratch({ configDir: g.cfg, jobId: JOB, now: NOW }), (e) => e.code === 'ENOSESSION');
+    const kept = await trash.keepJobScratch({ configDir: g.cfg, jobId: JOB, cwd: CWD, now: NOW });
+    assert.match(kept.manifest.sessionId, /^00000000-0000-4000-8000-[0-9a-f]{12}$/);
+    assert.equal(kept.manifest.sessionId, (await trash.keepJobScratch({ configDir: jobWith({ 'b.txt': 'b' }, { state }).cfg, jobId: JOB, cwd: CWD, now: NOW })).manifest.sessionId, 'the same id for the same job');
+    assert.equal(kept.manifest.cwd, CWD);
+    assert.match(kept.manifest.title, /^job ab12cd34 \(scratch files of job ab12cd34\)$/);
+    assert.ok(!fs.existsSync(g.tmp), 'moved');
+    await eraser(g.jobDir)(); // what claude rm does next
+    const [entry] = await trash.listTrash({ configDir: g.cfg });
+    await trash.restore(entry, { configDir: g.cfg });
     assert.equal(fs.readFileSync(path.join(g.tmp, 'a.txt'), 'utf8'), 'a');
-    assert.deepEqual(trashNames(g.cfg), []);
   }
   const resumed = jobWith({ 'a.txt': 'a' }, { state: { resumeSessionId: SID } });
   const kept = await trash.keepJobScratch({ configDir: resumed.cfg, jobId: JOB, cwd: CWD, now: NOW });
@@ -154,12 +163,21 @@ test('removeJobKeepingScratch: with nothing to keep it only runs rm', async () =
   assert.deepEqual(trashNames(g.cfg), []);
 });
 
-test('removeJobKeepingScratch: when the files cannot be kept, rm never runs and the job stays whole', async () => {
+test('removeJobKeepingScratch: a job whose session is unknown is removed, its files kept under the synthetic owner (F8)', async () => {
   const g = jobWith({ 'a.txt': 'a' }, { state: { state: 'done' } });
   const calls = [];
+  await trash.removeJobKeepingScratch({ configDir: g.cfg, jobId: JOB, remove: eraser(g.jobDir, calls), now: NOW });
+  assert.deepEqual(calls, ['rm']);
+  assert.equal(trashNames(g.cfg).length, 1);
+});
+
+test('removeJobKeepingScratch: when the files cannot be kept, rm never runs and the job stays whole', async () => {
+  const g = jobWith({ 'a.txt': 'a' });
+  const calls = [];
+  const fsp = { ...fs.promises, rename: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); }, cp: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } };
   await assert.rejects(
-    trash.removeJobKeepingScratch({ configDir: g.cfg, jobId: JOB, remove: eraser(g.jobDir, calls), now: NOW }),
-    /Job ab12cd34 was not removed: its scratch files \(tmp\) could not be moved to Familiar's trash \(its session is unknown\)/,
+    trash.removeJobKeepingScratch({ configDir: g.cfg, jobId: JOB, remove: eraser(g.jobDir, calls), now: NOW, fsp }),
+    /Job ab12cd34 was not removed: its scratch files \(tmp\) could not be moved to Familiar's trash/,
   );
   assert.deepEqual(calls, [], 'no rm');
   assert.equal(fs.readFileSync(path.join(g.tmp, 'a.txt'), 'utf8'), 'a');

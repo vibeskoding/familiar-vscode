@@ -146,7 +146,7 @@ const COPY = Object.freeze({
   'mcp.reconnect': 'Reconnect',
   'mcp.approve': 'Approve',
   'mcp.approve.inTerminal': 'Approve opens the CLI in a new terminal in this folder: approve the server when it asks, then type /exit',
-  'mcp.approve.rejected': 'You rejected it: run claude mcp reset-project-choices in a terminal in this folder (it resets your choices for all of this project\u2019s servers), then Approve, approve the server when it asks, and type /exit',
+  'mcp.approve.rejected': 'You rejected it: run {command} in a terminal in this folder (it resets your choices for all of this project\u2019s servers), then Approve, approve the server when it asks, and type /exit',
   'mcp.reject': 'Reject',
   'mcp.remove': 'Remove server',
   'mcp.enable.what': 'Turn on {name}: its program or address is used by the session',

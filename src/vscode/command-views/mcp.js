@@ -16,6 +16,8 @@ const RESERVED = /^all$/i;
 /** Whether `name` may be typed or passed as a server name. */
 const actsOn = (name) => typeof name === 'string' && NAME.test(name) && !RESERVED.test(name);
 const SCOPES = Object.freeze(['local', 'project', 'user']);
+/** The CLI's own command, typed by the user: a command line, not product wording, so it is kept out of the copy table. */
+const RESET_APPROVALS = 'claude mcp reset-project-choices';
 const APPROVAL_TONES = Object.freeze({ approved: 'ok', rejected: 'error', pending: 'warn' });
 const MAX_URL = 8192;
 const scopeChip = (scope) => ({ text: copy(`cmd.scope.short.${scope}`), tone: 'scope' });
@@ -118,7 +120,7 @@ const approvable = (s, blocked) => Boolean(s.approval && s.approval !== 'approve
 function approvalHint(s, blocked) {
   if (blocked) return copy('mcp.rejectedIn', { file: blocked });
   if (!approvable(s, blocked)) return undefined;
-  return copy(s.approval === 'rejected' ? 'mcp.approve.rejected' : 'mcp.approve.inTerminal');
+  return s.approval === 'rejected' ? copy('mcp.approve.rejected', { command: RESET_APPROVALS }) : copy('mcp.approve.inTerminal');
 }
 
 /**

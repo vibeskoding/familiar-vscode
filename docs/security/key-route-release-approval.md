@@ -1,15 +1,15 @@
-# Key route release approval, 2.0.1
+# Key route release approval, 2.1.0
 
 Approved: 2026-12-25
 Owner: ifundeasy
-Commit: 3b3d29d7a41978b44b90a9d0feeff0d60ef75fb7
+Commit: 15c2aa7e3eee6401898957c751ee324bd1f9c068
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code on the owner's instruction of 2026-12-25 ("mandiri, ribet deh", answering the request to run the approval step and say "rilis").
+Recorded by Claude Code on the owner's instruction of 2026-12-25: "go" (to release), then "A" to the question whether Claude Code records this
+approval for 2.1.0 only, on the same terms as 2.0.1, with the remaining risks accepted until 2.2.0, after the two Medium findings are fixed.
 The owner did not type this file and did not re-read the key-route changes: the release was delegated on the condition that the tests, the security
-review, the real-CLI contract and CI are green. This instruction covers 2.0.1 only.
-The commit was moved by Claude Code from 80a6a31d after CI found a Windows fault: of the key-route files only src/core/claude-settings.js changed
-(the settings rename is tried again while the file is busy), with a security review GO for that change.
+review, the real-CLI contract and CI are green. This instruction covers 2.1.0 only. The wording of the F-6 residual below is the security
+reviewer's and is more detailed than the summary the owner answered.
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
 real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the release code (record committed)
@@ -19,11 +19,20 @@ Close screen (Esc only, on a verified CLI screen) is accepted as part of the key
 Always allow is accepted as part of the key route: a hook card returns the CLI's permission_suggestions unchanged; a card read from the session presses the dialog's own remember row (closed list, digit 2-9) only when the screen shows that label at that digit.
 Send and Continue here continue a stopped session with claude --resume <id> --bg (no flag when the CLI keeps a job record); an empty copy that launch made is removed with claude rm only when it is new, marked copied from that session, has no worktree and no transcript. L-17 (workspace trust, not folder trust) is a note.
 R-6 residual, including the rewind keys (Up, Enter, digit), is accepted, expires 2027-03-22.
-F-6 residual (incomplete Report Issue redaction, redact.js sha256 68cd3ca22e2bd8062a0435cc26a8089082325d54a0431ae844e8af0cc9f5a4b1) is accepted until the next minor release,
-including L-15 (a combining mark inside a token can leave half of it visible) and
-L-16 (redacting a long terminal-coloured text can stall the extension for a moment).
+Sending right after a session's background job ended continues the session and writes the message once, to that session only (new in 2.1.0).
+The command views type only what a click names (/mcp, /sandbox, /config key=value, /reload-plugins) through the same route; approving a project
+MCP server and turning on sandbox auto-allow are confirmed in the CLI's own screen, never in the panel (owner, 2026-12-25).
+F-6 residual (incomplete Report Issue redaction, redact.js sha256 85ee0746139ca98cc73ceb843b2b4d6ca3a03e66fdb933a1c2625faba112caf0) is accepted until 2.2.0:
+- Redaction is pattern matching. These can stay visible: a secret in plain prose; a value with no name, no known shape and under 28 characters; the
+  second half of a wrapped token of another kind; a token broken by a visible character, such as a full stop, a look-alike letter or a letter like o
+  with a stroke; names of other servers and people; internal host names and URLs; paths of two parts or with spaces; and everything inside a
+  screenshot. The user reads the exact text and confirms it before the page opens.
+- L-16: redaction runs on the extension host and its time grows with the length of the text. A long pasted text with many terminal colours or
+  accents can stall the window's extensions (measured 2026-12-25: 40,000 characters up to 0.4 s, 400,000 characters up to 3.8 s). The same applies
+  to the CLI messages and settings values the command views show, which are not cut before they are redacted.
+L-15 (a combining mark inside a token) is fixed in 2.1.0 and is no longer part of this residual.
 
-## Residual risks accepted for 2.0.1 (security review of 2026-12-25)
+## Residual risks carried from 2.0.1 into 2.1.0 (security reviews of 2026-12-25)
 
 - R-a: when a dialog is answered somewhere else between Familiar's last screen read and its key, an Esc meant for one dialog can close another one (Esc never grants).
 - R-b: a long one-line command that the CLI wraps at a run of two or more spaces can still match a two-line call, whose card offers Deny only.
@@ -36,4 +45,9 @@ L-16 (redacting a long terminal-coloured text can stall the extension for a mome
 - The "/" menu fingerprint gives up after 5 s, but a file system call that hangs on a stalled local mount keeps one worker thread of the extension host busy until the mount answers.
 - A delete that takes longer than the watcher's 400 ms settle is recorded as a dismiss instead of a delete; the tab still closes.
 - A future CLI version that keeps job rows in memory would leave a deleted session's stopped job listed.
-- Dismiss, Remove and the tidy-ups after a move or a hand-off still run claude rm, which erases the job's folder, its tmp/ files included (docs/known-issues.md).
+
+## Known limits new in 2.1.0 (recorded for information; not part of the owner's answer)
+
+- Dismiss and Remove move a job's scratch files to Familiar's trash before claude rm; files a still-running job writes between the move and the stop
+  are lost, as they were in 2.0.1.
+- A sub-agent's background command with no end record is still counted as running, so a session is never stopped while it may still work.

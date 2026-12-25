@@ -69,28 +69,28 @@ describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {
     await waitFor('the screen to close', () => !screenOpen(row), { timeoutMs: SEND_BOUND_MS });
   }
 
-  /** A terminal-only command: the panel says why and types it only on the click. */
-  async function askForTerminal(id, command) {
+  /** A command whose screen only the terminal has (or a view's Open in terminal): the panel types it only on the click. */
+  async function askForTerminal(id, command, heading = 'In the CLI') {
     await choose(page, id);
-    await commandView(page, 'In the CLI', command);
+    await commandView(page, heading, command);
     assert.equal(pasted(command).length, 0, 'nothing is typed before the click');
     assert.equal(await page.click('.cv-layer .cv-foot .dgs-rec'), true, 'the view has the button that opens the terminal');
   }
 
-  it('a command only the terminal has a screen for says why, and on the click types it once and shows the terminal', async () => {
+  it('a view\'s Open in terminal types the command only on the click, once, and shows the terminal', async () => {
     await openSession(BILLING);
-    await askForTerminal('plugins', '/plugin');
-    await closeScreen('/plugin', BILLING);
-    assert.equal(pasted('/plugin').length, 1);
+    await askForTerminal('usage', '/usage', 'Usage');
+    await closeScreen('/usage', BILLING);
+    assert.equal(pasted('/usage').length, 1);
   });
 
   it('while a turn runs the command is said to be queued, and its screen is shown when the turn ends', async () => {
     await openSession(LOGIN, { working: true });
-    await askForTerminal('plugins', '/plugin');
-    await waitFor('the queued note', async () => (await notice(page)).startsWith('/plugin is queued'), { timeoutMs: SEND_BOUND_MS });
+    await askForTerminal('usage', '/usage', 'Usage');
+    await waitFor('the queued note', async () => (await notice(page)).startsWith('/usage is queued'), { timeoutMs: SEND_BOUND_MS });
     makeIdle(LOGIN);
-    await closeScreen('/plugin', LOGIN);
-    assert.equal(pasted('/plugin').length, 1);
+    await closeScreen('/usage', LOGIN);
+    assert.equal(pasted('/usage').length, 1);
   });
 
   it('a command the panel has a view for opens it and types nothing', async () => {

@@ -21,6 +21,7 @@ const { isTrusted } = require('./cli');
 const { revealFolder } = require('./reveal-folder');
 const { CommandEdits } = require('./command-edits');
 const { skillsView } = require('./command-views/skills');
+const { pluginsView } = require('./command-views/plugins');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -30,7 +31,7 @@ const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']
 /** The name and glyph of each view (command-view.js draws only glyphs it knows). */
 const META = Object.freeze({
   rewind: ['rewind', 'cv-rewind'], mcp: ['mcp', 'cv-plug'], hooks: ['hooks', 'cv-hook'], config: ['config', 'cv-sliders'], permissions: ['permissions', 'shield-check'],
-  skills: ['skills', 'lightbulb'],
+  skills: ['skills', 'lightbulb'], plugin: ['plugin', 'tools'],
   usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'],
   fast: ['fast', 'cv-forward'], copy: ['copy', 'copy'], context: ['context', 'cv-gauge'], terminal: ['terminal', 'terminal'],
 });
@@ -329,6 +330,10 @@ class PanelCommands {
 
   skills(entry) {
     return skillsView(this.edits, entry);
+  }
+
+  plugin(entry) {
+    return pluginsView({ commands: this, edits: this.edits }, entry);
   }
 
   async memory(entry) {

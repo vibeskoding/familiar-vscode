@@ -8,7 +8,7 @@ const { setIn } = require('../../core/settings-edit');
 const { copy } = require('../../core/panel-copy');
 
 const SHOWN_CHARS = 2000;
-const TONES = Object.freeze({ on: 'ok', 'name-only': 'info', 'user-only': 'muted', off: 'muted' });
+const TONES = Object.freeze({ on: 'ok', 'name-only': 'info', 'user-invocable-only': 'muted', off: 'muted', unknown: 'warn' });
 const cut = (text) => String(text).slice(0, SHOWN_CHARS);
 
 /** The list, read anew each time it is drawn. */

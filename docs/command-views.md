@@ -37,7 +37,7 @@ false only for a CLI known to be 2.1.324 or newer.
 ### /skills
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| Personal (`~/.claude/skills`) and project (`.claude/skills`) skills: name, description, visibility (`on`, `name-only`, `user-only`, `off`) | Visibility of one skill | `skillOverrides.<name>` in the local settings file, as the CLI's Space and Esc save it | Moving to `on` or `name-only` (Claude may then load it by itself) |
+| Personal (`~/.claude/skills`) and project (`.claude/skills`) skills: name, description, visibility (values `on`, `name-only`, `user-invocable-only` shown as User only, `off`; any other value shown as unknown) | Visibility of one skill | `skillOverrides.<name>` in the local settings file, as the CLI's Space and Esc save it | Moving to `on` or `name-only` (Claude may then load it by itself) |
 
 Terminal-only: plugin skills (the CLI manages them in `/plugin`), skills whose frontmatter sets `disable-model-invocation: true`, and
 skills with a managed or `--settings` override (the CLI does not cycle them either); the token-count sort (needs the CLI's counts).

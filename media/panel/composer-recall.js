@@ -186,7 +186,8 @@
           cursor = -1;
           at = undefined;
         }
-        if (cursor < 0 && (draft === undefined || state.text !== '')) draft = { text: state.text, chips: state.chips };
+        // A file the user attached counts as a draft too; the chips of a recalled message do not.
+        if (cursor < 0 && (draft === undefined || state.text !== '' || state.chips.some((c) => !c.recalled))) draft = { text: state.text, chips: state.chips };
         event.preventDefault();
         older(1);
         return true;

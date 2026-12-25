@@ -270,3 +270,15 @@ test('a send during a walk hands the kept draft back; a send with no walk hands 
   waiting.press('ArrowUp');
   assert.equal(waiting.recall.reset(), null, 'the page had not arrived: nothing was walked');
 });
+
+test('a file attached after clearing a recalled message is the draft, even with no text', () => {
+  const r = rig({ text: 'old draft' });
+  r.recall.onMessage({ type: 'recall.page', below: null, items: r.items(3), end: true });
+  r.press('ArrowUp');
+  r.box.text = '';
+  r.box.start = r.box.end = 0;
+  r.box.chips = [{ id: 'new-file' }];
+  r.press('ArrowUp');
+  r.press('ArrowDown');
+  assert.deepEqual(r.box.chips, [{ id: 'new-file' }]);
+});

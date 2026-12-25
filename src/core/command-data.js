@@ -107,7 +107,10 @@ function serverOf(name, raw, scope) {
     const program = path.basename(entry.command.trim());
     target = PROGRAM.test(program) ? program : '';
   }
-  return { name: clean(name), scope, transport, target: target ? clean(target) : '' };
+  // `key` is the name as the file writes it, kept only when it is exactly what is shown: a name whose shown form dropped or masked a character is
+  // never used to act (it could name another server).
+  const shown = clean(name);
+  return { name: shown, ...(shown === name ? { key: name } : {}), scope, transport, target: target ? clean(target) : '' };
 }
 
 /** The CLI keeps its state file beside the default config folder, and inside one that was moved. */

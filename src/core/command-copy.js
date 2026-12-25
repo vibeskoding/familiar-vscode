@@ -148,7 +148,7 @@ const COPY = Object.freeze({
   'mcp.scope.project': 'Project: in .mcp.json, shared with the repository',
   'mcp.scope.user': 'User: every project',
   'mcp.add.name': 'A short name for the server, such as docs',
-  'mcp.add.badName': 'Use letters, digits, dot, dash or underscore, with no space',
+  'mcp.add.badName': 'Use letters, digits, dot, dash or underscore, with no space; all is reserved',
   'mcp.name': 'Name',
   'mcp.next': 'Next',
   'mcp.add.url': 'The server\u2019s https address. Servers that need a token or a command are added in a terminal',

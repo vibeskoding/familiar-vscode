@@ -10,6 +10,10 @@ const { said, short } = require('../command-edits');
 
 /** An MCP server name that is safe to type into the session and to pass as an argument: no space, no option, no control character. */
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
+/** `/mcp enable all` acts on every server (commands.md): a server of that name is never typed. */
+const RESERVED = /^all$/i;
+/** Whether `name` may be typed or passed as a server name. */
+const actsOn = (name) => typeof name === 'string' && NAME.test(name) && !RESERVED.test(name);
 const SCOPES = Object.freeze(['local', 'project', 'user']);
 const APPROVAL_TONES = Object.freeze({ approved: 'ok', rejected: 'error', pending: 'warn' });
 const MAX_URL = 8192;
@@ -48,7 +52,7 @@ async function list(cv, entry, saved, tone) {
   const rows = servers.map((s) => ({
     label: s.name, hint: s.target, icon: s.transport === 'stdio' ? 'cv-server' : 'globe',
     chips: [{ text: s.transport }, ...(s.disabled ? [{ text: copy('cmd.off'), tone: 'muted' }] : []), ...(s.approval ? [{ text: copy(`cmd.mcp.${s.approval}`), tone: APPROVAL_TONES[s.approval] }] : []), scopeChip(s.scope)],
-    ...(at.writable && NAME.test(s.name) ? { go: () => detail(cv, entry, s, rejectedElsewhere(edits, at, files, s.name)) } : {}),
+    ...(at.writable && actsOn(s.key) ? { go: () => detail(cv, entry, s, rejectedElsewhere(edits, at, files, s.key)) } : {}),
   }));
   return {
     note: saved || edits.readOnlyNote(at) || copy(rows.length ? 'mcp.note' : 'cmd.mcp.none'), ...(tone ? { tone } : {}),
@@ -59,7 +63,7 @@ async function list(cv, entry, saved, tone) {
 
 /** Type `/mcp <verb> <name>` into the session, asking first when `ask`; then the list with what was typed. */
 function typed(cv, entry, s, verb, ask, back) {
-  const line = `mcp ${verb} ${s.name}`;
+  const line = `mcp ${verb} ${s.key}`;
   const apply = async () => list(cv, entry, await cv.edits.typed(entry, line));
   if (!ask) return apply();
   return cv.edits.confirm({ change: copy(`mcp.${verb}.what`, { name: s.name }), where: { command: `/${line}` }, label: copy(`mcp.${verb}`), apply, back });
@@ -71,9 +75,9 @@ async function approve(cv, entry, s, yes, back) {
   const at = await edits.place(entry);
   const [into, out] = yes ? ['enabledMcpjsonServers', 'disabledMcpjsonServers'] : ['disabledMcpjsonServers', 'enabledMcpjsonServers'];
   const edit = (json) => {
-    const added = addToList(json, [into], s.name);
+    const added = addToList(json, [into], s.key);
     if (added && added.reason) return added;
-    const removed = removeFromList(added || json, [out], s.name);
+    const removed = removeFromList(added || json, [out], s.key);
     if (removed && removed.reason) return removed;
     return removed || added;
   };
@@ -87,7 +91,7 @@ async function approve(cv, entry, s, yes, back) {
 async function remove(cv, entry, s, back) {
   const { edits } = cv;
   const at = await edits.place(entry);
-  const args = ['mcp', 'remove', s.name, '--scope', s.scope];
+  const args = ['mcp', 'remove', s.key, '--scope', s.scope];
   return edits.confirm({
     change: copy('mcp.remove.what', { name: s.name }), where: { command: `claude ${args.join(' ')}` }, label: copy('mcp.remove'), back,
     apply: async () => {
@@ -136,7 +140,7 @@ function typeName(cv, entry, scope, value = '', refused) {
   return {
     note: refused || copy('mcp.add.name'), ...(refused ? { tone: 'error' } : {}), input: { label: copy('mcp.name'), placeholder: 'docs', value }, sections: [],
     buttons: [{ label: copy('ce.back'), go: () => pickScope(cv, entry) }, {
-      label: copy('mcp.next'), primary: true, go: (text) => (NAME.test(text.trim()) ? typeUrl(cv, entry, scope, text.trim()) : typeName(cv, entry, scope, text, copy('mcp.add.badName'))),
+      label: copy('mcp.next'), primary: true, go: (text) => (actsOn(text.trim()) ? typeUrl(cv, entry, scope, text.trim()) : typeName(cv, entry, scope, text, copy('mcp.add.badName'))),
     }],
   };
 }
@@ -165,4 +169,4 @@ function typeUrl(cv, entry, scope, name, value = '', refused) {
   };
 }
 
-module.exports = { mcpView: (cv, entry) => list(cv, entry), cleanUrl, shownUrl, NAME };
+module.exports = { mcpView: (cv, entry) => list(cv, entry), cleanUrl, shownUrl, actsOn };

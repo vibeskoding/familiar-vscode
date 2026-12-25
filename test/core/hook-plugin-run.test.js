@@ -24,6 +24,8 @@ const ALLOW = hook.buildDecision('permission', {}, { choice: 'once' });
 const NO_LEASE_OWN_MS = process.platform === 'linux' ? 60 : 250;
 const RUNS = 20;
 const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1];
+/** No single no-lease run may wait: the ack patience alone is 2000 ms, so any run that waited for it shows here even when the median does not. */
+const NO_LEASE_MAX_OWN_MS = 1000;
 
 /** The PermissionRequest command of a rendered plugin whose hook programs are the repository's own (as the extension copies them). */
 function pluginCommand(spool) {
@@ -77,6 +79,7 @@ test('no window listening: exit 0 at once with no output and no request file; ov
   }
   assert.deepEqual(fx.requests(spool), []);
   assert.ok(median(own) < NO_LEASE_OWN_MS, `median ${median(own)} ms beyond a bare start: ${own.join(',')}`);
+  assert.ok(Math.max(...own) < NO_LEASE_MAX_OWN_MS, `the slowest run ${Math.max(...own)} ms beyond a bare start: ${own.join(',')}`);
 });
 
 test('no window listening, many sessions: each one exits at once, none writes anything', { skip: !POSIX }, async () => {

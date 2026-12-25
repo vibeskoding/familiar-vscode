@@ -118,7 +118,7 @@ test('a 50 MB picture line: read in 64 KiB pieces, counted from its head and tai
     times.push(Number(process.hrtime.bigint() - t0) / 1e6);
   }
   // Each poll reads only the bytes just before its position (a same-size rewrite keeps the stat on Windows), never the line it has counted.
-  assert.ok(stats.bytes - before.bytes <= times.length * MARK_BYTES, `a later poll reads at most ${MARK_BYTES} bytes: ${stats.bytes - before.bytes} in ${times.length}`);
+  assert.equal(stats.bytes - before.bytes, times.length * MARK_BYTES, `each later poll reads the ${MARK_BYTES} bytes before its position and nothing else`);
   assert.ok(Math.max(...times) < 100, `each later poll is well under 100 ms: ${times.map((t) => t.toFixed(2)).join(', ')}`);
   fs.appendFileSync(file, line(prompt('after', 5)));
   const grown = await tail.read();

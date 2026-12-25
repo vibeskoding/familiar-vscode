@@ -13,6 +13,8 @@ const HOSTILE_64K_MS = 1000;
 const GROWTH_LIMIT = 3;
 /** CPU time of a few ms is mostly timer and JIT noise: a cost this small is linear enough whatever its ratio. */
 const TIMER_SLACK_MS = 10;
+/** The CPU-time budget of the whole set of hostile inputs at full size (the earlier wall-clock 6 s, now without a busy runner's waits). */
+const HOSTILE_SET_MS = 6000;
 
 test('no hostile sample leaves its marked part or this machine\'s names behind', () => {
   for (const v of vectors.redact) assert.doesNotMatch(redactReport(v.in, vectors.context), /canary|\bada\b|workbench/i, v.in);
@@ -130,10 +132,11 @@ test('hostile sizes stay linear: doubling each hostile input at most triples its
   };
   // A ratio of two CPU times taken side by side (test/support/cpu-time.js): a loaded or slower runner stretches both alike,
   // so the check does not depend on the machine, where the earlier 6 s wall-clock bound on the whole set failed on loaded runners
-  // (2026-12-25) and could still pass a quadratic input that was fast at this size. The absolute cost of each input is held by the 64k test above.
+  // (2026-12-25) and could still pass a quadratic input that was fast at this size. The absolute cost of the set is held in CPU time below.
   const [half, full] = [inputsAt(0.5), inputsAt(1)];
   const slow = [];
   const linear = (halfMs, fullMs) => fullMs <= GROWTH_LIMIT * halfMs + TIMER_SLACK_MS;
+  let fullTotalMs = 0;
   for (let i = 0; i < full.length; i += 1) {
     let [halfMs, fullMs] = [cpuMs(() => redactReport(half[i], vectors.context)), cpuMs(() => redactReport(full[i], vectors.context))];
     // Measured again only when the pair looks super-linear: the least of 3 of each side decides.
@@ -142,8 +145,10 @@ test('hostile sizes stay linear: doubling each hostile input at most triples its
       fullMs = Math.min(fullMs, cpuMs(() => redactReport(full[i], vectors.context)));
     }
     if (!linear(halfMs, fullMs)) slow.push(`${JSON.stringify(full[i].slice(0, 24))}: ${halfMs.toFixed(1)} -> ${fullMs.toFixed(1)} ms`);
+    fullTotalMs += fullMs;
   }
   assert.deepEqual(slow, [], 'inputs whose cost grew faster than linear');
+  assert.ok(fullTotalMs <= HOSTILE_SET_MS, `the full-size set took ${fullTotalMs.toFixed(0)} ms of CPU`);
 });
 
 test('fingerprint vectors', () => {

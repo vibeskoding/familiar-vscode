@@ -2,7 +2,7 @@
   "2.1.348": {
     "date": "2026-12-25",
     "platform": "linux",
-    "code": "c657a6aa54f2eba550adc0314e18830c782439a9978f22760b506d38027c61f3",
+    "code": "fe00d5320edc8b71df206500ac8578bcfbfa8175978eaf9204732b4128bcb434",
     "kinds": {
       "bash": "pass",
       "read": "pass",
@@ -19,7 +19,7 @@
   "2.1.357": {
     "date": "2026-12-25",
     "platform": "linux",
-    "code": "c657a6aa54f2eba550adc0314e18830c782439a9978f22760b506d38027c61f3",
+    "code": "fe00d5320edc8b71df206500ac8578bcfbfa8175978eaf9204732b4128bcb434",
     "kinds": {
       "bash": "pass",
       "read": "pass",

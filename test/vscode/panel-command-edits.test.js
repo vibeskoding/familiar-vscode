@@ -98,3 +98,24 @@ test('/skills: a local file that is not plain JSON is refused and left alone, an
   }
 });
 
+
+test('/skills: a pick into a state the model sees asks unless the local file already holds that state (a default is not a value)', async () => {
+  const s = setup({ files: { 'config/skills/deploy/SKILL.md': skill('deploy') } });
+  try {
+    await s.commands.run(s.entry, 'skills');
+    await s.click('deploy');
+    const ask = await s.click('On');
+    assert.equal(ask.sections[0].rows[0].label, 'skillOverrides.deploy: on');
+    assert.ok(!fs.existsSync(path.join(s.cwd, '.claude', 'settings.local.json')));
+  } finally {
+    s.done();
+  }
+  const held = setup({ files: { 'config/skills/deploy/SKILL.md': skill('deploy'), 'work/.claude/settings.local.json': { skillOverrides: { deploy: 'on' } } } });
+  try {
+    await held.commands.run(held.entry, 'skills');
+    await held.click('deploy');
+    assert.match((await held.click('On')).note, /^Saved in/);
+  } finally {
+    held.done();
+  }
+});

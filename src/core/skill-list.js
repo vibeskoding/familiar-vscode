@@ -102,4 +102,4 @@ async function skillsOf({ configDir, cwd, trusted = false, files = [], fsApi = f
 /** Whether moving a skill from `from` to `to` lets Claude load it when it could not before. */
 const widens = (from, to) => SEEN_BY_MODEL.has(to) && !SEEN_BY_MODEL.has(from);
 
-module.exports = { STATES, NAME, frontmatter, skillsOf, overridesOf, widens };
+module.exports = { STATES, SEEN_BY_MODEL, NAME, frontmatter, skillsOf, overridesOf, widens };

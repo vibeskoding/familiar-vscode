@@ -1,8 +1,9 @@
 'use strict';
 // The /skills view (docs/command-views.md): personal and project skills with their visibility; a skill opens its four states, and a pick is saved
-// as `skillOverrides.<name>` in the local settings file, where the CLI's /skills saves it. A pick that lets Claude load the skill asks first.
+// as `skillOverrides.<name>` in the local settings file, where the CLI's /skills saves it. A pick into a state the model sees asks first, unless the
+// local file already holds that state.
 const data = require('../../core/command-data');
-const { skillsOf, STATES, widens } = require('../../core/skill-list');
+const { skillsOf, STATES, SEEN_BY_MODEL } = require('../../core/skill-list');
 const { setIn } = require('../../core/settings-edit');
 const { copy } = require('../../core/panel-copy');
 
@@ -18,22 +19,23 @@ async function list(edits, entry, saved) {
   const stateChip = (s) => (s.fixed ? { text: copy('skills.fixed'), tone: 'muted', icon: 'cv-lock' } : { text: copy(`skills.state.${s.state}`), tone: TONES[s.state] });
   const rows = skills.map((s) => ({
     label: s.name, mono: true, hint: cut(s.description), chips: [stateChip(s), { text: copy(`skills.${s.source}`), tone: 'scope' }],
-    ...(at.writable && !s.fixed ? { go: () => detail(edits, entry, s) } : {}),
+    ...(at.writable && !s.fixed ? { go: () => detail(edits, entry, s, files) } : {}),
   }));
   const note = saved || edits.readOnlyNote(at) || copy(rows.length ? 'skills.note' : 'skills.none');
   return { note, sections: [{ rows }] };
 }
 
 /** One skill: its description and the four states, the current one pressed. */
-function detail(edits, entry, skill) {
+function detail(edits, entry, skill, files) {
   const back = () => list(edits, entry);
   const group = copy('skills.group');
   const pick = (state) => async () => {
     const at = await edits.place(entry);
     const apply = () => edits.save(at, 'local', (json) => setIn(json, ['skillOverrides', skill.name], state), (saved) => list(edits, entry, saved), back);
-    if (!widens(skill.state, state)) return apply();
+    // A state the model sees asks first unless the local file already holds it: the state shown may be the default or another file's.
+    if (!SEEN_BY_MODEL.has(state) || edits.holds(at, files, 'local', [[['skillOverrides', skill.name], state]])) return apply();
     return edits.confirm({
-      change: copy('skills.change', { name: skill.name, state }), where: { file: edits.fileOf(at, 'local') }, label: copy('skills.confirm', { name: skill.name }), apply, back: () => detail(edits, entry, skill),
+      change: copy('skills.change', { name: skill.name, state }), where: { file: edits.fileOf(at, 'local') }, label: copy('skills.confirm', { name: skill.name }), apply, back: () => detail(edits, entry, skill, files),
     });
   };
   // The states explained; the pressed segment below is the one mark of the current state.

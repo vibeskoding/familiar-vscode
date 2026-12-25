@@ -7,6 +7,7 @@ const os = require('os');
 const host = require('../core/host');
 const settings = require('../core/claude-settings');
 const { localRoot } = require('../core/settings-places');
+const { getIn } = require('../core/settings-edit');
 const { copy } = require('../core/panel-copy');
 const { redactReport } = require('../core/redact');
 
@@ -56,10 +57,26 @@ class CommandEdits {
     return copy(at.cwd ? 'ce.untrusted' : 'ce.noFolder');
   }
 
+  /** The path of the settings file of `scope` that a change writes. */
+  pathOf(at, scope) {
+    const folder = scope === 'user' ? at.configDir : path.join(scope === 'local' ? at.root || at.cwd : at.cwd, '.claude');
+    return path.join(folder, SETTINGS_NAMES[scope]);
+  }
+
   /** The settings file of `scope` as the user reads it (`~/.claude/settings.json`). */
   fileOf(at, scope) {
-    const folder = scope === 'user' ? at.configDir : path.join(scope === 'local' ? at.root || at.cwd : at.cwd, '.claude');
-    return short(path.join(folder, SETTINGS_NAMES[scope]));
+    return short(this.pathOf(at, scope));
+  }
+
+  /**
+   * Whether the file a change to `scope` writes already holds every `[keys, value]` of `pairs` itself. Only then may a widening change skip its
+   * question: a value the view shows from a default or from another file is not the file's (security review, 2026-12-25). `files` are the settings
+   * files as read (command-data.js `settingsFiles`); a user file reached through a link compares by the path read. O(files + pairs).
+   */
+  holds(at, files, scope, pairs) {
+    const target = this.pathOf(at, scope);
+    const file = files.find((f) => f.scope === scope && (f.file === target || scope === 'user'));
+    return Boolean(file && file.json) && pairs.every(([keys, value]) => getIn(file.json, keys) === value);
   }
 
   /**

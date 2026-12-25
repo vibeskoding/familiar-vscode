@@ -117,3 +117,31 @@ test('state: enabled with auto-allow unset is regular from 2.1.324, auto before 
   assert.equal(stateOf(files).mode, 'auto');
   assert.equal(stateOf([{ scope: 'user', json: { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } } }], { cliVersion: '2.1.300' }).mode, 'regular', 'a value in a file wins over the default');
 });
+
+// Security review 2026-12-25 (fourth finding): a value read from a default never stands for one set in the file. Auto-allow on a CLI of unknown
+// version with the key unset is shown as in effect, yet a click on it still asks, because the local file does not hold it.
+test('/sandbox: a widening pick asks unless the local file already holds exactly that value', async () => {
+  const s = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: true } } } });
+  probe(s);
+  try {
+    await s.commands.run(s.entry, 'sandbox');
+    assert.equal(s.view().sections[0].rows[0].value, 'Auto-allow');
+    const ask = await s.click('Auto-allow');
+    assert.equal(ask.sections[0].rows[0].label, 'sandbox.enabled: true, sandbox.autoAllowBashIfSandboxed: true');
+    assert.deepEqual(readJson(local(s)), { sandbox: { enabled: true } }, 'nothing written yet');
+    await s.click('Cancel');
+    const strictOff = await s.click((x) => x.group === 'Strict mode' && x.label === 'Off');
+    assert.equal(strictOff.sections[0].rows[0].label, 'sandbox.allowUnsandboxedCommands: true', 'the default is not the file\'s value');
+  } finally {
+    s.done();
+  }
+  const held = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: true } } } });
+  probe(held);
+  try {
+    await held.commands.run(held.entry, 'sandbox');
+    const v = await held.click('Auto-allow');
+    assert.match(v.note, /^Saved in/, 'the file already holds it: no question');
+  } finally {
+    held.done();
+  }
+});

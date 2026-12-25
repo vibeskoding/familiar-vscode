@@ -1,7 +1,8 @@
 'use strict';
 // The /sandbox view (docs/command-views.md): the mode and strict mode in effect and where each comes from, the lists the CLI's Config tab shows,
 // and on Linux whether the two programs the sandbox needs are found. A mode or strict-mode pick is saved in the local settings file, where the
-// CLI's /sandbox saves it; auto-allow, no sandbox and strict mode off ask first.
+// CLI's /sandbox saves it; auto-allow, no sandbox and strict mode off ask first unless the local file already holds exactly that value (what the view
+// shows may come from a default or another file).
 const host = require('../../core/host');
 const data = require('../../core/command-data');
 const box = require('../../core/sandbox-state');
@@ -59,11 +60,11 @@ async function view(cv, entry, saved, options = {}) {
     note, sections,
     buttons: [
       ...Object.keys(box.MODES).map((mode) => ({
-        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode) && mode !== state.mode),
+        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode) && !edits.holds(at, files, 'local', box.modeKeys(mode))),
       })),
       ...[true, false].map((strict) => {
         const pairs = [[['sandbox', 'allowUnsandboxedCommands'], !strict]];
-        return { label: copy(strict ? 'cmd.on' : 'cmd.off'), group: strictGroup, current: strict === state.strict, go: change(pairs, pairsText(pairs), !strict && state.strict) };
+        return { label: copy(strict ? 'cmd.on' : 'cmd.off'), group: strictGroup, current: strict === state.strict, go: change(pairs, pairsText(pairs), !strict && !edits.holds(at, files, 'local', pairs)) };
       }),
     ],
   };

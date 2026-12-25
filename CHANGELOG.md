@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-25
+
+An idle session no longer shows as working. 72 commands and 27 settings in total (unchanged since 2.0.1).
+
 ### Fixed
 
 - A background session whose process is idle no longer shows as working (the list's spinning mark, the chat panel's running line and Stop): the CLI can list such a session as `working`, for one only renamed and never prompted. It still shows as working while background tasks run, and Familiar still does not stop it on its own. A slash command that runs locally (`/rename`, `/model`) no longer counts as the start of a turn.
@@ -517,7 +521,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/vibeskoding/familiar-vscode/compare/v1.0.1...v2.0.0

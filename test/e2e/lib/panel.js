@@ -86,6 +86,15 @@ class PanelPage {
     return this.wait(what, (d) => Boolean(d.getElementById('cmp-text')) && d.documentElement.hasAttribute('data-ready'));
   }
 
+  /**
+   * Waits until no message of this tab waits for its transcript record (no pending bubble). A message still on its way when the test ends is
+   * kept in Familiar's saved state, which reset() cannot clear: the next tab of the same session shows it again, and its queue may write it there
+   * (a 130,000-character bubble from panel-idle covered the conversation of a panel-lifecycle test on Windows CI, 2026-12-25).
+   */
+  delivered(what = 'every message of the tab in its transcript') {
+    return this.wait(what, (d) => !d.querySelector('.tx-item.pending'));
+  }
+
   /** A script click on the first element matching `selector` (resolves false when there is none). */
   click(selector) {
     return this.inner((d, w, sel) => {

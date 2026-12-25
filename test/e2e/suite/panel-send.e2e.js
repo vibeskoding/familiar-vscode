@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
-const { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
+const { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, listedIdle, listedGone, frames, attachedBytes, attachActivity, writers, attachedAt, endedAt } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -36,21 +36,6 @@ const composer = (page) => page.inner((d) => {
 });
 const sendEnabled = (c) => !c.send.hidden && c.send.disabled === 'false';
 
-/** Windows ends a terminal's process without a signal, so no `detach` is logged there: every attach process being gone says the same. */
-function killed() {
-  if (process.platform !== 'win32') return false;
-  const alive = (pid) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const attaches = session.attachLog().filter((e) => e.kind === 'attach');
-  return attaches.length > 0 && attaches.every((e) => !alive(e.pid));
-}
-
 describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'), () => {
   let page;
   before(() => session.open());
@@ -68,7 +53,10 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
   /** The panel of `row` with `build` as its transcript, idle (a finished turn) unless `working`. */
   async function openSession(row, { working = false, build = basicConversation } = {}) {
     seed(row, build);
-    if (!working) makeIdle(row);
+    if (!working) {
+      makeIdle(row);
+      await listedIdle(row);
+    }
     page = await PanelPage.open(row);
     await page.composerReady('the composer to know the session is live');
     return page;
@@ -104,18 +92,19 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     const WATCH_AND_LISTING_MS = 3000 + 1500;
     await sendText('First message');
     await waitFor('the first paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
-    const bytesAt = () => Date.parse(session.attachLog().find((e) => e.kind === 'bytes').at);
-    // When the attach ended: its own `detach` record, or on Windows (no record there) the moment its process was seen gone.
-    const logged = () => session.attachLog().find((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt());
-    const detachAt = await waitFor('the attach to end', () => (logged() ? Date.parse(logged().at) : killed() && Date.now()), { timeoutMs: SEND_BOUND_MS });
-    const attachAt = Date.parse(session.attachLog().find((e) => e.kind === 'attach').at);
-    assert.ok(attachAt < bytesAt() && bytesAt() < detachAt, 'attach, then the bytes, then the end');
+    // Each input attach is followed by its process id (the one that was written to), so a screen read or an attach of the previous test
+    // that ends late is never taken for it (CI 2026-12-25: a count of every `detach` in the log never came to exactly 2).
+    const [first] = writers();
+    const bytesAt = Date.parse(session.attachLog().find((e) => e.kind === 'bytes').at);
+    const detachAt = await waitFor('the attach to end', () => endedAt(first), { timeoutMs: SEND_BOUND_MS });
+    const attachAt = attachedAt(first);
+    assert.ok(attachAt < bytesAt && bytesAt < detachAt, 'attach, then the bytes, then the end');
     assert.ok(detachAt - attachAt < SETTLE_AND_CONFIRM_MS + WATCH_AND_LISTING_MS, 'it lived for the settle, the confirmation and one look at the session, not for an idle time');
     await sendText('Second message');
     await waitFor('the second paste', () => frames().filter((f) => f.frame === 'paste').length === 2, { timeoutMs: SEND_BOUND_MS });
-    const attaches = () => session.attachLog().filter((e) => e.kind === 'attach').length;
-    await waitFor('the second attach to end', () => (process.platform === 'win32' ? attaches() === 2 && killed() : session.attachLog().filter((e) => e.kind === 'detach').length === 2), { timeoutMs: SEND_BOUND_MS });
-    assert.equal(session.attachLog().filter((e) => e.kind === 'attach').length, 2, 'one attach per send when the sends are apart');
+    const second = writers()[1];
+    assert.equal(writers().length, 2, 'one attach per send when the sends are apart: the second message went to a new attach');
+    await waitFor('the second attach to end', () => endedAt(second), { timeoutMs: SEND_BOUND_MS });
   });
 
   it('keeps a multi-line, Unicode message whole in the one frame (line breaks reach the terminal as CR: VS Code\'s sendText turns LF into CR)', async () => {
@@ -126,6 +115,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     await page.key('Enter');
     await waitFor('the paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.equal(attachedBytes(), PASTE(text.replace(/\n/g, CR)));
+    await page.delivered('the message in the transcript, so it is not left pending for a later test of this session');
   });
 
   it('does not send an empty or blank box: Send stays disabled and Enter writes nothing (FC-SND-01, state matrix)', async () => {
@@ -378,6 +368,9 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
 
   it('sends to a saved session that claude agents does not list: continued under its own id, then written', async () => {
     session.changeSessions((all) => all.filter((r) => r.id !== BILLING.id));
+    // Until the views' listing has seen the job go, Send takes the session for live, writes nothing and gives the text back (Windows CI, where a
+    // listing takes seconds, 2026-12-25): the test is about a session that is not listed.
+    await listedGone(BILLING);
     await continuesOnSend(BILLING, 'Pick this up again');
   });
 

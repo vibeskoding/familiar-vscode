@@ -486,6 +486,32 @@ test('the commands sub-agents started count too; those of a stopped or failed ag
   assert.deepEqual(Object.fromEntries(rows.filter((r) => r.kind === 'command').map((r) => [r.taskId, r.state])), { b_agentD: 'running', b_agentK: 'stopped', b_agentL: 'running' });
 });
 
+test('a Monitor of a finished sub-agent that expired is done, aged to its expiry; a live one and one with an early notice run', async () => {
+  const { file, dir } = fixture();
+  const MIN = 60;
+  const monitor = (agent, taskId, persistent = false) => [
+    sideAssistant(agent, [{ type: 'tool_use', id: `tu_${taskId}`, name: 'Monitor', input: { command: 'tail -f build.log', description: `watch ${taskId}` } }], { at: 0 }),
+    { ...sideUser(agent, [{ type: 'tool_result', tool_use_id: `tu_${taskId}`, content: 'Monitor started' }]), timestamp: iso(0), toolUseResult: { taskId, timeoutMs: 25 * MIN * 1000, persistent } },
+  ];
+  const expiry = (taskId, atS) => ({
+    type: 'queue-operation', operation: 'enqueue', timestamp: iso(atS),
+    content: `<task-notification>\n<task-id>${taskId}</task-id>\n<summary>Monitor event: "watch"</summary>\n<event>[Monitor expired after 25m with no events delivered. Re-arm it if you still need the watch.]</event>\n</task-notification>`,
+  });
+  writeMain(file, [
+    agentCall('toolu_done', { bg: true }), result('toolu_done', { isAsync: true, agentId: 'agentD' }), note('agentD', 'completed'),
+    expiry('bexp', 25 * MIN), expiry('bearly', 5 * MIN),
+  ]);
+  writeSide(dir, 'agentD', [...monitor('agentD', 'bexp'), ...monitor('agentD', 'bearly'), ...monitor('agentD', 'blive')], { agentType: 'w', toolUseId: 'toolu_done' });
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  const side = await new SideFiles({ dir }).update();
+  const now = T0 + 53 * 3600 * 1000;
+  const rows = buildRows({ ledger, side, now, live: true, working: false });
+  const byTask = Object.fromEntries(rows.filter((r) => r.kind === 'command').map((r) => [r.taskId, [r.state, r.ms]]));
+  assert.deepEqual(byTask, { bexp: ['done', 25 * MIN * 1000], bearly: ['running', now - T0], blive: ['running', now - T0] });
+  assert.equal(runningCount(rows), 2);
+});
+
 test('the main agent needs input while a request of the session waits', async () => {
   const rows = buildRows({ ledger: { calls: new Map(), noteOf: () => undefined }, side: new Map(), now: T0, live: true, working: true, waiting: true });
   assert.equal(rows[0].state, 'input');

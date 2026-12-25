@@ -33,6 +33,9 @@ const UNKNOWN_REASON = 'Familiar cannot read its background tasks';
  *    current process started are history. `since` is the epoch ms the process started (the `startedAt` of its
  *    `claude agents --json` row); an unknown `since`, or a launch without a readable timestamp, counts as before.
  *  - `TaskStop` ends a task and writes no notification; a Monitor is a task too (both through the ledger, `work-scan.js`);
+ *  - a Monitor's notices carry no `<status>` (seen 2026-12-25: three expired Monitors counted for 24 to 54 h): one whose launch says
+ *    `{ timeoutMs, persistent: false }` ends with its `[Monitor expired after ...]` notice at or after its call time + `timeoutMs`
+ *    (`expiryOf`, `agents-ledger.js`); an earlier notice, a persistent Monitor or one without a deadline or time stays counted;
  *  - every file is read whole, once, and then only what was added (a shell can run for hours, far before any tail);
  *  - sub-agents (`<session id>/subagents/agent-*.jsonl`; a file not written since the process started is left unread): the same rules, and their commands end with an agent that was stopped or failed;
  *  - a task of the CURRENT process that died alone (its process lives on) without a notification stays counted.

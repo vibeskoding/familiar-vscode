@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - Removing a background row no longer loses the job's scratch files. **Dismiss**, **Remove All**, the chat panel's **Dismiss Background** and Familiar's own tidy-ups (after a hand-off to the chat panel, an empty chat's Remove, a move, Rename) run `claude rm`, which erases the job's folder, its `tmp/` files included. Familiar now moves those files to its trash first; **Restore Deleted Session…** lists them as "<name> (scratch files of job <id>)" and puts them back. A job with no files in `tmp/` makes no trash entry. When the files cannot be moved the job is not removed and the reason is shown; when `claude rm` fails or keeps the job, the files go back.
+- A Monitor that expired no longer counts as a background task for days: the chat panel said "3 background tasks running" with ages of 24 to 54 hours, and Stop, Move and hand-off refused the session for them, although nothing ran. A Monitor's notices carry no status, so its expiry notice was never read as its end. Now a Monitor that is not persistent ends with its expiry notice when that notice comes at or after its deadline (its start plus its timeout), in the session's transcript or its sub-agent's file; its row reads done, with its run time up to the expiry. A notice before the deadline (a watched command can print the same line), a persistent Monitor, or one without a deadline still counts, so a session that may still run work is never stopped.
 
 ## [2.0.1] - 2026-12-25
 

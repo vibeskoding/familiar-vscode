@@ -5,7 +5,8 @@
 //  - a call that ended (a tool result, an error result such as a refused spawn, or a final `<task-notification>`, which may name several
 //    tasks at once) is done, failed or stopped; a task a `TaskStop` ended (no notification) is stopped;
 //  - a background command belongs to the whole process, so the ones sub-agents started are listed too (the CLI's own count has them);
-//    one whose agent was stopped or failed is stopped with it (seen on CLI 2.1.348: its process is gone and nothing says so);
+//    one whose agent was stopped or failed is stopped with it (seen on CLI 2.1.348: its process is gone and nothing says so); a Monitor
+//    whose expiry notice came at or after its deadline is done (its notices carry no status; `expiryOf` in agents-ledger.js);
 //  - a call that has not ended runs only while the session lives AND there is a sign of life: a call that was not sent to the background
 //    belongs to the turn in progress (it started after the last prompt and the session works); a background call started in this process
 //    (after the job's start time, when known) and, for an agent with its own file, whose file grew within BG_QUIET_MS;
@@ -13,7 +14,7 @@
 //  - an agent that only its own file shows (started by another agent) is running while its file grows: written within
 //    NESTED_QUIET_MS, or within BG_QUIET_MS under a parent agent that runs. The main agent as parent is no sign of life
 //    (**[UNVERIFIED]**: no record of the CLI says when such an agent ended; `NESTED_QUIET_MS` is the heuristic).
-const { END_STATE } = require('./agents-ledger');
+const { END_STATE, expiryOf, expiriesOf } = require('./agents-ledger');
 const { visibleLine } = require('./visible-text');
 
 /** A nested agent whose file has not grown for this long, under a parent that no longer runs, is done. */
@@ -28,12 +29,13 @@ const clean = (text, max) => visibleLine(String(text || '')).slice(0, max);
 
 /**
  * The state of a call of the main transcript. `facts`: `{ live, working, since? }` (`since`: when the job's process started, ms);
- * `ctx`: `{ now, entry (the agent's own file summary), lastPromptAt }`. O(1).
+ * `ctx`: `{ now, entry (the agent's own file summary), lastPromptAt, stopped?, expiredAt? (when a Monitor ended by its expiry) }`. O(1).
  */
 function stateOfCall(call, note, facts, ctx = {}) {
   const end = note ? END_STATE[note.status] : undefined;
   if (end) return end;
   if (ctx.stopped && (ctx.stopped.has(call.taskId) || ctx.stopped.has(call.agentId))) return 'stopped';
+  if (ctx.expiredAt !== undefined) return 'done';
   if (call.ended !== undefined && !call.taskId) return call.error ? 'failed' : 'done';
   if (call.error) return 'failed';
   if (!facts.live) return 'unknown';
@@ -53,8 +55,8 @@ function elapsed(startedAt, endedAt, state, now) {
   return Number.isFinite(end) && end >= startedAt ? end - startedAt : undefined;
 }
 
-/** `{ tokens, tools, ms }` with the final figure first (a notification, then the result), else what the agent's file shows so far. */
-function figures(call, note, side, state, now) {
+/** `{ tokens, tools, ms }` with the final figure first (a notification, then the result), else what the agent's file shows so far. `end`: an end time no notification gives (a Monitor's expiry). */
+function figures(call, note, side, state, now, end) {
   const tally = call.tally || {};
   const final = state !== 'running';
   const fromFile = side && !final ? { tokens: side.ctx, tools: side.tools.size } : {};
@@ -62,7 +64,7 @@ function figures(call, note, side, state, now) {
   return {
     tokens: finite(note && note.tokens) ?? finite(tally.tokens) ?? fromFile.tokens,
     tools: finite(note && note.tools) ?? finite(tally.tools) ?? fromFile.tools ?? sideTools,
-    ms: finite(note && note.ms) ?? finite(tally.ms) ?? elapsed(call.at, (note && note.at) || call.ended, state, now),
+    ms: finite(note && note.ms) ?? finite(tally.ms) ?? elapsed(call.at, (note && note.at) || end || call.ended, state, now),
   };
 }
 
@@ -96,7 +98,7 @@ function buildRows({ ledger, side, now, live, working, waiting, since, main = {}
     nodes.push(node);
   }
   addNested({ nodes, side, claimed, now, facts, stopped });
-  addCommands({ nodes, ledger, side, now, facts, stopped });
+  addCommands({ nodes, ledger, side, now, facts, stopped, expiries: expiriesOf(ledgers) });
   return order(nodes, { main, facts, working });
 }
 
@@ -115,17 +117,18 @@ const DEAD_OWNER = new Set(['stopped', 'failed']);
 const EXIT_CODE = /exit code (\d{1,3})\)?\s*$/;
 
 /** The background commands of the main transcript and of every sub-agent. O(commands + agents). */
-function addCommands({ nodes, ledger, side, now, facts, stopped }) {
+function addCommands({ nodes, ledger, side, now, facts, stopped, expiries }) {
   const stateOfAgent = new Map(nodes.filter((n) => n.file).map((n) => [n.file, n.state]));
   const sources = [{ own: ledger }, ...[...side.values()].filter((e) => e.shells).map((e) => ({ own: e.shells, owner: e.id }))];
   for (const { own, owner } of sources) {
     for (const call of own.calls.values()) {
       if (call.kind !== 'command') continue;
       const note = own.noteOf(call) || ledger.noteOf(call);
-      let state = stateOfCall(call, note, facts, { now, stopped, lastPromptAt: ledger.lastPromptAt });
+      const expiredAt = expiryOf(call, expiries);
+      let state = stateOfCall(call, note, facts, { now, stopped, expiredAt, lastPromptAt: ledger.lastPromptAt });
       if (state === 'running' && DEAD_OWNER.has(stateOfAgent.get(owner))) state = 'stopped';
       const exit = EXIT_CODE.exec((note && note.summary) || '');
-      const { ms } = figures(call, note, undefined, state, now);
+      const { ms } = figures(call, note, undefined, state, now, expiredAt);
       nodes.push({
         key: call.id, kind: 'command', parent: 'main', state, startedAt: call.at, ms,
         label: clean(call.task || call.command.split('\n')[0], 300), task: clean(call.command, 600),

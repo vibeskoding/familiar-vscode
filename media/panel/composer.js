@@ -1709,7 +1709,7 @@
     if (!found || !(PANEL_COMMANDS.includes(found[1]) || HOST_COMMANDS.includes(found[1]))) return false;
     // A new chat that is still starting has nothing to export or to list yet: the host says so.
     const starting = session.draft === true && (found[1] === 'export' || found[1] === 'tasks');
-    el.text.value = '';
+    emptyBox();
     saveDraft();
     closePop(false);
     renderAll();
@@ -1724,6 +1724,15 @@
 
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   /** `now` (Ctrl or Cmd+Enter): the message goes to the CLI at once, as a held item's Send now does, instead of waiting for the end of the turn. */
+  /** Empties the box once its text was used, and puts back the unsent draft that walking the sent messages had set aside. */
+  function emptyBox() {
+    const back = recall ? recall.reset() : null;
+    el.text.value = back ? back.text : '';
+    if (!back) return;
+    replaceChips(back.chips);
+    el.text.setSelectionRange(back.text.length, back.text.length);
+  }
+
   function send({ now = false, queue = false } = {}) {
     const text = el.text.value;
     const shown = visibleChips();
@@ -1735,7 +1744,7 @@
     // `/plan` alone while the session plans or waits opens the plan in its review tab and types nothing; otherwise it is the CLI's own command.
     if (text.trim() === '/plan' && !shown.length && (session.waiting === true || session.mode === 'plan')) {
       post('plan.review');
-      el.text.value = '';
+      emptyBox();
       renderAll();
       saveDraft();
       return true;
@@ -1776,10 +1785,10 @@
       else if (chip.ref) cancelled.add(chip.ref);
     }
     post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) });
-    el.text.value = '';
     chips = [];
-    if (recall) recall.reset();
-    thumbs.clear();
+    emptyBox();
+    const kept = new Set(chips.map(chipKey));
+    for (const name of [...thumbs.keys()]) if (!kept.has(name)) thumbs.delete(name);
     closePop(false);
     renderAll();
     saveDraft();

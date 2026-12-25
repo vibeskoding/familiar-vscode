@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
-- Chat panel: walking the sent messages with Up and Down no longer loses the unsent draft: pressing Up past a message of pictures only threw it away, as did a walk interrupted by a reload of the list, and text typed while an older page was loading was replaced for good.
+- Chat panel: walking the sent messages with Up and Down no longer loses the unsent draft: pressing Up past a message of pictures only threw it away, as did a walk interrupted by a reload of the list, and text typed while an older page was loading was replaced for good. Sending a recalled message (or running a recalled command) now puts the unsent draft back in the box.
 
 ## [2.1.1] - 2026-12-25
 

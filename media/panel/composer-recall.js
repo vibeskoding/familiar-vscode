@@ -65,6 +65,7 @@
     let at;
     let atText;
     let draft;
+    let walked = false;
     let owed = 0;
 
     /** What makes two neighbours the same message: the words and the files. */
@@ -97,6 +98,7 @@
     function show(pos, caret) {
       const list = distinct();
       cursor = pos;
+      walked = true;
       at = list[pos].i;
       atText = list[pos].text;
       set({ text: list[pos].text, chips: reuse(list[pos]), caret });
@@ -108,6 +110,7 @@
       cursor = -1;
       at = undefined;
       draft = undefined;
+      walked = false;
       set({ text: back ? back.text : '', chips: back ? back.chips : [], caret: 'end' });
     }
 
@@ -196,12 +199,18 @@
       return true;
     }
 
-    /** The box was cleared by a send: the walk starts again from the newest. */
+    /**
+     * The text of the box was used (sent, or run as a command): the walk starts again from the newest. Returns the unsent draft a walk had set
+     * aside, `{ text, chips }`, for the box to take back; null when no message was recalled.
+     */
     function reset() {
+      const back = walked && draft && (draft.text !== '' || draft.chips.length) ? draft : null;
+      walked = false;
       cursor = -1;
       at = undefined;
       draft = undefined;
       owed = 0;
+      return back;
     }
 
     function want() {

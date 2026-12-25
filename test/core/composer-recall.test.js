@@ -255,3 +255,18 @@ test('entry numbers that change under the walk (the whole transcript replaces it
   r.press('ArrowUp');
   assert.equal(r.box.text, 'a', 'one step older than b, although entry 4 is gone and entry 6 is another message now');
 });
+
+test('a send during a walk hands the kept draft back; a send with no walk hands back nothing', () => {
+  const r = rig({ text: 'a long draft', chips: [{ id: 'c1' }] });
+  r.recall.onMessage({ type: 'recall.page', below: null, items: r.items(3), end: true });
+  r.press('ArrowUp');
+  assert.deepEqual(r.recall.reset(), { text: 'a long draft', chips: [{ id: 'c1' }] });
+  assert.equal(r.recall.reset(), null, 'once');
+  const empty = rig({ text: 'sent as typed' });
+  empty.recall.onMessage({ type: 'recall.page', below: null, items: [], end: true });
+  empty.press('ArrowUp');
+  assert.equal(empty.recall.reset(), null, 'nothing was walked: the sent text does not come back');
+  const waiting = rig({ text: 'sent as typed' });
+  waiting.press('ArrowUp');
+  assert.equal(waiting.recall.reset(), null, 'the page had not arrived: nothing was walked');
+});

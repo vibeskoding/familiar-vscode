@@ -11,6 +11,7 @@ const { BACKGROUND, SAVED } = require('../fixtures/data');
 const session = require('../lib/session');
 const { REPEAT } = require('../lib/repeat');
 const { waitFor } = require('../lib/wait');
+const { INERT_ARGS } = require('../../../src/core/cli-capabilities');
 
 const [LOGIN, BILLING, NOTES, SPIKE] = BACKGROUND;
 const ARCHIVE_DEFAULT_DAYS = 14;
@@ -256,7 +257,9 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
 
     const calls = session.cliCalls().slice(callsBefore);
     assert.ok(calls.length > 0, 'the extension used the fake CLI from familiar.claudePath');
-    const other = calls.filter((c) => !(c.args[0] === 'agents' && c.args.includes('--json') && c.args.includes('--all')));
+    // The capability probe starts no session (`--no-session-persistence`, no tools): it may run here when the suites before it opened a panel.
+    const probe = (c) => JSON.stringify(c.args) === JSON.stringify(INERT_ARGS);
+    const other = calls.filter((c) => !probe(c) && !(c.args[0] === 'agents' && c.args.includes('--json') && c.args.includes('--all')));
     assert.deepEqual(other, [], `viewing sessions never starts, stops or removes one: ${JSON.stringify(other.map((c) => c.args))}`);
   });
 });

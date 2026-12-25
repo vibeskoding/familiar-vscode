@@ -12,7 +12,7 @@
 #             this commit (tools/release/ci-gate.js). Read access to Actions
 #             runs, releases and the repository only; it waits up to 30
 #             minutes for a CI run that is still going.
-# 2. package: runs the tests, packages familiar-vscode-<version>.vsix once
+# 2. package: runs the related tests (tools/test/related.js), packages familiar-vscode-<version>.vsix once
 #             (with --pre-release for the pre-release channel) and extracts
 #             the release notes from CHANGELOG.md. Nothing is published if
 #             this fails. Read-only token, no id-token.
@@ -73,6 +73,7 @@ jobs:
       prerelease: ${{ steps.channel.outputs.prerelease }}
       label: ${{ steps.channel.outputs.label }}
       title: ${{ steps.channel.outputs.title }}
+      test_base: ${{ steps.base.outputs.test_base }}
     defaults:
       run:
         shell: bash
@@ -144,6 +145,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/release/rc-to-final.js
+
+      # The package job tests what changed since the newest published v* release; none found, or a failed lookup, runs every test.
+      - name: Find the last published release
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/test/related.js base --release >> "$GITHUB_OUTPUT"
 
       # Rule (details in tools/release/ci-gate.js): no ci.yml run of this
       # commit unfinished, a green push run on main, and no ci.yml run that
@@ -227,7 +235,9 @@ jobs:
         run: npm run build
 
       - name: Test
-        run: npm test
+        env:
+          FAMILIAR_TEST_BASE: ${{ needs.gate.outputs.test_base }}
+        run: npm run test:related
 
       # Also checks that this version is not published yet and has a dated CHANGELOG entry; a failure stops the release
       # before anything is published.

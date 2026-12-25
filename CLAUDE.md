@@ -24,6 +24,7 @@ Never hard-code an absolute path of this checkout in any file; the folder may be
 |---|---|
 | Install | `npm install` (Node ≥ 22) |
 | Test | `npm test` (= `npm run test:unit` then `npm run test:page`; the page tests in `test/page/` drive Chrome or Chromium one file at a time and fail instead of skipping when `FAMILIAR_REQUIRE_BROWSER=1`, as CI sets it) |
+| Related tests | `npm run test:related` (unit and page) and `npm run test:related:e2e`: only the tests of what changed and its related code against `origin/main` (`tools/test/related.js`; `--list` shows the choice). This is the run for every fix and feature (owner, 2026-12-25); `npm test` stays the manual full run |
 | Build | `npm run build` (esbuild → `dist/extension.js`, `vscode` external, and the chat panel page in `dist/webview/`) |
 | Package | `npm run package` (= `npx --yes @vscode/vsce@4.1.1 package`; runs the build first) |
 | Debug | F5 with `.vscode/launch.json` (Extension Development Host) |
@@ -63,8 +64,11 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
 - Bump `version` in `package.json` and add a `CHANGELOG.md` entry (Keep a Changelog) in the same commit.
 
 ## CI and release (GitHub Actions)
-- `.github/workflows/ci.yml`: every push and PR to `main` runs `npm ci`, `npm test` and `vsce package` on Ubuntu, macOS
-  and Windows with Node 22, and uploads each `.vsix` as an artifact.
+- `.github/workflows/ci.yml` (macOS: `ci-macos.yml`): every push and PR to `main` runs `npm ci`, the related unit, page
+  and E2E tests and `vsce package` on Ubuntu, macOS and Windows with Node 22, and uploads each `.vsix` as an artifact.
+- Related tests (owner, 2026-12-25: no full regression): the base is the PR's base, the previous `main` commit, and at
+  release the newest published `v*` release (`gate` job). Everything runs when the dependencies, the lockfile, the build or
+  the test runner change, when the base is unknown, and on a manual dispatch of `ci.yml`.
 - `.github/workflows/release.yml`: a pushed `v*` tag runs a `gate` job (`actions: read`, `contents: read`; waits up to
   30 min for CI), a `package` job (tests, one `.vsix`, notes from CHANGELOG), a `publish` job (`id-token: write`,
   environment `marketplace`) that publishes tokenless with trusted publishing (`vsce publish --oidc`,
@@ -102,8 +106,8 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
 
 Release procedure (only with the owner's go):
 0. Before every push meant to ship: `FAMILIAR_PREFLIGHT_RELEASE=1 npm run preflight` passes, the build is installed in
-   every VS Code the owner uses (local profiles Default and Lean, and the server), and the unit and E2E suites pass
-   locally. No problem a check could catch may reach CI or a tag (owner, 2026-12-21).
+   every VS Code the owner uses (local profiles Default and Lean, and the server), and the related tests
+   (`npm run test:related`, `npm run test:related:e2e`, with `FAMILIAR_TEST_BASE` the last release tag) pass locally. No problem a check could catch may reach CI or a tag (owner, 2026-12-21).
 1. One commit: bump `version` in `package.json` and `package-lock.json`, add the dated heading to `CHANGELOG.md`:
    `## [X.Y.Z] - YYYY-MM-DD`, or for a pre-release `## [0.9.N] - YYYY-MM-DD - pre-release: <stage label>`.
 2. Open a PR to `main`; merge once CI is green on all three operating systems.

@@ -46,23 +46,24 @@ test('set and unset: nested objects made on the way, unchanged value is no chang
 
 // ---------- where the local file lives ----------
 
+// The rules below are the CLI's outside Windows, so they pass `platform: 'linux'`; on Windows it keeps the local file in the folder itself.
 test('local root: the repository root, the main checkout of a worktree, the folder itself outside a repository, at the home and on Windows', async () => {
   const dir = tempDir('test-places-');
   const repo = path.join(dir, 'repo');
   const sub = path.join(repo, 'a', 'b');
   fs.mkdirSync(path.join(repo, '.git', 'worktrees', 'w'), { recursive: true });
   fs.mkdirSync(sub, { recursive: true });
-  assert.equal(await localRoot(sub, { home: path.join(dir, 'home') }), repo);
+  assert.equal(await localRoot(sub, { platform: 'linux', home: path.join(dir, 'home') }), repo);
   const wt = path.join(dir, 'wt');
   write(path.join(wt, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'w')}\n`);
   write(path.join(repo, '.git', 'worktrees', 'w', 'commondir'), '../..\n');
   write(path.join(repo, '.git', 'worktrees', 'w', 'gitdir'), `${path.join(wt, '.git')}\n`);
-  assert.equal(await localRoot(path.join(wt), { home: path.join(dir, 'home') }), repo);
+  assert.equal(await localRoot(path.join(wt), { platform: 'linux', home: path.join(dir, 'home') }), repo);
   write(path.join(dir, 'odd', '.git'), 'not a pointer');
-  assert.equal(await localRoot(path.join(dir, 'odd'), { home: path.join(dir, 'home') }), path.join(dir, 'odd'));
-  assert.equal(await localRoot(sub, { home: repo }), sub, 'a repository at the home folder');
+  assert.equal(await localRoot(path.join(dir, 'odd'), { platform: 'linux', home: path.join(dir, 'home') }), path.join(dir, 'odd'));
+  assert.equal(await localRoot(sub, { platform: 'linux', home: repo }), sub, 'a repository at the home folder');
   assert.equal(await localRoot(sub, { platform: 'win32' }), sub);
-  assert.equal(await localRoot(sub, { home: path.join(dir, 'home'), uid: 987654 }), sub, 'a root that is not the user\'s');
+  assert.equal(await localRoot(sub, { platform: 'linux', home: path.join(dir, 'home'), uid: 987654 }), sub, 'a root that is not the user\'s');
   assert.equal(await localRoot(undefined), undefined);
 });
 
@@ -180,23 +181,23 @@ test('local root: a worktree pointer that does not prove itself is not followed 
   write(path.join(fake, 'commondir'), `${path.join(victim, '.git')}\n`);
   const a = path.join(dir, 'a');
   write(path.join(a, '.git'), `gitdir: ${fake}\n`);
-  assert.equal(await localRoot(a, { home }), a);
+  assert.equal(await localRoot(a, { platform: 'linux', home }), a);
   // 2: a real-looking worktree folder whose back pointer names another checkout.
   const b = path.join(dir, 'b');
   write(path.join(b, '.git'), `gitdir: ${path.join(victim, '.git', 'worktrees', 'w')}\n`);
   write(path.join(victim, '.git', 'worktrees', 'w', 'commondir'), '../..\n');
   write(path.join(victim, '.git', 'worktrees', 'w', 'gitdir'), `${path.join(dir, 'elsewhere', '.git')}\n`);
-  assert.equal(await localRoot(b, { home }), b);
+  assert.equal(await localRoot(b, { platform: 'linux', home }), b);
   // The same worktree with its back pointer naming b's .git file is followed.
   write(path.join(victim, '.git', 'worktrees', 'w', 'gitdir'), `${path.join(b, '.git')}\n`);
-  assert.equal(await localRoot(b, { home }), victim);
+  assert.equal(await localRoot(b, { platform: 'linux', home }), victim);
   if (!POSIX) return;
   // 3: a pointer file that is a link is not read.
   const c = path.join(dir, 'c');
   fs.mkdirSync(c);
   write(path.join(dir, 'pointer'), `gitdir: ${path.join(victim, '.git', 'worktrees', 'w')}\n`);
   fs.symlinkSync(path.join(dir, 'pointer'), path.join(c, '.git'));
-  assert.equal(await localRoot(c, { home }), c);
+  assert.equal(await localRoot(c, { platform: 'linux', home }), c);
 });
 
 test('edit: no backup is written beside a project or local file (it could be committed with what it holds); the user file keeps its first copy', async () => {

@@ -64,7 +64,7 @@ test('/plugin: turning a plugin off or on and uninstalling ask first, naming the
     await s.click('broken');
     const confirm = await s.click('Turn on');
     assert.deepEqual(confirm.sections[0].rows.map((r) => r.label).slice(0, 2), ['Turn on broken@team, and the plugins it depends on if you turned them off: their skills, hooks and servers run in new turns', 'claude plugin enable broken@team --scope user']);
-    assert.match(confirm.sections[0].rows[2].label, /config\/settings\.json$/);
+    assert.match(confirm.sections[0].rows[2].label, /config[\\/]settings\.json$/);
     assert.equal(actions(s.calls).length, 1, 'nothing ran before the confirmation');
     await s.click((x) => x.primary === true);
     assert.deepEqual(actions(s.calls)[1], ['plugin', 'enable', 'broken@team', '--scope', 'user', '--json']);

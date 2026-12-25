@@ -1,0 +1,61 @@
+'use strict';
+// What the /sandbox view shows and changes (no `vscode` import): the sandbox mode and strict mode in effect from the settings files, where each
+// comes from, and the lists the CLI's Config tab shows (sandbox-setup.md, read 2026-12-25). Managed settings and `--settings` can override these
+// and are not read here, which the view says. O(files + list entries).
+const { redactReport } = require('./redact');
+const { atLeast } = require('./cliversion');
+const { showHidden } = require('./text');
+
+/**
+ * The first CLI whose unset `autoAllowBashIfSandboxed` means false (settings-reference.md, read 2026-12-25: "Default: false. Before v2.1.324, the default
+ * was true"). For an older or unknown CLI an unset key is read as true, so the view never says commands are asked about when they are not.
+ */
+const AUTO_OFF_BY_DEFAULT_FROM = Object.freeze([2, 1, 324]);
+
+/** The three modes of the CLI's Mode tab, as `{ enabled, autoAllowBashIfSandboxed }`. */
+const MODES = Object.freeze({ auto: { enabled: true, auto: true }, regular: { enabled: true, auto: false }, off: { enabled: false } });
+/** Modes that take a limit away or skip prompts: moving into one asks first. */
+const WIDER = new Set(['auto', 'off']);
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const strings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string').map((v) => redactReport(showHidden(v)).slice(0, 2000)) : []);
+
+/** The value of `key` of the `sandbox` object in the last file that sets it as a boolean (files in user, project, local order), with that file's scope. */
+function winner(files, key) {
+  let found;
+  for (const { scope, json } of files) {
+    const box = json && isObject(json.sandbox) ? json.sandbox : undefined;
+    if (box && typeof box[key] === 'boolean') found = { value: box[key], scope };
+  }
+  return found;
+}
+
+/**
+ * `{ mode, modeFrom, strict, strictFrom, lists }` from the settings files (command-data.js `settingsFiles`) and the CLI's version (for the defaults: sandbox
+ * off, auto-allow as AUTO_OFF_BY_DEFAULT_FROM says, retries outside the sandbox allowed): `mode` is `auto`, `regular` or `off`;
+ * `strict` is true when retries outside the sandbox are off; `*From` the scope that decides, or undefined for the CLI's default. `lists` holds the
+ * excluded commands, allowed hosts and writable folders of every file, each with its scope.
+ */
+function stateOf(files, { cliVersion } = {}) {
+  const enabled = winner(files, 'enabled');
+  const auto = winner(files, 'autoAllowBashIfSandboxed');
+  const retries = winner(files, 'allowUnsandboxedCommands');
+  const autoOn = auto ? auto.value : !atLeast(cliVersion, AUTO_OFF_BY_DEFAULT_FROM);
+  const mode = enabled && enabled.value ? (autoOn ? 'auto' : 'regular') : 'off';
+  const lists = { excluded: [], hosts: [], writable: [] };
+  for (const { scope, json } of files) {
+    const box = json && isObject(json.sandbox) ? json.sandbox : {};
+    for (const value of strings(box.excludedCommands)) lists.excluded.push({ value, scope });
+    for (const value of strings(isObject(box.network) ? box.network.allowedDomains : undefined)) lists.hosts.push({ value, scope });
+    for (const value of strings(isObject(box.filesystem) ? box.filesystem.allowWrite : undefined)) lists.writable.push({ value, scope });
+  }
+  return { mode, modeFrom: enabled && enabled.scope, strict: Boolean(retries && retries.value === false), strictFrom: retries && retries.scope, lists };
+}
+
+/** The settings change of a mode as `[keys, value]` pairs for the local file. */
+function modeKeys(mode) {
+  const m = MODES[mode];
+  if (!m) return undefined;
+  return m.enabled ? [[['sandbox', 'enabled'], true], [['sandbox', 'autoAllowBashIfSandboxed'], m.auto]] : [[['sandbox', 'enabled'], false]];
+}
+
+module.exports = { MODES, WIDER, stateOf, modeKeys };

@@ -37,6 +37,8 @@ const MAX_NOTICE_CHARS = 300;
 const MAX_URI_CHARS = 8192;
 const ATTACH_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_CARET = MAX_SEND_CHARS;
+/** A value typed into a command view's field: a wire bound far above any rule, name or address. */
+const MAX_FIELD_TEXT = 65536;
 
 const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
 const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
@@ -89,7 +91,8 @@ const INBOUND = Object.freeze({
   'composer.closeScreen': {},
   // A bare slash command the panel answers itself (command-routes.js), and a click on a row or button of the view it opened, by its number.
   'command.run': { name: { string: 100 } },
-  'command.act': { seq: { int: [0, 1e9] }, id: { int: [0, MAX_LIST] } },
+  // `text` is what the view's field holds when it has one (a rule, a name, an address): the host checks it before anything uses it.
+  'command.act': { seq: { int: [0, 1e9] }, id: { int: [0, MAX_LIST] }, text: { optional: { string: MAX_FIELD_TEXT } } },
   // Focus view was switched in this tab; the host keeps it for every tab.
   'composer.focusView': { on: 'boolean' },
   // The page starts with Focus view on from its own saved state.
@@ -120,6 +123,8 @@ const OUTBOUND = Object.freeze({
   'command.view': {
     seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } }, tone: { optional: { enum: ['error'] } },
     note: { optional: { string: 2000 } }, sections: { array: 'object', max: MAX_MENU_SECTIONS }, buttons: { array: 'object', max: MAX_MENU_SECTIONS },
+    // One field for a value the user types (a step of an add flow); its text goes back with the next action.
+    input: { optional: { shape: { label: { string: 200 }, placeholder: { optional: { string: 200 } }, value: { optional: { string: MAX_FIELD_TEXT } } } } },
   },
   // A view that takes a moment to read: the page shows its frame with placeholder rows until the `command.view` of the same `seq` arrives.
   'command.loading': { seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } } },

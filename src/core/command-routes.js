@@ -13,7 +13,7 @@ const PANEL = Object.freeze({
   context: 'context', focus: 'focus', diff: 'changes', export: 'export', 'add-dir': 'addDir',
   usage: 'usage', cost: 'usage', stats: 'usage', status: 'status', help: 'help',
   permissions: 'permissions', 'allowed-tools': 'permissions', memory: 'memory', mcp: 'mcp', hooks: 'hooks', config: 'config', settings: 'config',
-  copy: 'copy',
+  copy: 'copy', skills: 'skills', plugin: 'plugin', plugins: 'plugin', marketplace: 'plugin', sandbox: 'sandbox',
 });
 
 /** Commands that stay in the terminal, by the one sentence that says why (copy key `cmd.why.<reason>`). */
@@ -21,7 +21,7 @@ const TERMINAL_GROUPS = Object.freeze({
   account: ['login', 'logout', 'upgrade', 'passes', 'usage-credits', 'privacy-settings', 'rate-limit-options'],
   install: ['ide', 'install-github-app', 'install-slack-app', 'terminal-setup', 'chrome', 'desktop', 'app', 'mobile', 'ios', 'android', 'web-setup', 'setup-bedrock', 'setup-vertex'],
   display: ['theme', 'color', 'tui', 'scroll-speed', 'vim', 'voice', 'keybindings'],
-  screen: ['plugin', 'plugins', 'skills', 'sandbox', 'goal', 'workflows', 'artifacts', 'access', 'changelog', 'release-notes', 'powerup', 'remote-env', 'teleport', 'tp', 'import', 'feedback', 'bug', 'radio', 'tags', 'project', 'buddy'],
+  screen: ['goal', 'workflows', 'artifacts', 'access', 'changelog', 'release-notes', 'powerup', 'remote-env', 'teleport', 'tp', 'import', 'feedback', 'bug', 'radio', 'tags', 'project', 'buddy'],
 });
 const TERMINAL = Object.freeze(Object.fromEntries(Object.entries(TERMINAL_GROUPS).flatMap(([why, names]) => names.map((name) => [name, why]))));
 

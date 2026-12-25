@@ -1,7 +1,8 @@
 'use strict';
 // A bare slash command in the panel (core/command-routes.js): instead of a screen only the terminal shows, the panel opens its own control
 // or a view built from what it can read. The page names a command or the number of an action it was shown; the host owns every action.
-// Views only read. A key or a command goes to the session only on the user's click of a button that says what it does.
+// Nothing is written and no key or command goes to the session except on the user's click of a row or button that says what it does; the
+// editable views (command-views/, docs/command-views.md) ask first for a change that lets code run or widens permissions.
 const path = require('path');
 const os = require('os');
 const vscode = require('vscode');
@@ -14,10 +15,18 @@ const { route } = require('../core/command-routes');
 const { classify, CLASS } = require('../core/input-commands');
 const { firstLine } = require('../core/rewind-screen');
 const capabilities = require('../core/cli-capabilities');
-const { copy, COPY } = require('../core/panel-copy');
+const { copy } = require('../core/panel-copy');
 const { shortTime, fullTime } = require('../core/chat-history');
 const { isTrusted } = require('./cli');
 const { revealFolder } = require('./reveal-folder');
+const { CommandEdits } = require('./command-edits');
+const { skillsView } = require('./command-views/skills');
+const { pluginsView } = require('./command-views/plugins');
+const { sandboxView } = require('./command-views/sandbox');
+const { permissionsView } = require('./command-views/permissions');
+const { mcpView } = require('./command-views/mcp');
+const { configView } = require('./command-views/config');
+const { hooksView } = require('./command-views/hooks');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -27,20 +36,17 @@ const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']
 /** The name and glyph of each view (command-view.js draws only glyphs it knows). */
 const META = Object.freeze({
   rewind: ['rewind', 'cv-rewind'], mcp: ['mcp', 'cv-plug'], hooks: ['hooks', 'cv-hook'], config: ['config', 'cv-sliders'], permissions: ['permissions', 'shield-check'],
+  skills: ['skills', 'lightbulb'], plugin: ['plugin', 'tools'], sandbox: ['sandbox', 'cv-lock'],
   usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'],
   fast: ['fast', 'cv-forward'], copy: ['copy', 'copy'], context: ['context', 'cv-gauge'], terminal: ['terminal', 'terminal'],
 });
 /** A view that is not drawn this long after the command shows its frame with placeholder rows meanwhile (ms). */
 const LOADING_AFTER_MS = 150;
-const TONES = Object.freeze({ allow: 'ok', ask: 'warn', deny: 'error' });
-const APPROVAL_TONES = Object.freeze({ approved: 'ok', rejected: 'error', pending: 'warn' });
 
 const short = (file, home = os.homedir()) => (file === home || file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
 const tokens = (n) => (n >= 1000000 && n % 100000 === 0 ? `${n / 1000000}m` : `${Math.round(n / 1000)}k`);
 const cut = (text) => String(text).slice(0, SHOWN_CHARS);
 const metaOf = (view) => (META[view] ? { heading: copy(`cmd.title.${META[view][0]}`), icon: META[view][1] } : {});
-/** A permission mode by its name in the panel, or as the file writes it when the panel has no name for it. */
-const modeName = (mode) => (Object.prototype.hasOwnProperty.call(COPY, `mode.${mode}`) ? copy(`mode.${mode}`) : mode);
 /** The scope of a settings file as a badge of a row. */
 const scopeChip = (scope) => ({ text: copy(`cmd.scope.short.${scope}`), tone: 'scope' });
 /** The context row: the figures as text, and the meter the page draws from them. */
@@ -51,10 +57,12 @@ const contextRow = (usage) => (usage
 class PanelCommands {
   /**
    * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog) and
-   * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can.
+   * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can. `claudePath()` is the CLI
+   * the editable views run (`run` a seam for host.run).
    */
-  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined }) {
+  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, run }) {
     Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges });
+    this.edits = new CommandEdits({ commands: this, claudePath, ...(run ? { run } : {}) });
     this.views = new WeakMap();
     this.seq = 0;
   }
@@ -125,33 +133,50 @@ class PanelCommands {
   }
 
   /**
-   * Post the view of `/name`: `{ note?, sections?, buttons?, heading?, icon?, tone? }`, where a row or a button may carry a `run` that the host
-   * keeps. `seq` is the number a loading frame of the same view already showed.
+   * Post the view of `/name`: `{ note?, sections?, buttons?, heading?, icon?, tone?, input? }`, where a row or a button may carry a `run` (an
+   * action that closes the view) or a `go(text)` (the next step, drawn in the open view: it resolves the next body), both kept by the host.
+   * `seq` is the number a loading frame of the same view already showed.
    */
-  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone }, seq) {
+  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone, input }, seq) {
     const actions = [];
     const keep = (thing) => {
-      const { run, ...shown } = thing;
-      if (!run) return shown;
-      actions.push(run);
-      return { ...shown, action: actions.length - 1 };
+      const { run, go, ...shown } = thing;
+      if (!run && !go) return shown;
+      actions.push(go ? { go } : { run });
+      return { ...shown, action: actions.length - 1, ...(go ? { next: true } : {}) };
     };
     if (seq === undefined) this.seq += 1;
     const id = seq === undefined ? this.seq : seq;
     const message = {
       seq: id, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep),
-      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}),
+      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(input ? { input } : {}),
     };
-    this.views.set(entry, { seq: id, actions });
+    this.views.set(entry, { seq: id, actions, name, meta: { heading, icon } });
     this.post(entry, protocol.message('command.view', message));
   }
 
-  /** A click on a row or button of the view on the page: only one the host put there, and only once per view. */
-  async act(entry, { seq, id }) {
+  /**
+   * A click on a row or button of the view on the page: only one the host put there, and only once per view. A `go` step draws its result in the
+   * same view (same number, so a view the user closed meanwhile stays closed); one that fails draws the failure there.
+   */
+  async act(entry, { seq, id, text }) {
     const view = this.views.get(entry);
     if (!view || view.seq !== seq || !view.actions[id]) return;
     this.views.delete(entry);
-    await view.actions[id]();
+    const { run, go } = view.actions[id];
+    if (run) {
+      await run();
+      return;
+    }
+    let body;
+    try {
+      body = await go(typeof text === 'string' ? text : '');
+    } catch {
+      body = { note: copy('cmd.failed', { command: `/${view.name}` }), tone: 'error', buttons: [] };
+    }
+    // Another command was opened meanwhile: this step is not drawn over it.
+    if (this.seq !== seq) return;
+    this.show(entry, view.name, { ...view.meta, ...body }, seq);
   }
 
   /** Show the terminal, then type the command into it: the user asked for exactly that. */
@@ -280,28 +305,21 @@ class PanelCommands {
     return { note: copy(rows.length ? 'cmd.help.note' : 'cmd.help.none'), sections: [{ rows }] };
   }
 
-  async permissions(entry) {
-    const at = await this.folder(entry);
-    const files = await data.settingsFiles(at);
-    const { rules, modes } = data.permissionsOf(files);
-    const { mode } = this.facts(entry);
-    const now = [
-      { label: copy('cmd.mode'), value: mode ? copy(`mode.${mode}`) : copy('cmd.unknown'), icon: 'shield-check' },
-      ...modes.map((m) => ({ label: copy('cmd.permissions.default', { scope: copy(`cmd.scope.${m.scope}`) }), value: modeName(m.mode) })),
-    ];
-    const sections = ['allow', 'ask', 'deny'].map((kind) => ({
-      heading: copy(`cmd.permissions.${kind}`), tone: TONES[kind], rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)] })),
-    }));
-    const started = !this.starting(entry);
-    return {
-      note: copy(rules.length ? 'cmd.permissions.note' : 'cmd.permissions.none'),
-      sections: [{ rows: now }, await this.dirsSection(entry, at.cwd), ...sections],
-      buttons: [
-        started ? { label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) } : undefined,
-        started && this.canPickFolder(entry) ? { label: copy('cmd.permissions.addDir'), run: () => this.pickFolder(entry) } : undefined,
-        ...this.openButtons(entry, at, files),
-      ],
-    };
+  permissions(entry) {
+    return permissionsView({ commands: this, edits: this.edits }, entry);
+  }
+
+  skills(entry) {
+    return skillsView(this.edits, entry);
+  }
+
+  plugin(entry) {
+    return pluginsView({ commands: this, edits: this.edits }, entry);
+  }
+
+  /** `sandboxProbe` (`{ platform, find }`) is a test seam for the platform and the program lookup. */
+  sandbox(entry) {
+    return sandboxView({ commands: this, edits: this.edits }, entry, this.sandboxProbe);
   }
 
   async memory(entry) {
@@ -311,33 +329,19 @@ class PanelCommands {
     return { note: copy(rows.length ? 'cmd.memory.note' : 'cmd.memory.none'), sections: [{ rows }] };
   }
 
-  async mcp(entry) {
-    const at = await this.folder(entry);
-    const servers = await data.mcpServers({ ...at, files: await data.settingsFiles(at) });
-    const rows = servers.map((s) => ({
-      label: s.name, hint: s.target, icon: s.transport === 'stdio' ? 'cv-server' : 'globe',
-      chips: [{ text: s.transport }, ...(s.approval ? [{ text: copy(`cmd.mcp.${s.approval}`), tone: APPROVAL_TONES[s.approval] }] : []), scopeChip(s.scope)],
-    }));
-    return { note: copy(rows.length ? 'cmd.mcp.note' : 'cmd.mcp.none'), sections: [{ rows }], buttons: [this.inTerminal(entry, 'mcp', 'cmd.mcp.open')] };
+  mcp(entry) {
+    return mcpView({ commands: this, edits: this.edits }, entry);
   }
 
-  async hooks(entry) {
-    const at = await this.folder(entry);
-    const files = await data.settingsFiles(at);
-    const rows = data.hooksOf(files).map((h) => ({ label: h.event, hint: h.matcher, icon: 'cv-hook', chips: [...h.types.map((type) => ({ text: type })), scopeChip(h.scope)] }));
-    return { note: copy(rows.length ? 'cmd.hooks.note' : 'cmd.hooks.none'), sections: [{ rows }], buttons: this.openButtons(entry, at, files) };
+  hooks(entry) {
+    return hooksView({ commands: this, edits: this.edits }, entry);
   }
 
-  async config(entry) {
-    const at = await this.folder(entry);
-    const files = await data.settingsFiles(at);
-    const hidden = { text: copy('cmd.config.hidden'), icon: 'cv-lock', tone: 'muted' };
-    const sections = data.configOf(files).map(({ scope, keys }) => ({
-      heading: copy(`cmd.scope.${scope}`),
-      rows: keys ? keys.map(({ key, value }) => (value === null ? { label: key, mono: true, chips: [hidden] } : { label: key, mono: true, value })) : [{ label: copy('cmd.config.unreadable'), icon: 'error', tone: 'error' }],
-    }));
-    return { note: copy(files.length ? 'cmd.config.note' : 'cmd.config.none'), sections, buttons: this.openButtons(entry, at, files) };
+
+  config(entry) {
+    return configView({ commands: this, edits: this.edits }, entry);
   }
+
 }
 
 module.exports = { PanelCommands };

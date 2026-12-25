@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Chat panel: `/skills`, `/plugin` (also `/plugins` and `/marketplace`) and `/sandbox` open a view in the panel instead of only offering the terminal. `/skills` lists personal and project skills and sets who sees each one (On, Name only, User only, Off) in the local settings file. `/plugin` lists installed and built-in plugins and your marketplaces, turns a plugin on or off, uninstalls it, installs one found by a search of every marketplace at the scope you pick, adds or removes a marketplace (each one `claude plugin` call), and types `/reload-plugins`. `/sandbox` shows the mode and strict mode in effect and the file that decides each, the excluded commands, allowed hosts and writable folders, and on Linux whether bubblewrap and socat are installed, and saves a mode or strict-mode pick in the local settings file, as `/sandbox` does.
+- Design and per-command limits of these views: `docs/command-views.md`.
+
+### Changed
+
+- Chat panel: `/permissions`, `/mcp` and `/config` can now change what they show. `/permissions` adds an allow, ask or deny rule to user, project or local settings and removes one. `/mcp` turns a server on or off and reconnects it (`/mcp enable|disable|reconnect` typed into the session), approves or rejects a project server, removes a server and adds an HTTP server (`claude mcp`), and shows which servers are off. `/config` lists the CLI's `/config` options with the value in effect and types `/config key=value` for a pick.
+- `/hooks` stays read only and now groups each hook's event, matcher and type by the settings file it comes from, with **Open** per file; it shows nothing of what a hook runs, which the file in the editor shows faithfully.
+- Every change in these views happens only on your click, only in a trusted workspace for a folder inside it, and one that lets code run, widens what runs without a question or takes a check away asks first, naming exactly what changes and in which file or command. A removal edits the file the entry was read from and is never reported as done when nothing changed. Server environment values, headers and tokens are never shown, and characters you cannot see are shown as `<U+XXXX>`.
+- The local settings file is read and written where the CLI keeps it since 2.1.211: `.claude/settings.local.json` at the root of the git repository (the main checkout for a worktree), not in the session's folder.
+
 ### Fixed
 
 - Removing a background row no longer loses the job's scratch files. **Dismiss**, **Remove All**, the chat panel's **Dismiss Background** and Familiar's own tidy-ups (after a hand-off to the chat panel, an empty chat's Remove, a move, Rename) run `claude rm`, which erases the job's folder, its `tmp/` files included. Familiar now moves those files to its trash first; **Restore Deleted Session…** lists them as "<name> (scratch files of job <id>)" and puts them back. A job with no files in `tmp/` makes no trash entry. When the files cannot be moved the job is not removed and the reason is shown; when `claude rm` fails or keeps the job, the files go back.

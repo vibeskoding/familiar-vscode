@@ -86,4 +86,12 @@ function supportsCacheTtl(version) {
   return true;
 }
 
-module.exports = { supportsCacheTtl, TESTED_CLI_VERSIONS, PROBE_TIMEOUT_MS, parseVersion, isTested, highestTested, isDrift, testedText, untestedNotice, errorClass, probeVersion };
+/** True when `version` is at least `[major, minor, patch]`; false for an unreadable or missing version. O(1). */
+function atLeast(version, from) {
+  const found = numbersOf(version);
+  if (!found) return false;
+  for (let i = 0; i < from.length; i += 1) if (found[i] !== from[i]) return found[i] > from[i];
+  return true;
+}
+
+module.exports = { atLeast, supportsCacheTtl, TESTED_CLI_VERSIONS, PROBE_TIMEOUT_MS, parseVersion, isTested, highestTested, isDrift, testedText, untestedNotice, errorClass, probeVersion };

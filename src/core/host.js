@@ -193,11 +193,15 @@ function failureText(err, stderr, timeoutMs, file) {
   return `the program exited with code ${err.code}`;
 }
 
-/** The error `run` rejects with: `.code` is 'ENOENT', 'ETIMEDOUT' or the exit code; the message is stderr cut to 2 KB. */
-function runError(err, stderr, timeoutMs, file) {
+/**
+ * The error `run` rejects with: `.code` is 'ENOENT', 'ETIMEDOUT' or the exit code; the message is stderr cut to 2 KB; `.stdout` is what the program
+ * printed before it failed (a CLI that reports a failure as JSON on stdout, such as `claude plugin ... --json`), bounded like a success.
+ */
+function runError(err, stderr, timeoutMs, file, stdout = '') {
   const timedOut = err.killed === true && Boolean(err.signal) && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
   const out = new Error(failureText(err, stderr, timeoutMs, file).slice(0, MAX_ERROR_CHARS));
   out.code = timedOut ? 'ETIMEDOUT' : err.code;
+  out.stdout = String(stdout || '');
   return out;
 }
 
@@ -249,7 +253,7 @@ async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = M
   const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, signal, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     cp.execFile(plan.file, plan.args, options, (err, stdout, stderr) => {
-      if (err) reject(runError(err, stderr, timeoutMs, plan.file));
+      if (err) reject(runError(err, stderr, timeoutMs, plan.file, stdout));
       else resolve(String(stdout));
     });
   });
@@ -300,7 +304,7 @@ function runInGroup(plan, options, timeoutMs) {
       killGroup('SIGTERM');
       if (failure) return reject(Object.assign(new Error((failure.code === 'ETIMEDOUT' ? failure.message : String(stderr.trim() || failure.message)).slice(0, MAX_ERROR_CHARS)), { code: failure.code }));
       if (err) return reject(runError(err, stderr, timeoutMs, plan.file));
-      if (code !== 0) return reject(runError(Object.assign(new Error('exit'), { code }), stderr, timeoutMs, plan.file));
+      if (code !== 0) return reject(runError(Object.assign(new Error('exit'), { code }), stderr, timeoutMs, plan.file, Buffer.concat(chunks).toString('utf8')));
       return resolve(Buffer.concat(chunks).toString('utf8'));
     };
     child.on('error', (err) => finish(undefined, err));

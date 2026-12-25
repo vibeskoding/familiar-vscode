@@ -91,7 +91,7 @@
   const PANEL_COMMANDS = ['model', 'effort', 'focus', 'export', 'tasks'];
   /** Commands the host answers with a control or a view of the panel (src/core/command-routes.js ROUTED): typed alone they are never sent. */
   const HOST_COMMANDS = ['rewind', 'checkpoint', 'undo', 'autocompact', 'fast', 'resume', 'continue', 'agents', 'bashes', 'context', 'diff', 'add-dir',
-    'usage', 'cost', 'stats', 'status', 'help', 'permissions', 'allowed-tools', 'memory', 'mcp', 'hooks', 'config', 'settings', 'copy',
+    'usage', 'cost', 'stats', 'status', 'help', 'permissions', 'allowed-tools', 'memory', 'mcp', 'hooks', 'config', 'settings', 'copy', 'marketplace',
     'login', 'logout', 'upgrade', 'passes', 'usage-credits', 'privacy-settings', 'rate-limit-options',
     'ide', 'install-github-app', 'install-slack-app', 'terminal-setup', 'chrome', 'desktop', 'app', 'mobile', 'ios', 'android', 'web-setup', 'setup-bedrock', 'setup-vertex',
     'theme', 'color', 'tui', 'scroll-speed', 'vim', 'voice', 'keybindings',

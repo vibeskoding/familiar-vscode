@@ -14,6 +14,9 @@ const { redactReport } = require('../core/redact');
 
 /** One line of what the CLI said, with anything that looks like a secret masked. */
 const said = (value) => redactReport(String(value || '').split('\n')[0]).slice(0, 300);
+/** Every line of what the CLI said, joined, masked like `said`: a message that lists what else it acted on (a plugin's dependencies) keeps them. */
+const SAID_ALL_CHARS = 1500;
+const saidAll = (value) => redactReport(String(value || '').split('\n').map((line) => line.trim()).filter(Boolean).join(' ')).slice(0, SAID_ALL_CHARS);
 
 /** A CLI subcommand that reads gets this long; one that installs or downloads gets INSTALL_TIMEOUT_MS. */
 const READ_TIMEOUT_MS = 60000;
@@ -159,4 +162,4 @@ class CommandEdits {
   }
 }
 
-module.exports = { CommandEdits, lastJson, said, short, READ_TIMEOUT_MS, INSTALL_TIMEOUT_MS };
+module.exports = { CommandEdits, lastJson, said, saidAll, short, READ_TIMEOUT_MS, INSTALL_TIMEOUT_MS };

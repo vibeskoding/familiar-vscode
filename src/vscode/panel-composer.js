@@ -1105,7 +1105,8 @@ class PanelComposer {
     const composer = this.state(entry);
     const since = composer.handOvers;
     const found = await this.continuationFor(entry, { maxAgeMs: 0 });
-    if (found.blocked || found.held) return undefined;
+    // The tab may show another session by now: continuing it would continue that one, not the session the message was written to.
+    if (found.blocked || found.held || entry.state.sessionId !== sessionId) return undefined;
     // Not running: continued first. Running again (a message sent meanwhile continued it, also while this looked): written to as it is.
     const outcome = found.continues && composer.handOvers === since ? await this.continueHere(entry) : { ok: true };
     if (!outcome.ok) {

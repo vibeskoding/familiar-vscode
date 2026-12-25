@@ -23,14 +23,17 @@ async function list(cv, entry, saved, tone) {
     ...(at.writable ? { go: () => detail(cv, entry, h, Boolean(h.key) && edits.writes(at, h.scope, h.file)) } : {}),
   }));
   const state = { label: copy('hooks.all'), value: copy(off.off ? 'hooks.all.off' : 'hooks.all.on'), hint: off.scope ? copy(`cmd.scope.${off.scope}`) : copy('hooks.all.default'), icon: 'cv-hook' };
+  // Turning hooks on lets every hook run again; turning them off removes the ones that check or block actions. Both ask, unless the local file
+  // already holds the value (then nothing changes).
   const toggle = (on) => {
     const pairs = [[['disableAllHooks'], !on]];
+    const key = on ? 'hooks.turnOn' : 'hooks.turnOff';
     return {
-      label: copy(on ? 'hooks.turnOn' : 'hooks.turnOff'),
+      label: copy(key),
       go: async () => {
         const apply = () => edits.save(at, 'local', (json) => setIn(json, ['disableAllHooks'], !on), (note, t) => list(cv, entry, note, t), () => list(cv, entry));
-        if (!on || edits.holds(at, files, 'local', pairs)) return apply();
-        return edits.confirm({ change: copy('hooks.turnOn.what'), where: { file: edits.fileOf(at, 'local') }, label: copy('hooks.turnOn'), apply, back: () => list(cv, entry) });
+        if (edits.holds(at, files, 'local', pairs)) return apply();
+        return edits.confirm({ change: copy(`${key}.what`), where: { file: edits.fileOf(at, 'local') }, label: copy(key), apply, back: () => list(cv, entry) });
       },
     };
   };
@@ -44,19 +47,25 @@ async function list(cv, entry, saved, tone) {
   };
 }
 
-/** One hook: what it runs as text, where it is, and Remove when its file is one a change writes and its event is plain. */
+/**
+ * One hook: what it runs, field by field as its type says, where it is, and Remove when its file is one a change writes and its event is plain.
+ * Removing a hook can take away a check, so it asks first; the entry removed must still be exactly the one shown (its hash).
+ */
 function detail(cv, entry, h, removable) {
   const back = () => list(cv, entry);
+  const here = () => detail(cv, entry, h, removable);
   const remove = async () => {
     const { edits } = cv;
     const at = await edits.place(entry);
     const edit = (json) => removeHook(json, h.key, h.group, h.index, hooks.still(h));
-    return edits.save(at, h.scope, edit, (note, tone) => list(cv, entry, note, tone), () => detail(cv, entry, h, removable), { from: h.file, removal: true });
+    const apply = () => edits.save(at, h.scope, edit, (note, tone) => list(cv, entry, note, tone), here, { from: h.file, removal: true });
+    const what = copy(h.matcher ? 'hooks.remove.what' : 'hooks.remove.whatAll', { event: h.event, matcher: h.matcher, runs: h.runs || copy('hooks.nothing') });
+    return edits.confirm({ change: what, where: { file: short(h.file) }, label: copy('hooks.remove'), apply, back: here });
   };
   return {
     note: copy('hooks.detail'),
     sections: [{ heading: h.event, rows: [
-      { label: h.runs || copy('hooks.nothing'), mono: true, icon: 'terminal' },
+      ...(h.fields.length ? h.fields.map((f) => ({ label: f.value || copy('hooks.nothing'), hint: f.name, mono: true, icon: 'terminal' })) : [{ label: copy('hooks.nothing'), icon: 'terminal' }]),
       ...(h.matcher ? [{ label: copy('hooks.matcher'), value: h.matcher, monoValue: true }] : []),
       { label: copy('hooks.type'), value: h.type },
       { label: copy('ce.confirm.file'), value: short(h.file), monoValue: true },

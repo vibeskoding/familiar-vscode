@@ -85,7 +85,7 @@ function addHook(json, event, matcher, command) {
 function removeHook(json, event, group, hook, still) {
   const groups = getIn(json, ['hooks', event]);
   const handlers = Array.isArray(groups) && isObject(groups[group]) && Array.isArray(groups[group].hooks) ? groups[group].hooks : undefined;
-  if (!handlers || hook < 0 || hook >= handlers.length || !still(handlers[hook])) return undefined;
+  if (!handlers || hook < 0 || hook >= handlers.length || !still(handlers[hook], groups[group])) return undefined;
   const left = handlers.filter((_, i) => i !== hook);
   const nextGroups = left.length ? groups.map((g, i) => (i === group ? { ...g, hooks: left } : g)) : groups.filter((_, i) => i !== group);
   return editAt(json, ['hooks'], (hooks) => {

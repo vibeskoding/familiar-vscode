@@ -36,6 +36,7 @@ test('/hooks: every hook with type and file; the detail shows what it runs with 
     const detail = await s.click((x) => x.label === 'PreToolUse' && Number.isInteger(x.action));
     assert.equal(detail.sections[0].rows[0].label, 'notify --token [redacted]');
     await s.click('Remove hook');
+    await s.click((x) => x.primary === true);
     assert.deepEqual(readJson(userFile(s)).hooks.PreToolUse, [{ matcher: 'Bash', hooks: [{ type: 'command', command: './check.sh <b>x</b>' }] }]);
     assert.match(s.view().note, /^Saved in/);
   } finally {
@@ -66,12 +67,13 @@ test('/hooks: Add asks first, naming the event, matcher, command and file, and w
   }
 });
 
-test('/hooks: turning all hooks off writes the local file at once; turning them on asks unless the local file already holds it', async () => {
+test('/hooks: turning all hooks off and on both ask, then write the local file', async () => {
   const s = setup({ files: { 'config/settings.json': HOOKS } });
   try {
     await s.commands.run(s.entry, 'hooks');
     assert.equal(s.view().sections[0].rows[0].value, 'On');
-    const off = await s.click('Turn hooks off');
+    await s.click('Turn hooks off');
+    const off = await s.click((x) => x.primary === true);
     assert.deepEqual(readJson(localFile(s)), { disableAllHooks: true });
     assert.equal(off.sections[0].rows[0].value, 'All off');
     const ask = await s.click('Turn hooks on');
@@ -84,16 +86,16 @@ test('/hooks: turning all hooks off writes the local file at once; turning them 
 });
 
 test('/hooks: a hook under an event key that is not plain, or in a file a change does not write, has no Remove; a gone hook is not reported removed', async () => {
-  const s = setup({ files: { 'config/settings.json': { hooks: { 'Pre​ToolUse': [{ hooks: [{ type: 'command', command: 'x' }] }], PreToolUse: [{ hooks: [{ type: 'command', command: 'x' }] }] } } } });
+  const s = setup({ files: { 'config/settings.json': { hooks: { 'Pre\u200bToolUse': [{ hooks: [{ type: 'command', command: 'x' }] }], PreToolUse: [{ hooks: [{ type: 'command', command: 'x' }] }] } } } });
   try {
     await s.commands.run(s.entry, 'hooks');
-    const odd = await s.click((x) => x.label === 'PreToolUse' && Number.isInteger(x.action));
-    assert.ok(!odd.buttons.some((b) => b.label === 'Remove hook'), 'the event with an invisible character');
+    const odd = await s.click('Pre<U+200B>ToolUse');
+    assert.ok(!odd.buttons.some((b) => b.label === 'Remove hook'), 'the event with an invisible character, shown as a mark');
     await s.click('Back');
-    const rows = s.view().sections[1].rows.filter((r) => Number.isInteger(r.action));
-    await s.click((x) => x === rows[1]);
+    await s.click('PreToolUse');
     fs.writeFileSync(userFile(s), JSON.stringify({ hooks: {} }));
-    const gone = await s.click('Remove hook');
+    await s.click('Remove hook');
+    const gone = await s.click((x) => x.primary === true);
     assert.equal(gone.tone, 'error');
     assert.match(gone.note, /was not removed/);
   } finally {
@@ -115,7 +117,8 @@ test('/hooks: an untrusted folder lists user hooks with no action; a local file 
   const bad = setup({ files: { 'work/.claude/settings.local.json': '{ broken' } });
   try {
     await bad.commands.run(bad.entry, 'hooks');
-    const v = await bad.click('Turn hooks off');
+    await bad.click('Turn hooks off');
+    const v = await bad.click((x) => x.primary === true);
     assert.equal(v.tone, 'error');
     assert.equal(fs.readFileSync(localFile(bad), 'utf8'), '{ broken');
   } finally {

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- A Monitor that expired no longer counts as a background task for days: the chat panel said "3 background tasks running" with ages of 24 to 54 hours, and Stop, Move and hand-off refused the session for them, although nothing ran. A Monitor's notices carry no status, so its expiry notice was never read as its end. Now a Monitor that is not persistent ends with its expiry notice when that notice comes at or after its deadline (its start plus its timeout), in the session's transcript or its sub-agent's file; its row reads done, with its run time up to the expiry. A notice before the deadline (a watched command can print the same line), a persistent Monitor, or one without a deadline still counts, so a session that may still run work is never stopped.
+
 ## [2.0.1] - 2026-12-25
 
 Copy link, a more compact and consistent chat panel, auto-compact controls, and fixes for stuck messages, duplicate tabs and notices, Esc, and Delete.

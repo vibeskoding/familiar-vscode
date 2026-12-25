@@ -468,6 +468,44 @@ test('the commands of a stopped or failed sub-agent died with it; a Monitor coun
   assert.equal(await tasks.pendingBackgroundWork(transcript([use('toolu_mon', 'Monitor', {}), reply('toolu_mon', { taskId: 'bmon' }), queued('bmon', 'completed')])), 0);
 });
 
+// A Monitor's notices carry no <status>: it ends by its expiry notice (CLI 2.1.3xx, seen 2026-12-25 on three Monitors of finished sub-agents).
+const MON_START = Date.parse('2026-12-23T17:33:52.000Z');
+const MON_MS = 25 * 60 * 1000;
+const isoAt = (ms) => new Date(MON_START + ms).toISOString();
+const monitorLaunch = (taskId, { at = 0, timeoutMs = MON_MS, persistent = false, name = 'Monitor', stamp = true } = {}) => [
+  { ...use(`toolu_${taskId}`, name, { command: 'tail -f build.log', description: 'watch the build' }), isSidechain: true, ...(stamp ? { timestamp: isoAt(at) } : {}) },
+  { ...reply(`toolu_${taskId}`, { taskId, timeoutMs, persistent }), isSidechain: true, ...(stamp ? { timestamp: isoAt(at + 20) } : {}) },
+];
+const expiryText = (taskId) => `<task-notification>\n<task-id>${taskId}</task-id>\n<summary>Monitor event: "watch the build"</summary>\n<event>[Monitor expired after 25m with 8 events delivered. Re-arm it if you still need the watch.]</event>\n</task-notification>`;
+const expiryQueued = (taskId, at) => ({ type: 'queue-operation', operation: 'enqueue', timestamp: isoAt(at), content: expiryText(taskId) });
+const expiryAttached = (taskId, at) => ({ type: 'attachment', isSidechain: true, timestamp: isoAt(at), attachment: { type: 'queued_command', prompt: expiryText(taskId) } });
+
+test('a Monitor of a finished sub-agent ends with its expiry notice at its deadline, in either file; before it, it still counts', async () => {
+  const file = transcript([agentLaunch('agentM'), delivered('agentM', 'completed')]);
+  sideWrite(file, 'agentM', monitorLaunch('bmon1'));
+  assert.equal(await tasks.pendingBackgroundWork(file), 1, 'no notice yet: the Monitor may run');
+  fs.appendFileSync(sideFile(file, 'agentM'), `${JSON.stringify(expiryAttached('bmon1', MON_MS - 50))}\n`);
+  assert.equal(await tasks.pendingBackgroundWork(file), 0, 'expired 50 ms before start + timeoutMs, as logged by the CLI');
+  const mainOnly = transcript([agentLaunch('agentM'), delivered('agentM', 'completed'), expiryQueued('bmon2', MON_MS + 60000)]);
+  sideWrite(mainOnly, 'agentM', monitorLaunch('bmon2'));
+  assert.equal(await tasks.pendingBackgroundWork(mainOnly), 0, 'the notice queued in the main transcript ends it too');
+  assert.equal(tasks.canStopSafely(idleRow, 0).ok, true);
+});
+
+test('an expiry notice proves no end for a Monitor that may still run: too early, persistent, no deadline or time, or not a Monitor', async () => {
+  const file = transcript([h.user('go'), expiryQueued('bearly', MON_MS / 2), expiryQueued('bpersist', MON_MS + 1000), expiryQueued('bnodeadline', MON_MS + 1000),
+    expiryQueued('bnotime', MON_MS + 1000), expiryQueued('bshell', MON_MS + 1000), expiryQueued('bslack', MON_MS - 3000)]);
+  sideWrite(file, 'agentL', [
+    ...monitorLaunch('bearly'), ...monitorLaunch('bpersist', { persistent: true }), ...monitorLaunch('bnodeadline', { timeoutMs: null }),
+    ...monitorLaunch('bnotime', { stamp: false }), ...monitorLaunch('bslack'),
+    { ...use('toolu_bshell', 'Bash', { command: 'tail -f build.log', run_in_background: true }), isSidechain: true, timestamp: isoAt(0) },
+    { ...reply('toolu_bshell', { backgroundTaskId: 'bshell', timeoutMs: MON_MS, persistent: false }), isSidechain: true, timestamp: isoAt(20) },
+  ]);
+  const pending = await tasks.pendingBackgroundWork(file);
+  assert.equal(pending, 6, 'every one of them is still counted');
+  assert.equal(tasks.canStopSafely(idleRow, pending).ok, false);
+});
+
 test('sub-agent work of an earlier process is history, and a sub-agent launch that cannot be read makes the count unknown', async () => {
   const file = transcript([h.user('go')]);
   sideWrite(file, 'a1', sideLaunch('bold', '2026-12-21T00:00:00.000Z'));

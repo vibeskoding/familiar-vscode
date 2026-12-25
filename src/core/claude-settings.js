@@ -134,6 +134,25 @@ async function unchanged(file, expected) {
   return now !== null && now === expected;
 }
 
+/** Windows refuses a rename over a file that another process has open at that moment (a reader, a scanner): these pass when it closes. */
+const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** The waits between the tries of one rename, about 0.6 s in all. */
+const RENAME_WAITS_MS = [10, 20, 40, 80, 160, 320];
+
+/** Rename `temp` over `file` while it still holds `expected`, trying again while it is busy. False when it changed meanwhile. O(tries). */
+async function renameOver(temp, file, expected) {
+  for (let i = 0; ; i += 1) {
+    if (!await unchanged(file, expected)) return false;
+    try {
+      await fs.promises.rename(temp, file);
+      return true;
+    } catch (err) {
+      if (!BUSY.has(err.code) || i >= RENAME_WAITS_MS.length) throw err;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_WAITS_MS[i]));
+    }
+  }
+}
+
 /**
  * Write `text` to `file` atomically: a temporary file in the same folder with the mode of the file, flushed to disk, then renamed over it. Another process (a
  * second window, the CLI) may have written since `expected` was read, so the file is compared again after the flush, immediately before the rename, which
@@ -153,11 +172,10 @@ async function replace(file, text, mode, expected) {
   }
   await handle.close();
   try {
-    if (!await unchanged(file, expected)) {
+    if (!await renameOver(temp, file, expected)) {
       await fs.promises.rm(temp, { force: true });
       return false;
     }
-    await fs.promises.rename(temp, file);
   } catch (err) {
     await fs.promises.rm(temp, { force: true }).catch(NOOP);
     throw err;

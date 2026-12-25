@@ -346,3 +346,42 @@ test('write: the spliced text must change only the key asked for: a nested key o
   assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: false }), { ok: false, reason: 'parse' });
   assert.equal(fs.readFileSync(file, 'utf8'), text);
 });
+
+/** Runs `fn` with a rename onto `file` that fails as Windows does while the file is open elsewhere, `times` times (`before(n)` runs at each). */
+async function busyRename(file, times, fn, before = () => {}) {
+  const real = fs.promises.rename;
+  let tries = 0;
+  fs.promises.rename = async (from, to) => {
+    if (to === file && tries < times) {
+      tries += 1;
+      before(tries);
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    }
+    return real(from, to);
+  };
+  try {
+    return await fn();
+  } finally {
+    fs.promises.rename = real;
+  }
+}
+
+test('write: a rename that Windows refuses for a moment is tried again; one that stays refused fails and leaves no temporary file', async () => {
+  const { config, file } = fresh('busy');
+  fs.writeFileSync(file, '{"model":"opus"}');
+  const passing = await busyRename(file, 2, () => settings.write({ configDir: config, key: KEY, value: true }));
+  assert.deepEqual(passing, { ok: true, changed: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', [KEY]: true });
+  const stuck = await busyRename(file, Infinity, () => settings.write({ configDir: config, key: KEY, value: false }));
+  assert.deepEqual(stuck, { ok: false, reason: 'write' });
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[KEY], true, 'the file is left as it was');
+  assert.deepEqual(fs.readdirSync(config).filter((n) => n.endsWith('.tmp')), []);
+});
+
+test('write: a file another process changed while the rename was refused is read again, not overwritten', async () => {
+  const { config, file } = fresh('busy-changed');
+  fs.writeFileSync(file, '{"model":"opus"}');
+  const out = await busyRename(file, 1, () => settings.write({ configDir: config, key: KEY, value: true }), () => fs.writeFileSync(file, '{"model":"haiku"}'));
+  assert.deepEqual(out, { ok: true, changed: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'haiku', [KEY]: true });
+});

@@ -18,7 +18,7 @@ empty, separate config folder (the real settings checksummed before and after).
 | Trusted folders only | No action is offered unless the workspace is trusted and the session's folder is inside one of its folders (`folderTrusted`); the view then says so on its note line and stays read-only |
 | Secrets stay out | MCP `env` and header values, URL paths and queries, plugin options and tokens never leave the host; hook commands and rules pass the report redaction (`redact.js`) |
 | A question shows all of what it allows, or is not asked | A confirmation that lets code run or widens what runs shows every value it acts on exactly as written, each row whole (never clamped, spaces kept); a permission rule that is not printable ASCII or would be masked is changed in its settings file instead (`command-data.js` `shownExactly`) |
-| The CLI's own dialog for two grants | Approving a project MCP server and turning on sandbox auto-allow are never done by the panel (owner, 2026-12-25): their buttons open the session's terminal on `/mcp` or `/sandbox` (`PanelCommands.inTerminal`, as Manage in a terminal does), where the CLI's dialog confirms them. The panel writes no `enabledMcpjsonServers`, `enableAllProjectMcpServers` or `autoAllowBashIfSandboxed: true` |
+| The CLI's own dialog for two grants | Approving a project MCP server and turning on sandbox auto-allow are never done by the panel (owner, 2026-12-25): Approve opens the plain CLI in a new terminal in the session's folder (`PanelCommands.cliButton`), which asks to approve a pending server; Auto-allow types `/sandbox` into the session (`PanelCommands.inTerminal`, as Manage in a terminal does), whose screen shows the terminal and picks the mode (sandboxing.md: run `/sandbox` and choose a sandbox mode). The panel writes no `enabledMcpjsonServers`, `enableAllProjectMcpServers` or `autoAllowBashIfSandboxed: true` |
 | Hidden characters are shown | Every value read from a file or listing marks controls, format, line-separator and default-ignorable characters (Unicode properties, `text.js` `showHidden`) as `<U+XXXX>` before it is masked, so the text shown is the text there; prose keeps an emoji's variation selector; a typed rule may not hold them |
 | CLI calls | `host.run(file, [args])`, never a shell; every call has a timeout and runs in its own process group; `--json` results are parsed from the last line |
 | Settings writes | `claude-settings.js` `edit`: one writer per file, atomic replace, compared again before the rename; the user file gets a copy on its first write (`.familiar-bak`, never replaced), a project or local file none (it would sit in the working tree, where it can be committed); a link, a file that is not plain JSON, a file over 1 MB, or a `.claude` folder that is a link is refused, never repaired |
@@ -74,10 +74,13 @@ session; removing a directory.
 ### /mcp
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| Servers of user, local and project scope with transport, host or program name, approval, enabled state | Enable, disable, reconnect; reject a project server; remove a server; add an HTTP server. Approve opens `/mcp` in the session's terminal | `/mcp enable\|disable\|reconnect <name>` typed into the session; `disabledMcpjsonServers` in the local settings file; `claude mcp remove <name> --scope <s>`; `claude mcp add --transport http --scope <s> <name> <url>` | Enable, remove, add |
+| Servers of user, local and project scope with transport, host or program name, approval, enabled state | Enable, disable, reconnect; reject a project server; remove a server; add an HTTP server. Approve opens the plain CLI in a new terminal in the session's folder | `/mcp enable\|disable\|reconnect <name>` typed into the session; `disabledMcpjsonServers` in the local settings file; `claude mcp remove <name> --scope <s>`; `claude mcp add --transport http --scope <s> <name> <url>` | Enable, remove, add |
 
-Approve is shown for a pending or rejected project server that no other file rejects; it opens the session's terminal on `/mcp`, where the CLI's
-own dialog shows the entry and approves it (owner, 2026-12-25). Reject narrows and is written to the local settings file at once.
+Approve is shown for a pending or rejected project server that no other file rejects. A pending server is approved by running `claude` in the
+project folder and approving when asked (mcp.md, "Server status", read 2026-12-25; `/mcp` does not approve it), so Approve opens a new terminal
+that runs the plain CLI in the session's folder (`Terminals.open` with no arguments: no prompt, no flag) and says: approve when asked, then `/exit`.
+For a server you rejected the line names `claude mcp reset-project-choices` (it resets your choices for all of the project's servers), which the
+panel never runs. Reject narrows and is written to the local settings file at once.
 
 Terminal-only: adding a stdio server or any server with `env` or headers (values are secrets and a command line), OAuth sign-in and
 clearing it, servers from plugins and from the account (the panel cannot read them).

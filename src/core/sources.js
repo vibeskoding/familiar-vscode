@@ -132,6 +132,8 @@ class AgentsSource {
 
   async listNow(startedAt = this.clock()) {
     const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
+    // The listing is as old as the CLI's answer: the process snapshot and the reads after it (seconds on Windows) must not make it look younger.
+    const answeredAt = this.clock();
     const [{ table, failed }, others] = await Promise.all([this.snapshotOf(raw), this.otherWindows()]);
     // A process query that failed leaves every row without its panel marks, which reads as "open in no panel": say that it is unknown.
     const marked = raw.map((s) => (failed ? { ...this.mark(s, table, others), panelUnknown: true } : this.mark(s, table, others)));
@@ -139,7 +141,7 @@ class AgentsSource {
     this.forgetJobsNotIn(rows);
     const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(s)))));
     this.forgetForksNotIn(result);
-    this.last = { at: this.clock(), startedAt, rows: result };
+    this.last = { at: answeredAt, startedAt, rows: result };
     return result;
   }
 

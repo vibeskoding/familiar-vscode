@@ -9,7 +9,7 @@ const fs = require('fs');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage, panelTabs } = require('../lib/panel');
-const { BILLING, seed, basicConversation, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
+const { BILLING, seed, basicConversation, listedIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -48,8 +48,9 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     cliIdle(BILLING);
     if (patch) session.setAgent(BILLING.id, patch);
     // Familiar still holds the listing of reset(), where this session works: a tab opened on it starts the read-only attach that shows the
-    // reply being written, and "no attach at all" then fails for a session the test believes is idle.
-    await session.settle();
+    // reply being written, and "no attach at all" then fails for a session the test believes is idle. Two more listings started (the
+    // earlier wait) did not prove that one had ended with the new state: wait for the sidebar to draw it.
+    await listedIdle(BILLING);
     page = await PanelPage.open(BILLING);
     await page.composerReady('the composer');
   }
@@ -97,6 +98,7 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     await page.key('Enter');
     await waitFor('the paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
     assert.equal(attachedBytes(), PASTE(text.replace(/\n/g, CR)));
+    await page.delivered('the long message in the transcript, so it is not left pending for a later test of this session');
   });
 
   it('/exit closes this tab, writes nothing, stops and removes nothing, and the session stays in Background', async () => {

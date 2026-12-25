@@ -382,11 +382,21 @@ function longTranscript(turns) {
 }
 
 /** The entry at the top of the view and how far its top edge lies above the view's top edge. */
-const topOf = (page) => page.evaluate(`(() => {
+const TOP_OF = `() => {
   const view = document.getElementById('tx-scroller').getBoundingClientRect();
   const el = [...document.querySelectorAll('#tx-rows > .tx-item')].find((e) => e.getBoundingClientRect().bottom > view.top + 1);
   return el ? { i: Number(el.dataset.i), offset: Math.round(view.top - el.getBoundingClientRect().top) } : null;
-})()`);
+}`;
+const topOf = (page) => page.evaluate(`(${TOP_OF})()`);
+
+/** Polls `check()` in this process until it is truthy (10 s at most, then fails with `what`). */
+async function until(what, check, ms = 10000) {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
 
 test('D-1: scrolling away and a rebuilt page (a tab hidden and shown again) loses nothing: the same entry at the same offset, and the end stays the end', { skip }, async () => {
   const t = longTranscript(300);
@@ -396,8 +406,11 @@ test('D-1: scrolling away and a rebuilt page (a tab hidden and shown again) lose
   let scroll;
   try {
     await first.page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight * 0.4; return true; })()");
-    await first.page.waitFor('true');
-    await new Promise((r) => setTimeout(r, 700));
+    // Until the host has the position (the page reports it after the scroll settles), not a fixed 700 ms: a slow runner took longer (macOS CI).
+    await until('the host to know the scrolled position', async () => {
+      const known = first.stand.scroll;
+      return known && known.stick === false && known.anchor > 50 && (await first.page.saved()).scroll.anchor === known.anchor;
+    });
     await first.page.frames();
     await first.stand.idle();
     before = await topOf(first.page);
@@ -409,7 +422,10 @@ test('D-1: scrolling away and a rebuilt page (a tab hidden and shown again) lose
   }
   const second = await open(t, { height: 700, scroll });
   try {
-    await new Promise((r) => setTimeout(r, 500));
+    // The rebuilt page draws the saved entry at the top: waited for (bounded), not a fixed 500 ms. A page that never gets there fails on the
+    // asserts below, which say what it drew; the offset is checked after the frames.
+    await second.page.waitFor(`(${TOP_OF})() !== null && (${TOP_OF})().i === ${before.i}`, { what: `entry ${before.i} at the top of the rebuilt page` }).catch(() => undefined);
+    await second.page.frames();
     after = await topOf(second.page);
     assert.equal(after.i, before.i, 'the same entry is at the top');
     assert.ok(Math.abs(after.offset - before.offset) <= 2, `offset ${before.offset} vs ${after.offset}`);

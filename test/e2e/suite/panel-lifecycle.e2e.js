@@ -7,7 +7,7 @@ const fs = require('fs');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage, panelTabs, closePanels } = require('../lib/panel');
-const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachActivity } = require('../lib/panel-fixture');
+const { LOGIN, BILLING, seed, basicConversation, makeIdle, listedIdle, frames, attachActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -50,6 +50,7 @@ describe('Chat panel: closing the panel keeps the session running (E2, E4)', nee
   it('closing the tab after a message was sent through it leaves the job as the message left it, and a new tab shows the same conversation', async () => {
     seed(BILLING, basicConversation);
     makeIdle(BILLING);
+    await listedIdle(BILLING);
     page = await PanelPage.open(BILLING);
     await page.composerReady('the composer to know the session is live');
     await page.setText('Keep going');

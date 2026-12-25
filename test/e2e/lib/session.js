@@ -310,8 +310,12 @@ async function withoutPolling(action) {
 
 /** Saves a screenshot of the window as `<run folder>/<name>.png`, the first thing to look at when a test fails. */
 async function screenshot(name) {
+  const slug = name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  // The next reset() removes the attach log and the calls of this test are lost among the others: keep both beside the picture (CI uploads them).
+  const kept = { calls: callsSinceReset(), attachLog: attachLog() };
+  fs.writeFileSync(path.join(fixture.root, `${slug}.failed.json`), JSON.stringify(kept, null, 1));
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
-  fs.writeFileSync(path.join(fixture.root, `${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`), Buffer.from(data, 'base64'));
+  fs.writeFileSync(path.join(fixture.root, `${slug}.png`), Buffer.from(data, 'base64'));
 }
 
 const [LOGIN, BILLING, NOTES] = BACKGROUND;

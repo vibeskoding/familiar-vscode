@@ -383,15 +383,15 @@ class PanelComposer {
   /**
    * Looked at when a message is about to go out, so a footer read some seconds ago decides nothing: `{ continues }` when no job runs and
    * the session is to be continued first, `{ blocked }` when it cannot be, `{ held }` when a process outside has it, else `{}` (the job
-   * runs, or nothing here can continue one). One listing, the holder, and the reads of `resumePlan`.
+   * runs, or nothing here can continue one). One listing (`maxAgeMs` old at most), the holder, and the reads of `resumePlan`.
    */
-  async continuationFor(entry) {
+  async continuationFor(entry, { maxAgeMs = SEND_ROW_AGE_MS } = {}) {
     const { sessionId, cwd } = entry.state;
     if (!this.claudeHold || !sessionId || typeof this.input.agentRow !== 'function') return {};
     // A hand-over that runs is joined, even once its job is listed: a later message must not overtake the one that waits for it.
     if (this.state(entry).continuing) return { continues: true };
     let listed = true;
-    const row = await this.input.agentRow(sessionId, { maxAgeMs: SEND_ROW_AGE_MS }).catch(() => { listed = false; });
+    const row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => { listed = false; });
     if (row) return {};
     const holder = typeof this.input.holder === 'function' ? await this.input.holder(sessionId, { maxAgeMs: 0 }).catch(() => null) : null;
     const composer = this.state(entry);
@@ -1048,7 +1048,9 @@ class PanelComposer {
       this.queue.sending(entry, { id: msg.clientId, text: msg.text, files, named });
     }
     const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
-    const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
+    // An earlier message that found no job is being continued and sent again: this one goes after it.
+    if (composer.resending) await composer.resending;
+    const sending = this.sendOrContinue(entry, sessionId, full, msg.clientId);
     // The channel writes in the order it is called, so the next message may go now.
     turn.done();
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
@@ -1074,6 +1076,43 @@ class PanelComposer {
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);
+  }
+
+  /**
+   * `input.send`, called at once. When the channel finds no live job (`noLive`: it looks before it writes, so nothing was written), the job ended
+   * between the composer's look and the write: the session is looked at afresh, continued when it is not running, and the same message sent once
+   * more. One more try at most; a session that is blocked or held elsewhere, or a continuation that fails, keeps the noLive answer (the page gets
+   * its text back). Until the second try is called, `composer.resending` holds back the messages that come after (sendInTurn), so none overtakes
+   * it; a send that hangs holds back nothing. Resolves the channel's last result.
+   */
+  async sendOrContinue(entry, sessionId, full, clientId) {
+    const first = await this.input.send(sessionId, full, { clientId });
+    if (first.status !== 'noLive' || !this.active || entry.disposed) return first;
+    const composer = this.state(entry);
+    const step = this.sendAgain(entry, sessionId, full, clientId, composer.resending);
+    const gate = step.then(NOOP, NOOP);
+    composer.resending = gate;
+    const again = await step.catch(() => undefined);
+    if (composer.resending === gate) composer.resending = undefined;
+    if (!again) return first;
+    this.track();
+    return again.sending;
+  }
+
+  /** The second try of `sendOrContinue`, after `earlier` (a second try already under way): `{ sending }` once it is called, else undefined. */
+  async sendAgain(entry, sessionId, full, clientId, earlier) {
+    if (earlier) await earlier;
+    const composer = this.state(entry);
+    const since = composer.handOvers;
+    const found = await this.continuationFor(entry, { maxAgeMs: 0 });
+    if (found.blocked || found.held) return undefined;
+    // Not running: continued first. Running again (a message sent meanwhile continued it, also while this looked): written to as it is.
+    const outcome = found.continues && composer.handOvers === since ? await this.continueHere(entry) : { ok: true };
+    if (!outcome.ok) {
+      this.noteHeld(entry, outcome.reason);
+      return undefined;
+    }
+    return { sending: this.input.send(sessionId, full, { clientId }) };
   }
 
   /**
@@ -1103,7 +1142,8 @@ class PanelComposer {
     const ofPanel = Boolean(composer.facts && composer.facts.claudePanel) || composer.fromPanel;
     if (!ofPanel || composer.handOvers !== since) found = await this.continuationFor(entry);
     if (found.blocked || found.held) return { reason: found.held ? 'readonly' : found.blocked, handOver: false };
-    if (!found.continues) return undefined;
+    // A hand-over that ended while this looked (another message's) left the session running: it is not continued twice.
+    if (!found.continues || (composer.handOvers !== since && !composer.continuing)) return undefined;
     const outcome = await this.continueHere(entry);
     return outcome.ok ? undefined : { reason: outcome.reason, handOver: true };
   }

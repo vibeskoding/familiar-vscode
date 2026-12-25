@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const h = require('../core/helpers');
+const { waitFor } = require('./harness');
 const spoolAuth = require('../../src/core/spool-auth');
 const { loadKeys, loadKeysBounded, SECRET_NAME, KEYS_WAIT_MS } = require('../../src/vscode/hook-keys');
 
@@ -126,8 +127,11 @@ test('bounded: an answer that comes late, after the report, still delivers the k
   clock.fire();
   await done;
   assert.equal(got.unavailable.length, 1);
+  assert.equal(got.keys, undefined, 'nothing yet: the storage has not answered');
   release();
-  for (let i = 0; i < 400 && !got.keys; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  // The late answer takes and frees the lock file (thread-pool file operations): a count of event-loop turns is no bound for that on a loaded
+  // machine (CI 2026-12-25: 400 turns ran out before the keys came). Waited for by time instead, with the slowest runner's bound.
+  await waitFor(() => got.keys, 'the late keys');
   assert.ok(spoolAuth.isPublicKey(got.keys.publicKey), 'the late answer turns the cards on');
 });
 

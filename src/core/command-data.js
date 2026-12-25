@@ -9,7 +9,7 @@ const path = require('path');
 const settings = require('./claude-settings');
 const { filesWithin } = require('./safe-path');
 const crypto = require('crypto');
-const { redactReport } = require('./redact');
+const { redactReport, HIDDEN: SECRET_MARK } = require('./redact');
 const { showHidden } = require('./text');
 
 /** The CLI's state file holds every project it saw, so it is far larger than a settings file. */
@@ -103,24 +103,49 @@ function hooksOf(files) {
 }
 
 /** Where a server runs, without anything that can carry a secret: the program's file name, or the host of its address. */
-function serverOf(name, raw, scope) {
+/** A program path or name as a stdio entry names it: no space, no `=`, no quote. */
+const PROGRAM_PATH = /^[A-Za-z0-9_@%+:,./~\\-]{1,4096}$/;
+
+/** The transports a `url` entry may declare (mcp.md, read 2026-12-25; `streamable-http` is an alias of `http`). */
+const REMOTE = Object.freeze({ http: 'http', 'streamable-http': 'http', sse: 'sse', ws: 'ws' });
+
+/**
+ * A server entry as the CLI reads it (mcp.md, read 2026-12-25): no `type`, or `stdio`, is a stdio server that runs `command`; `http` (or
+ * `streamable-http`), `sse` and `ws` connect to `url`. `{ transport, target, program, args, ambiguous }`: `target` is the program's file name or
+ * the address's host, `program` the whole command as text (hidden characters marked), `args` how many arguments it gets. An entry the CLI would skip or
+ * could read two ways (a `url` with no type, fields of the other transport, an unknown type, nothing to run) is `ambiguous`: it gets no Approve.
+ */
+function resolveServer(raw) {
   const entry = isObject(raw) ? raw : {};
-  const transport = typeof entry.type === 'string' && PROGRAM.test(entry.type) ? entry.type : typeof entry.url === 'string' ? 'http' : 'stdio';
-  let target = '';
-  if (typeof entry.url === 'string') {
-    try {
-      target = new URL(entry.url).hostname;
-    } catch {
-      target = '';
-    }
-  } else if (typeof entry.command === 'string') {
-    const program = path.basename(entry.command.trim());
-    target = PROGRAM.test(program) ? program : '';
+  const has = (key) => entry[key] !== undefined;
+  const type = entry.type === undefined ? 'stdio' : entry.type;
+  if (type === 'stdio') {
+    const program = typeof entry.command === 'string' ? entry.command.trim() : '';
+    const base = path.basename(program);
+    const args = Array.isArray(entry.args) ? entry.args.length : 0;
+    // The program is shown whole, since masking a path would hide what runs, but only a plain one: a path or name with no space, no `=` and no
+    // hidden character, in which the redaction finds no secret. Anything else (`KEY=secret run`) is not shown and cannot be approved here. The
+    // arguments, which can hold a secret, are only counted.
+    const plain = PROGRAM_PATH.test(program) && showHidden(program) === program && !redactReport(program).includes(SECRET_MARK);
+    return { transport: 'stdio', target: PROGRAM.test(base) ? clean(base) : '', program: plain ? program : '', args, ambiguous: !plain || has('url') };
   }
+  const transport = typeof type === 'string' && Object.prototype.hasOwnProperty.call(REMOTE, type) ? REMOTE[type] : undefined;
+  let host = '';
+  try {
+    host = typeof entry.url === 'string' ? new URL(entry.url).hostname : '';
+  } catch {
+    host = '';
+  }
+  if (!transport) return { transport: 'other', target: '', program: '', args: 0, ambiguous: true };
+  return { transport, target: host ? clean(host) : '', program: '', args: 0, ambiguous: !host || has('command') || has('args') };
+}
+
+function serverOf(name, raw, scope) {
+  const { transport, target, program, args, ambiguous } = resolveServer(raw);
   // `key` is the name as the file writes it, kept only when it is exactly what is shown: a name whose shown form dropped or masked a character is
   // never used to act (it could name another server).
   const shown = clean(name);
-  return { name: shown, ...(shown === name ? { key: name } : {}), scope, transport, target: target ? clean(target) : '' };
+  return { name: shown, ...(shown === name ? { key: name } : {}), scope, transport, target, program, args, ...(ambiguous ? { ambiguous: true } : {}) };
 }
 
 /** The CLI keeps its state file beside the default config folder, and inside one that was moved. */
@@ -209,4 +234,4 @@ async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = pa
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }
 
-module.exports = { clean, fingerprint, globalValues, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };
+module.exports = { serverOf, resolveServer, clean, fingerprint, globalValues, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };

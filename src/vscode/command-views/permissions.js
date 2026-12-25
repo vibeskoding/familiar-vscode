@@ -6,7 +6,7 @@ const protocol = require('../../core/panel-protocol');
 const data = require('../../core/command-data');
 const { addToList, removeAt } = require('../../core/settings-edit');
 const { copy, COPY } = require('../../core/panel-copy');
-const { hasHidden } = require('../../core/text');
+const { hasHidden, showHidden } = require('../../core/text');
 
 const KINDS = Object.freeze(['allow', 'ask', 'deny']);
 const SCOPES = Object.freeze(['local', 'project', 'user']);
@@ -22,7 +22,8 @@ const scopeChip = (scope) => ({ text: copy(`cmd.scope.short.${scope}`), tone: 's
 /** A typed rule, trimmed, or undefined when it is not one. */
 function cleanRule(text) {
   const rule = String(text || '').trim();
-  return rule.length <= MAX_RULE && !hasHidden(rule) && RULE.test(rule) ? rule : undefined;
+  // No hidden character and nothing the marks would change (a look-alike, an odd space): what is shown is what is written.
+  return rule.length <= MAX_RULE && !hasHidden(rule) && showHidden(rule) === rule && RULE.test(rule) ? rule : undefined;
 }
 
 /** Whether a change widens what runs without a question. */

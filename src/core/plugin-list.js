@@ -4,7 +4,7 @@
 // each action. Every value from the CLI is checked before it becomes an argument: an id or name that could read as an option is refused.
 // Nothing that can carry a secret leaves: a marketplace URL is shown by its host only. O(entries) per call.
 const { redactReport } = require('./redact');
-const { showHidden, showHiddenProse } = require('./text');
+const { showHidden, showHiddenProse, hasHidden } = require('./text');
 
 /** A plugin id (`name@marketplace`) or marketplace name as the CLI prints them; never starts with `-`, so it cannot be read as an option. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,199}(@[A-Za-z0-9][A-Za-z0-9._:+-]{0,199})?$/;
@@ -79,10 +79,36 @@ function search(available, query) {
   });
 }
 
-/** A typed marketplace source, trimmed, or undefined when it is empty, longer than MAX_SOURCE, holds a control character or starts with `-`. */
+/** True when typed `text` holds no hidden character and nothing the marks would change (a look-alike, an odd space). */
+const plainText = (text) => !hasHidden(text) && showHidden(text) === text;
+
+/** True when `text` is not an address, or its host is plain ASCII (a homoglyph host is not taken; type its punycode form). */
+function asciiHost(text) {
+  const found = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/?#:]*)/.exec(text);
+  return !found || /^[\x21-\x7e]*$/.test(found[1]);
+}
+
+/**
+ * A typed marketplace source, with ASCII spaces trimmed, or undefined when it is empty, longer than MAX_SOURCE, holds a control, hidden or look-alike
+ * character, has an address whose host is not ASCII, or starts with `-`.
+ */
 function cleanSource(value) {
-  const source = String(value || '').trim();
-  return source && source.length <= MAX_SOURCE && !/[\u0000-\u001f\u007f]/.test(source) && !source.startsWith('-') ? source : undefined;
+  const source = String(value || '').replace(/^[ \t]+|[ \t]+$/g, '');
+  return source && source.length <= MAX_SOURCE && !/[\u0000-\u001f\u007f]/.test(source) && plainText(source) && asciiHost(source) && !source.startsWith('-') ? source : undefined;
+}
+
+/**
+ * A source as a question shows it: an address without its user part, query and fragment, which can hold a secret (`hidden` says one was left out);
+ * anything else as it is. `{ text, hidden }`.
+ */
+function shownSource(source) {
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(source)) return { text: source, hidden: false };
+  try {
+    const url = new URL(source);
+    return { text: `${url.protocol}//${url.host}${url.pathname}`, hidden: Boolean(url.username || url.password || url.search || url.hash) };
+  } catch {
+    return { text: source, hidden: false };
+  }
 }
 
 /** The argument array of a plugin action, or undefined when a value would not be safe as an argument. */
@@ -118,4 +144,4 @@ function declaringFiles(files, name) {
     .map(({ scope, file }) => ({ scope, file }));
 }
 
-module.exports = { declaringFiles, ID, SCOPES, listOf, marketplacesOf, search, cleanSource, argsOf, commandLine, sourceText };
+module.exports = { plainText, asciiHost, shownSource, declaringFiles, ID, SCOPES, listOf, marketplacesOf, search, cleanSource, argsOf, commandLine, sourceText };

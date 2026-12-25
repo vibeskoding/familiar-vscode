@@ -31,6 +31,7 @@ const MAX_SUFFIX = 1000;
 const MANIFEST = 'manifest.json';
 const RESTORED = 'restored.json';
 const KIB = 1024;
+const SCRATCH = 'tmp';
 
 function fail(message, code, extra) {
   return Object.assign(new Error(message), { code }, extra);
@@ -359,28 +360,19 @@ async function writeJsonAtomic(file, value, fsp) {
 }
 
 /**
- * Move the plan's items into a new trash folder and write its manifest. Throws while the session still runs
- * (`isRunning`, sync or async, is required). On a failure everything moved so far is put back (best effort).
- * Returns `{ trashDir, manifest }`. The manifest is written last, after the moves: a crash in between leaves the
- * files in the new folder without a manifest (found by hand, never deleted).
+ * Move each of `moves` (`{ from, rel }`: an entry and its `/`-separated place below the config folder, mirrored in the trash
+ * folder) into a new trash folder, then write its manifest (`fields` plus `version`, `tool`, `createdAt`, `items`). On a failure
+ * everything moved so far is put back (best effort) and the error says what could not be. The manifest is written last: a crash
+ * in between leaves the files in the new folder without a manifest (found by hand, never deleted). Returns `{ trashDir, manifest }`.
  */
-async function executeDelete(plan, { now = Date.now(), isRunning, title, fsp = fs.promises } = {}) {
-  if (typeof isRunning !== 'function') throw new TypeError('executeDelete needs an isRunning() check');
-  if (await isRunning()) throw fail('The session is still running; stop it first', 'ERUNNING');
-  const { configDir, items } = checkPlan(plan);
-  if (!items.length) throw new Error('Nothing to delete');
-  const realConfig = await fsp.realpath(configDir);
-  for (const item of items) await assertParentInside(item.from, realConfig, fsp);
+async function trashMoves({ configDir, moves, items, fields, now, fsp }) {
   const trashDir = await makeTrashDir(configDir, now, fsp);
-  const pairs = items.map((i) => ({ from: i.from, to: ids.safeJoin(trashDir, i.rel.split('/')), rel: i.rel }));
+  const pairs = moves.map((m) => ({ from: m.from, to: ids.safeJoin(trashDir, m.rel.split('/')), rel: m.rel }));
   const done = await moveAll(pairs, fsp, DIR_MODE).catch(async (err) => {
     if (!err.stuck || !err.stuck.length) await fsp.rm(trashDir, { recursive: true, force: true });
     throw err;
   });
-  const manifest = {
-    version: 1, tool: 'familiar', createdAt: new Date(now).toISOString(), sessionId: plan.sessionId, cwd: plan.cwd,
-    title: text.cleanDisplay(title, MAX_TITLE_CHARS), items: items.map((i) => ({ kind: i.kind, rel: i.rel })),
-  };
+  const manifest = { version: 1, tool: 'familiar', createdAt: new Date(now).toISOString(), ...fields, items };
   try {
     await writeJsonAtomic(path.join(trashDir, MANIFEST), manifest, fsp);
   } catch (err) {
@@ -389,6 +381,120 @@ async function executeDelete(plan, { now = Date.now(), isRunning, title, fsp = f
     throw fail(`Could not write the trash manifest (${err.code || 'error'}); ${stuck.length ? `could not be moved back: ${stuck.join(', ')}` : 'nothing was moved'}`, err.code, { cause: err, stuck });
   }
   return { trashDir, manifest };
+}
+
+/**
+ * Move the plan's items into a new trash folder and write its manifest. Throws while the session still runs
+ * (`isRunning`, sync or async, is required). On a failure everything moved so far is put back (best effort).
+ * Returns `{ trashDir, manifest }` (see `trashMoves`).
+ */
+async function executeDelete(plan, { now = Date.now(), isRunning, title, fsp = fs.promises } = {}) {
+  if (typeof isRunning !== 'function') throw new TypeError('executeDelete needs an isRunning() check');
+  if (await isRunning()) throw fail('The session is still running; stop it first', 'ERUNNING');
+  const { configDir, items } = checkPlan(plan);
+  if (!items.length) throw new Error('Nothing to delete');
+  const realConfig = await fsp.realpath(configDir);
+  for (const item of items) await assertParentInside(item.from, realConfig, fsp);
+  return trashMoves({
+    configDir, now, fsp, moves: items.map((i) => ({ from: i.from, rel: i.rel })), items: items.map((i) => ({ kind: i.kind, rel: i.rel })),
+    fields: { sessionId: plan.sessionId, cwd: plan.cwd, title: text.cleanDisplay(title, MAX_TITLE_CHARS) },
+  });
+}
+
+/** True when `dir` holds at least one entry; reads one entry, never the whole folder. O(1). */
+async function hasEntries(dir, fsp) {
+  const handle = await fsp.opendir(dir);
+  try {
+    return Boolean(await handle.read());
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The scratch entry `jobs/<jobId>/tmp` when there is something to keep: a folder with at least one entry, or a file or link
+ * (a link counts as itself and is never followed). Undefined when the job folder is missing or is not a real folder (a link),
+ * or `tmp` is missing or an empty folder. O(1): one entry is read, nothing is walked.
+ */
+async function scratchOf(configDir, jobId, fsp) {
+  const jobDir = ids.safeJoin(configDir, ['jobs', jobId]);
+  const jst = await fsp.lstat(jobDir).catch(() => undefined);
+  if (!jst || !jst.isDirectory()) return undefined;
+  const from = path.join(jobDir, SCRATCH);
+  const st = await fsp.lstat(from).catch(() => undefined);
+  if (!st || (st.isDirectory() && !await hasEntries(from, fsp))) return undefined;
+  return from;
+}
+
+/** Session id, folder and title of a job for its trash manifest, from its state.json; throws when the state names no session. */
+async function scratchOwner(configDir, jobId, cwd) {
+  const read = await sources.readJobState(configDir, jobId);
+  const job = (read && read.job) || {};
+  const sessionId = [job.sessionId, job.resumeSessionId].find(ids.isSessionId);
+  if (!sessionId) throw fail(`Familiar cannot tell which session job ${jobId} belongs to, so its scratch files could not be kept`, 'ENOSESSION');
+  const folder = [job.cwd, cwd].find((c) => ids.isAbsolutePath(c)) || configDir;
+  const name = typeof job.name === 'string' && job.name.trim() ? job.name : `job ${jobId}`;
+  return { sessionId, cwd: folder, title: text.cleanDisplay(`${name} (scratch files of job ${jobId})`, MAX_TITLE_CHARS) };
+}
+
+/**
+ * Keep the scratch files of background job `jobId` before `claude rm` erases its folder: `jobs/<jobId>/tmp` moves (as itself:
+ * a link stays a link) into a new trash entry whose one item is the job folder `jobs/<jobId>`, so **Restore Deleted Session…**
+ * puts it back as `jobs/<jobId>/tmp` (a job folder with no state.json is not listed by the CLI: checked with 2.1.357, 2026-12-25).
+ * Resolves undefined, touching nothing, when there is nothing to keep (see `scratchOf`); else `{ trashDir, manifest, from }`.
+ * Throws when the files cannot be kept (the caller must then not remove the job). O(1) file operations on one file system.
+ */
+async function keepJobScratch({ configDir, jobId, cwd, now = Date.now(), fsp = fs.promises }) {
+  if (!ids.isAbsolutePath(configDir)) throw new Error('configDir must be an absolute path');
+  if (!ids.isJobId(jobId)) throw new Error('Not a valid job id');
+  const from = await scratchOf(configDir, jobId, fsp);
+  if (!from) return undefined;
+  await assertParentInside(from, await fsp.realpath(configDir), fsp);
+  const fields = await scratchOwner(configDir, jobId, cwd);
+  const rel = `jobs/${jobId}`;
+  const kept = await trashMoves({ configDir, now, fsp, moves: [{ from, rel: `${rel}/${SCRATCH}` }], items: [{ kind: 'job', rel }], fields });
+  return { ...kept, from };
+}
+
+/**
+ * Undo `keepJobScratch` when the job was not removed after all: move the scratch back while its job folder still exists and has
+ * no `tmp` again, then drop the trash entry (only what `keepJobScratch` made). Best effort: when anything is in the way the
+ * entry stays, restorable. Resolves true when the files are back.
+ */
+async function returnJobScratch(kept, { fsp = fs.promises } = {}) {
+  const jobDir = path.dirname(kept.from);
+  const jst = await fsp.lstat(jobDir).catch(() => undefined);
+  if (!jst || !jst.isDirectory() || await exists(fsp, kept.from)) return false;
+  const rel = kept.manifest.items[0].rel;
+  const held = ids.safeJoin(kept.trashDir, rel.split('/'));
+  try {
+    await moveEntry(path.join(held, SCRATCH), kept.from, fsp);
+  } catch {
+    return false;
+  }
+  await fsp.unlink(path.join(kept.trashDir, MANIFEST)).catch(() => undefined);
+  for (const dir of [held, path.dirname(held), kept.trashDir]) await fsp.rmdir(dir).catch(() => undefined);
+  return true;
+}
+
+/**
+ * `remove()` (the caller's `claude rm <jobId>`) with the job's scratch files kept first (`keepJobScratch`). When they cannot
+ * be kept, `remove` is not called and the error says why. When `remove` fails, or the job folder is still there after it (the
+ * CLI kept the job; it erases the folder before it exits, checked with 2.1.357, 2026-12-25), the files go back (`returnJobScratch`).
+ * Resolves what `remove` resolves; rejects with its error.
+ */
+async function removeJobKeepingScratch({ configDir, jobId, cwd, remove, now = Date.now(), fsp = fs.promises }) {
+  let kept;
+  try {
+    kept = await keepJobScratch({ configDir, jobId, cwd, now, fsp });
+  } catch (err) {
+    throw fail(`Job ${jobId} was not removed: its scratch files (tmp) could not be moved to Familiar's trash (${err.code === 'ENOSESSION' ? 'its session is unknown' : err.code || err.message})`, err.code, { cause: err });
+  }
+  try {
+    return await remove();
+  } finally {
+    if (kept) await returnJobScratch(kept, { fsp });
+  }
 }
 
 /** The manifest as Familiar keeps it, or undefined when it breaks the schema. */
@@ -498,4 +604,6 @@ function formatPlan(plan, { maxLines = 12 } = {}) {
   return [...lines.slice(0, limit - 1), `and ${lines.length - (limit - 1)} more`];
 }
 
-module.exports = { planDelete, executeDelete, listTrash, restore, formatPlan, formatBytes, moveEntry, HISTORY_NOTE };
+module.exports = {
+  planDelete, executeDelete, listTrash, restore, formatPlan, formatBytes, moveEntry, keepJobScratch, returnJobScratch, removeJobKeepingScratch, HISTORY_NOTE,
+};

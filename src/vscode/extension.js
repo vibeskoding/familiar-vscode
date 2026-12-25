@@ -11,7 +11,7 @@ const vscode = require('vscode');
 const notify = require('./notify');
 const os = require('os');
 const path = require('path');
-const { cliversion, grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, windows } = require('../core');
+const { cliversion, grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, trash, windows } = require('../core');
 const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
@@ -138,11 +138,14 @@ function activate(context) {
   };
   /**
    * `claude <verb> <job id>`; the id goes straight into argv, so anything but a hex job id is refused before any spawn. The
-   * command names its job by id, so one whose folder is gone (renamed or deleted) runs from the home folder.
+   * command names its job by id, so one whose folder is gone (renamed or deleted) runs from the home folder. `claude rm` erases the
+   * job's folder, its `tmp/` scratch files included (CLI 2.1.357, checked 2026-12-25), so every removal (Dismiss, Remove All, the
+   * panel's Dismiss Background, the tidy-ups of a hand-off, a move and Rename) moves those files to Familiar's trash first.
    */
   const runJob = async (verb, id, cwd) => {
     if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
-    return runClaude([verb, id], await jobCwd(cwd));
+    const run = async () => runClaude([verb, id], await jobCwd(cwd));
+    return verb === 'rm' ? trash.removeJobKeepingScratch({ configDir: host.configDir(), jobId: id, cwd, remove: run }) : run();
   };
   // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`. Reload Window or deactivation kills it (`life.signal`).
   const probe = new CliProbe({

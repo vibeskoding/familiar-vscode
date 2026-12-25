@@ -17,8 +17,7 @@ empty, separate config folder (the real settings checksummed before and after).
 | Project files are text | Names, rules, descriptions and hook commands reach the page as strings and are drawn with `textContent`; nothing read from a project is run, opened or followed |
 | Trusted folders only | No action is offered unless the workspace is trusted and the session's folder is inside one of its folders (`folderTrusted`); the view then says so on its note line and stays read-only |
 | Secrets stay out | MCP `env` and header values, URL paths and queries, plugin options and tokens never leave the host; hook commands and rules pass the report redaction (`redact.js`) |
-| Hidden characters are shown | Every value read from a file or listing marks zero-width, bidi, C1 and line-separator characters as `<U+XXXX>` before it is masked (`text.js` `showHidden`), so the text shown is the text there; a typed rule, matcher or command may not hold them |
-| A hook shows what runs | The fields shown are chosen by the hook's `type` (command and args, url, prompt); a field the type does not explain, and every field of an undocumented type, is listed by name; header values only by name |
+| Hidden characters are shown | Every value read from a file or listing marks controls, format, line-separator and default-ignorable characters (Unicode properties, `text.js` `showHidden`) as `<U+XXXX>` before it is masked, so the text shown is the text there; prose keeps an emoji's variation selector; a typed rule may not hold them |
 | CLI calls | `host.run(file, [args])`, never a shell; every call has a timeout and runs in its own process group; `--json` results are parsed from the last line |
 | Settings writes | `claude-settings.js` `edit`: one writer per file, atomic replace, compared again before the rename; the user file gets a copy on its first write (`.familiar-bak`, never replaced), a project or local file none (it would sit in the working tree, where it can be committed); a link, a file that is not plain JSON, a file over 1 MB, or a `.claude` folder that is a link is refused, never repaired |
 | Live | After an action the view reads its sources again and is drawn anew; the composer stays usable while a view reads or a CLI call runs (Esc closes the view, the action finishes and reports in the chat when it fails) |
@@ -87,8 +86,10 @@ newer CLI adds (shown by the CLI's own `/config`).
 ### /hooks
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| Each hook: event, matcher, type, file; the command (redacted) in its detail | Remove a hook; add a command hook; turn all hooks off or on | `hooks.<Event>[].hooks[]` and `disableAllHooks` in the chosen settings file | Adding or removing a hook; turning hooks off or back on |
+| Each hook's event, matcher and handler type, grouped by the settings file it comes from | Nothing | Open per file, to a settings file the view read | - |
 
-The CLI's `/hooks` is a read-only browser (hooks.md, "The /hooks menu"); the changes here are the edits the docs tell users to make in
-the settings file. Terminal-only: hooks of plugins and managed settings, the `http`, `prompt`, `agent` and `mcp_tool` types (they are
-shown, not added).
+Read only by owner decision (2026-12-25): the CLI's own `/hooks` is a read-only browser (hooks.md), and the editable version drew nineteen
+Medium security findings, most of them a shown text that differed from what runs (masking that hid a line, a field shown while another ran, a
+removal that matched masked text). No text of a hook can be shown so that it never hides an executed line and never shows a secret, so the
+panel shows no command, url, prompt or args and edits nothing; the settings file in the editor is the faithful view. Adding, removing and
+turning hooks off are done there or with the CLI.

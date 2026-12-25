@@ -175,7 +175,7 @@ Panel chats run as Claude Code background sessions (agent view). If it is off, *
 
 ### Settings views of the Familiar panel
 
-Typed alone in the Familiar panel, `/skills`, `/plugin`, `/sandbox`, `/permissions`, `/mcp`, `/config` and `/hooks` open a view of their own instead of the CLI's terminal screen, and let you change what that screen changes. Nothing is written until you click, and a change that lets code run or widens what runs without a question (turning a plugin or server on, an allow rule, auto-allow, a hook) first shows exactly what changes and in which file or command. Changes are offered only in a trusted workspace for a folder inside it; elsewhere the views are read only.
+Typed alone in the Familiar panel, `/skills`, `/plugin`, `/sandbox`, `/permissions`, `/mcp`, `/config` and `/hooks` open a view of their own instead of the CLI's terminal screen; all but `/hooks` let you change what that screen changes. Nothing is written until you click, and a change that lets code run, widens what runs without a question or takes a check away (turning a plugin or server on or a plugin off, an allow rule, auto-allow) first shows exactly what changes and in which file or command. Changes are offered only in a trusted workspace for a folder inside it; elsewhere the views are read only.
 
 | Command | What you can change | How |
 |---|---|---|
@@ -185,9 +185,9 @@ Typed alone in the Familiar panel, `/skills`, `/plugin`, `/sandbox`, `/permissio
 | `/permissions` | Add an allow, ask or deny rule to user, project or local settings; remove one | `permissions.*` in that file |
 | `/mcp` | Turn a server on or off, reconnect it, approve or reject a project server, remove it, add an HTTP server | `/mcp enable\|disable\|reconnect` typed into the session, the local settings file, `claude mcp remove` and `claude mcp add` |
 | `/config` | The CLI's `/config` options with their fixed values | `/config key=value` typed into the session |
-| `/hooks` | Remove a hook, add a command hook, turn all hooks off or on | `hooks` and `disableAllHooks` in the settings file |
+| `/hooks` | Nothing: it shows each hook's event, matcher and type by settings file, with **Open** to see or change what it runs there | Your editor |
 
-What stays in the terminal and why: [command-views.md](command-views.md). Secrets (server environment values and headers, tokens in a hook command or a marketplace address) are never shown. The local settings file is where the CLI keeps it: `.claude/settings.local.json` at the root of the git repository.
+What stays in the terminal and why: [command-views.md](command-views.md). Secrets (server environment values and headers, tokens in a marketplace address or a rule) are never shown, and characters you cannot see are shown as `<U+XXXX>`. The local settings file is where the CLI keeps it: `.claude/settings.local.json` at the root of the git repository.
 
 ### More in the Familiar panel
 

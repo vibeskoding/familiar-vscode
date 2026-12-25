@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Chat panel: walking the sent messages with Up and Down no longer loses the unsent draft: pressing Up past a message of pictures only threw it away, as did a walk interrupted by a reload of the list, and text typed while an older page was loading was replaced for good.
+
 ## [2.1.1] - 2026-12-25
 
 An idle session no longer shows as working. 72 commands and 27 settings in total (unchanged since 2.0.1).

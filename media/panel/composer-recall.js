@@ -151,6 +151,9 @@
       changed();
       follow();
       if (owed > 0) {
+        // Typed while the page was on its way: that is the draft now.
+        const now = cursor < 0 ? get() : undefined;
+        if (now && now.text !== '') draft = { text: now.text, chips: now.chips };
         const n = owed;
         owed = 0;
         older(n);
@@ -174,19 +177,21 @@
       const where = lines();
       if (event.key === 'ArrowUp') {
         if (state.text !== '' && !where.first) return false;
-        if (state.text === '' && cursor >= 0) {
+        // A box the user emptied starts the walk again from the newest; a recalled message with no text (files only) is empty by itself.
+        // The unsent draft is never thrown away here.
+        if (state.text === '' && cursor >= 0 && atText !== '') {
           cursor = -1;
           at = undefined;
-          draft = undefined;
         }
-        if (cursor < 0) draft = { text: state.text, chips: state.chips };
+        if (cursor < 0 && (draft === undefined || state.text !== '')) draft = { text: state.text, chips: state.chips };
         event.preventDefault();
         older(1);
         return true;
       }
       if (cursor < 0 || !where.last) return false;
       event.preventDefault();
-      if (cursor === 0) restore();
+      // No newer message held (the newest was passed, or the list is being loaded again): the draft comes back.
+      if (cursor === 0 || !distinct()[cursor - 1]) restore();
       else show(cursor - 1, 'end');
       return true;
     }

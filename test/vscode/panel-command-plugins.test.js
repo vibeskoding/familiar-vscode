@@ -63,10 +63,10 @@ test('/plugin: turning a plugin off or on and uninstalling ask first, naming the
     assert.deepEqual(actions(s.calls), [['plugin', 'disable', 'formatter@team', '--scope', 'project', '--json']]);
     await s.click('broken');
     const confirm = await s.click('Turn on');
-    assert.deepEqual(confirm.sections[0].rows.map((r) => r.label).slice(0, 2), ['Turn on broken@team: its skills, hooks and servers run in new turns', 'claude plugin enable broken@team --scope user']);
+    assert.deepEqual(confirm.sections[0].rows.map((r) => r.label).slice(0, 2), ['Turn on broken@team, and the plugins it depends on if you turned them off: their skills, hooks and servers run in new turns', 'claude plugin enable broken@team --scope user']);
     assert.match(confirm.sections[0].rows[2].label, /config\/settings\.json$/);
     assert.equal(actions(s.calls).length, 1, 'nothing ran before the confirmation');
-    await s.click('Turn on broken@team: its skills, hooks and servers run in new turns');
+    await s.click((x) => x.primary === true);
     assert.deepEqual(actions(s.calls)[1], ['plugin', 'enable', 'broken@team', '--scope', 'user', '--json']);
     await s.click('broken');
     await s.click('Uninstall');
@@ -182,4 +182,27 @@ test('plugin-list: ids that are not safe as arguments are dropped; argument arra
   assert.deepEqual(plugins.search(plugins.listOf(JSON.stringify({ available: AVAILABLE })).available, 'STYLE other').map((p) => p.id), ['lint@other']);
   assert.deepEqual(plugins.search([], ''), []);
   assert.equal(plugins.listOf('not json').installed.length, 0);
+});
+
+// Security review 2026-12-25 (M2): Install also installs and enables the plugin's dependencies, and Enable also re-enables those the user turned
+// off (plugins/install.md, "Plugins with dependencies", read 2026-12-25). The question says so, and the CLI's message, which lists them, is shown whole.
+test('/plugin Install and Turn on: the question names the dependencies too; the CLI message listing them is shown in full', async () => {
+  const told = () => `${JSON.stringify({ command: 'install', outcome: 'ok', message: 'Installed plugin: deploy@team (scope: local)\nAlso installed dependencies: base@team, shared@team' })}\n`;
+  const s = setup({ cli: cli({ 'plugin install deploy@team': told }) });
+  try {
+    await s.commands.run(s.entry, 'plugin');
+    await s.click('Discover');
+    await s.click('Search', 'deploy');
+    await s.click('deploy');
+    const ask = await s.click('Local settings: only you, in this project');
+    assert.match(ask.sections[0].rows[0].label, /^Install deploy@team, and the plugins it depends on at the same scope: .*lists them, and they show under Installed$/);
+    assert.equal(ask.buttons.find((b) => b.primary).label, 'Install');
+    const done = await s.click((x) => x.primary === true);
+    assert.equal(done.note, 'Installed plugin: deploy@team (scope: local) Also installed dependencies: base@team, shared@team');
+    await s.click('broken');
+    const enable = await s.click('Turn on');
+    assert.match(enable.sections[0].rows[0].label, /^Turn on broken@team, and the plugins it depends on if you turned them off/);
+  } finally {
+    s.done();
+  }
 });

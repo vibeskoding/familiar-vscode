@@ -248,6 +248,29 @@ test('noLive and the session cannot be continued, or is still not live after it:
   }
 });
 
+// Security review 2026-12-25 (L1): the second try continues the tab's session as it is then, so it goes on only while the tab still shows the
+// session the message was written to; another session is never continued (nor its Claude Code tab closed) for it.
+test('noLive and the tab moved to another session meanwhile: nothing is continued and the text goes back', async () => {
+  const w = await open({ row: liveRow() });
+  try {
+    endsBeforeWrite(w);
+    // The tab moves to another session while the second try looks at the one the message was written to.
+    const input = w.t.panels.composer.input;
+    const real = input.agentRow;
+    input.agentRow = async (...args) => {
+      const row = await real(...args);
+      if (w.world.noLive.length) w.entry.state.sessionId = sid(2);
+      return row;
+    };
+    w.send('mine', 'c1');
+    await waitFor(() => w.panel.got('input.refused').length === 1, 'the text back');
+    await settle();
+    assert.deepEqual([w.world.continued, w.world.sent], [[], []], 'no session continued, nothing written');
+  } finally {
+    w.t.cleanup();
+  }
+});
+
 test('held by a terminal and no job to type into: no take over is offered, Send is refused and nothing is continued', async () => {
   const w = await open({ holder: 'a terminal' });
   try {

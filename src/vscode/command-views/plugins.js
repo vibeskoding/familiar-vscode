@@ -6,7 +6,7 @@
 const plugins = require('../../core/plugin-list');
 const data = require('../../core/command-data');
 const { copy } = require('../../core/panel-copy');
-const { INSTALL_TIMEOUT_MS, said } = require('../command-edits');
+const { INSTALL_TIMEOUT_MS, said, saidAll } = require('../command-edits');
 
 const SCOPE_CHIP = (scope) => ({ text: copy(['user', 'project', 'local'].includes(scope) ? `cmd.scope.short.${scope}` : 'plugin.scope.other', { scope }), tone: 'scope' });
 
@@ -44,7 +44,7 @@ async function list(cv, entry, said0) {
 /**
  * Run one `claude plugin` action and draw the list again with what the CLI said; a refusal is drawn with Back. `ask` puts the confirmation first.
  */
-async function act(cv, entry, { action, args, ask, label, scope, back, shownArgs }) {
+async function act(cv, entry, { action, args, ask, label, button, scope, back, shownArgs }) {
   const { edits } = cv;
   const at = await edits.place(entry);
   if (!at.writable) return edits.message(edits.readOnlyNote(at), back, 'error');
@@ -55,10 +55,12 @@ async function act(cv, entry, { action, args, ask, label, scope, back, shownArgs
       const shown = result.json && result.json.shownCommand;
       return edits.message(shown ? copy('plugin.needsTerminal') : result.reason, back, 'error');
     }
-    return list(cv, entry, said(result.json && result.json.message) || copy('ce.done'));
+    // Install and enable also act on the plugin's dependencies, which the CLI's message lists (plugins/install.md): all of it is shown.
+    const told = action === 'install' || action === 'enable' ? saidAll : said;
+    return list(cv, entry, told(result.json && result.json.message) || copy('ce.done'));
   };
   if (!ask) return apply();
-  return edits.confirm({ change: label, where: { command: plugins.commandLine(shownArgs || args), ...(scope ? { file: edits.fileOf(at, scope) } : {}) }, label, apply, back });
+  return edits.confirm({ change: label, where: { command: plugins.commandLine(shownArgs || args), ...(scope ? { file: edits.fileOf(at, scope) } : {}) }, label: button || label, apply, back });
 }
 
 /** One installed plugin: its facts and errors; enable or disable, and uninstall for a marketplace plugin. */
@@ -74,7 +76,7 @@ function detail(cv, entry, p) {
   ];
   const step = (action, ask) => {
     const args = plugins.argsOf(action, { id: p.id, scope });
-    return args && { label: copy(`plugin.${action}`), go: () => act(cv, entry, { action, args, ask, label: copy(`plugin.${action}.what`, { id: p.id }), scope, back: here }) };
+    return args && { label: copy(`plugin.${action}`), go: () => act(cv, entry, { action, args, ask, label: copy(`plugin.${action}.what`, { id: p.id }), button: copy(`plugin.${action}`), scope, back: here }) };
   };
   return {
     note: p.summary || copy('plugin.detail'),
@@ -112,7 +114,7 @@ function install(cv, entry, p, back) {
   const choice = copy('ce.scope.pick');
   const scoped = (scope) => {
     const args = plugins.argsOf('install', { id: p.id, scope });
-    return args && { label: copy(`ce.scope.${scope}`), short: copy(`cmd.scope.short.${scope}`), group: choice, go: () => act(cv, entry, { action: 'install', args, ask: true, label: copy('plugin.install.what', { id: p.id }), scope, back: here }) };
+    return args && { label: copy(`ce.scope.${scope}`), short: copy(`cmd.scope.short.${scope}`), group: choice, go: () => act(cv, entry, { action: 'install', args, ask: true, label: copy('plugin.install.what', { id: p.id }), button: copy('plugin.install'), scope, back: here }) };
   };
   return {
     note: p.description || copy('plugin.detail'),

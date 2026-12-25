@@ -1035,3 +1035,13 @@ test('APPROVALS BUTTON: Open terminal of the popover opens the terminal of the t
   sim.cards.refresh(sim.entry, []);
   assert.equal(sim.posted.filter((m) => m.type === 'card.approvals').pop().attachable, false);
 });
+
+hookTest('sessionSettings: a session names the link, so it survives an editor update; a program that may not be linked keeps its path', async () => {
+  const sim = setup();
+  const blocking = async () => JSON.parse(fs.readFileSync((await sim.cards.sessionSettings(sim.key)).file, 'utf8')).hooks.PermissionRequest[0].hooks[0].args;
+  sim.cards.programRisk = async () => undefined;
+  assert.ok((await blocking()).includes(path.join(sim.cards.binDir, 'familiar-editor')));
+  sim.cards.programRisk = async () => 'temp';
+  assert.ok((await blocking()).includes(process.execPath));
+  sim.dispose();
+});

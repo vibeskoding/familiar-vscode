@@ -12,6 +12,7 @@ The unsent draft survives walking and reusing the sent messages. 72 commands and
 
 ### Fixed
 
+- Watch all sessions, and the sessions Familiar starts, keep working after an editor update: the hook now names a link in Familiar's storage that is repointed to the current program, so VS Code Server updates no longer ask you to renew it. An installed hook asks once more.
 - Chat panel: walking the sent messages with Up and Down no longer loses the unsent draft: pressing Up past a message of pictures only threw it away, as did a walk interrupted by a reload of the list, and text typed while an older page was loading was replaced for good. Sending a recalled message (or running a recalled command) now puts the unsent draft back in the box.
 
 ## [2.1.1] - 2026-12-25

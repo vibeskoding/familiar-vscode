@@ -25,7 +25,9 @@ const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 /** A shell test of the file in `$<n>`: it can be read and belongs to this user or root, and not everyone can write it (a file someone else put there is never run). */
 const trusted = (n) => `[ -r "$${n}" ] && [ -n "$(command -p find -L "$${n}" -prune \\( -user 0 -o -user "$(command -p id -u)" \\) ! -perm -002 2>/dev/null)" ]`;
 const SH_GUARD = `${trusted(1)} || exit 0; exec /bin/sh "$@"`;
-const NODE_GUARD = `[ -x "$2" ] && ${trusted(2)} && ${trusted(3)} || exit 0; exec /usr/bin/env "$@"`;
+// A program named by a link (hook-program.js) is read once: the path that is checked is the path that runs.
+const FOLLOW = `[ ! -L "$2" ] || { p=$(command -p readlink "$2") && a=$1 && shift 2 && set -- "$a" "$p" "$@"; } || exit 0; `;
+const NODE_GUARD = `${FOLLOW}[ -x "$2" ] && ${trusted(2)} && ${trusted(3)} || exit 0; exec /usr/bin/env "$@"`;
 const NODE_HOOK = 'familiar-hook.js';
 const SH_HOOK = 'familiar-hook.sh';
 

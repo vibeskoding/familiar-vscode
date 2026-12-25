@@ -10,6 +10,7 @@ const vscode = require('vscode');
 const watch = require('../core/watch-all');
 const programSafety = require('../core/program-safety');
 const hookSettings = require('../core/hook-settings');
+const hookProgram = require('../core/hook-program');
 const notify = require('./notify');
 
 const SETTING = 'cards.watchAll';
@@ -29,6 +30,7 @@ const REFUSAL = Object.freeze({
   link: 'Your Claude Code settings file is a link to a place outside its folder, so Familiar does not write it.',
   changed: 'Your Claude Code settings kept changing while Familiar was editing them, so nothing was written. Try again.',
   write: 'Familiar could not write your Claude Code settings, so nothing was changed.',
+  link_program: 'Familiar could not link to the editor\'s program in its storage folder, so nothing was changed.',
 });
 /** Why the editor's own program may not be run for every session (program-safety.js). */
 const UNSAFE = Object.freeze({
@@ -99,7 +101,13 @@ class WatchAll {
   async hooks() {
     await this.cards.ready;
     if (this.platform === 'win32' || !this.cards.signer) return undefined;
-    return watch.buildHooks({ spoolDir: this.cards.sharedDir, hookDir: this.cards.binDir, publicKey: this.cards.signer.publicKey, platform: this.platform, execPath: await programSafety.resolved(this.execPath) });
+    await this.point();
+    return watch.buildHooks({ spoolDir: this.cards.sharedDir, hookDir: this.cards.binDir, publicKey: this.cards.signer.publicKey, platform: this.platform, execPath: hookProgram.linkOf(this.cards.binDir) });
+  }
+
+  /** Bring the link the installed hook names up to this editor's program; a write in Familiar's own storage only. */
+  point() {
+    return hookProgram.point(this.cards.binDir, this.execPath, { risk: this.risk, platform: this.platform });
   }
 
   /** The first risk of what the hook would run: the editor's program, then Familiar's two scripts. */
@@ -178,6 +186,7 @@ class WatchAll {
     if (!hooks) return { refusal: { level: 'info', text: this.platform === 'win32' ? WINDOWS_NOTE : NOT_READY } };
     const risk = await this.riskOfRun();
     if (risk) return { refusal: { level: 'error', text: `${UNSAFE[risk]}, so Familiar does not add a hook that runs it. Nothing was changed.` } };
+    if (!await this.point()) return { refusal: { level: 'error', text: REFUSAL.link_program } };
     return { hooks };
   }
 
@@ -240,7 +249,7 @@ class WatchAll {
     if (!this.ui.focused() || !this.cards.signer) return 'unchanged';
     if (this.state === 'off') return this.askToTurnOn();
     if (this.state !== 'stale') return 'unchanged';
-    const answer = await this.ui.ask('Familiar\'s "watch all sessions" hook is out of date (the editor was updated or moved), so those sessions are not watched. Review the change to renew it?', [REVIEW, 'Later']);
+    const answer = await this.ui.ask('Familiar\'s "watch all sessions" hook is out of date (Familiar or the editor changed), so those sessions are not watched. Review the change to renew it?', [REVIEW, 'Later']);
     return answer === REVIEW ? this.askToTurnOn() : 'unchanged';
   }
 

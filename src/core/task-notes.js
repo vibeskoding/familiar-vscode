@@ -71,6 +71,29 @@ function notificationsOf(text, { detail = false, unclosed = false } = {}) {
   return out;
 }
 
+/** A Monitor's own expiry notice as the whole `<event>` (CLI 2.1.3xx, seen 2026-12-25): `[Monitor expired after 25m with 8 events delivered. …]`. */
+const MONITOR_EXPIRED = /<event>\[Monitor expired after (?:\d{1,6}[dhms] ?){1,4}with (?:no|\d{1,9}) events? delivered\.[^\]<]{0,300}\]<\/event>/;
+
+/**
+ * The task ids of the Monitor expiry notices in the raw text of one record: a closed block that names one task, has no `<status>` and
+ * whose event is the expiry notice. Such a notice is no end on its own (a watched command can print the same line): `expiryOf` in
+ * `agents-ledger.js` accepts it only at or after the Monitor's deadline. O(length), one pass.
+ */
+function monitorExpiriesOf(text) {
+  const out = [];
+  for (let from = 0; ;) {
+    const open = text.indexOf(OPEN, from);
+    if (open < 0) break;
+    const close = text.indexOf(CLOSE, open);
+    if (close < 0) break;
+    from = close + 1;
+    const head = text.slice(open, Math.min(close, open + NOTE_HEAD_CHARS));
+    const ids = [...head.matchAll(IDS)];
+    if (ids.length === 1 && !STATUS.test(head) && MONITOR_EXPIRED.test(head)) out.push(ids[0][1]);
+  }
+  return out;
+}
+
 /** The task id a launch result record names (raw JSON text), or undefined. */
 function launchOf(text) {
   const shell = LAUNCH_SHELL.exec(text);
@@ -86,4 +109,4 @@ function taskIdOf(result) {
   return typeof id === 'string' && TASK_ID_ONLY.test(id) ? id : undefined;
 }
 
-module.exports = { notificationsOf, launchOf, taskIdOf, END_STATE };
+module.exports = { notificationsOf, monitorExpiriesOf, launchOf, taskIdOf, END_STATE };

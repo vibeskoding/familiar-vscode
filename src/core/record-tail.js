@@ -4,7 +4,7 @@
 // as usual; a longer one is classified from its first HEAD_BYTES and its last TAIL_BYTES (the type, the first content block, the flags and the
 // timestamp the CLI writes after the content) and its middle is skipped. The reader remembers how far it has read, so each poll reads only what
 // was appended: a huge line already counted is never read again. A file that was rewritten instead of appended to (restored, replaced, synced) is noticed by the bytes just
-// before the old position and read again from the start. Memory is O(chunk + window), time O(appended bytes) per poll.
+// before the old position, checked on every poll, and read again from the start. Memory is O(chunk + window), time O(appended bytes + MARK_BYTES) per poll.
 const { openRegular } = require('./util');
 
 const CHUNK_BYTES = 65536;
@@ -73,7 +73,6 @@ class RecordTail {
     this.records = [];
     this.line = undefined;
     this.mark = undefined;
-    this.stamp = undefined;
   }
 
   /** The bytes of the file just before position `at` (at most MARK_BYTES). */
@@ -84,11 +83,13 @@ class RecordTail {
     return buffer.subarray(0, bytesRead);
   }
 
-  /** Whether what was read is still there: the file did not shrink and, when its stat changed since the last read, the bytes before the read position are the same. An untouched file is not read. O(MARK_BYTES). */
-  async sameFile(handle, size, stamp) {
+  /**
+   * Whether what was read is still there: the file did not shrink and the bytes before the read position are the same. Checked on every read, not only
+   * when the stat changed: a same-size rewrite within the file system's timestamp granularity (Windows) keeps size and times. O(MARK_BYTES).
+   */
+  async sameFile(handle, size) {
     if (size < this.scanned) return false;
-    if (stamp === this.stamp || !this.mark) return true;
-    return this.mark.equals(await this.bytesBefore(handle, this.scanned));
+    return !this.mark || this.mark.equals(await this.bytesBefore(handle, this.scanned));
   }
 
   /** The start of the line that contains byte `at`, found by reading backwards in chunks; the start of the file when there is none (or the search bound is reached: then the first partial line is skipped). */
@@ -173,10 +174,8 @@ class RecordTail {
   async readOnce() {
     const handle = await this.open(this.file);
     try {
-      const stat = await handle.stat();
-      const { size } = stat;
-      const stamp = `${stat.ino}:${size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-      if (this.scanned !== undefined && !(await this.sameFile(handle, size, stamp))) this.reset();
+      const { size } = await handle.stat();
+      if (this.scanned !== undefined && !(await this.sameFile(handle, size))) this.reset();
       if (this.scanned === undefined) {
         const found = await this.lineStart(handle, Math.max(0, size - this.windowBytes));
         this.begin(found.start, found.whole);
@@ -184,8 +183,7 @@ class RecordTail {
       }
       const seen = this.scanned;
       if (size > this.scanned) await this.scan(handle, this.scanned, size);
-      if (stamp !== this.stamp) this.mark = await this.bytesBefore(handle, this.scanned);
-      this.stamp = stamp;
+      if (this.scanned !== seen || !this.mark) this.mark = await this.bytesBefore(handle, this.scanned);
       // What was appended since the last read is returned even when it already left the window (a busy turn can write more than the window between
       // two polls): the caller sees every record once.
       const floor = Math.min(size - this.windowBytes, seen);
@@ -197,4 +195,4 @@ class RecordTail {
   }
 }
 
-module.exports = { RecordTail, summarise, CHUNK_BYTES, HEAD_BYTES, TAIL_BYTES, FULL_LINE_BYTES };
+module.exports = { RecordTail, summarise, CHUNK_BYTES, HEAD_BYTES, TAIL_BYTES, FULL_LINE_BYTES, MARK_BYTES };

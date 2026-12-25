@@ -3,7 +3,8 @@
 // one: raw mode is set when stdin is a TTY). It reads the bytes the panel writes, records them, and does what the real CLI does to the
 // session's transcript, so the panel's own delivery check ("the message shows in the transcript") passes for the right reasons.
 //
-// Records (one JSON line each, appended to <FAKE_CLAUDE_STATE>.attach.jsonl):
+// Records (one JSON line each, appended to <FAKE_CLAUDE_STATE>.attach.jsonl; every one also has `pid`, the attach process that wrote it,
+// so a test follows one attach from its start to its end among the others: a screen reader's, or one of an earlier test that ends late):
 //   { at, job, kind: 'bytes', text }   every chunk read from stdin, exactly as received (ESC written as \u001b)
 //   { at, job, kind: 'attach' }        the process started (tty: whether stdin is a TTY)
 //   { at, job, kind: 'frame', frame, text? }   one parsed unit: paste (text), enter, escape, clearLine, cycleMode, other
@@ -77,7 +78,7 @@ class FakeAttach {
   }
 
   log(entry) {
-    fs.appendFileSync(this.logFile, `${JSON.stringify({ at: new Date().toISOString(), job: this.jobId, ...entry })}\n`);
+    fs.appendFileSync(this.logFile, `${JSON.stringify({ at: new Date().toISOString(), job: this.jobId, pid: process.pid, ...entry })}\n`);
   }
 
   row() {
@@ -239,7 +240,7 @@ class FakeAttach {
   /** Runs until stdin ends or the process is told to stop; resolves then. */
   run(stdin = process.stdin) {
     return new Promise((resolve) => {
-      this.log({ kind: 'attach', tty: Boolean(stdin.isTTY), pid: process.pid });
+      this.log({ kind: 'attach', tty: Boolean(stdin.isTTY) });
       if (stdin.isTTY) stdin.setRawMode(true);
       stdin.setEncoding('utf8');
       stdin.on('data', (chunk) => this.feed(chunk));

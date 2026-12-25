@@ -91,6 +91,19 @@ test('the view is drawn as text; a click posts the number of the action and clos
   await page.close();
 });
 
+test('a row of a confirmation is drawn whole: no line clamp, its spaces kept; an ordinary row still clamps at two lines', { skip }, async () => {
+  const { page } = await open();
+  const long = `--root=${'segment/'.repeat(80)}end  two  spaces`;
+  await page.post({ type: 'command.view', seq: 9, title: '/mcp', sections: [{ rows: [{ label: long, mono: true, whole: true }, { label: long, mono: true }] }], buttons: [] });
+  await page.waitFor("document.querySelector('.cv-layer') && !document.querySelector('.cv-layer').hidden", { what: 'the view' });
+  const [whole, clamped] = await page.evaluate("[...document.querySelectorAll('.cv-label')].map((l) => ({ shown: l.clientHeight, all: l.scrollHeight, lines: Math.round(l.clientHeight / parseFloat(getComputedStyle(l).lineHeight)), space: getComputedStyle(l).whiteSpace }))");
+  assert.equal(whole.shown, whole.all, 'nothing of the whole row is cut');
+  assert.ok(whole.lines > 2, `the whole row wraps over ${whole.lines} lines`);
+  assert.equal(whole.space, 'pre-wrap');
+  assert.ok(clamped.all > clamped.shown, 'an ordinary row keeps its clamp');
+  await page.close();
+});
+
 test('in a new chat that is still starting the command asks the host too, and is not held as a message', { skip }, async () => {
   const { page, sent } = await open();
   await page.post({ type: 'composer.session', ...composerSession({ live: false }), draft: true });
@@ -422,4 +435,51 @@ test('/permissions: Directories comes right after the mode, each folder one row 
       await page.close();
     }
   }
+});
+
+// ---------- editable views (docs/command-views.md, 2026-12-25): a field, next steps drawn in the open view ----------
+
+const STEP = {
+  type: 'command.view', seq: 21, title: '/permissions', heading: 'Permissions', icon: 'shield-check', note: 'A rule for Allow in User settings',
+  input: { label: 'Rule', placeholder: 'Bash(npm run test *)', value: '<img src=x onerror=alert(1)>' },
+  sections: [], buttons: [{ label: 'Back', action: 0, next: true }, { label: 'Add rule', primary: true, action: 1, next: true }],
+};
+
+test('a view with a field: the field takes the filter\'s place with its name; Enter posts the text with the primary action and keeps the dialog open on placeholders until the next step comes', { skip }, async () => {
+  const { page, sent } = await open();
+  await page.post(STEP);
+  await page.waitFor("document.querySelector('.cv-layer') && !document.querySelector('.cv-layer').hidden", { what: 'the view' });
+  assert.equal(await page.evaluate("document.activeElement && document.activeElement.getAttribute('aria-label')"), 'Rule', 'the field has focus and its name');
+  assert.equal(await page.evaluate("document.activeElement.value"), '<img src=x onerror=alert(1)>', 'a value is text');
+  assert.equal(await page.evaluate("document.querySelectorAll('.cv-layer img').length"), 0);
+  assert.equal(await page.evaluate("document.getElementById('cv-note').textContent"), 'A rule for Allow in User settings');
+  await page.evaluate("document.activeElement.value = 'Bash(npm test)', true");
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined });
+  await page.frames();
+  assert.deepEqual(sent.filter((m) => m.type === 'command.act').map((m) => [m.seq, m.id, m.text]), [[21, 1, 'Bash(npm test)']]);
+  assert.equal(await page.evaluate("document.querySelector('.cv-layer').hidden"), false, 'a next step keeps the dialog');
+  assert.equal(await page.evaluate("document.querySelector('.cv-body').getAttribute('aria-busy')"), 'true');
+  assert.equal(await page.evaluate("document.querySelector('.cv-filter').hidden"), true, 'the field goes with its step');
+  await page.post({ type: 'command.view', seq: 21, title: '/permissions', heading: 'Permissions', note: 'Saved in ~/.claude/settings.json', sections: [{ heading: 'Allow', rows: [{ label: 'Bash(npm test)', action: 0, next: true }] }], buttons: [] });
+  await page.frames();
+  assert.equal(await page.evaluate("document.querySelector('.cv-body').hasAttribute('aria-busy')"), false);
+  assert.equal(await page.evaluate("document.querySelector('.cv-row .cv-label').textContent"), 'Bash(npm test)');
+  await page.close();
+});
+
+test('a next step the user closed is not reopened by its answer; a row of a next step posts without closing', { skip }, async () => {
+  const { page, sent } = await open();
+  await page.post({ ...STEP, input: undefined, seq: 22, sections: [{ rows: [{ label: 'deploy', action: 0, next: true }] }], buttons: [] });
+  await page.waitFor("document.querySelector('.cv-pick')", { what: 'the row' });
+  await page.evaluate("document.querySelector('.cv-pick').click(), true");
+  await page.frames();
+  assert.deepEqual(sent.filter((m) => m.type === 'command.act').map((m) => [m.seq, m.id, 'text' in m]), [[22, 0, false]], 'no field, no text');
+  assert.equal(await page.evaluate("document.querySelector('.cv-layer').hidden"), false);
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await page.frames();
+  assert.equal(await page.evaluate("document.querySelector('.cv-layer').hidden"), true);
+  await page.post({ type: 'command.view', seq: 22, title: '/skills', note: 'late', sections: [], buttons: [] });
+  await page.frames();
+  assert.equal(await page.evaluate("document.querySelector('.cv-layer').hidden"), true, 'the late answer stays closed');
+  await page.close();
 });

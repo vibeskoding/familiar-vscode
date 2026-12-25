@@ -118,8 +118,10 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason, openCli }) {
     this.context = context;
+    /** Opens a terminal running the plain CLI in a folder (extension.js `Terminals`): the /mcp view's Approve. */
+    this.openCli = openCli;
     this.sessionEvents = sessionEvents;
     this.goneReason = goneReason;
     /** The tabs a dismiss closed (session id to tab state), so that its undo brings them back. */
@@ -272,6 +274,8 @@ class ChatPanels {
     this.composer.commands = new PanelCommands({
       post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,
       pickFolder: (entry) => this.pickFolder(entry), canPickFolder: (entry) => this.controlsOf(entry).addDir === 'enabled', openChanges: (entry) => this.onDiffClick(entry),
+      claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
+      ...(typeof this.openCli === 'function' ? { openCli: this.openCli } : {}),
     }).register(this.router);
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.

@@ -40,9 +40,9 @@ test('no view holds an env value, a header, a token, a command line or a URL pat
   const at = { ...tree(), trusted: true };
   const files = await data.settingsFiles(at);
   const servers = await data.mcpServers(at);
-  const views = JSON.stringify([data.permissionsOf(files), data.hooksOf(files), servers, data.configOf(files).map((f) => f.keys)]);
+  const views = JSON.stringify([data.permissionsOf(files).rules.map(({ file, ...r }) => r), data.permissionsOf(files).modes, data.hooksOf(files).map(({ file, ...h }) => h), servers, data.configOf(files).map((f) => f.keys)]);
   assert.ok(!views.includes(MARKER), views);
-  assert.deepEqual(data.hooksOf(files), [{ scope: 'user', event: 'PreToolUse', matcher: 'Bash', types: ['command'] }]);
+  assert.deepEqual(data.hooksOf(files).map(({ file, ...h }) => h), [{ scope: 'user', event: 'PreToolUse', matcher: 'Bash', type: 'command' }]);
   assert.deepEqual(servers.map((s) => [s.name, s.scope, s.transport, s.target]), [['files', 'user', 'stdio', 'npx'], ['remote', 'local', 'http', 'example.com'], ['shared', 'project', 'stdio', '']]);
   const keys = data.configOf(files)[0].keys;
   assert.equal(keys.find((k) => k.key === 'model').value, 'opus');

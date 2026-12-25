@@ -7,7 +7,7 @@
 // Space: O(task ids + background calls) per scan; time O(length) per line.
 const nodeFs = require('fs');
 const path = require('path');
-const { MainLedger } = require('./agents-ledger');
+const { MainLedger, expiriesOf, expiredTasks } = require('./agents-ledger');
 const { sideDirOf, FILE_NAME } = require('./agents-side');
 const { notificationsOf } = require('./task-notes');
 const { openRegular, readLines } = require('./util');
@@ -223,15 +223,16 @@ async function subAgentScans(transcriptPath, since) {
 /**
  * How many background tasks of the current process still run, from the session's transcript and its sub-agents' files; undefined when
  * that cannot be told (an empty file, no record of a transcript, a launch that cannot be read); rejects when a file cannot be read. A
- * task ends by its notification or a `TaskStop`, in whichever file, and a sub-agent's command with the agent that was stopped or failed.
- * O(launches + bytes added).
+ * task ends by its notification or a `TaskStop`, in whichever file, a Monitor also by its expiry notice at or after its deadline, and a
+ * sub-agent's command with the agent that was stopped or failed. O(launches + expiry notices + bytes added).
  */
 async function countPending(transcriptPath, since) {
   const { scan: main, size } = await wholeScan(transcriptPath, false);
   if (size <= 0 || !main.recognised) return undefined;
   const subs = await subAgentScans(transcriptPath, since);
   const sources = [main, ...subs.map((s) => s.scan)];
-  const ended = new Set(sources.flatMap((scan) => [...scan.finished, ...scan.ledger.stopped]));
+  const expiries = expiriesOf(sources.map((scan) => scan.ledger));
+  const ended = new Set(sources.flatMap((scan) => [...scan.finished, ...scan.ledger.stopped, ...expiredTasks(scan.ledger, expiries)]));
   const running = [main, ...subs.filter((s) => !sources.some((scan) => scan.agentDied(s.agentId))).map((s) => s.scan)];
   if (running.some((scan) => scan.unreadable(since))) return undefined;
   return new Set(running.flatMap((scan) => [...scan.launchedSince(since)].filter((id) => !ended.has(id)))).size;

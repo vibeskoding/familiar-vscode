@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-25
+
+Views for skills, plugins and the sandbox, editable command views, and fixes for lost job files, stale background tasks and messages that would not send. 72 commands and 27 settings in total (unchanged since 2.0.1).
+
+### Added
+
+- Chat panel: `/skills`, `/plugin` (also `/plugins` and `/marketplace`) and `/sandbox` open a view in the panel instead of only offering the terminal. `/skills` lists personal and project skills and sets who sees each one (On, Name only, User only, Off) in the local settings file. `/plugin` lists installed and built-in plugins and your marketplaces, turns a plugin on or off, uninstalls it, installs one found by a search of every marketplace at the scope you pick, adds or removes a marketplace (each one `claude plugin` call), and types `/reload-plugins`. `/sandbox` shows the mode and strict mode in effect and the file that decides each, the excluded commands, allowed hosts and writable folders, and on Linux whether bubblewrap and socat are installed, and saves a regular-permissions, no-sandbox or strict-mode pick in the local settings file, as `/sandbox` does. **Auto-allow** opens `/sandbox` in the session's terminal, where the CLI's own dialog turns it on.
+- Design and per-command limits of these views: `docs/command-views.md`.
+
+### Changed
+
+- Chat panel: `/permissions`, `/mcp` and `/config` can now change what they show. `/permissions` adds an allow, ask or deny rule to user, project or local settings and removes one. `/mcp` turns a server on or off and reconnects it (`/mcp enable|disable|reconnect` typed into the session), rejects a project server, removes a server and adds an HTTP server (`claude mcp`), and shows which servers are off. **Approve** on a project server opens the CLI in a new terminal in the session's folder, where you approve the server when it asks and then type `/exit`: approving is done only in the CLI's own dialog. For a server you rejected, the view names `claude mcp reset-project-choices`. `/config` lists the CLI's `/config` options with the value in effect and types `/config key=value` for a pick.
+- `/hooks` stays read only and now groups each hook's event, matcher and type by the settings file it comes from, with **Open** per file; it shows nothing of what a hook runs, which the file in the editor shows faithfully.
+- Every change in these views happens only on your click, only in a trusted workspace for a folder inside it, and one that lets code run, widens what runs without a question or takes a check away asks first, naming exactly what changes and in which file or command. A removal edits the file the entry was read from and is never reported as done when nothing changed. Server environment values, headers and tokens are never shown, and characters you cannot see are shown as `<U+XXXX>`.
+- The local settings file is read and written where the CLI keeps it since 2.1.211: `.claude/settings.local.json` at the root of the git repository (the main checkout for a worktree), not in the session's folder.
+
+### Fixed
+
+- Removing a background row no longer loses the job's scratch files. **Dismiss**, **Remove All**, the chat panel's **Dismiss Background** and Familiar's own tidy-ups (after a hand-off to the chat panel, an empty chat's Remove, a move, Rename) run `claude rm`, which erases the job's folder, its `tmp/` files included. Familiar now moves those files to its trash first; **Restore Deleted Session…** lists them as "<name> (scratch files of job <id>)" and puts them back. A job with no files in `tmp/` makes no trash entry. When the files cannot be moved the job is not removed and the reason is shown; when `claude rm` fails or keeps the job, the files go back.
+- A Monitor that expired no longer counts as a background task for days: the chat panel said "3 background tasks running" with ages of 24 to 54 hours, and Stop, Move and hand-off refused the session for them, although nothing ran. A Monitor's notices carry no status, so its expiry notice was never read as its end. Now a Monitor that is not persistent ends with its expiry notice when that notice comes at or after its deadline (its start plus its timeout), in the session's transcript or its sub-agent's file; its row reads done, with its run time up to the expiry. A notice before the deadline (a watched command can print the same line), a persistent Monitor, or one without a deadline still counts, so a session that may still run work is never stopped.
+- Send right after a session's background job ended no longer says "No live session to send to" and gives the text back: the session is continued and the message is written once.
+- Windows: the session list that Familiar reuses for a moment is now dated from when the CLI answered, not from the end of the slower process query after it, so it is no longer taken for fresher than it is.
+- Windows: a transcript rewritten in place at the same size within the file system's timestamp precision (a restore or a sync) is now read again from the start, instead of the panel keeping what the old file said.
+- `/plugin` Discover no longer freezes the window's extensions for seconds when your marketplaces offer thousands of plugins, or one has a very long description: only the matches on screen are prepared for display, 100 at a time with **Previous** and **Next**, and the search still covers every plugin.
+
+### Security
+
+- Report Issue: a token with an accent or a strike-through mark inside it is now taken out of the text whole; part or all of it could stay readable in the preview and the issue.
+
 ## [2.0.1] - 2026-12-25
 
 Copy link, a more compact and consistent chat panel, auto-compact controls, and fixes for stuck messages, duplicate tabs and notices, Esc, and Delete.
@@ -484,7 +513,9 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.1...v2.1.0
+[2.0.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/vibeskoding/familiar-vscode/compare/v1.0.1...v2.0.0
 [1.0.1]: https://github.com/vibeskoding/familiar-vscode/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/vibeskoding/familiar-vscode/compare/v0.9.0...v1.0.0

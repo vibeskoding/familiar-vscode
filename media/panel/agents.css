@@ -1654,6 +1654,15 @@ body.vscode-high-contrast .dgs-card {
   line-height: var(--familiar-tx-code-line);
 }
 
+/* A row of a confirmation: all of its text, with its spaces, so the question shows everything it names. */
+.cv-row[data-whole] .cv-label {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  white-space: pre-wrap;
+}
+
 .cv-row[data-current] .cv-label {
   font-weight: var(--familiar-cv-heading-weight);
 }

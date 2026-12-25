@@ -104,6 +104,9 @@ controls always go.
 | 17b | `private-path` | UNC shares, and everything below `~` | `[path]` `~/[path]` |
 | 18 | `long-run` | 28 or more key characters holding letters and digits, or 32 or more holding a letter | `[redacted]` |
 
+Every class also reads the text without its accents and other combining marks (an accent, a strike-through), so a mark inside a
+token does not end it; accented text with nothing to take out stays as it was written.
+
 True positives and false positives are the `redact` and `keep` lists of `test/fixtures/report-vectors.json`.
 The order of work is allow-list first: every field the app gathers is a catalogue text or a value checked against a closed
 shape, so no log or error text reaches a report. Redaction is the second layer, over what the user typed or edited.

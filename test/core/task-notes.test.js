@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { notificationsOf, launchOf, taskIdOf } = require('../../src/core/task-notes');
+const { notificationsOf, monitorExpiriesOf, launchOf, taskIdOf } = require('../../src/core/task-notes');
 const { TranscriptSession } = require('../../src/core/transcript-session');
 const { Transcript } = require('./transcript-fixture');
 const { tempDir, cleanup } = require('./helpers');
@@ -20,6 +20,33 @@ test('notificationsOf: id, status and the usage figures; a block without an id o
   assert.deepEqual(notificationsOf('<task-notification><status>x</status></task-notification>'), []);
   assert.deepEqual(notificationsOf('<task-notification><task-id>c</task-id><status>done</status>'), []);
   assert.deepEqual(notificationsOf('plain text'), []);
+});
+
+const monitorNote = (id, event, extra = '') => `<task-notification>\n<task-id>${id}</task-id>\n${extra}<summary>Monitor event: "watch the build"</summary>\n<event>${event}</event>\n</task-notification>`;
+
+test('monitorExpiriesOf: a Monitor expiry notice in every seen wording; no other event, a block with a status, several ids or no end', () => {
+  const expired = [
+    '[Monitor expired after 25m with 8 events delivered. Re-arm it if you still need the watch.]',
+    '[Monitor expired after 15m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]',
+    '[Monitor expired after 1m 30s with 1 event delivered. Re-arm it if you still need the watch.]',
+    '[Monitor expired after 45s with no events delivered. Re-arm it if you still need the watch.]',
+  ];
+  for (const event of expired) assert.deepEqual(monitorExpiriesOf(JSON.stringify(monitorNote('b1', event))), ['b1'], event);
+  assert.deepEqual(monitorExpiriesOf(monitorNote('b1', expired[0]) + monitorNote('b2', 'ok build 3') + monitorNote('b3', expired[1])), ['b1', 'b3']);
+  const no = [
+    monitorNote('b1', 'ok build 3'),
+    monitorNote('b1', '[exited with code 0]'),
+    monitorNote('b1', `log: ${expired[0]}`),
+    monitorNote('b1', `${expired[0]} and more`),
+    monitorNote('b1', '[Monitor expired after soon with 8 events delivered.]'),
+    monitorNote('b1', expired[0], '<status>running</status>\n'),
+    monitorNote('b1', expired[0], '<task-id>b2</task-id>\n'),
+    monitorNote('b1', expired[0]).replace('</task-notification>', ''),
+    `<task-notification>\n<summary>Monitor event</summary>\n<event>${expired[0]}</event>\n</task-notification>`,
+    expired[0],
+  ];
+  for (const text of no) assert.deepEqual(monitorExpiriesOf(text), [], text);
+  assert.deepEqual(notificationsOf(monitorNote('b1', expired[0])), [], 'an expiry notice is no notification with a status');
 });
 
 test('launchOf and taskIdOf: a background command, an async agent, and a result that is neither', () => {

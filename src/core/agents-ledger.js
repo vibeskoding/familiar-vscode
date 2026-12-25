@@ -1,7 +1,8 @@
 'use strict';
 // What a transcript says about its sub-agents and background commands (no `vscode` import): the calls that started them (an Agent or
 // Task call; a Bash call with `run_in_background`, or one the CLI moved to the background later, or a Monitor, both known only from their
-// result), the launch and result records, and what ends them: a `<task-notification>`, or a successful `TaskStop`, which writes none.
+// result), the launch and result records, and what ends them: a `<task-notification>`, a successful `TaskStop`, which writes none, or for a
+// Monitor its expiry notice at or after its deadline (`expiryOf`; a Monitor's notices carry no `<status>`).
 // The same class reads the main transcript and, with `side`, one sub-agent's file (background commands only there). Read incrementally: each `update()` reads only the bytes added since the last one (O(new bytes)); every record
 // is folded in by overwrite, so reading a line twice (an unfinished last line) changes nothing. A file whose size and times did not change
 // is not opened (one `lstat`), and a logged API request (most of the bytes of a sub-agent's file) is passed over undecoded. Space: O(calls + notifications).
@@ -10,7 +11,7 @@
 const fs = require('fs');
 const { readLines, openRegular } = require('./util');
 const { bytesBefore } = require('./call-tracker');
-const { notificationsOf: parseNotes, END_STATE } = require('./task-notes');
+const { notificationsOf: parseNotes, monitorExpiriesOf, END_STATE } = require('./task-notes');
 
 const HEAD_BYTES = 256;
 /** How a logged API request starts: the conversation again in one huge line, which names no call and no result. */
@@ -20,6 +21,8 @@ const BLOB_PREFIX = Buffer.from(BLOB_START);
 const COMMAND_CHARS = 2000;
 const TOOL_RESULT_ID = /"tool_use_id":"([A-Za-z0-9_-]{1,128})"/g;
 const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** A Monitor's expiry notice may be logged this long before its start + `timeoutMs` (the call record precedes the timer's start; seen 0.05-0.12 s before the launch record's time + `timeoutMs`). */
+const EXPIRY_SLACK_MS = 2000;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -61,6 +64,8 @@ class MainLedger {
     this.shells = new Map();
     /** Task ids a `TaskStop` call stopped. */
     this.stopped = new Set();
+    /** Task id -> time of the latest Monitor expiry notice for it (no proof on its own, see `expiryOf`). */
+    this.expiries = new Map();
   }
 
   /** Read what was added; resolves to true when anything changed size. A missing file leaves an empty ledger. */
@@ -137,6 +142,8 @@ class MainLedger {
         this.notes.set(n.taskId, kept);
         if (n.toolUseId) this.noteByUse.set(n.toolUseId, kept);
       }
+      const at = timeOf(doc);
+      if (Number.isFinite(at)) for (const id of monitorExpiriesOf(line)) this.expiries.set(id, Math.max(at, this.expiries.get(id) ?? at));
     }
     if (doc.isSidechain === true && !this.side) return;
     if (call && doc.type === 'assistant') this.takeCalls(doc);
@@ -159,7 +166,10 @@ class MainLedger {
           bg: input.run_in_background === true, at: timeOf(doc),
         });
       } else if (block.name === 'Bash' || block.name === 'Monitor') {
-        const command = { id: block.id, kind: 'command', label: '', task: str(input.description), command: str(input.command).slice(0, COMMAND_CHARS), bg: true, at: timeOf(doc) };
+        const command = {
+          id: block.id, kind: 'command', label: '', task: str(input.description), command: str(input.command).slice(0, COMMAND_CHARS), bg: true, at: timeOf(doc),
+          monitor: block.name === 'Monitor',
+        };
         if (block.name === 'Bash' && input.run_in_background === true) this.calls.set(block.id, command);
         else if (!this.calls.has(block.id)) this.shells.set(block.id, command);
       }
@@ -181,6 +191,8 @@ class MainLedger {
         call.taskId = taskId;
         call.bg = true;
         call.output = str(extra.backgroundOutputPath) || str(extra.outputFile) || call.output;
+        // A Monitor that is not persistent ends at its deadline: `{ taskId, timeoutMs, persistent: false }` (CLI 2.1.3xx).
+        if (call.monitor && extra.persistent === false && num(extra.timeoutMs) > 0) call.expiresAfter = extra.timeoutMs;
       } else {
         call.ended = at;
         call.error = block.is_error === true;
@@ -205,7 +217,30 @@ class MainLedger {
   }
 }
 
+/**
+ * When Monitor `call` (a ledger call) ended by its own expiry: the time of the latest expiry notice for its task in `expiries` (`expiriesOf`)
+ * when that is at or after its deadline (call time + `timeoutMs`, less EXPIRY_SLACK_MS), else undefined. A notice before the deadline proves
+ * nothing (the watched command can print the same line), and a persistent Monitor, one without a deadline or without a time never expires here. O(1).
+ */
+function expiryOf(call, expiries) {
+  if (!call || !call.monitor || !call.taskId || !Number.isFinite(call.expiresAfter) || !Number.isFinite(call.at)) return undefined;
+  const at = expiries.get(call.taskId);
+  return Number.isFinite(at) && at >= call.at + call.expiresAfter - EXPIRY_SLACK_MS ? at : undefined;
+}
+
+/** The expiry notices of several ledgers (the main transcript and the sub-agents' files: a notice can be in either), latest per task. O(notices). */
+function expiriesOf(ledgers) {
+  const out = new Map();
+  for (const ledger of ledgers) for (const [id, at] of (ledger && ledger.expiries) || []) out.set(id, Math.max(at, out.get(id) ?? at));
+  return out;
+}
+
+/** The task ids of the commands of `ledger` that ended by their own expiry. O(calls). */
+function expiredTasks(ledger, expiries) {
+  return [...ledger.calls.values()].filter((call) => expiryOf(call, expiries) !== undefined).map((call) => call.taskId);
+}
+
 /** The notifications of one record's raw text, with the call, the file and the summary: `{ taskId, status, toolUseId?, outputFile?, summary?, tokens?, tools?, ms? }`. */
 const notificationsOf = (text) => parseNotes(text, { detail: true }).map(({ id, ...rest }) => ({ taskId: id, ...rest }));
 
-module.exports = { MainLedger, notificationsOf, END_STATE, BLOB_PREFIX, stampOf };
+module.exports = { MainLedger, notificationsOf, expiryOf, expiriesOf, expiredTasks, END_STATE, BLOB_PREFIX, stampOf, EXPIRY_SLACK_MS };

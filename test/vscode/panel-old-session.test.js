@@ -194,6 +194,83 @@ test('the job ended after the footer was read: Send continues it instead of sayi
   }
 });
 
+/** The job ends between the composer's look and the channel's write: the next `times` sends find no live job and write nothing. */
+function endsBeforeWrite(w, times = 1) {
+  const input = w.t.panels.composer.input;
+  const real = input.send;
+  w.world.noLive = [];
+  input.send = async (sessionId, text, options) => {
+    if (w.world.noLive.length >= times) return real(sessionId, text, options);
+    w.world.row = undefined;
+    w.world.noLive.push([text, options && options.clientId]);
+    return { status: 'noLive' };
+  };
+}
+
+test('the job ended between the look and the write (noLive, nothing written): Send continues the session and writes the message once', async () => {
+  const w = await open({ row: liveRow() });
+  try {
+    endsBeforeWrite(w);
+    w.send('still here', 'c1');
+    w.send('and this', 'c2');
+    await waitFor(() => w.world.sent.length === 2, 'delivered');
+    await settle();
+    assert.deepEqual(w.world.noLive, [['still here', 'c1']], 'the first try wrote nothing');
+    assert.deepEqual(w.world.sent, [['still here', 'c1'], ['and this', 'c2']], 'each written once, in order');
+    assert.equal(w.world.continued.length, 1);
+    assert.equal(w.panel.got('input.refused').length, 0);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('noLive and the session cannot be continued, or is still not live after it: the text goes back, with one more try at most', async () => {
+  const held = await open({ row: liveRow() });
+  try {
+    endsBeforeWrite(held);
+    held.world.holder = 'a terminal';
+    held.send('mine', 'c1');
+    await waitFor(() => held.panel.got('input.refused').length === 1, 'the text back');
+    assert.deepEqual([held.world.sent, held.world.continued.length], [[], 0], 'a session a terminal holds is never continued');
+  } finally {
+    held.t.cleanup();
+  }
+  const gone = await open({ row: liveRow() });
+  try {
+    endsBeforeWrite(gone, 2);
+    gone.send('mine', 'c1');
+    await waitFor(() => gone.panel.got('input.refused').length === 1, 'the text back');
+    await settle();
+    assert.deepEqual(gone.world.noLive, [['mine', 'c1'], ['mine', 'c1']], 'one more try, no third');
+    assert.deepEqual([gone.world.sent, gone.world.continued.length], [[], 1]);
+  } finally {
+    gone.t.cleanup();
+  }
+});
+
+// Security review 2026-12-25 (L1): the second try continues the tab's session as it is then, so it goes on only while the tab still shows the
+// session the message was written to; another session is never continued (nor its Claude Code tab closed) for it.
+test('noLive and the tab moved to another session meanwhile: nothing is continued and the text goes back', async () => {
+  const w = await open({ row: liveRow() });
+  try {
+    endsBeforeWrite(w);
+    // The tab moves to another session while the second try looks at the one the message was written to.
+    const input = w.t.panels.composer.input;
+    const real = input.agentRow;
+    input.agentRow = async (...args) => {
+      const row = await real(...args);
+      if (w.world.noLive.length) w.entry.state.sessionId = sid(2);
+      return row;
+    };
+    w.send('mine', 'c1');
+    await waitFor(() => w.panel.got('input.refused').length === 1, 'the text back');
+    await settle();
+    assert.deepEqual([w.world.continued, w.world.sent], [[], []], 'no session continued, nothing written');
+  } finally {
+    w.t.cleanup();
+  }
+});
+
 test('held by a terminal and no job to type into: no take over is offered, Send is refused and nothing is continued', async () => {
   const w = await open({ holder: 'a terminal' });
   try {

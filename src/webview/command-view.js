@@ -4,7 +4,9 @@
 // A row or button with an action posts its number back and closes the view; the host owns what it does. One dialog, the panel's modal rules
 // (modal.js). Keyboard: the rows are one Tab stop (Up, Down, Home, End, Page Up and Page Down move, Enter runs a row that has an action); a long
 // list gets a filter field (Down enters the list, Enter runs the first row that matches, Esc clears it). A view that takes a moment shows its frame
-// with placeholder rows first (`command.loading`); a frame the user closed is not reopened by its view.
+// with placeholder rows first (`command.loading`); a frame the user closed is not reopened by its view. An action marked `next` keeps the
+// dialog open on placeholder rows until the host draws the next step in it (a detail, a confirmation, the list again). A view with `input`
+// shows one field in the filter's place: its text goes back with every action, and Enter runs the primary button.
 const { h, markup } = require('./dom');
 const { createModal } = require('./modal');
 const { closeButton } = require('./glyph');
@@ -24,7 +26,7 @@ const SKELETON_ROWS = 3;
 /** The tile hue of each view glyph; a glyph not listed is muted. */
 const HUES = Object.freeze({
   'cv-rewind': 'blue', 'cv-plug': 'purple', 'cv-hook': 'orange', 'cv-sliders': 'blue', 'shield-check': 'green', 'cv-gauge': 'blue', 'cv-pulse': 'green',
-  'cv-list': 'purple', file: 'yellow', 'cv-compress': 'orange', 'cv-forward': 'yellow', copy: 'blue', terminal: 'purple', info: 'blue', error: 'red',
+  'cv-list': 'purple', lightbulb: 'yellow', tools: 'purple', 'cv-lock': 'green', file: 'yellow', 'cv-compress': 'orange', 'cv-forward': 'yellow', copy: 'blue', terminal: 'purple', info: 'blue', error: 'red',
 });
 const TONES = new Set(['ok', 'warn', 'error', 'info', 'muted', 'scope']);
 
@@ -67,10 +69,29 @@ function mountCommandView({ root, post, t }) {
   /** Mark a list that goes on below its visible part. O(1). */
   const edge = (body) => body.toggleAttribute('data-more', body.scrollTop + body.clientHeight < body.scrollHeight - 1);
 
-  const run = (id) => () => {
-    dialog.modal.hide();
-    post('command.act', { seq, id });
+  /** The field of the view, when it has one. */
+  let field = null;
+
+  const run = (id, next) => () => {
+    const text = field ? { text: field.value } : {};
+    if (next === true) waiting();
+    else dialog.modal.hide();
+    post('command.act', { seq, id, ...text });
   };
+
+  /** Placeholder rows in the open dialog while the host works on the next step; the frame and the focus stay. */
+  function waiting() {
+    field = null;
+    dialog.filter.hidden = true;
+    dialog.filter.replaceChildren();
+    dialog.foot.hidden = true;
+    dialog.foot.replaceChildren();
+    dialog.body.setAttribute('aria-busy', 'true');
+    dialog.body.replaceChildren(skeleton());
+    dialog.status.textContent = t('cv.loading');
+    shown = -1;
+    dialog.box.focus();
+  }
 
   // ---------- rows ----------
 
@@ -111,14 +132,14 @@ function mountCommandView({ root, post, t }) {
       ...(isText(row.time) && row.time ? [h('span', { class: 'cv-time', text: String(row.time), title: isText(row.tip) ? String(row.tip) : undefined })] : []),
     ];
     const parts = [leadOf(row), h('span', { class: 'cv-main' }, label, hint), trail.length ? h('span', { class: 'cv-trail' }, trail) : null, meterOf(row.meter)];
-    const attrs = { class: 'ui-row cv-row', tabindex: '-1', 'data-mono': row.mono === true ? '' : undefined, 'data-mono-value': row.monoValue === true ? '' : undefined, 'data-current': row.current === true ? '' : undefined, 'data-tone': row.tone === 'error' ? 'error' : undefined };
+    const attrs = { class: 'ui-row cv-row', tabindex: '-1', 'data-mono': row.mono === true ? '' : undefined, 'data-mono-value': row.monoValue === true ? '' : undefined, 'data-current': row.current === true ? '' : undefined, 'data-whole': row.whole === true ? '' : undefined, 'data-tone': row.tone === 'error' ? 'error' : undefined };
     if (!isAction(row.action)) {
       const item = h('li', attrs, ...parts);
       item.dataset.text = searchText(row);
       return item;
     }
     const button = h('button', { ...attrs, type: 'button', class: 'ui-row cv-row cv-pick' }, ...parts);
-    button.addEventListener('click', run(row.action));
+    button.addEventListener('click', run(row.action, row.next));
     const item = h('li', { class: 'cv-item' }, button);
     item.dataset.text = searchText(row);
     return item;
@@ -133,18 +154,18 @@ function mountCommandView({ root, post, t }) {
 
   // ---------- buttons and choices ----------
 
-  const buttonOf = ({ label, primary, action }) => {
+  const buttonOf = ({ label, primary, action, next }) => {
     const node = h('button', { type: 'button', class: `dgs-btn${primary ? ' dgs-rec' : ''}`, text: String(label) });
-    if (isAction(action)) node.addEventListener('click', run(action));
+    if (isAction(action)) node.addEventListener('click', run(action, next));
     return node;
   };
 
   /** Buttons of one `group` as a segmented choice: the short word shows, the full label names it; the current one is pressed. */
   function choiceOf(group, buttons) {
     const id = `cv-choice-${group.index}`;
-    const segs = buttons.map(({ label, short, current, action }) => {
+    const segs = buttons.map(({ label, short, current, action, next }) => {
       const node = h('button', { type: 'button', class: 'cv-seg', 'aria-label': String(label), title: String(label), 'aria-pressed': String(current === true), text: String(isText(short) ? short : label) });
-      if (isAction(action)) node.addEventListener('click', run(action));
+      if (isAction(action)) node.addEventListener('click', run(action, next));
       return node;
     });
     return h('div', { class: 'cv-choice' }, h('h3', { class: 'ui-section cv-heading', id, text: group.name }), h('div', { class: 'cv-segs', role: 'group', 'aria-labelledby': id }, segs));
@@ -183,6 +204,7 @@ function mountCommandView({ root, post, t }) {
     dialog.foot.hidden = true;
     dialog.foot.replaceChildren();
     dialog.status.textContent = '';
+    field = null;
     return icon;
   }
 
@@ -266,6 +288,23 @@ function mountCommandView({ root, post, t }) {
     return input;
   }
 
+  /** The view's one field, in the filter's place and with its look: Enter runs the primary button with the text. */
+  function inputField(spec) {
+    const input = h('input', { type: 'text', class: 'cv-filter-input cv-field-input', 'aria-label': String(spec.label), placeholder: isText(spec.placeholder) ? String(spec.placeholder) : undefined, tabindex: '0', spellcheck: 'false', autocomplete: 'off' });
+    input.value = isText(spec.value) ? String(spec.value) : '';
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      const primary = dialog.foot.querySelector('.dgs-rec');
+      if (primary) {
+        event.preventDefault();
+        primary.click();
+      }
+    });
+    dialog.filter.replaceChildren(glyph('edit', 'cv-filter-icon'), input);
+    dialog.filter.hidden = false;
+    return input;
+  }
+
   return {
     loading(msg) {
       frame(msg);
@@ -293,13 +332,20 @@ function mountCommandView({ root, post, t }) {
         dialog.sub.hidden = false;
         dialog.box.setAttribute('aria-describedby', 'cv-note');
       }
-      const none = total >= FILTER_FROM ? h('p', { class: 'cv-none', hidden: true }) : null;
-      dialog.body.replaceChildren(...(filled ? [...sections, none, ...choices] : [emptyOf(msg, icon)]).filter(Boolean));
+      const asks = msg.input && isText(msg.input.label);
+      const none = !asks && total >= FILTER_FROM ? h('p', { class: 'cv-none', hidden: true }) : null;
+      if (asks && !filled && msg.note) {
+        dialog.sub.textContent = msg.note;
+        dialog.sub.hidden = false;
+        dialog.box.setAttribute('aria-describedby', 'cv-note');
+      }
+      dialog.body.replaceChildren(...(filled ? [...sections, none, ...choices] : asks ? [] : [emptyOf(msg, icon)]).filter(Boolean));
       if (plain.length) {
         dialog.foot.replaceChildren(...plain.map(buttonOf));
         dialog.foot.hidden = false;
       }
-      const search = none ? filterField(total) : null;
+      field = asks ? inputField(msg.input) : null;
+      const search = field || (none ? filterField(total) : null);
       const first = rowsShown()[0];
       if (first) first.tabIndex = 0;
       dialog.modal.show();

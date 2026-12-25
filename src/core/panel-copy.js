@@ -7,6 +7,7 @@ const agentsCopy = require('./agents-copy');
 const digestCopy = require('./digest-copy');
 const sqCopy = require('./sq-copy');
 const renderCopy = require('./render-copy');
+const commandCopy = require('./command-copy');
 
 const COPY = Object.freeze({
   ...renderCopy,
@@ -14,6 +15,7 @@ const COPY = Object.freeze({
   ...agentsCopy.COPY,
   ...digestCopy.COPY,
   ...sqCopy.COPY,
+  ...commandCopy.COPY,
   'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
   'hdr.diff.k': '{n}k',
   'hdr.diff.m': '{n}M',

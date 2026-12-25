@@ -17,8 +17,8 @@ const encode = (dir) => dir.replace(/[^A-Za-z0-9]/g, '-');
 const job = (n, over = {}) => ({ kind: 'background', id: `ab12cd${String(n).padStart(2, '0')}`, sessionId: sid(n), name: `Chat ${n}`, state: 'done', ...over });
 
 /**
- * Replace `host.run` with a fake `claude`: the agents listing answers the mutable `rows`; `rm <id>` drops that row; and
- * `--resume <id> --bg -- "/cd <folder>"` does what Claude Code's /cd does: moves the session's transcript (and side folder)
+ * Replace `host.run` with a fake `claude`: the agents listing answers the mutable `rows`; `rm <id>` drops that row and erases
+ * the job's folder; and `--resume <id> --bg -- "/cd <folder>"` does what Claude Code's /cd does: moves the session's transcript (and side folder)
  * to the target's project folder and lists the session as a new job in the target. `cd` (a test's choice): `blocked` lists the
  * new job waiting on a folder dialog, `blocked-bare` blocked with no `waitingFor` and `blocked-other` blocked on something else;
  * `fails` makes the command fail. `onCall(args, opts)` may delay or inspect any call.
@@ -60,7 +60,11 @@ function stubRun(rows, { configDir, cd, onCall, listingMs = 0 } = {}) {
     }
     if (onCall) await onCall(args, opts);
     if (args[0] === 'stop') for (const r of rows) if (r.id === args[1]) r.state = 'stopped';
-    if (args[0] === 'rm') rows.splice(0, rows.length, ...rows.filter((r) => r.id !== args[1]));
+    if (args[0] === 'rm') {
+      rows.splice(0, rows.length, ...rows.filter((r) => r.id !== args[1]));
+      // Like the CLI (2.1.357): rm erases the job's folder, tmp/ included.
+      if (/^[0-9a-f]{6,64}$/.test(args[1])) fs.rmSync(path.join(configDir(), 'jobs', args[1]), { recursive: true, force: true });
+    }
     if (args[0] === '--resume' && /^\/cd /.test(args[args.indexOf('--') + 1] || '')) return cdTo(args, opts);
     return '';
   };

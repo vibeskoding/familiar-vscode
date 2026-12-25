@@ -204,3 +204,22 @@ test('an unsafe editor program: the click writes nothing and says why, no questi
   assert.equal(await w.all.start(), 'removed');
   assert.equal(has(w.file), false);
 });
+
+test('after an editor update the state stays on: no question, no write to the settings', { skip: !POSIX }, async () => {
+  const w = world({ wanted: true });
+  const editor = (name) => {
+    const file = path.join(w.configDir, name);
+    fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 });
+    return file;
+  };
+  w.all.execPath = editor('server-aaa');
+  await w.all.turnOn();
+  const before = [fs.readFileSync(w.file, 'utf8'), fs.statSync(w.file).mtimeMs];
+  assert.doesNotMatch(before[0], /server-aaa/);
+  fs.rmSync(w.all.execPath);
+  w.all.execPath = editor('server-bbb');
+  assert.equal(await w.all.start(), 'unchanged');
+  assert.equal(w.all.state, 'on');
+  assert.deepEqual(w.log.asked, []);
+  assert.deepEqual([fs.readFileSync(w.file, 'utf8'), fs.statSync(w.file).mtimeMs], before);
+});

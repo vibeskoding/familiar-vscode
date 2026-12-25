@@ -141,7 +141,7 @@ test('the draft comes back after a walk; a recalled message is sent as a new mes
     assert.equal((await box(page)).text, 'prompt 1');
     const before = page.stand.received.length;
     await page.evaluate("document.getElementById('cmp-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), true");
-    await page.waitFor("document.getElementById('cmp-text').value === ''", { what: 'the box cleared by the send' });
+    await page.waitFor("document.getElementById('cmp-text').value === 'a draft'", { what: 'the unsent draft back in the box after the send' });
     const sent = page.stand.received.slice(before).filter((m) => m.type === 'composer.send');
     assert.deepEqual(sent.map((m) => m.text), ['prompt 1'], 'sent as a new message');
     await key(page, 'ArrowUp');
@@ -297,6 +297,30 @@ test('a sent message shows an attached file as a chip, not a path: a click opens
     assert.equal(page.stand.received.find((m) => m.type === 'file.open').path, doc);
     await page.post({ type: 'file.stat', results: [{ path: doc, state: 'missing' }] });
     await page.waitFor(`${chip}.textContent === 'notes.pdf: file no longer available'`, { what: 'the gone label' });
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await page.close();
+  }
+});
+
+const enter = (page) => {
+  const base = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  return page.send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...base }).then(() => page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base }));
+};
+
+test('sending a recalled message, or running a recalled command, leaves the unsent draft in the box', { skip }, async () => {
+  const t = prompts(3);
+  const page = await open(t);
+  try {
+    await setBox(page, 'a long unsent draft');
+    await key(page, 'ArrowUp');
+    await key(page, 'ArrowUp');
+    assert.equal((await box(page)).text, 'prompt 1');
+    await enter(page);
+    await page.waitFor("document.getElementById('cmp-text').value === 'a long unsent draft'", { what: 'the draft is back after the recalled message was sent' });
+    assert.equal((await box(page)).start, 'a long unsent draft'.length, 'with the caret at its end');
+    await enter(page);
+    await page.waitFor("document.getElementById('cmp-text').value === ''", { what: 'the draft itself is sent and leaves the box' });
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {
     await page.close();

@@ -171,7 +171,9 @@ async function inspect({ configDir, hookDir, hooks, risk = programSafety.program
   if (await riskyProgram(programsOf(ours), risk)) return 'unsafe';
   if (value.disableAllHooks === true) return 'disabled';
   const same = hooks && Object.keys({ ...ours, ...hooks }).every((event) => JSON.stringify(ours[event]) === JSON.stringify(hooks[event]));
-  return same ? 'on' : 'stale';
+  // A link whose program is gone watches nothing.
+  const present = same && await Promise.all(programsOf(ours).map((program) => fs.promises.access(program))).then(() => true, () => false);
+  return present ? 'on' : 'stale';
 }
 
 /** Put `hooks` into the user settings. Resolves `{ ok, changed, backup, file }` or `{ ok: false, reason: 'parse' | 'link' | 'changed' | 'write' | 'program', risk }`. */

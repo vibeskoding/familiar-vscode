@@ -5,6 +5,51 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { create, PREFETCH_STEPS } = require('../../media/panel/composer-recall');
 
+// The unsent draft is never lost by walking the history.
+test('a sent message with no text (pictures only) does not cost the draft, however many times Up is pressed', () => {
+  const r = rig({ text: 'a long draft' });
+  const items = [{ i: 6, text: 'newest' }, { i: 4, text: '', files: ['a.png'] }, { i: 2, text: 'oldest' }];
+  r.recall.onMessage({ type: 'recall.page', below: null, items, end: true });
+  for (let k = 0; k < 6; k += 1) r.press('ArrowUp');
+  assert.equal(r.box.text, 'oldest', 'the walk goes past it');
+  for (let k = 0; k < 6; k += 1) r.press('ArrowDown');
+  assert.equal(r.box.text, 'a long draft');
+});
+
+test('clearing a recalled message and pressing Up starts the walk again and keeps the draft', () => {
+  const r = rig({ text: 'a long draft' });
+  r.recall.onMessage({ type: 'recall.page', below: null, items: r.items(3), end: true });
+  r.press('ArrowUp');
+  r.press('ArrowUp');
+  r.box.text = '';
+  r.box.start = r.box.end = 0;
+  r.press('ArrowUp');
+  assert.equal(r.box.text, 'message 3');
+  r.press('ArrowDown');
+  assert.equal(r.box.text, 'a long draft');
+});
+
+test('text typed after an Up that had to wait for its page is kept as the draft', () => {
+  const r = rig({ text: 'short' });
+  r.press('ArrowUp');
+  r.box.text = 'short, then much more typed';
+  r.box.start = r.box.end = r.box.text.length;
+  r.recall.onMessage({ type: 'recall.page', below: null, items: r.items(3), end: true });
+  assert.equal(r.box.text, 'message 3');
+  r.press('ArrowDown');
+  assert.equal(r.box.text, 'short, then much more typed');
+});
+
+test('Down gives the draft back when the held messages were reloaded in the middle of a walk', () => {
+  const r = rig({ text: 'a long draft' });
+  r.recall.onMessage({ type: 'recall.page', below: null, items: r.items(3), end: true });
+  r.press('ArrowUp');
+  r.press('ArrowUp');
+  r.recall.onMessage({ type: 'transcript.init' });
+  r.press('ArrowDown');
+  assert.equal(r.box.text, 'a long draft');
+});
+
 function rig({ text = '', chips = [], lines = { first: true, last: true } } = {}) {
   const box = { text, chips, start: text.length, end: text.length };
   const posts = [];
@@ -209,4 +254,31 @@ test('entry numbers that change under the walk (the whole transcript replaces it
   r.recall.onMessage({ type: 'recall.page', below: null, items: [{ i: 16, text: 'c' }, { i: 14, text: 'b' }, { i: 12, text: 'a' }, { i: 6, text: 'z' }], end: true });
   r.press('ArrowUp');
   assert.equal(r.box.text, 'a', 'one step older than b, although entry 4 is gone and entry 6 is another message now');
+});
+
+test('a send during a walk hands the kept draft back; a send with no walk hands back nothing', () => {
+  const r = rig({ text: 'a long draft', chips: [{ id: 'c1' }] });
+  r.recall.onMessage({ type: 'recall.page', below: null, items: r.items(3), end: true });
+  r.press('ArrowUp');
+  assert.deepEqual(r.recall.reset(), { text: 'a long draft', chips: [{ id: 'c1' }] });
+  assert.equal(r.recall.reset(), null, 'once');
+  const empty = rig({ text: 'sent as typed' });
+  empty.recall.onMessage({ type: 'recall.page', below: null, items: [], end: true });
+  empty.press('ArrowUp');
+  assert.equal(empty.recall.reset(), null, 'nothing was walked: the sent text does not come back');
+  const waiting = rig({ text: 'sent as typed' });
+  waiting.press('ArrowUp');
+  assert.equal(waiting.recall.reset(), null, 'the page had not arrived: nothing was walked');
+});
+
+test('a file attached after clearing a recalled message is the draft, even with no text', () => {
+  const r = rig({ text: 'old draft' });
+  r.recall.onMessage({ type: 'recall.page', below: null, items: r.items(3), end: true });
+  r.press('ArrowUp');
+  r.box.text = '';
+  r.box.start = r.box.end = 0;
+  r.box.chips = [{ id: 'new-file' }];
+  r.press('ArrowUp');
+  r.press('ArrowDown');
+  assert.deepEqual(r.box.chips, [{ id: 'new-file' }]);
 });

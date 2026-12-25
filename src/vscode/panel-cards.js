@@ -19,6 +19,7 @@ const { HookSpool, ensureFolder } = require('../core/hook-spool');
 const { SessionFiles } = require('../core/terminal-waiting');
 const { TerminalCards } = require('./panel-terminal');
 const hookSettings = require('../core/hook-settings');
+const hookProgram = require('../core/hook-program');
 const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
 const { planKey, feedbackMessage } = require('../core/plan-review');
@@ -81,8 +82,10 @@ class PanelCards {
    * plan option switches the session to (a key of AUTO_CHOICE); `confirm` asks the user before it (the panel passes its modal question). `configDir` (the CLI's config folder) lets the read-only
    * cards of sessions Familiar cannot answer exist (panel-terminal.js); `terminalFiles` replaces its reader in tests.
    */
-  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles, planAuto = () => 'auto', confirm = (question, effect, button) => notify.confirm(question, effect, button, { life }) }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = () => undefined, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles, planAuto = () => 'auto', execPath = process.execPath, programRisk, confirm = (question, effect, button) => notify.confirm(question, effect, button, { life }) }) {
     this.planAuto = planAuto;
+    this.execPath = execPath;
+    this.programRisk = programRisk;
     this.confirm = confirm;
     this.panels = panels;
     this.storageDir = storageDir;
@@ -209,6 +212,12 @@ class PanelCards {
       const same = await fs.promises.readFile(to).then((had) => body.equals(had), () => false);
       if (!same) await fs.promises.writeFile(to, body, { mode: 0o600 });
     }
+    await this.pointProgram();
+  }
+
+  /** The link to the editor's program (hook-program.js), pointed at the running one; undefined when it may not be linked. */
+  pointProgram() {
+    return hookProgram.point(this.binDir, this.execPath, { risk: this.programRisk });
   }
 
   /** Add the handlers of the `card.*` messages to the router, and follow the folders a session gets added. */
@@ -253,7 +262,10 @@ class PanelCards {
     if (typeof key !== 'string' || !KEY.test(key)) throw new Error('the session key must be letters, digits, underscore and dash');
     const spoolDir = this.sharedDir;
     for (const dir of [this.root, this.spoolRoot, spoolDir]) await ensureFolder(dir);
-    const file = await hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.binDir, publicKey: this.signer.publicKey });
+    // A session outlives an editor update: it names the link, guarded. A program that may not be linked keeps its own path, as before.
+    const link = await this.pointProgram();
+    const program = link ? { execPath: link, guarded: true } : { execPath: this.execPath };
+    const file = await hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.binDir, publicKey: this.signer.publicKey, ...program });
     for (const entry of this.panels.entries.values()) {
       if (entry.state.sessionId !== key && entry.state.draftId !== key) continue;
       const rec = this.attach(entry);

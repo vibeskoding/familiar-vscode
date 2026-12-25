@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-26
+
+The unsent draft survives walking and reusing the sent messages. 72 commands and 27 settings in total (unchanged since 2.0.1).
+
+### Fixed
+
+- Watch all sessions, and the sessions Familiar starts, keep working after an editor update: the hook now names a link in Familiar's storage that is repointed to the current program, so VS Code Server updates no longer ask you to renew it. An installed hook asks once more.
+- Chat panel: walking the sent messages with Up and Down no longer loses the unsent draft: pressing Up past a message of pictures only threw it away, as did a walk interrupted by a reload of the list, and text typed while an older page was loading was replaced for good. Sending a recalled message (or running a recalled command) now puts the unsent draft back in the box.
+
 ## [2.1.1] - 2026-12-25
 
 An idle session no longer shows as working. 72 commands and 27 settings in total (unchanged since 2.0.1).
@@ -521,7 +530,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.2...HEAD
+[2.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.0...v2.0.1

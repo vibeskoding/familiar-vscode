@@ -1,15 +1,16 @@
-# Key route release approval, 2.1.1
+# Key route release approval, 2.1.2
 
-Approved: 2026-12-25
+Approved: 2026-12-26
 Owner: ifundeasy
-Commit: 0940b664ff82f3cdf4e1959ff1990f26ca3ebaba
+Commit: b4f07e774263e339d99dd05a52458f45a43b1996
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code on the owner's instruction of 2026-12-25: "oke A" to the proposal of the 2.1.1 release, which said that the answer counts as
-the go to release it. The owner did not type this file, was not asked about this file again and did not re-read the key-route changes. The terms and
-accepted risks are those of 2.1.0 (owner's answer "A" of the same day), unchanged; this record covers 2.1.1 only.
-What changed on the key route since 2.1.0: an idle background session no longer counts as working (model.js, sources.js, input-channel.js,
-transcript-index.js). Security review of that change: GO for 4e779bf3, after two findings of 9078fed8 were fixed.
+Recorded by Claude Code for the owner's release request of 2026-12-26 ("kerjakan straight forward ... saya tidak akan pantau ... update 2 mesin jika
+sudah selesai"), with the owner's own settings at confirmation "yolo" and agent decision "auto". The owner did not type this file, was not asked about
+it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 2026-12-25), unchanged; this
+record covers 2.1.2 only.
+What changed on the key route since 2.1.1: the watch-all and per-session hooks name a link in Familiar's own folder, repointed to the editor's program,
+instead of the program's versioned path (hook-program.js, hook-settings.js). Security review of that change: GO for 6d799b3e.
 The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).

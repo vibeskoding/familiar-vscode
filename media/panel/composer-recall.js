@@ -65,6 +65,7 @@
     let at;
     let atText;
     let draft;
+    let walked = false;
     let owed = 0;
 
     /** What makes two neighbours the same message: the words and the files. */
@@ -97,6 +98,7 @@
     function show(pos, caret) {
       const list = distinct();
       cursor = pos;
+      walked = true;
       at = list[pos].i;
       atText = list[pos].text;
       set({ text: list[pos].text, chips: reuse(list[pos]), caret });
@@ -108,6 +110,7 @@
       cursor = -1;
       at = undefined;
       draft = undefined;
+      walked = false;
       set({ text: back ? back.text : '', chips: back ? back.chips : [], caret: 'end' });
     }
 
@@ -151,6 +154,9 @@
       changed();
       follow();
       if (owed > 0) {
+        // Typed while the page was on its way: that is the draft now.
+        const now = cursor < 0 ? get() : undefined;
+        if (now && now.text !== '') draft = { text: now.text, chips: now.chips };
         const n = owed;
         owed = 0;
         older(n);
@@ -174,29 +180,38 @@
       const where = lines();
       if (event.key === 'ArrowUp') {
         if (state.text !== '' && !where.first) return false;
-        if (state.text === '' && cursor >= 0) {
+        // A box the user emptied starts the walk again from the newest; a recalled message with no text (files only) is empty by itself.
+        // The unsent draft is never thrown away here.
+        if (state.text === '' && cursor >= 0 && atText !== '') {
           cursor = -1;
           at = undefined;
-          draft = undefined;
         }
-        if (cursor < 0) draft = { text: state.text, chips: state.chips };
+        // A file the user attached counts as a draft too; the chips of a recalled message do not.
+        if (cursor < 0 && (draft === undefined || state.text !== '' || state.chips.some((c) => !c.recalled))) draft = { text: state.text, chips: state.chips };
         event.preventDefault();
         older(1);
         return true;
       }
       if (cursor < 0 || !where.last) return false;
       event.preventDefault();
-      if (cursor === 0) restore();
+      // No newer message held (the newest was passed, or the list is being loaded again): the draft comes back.
+      if (cursor === 0 || !distinct()[cursor - 1]) restore();
       else show(cursor - 1, 'end');
       return true;
     }
 
-    /** The box was cleared by a send: the walk starts again from the newest. */
+    /**
+     * The text of the box was used (sent, or run as a command): the walk starts again from the newest. Returns the unsent draft a walk had set
+     * aside, `{ text, chips }`, for the box to take back; null when no message was recalled.
+     */
     function reset() {
+      const back = walked && draft && (draft.text !== '' || draft.chips.length) ? draft : null;
+      walked = false;
       cursor = -1;
       at = undefined;
       draft = undefined;
       owed = 0;
+      return back;
     }
 
     function want() {

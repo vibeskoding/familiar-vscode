@@ -38,15 +38,14 @@ test('/mcp: a name with an invisible character is shown but acts on nothing; the
   }
 });
 
-test('/mcp: the actions use the key of the file: approving writes it as it is', async () => {
+test('/mcp: the actions use the key of the file: rejecting writes it as it is', async () => {
   const s = setup();
   try {
     fs.writeFileSync(path.join(s.cwd, '.mcp.json'), JSON.stringify({ mcpServers: { 'docs-1.v2': { command: 'x' } } }));
     await s.commands.run(s.entry, 'mcp');
     await s.click('docs-1.v2');
-    await s.click('Approve');
-    await s.click((x) => x.primary === true);
-    assert.deepEqual(readJson(path.join(s.cwd, '.claude', 'settings.local.json')), { enabledMcpjsonServers: ['docs-1.v2'] });
+    await s.click('Reject');
+    assert.deepEqual(readJson(path.join(s.cwd, '.claude', 'settings.local.json')), { disabledMcpjsonServers: ['docs-1.v2'] });
   } finally {
     s.done();
   }

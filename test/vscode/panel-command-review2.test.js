@@ -177,14 +177,14 @@ test('F4: a user or local address with a hidden part says where the full address
 // ---------- F5: whether a widening pick asks is decided at the click, from the files as they are then ----------
 
 test('F5: a local file changed after the view was drawn does not let a widening pick skip its question', async () => {
-  const s = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: true, autoAllowBashIfSandboxed: true } } } });
+  const s = setup({ files: { 'work/.claude/settings.local.json': { sandbox: { enabled: false } } } });
   try {
     sandboxReady(s);
     await s.commands.run(s.entry, 'sandbox');
     fs.writeFileSync(localFile(s), JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: false } }));
-    const v = await s.click('Auto-allow');
-    assert.equal(v.sections[0].rows[0].label, 'sandbox.enabled: true, sandbox.autoAllowBashIfSandboxed: true', 'the question is shown');
-    assert.equal(readJson(localFile(s)).sandbox.autoAllowBashIfSandboxed, false, 'nothing written yet');
+    const v = await s.click('No sandbox');
+    assert.equal(v.sections[0].rows[0].label, 'sandbox.enabled: false', 'the question is shown');
+    assert.equal(readJson(localFile(s)).sandbox.enabled, true, 'nothing written yet');
   } finally {
     s.done();
   }

@@ -175,15 +175,15 @@ Panel chats run as Claude Code background sessions (agent view). If it is off, *
 
 ### Settings views of the Familiar panel
 
-Typed alone in the Familiar panel, `/skills`, `/plugin`, `/sandbox`, `/permissions`, `/mcp`, `/config` and `/hooks` open a view of their own instead of the CLI's terminal screen; all but `/hooks` let you change what that screen changes. Nothing is written until you click, and a change that lets code run, widens what runs without a question or takes a check away (turning a plugin or server on or a plugin off, an allow rule, auto-allow) first shows exactly what changes and in which file or command. Changes are offered only in a trusted workspace for a folder inside it; elsewhere the views are read only.
+Typed alone in the Familiar panel, `/skills`, `/plugin`, `/sandbox`, `/permissions`, `/mcp`, `/config` and `/hooks` open a view of their own instead of the CLI's terminal screen; all but `/hooks` let you change what that screen changes. Nothing is written until you click, and a change that lets code run, widens what runs without a question or takes a check away (turning a plugin or server on or a plugin off, an allow rule, no sandbox) first shows exactly what changes and in which file or command. Approving a project MCP server and turning on sandbox auto-allow happen only in the CLI's own dialog: their buttons open the session's terminal on `/mcp` or `/sandbox`. Changes are offered only in a trusted workspace for a folder inside it; elsewhere the views are read only.
 
 | Command | What you can change | How |
 |---|---|---|
 | `/skills` | Who sees a personal or project skill: On, Name only, User only, Off | `skillOverrides` in the local settings file |
 | `/plugin` | Turn a plugin on or off, uninstall it, install one found by a search of your marketplaces, add or remove a marketplace, reload plugins | `claude plugin ...` (a marketplace that runs an install command is left to the terminal) |
-| `/sandbox` | Auto-allow, regular permissions or no sandbox; strict mode | `sandbox.*` in the local settings file |
+| `/sandbox` | Regular permissions or no sandbox; strict mode. **Auto-allow** opens `/sandbox` in the terminal | `sandbox.*` in the local settings file |
 | `/permissions` | Add an allow, ask or deny rule to user, project or local settings; remove one | `permissions.*` in that file |
-| `/mcp` | Turn a server on or off, reconnect it, approve or reject a project server, remove it, add an HTTP server | `/mcp enable\|disable\|reconnect` typed into the session, the local settings file, `claude mcp remove` and `claude mcp add` |
+| `/mcp` | Turn a server on or off, reconnect it, reject a project server, remove it, add an HTTP server. **Approve** opens `/mcp` in the terminal | `/mcp enable\|disable\|reconnect` typed into the session, the local settings file, `claude mcp remove` and `claude mcp add` |
 | `/config` | The CLI's `/config` options with their fixed values | `/config key=value` typed into the session |
 | `/hooks` | Nothing: it shows each hook's event, matcher and type by settings file, with **Open** to see or change what it runs there | Your editor |
 

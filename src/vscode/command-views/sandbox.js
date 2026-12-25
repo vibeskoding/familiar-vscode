@@ -1,8 +1,8 @@
 'use strict';
 // The /sandbox view (docs/command-views.md): the mode and strict mode in effect and where each comes from, the lists the CLI's Config tab shows,
 // and on Linux whether the two programs the sandbox needs are found. A mode or strict-mode pick is saved in the local settings file, where the
-// CLI's /sandbox saves it; auto-allow, no sandbox and strict mode off ask first unless the local file already holds exactly that value (what the view
-// shows may come from a default or another file).
+// CLI's /sandbox saves it; no sandbox and strict mode off ask first unless the local file already holds exactly that value (what the view shows may
+// come from a default or another file). Auto-allow is turned on in the CLI's own /sandbox, which its segment opens in the session's terminal.
 const host = require('../../core/host');
 const data = require('../../core/command-data');
 const box = require('../../core/sandbox-state');
@@ -23,9 +23,6 @@ const setAll = (pairs) => (json) => {
   }
   return out;
 };
-
-/** Every excluded command, allowed host and writable folder in effect, as `[{ list, value, exact, scope }]`. O(list entries). */
-const limitsOf = (lists) => ['excluded', 'hosts', 'writable'].flatMap((list) => lists[list].map((item) => ({ list, ...item })));
 
 const from = (scope) => (scope ? copy(`cmd.scope.${scope}`) : copy('sandbox.default'));
 
@@ -52,22 +49,14 @@ async function view(cv, entry, saved, options = {}) {
   if (!at.writable) return { note, sections };
   const back = () => view(cv, entry, undefined, options);
   // Whether a widening pick asks is decided at the click, from the files as they are then: another program may have changed them since the draw.
-  // Auto-allow runs commands without a question inside the limits the sandbox settings set, so its question shows strict mode and every limit as
-  // written. Settings with a key it does not show, a value of the wrong type, or a value that would be masked or marked send the user to /sandbox
-  // in a terminal; at the click the whole raw `sandbox` object of every file is compared with what was shown.
-  const change = (pairs, what, widening, limited) => async () => {
-    const files = await data.settingsFiles(at);
-    const save = () => edits.save(at, 'local', setAll(pairs), (done) => view(cv, entry, done, options), back);
-    if (!widening || edits.holds(at, files, 'local', pairs)) return save();
-    const now = box.stateOf(files, { cliVersion: cv.commands.facts(entry).agentVersion });
-    const shown = limitsOf(now.lists);
-    if (limited && (!box.allShown(files) || shown.some((l) => !l.exact))) return edits.message(copy('sandbox.auto.inTerminal'), back, 'error');
-    const seen = box.sandboxFingerprint(files);
-    const apply = async () => (!limited || box.sandboxFingerprint(await data.settingsFiles(at)) === seen ? save() : edits.message(copy('sandbox.auto.changed'), back, 'error'));
-    const strictRow = { label: copy(now.strict ? 'cmd.on' : 'cmd.off'), hint: copy('sandbox.strict') };
-    const details = limited ? { heading: copy('sandbox.auto.limits'), rows: [strictRow, ...shown.map((l) => ({ label: l.value, hint: copy(`sandbox.${l.list}`), mono: true }))] } : undefined;
-    return edits.confirm({ change: what, where: { file: edits.fileOf(at, 'local') }, label: copy('sandbox.apply'), apply, back, details });
+  const change = (pairs, what, widening) => async () => {
+    const apply = () => edits.save(at, 'local', setAll(pairs), (done) => view(cv, entry, done, options), back);
+    if (!widening || edits.holds(at, await data.settingsFiles(at), 'local', pairs)) return apply();
+    return edits.confirm({ change: what, where: { file: edits.fileOf(at, 'local') }, label: copy('sandbox.apply'), apply, back });
   };
+  // Auto-allow is turned on in the CLI's own /sandbox (owner, 2026-12-25): its segment opens the session's terminal there and writes nothing.
+  const inCli = cv.commands.inTerminal(entry, 'sandbox');
+  const pick = (mode) => (mode === 'auto' ? (inCli ? { run: inCli.run } : {}) : { go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode)) });
   const modeGroup = copy('sandbox.mode');
   const strictGroup = copy('sandbox.strict');
   const pairsText = (pairs) => pairs.map(([keys, value]) => `${keys.join('.')}: ${value}`).join(', ');
@@ -75,7 +64,7 @@ async function view(cv, entry, saved, options = {}) {
     note, sections,
     buttons: [
       ...Object.keys(box.MODES).map((mode) => ({
-        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, go: change(box.modeKeys(mode), pairsText(box.modeKeys(mode)), box.WIDER.has(mode), mode === 'auto'),
+        label: copy(`sandbox.mode.${mode}`), group: modeGroup, current: mode === state.mode, ...pick(mode),
       })),
       ...[true, false].map((strict) => {
         const pairs = [[['sandbox', 'allowUnsandboxedCommands'], !strict]];

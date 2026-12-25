@@ -16,8 +16,9 @@ empty, separate config folder (the real settings checksummed before and after).
 | Names act only as they are | A name from a file or listing becomes an argument or a typed command only when it is exactly the key in the file (the shown text is redacted and may drop an invisible character), is plain (no space, no leading `-`, no control character) and is not a reserved word (`/mcp ... all` acts on every server) |
 | Project files are text | Names, rules, descriptions and hook commands reach the page as strings and are drawn with `textContent`; nothing read from a project is run, opened or followed |
 | Trusted folders only | No action is offered unless the workspace is trusted and the session's folder is inside one of its folders (`folderTrusted`); the view then says so on its note line and stays read-only |
-| Secrets stay out | MCP `env` and header values, URL paths and queries, plugin options and tokens never leave the host, except in the Approve question of a project `.mcp.json` server, and only values the redaction finds nothing in; hook commands and rules pass the report redaction (`redact.js`) |
-| A question shows all of what it allows, or is not asked | A confirmation that lets code run or widens what runs shows every value it acts on exactly as written, each row whole (never clamped, spaces kept); when a value would be masked, marked, cut or expanded (`${...}`), the action is not offered and the view says where to do it (the CLI's own dialog, `/sandbox`, the settings file). What the question showed is compared with the file again at the click (`command-data.js` `shownExactly`, `reviewOf`) |
+| Secrets stay out | MCP `env` and header values, URL paths and queries, plugin options and tokens never leave the host; hook commands and rules pass the report redaction (`redact.js`) |
+| A question shows all of what it allows, or is not asked | A confirmation that lets code run or widens what runs shows every value it acts on exactly as written, each row whole (never clamped, spaces kept); a permission rule that is not printable ASCII or would be masked is changed in its settings file instead (`command-data.js` `shownExactly`) |
+| The CLI's own dialog for two grants | Approving a project MCP server and turning on sandbox auto-allow are never done by the panel (owner, 2026-12-25): their buttons open the session's terminal on `/mcp` or `/sandbox` (`PanelCommands.inTerminal`, as Manage in a terminal does), where the CLI's dialog confirms them. The panel writes no `enabledMcpjsonServers`, `enableAllProjectMcpServers` or `autoAllowBashIfSandboxed: true` |
 | Hidden characters are shown | Every value read from a file or listing marks controls, format, line-separator and default-ignorable characters (Unicode properties, `text.js` `showHidden`) as `<U+XXXX>` before it is masked, so the text shown is the text there; prose keeps an emoji's variation selector; a typed rule may not hold them |
 | CLI calls | `host.run(file, [args])`, never a shell; every call has a timeout and runs in its own process group; `--json` results are parsed from the last line |
 | Settings writes | `claude-settings.js` `edit`: one writer per file, atomic replace, compared again before the rename; the user file gets a copy on its first write (`.familiar-bak`, never replaced), a project or local file none (it would sit in the working tree, where it can be committed); a link, a file that is not plain JSON, a file over 1 MB, or a `.claude` folder that is a link is refused, never repaired |
@@ -55,12 +56,7 @@ and Stats tabs.
 ### /sandbox
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| Mode in effect and the file it comes from; strict mode; excluded commands, allowed hosts and writable folders (read only); on Linux whether `bwrap` and `socat` are found | Mode: auto-allow, regular permissions, no sandbox; strict sandbox mode on or off | `sandbox.enabled` and `sandbox.autoAllowBashIfSandboxed`, `sandbox.allowUnsandboxedCommands` in the local settings file, where `/sandbox` saves them | Auto-allow, no sandbox, strict mode off |
-
-Auto-allow's question shows strict mode and every excluded command, allowed host and writable folder in effect. A `sandbox` key it does not show
-(anything but `enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands`, `excludedCommands`, `network.allowedDomains`, `filesystem.allowWrite`),
-a value of the wrong type, a file that cannot be read, or a value that is not printable ASCII or would be masked sends the user to `/sandbox` in a
-terminal; at the click the hash of every file's whole raw `sandbox` object is compared with the one shown.
+| Mode in effect and the file it comes from; strict mode; excluded commands, allowed hosts and writable folders (read only); on Linux whether `bwrap` and `socat` are found | Mode: regular permissions, no sandbox; strict sandbox mode on or off. Auto-allow opens `/sandbox` in the session's terminal | `sandbox.enabled` and `sandbox.autoAllowBashIfSandboxed: false`, `sandbox.allowUnsandboxedCommands` in the local settings file, where `/sandbox` saves them | No sandbox, strict mode off |
 
 Terminal-only: Windows (the CLI has no sandbox there; WSL2 has), editing the folder, host and credential lists (the CLI's Config tab
 only shows them; the docs point to the settings files), installing the dependencies.
@@ -78,14 +74,10 @@ session; removing a directory.
 ### /mcp
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| Servers of user, local and project scope with transport, host or program name, approval, enabled state | Enable, disable, reconnect; approve or reject a project server; remove a server; add an HTTP server | `/mcp enable\|disable\|reconnect <name>` typed into the session; `enabledMcpjsonServers` / `disabledMcpjsonServers` in the local settings file; `claude mcp remove <name> --scope <s>`; `claude mcp add --transport http --scope <s> <name> <url>` | Enable, approve, remove, add |
+| Servers of user, local and project scope with transport, host or program name, approval, enabled state | Enable, disable, reconnect; reject a project server; remove a server; add an HTTP server. Approve opens `/mcp` in the session's terminal | `/mcp enable\|disable\|reconnect <name>` typed into the session; `disabledMcpjsonServers` in the local settings file; `claude mcp remove <name> --scope <s>`; `claude mcp add --transport http --scope <s> <name> <url>` | Enable, remove, add |
 
-Approve (mcp.md, read 2026-12-25) is offered only when the question can show the whole entry as written: stdio `command`, every `args` item and
-every `env` name and value; http, sse or ws the full `url` and every header name and value. No Approve, and the user approves in the CLI's own
-dialog, when the entry holds any other key (`headersHelper`, `oauth`, `timeout`, `alwaysLoad`, unknown keys), a `${...}` expansion, a value the
-redaction masks (an absolute or home path, an IP address, a token shape), a character outside printable ASCII, loose spaces, a url that is not ASCII, has a user part,
-uses another scheme or is not written as the URL parser writes it back, or a field of the wrong type. At the click the hash of the whole raw entry is
-compared with the one shown.
+Approve is shown for a pending or rejected project server that no other file rejects; it opens the session's terminal on `/mcp`, where the CLI's
+own dialog shows the entry and approves it (owner, 2026-12-25). Reject narrows and is written to the local settings file at once.
 
 Terminal-only: adding a stdio server or any server with `env` or headers (values are secrets and a command line), OAuth sign-in and
 clearing it, servers from plugins and from the account (the panel cannot read them).

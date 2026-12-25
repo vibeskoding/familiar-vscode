@@ -1,8 +1,8 @@
 'use strict';
 // The /mcp view (docs/command-views.md): the servers of user, local and project scope with transport, host or program, approval and on or off. A
 // server opens its actions: turn on, turn off and reconnect are typed into the session as `/mcp enable|disable|reconnect <name>` (documented to act
-// without the CLI's screen); a project server is approved or rejected in the local settings file; Remove runs `claude mcp remove`; Add HTTP server runs
-// `claude mcp add --transport http`. Turning on, approving, removing and adding ask first. A name that is not plain is shown and never typed or passed.
+// without the CLI's screen); a project server is rejected in the local settings file, and approved in the CLI's own dialog, which Approve opens in the
+// session's terminal; Remove runs `claude mcp remove`; Add HTTP server runs `claude mcp add --transport http`. Turning on, removing and adding ask first. A name that is not plain is shown and never typed or passed.
 const data = require('../../core/command-data');
 const { addToList, removeFromList } = require('../../core/settings-edit');
 const { copy } = require('../../core/panel-copy');
@@ -79,29 +79,21 @@ function typed(cv, entry, s, verb, ask, back) {
   return cv.edits.confirm({ change: copy(`mcp.${verb}.what`, { name: s.name }), where: { command: `/${line}` }, label: copy(`mcp.${verb}`), apply, back });
 }
 
-/** Approve or reject a project server in the local settings file, as the CLI's approval dialog does. */
-async function approve(cv, entry, s, yes, back) {
+/**
+ * Reject a project server in the local settings file, as the CLI's approval dialog does: it narrows, so it does not ask. Approving is the CLI's
+ * own dialog in the session's terminal (owner, 2026-12-25): nothing here writes `enabledMcpjsonServers`.
+ */
+async function reject(cv, entry, s, back) {
   const { edits } = cv;
   const at = await edits.place(entry);
-  const [into, out] = yes ? ['enabledMcpjsonServers', 'disabledMcpjsonServers'] : ['disabledMcpjsonServers', 'enabledMcpjsonServers'];
   const edit = (json) => {
-    const added = addToList(json, [into], s.key);
+    const added = addToList(json, ['disabledMcpjsonServers'], s.key);
     if (added && added.reason) return added;
-    const removed = removeFromList(added || json, [out], s.key);
+    const removed = removeFromList(added || json, ['enabledMcpjsonServers'], s.key);
     if (removed && removed.reason) return removed;
     return removed || added;
   };
-  const apply = () => edits.save(at, 'local', edit, (note, tone) => list(cv, entry, note, tone), back);
-  // Rejecting narrows; approving lets the server's program run, and is offered only for an entry whose every value the question shows as written
-  // (command-data.js `reviewOf`), so it always asks. At the click the entry is read again and approved only when its whole raw entry is the same.
-  if (!yes) return apply();
-  const checked = async () => {
-    const now = (await data.mcpServers({ ...at, files: await data.settingsFiles(at) })).find((x) => x.scope === 'project' && x.key === s.key);
-    return now && now.review && now.fingerprint === s.fingerprint ? apply() : edits.message(copy('mcp.approve.changed', { name: s.name }), back, 'error');
-  };
-  const { transport, rows } = s.review;
-  const details = { heading: copy(transport === 'stdio' ? 'mcp.review.stdio' : 'mcp.review.remote'), rows: rows.map((r) => ({ label: r.text, hint: copy(`mcp.field.${r.field}`, r), mono: true, whole: true })) };
-  return edits.confirm({ change: copy('mcp.approve.what', { name: s.name, transport }), where: { file: edits.fileOf(at, 'local') }, label: copy('mcp.approve'), apply: checked, back, details });
+  return edits.save(at, 'local', edit, (note, tone) => list(cv, entry, note, tone), back);
 }
 
 /** Remove a server with `claude mcp remove <name> --scope <scope>`, after the confirmation. */
@@ -119,20 +111,19 @@ async function remove(cv, entry, s, back) {
   });
 }
 
-/** Whether Approve is offered: a pending or rejected project server that no other file rejects, whose whole entry the question can show. */
-const approvable = (s, blocked) => Boolean(s.approval && s.approval !== 'approved' && !blocked && !s.ambiguous && s.review);
+/** Whether Approve is shown: a pending or rejected project server that no other file rejects (a reject in any file wins, mcp.md). */
+const approvable = (s, blocked) => Boolean(s.approval && s.approval !== 'approved' && !blocked);
 
-/** Why a project server that is not approved has no Approve here, or undefined. */
+/** The line under a project server's approval: where it is rejected, or where Approve is done. */
 function approvalHint(s, blocked) {
   if (blocked) return copy('mcp.rejectedIn', { file: blocked });
-  if (s.approval === 'approved') return undefined;
-  if (s.ambiguous) return copy('mcp.ambiguous');
-  return s.review ? undefined : copy('mcp.approveInTerminal');
+  return approvable(s, blocked) ? copy('mcp.approve.inTerminal') : undefined;
 }
 
 /**
- * One server: on or off, reconnect, approval for a project server, Remove. `blocked` is a file other than the local one that rejects it: a reject in
- * any file wins (mcp.md), so Approve there would change nothing and is not offered.
+ * One server: on or off, reconnect, approval for a project server, Remove. Approve opens the session's terminal on the CLI's /mcp, where the CLI's
+ * own dialog approves it. `blocked` is a file other than the local one that rejects it: a reject in any file wins (mcp.md), so Approve there would
+ * change nothing and is not offered.
  */
 function detail(cv, entry, s, blocked) {
   const back = () => list(cv, entry);
@@ -151,8 +142,8 @@ function detail(cv, entry, s, blocked) {
     buttons: [
       go('ce.back', back),
       ...(s.disabled ? [go('mcp.enable', () => typed(cv, entry, s, 'enable', true, here))] : [go('mcp.disable', () => typed(cv, entry, s, 'disable', false, here)), go('mcp.reconnect', () => typed(cv, entry, s, 'reconnect', false, here))]),
-      ...(approvable(s, blocked) ? [go('mcp.approve', () => approve(cv, entry, s, true, here))] : []),
-      ...(s.approval && s.approval !== 'rejected' ? [go('mcp.reject', () => approve(cv, entry, s, false, here))] : []),
+      ...(approvable(s, blocked) ? [cv.commands.inTerminal(entry, 'mcp', 'mcp.approve')] : []),
+      ...(s.approval && s.approval !== 'rejected' ? [go('mcp.reject', () => reject(cv, entry, s, here))] : []),
       go('mcp.remove', () => remove(cv, entry, s, here)),
     ],
   };

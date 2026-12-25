@@ -22,6 +22,7 @@ const { revealFolder } = require('./reveal-folder');
 const { CommandEdits } = require('./command-edits');
 const { skillsView } = require('./command-views/skills');
 const { pluginsView } = require('./command-views/plugins');
+const { sandboxView } = require('./command-views/sandbox');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -31,7 +32,7 @@ const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']
 /** The name and glyph of each view (command-view.js draws only glyphs it knows). */
 const META = Object.freeze({
   rewind: ['rewind', 'cv-rewind'], mcp: ['mcp', 'cv-plug'], hooks: ['hooks', 'cv-hook'], config: ['config', 'cv-sliders'], permissions: ['permissions', 'shield-check'],
-  skills: ['skills', 'lightbulb'], plugin: ['plugin', 'tools'],
+  skills: ['skills', 'lightbulb'], plugin: ['plugin', 'tools'], sandbox: ['sandbox', 'cv-lock'],
   usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'],
   fast: ['fast', 'cv-forward'], copy: ['copy', 'copy'], context: ['context', 'cv-gauge'], terminal: ['terminal', 'terminal'],
 });
@@ -334,6 +335,11 @@ class PanelCommands {
 
   plugin(entry) {
     return pluginsView({ commands: this, edits: this.edits }, entry);
+  }
+
+  /** `sandboxProbe` (`{ platform, find }`) is a test seam for the platform and the program lookup. */
+  sandbox(entry) {
+    return sandboxView({ commands: this, edits: this.edits }, entry, this.sandboxProbe);
   }
 
   async memory(entry) {

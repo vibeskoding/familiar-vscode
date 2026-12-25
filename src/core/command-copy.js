@@ -77,7 +77,7 @@ const COPY = Object.freeze({
   'plugin.disable.what': 'Turn off {id}',
   'plugin.uninstall.what': 'Uninstall {id} and delete its saved data',
   'plugin.install.what': 'Install {id}: its skills, hooks and servers can run',
-  'plugin.needsTerminal': 'This marketplace runs a command to install the plugin. The CLI asks about it in a terminal: run claude plugin install there',
+  'plugin.needsTerminal': 'This marketplace runs a command to install the plugin. The CLI asks about it in a terminal: install it there',
   'plugin.search': 'Search plugins',
   'plugin.search.hint': 'Name, word or marketplace',
   'plugin.search.go': 'Search',
@@ -93,6 +93,21 @@ const COPY = Object.freeze({
   'plugin.market.add.hint': 'owner/repo',
   'plugin.market.add.bad': 'Type one source on one line; it cannot start with a dash',
   'plugin.market.add.what': 'Add the marketplace {source} to your user settings',
+  // ---- /sandbox ----
+  'cmd.title.sandbox': 'Sandbox',
+  'sandbox.note': 'Limits for the shell commands of the session. A pick is saved in the local settings file, as /sandbox does',
+  'sandbox.windows': 'The sandbox runs on macOS, Linux and WSL2, not on Windows itself. Run the CLI in WSL2 to use it',
+  'sandbox.mode': 'Mode',
+  'sandbox.mode.auto': 'Auto-allow',
+  'sandbox.mode.regular': 'Regular permissions',
+  'sandbox.mode.off': 'No sandbox',
+  'sandbox.strict': 'Strict mode',
+  'sandbox.default': 'The default; managed settings can decide it',
+  'sandbox.missing': '{name} is not installed: the CLI runs commands outside the sandbox until it is',
+  'sandbox.excluded': 'Run outside the sandbox',
+  'sandbox.hosts': 'Allowed hosts',
+  'sandbox.writable': 'Writable folders',
+  'sandbox.apply': 'Save',
 });
 
 module.exports = { COPY };

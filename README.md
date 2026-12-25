@@ -7,7 +7,7 @@
 [![Marketplace version](https://vsmarketplacebadges.dev/version-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Marketplace installs](https://vsmarketplacebadges.dev/installs-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Open VSX](https://img.shields.io/open-vsx/v/vibeskoding/familiar?label=Open%20VSX)](https://open-vsx.org/extension/vibeskoding/familiar)
-[![License: MIT](https://img.shields.io/github/license/vibeskoding/familiar-vscode)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Sponsor](https://img.shields.io/github/sponsors/ifundeasy?label=Sponsor)](https://github.com/sponsors/ifundeasy)
 
 ## Sound familiar?

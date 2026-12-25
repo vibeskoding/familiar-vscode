@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.1.0] - 2026-12-25
 
-Views for skills, plugins and the sandbox, editable command views, and fixes for lost job files, stale background tasks and messages that would not send.
+Views for skills, plugins and the sandbox, editable command views, and fixes for lost job files, stale background tasks and messages that would not send. 72 commands and 27 settings in total (unchanged since 2.0.1).
 
 ### Added
 

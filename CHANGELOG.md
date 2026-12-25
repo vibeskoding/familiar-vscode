@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - Windows: the session list that Familiar reuses for a moment is now dated from when the CLI answered, not from the end of the slower process query after it, so Send on a saved session no longer acts on an out-of-date list and fails with "No live session to send to".
+- Windows: a transcript rewritten in place at the same size within the file system's timestamp precision (a restore or a sync) is now read again from the start, instead of the panel keeping what the old file said.
 
 ## [2.0.1] - 2026-12-25
 

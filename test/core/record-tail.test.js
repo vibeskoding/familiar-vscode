@@ -36,6 +36,29 @@ test('a file rewritten in place with the same or a larger size is read from the 
   }
 });
 
+test('a same-size rewrite that keeps the file\'s stat (timestamps coarser than the two writes, as on Windows) is still read from the start again', async () => {
+  const { openRegular } = require('../../src/core/util');
+  let frozen;
+  const coarseOpen = async (target) => {
+    const handle = await openRegular(target);
+    const stat = handle.stat.bind(handle);
+    handle.stat = async () => {
+      const st = await stat();
+      frozen = frozen || { ino: st.ino, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs };
+      return Object.assign(st, frozen);
+    };
+    return handle;
+  };
+  const file = fileWith('same-stamp', line('old'));
+  const tail = new RecordTail(file, { open: coarseOpen });
+  assert.deepEqual(texts(await tail.read()), ['old']);
+  assert.deepEqual(texts(await tail.read()), ['old'], 'unchanged: the same records');
+  fs.writeFileSync(file, line('neo'));
+  assert.deepEqual(texts(await tail.read()), ['neo']);
+  fs.appendFileSync(file, line('next'));
+  assert.deepEqual(texts(await tail.read()), ['neo', 'next'], 'an append after it is still only added');
+});
+
 test('a smaller rewrite is read from the start again; an emptied file then filled again too', async () => {
   const file = fileWith('smaller', line('a long first line that goes'), line('and another'));
   const tail = new RecordTail(file);

@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const host = require('../../src/core/host');
-const { RecordTail } = require('../../src/core/record-tail');
+const { RecordTail, MARK_BYTES } = require('../../src/core/record-tail');
 const probe = require('../../src/core/input-probe');
 const { tempDir, cleanup } = require('./helpers');
 
@@ -117,7 +117,8 @@ test('a 50 MB picture line: read in 64 KiB pieces, counted from its head and tai
     assert.equal(probe.inputsSince(await tail.read(), T0 + 500), 1);
     times.push(Number(process.hrtime.bigint() - t0) / 1e6);
   }
-  assert.equal(stats.bytes, before.bytes, 'a later poll reads no byte of a line it has counted');
+  // Each poll reads only the bytes just before its position (a same-size rewrite keeps the stat on Windows), never the line it has counted.
+  assert.ok(stats.bytes - before.bytes <= times.length * MARK_BYTES, `a later poll reads at most ${MARK_BYTES} bytes: ${stats.bytes - before.bytes} in ${times.length}`);
   assert.ok(Math.max(...times) < 100, `each later poll is well under 100 ms: ${times.map((t) => t.toFixed(2)).join(', ')}`);
   fs.appendFileSync(file, line(prompt('after', 5)));
   const grown = await tail.read();

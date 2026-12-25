@@ -536,3 +536,9 @@ test('a transcript replaced by one that begins the same is read again: its runni
   h.writeJsonl(file, [opening, chat('second'), shellLaunch('bq7x3k9ab'), chat('a later line that makes the new file longer than the old one was')]);
   assert.equal(await tasks.pendingBackgroundWork(file), 1);
 });
+
+test('canStopSafely: an idle job the CLI still lists working stays kept (a /loop between iterations)', () => {
+  const job = { kind: 'background', id: 'ee000002', state: 'working', status: 'idle', pid: 5 };
+  assert.equal(tasks.canStopSafely(job, 0).ok, false);
+  assert.equal(tasks.canStopSafely({ ...job, state: 'done' }, 0).ok, true);
+});

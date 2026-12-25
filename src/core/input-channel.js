@@ -82,9 +82,9 @@ const isWaiting = (row) => Boolean(row) && (Boolean(row.waitingFor) || (Boolean(
 /**
  * True while a turn runs, which is when the CLI would take a message into it or queue it. The job's `state` says so: a session whose turn has ended but that
  * still runs background tasks or agents reads `state: done, status: busy` (observed with CLI 2.1.348, 2026-12-22); the CLI is then at its prompt and its
- * queue has drained. The listing's own state counts such a session as working.
+ * queue has drained. The listing's own state counts such a session as working. An `idle` process runs no turn, though its job may still say `working`.
  */
-const turnRunning = (row) => Boolean(row) && (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' : row.state === 'working');
+const turnRunning = (row) => Boolean(row) && (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' && row.row.status !== 'idle' : row.state === 'working');
 /** A key press that cannot be confirmed from outside gets this long to reach the CLI before its terminal is disposed (a paste takes 150 to 200 ms: spikes/io/REPORT.md). */
 const FLUSH_MS = 250;
 /** Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */

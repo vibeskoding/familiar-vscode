@@ -48,7 +48,7 @@ test('agentRow: the live background job of the session, its folder, and a state 
   const t = setup({ rows: [row({ id: 'bb000002', sessionId: '00000000-0000-4000-8000-000000000002' }), row({ inPanel: true, state: 'working' })] });
   try {
     const found = await t.input.agentRow(SID);
-    assert.deepEqual([found.jobId, found.state, found.cwd], [JOB, 'working', path.resolve('work-docs')]);
+    assert.deepEqual([found.jobId, found.state, found.cwd], [JOB, 'done', path.resolve('work-docs')]);
     assert.equal(await t.input.agentRow('00000000-0000-4000-8000-0000000000ff'), undefined);
   } finally {
     t.cleanup();

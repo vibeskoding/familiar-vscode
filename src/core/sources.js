@@ -9,8 +9,12 @@ const model = require('./model');
 const { forkParentsIn } = require('./projects');
 const { CopyFinder, firstMessageOf } = require('./forks');
 const { SingleFlight } = require('./util');
+const { countPending } = require('./work-scan');
 
 const TAIL_BYTES = 262144;
+
+/** `rows` itself when `out` holds the same rows: a reused listing stays the same array. */
+const unlessSame = (rows, out) => (out.some((s, i) => s !== rows[i]) ? out : rows);
 const MAX_STATE_BYTES = 1024 * 1024;
 
 /** Transcript file of a session started in `cwd`; undefined for an invalid session id or folder. `p` is the path flavour (path.win32 for a Windows layout). */
@@ -73,6 +77,8 @@ class AgentsSource {
     this.last = undefined;
     this.lastLight = undefined;
     this.jobs = new Map();
+    /** Job id -> the running background tasks last counted for an idle job (`withPendingTasks`). */
+    this.pending = new Map();
     this.forks = new Map();
     this.copies = new CopyFinder();
     this.flight = new SingleFlight();
@@ -97,13 +103,16 @@ class AgentsSource {
    * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). A full listing younger
    * than `maxAgeMs` is used as it is; concurrent calls share one run. `fresh` is the read before a write: a run already in flight began before this
    * call and cannot show a prompt that opened since, so it is waited out. O(sessions) and one external command; on Windows it avoids a PowerShell query.
+   * A `fresh` read waits for no transcript (it would open a gap between the listing and the keystroke, in which a prompt can appear):
+   * it reuses the last count of running background tasks. Every other read counts again (`withPendingTasks`, the rare row that needs it).
    */
   listLight({ maxAgeMs = 0, fresh = false } = {}) {
     const young = (at) => maxAgeMs > 0 && this.clock() - at < maxAgeMs;
     if (this.last && young(this.last.at)) return Promise.resolve(this.last.rows);
-    if (this.lastLight && young(this.lastLight.at)) return Promise.resolve(this.lastLight.rows);
+    const counted = async (rows) => unlessSame(rows, fresh ? rows.map((s) => this.withKnownPending(s)) : await Promise.all(rows.map((s) => this.withPendingTasks(s))));
+    if (this.lastLight && young(this.lastLight.at)) return counted(this.lastLight.rows);
     const earlier = fresh ? this.flight.running.get('light') : undefined;
-    return earlier ? earlier.catch(() => undefined).then(() => this.runLight()) : this.runLight();
+    return (earlier ? earlier.catch(() => undefined).then(() => this.runLight()) : this.runLight()).then(counted);
   }
 
   /** The light listing in flight, or a new one. */
@@ -139,7 +148,7 @@ class AgentsSource {
     const marked = raw.map((s) => (failed ? { ...this.mark(s, table, others), panelUnknown: true } : this.mark(s, table, others)));
     const rows = model.withHiddenJobs(marked, model.dedupeBySession(marked));
     this.forgetJobsNotIn(rows);
-    const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(s)))));
+    const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(await this.withPendingTasks(s))))));
     this.forgetForksNotIn(result);
     this.last = { at: answeredAt, startedAt, rows: result };
     return result;
@@ -182,6 +191,26 @@ class AgentsSource {
     if (row.ppid === process.pid) return { ...marked, inPanel: true };
     const registered = parent && others.get(row.ppid) === parent.startKey;
     return parent && (registered || model.isExtensionHost(parent.command)) ? { ...marked, inOtherWindow: true } : marked;
+  }
+
+  /**
+   * Add `pendingTasks` to a job listed `working` with an idle process when its transcript shows background tasks still running,
+   * so it keeps reading as working (`model.stateOf`). Only such rows are read: the transcript once, then only what was added.
+   * A count that cannot be read adds nothing (the CLI says idle; the stop guard reads it again and fails closed).
+   */
+  async withPendingTasks(s) {
+    if (!model.isIdleWorking(s)) return s;
+    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    const count = file ? await countPending(file, s.startedAt).catch(() => undefined) : undefined;
+    if (count > 0) this.pending.set(s.id, count);
+    else this.pending.delete(s.id);
+    return this.withKnownPending(s);
+  }
+
+  /** `withPendingTasks` with the count last read, reading nothing. */
+  withKnownPending(s) {
+    const count = this.pending.get(s.id);
+    return count && model.isIdleWorking(s) ? { ...s, pendingTasks: count } : s;
   }
 
   /**
@@ -254,6 +283,7 @@ class AgentsSource {
   forgetJobsNotIn(rows) {
     const listed = new Set(rows.map((s) => s.id));
     for (const id of this.jobs.keys()) if (!listed.has(id)) this.jobs.delete(id);
+    for (const id of this.pending.keys()) if (!listed.has(id)) this.pending.delete(id);
   }
 }
 

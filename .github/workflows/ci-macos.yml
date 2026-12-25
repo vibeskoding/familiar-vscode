@@ -36,6 +36,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history: the related tests are chosen from the diff against the base commit.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -63,10 +65,13 @@ jobs:
         run: npm run build
 
       # The page tests need Chrome or Chromium (every runner image has one); without it they fail instead of skipping.
+      # Only the tests of what changed (tools/test/related.js): against the pull request's base, or the previous commit on main. A manual run
+      # has no base and runs everything.
       - name: Test
         env:
           FAMILIAR_REQUIRE_BROWSER: '1'
-        run: npm test
+          FAMILIAR_TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run test:related
 
       # Windows diagnostics: what the test reaper logged (processes it left alone or ended by parent id), and after a failure the processes still running
       # (a child that cannot start, 0xC0000142, is a lost console or too many processes).
@@ -112,6 +117,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history: the related tests are chosen from the diff against the base commit.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -152,15 +159,17 @@ jobs:
         timeout-minutes: 15
         env:
           FAMILIAR_E2E_VSCODE: ${{ steps.vscode.outputs.version }}
+          FAMILIAR_TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FAMILIAR_E2E_HEADED: '1'
-        run: xvfb-run -a --server-args="-screen 0 1920x1200x24" npm run test:e2e
+        run: xvfb-run -a --server-args="-screen 0 1920x1200x24" npm run test:related:e2e
 
       - name: End-to-end tests (macOS, Windows)
         if: runner.os != 'Linux'
         timeout-minutes: 15
         env:
           FAMILIAR_E2E_VSCODE: ${{ steps.vscode.outputs.version }}
-        run: npm run test:e2e
+          FAMILIAR_TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run test:related:e2e
 
       - name: Show the reaper log
         if: always() && runner.os == 'Windows'

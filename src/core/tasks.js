@@ -83,7 +83,7 @@ function isIdleStatus(row) {
 
 /**
  * The guard every path that stops a background job uses (hand-off to the panel, move, batch stop or kill): `ok` is false
- * while the session is working, `pending` (a count from `pendingBackgroundWork`, undefined = unknown) is above 0, or the count is
+ * while the session is working (also an idle process the CLI never reported done, `model.isIdleWorking`), `pending` (a count from `pendingBackgroundWork`, undefined = unknown) is above 0, or the count is
  * unknown (fail closed, F2: a shape Familiar cannot read is never taken for "nothing is running"). `reason` says why when not ok,
  * `pendingCount` is the count when known, `unknown` is true when the count is the only reason. Pure, O(1); the caller reads
  * `pending` once per session and asks the user before overriding: the explicit Stop and Kill, and "Stop and open in panel", name
@@ -98,7 +98,8 @@ function isIdleStatus(row) {
 function canStopSafely(session, pending, { ownCdJob } = {}) {
   const pendingCount = typeof pending === 'number' && Number.isSafeInteger(pending) && pending >= 0 ? pending : undefined;
   const ownIdle = Boolean(ownCdJob) && session.id === ownCdJob && isIdleStatus(session);
-  const busy = (model.stateOf(session) === 'working' && !ownIdle) || (pendingCount !== undefined && pendingCount > 0);
+  const working = model.stateOf(session) === 'working' || model.isIdleWorking(session);
+  const busy = (working && !ownIdle) || (pendingCount !== undefined && pendingCount > 0);
   if (busy) return { ok: false, reason: keptReason(pendingCount), pendingCount };
   if (pendingCount === undefined) return { ok: false, reason: UNKNOWN_REASON, pendingCount, unknown: true };
   return { ok: true, reason: '', pendingCount };

@@ -81,14 +81,30 @@ function stateOf(s) {
   return superseded && state !== 'working' && state !== 'waiting' ? 'rewound' : state;
 }
 
+/**
+ * True when the CLI says the process is idle and no background task of the session is known to run (`pendingTasks`, set by the
+ * listing, sources.js). Such a row is not working, whatever its job `state` says: a job only renamed and never prompted stays
+ * listed `working` (seen 2026-12-25). Running sub-agents read `status: busy` (CLI 2.1.348, input-channel.js).
+ */
+const isIdleProcess = (s) => s.status === 'idle' && !(Number.isSafeInteger(s.pendingTasks) && s.pendingTasks > 0);
+/** True while the session does something now: its process is busy, or its job says `working` and the process is not idle. */
+const runsNow = (s) => s.status === 'busy' || (s.state === 'working' && !isIdleProcess(s));
+
 /** State of a background job record from what `claude agents` says about it. O(1). */
 function backgroundStateOf(s) {
   if (s.status === 'waiting' || isNonEmptyString(s.waitingFor) || s.state === 'blocked') return 'waiting';
-  if (s.state === 'working' || s.status === 'busy') return 'working';
+  if (runsNow(s)) return 'working';
   if (s.state === 'failed' || s.state === 'stopped') return 'stopped';
-  if (s.state === 'done') return 'done';
+  if (s.state === 'done' || isIdleProcess(s)) return 'done';
   return hasPid(s) ? 'working' : 'stopped';
 }
+
+/**
+ * True for a job that is `done` only because its process is idle: the CLI never reported it finished (it lists it `working`, or
+ * with no state), such as a `/loop` between two iterations. Stopping its process would end what it drives on its own, so the
+ * stop guard keeps it (tasks.js) and it stays live without a pid (`isLiveJob`). O(1).
+ */
+const isIdleWorking = (s) => Boolean(s) && s.kind === 'background' && !inAPanel(s) && s.state !== 'done' && backgroundStateOf(s) === 'done';
 
 /**
  * A background job listed as `blocked` with no process, status `waiting` or `waitingFor`: its turn ended and the CLI reaped the
@@ -115,7 +131,9 @@ function statusOf(s, { archived = false } = {}) {
     if (key === 'stopped' && s.status !== 'idle') return 'idle';
   }
   if (isExitedBlocked(s)) return 'idle';
-  if (key === 'working') return s.state === 'working' || s.status === 'busy' ? 'running' : 'idle';
+  // A background row that is `done` only because its process is idle was never reported finished by the CLI: idle, not Done.
+  if (key === 'done' && s.kind === 'background' && s.state !== 'done') return 'idle';
+  if (key === 'working') return runsNow(s) ? 'running' : 'idle';
   return STATUS_OF_STATE[key] || 'idle';
 }
 
@@ -247,7 +265,7 @@ function recency(s) {
 
 /** Last activity shown to the user: now while Claude is working, else `recency`. */
 function lastActive(s, now = Date.now()) {
-  return s.status === 'busy' || s.state === 'working' ? now : recency(s);
+  return runsNow(s) ? now : recency(s);
 }
 
 /** Short age such as `5m`, `13h` or `3d`. */
@@ -397,11 +415,11 @@ function isElsewhere(s, folders, p = path) {
   return Boolean(s && s.sessionId && s.cwd && folders && folders.length && !canOpenInPanel(s, folders, p));
 }
 
-/** True for a background row the list shows as working or waiting for input (`state`, `status` or `waitingFor`), with or without a pid. */
+/** True for a background row that works or waits for input (`state`, `status` or `waitingFor`), or is `isIdleWorking`, with or without a pid. */
 function isLiveJob(s) {
   if (!s || s.kind !== 'background') return false;
   const state = stateOf({ ...s, pid: undefined });
-  return state === 'working' || state === 'waiting';
+  return state === 'working' || state === 'waiting' || isIdleWorking(s);
 }
 
 /** True when a listed row of the same session shows it running somewhere other than the process `pid` that just ended. */
@@ -773,7 +791,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, STATUSES, LOCATIONS, UNGROUPED, isOpenChat, stateOf, statusOf, needsUser, locationOf, isForked, iconNameOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, isWorkingJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
+  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, isWorkingJob, isIdleWorking, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, isFlag, inAPanel, exceedsNesting, MAX_JSON_DEPTH,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

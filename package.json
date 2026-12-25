@@ -2,7 +2,7 @@
   "name": "familiar",
   "displayName": "Familiar",
   "description": "Works with Claude Code: open any session in Familiar's own chat panel, close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "publisher": "vibeskoding",
   "license": "MIT",
   "private": true,
@@ -1591,6 +1591,8 @@
     "test:unit": "node tools/test/unit.js",
     "test:page": "node --test --test-concurrency=1 --test-timeout=300000 \"test/page/*.test.js\"",
     "test:e2e": "npm run build && node test/e2e/run.js",
+    "test:related": "node tools/test/related.js",
+    "test:related:e2e": "node tools/test/related.js e2e",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
     "preflight": "node tools/release/preflight.js"
   },

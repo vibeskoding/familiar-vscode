@@ -13,8 +13,8 @@ const HOSTILE_64K_MS = 1000;
 const GROWTH_LIMIT = 3;
 /** CPU time of a few ms is mostly timer and JIT noise: a cost this small is linear enough whatever its ratio. */
 const TIMER_SLACK_MS = 10;
-/** The CPU-time budget of the whole set of hostile inputs at full size (the earlier wall-clock 6 s, now without a busy runner's waits). */
-const HOSTILE_SET_MS = 6000;
+/** The CPU-time budget of the whole set at full size. A ceiling against gross slowness only (growth is held above): 6 s failed on a loaded 16-core machine at 6.0 to 6.3 s with unchanged code (2026-12-25). */
+const HOSTILE_SET_MS = 10000;
 
 test('no hostile sample leaves its marked part or this machine\'s names behind', () => {
   for (const v of vectors.redact) assert.doesNotMatch(redactReport(v.in, vectors.context), /canary|\bada\b|workbench/i, v.in);

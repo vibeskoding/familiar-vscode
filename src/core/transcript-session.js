@@ -806,13 +806,7 @@ class TranscriptSession {
   turnState() {
     const ix = this.index;
     let lastUser = -1;
-    let lastKind = K.SKIP;
-    for (let p = ix.chain.length - 1; p >= 0; p -= 1) {
-      if (ix.kind[ix.chain[p]] !== K.SKIP) {
-        lastKind = ix.kind[ix.chain[p]];
-        break;
-      }
-    }
+    const lastKind = ix.turnKind();
     for (let i = ix.size - 1; i >= 0; i -= 1) {
       if (ix.entries[i].kind === E.USER) {
         lastUser = i;

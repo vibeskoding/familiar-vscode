@@ -35,6 +35,8 @@ function rowValues() {
     add(view, [...withFlags(`${section}.bg.running${groupable}`, ['.elsewhere', '.retry']), ...withFlags(`${section}.bg.stopped${groupable}`, ['.elsewhere', '.retry']),
       `${section}.panelHere`, `${section}.panelOther`]);
     if (section !== 'background') add(view, withFlags(`${section}.saved`, ['.elsewhere', '.retry']));
+    // A Background row inside a user group (views.js): it also offers Remove from Group.
+    if (groupable) for (const state of ['running', 'stopped']) add(view, withFlags(`${section}.bg.${state}${groupable}.grouped`, ['.elsewhere', '.retry']));
   }
   add('projects', ['active.panelHere', 'active.panelOther']);
   add('search', ['search.hit']);

@@ -31,7 +31,12 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
       if (bytes === frames.KEYS.enter) world.row.waitingFor = undefined;
       if (bytes.startsWith(`${ESC}[200~`)) {
         const text = bytes.slice(6, -(6 + 1));
-        if (world.accept(text, log.writes.length) && !(world.dialogNoRecord && text.startsWith('/'))) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: text.startsWith('/') ? `<command-name>${text.split(' ')[0]}</command-name>` : text } });
+        // During a turn the CLI holds a typed command in its queue and writes a queue entry for it; one it runs at once (/rename) writes only records
+        // without a time stamp (CLI 2.1.357). Either way the command's own record comes later, if ever.
+        const midTurn = /^[/!]/.test(text) && world.row && world.row.state === 'working';
+        if (midTurn && world.runsAtOnce) world.records.push({ type: 'custom-title', customTitle: text, sessionId: SID });
+        else if (midTurn) world.records.push({ type: 'queue-operation', operation: 'enqueue', timestamp: iso(clock.t), sessionId: SID, content: text });
+        else if (world.accept(text, log.writes.length) && !(world.dialogNoRecord && text.startsWith('/'))) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: text.startsWith('/') ? `<command-name>${text.split(' ')[0]}</command-name>` : text } });
         if ((world.dialogOnPaste || world.dialogNoRecord) && world.row && world.row.state !== 'working' && text.startsWith('/')) world.row.waitingFor = 'dialog open';
       }
     },
@@ -208,6 +213,23 @@ test('Stop sends Esc once more after 1 s when nothing changed, then reports unco
   assert.equal(await channel.stop(SID), 'unconfirmed');
   assert.deepEqual(log.writes, [ESC, ESC]);
   assert.ok(log.writes.every((w) => w !== '\u0003'));
+  channel.dispose();
+});
+
+test('Stop after the turn ended while background agents run (state done, status busy) is confirmed by the first Esc: no second Esc reaches the idle prompt', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  world.row.row = { state: 'working', status: 'busy' };
+  world.onEsc = () => { world.row.row = { state: 'done', status: 'busy' }; };
+  assert.equal(await channel.stop(SID), 'stopped');
+  assert.deepEqual(log.writes, [ESC]);
+  channel.dispose();
+});
+
+test('Stop writes no second Esc when the turn has ended by the retry, though the listing still counts the session as working (background agents)', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  world.row.row = { state: 'done', status: 'busy' };
+  assert.equal(await channel.stop(SID), 'stopped');
+  assert.deepEqual(log.writes, [ESC], 'one Esc: a second one on the idle prompt would be the CLI\'s double Esc');
   channel.dispose();
 });
 
@@ -1689,4 +1711,135 @@ test('close screen: a screen that stays gets at most three keys; a job file that
   assert.equal(await unreadable.channel.closeScreen(SID, async () => true), 'failed');
   assert.deepEqual(unreadable.log.writes, []);
   unreadable.channel.dispose();
+});
+
+// ---------- the user's own attach (the terminal that shrank, 2026-12-25) ----------
+
+/** `showAttach` as the extension gives it: the user's own attach terminal, recorded; `closeAfter` reads of the row close it. */
+function withOwn(options = {}) {
+  const t = setup(options);
+  const own = { shown: [], closed: false };
+  t.channel.deps.showAttach = async (target) => {
+    own.shown.push({ jobId: target.jobId, cwd: target.cwd, hidden: t.channel.sessions.has(SID) });
+    return { isClosed: () => own.closed };
+  };
+  return { ...t, own };
+}
+
+test('Open in terminal shows the user\'s own attach, never the hidden one locked at the session\'s old size, and ends the hidden one first', async () => {
+  const { channel, log, own } = withOwn();
+  const show = channel.deps.showAttach;
+  // A hidden attach that stays (a terminal step left it for the user, as before this change).
+  channel.deps.showAttach = undefined;
+  assert.equal(await channel.reveal(SID), 'shown');
+  assert.equal(log.shown, 1);
+  channel.deps.showAttach = show;
+  assert.equal(await channel.reveal(SID), 'shown');
+  assert.deepEqual(own.shown, [{ jobId: 'aa000001', cwd: CWD, hidden: false }], 'the hidden attach went before the user\'s came');
+  assert.equal(log.shown, 1, 'the hidden terminal is not shown again');
+  assert.equal(log.disposed, 1);
+  channel.dispose();
+});
+
+test('Open in terminal: no live job is noLive, nothing opens; an own attach that cannot open is failed', async () => {
+  const none = withOwn();
+  none.world.row = undefined;
+  assert.equal(await none.channel.reveal(SID), 'noLive');
+  assert.equal(none.own.shown.length, 0);
+  none.channel.dispose();
+  const broken = setup();
+  broken.channel.deps.showAttach = async () => undefined;
+  assert.equal(await broken.channel.reveal(SID), 'failed');
+  assert.equal(broken.log.shown, 0);
+  broken.channel.dispose();
+});
+
+test('a dialog of a send is shown in the user\'s own attach; the hidden one the send holds is left to it, and the step ends when the user closes theirs', async () => {
+  const { channel, log, world, own } = withOwn();
+  world.dialogOnPaste = true;
+  let reads = 0;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    if (reads === 12) own.closed = true;
+    return original(...args);
+  };
+  const result = await channel.send(SID, '/status');
+  assert.equal(result.step, 'terminal');
+  assert.deepEqual(log.steps, ['shown', 'returned']);
+  assert.equal(own.shown.length, 1);
+  assert.equal(own.shown[0].hidden, true, 'the send still holds its attach');
+  assert.equal(log.shown, 0);
+  assert.ok(reads < 30);
+  channel.dispose();
+});
+
+// ---------- commands the CLI runs during a turn without a record (owner's report, 2026-12-25) ----------
+
+test('a command the CLI runs at once during a turn (/rename, /color, /effort, /model) is Unrecorded at once: it never stays waiting', async () => {
+  for (const text of ['/rename familiar-vscode-paste', '/rename dev/vk/familiar-vscode-paste', '/color red', '/effort high', '/model sonnet']) {
+    const { channel, log, world, clock } = setup({ state: 'working', registry: new Set(['color', 'effort', 'model']) });
+    world.runsAtOnce = true;
+    const result = await channel.send(SID, text, { clientId: 'r1' });
+    assert.equal(result.status, 'sent', text);
+    assert.deepEqual(log.deliveries, [['r1', 'sending'], ['r1', 'queued'], ['r1', 'unrecorded']], text);
+    assert.deepEqual(log.writes, [paste(text)], `${text}: written once`);
+    assert.equal(channel.tracking, false, `${text}: no poll is kept for it`);
+    // The reminder the CLI writes at the end of the turn is no item of the user: nothing settles twice.
+    world.records.push({ type: 'user', isMeta: true, rowSource: 'local', timestamp: iso(clock.t), message: { content: '<system-reminder>named</system-reminder>' } });
+    await channel.poll();
+    assert.deepEqual(channel.drawn(SID, [{ k: 'notice', variant: 'command', name: text.split(' ')[0], detail: text.split(' ').slice(1).join(' '), id: 'n1', i: 0, ts: clock.t }]), [], `${text}: no drawn item claims it`);
+    assert.equal(log.deliveries.length, 3, text);
+    channel.dispose();
+  }
+});
+
+test('a command the CLI queues behind the turn stays Queued while the turn runs, and its record at the end of the turn makes it Sent', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  assert.equal((await channel.send(SID, '/compact', { clientId: 'c1' })).status, 'queued');
+  assert.deepEqual(log.deliveries, [['c1', 'sending'], ['c1', 'queued']]);
+  world.row.row = { state: 'working', status: 'busy' };
+  clock.t += 60000;
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['c1', 'queued'], 'still in the CLI\'s queue while the turn runs');
+  world.records.push({ type: 'system', subtype: 'local_command', uuid: 'l1', timestamp: iso(clock.t), content: '<command-name>/compact</command-name><command-args></command-args>' });
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['c1', 'sent']);
+  assert.equal(channel.tracking, false);
+  channel.dispose();
+});
+
+test('once the turn ends, background agents that keep the job busy do not keep a Queued message: a message is Not sent, a command Unrecorded', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  assert.equal((await channel.send(SID, 'later', { clientId: 'q1' })).status, 'queued');
+  assert.equal((await channel.send(SID, '/compact', { clientId: 'c1' })).status, 'queued');
+  // The turn ended; two background agents still run, so the listing reads busy and the panel's state says working.
+  world.row.row = { state: 'done', status: 'busy' };
+  clock.t += 10000;
+  await channel.poll();
+  assert.deepEqual(log.deliveries.filter(([, state]) => state !== 'sending' && state !== 'queued'), [], 'not before QUEUE_STALE_MS');
+  clock.t += 10000;
+  await channel.poll();
+  assert.deepEqual(log.deliveries.slice(-2), [['q1', 'failed'], ['c1', 'unrecorded']]);
+  assert.equal(channel.tracking, false);
+  assert.equal((await channel.retry('c1')).status, 'unknown', 'a command is never written a second time');
+  channel.dispose();
+});
+
+test('a message adopted after a reload settles the same way: by its record, or once the turn has ended', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.row.row = { state: 'working', status: 'busy' };
+  channel.adopt(SID, 'a1', '/rename x', clock.t - 60000);
+  channel.adopt(SID, 'a2', '/model sonnet', clock.t - 60000);
+  await channel.poll();
+  assert.deepEqual(log.deliveries, [['a1', 'queued'], ['a2', 'queued']], 'kept while the turn runs');
+  world.records.push({ type: 'system', subtype: 'local_command', uuid: 'l2', timestamp: iso(clock.t), content: '<command-name>/model</command-name><command-args>sonnet</command-args>' });
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['a2', 'sent']);
+  world.row.row = { state: 'done', status: 'busy' };
+  await channel.poll();
+  assert.deepEqual(log.deliveries.at(-1), ['a1', 'unrecorded']);
+  assert.equal(channel.tracking, false);
+  channel.dispose();
 });

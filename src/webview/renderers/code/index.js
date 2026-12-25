@@ -11,7 +11,7 @@ const { visibleText } = require('../../../core/visible-text');
 const HUGE_CHARS = 40000;
 const CHUNK_CHARS = 4000;
 /** The drawn height of one line, for the estimate of a chunk that is not laid out yet. */
-const LINE_PX = parseInt(SIZES['tx-fence-line'], 10);
+const LINE_PX = parseInt(SIZES['tx-code-line'], 10);
 
 /** `text` cut at line ends into pieces of about CHUNK_CHARS (a longer line is its own piece). O(length). */
 function chunks(text) {

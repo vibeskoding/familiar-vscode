@@ -31,6 +31,8 @@ const CARD_ID = /^\d{10,20}-\d{1,10}$/;
 const TOOL_NAME_CHARS = 200;
 const MODE_CHARS = 40;
 const AGENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** The id of the tool call a request is about, when the CLI sends it (it is evidence about that one call, hook-asked.js). */
+const TOOL_USE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const EVENT_NAMES = Object.freeze(['PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const EVENT_WHATS = Object.freeze(['request', 'end', 'state']);
 const END_REASONS = Object.freeze(['decided', 'cancelled', 'timeout', 'term', 'lease', 'noack']);
@@ -91,6 +93,7 @@ function parseRequest(raw) {
   const request = { ok: true, sessionId: payload.session_id.toLowerCase(), toolName: payload.tool_name, toolInput: payload.tool_input };
   if (ids.isAbsolutePath(payload.cwd)) request.cwd = payload.cwd;
   if (typeof payload.permission_mode === 'string' && payload.permission_mode.length <= MODE_CHARS) request.mode = payload.permission_mode;
+  if (typeof payload.tool_use_id === 'string' && TOOL_USE_ID.test(payload.tool_use_id)) request.toolUseId = payload.tool_use_id;
   // Present only for a sub-agent's request.
   if (typeof payload.agent_id === 'string' && AGENT_ID.test(payload.agent_id)) {
     request.agentId = payload.agent_id;

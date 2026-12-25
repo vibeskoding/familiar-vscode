@@ -107,14 +107,14 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-head > *')].map((e) => e.tagName.toLowerCase() + ':' + (e.querySelector('use') ? e.querySelector('use').getAttribute('href') : e.textContent))"), ['svg:#ci-edit', 'h3:Make this change to parser.js?', 'button:#ci-chevron-down']);
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-title code.crd-file')).fontFamily"), 'monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace', 'the file name is monospace (the mono token: the editor font, then the fixed stack)');
     const head = await box(page, '.crd-head');
-    assert.ok(head.height <= 20, `the header is one line (${head.height} px)`);
+    assert.ok(head.height <= 24, `the header is one line on the 20 px title line of docs/ui-standard.md (${head.height} px)`);
     const order = await page.evaluate("[...document.querySelectorAll('.crd-card > .crd-head, .crd-scroll > *')].map((e) => e.className.split(' ')[0])");
     assert.deepEqual(order.slice(0, 3), ['crd-head', 'crd-label', 'crd-input']);
     assert.ok(order.indexOf('crd-input') < order.indexOf('crd-preview'), 'the diff follows the verbatim input');
     const input = await box(page, '.crd-input');
     const code = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--familiar-tx-code-size')");
     assert.equal(`${input.fontSize}px`, code.trim(), 'the verbatim box takes the code size token');
-    assert.equal(input.lineHeight, '16px');
+    assert.equal(input.lineHeight, '18px', 'the one mono line (docs/ui-standard.md)');
     assert.equal(input.family, 'monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => e.textContent)"), ['1Allow once', '2Allow and edit freely for this session', '3DenyEsc', '4Deny and say what to do instead…']);
     assert.equal(await page.evaluate("document.querySelectorAll('.crd-option svg').length"), 0, 'no glyph on a choice');
@@ -197,7 +197,7 @@ test('nothing stays above the composer but a card to answer: the mode note and t
     await page.frames();
     assert.equal(await shown('#crd-log'), true);
     assert.equal(await page.evaluate("document.getElementById('cmp-log').getAttribute('aria-expanded')"), 'true');
-    assert.equal(await page.evaluate("document.querySelector('#crd-log #crd-notice').textContent"), 'No approvals needed in this mode');
+    assert.deepEqual(await page.evaluate("(() => { const n = document.querySelector('#crd-log #crd-notice'); return [n.querySelector('.crd-notice-text').textContent, n.title]; })()"), ['Bypass mode: rarely asks', 'Bypass mode: Claude Code rarely asks, but a request can still appear here']);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#crd-log .crd-outcome')].map((e) => e.textContent)"), ['This request is no longer open', 'Allowed once'], 'newest first');
     assert.equal(await badge(), null, 'seen once opened');
     const fit = await page.evaluate("(() => { const p = document.getElementById('crd-log').getBoundingClientRect(); return p.top >= 0 && p.left >= 0 && p.right <= window.innerWidth && p.bottom <= document.getElementById('cmp-footer').getBoundingClientRect().bottom; })()");
@@ -286,6 +286,50 @@ test('answered elsewhere, expired and answered cards are one muted line of 28 px
     assert.equal(await page.evaluate("document.querySelectorAll('.crd-readonly .crd-option').length"), 0, 'read-only: nothing to press');
   } finally { await page.close(); }
 });
+
+for (const width of [320, 600]) {
+  test(`${width} px: an opened history entry heads with the outcome and the time, an expired one says why, and nothing overflows or reads as a question`, { skip }, async () => {
+    const why = 'No answer within 10 minutes. If the session still asks, answer where it runs';
+    const fields = [{ name: 'description', value: 'Read the prototype formatters' }];
+    const long = `cd /home/user/app/.cache/20261224_worktrees/p1-shell && F=$(grep -rlE 'format' prototype/js | head -3); echo "$F"`;
+    const base = { ...CARDS.command, input: long, subject: long.slice(0, 80), fields, asker: 'Asked by the P1 shell agent' };
+    const page = await open([
+      { ...base, id: ID(60), state: 'answered', outcome: 'Allowed once', resolvedAt: 1766000060000 },
+      { ...base, id: ID(61), state: 'expired', outcome: 'Expired', expiry: why, resolvedAt: 1766000120000 },
+    ], { width });
+    try {
+      await page.evaluate("document.getElementById('cmp-log').click(), true");
+      await page.evaluate("document.querySelectorAll('#crd-log .crd-line').forEach((l) => l.click()), true");
+      await page.frames();
+      const entries = await page.evaluate(`[...document.querySelectorAll('#crd-log .crd-readonly')].map((c) => {
+        const pop = document.getElementById('crd-log').getBoundingClientRect();
+        const r = c.getBoundingClientRect();
+        const head = c.firstElementChild;
+        const time = head.querySelector('.crd-time').getBoundingClientRect();
+        return { first: head.className, title: head.querySelector('.crd-title').textContent, time: head.querySelector('.crd-time').textContent, timeIn: time.right <= r.right && time.width > 0,
+          why: (c.querySelector('.crd-expiry') || {}).textContent || null, whyWraps: c.querySelector('.crd-expiry') ? c.querySelector('.crd-expiry').scrollWidth <= c.querySelector('.crd-expiry').clientWidth : true,
+          inside: r.left >= pop.left - 0.5 && r.right <= pop.right + 0.5, inputs: [...c.querySelectorAll('.crd-input')].map((e) => e.textContent), buttons: c.querySelectorAll('button').length, text: c.textContent };
+      })`);
+      assert.equal(entries.length, 2);
+      const byTitle = Object.fromEntries(entries.map((e) => [e.title, e]));
+      assert.deepEqual(Object.keys(byTitle).sort(), ['Allowed once', 'Expired']);
+      assert.equal(byTitle.Expired.why, why);
+      assert.equal(byTitle['Allowed once'].why, null);
+      for (const e of entries) {
+        assert.equal(e.first, 'crd-head', 'the outcome and the time come first');
+        assert.ok(e.timeIn && e.time.length > 0, `the time shows inside the entry (${e.time})`);
+        assert.ok(e.whyWraps, 'the reason wraps instead of running out');
+        assert.ok(e.inside, 'inside the popup');
+        assert.deepEqual(e.inputs, [long, 'Read the prototype formatters'], 'the command and its fields, verbatim');
+        assert.equal(e.buttons, 0, 'no Yes or No');
+        assert.ok(!e.text.includes('Run this command?'), 'never the question title');
+      }
+      assert.ok(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'no horizontal scroll');
+      assert.deepEqual(await page.evaluate('window.__errors'), []);
+      await shot(page, `history-${width}`);
+    } finally { await page.close(); }
+  });
+}
 
 test('the Needs you bar is sticky, 32 high with a 24 high Review button, and shows only for a card out of view', { skip }, async () => {
   const cards = [CARDS.edit, CARDS.command, CARDS.question, CARDS.plan];

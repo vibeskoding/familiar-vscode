@@ -116,7 +116,7 @@ for (const width of WIDTHS) {
       const g = await page.evaluate(GEOMETRY);
       const last = g.items.at(-1);
       assert.ok(last.bottom <= g.tail.top + SLACK, `the last item ends at ${last.bottom}, the working line's block starts at ${g.tail.top}`);
-      assert.ok(g.verb.top - g.row.bottom >= 10, `the verb starts ${g.verb.top - g.row.bottom} under the icon row`);
+      assert.ok(g.verb.top - g.row.bottom >= 8, `the verb starts ${g.verb.top - g.row.bottom} under the icon row (a quiet row: the group gap and its own room)`);
       g.items.slice(1).forEach((item, i) => assert.ok(Math.abs(item.top - g.items[i].bottom) <= SLACK, `item ${i + 1} starts ${item.top - g.items[i].bottom} off the end of the one above`));
     } finally {
       await page.close();
@@ -129,7 +129,7 @@ for (const width of WIDTHS) {
       const g = await page.evaluate(GEOMETRY);
       assert.equal(g.stopHint, 0, 'no keycap and no "to stop" text');
       assert.ok(Math.abs(g.elapsed.mid - g.verb.mid) <= 1, `timer centre ${g.elapsed.mid} against verb centre ${g.verb.mid}`);
-      assert.equal(g.working.height, 39, 'the line is the 10 px block gap, one 21 px text line and its 8 px gap');
+      assert.equal(g.working.height, 30, 'the line is a quiet row: the 6 px group gap and one 24 px row');
       assert.equal(g.dot.width, 4);
       assert.ok(Number(g.dot.dim) >= 0.5, `the dots dim to ${g.dot.dim} at most`);
       assert.ok(g.elapsed.right <= g.working.right + SLACK, 'the timer stays inside the line');

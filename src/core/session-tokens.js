@@ -11,7 +11,7 @@ const SIZES = Object.freeze({
   'ses-art-gap': '12px',
   'ses-link-gap': '10px',
   'ses-text-size': '13px',
-  'ses-small-size': '12px',
+  'ses-small-size': 'var(--familiar-ui-small-size)',
   // The one loading indicator (ours): a 2 px bar at the header's bottom edge whose segment slides across.
   'ses-load-height': '2px',
   'ses-load-segment': '35%',
@@ -19,11 +19,11 @@ const SIZES = Object.freeze({
   // centred form has a 24 glyph, the sentence 8 below and the button 12 below.
   'ses-slot-height': '56px',
   'ses-slot-pad': '12px',
-  'ses-slot-radius': '8px',
+  'ses-slot-radius': 'var(--familiar-ui-radius)',
   'ses-slot-gap': '12px',
   'ses-button-height': '24px',
   'ses-button-pad': '10px',
-  'ses-button-radius': '4px',
+  'ses-button-radius': 'var(--familiar-ui-control-radius)',
   'ses-glyph-size': '24px',
   'ses-glyph-gap': '8px',
   'ses-button-gap': '12px',

@@ -19,6 +19,9 @@ const FACTOR = Number(process.env.FAMILIAR_BUDGET_FACTOR) || 1;
 // Layouts per frame: the measured range is 2.6 to 3.2 on the fixed list and 2.9 to 3.5 before the fixes (a streamed append and a scroll can each lay out once in a
 // frame, and a slow machine puts more of them in one), so this count cannot tell the two apart; the reinserted-rows and main-thread-per-frame checks do. 4 only catches a runaway.
 const LIMIT = Object.freeze({ p95FrameMs: 50 * FACTOR, mainMsPerFrame: 8 * FACTOR, longTaskMs: 100 * FACTOR, layoutsPerFrame: 4, fastBlank: 3 });
+// Owner, 2026-12-25: on macOS in CI the frame interval, and only that, is not asserted. The hosted runner (3 virtual cores, Apple M1) cannot reach 50 ms
+// even for a page of plain text: p95 66.7 ms, idle and scrolled by wheel (run 51621397869). Our own work per frame is still held to its limit there.
+const FRAME_INTERVAL_JUDGED = !(process.platform === 'darwin' && process.env.CI === 'true');
 let out;
 
 test.before(async () => {
@@ -31,10 +34,13 @@ test('the page has no error while scrolling', { skip }, () => {
   assert.deepEqual(out.errors, []);
 });
 
-test('frames: p95 of the frame interval and the main-thread work per frame stay within the limits, with and without streaming', { skip }, () => {
+test('frames: p95 of the frame interval and the main-thread work per frame stay within the limits, with and without streaming', { skip }, (t) => {
+  if (!FRAME_INTERVAL_JUDGED) {
+    t.diagnostic(`NOT asserted on the hosted macOS runner: p95 frame at most ${LIMIT.p95FrameMs} ms (it reaches 66.7 ms there for a page of plain text). Measured: ${out.results.map((r) => `${r.name} ${r.frame.p95} ms`).join(', ')}`);
+  }
   for (const r of out.results) {
     const main = (r.layoutMs + r.recalcMs + r.scriptMs) / r.frame.frames;
-    assert.ok(r.frame.p95 <= LIMIT.p95FrameMs, `${r.name}: p95 frame ${r.frame.p95} ms against ${LIMIT.p95FrameMs} (load ${r.load1})`);
+    if (FRAME_INTERVAL_JUDGED) assert.ok(r.frame.p95 <= LIMIT.p95FrameMs, `${r.name}: p95 frame ${r.frame.p95} ms against ${LIMIT.p95FrameMs} (load ${r.load1})`);
     assert.ok(main <= LIMIT.mainMsPerFrame, `${r.name}: ${main.toFixed(2)} ms of layout, style and script per frame against ${LIMIT.mainMsPerFrame}`);
     assert.ok(r.layouts / r.frame.frames <= LIMIT.layoutsPerFrame, `${r.name}: ${r.layouts} layouts in ${r.frame.frames} frames`);
   }

@@ -41,6 +41,8 @@ async function open() {
 }
 
 const views = (panel) => panel.got('command.view');
+/** A path as the views show it: the home folder as `~`. */
+const shown = (dir, home = require('os').homedir()) => (dir.startsWith(home + path.sep) ? `~${dir.slice(home.length)}` : dir);
 const type = (panel, text) => panel.send({ v: 1, type: 'composer.send', text, clientId: 'c1', attachments: [] });
 const ask = (panel, name) => panel.send({ v: 1, type: 'command.run', name });
 const click = (panel, view, label) => {
@@ -58,6 +60,26 @@ test('a screen command sent as text is not typed and its bubble goes', async () 
     assert.equal(views(panel)[0].title, '/permissions');
     assert.ok(views(panel)[0].sections.some((s) => s.rows.some((r) => r.label === 'Read')));
     assert.deepEqual([input.sent, input.revealed], [[], []]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('/permissions lists the folders the Manage Directory list has: the working folder, then one the user settings add, with its badge', async () => {
+  const input = makeInput();
+  const configDir = path.join(tempDir('test-commands-dirs-'), 'claude');
+  const shared = path.join(path.dirname(configDir), 'shared ünï');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'settings.json'), JSON.stringify({ permissions: { allow: ['Read'], additionalDirectories: [shared] } }));
+  const t = setup({ input, configDir });
+  try {
+    const panel = await t.open(1);
+    await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
+    ask(panel, 'permissions');
+    await waitFor(() => views(panel).length === 1, 'the view');
+    const section = views(panel)[0].sections.find((s) => s.heading === 'Directories');
+    assert.deepEqual(section.rows.map((r) => [r.label, r.chips.map((c) => c.text)]), [[shown(DOCS), ['Working folder']], [shown(shared), ['User']]]);
+    assert.ok(section.rows.every((r) => Number.isInteger(r.action)), 'each folder opens on a click');
   } finally {
     t.cleanup();
   }
@@ -91,33 +113,47 @@ test('a terminal-only command opens nothing until its button is clicked, and wri
   }
 });
 
-test('/autocompact shows the window and types a size only on the click, once', async () => {
-  const { t, panel, input } = await open();
+test('/autocompact opens the window choice of the context popover: no view, nothing typed, no settings written', async () => {
+  const { t, panel, input, configDir } = await open();
   try {
+    const before = fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8');
     ask(panel, 'autocompact');
-    await waitFor(() => views(panel).length === 1, 'the view');
-    assert.match(views(panel)[0].note, /saves it in your user settings/);
-    assert.deepEqual(input.sent, []);
-    click(panel, views(panel)[0], 'Save 200k to settings');
-    click(panel, views(panel)[0], 'Save 400k to settings');
-    await waitFor(() => input.sent.length > 0, 'the command');
-    assert.deepEqual(input.sent, ['/autocompact 200k']);
+    await waitFor(() => panel.got('command.open').length === 1, 'the popover');
+    assert.deepEqual(panel.got('command.open').map((m) => m.target), ['window']);
+    assert.deepEqual([views(panel).length, input.sent], [0, []]);
+    assert.equal(fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8'), before, 'opening it never writes');
   } finally {
     t.cleanup();
   }
 });
 
-test('pickers, History and the other controls are opened on the page', async () => {
+test('pickers and the other controls are opened on the page', async () => {
   const { t, panel, input } = await open();
   try {
-    for (const name of ['model', 'effort', 'resume']) ask(panel, name);
-    await waitFor(() => panel.got('command.open').length === 3, 'the controls');
-    assert.deepEqual(panel.got('command.open').map((m) => m.target), ['model', 'effort', 'history']);
+    for (const name of ['model', 'effort']) ask(panel, name);
+    await waitFor(() => panel.got('command.open').length === 2, 'the controls');
+    assert.deepEqual(panel.got('command.open').map((m) => m.target), ['model', 'effort']);
     assert.deepEqual(input.sent, []);
   } finally {
     t.cleanup();
   }
 });
+
+for (const name of ['resume', 'continue']) {
+  test(`/${name} opens the session list, typed or asked for, and leaves this chat's History alone`, async () => {
+    const { t, panel, input } = await open();
+    try {
+      const picks = () => t.fake.state.executed.filter(([id]) => id === 'familiar.switchSession').length;
+      type(panel, `/${name}`);
+      await waitFor(() => picks() === 1, 'the session list');
+      ask(panel, name);
+      await waitFor(() => picks() === 2, 'the session list again');
+      assert.deepEqual([panel.got('command.open'), views(panel), input.sent], [[], [], []]);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
 
 test('every read-only view opens without typing or showing anything', async () => {
   const { t, panel, input } = await open();

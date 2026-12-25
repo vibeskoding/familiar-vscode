@@ -144,6 +144,20 @@ const scenarios = {
   },
 };
 
+test('a command the CLI keeps no record of: its bubble says so instead of waiting, then goes by itself', { skip }, async () => {
+  const world = await open();
+  const line = "(document.querySelector('.tx-item.pending[data-client=\\'r\\'] .delivery') || {}).textContent";
+  try {
+    await world.send('r', '/rename zebra-name', 'queued');
+    assert.equal(await world.page.evaluate(line), 'Sent, waiting for the agent');
+    await world.page.evaluate("window.familiarTranscript.setDelivery('r', 'unrecorded'), true");
+    assert.equal(await world.page.evaluate(line), 'Ran. The CLI keeps no record of it');
+    await world.page.waitFor("document.querySelectorAll('.tx-item.pending').length === 0", { ms: 9000, what: 'the bubble to go' });
+  } finally {
+    await world.done();
+  }
+});
+
 for (const [name, run] of Object.entries(scenarios)) {
   test(`never two copies and never none: ${name}`, { skip }, async () => {
     const world = await open();

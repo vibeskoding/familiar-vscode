@@ -4,10 +4,12 @@
 // design tokens go into one nonce'd style element, the rest of the look is `media/panel/panel.css`, the behaviour `panel.js`.
 const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
+const { lineHeightCss } = require('./line-height');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
 const { bootCss, bootScript, bootMarkup } = require('./panel-boot');
 const cardCopy = require('./card-copy');
+const digestCopy = require('./digest-copy');
 const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
 const { sprite, spareIcons, usedIcons, use } = require('./composer-icons');
@@ -80,9 +82,9 @@ function policy(cspSource, nonce, extra = {}) {
   return directives.join('; ');
 }
 
-/** A header icon button: the name is on the button, the glyph is decorative. */
-function iconButton({ id, icon, label, extra = '' }) {
-  return `<button type="button" class="icon-button" id="${id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${extra}>${svg(icon)}</button>`;
+/** A header icon button: the name is on the button, the glyph is decorative. `cls` adds classes (`ui-icon-button` for a dialog's close). */
+function iconButton({ id, icon, label, cls = '', extra = '' }) {
+  return `<button type="button" class="${cls ? `${cls} ` : ''}icon-button" id="${id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${extra}>${svg(icon)}</button>`;
 }
 
 const menuButton = (t) => iconButton({ id: 'session-menu-button', icon: 'ellipsis', label: t('smn.button'), extra: ' aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu"' });
@@ -100,7 +102,7 @@ const MENU = Object.freeze([
 function sessionMenu(t) {
   const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon', 'compact'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
   const items = MENU.map((row) => (row
-    ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
+    ? `<button type="button" role="menuitem" tabindex="-1" class="ui-row smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
     : '<div role="separator" class="smn-sep"></div>')).join('');
   return `<div class="session-menu" id="session-menu" role="menu" aria-label="${escapeHtml(t('smn.button'))}" hidden${reasons}>${items}</div>
     <p class="smn-toast" id="smn-toast" role="status" aria-live="polite" data-copied="${escapeHtml(t('smn.copied'))}"></p>`;
@@ -111,10 +113,10 @@ function dirsDialog(t) {
   const data = ['primary', 'primary.tip', 'session', 'settings', 'none', 'loading'].map((name) => ` data-${name.replace('.', '-')}="${escapeHtml(t(`dirs.${name}`))}"`).join('');
   return `<div class="dirs-layer" id="dirs-layer" hidden>
     <div class="dirs-dialog" id="dirs-dialog" role="dialog" aria-modal="true" aria-labelledby="dirs-title" tabindex="-1"${data}>
-      <div class="dirs-head"><h2 class="dirs-title" id="dirs-title">${escapeHtml(t('dirs.title'))}</h2>${iconButton({ id: 'dirs-close', icon: 'close', label: t('dirs.close') })}</div>
+      <div class="ui-head dirs-head"><h2 class="ui-title dirs-title" id="dirs-title">${escapeHtml(t('dirs.title'))}</h2>${iconButton({ id: 'dirs-close', icon: 'close', label: t('dirs.close'), cls: 'ui-icon-button' })}</div>
       <ul class="dirs-list" id="dirs-list" aria-live="polite"></ul>
       <p class="dirs-hint" id="dirs-hint">${escapeHtml(t('dirs.hint'))}</p>
-      <div class="dirs-actions">
+      <div class="ui-foot dirs-actions">
         <button type="button" class="dgs-btn" id="dirs-terminal">${escapeHtml(t('smn.terminal'))}</button>
         <button type="button" class="dgs-btn dgs-rec" id="dirs-add">${escapeHtml(t('smn.addDir'))}</button>
       </div>
@@ -142,7 +144,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -161,7 +163,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
   });
   // Ours: the decision digest (questions that wait for the user, decisions made for them). Hidden until the host counts at least one; it takes no room while hidden.
   const decisions = iconButton({
-    id: 'decisions', icon: 'decisions', label: t('digest.menu'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
+    id: 'decisions', icon: 'decisions', label: digestCopy.COPY['digest.menu'], extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
   }).replace('</button>', '<span class="dec-badge" aria-hidden="true" hidden></span></button>');
   const history = iconButton({
     id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',
@@ -178,7 +180,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
-${toCss()}</style>
+${toCss()}${lineHeightCss(lineHeight)}</style>
 <style nonce="${nonce}">
 ${bootCss()}</style>
 <script nonce="${nonce}">${bootScript(PROTOCOL_VERSION)}</script>

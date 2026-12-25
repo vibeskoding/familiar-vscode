@@ -4,7 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const windows = require('../../src/core/windows');
+const noticeOwner = require('../../src/core/notice-owner');
 const h = require('./helpers');
+
+const { plainLocalFolder, MAX_FOLDER_CHARS } = windows;
+
+// A local folder as this platform names it (Windows wants a drive, `D:\work\app`), and one of exactly `length` characters.
+const local = (dir) => path.resolve(dir);
+const ofLength = (length) => `${path.resolve('/')}${'a'.repeat(length - path.resolve('/').length)}`;
 
 test.after(h.cleanup);
 
@@ -23,6 +30,22 @@ test('parseWindow accepts a fresh heartbeat and nothing else', () => {
   }
   for (const text of ['', 'not json', '{', undefined, null]) assert.equal(windows.parseWindow(text, { now: NOW }), undefined, String(text));
   assert.equal(parse(entry({ startKey: 'k'.repeat(100) })).startKey.length, 100, 'limit');
+});
+
+test('parseWindow: a heartbeat keeps a folder only when it is a plain local absolute path (the rule safeFolder applies before it opens one)', () => {
+  for (const folder of [local('/work/app'), `${local('/work/app')}${path.sep}`, ofLength(1024)]) assert.equal(parse(entry({ folder })).folder, folder, folder.slice(0, 20));
+  const dropped = ['//server/share', '\\\\server\\share', 'relative/x', '/work/a\u0085b', '/work/a\u2028b', '/work/a\u0007b', `/${'a'.repeat(1024)}`, '/work/../etc', 42, null];
+  for (const folder of dropped) {
+    const got = parse(entry({ folder }));
+    assert.ok(got, `the heartbeat itself stays valid (${JSON.stringify(String(folder).slice(0, 20))})`);
+    assert.equal('folder' in got, false, JSON.stringify(String(folder).slice(0, 20)));
+  }
+});
+
+test('parseWindow: the session ids of a heartbeat are canonical UUIDs (ids.js), any case; one bad id drops the list', () => {
+  const sid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  assert.deepEqual(parse(entry({ sessions: [sid, sid.toUpperCase()] })).sessions, [sid, sid.toUpperCase()]);
+  for (const sessions of [[`${sid}\n`], [sid, 'x'], [sid.slice(1)], [5], 'sid']) assert.equal('sessions' in parse(entry({ sessions })), false, JSON.stringify(sessions));
 });
 
 test('parseWindow: time window and limits (ttl, ttl +- 1, future slack)', () => {
@@ -166,4 +189,26 @@ test('N-1: a real window folder is pruned by Familiar\'s own names only; a folde
   assert.ok(!left.includes('.0123456789ab.tmp'), 'our stale temp file is gone');
   assert.ok(!left.includes('3333.json'), 'an expired heartbeat is gone');
   for (const keep of ['notes.txt', '.tmp', '.0123456789abcd.tmp', 'x.json', '99999999999.json', '4444.json', '4242.json', '5151.json']) assert.ok(left.includes(keep), `${keep} stays`);
+});
+
+test('plainLocalFolder: a plain local absolute folder passes as it is, a trailing separator included', () => {
+  for (const folder of [local('/work/app'), `${local('/work/app')}${path.sep}`, local('/home/u/My Project'), local('/srv/\u00e9t\u00e9/\u6587\u4ef6'), ofLength(MAX_FOLDER_CHARS)]) {
+    assert.equal(plainLocalFolder(folder), path.normalize(folder), JSON.stringify(folder.slice(0, 40)));
+  }
+});
+
+test('plainLocalFolder: shares, device paths, relative or unnormal paths, controls, line separators and over-long values are refused', () => {
+  const refused = [
+    '//server/share/x', '\\\\server\\share', '/??/C:/x', 'relative/x', './x', '', '/work/../etc', '/work//x',
+    '/work/a\u0000b', '/work/a\nb', '/work/a\u007fb', '/work/a\u0085b', '/work/a\u009fb', '/work/a\u2028b', '/work/a\u2029b', '/work/a\u202eb',
+    `/${'a'.repeat(MAX_FOLDER_CHARS)}`, undefined, null, 42, ['/work'], { toString: () => '/work' },
+  ];
+  for (const value of refused) assert.equal(plainLocalFolder(value), undefined, JSON.stringify(String(value)));
+});
+
+test('plainLocalFolder: the limit is the folder length, 1,024 passes and 1,025 does not; notice-owner shares the same limit', () => {
+  assert.equal(MAX_FOLDER_CHARS, 1024);
+  assert.equal(noticeOwner.MAX_FOLDER_CHARS, MAX_FOLDER_CHARS);
+  assert.equal(plainLocalFolder(ofLength(1024)).length, 1024);
+  assert.equal(plainLocalFolder(ofLength(1025)), undefined);
 });

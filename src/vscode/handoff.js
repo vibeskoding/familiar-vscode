@@ -6,6 +6,7 @@ const { host, ids, model, sources, target: folderTarget, tasks, text, 'resume-co
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, isTrusted, requireTrust } = require('./cli');
 const switches = require('./switches');
+const agentView = require('./agent-view');
 
 const EXIT_TIMEOUT_MS = 15000;
 const REOPEN_GRACE_MS = 1500;
@@ -547,6 +548,8 @@ class Handoff {
     this.handing.add(s.sessionId);
     let release;
     try {
+      // With agent view off (here or in the session's folder) nothing can run in the background: a closed chat simply ends, as it does without Familiar.
+      if (await agentView.isOffAt(s.cwd)) return;
       release = await this.deps.acquireLock(s.sessionId);
       if (!release) {
         status(`"${s.name || label}" is already being continued in Background by another window`);
@@ -570,7 +573,7 @@ class Handoff {
       }
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
-      notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
+      if (!agentView.refusedBy(s.cwd, e, `Keeping "${s.name || label}" in Background`)) notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
     } finally {
       if (release) await release();
       this.finish(s.sessionId);

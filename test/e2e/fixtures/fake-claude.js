@@ -55,12 +55,48 @@ function sessionWork([jobId, ms, method, json]) {
   setTimeout(() => new FakeAttach(io, jobId)[method](...JSON.parse(json)), Number(ms));
 }
 
+// Agent view off, as the real CLI says it (2.1.357 and 2.1.138 in a throwaway HOME, 2026-12-25): the same words on stderr and exit status 1. The
+// highest settings file with a boolean `disableAgentView` decides (local, project, user; a project `false` over a user `true` keeps it on); an `env`
+// block or the variable itself turns it off too. A test can force a refusal through `agentView` in the state file (`setting`, `env` or `old`),
+// which stands for a source the extension cannot read (managed settings) or for an old CLI.
+const OFF_VALUES = new Set(['1', 'true', 'yes']);
+const settingsOf = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return {};
+  }
+};
+function agentViewRefusal(verb, rest) {
+  const label = verb === 'agents' && rest.includes('--json') ? 'claude agents --json' : args.includes('--bg') ? '--bg' : ['attach', 'logs', 'stop', 'rm', 'respawn'].includes(verb) ? verb : undefined;
+  if (!label) return undefined;
+  const forced = read().agentView;
+  if (forced === 'old') return label === '--bg' ? "'--bg' is not enabled. If this is unexpected, retry in a moment." : "error: unknown option '--json'";
+  const files = [path.join(process.cwd(), '.claude', 'settings.local.json'), path.join(process.cwd(), '.claude', 'settings.json'), path.join(process.env.CLAUDE_CONFIG_DIR || '', 'settings.json')].map(settingsOf);
+  const viaEnv = OFF_VALUES.has(String(process.env.CLAUDE_CODE_DISABLE_AGENT_VIEW || '').toLowerCase()) || files.some((f) => f && f.env && OFF_VALUES.has(String(f.env.CLAUDE_CODE_DISABLE_AGENT_VIEW || '').toLowerCase()));
+  if (forced === 'env' || viaEnv) return `'${label}' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.`;
+  const decided = files.find((f) => f && typeof f.disableAgentView === 'boolean');
+  if (forced === 'setting' || (decided && decided.disableAgentView)) return `'${label}' is disabled by the 'disableAgentView' setting.`;
+  return undefined;
+}
+
+/** The CLI lists a job from its folder: a fixture row whose folder was moved away is gone from the listing (CLI 2.1.357, checked 2026-12-25). */
+function isListed(row) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  return !row.hasJobFolder || !configDir || fs.existsSync(path.join(configDir, 'jobs', row.id));
+}
+
 function main() {
   const [verb, ...rest] = args;
   if (isWork) return sessionWork(rest);
+  const refusal = agentViewRefusal(verb, rest);
+  if (refusal) {
+    process.stderr.write(`${refusal}\n`);
+    process.exit(1);
+  }
   // A version Familiar was tested with, so the startup probe shows no "untested version" notice over the screens under test.
   if (verb === '--version') return process.stdout.write('2.1.353 (Claude Code)\n');
-  if (verb === 'agents' && rest.includes('--json')) return process.stdout.write(`${JSON.stringify(read().sessions)}\n`);
+  if (verb === 'agents' && rest.includes('--json')) return process.stdout.write(`${JSON.stringify(read().sessions.filter(isListed))}\n`);
   if (verb === '--bg') return startNew(rest);
   if (verb === '--resume') return resume(rest);
   if (!['stop', 'rm', 'attach'].includes(verb)) return fail(`unsupported command: ${args.join(' ')}`);

@@ -18,10 +18,12 @@ const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
 const panelProtocol = require('../core/panel-protocol');
+const lineHeight = require('../core/line-height');
 const panelTrust = require('../core/panel-trust');
 const { BookmarkReader } = require('../core/bookmark-reader');
 const { Bookmarks } = require('../core/bookmarks');
 const { isTrusted } = require('./cli');
+const { focusTab, cfg } = require('./editor');
 const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
@@ -68,6 +70,8 @@ const MEDIA_DIR = ['media', 'panel'];
 const WEBVIEW_DIR = ['dist', 'webview'];
 /** The composer's read of the live state (at each transcript growth) is newer than the views' snapshot for this long: a little over the default poll of 5 s. */
 const WORKING_FRESH_MS = 6000;
+/** How long an open waits for a restored tab it revealed to be revived by the editor (its page and entry come only then). */
+const REVIVE_WAIT_MS = 1500;
 
 /** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. `available` is false until E4 replaces the stub. */
 const unavailableInput = Object.freeze({ available: false, addDir: async () => ({ status: 'unavailable' }) });
@@ -78,6 +82,9 @@ const unavailableStarter = Object.freeze({ available: false, start: async () => 
 const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
 
 /** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
+/** The chat line height setting, a number in range or the default. */
+const lineHeightSetting = () => lineHeight.normalize(cfg().get('chatLineHeight'));
+
 class Entry {
   constructor(key, panel, state) {
     this.key = key;
@@ -124,6 +131,8 @@ class ChatPanels {
     this.input = input;
     this.starter = starter;
     this.entries = new Map();
+    /** The opens that wait for the editor to revive a restored tab (`nextRevive`). */
+    this.reviveWaiters = new Set();
     this.counter = 0;
     this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.badge = new PanelBadge({ icons: this.tabIcons() });
@@ -146,7 +155,7 @@ class ChatPanels {
       counted: (entry) => this.transcripts.syncWorking(entry),
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
-      enabled: () => isTrusted() && vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,
+      enabled: () => isTrusted() && cfg().get('streaming.enabled') !== false,
       pidOf: (entry) => {
         const row = (this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || []).find((r) => r.pid && r.id === entry.state.jobId);
         return row && row.pid;
@@ -197,7 +206,7 @@ class ChatPanels {
       open: (bookmark) => this.openBookmark(bookmark),
       afterChange: (bookmark) => this.bookmarkPanes.syncGlyphs(bookmark.session),
     });
-    this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, ...diffOptions });
+    this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, signal: life.signal, ...diffOptions });
     this.readEdits = readEdits || ((entry) => this.diffs.summaryOf(entry));
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry) => this.onReady(entry))
@@ -208,6 +217,7 @@ class ChatPanels {
       })
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('panel.reload', (entry) => this.reloadPage(entry))
+      .on('panel.focus', (entry, msg) => { entry.pageFocused = msg.focused; })
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // Report Issue: the reporter of the extension (vscode/report.js) sets `this.reporter`; without one these do nothing.
@@ -252,7 +262,7 @@ class ChatPanels {
       }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry), openReport: (entry) => Boolean(this.reporter && this.reporter.show({ entry, feature: 'other' })) },
-      input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
+      input, cli, folders, ringAt: () => cfg().get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => cfg().get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: attachmentsDir,
       memento: context.globalState, life,
     }).register(this.router);
@@ -261,15 +271,15 @@ class ChatPanels {
     // A bare slash command never ends on a screen only the terminal shows: the panel's own control or view instead.
     this.composer.commands = new PanelCommands({
       post: (entry, message) => this.post(entry, message), composer: this.composer, rewind, input, configDir,
-      pickFolder: (entry) => this.pickFolder(entry), openChanges: (entry) => this.onDiffClick(entry),
+      pickFolder: (entry) => this.pickFolder(entry), canPickFolder: (entry) => this.controlsOf(entry).addDir === 'enabled', openChanges: (entry) => this.onDiffClick(entry),
     }).register(this.router);
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, update: (entry, patch) => this.update(entry, patch), mark: (entry, source, on) => this.badge.mark(entry, source, on), onEmit: (listener) => this.onDidEmit(listener) },
       composer: this.composer,
-      enabled: () => vscode.workspace.getConfiguration('familiar.digest').get('enabled') !== false,
-      answerMode: () => (vscode.workspace.getConfiguration('familiar.digest').get('answerMode') === 'draft' ? 'draft' : 'send'),
+      enabled: () => cfg().get('digest.enabled') !== false,
+      answerMode: () => (cfg().get('digest.answerMode') === 'draft' ? 'draft' : 'send'),
     }).register(this.router);
     // The side question popup (/btw): answered by a fork of the session that is never saved; the box and the menu raise its events.
     this.sideQuestions = new PanelSideQuestion({
@@ -325,16 +335,25 @@ class ChatPanels {
       this.preview.serialize(),
       this.planReview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
-      // The modifier that opens a link follows the editor's multi-cursor setting, at once.
-      vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
-      }),
+      vscode.workspace.onDidChangeConfiguration((e) => this.onSettings(e)),
       this.events,
       this.stream,
-      vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),
       this.sessionEvents.subscribe((event) => this.onSessionEvent(event)),
       // ---- E3 ----
     ];
+  }
+
+  /**
+   * A settings change, in one listener: the modifier that opens a link follows the editor's multi-cursor setting, streaming follows its
+   * switch, and the chat line height applies to every open panel (a page opened later builds with it), all at once. O(open panels).
+   */
+  onSettings(e) {
+    if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
+    if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll();
+    if (e.affectsConfiguration('familiar.chatLineHeight')) {
+      const message = panelProtocol.message('panel.lineHeight', { percent: Math.round(lineHeightSetting() * 100) });
+      for (const entry of this.entries.values()) this.post(entry, message);
+    }
   }
 
   trustOf(cwd) {
@@ -398,22 +417,95 @@ class ChatPanels {
   /** Open the panel of session `session` (a listing or project row, or `{ sessionId, name, cwd }`); an open one is revealed. O(rows). */
   async open(session) {
     if (!session || !ids.isSessionId(session.sessionId)) return undefined;
-    const existing = this.entries.get(session.sessionId);
-    if (existing) {
-      existing.panel.reveal(undefined, false);
-      existing.poller.trigger().catch(NOOP);
-      return existing;
-    }
     const known = this.rowsOf(new Set([session.sessionId])).get(session.sessionId) || [];
     const rows = [session, ...known];
+    const jobId = panelFollow.jobIdOf(rows);
     const state = {
       v: panelProtocol.STATE_VERSION, sessionId: session.sessionId, title: panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session'), bookmarksOpen: false,
     };
+    const existing = this.tabOf(session.sessionId, jobId) || await this.reviveTabOf(session.sessionId, jobId, state.title);
+    if (existing) return this.reveal(existing);
     const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
     if (cwd) state.cwd = cwd;
-    const jobId = panelFollow.jobIdOf(rows);
     if (jobId) state.jobId = jobId;
     return this.create(state);
+  }
+
+  /**
+   * The open tab of session `sessionId`, else the tab of its job `jobId` (the job went on under this id after a `/clear`, a resume or a fork, and
+   * the tab follows it at the next redraw), else undefined. O(open tabs).
+   */
+  tabOf(sessionId, jobId) {
+    const own = this.entries.get(sessionId);
+    if (own || !jobId) return own;
+    return [...this.entries.values()].find((e) => !e.disposed && e.state.sessionId && e.state.jobId === jobId);
+  }
+
+  /** Show the tab this window has of `sessionId` (a restored one included); undefined, and nothing opens, when it has none. */
+  async revealExisting(sessionId) {
+    if (!ids.isSessionId(sessionId)) return undefined;
+    const known = this.rowsOf(new Set([sessionId])).get(sessionId) || [];
+    const rows = known.length ? known : [{ sessionId }];
+    const jobId = panelFollow.jobIdOf(rows);
+    const title = panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session');
+    const entry = this.tabOf(sessionId, jobId) || await this.reviveTabOf(sessionId, jobId, title);
+    return entry ? this.reveal(entry) : undefined;
+  }
+
+  /** True when the tab of `sessionId` is on screen in this window. O(1). */
+  isVisible(sessionId) {
+    const entry = this.entries.get(sessionId);
+    return Boolean(entry && !entry.disposed && entry.panel.visible);
+  }
+
+  /** Bring `entry`'s tab to the front with the focus, follow its job when it moved on, and read its figures again. */
+  reveal(entry) {
+    entry.panel.reveal(undefined, false);
+    if (entry.state.jobId) this.sessions.followAll();
+    entry.poller.trigger().catch(NOOP);
+    return entry;
+  }
+
+  /**
+   * A tab restored by a reload is revived by the editor only when it is first shown, so until then it has no entry, only its title, and an open
+   * that missed it made a second tab of the session. Show each Familiar tab titled `title` while live tabs do not account for all of them, one at
+   * a time, and wait for the editor to revive it; the entry of `sessionId` (or of its job) once one of them was its tab, else undefined. O(tabs) plus one bounded wait per candidate.
+   */
+  async reviveTabOf(sessionId, jobId, title) {
+    const tabs = this.familiarTabs().filter((t) => t.label === title);
+    const live = [...this.entries.values()].filter((e) => e.panel.title === title).length;
+    if (tabs.length <= live) return undefined;
+    for (const tab of tabs) {
+      const revived = this.nextRevive();
+      await focusTab(tab).catch(NOOP);
+      await revived;
+      const found = this.tabOf(sessionId, jobId);
+      if (found || this.life.disposed) return found;
+    }
+    return undefined;
+  }
+
+  /** The editor tabs of Familiar chat panels, in every group. O(tabs). */
+  familiarTabs() {
+    return vscode.window.tabGroups.all.flatMap((g) => g.tabs || []).filter((t) => t.input && String(t.input.viewType).endsWith(VIEW_TYPE));
+  }
+
+  /** Resolves when the editor next revives a tab or shows a live one, or after REVIVE_WAIT_MS. */
+  nextRevive() {
+    return new Promise((resolve) => {
+      const done = () => {
+        this.reviveWaiters.delete(done);
+        this.life.clearTimeout(timer);
+        resolve();
+      };
+      const timer = this.life.setTimeout(done, REVIVE_WAIT_MS);
+      this.reviveWaiters.add(done);
+    });
+  }
+
+  /** A tab was revived or shown: every open that waits for one looks again. */
+  revived() {
+    for (const done of [...this.reviveWaiters]) done();
   }
 
   /** New session from a command or request: in `folder` (no folder pick when it is an absolute path), else the usual pick. */
@@ -480,9 +572,20 @@ class ChatPanels {
 
   /** The tab of a window reload: validate what the webview saved (an older version is migrated), then give the page back. A state that cannot be trusted closes the tab. */
   async revive(panel, saved) {
+    try {
+      this.reviveTab(panel, saved);
+    } finally {
+      this.revived();
+    }
+  }
+
+  reviveTab(panel, saved) {
     const state = panelProtocol.parseState(saved);
-    if (!state || this.entries.has(panelProtocol.keyOfState(state))) {
+    const holder = state && this.entries.get(panelProtocol.keyOfState(state));
+    if (!state || holder) {
+      // A second tab of a session that is open already: it closes, and the user, who just clicked it, sees the open one.
       panel.dispose();
+      if (holder && !holder.disposed) holder.panel.reveal(undefined, false);
       return;
     }
     try {
@@ -542,7 +645,7 @@ class ChatPanels {
     if (!rows.length) return;
     const title = panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session');
     if ([...this.entries.values()].some((e) => e.state.title === title)) return;
-    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs || []).filter((t) => t.label === title && t.input && String(t.input.viewType).endsWith(VIEW_TYPE));
+    const tabs = this.familiarTabs().filter((t) => t.label === title);
     if (tabs.length === 1) this.closeTab(tabs[0]);
   }
 
@@ -627,10 +730,14 @@ class ChatPanels {
     });
     entry.listeners.push(
       panel.webview.onDidReceiveMessage((raw) => this.onMessage(entry, raw)),
-      panel.onDidChangeViewState((e) => this.onViewState(entry, e.webviewPanel.visible)),
+      panel.onDidChangeViewState((e) => {
+        this.syncActiveContext();
+        this.onViewState(entry, e.webviewPanel.visible);
+      }),
       panel.onDidDispose(() => this.drop(entry)),
     );
     this.entries.set(entry.key, entry);
+    this.syncActiveContext();
     this.needWatch.start();
     this.cards.attach(entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
@@ -652,6 +759,7 @@ class ChatPanels {
       reserveApprovals: true,
       starting: Boolean(state.draftId && !state.sessionId),
       csp: renderCsp(),
+      lineHeight: lineHeightSetting(),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
   }
@@ -671,6 +779,35 @@ class ChatPanels {
     const entry = [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
     if (!entry) return false;
     this.post(entry, panelProtocol.message(target === 'history' ? 'history.toggle' : 'composer.focus'));
+    return true;
+  }
+
+  /**
+   * The context key `familiar.panelActive` of the Esc keybinding: a Familiar tab is the active editor. VS Code's `activeWebviewPanelId` is an
+   * editor group value that the keybinding did not see with the focus on the tab title (e2e panel-stop-keys, VS Code 1.151.1, 2026-12-25). O(open tabs).
+   */
+  syncActiveContext() {
+    const active = [...this.entries.values()].some((e) => !e.disposed && e.panel.active);
+    if (active === this.activeContext) return;
+    this.activeContext = active;
+    Promise.resolve(vscode.commands.executeCommand('setContext', 'familiar.panelActive', active)).catch(NOOP);
+  }
+
+  /**
+   * The Esc keybinding: the active Familiar tab gets one Esc press when its page does not have the keyboard focus (the tab title, the webview's
+   * frame right after it was revealed); a page with the focus handles the key itself, so nothing is sent twice. Returns true when it acted. O(open tabs).
+   */
+  escapeActive() {
+    const entry = [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
+    if (!entry || (entry.ready && entry.pageFocused === true)) return false;
+    // The page is drawn anew each time the tab is shown (it keeps no context while hidden): until it is up, Esc stops a running turn from here.
+    if (!entry.ready) {
+      const facts = entry.composer && entry.composer.facts;
+      if (!facts || !facts.working || !facts.live || facts.readOnly) return false;
+      this.composer.stop(entry).catch(NOOP);
+      return true;
+    }
+    this.post(entry, panelProtocol.message('composer.escape'));
     return true;
   }
 
@@ -711,10 +848,12 @@ class ChatPanels {
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
   onViewState(entry, visible) {
+    if (visible) this.revived();
     this.composer.onVisible(entry, visible);
     this.agentsPanes.onVisible(entry, visible);
     if (!visible) {
       entry.ready = false;
+      entry.pageFocused = false;
       entry.dirs = undefined;
       this.chat.closeHistory(entry);
       entry.poller.pause();
@@ -732,6 +871,7 @@ class ChatPanels {
     this.cards.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
+    this.syncActiveContext();
     if (!this.entries.size) this.needWatch.stop();
     if (this.onChange) this.onChange();
   }

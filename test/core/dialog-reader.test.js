@@ -69,3 +69,29 @@ test('lookAtScreen gives undefined after the wait, when the attach ends, and whe
   assert.equal(await found, undefined);
   assert.equal(await lookAtScreen({ launch, Terminal, spawn: () => { throw new Error('no'); }, match: () => 'yes' }), undefined);
 });
+
+// ---------- readAny: which of several open calls the screen asks about (2026-12-25) ----------
+
+const SCREENS = require('../fixtures/dialogs-2.1.348.json');
+const SHOWN = { id: 't1', name: 'Bash', input: { command: 'echo famspike-hello > out1.txt' } };
+const RUNNING = { id: 't2', name: 'Bash', input: { command: 'sleep 300' } };
+/** A look that plays the captured Bash dialog to the matcher, once. */
+const playing = (screen = SCREENS.bash) => async (options) => options.match(screen.rows, screen.cols);
+
+test('readAny: the screen shows the dialog of one of several calls: that call and its signature', async () => {
+  const r = reader({ look: playing() });
+  const seen = await r.readAny('s', [RUNNING, SHOWN]);
+  assert.equal(seen.call, SHOWN);
+  assert.equal(seen.signature.tool, 'Bash');
+  assert.equal(seen.signature.options[0].label, 'Yes');
+});
+
+test('readAny: two calls with the same command, no call of the screen, no calls, an unknown version: no answer', async () => {
+  const twin = { ...SHOWN, id: 't3' };
+  assert.equal(await reader({ look: playing() }).readAny('s', [SHOWN, twin]), undefined, 'the same dialog for two calls tells nothing');
+  assert.equal(await reader({ look: playing() }).readAny('s', [RUNNING]), undefined);
+  assert.equal(await reader({ look: playing() }).readAny('s', []), undefined);
+  const off = reader({ look: playing(), cliVersion: () => '2.1.349' });
+  assert.equal(await off.readAny('s', [SHOWN, RUNNING]), undefined);
+  assert.deepEqual(off.seen, []);
+});

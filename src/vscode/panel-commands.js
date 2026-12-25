@@ -17,18 +17,17 @@ const capabilities = require('../core/cli-capabilities');
 const { copy, COPY } = require('../core/panel-copy');
 const { shortTime, fullTime } = require('../core/chat-history');
 const { isTrusted } = require('./cli');
+const { revealFolder } = require('./reveal-folder');
 
-/** The sizes the CLI's own /autocompact slider offers. */
-const WINDOWS = Object.freeze(['auto', '100k', '200k', '400k', '600k', '800k', '1m']);
-/** Views that are a control of the page itself. */
-const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', history: 'history', focus: 'focus', context: 'context' });
+/** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
+const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
 const SHOWN_CHARS = 2000;
 /** Views that act on a session that has run: a chat that is still starting says so instead. */
 const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']);
 /** The name and glyph of each view (command-view.js draws only glyphs it knows). */
 const META = Object.freeze({
   rewind: ['rewind', 'cv-rewind'], mcp: ['mcp', 'cv-plug'], hooks: ['hooks', 'cv-hook'], config: ['config', 'cv-sliders'], permissions: ['permissions', 'shield-check'],
-  usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'], autocompact: ['autocompact', 'cv-compress'],
+  usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'],
   fast: ['fast', 'cv-forward'], copy: ['copy', 'copy'], context: ['context', 'cv-gauge'], terminal: ['terminal', 'terminal'],
 });
 /** A view that is not drawn this long after the command shows its frame with placeholder rows meanwhile (ms). */
@@ -51,11 +50,11 @@ const contextRow = (usage) => (usage
 
 class PanelCommands {
   /**
-   * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog),
-   * `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can.
+   * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog) and
+   * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can.
    */
-  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, openChanges = () => undefined }) {
-    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, openChanges });
+  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined }) {
+    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges });
     this.views = new WeakMap();
     this.seq = 0;
   }
@@ -89,6 +88,8 @@ class PanelCommands {
     if (view === 'context' && !this.facts(entry).tokens) return this.show(entry, name, { note: copy('cmd.context.none'), ...metaOf('context') });
     if (PAGE_TARGETS[view]) return this.post(entry, protocol.message('command.open', { target: PAGE_TARGETS[view] }));
     if (view === 'agents' || view === 'tasks') return this.composer.eventAction(entry, menu.find('agents'), 'agents', view === 'tasks' ? 'tasks' : '');
+    // The list of every session (Switch Session): the chosen one opens in a chat tab. This chat's History holds only its own prompts.
+    if (view === 'sessions') return vscode.commands.executeCommand('familiar.switchSession');
     if (view === 'changes') return this.openChanges(entry);
     if (view === 'export') return this.composer.exportSession(entry);
     if (view === 'addDir') return this.pickFolder(entry);
@@ -193,6 +194,36 @@ class PanelCommands {
     };
   }
 
+  /**
+   * Show the folder `dir` on a click (in the Explorer or the file manager). It is followed again first, and only to the session's own folders and
+   * the home: a folder that settings name and that leads to a share, or one that is gone, is not opened.
+   */
+  openFolder(entry, own, dir) {
+    return async () => {
+      if (!await realpathNoShare(dir, [...own, os.homedir()].filter(Boolean)).catch(() => undefined)) {
+        this.composer.note(entry, 'cmd.open.dirRefused', 'error');
+        return;
+      }
+      await revealFolder(dir);
+    };
+  }
+
+  /**
+   * The Directories section of /permissions: the folder the session works in, then the ones added to it with where each comes from (the Manage
+   * Directory list, so a project's settings count only in a trusted workspace). A click on one shows it. O(folders).
+   */
+  async dirsSection(entry, cwd) {
+    const added = (await this.composer.addedDirs(entry)).filter((d) => d.path !== cwd);
+    const own = [cwd, ...added.filter((d) => d.source === 'session').map((d) => d.path)];
+    const chip = (d) => (d.source === 'session' ? { text: copy('dirs.session'), tone: 'info' } : scopeChip(d.scope));
+    const row = (dir, chips) => ({ label: cut(short(dir)), mono: true, chips, run: this.openFolder(entry, own, dir) });
+    const rows = [
+      ...(cwd ? [row(cwd, [{ text: copy('cmd.permissions.working'), tone: 'info' }])] : []),
+      ...added.map((d) => row(d.path, [chip(d)])),
+    ];
+    return { heading: copy('cmd.permissions.dirs'), rows };
+  }
+
   openButtons(entry, at, files) {
     return files.map(({ scope, file }) => ({ label: copy(`cmd.open.${scope}`), run: this.openFile(entry, at, file) }));
   }
@@ -210,27 +241,6 @@ class PanelCommands {
     // The point the conversation is at: where a rewind starts from, never a target.
     const current = { label: copy('cmd.rewind.now'), hint: copy('cmd.rewind.nowHint'), current: true, chips: [{ text: copy('cmd.rewind.current'), tone: 'info' }] };
     return { note: copy(rows.length ? 'cmd.rewind.pick' : 'cmd.rewind.none'), sections: [{ rows: rows.length ? [current, ...rows] : [] }] };
-  }
-
-  async autocompact(entry) {
-    const { modelRaw, tokens: usage, model } = this.facts(entry);
-    const held = data.autocompactOf(await data.settingsFiles(await this.folder(entry)), modelRaw);
-    const window = (value) => (value === undefined ? copy('cmd.autocompact.auto') : tokens(value));
-    const now = held.model !== undefined ? held.model : held.all;
-    const rows = [
-      { label: model ? copy('cmd.autocompact.model', { model }) : copy('cmd.autocompact.thisModel'), value: window(now) },
-      ...(held.all === undefined ? [] : [{ label: copy('cmd.autocompact.all'), value: tokens(held.all) }]),
-      ...(usage ? [contextRow(usage)] : []),
-    ];
-    const group = copy('cmd.autocompact.window');
-    return {
-      note: copy('cmd.autocompact.note'),
-      sections: [{ rows }],
-      buttons: WINDOWS.map((size) => ({
-        label: size === 'auto' ? copy('cmd.autocompact.setAuto') : copy('cmd.autocompact.set', { size }), short: size === 'auto' ? copy('cmd.autocompact.auto') : size, group,
-        current: size === 'auto' ? now === undefined : now !== undefined && tokens(now) === size, run: () => this.composer.runCommand(entry, `autocompact ${size}`),
-      })),
-    };
   }
 
   async fast(entry) {
@@ -282,10 +292,15 @@ class PanelCommands {
     const sections = ['allow', 'ask', 'deny'].map((kind) => ({
       heading: copy(`cmd.permissions.${kind}`), tone: TONES[kind], rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)] })),
     }));
+    const started = !this.starting(entry);
     return {
       note: copy(rules.length ? 'cmd.permissions.note' : 'cmd.permissions.none'),
-      sections: [{ rows: now }, ...sections],
-      buttons: [this.starting(entry) ? undefined : { label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) }, ...this.openButtons(entry, at, files)],
+      sections: [{ rows: now }, await this.dirsSection(entry, at.cwd), ...sections],
+      buttons: [
+        started ? { label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) } : undefined,
+        started && this.canPickFolder(entry) ? { label: copy('cmd.permissions.addDir'), run: () => this.pickFolder(entry) } : undefined,
+        ...this.openButtons(entry, at, files),
+      ],
     };
   }
 
@@ -325,4 +340,4 @@ class PanelCommands {
   }
 }
 
-module.exports = { PanelCommands, WINDOWS };
+module.exports = { PanelCommands };

@@ -69,6 +69,8 @@ test('forNotice: a clean line in which no Markdown link can form', () => {
   assert.equal(t.forNotice('[open](command:workbench.action.reloadWindow)'), '[open] (command:workbench.action.reloadWindow)');
   assert.equal(t.forNotice('a\u202eb\u001b[31m [x](https://e.example)'), 'ab[31m [x] (https://e.example)');
   assert.equal(t.forNotice('plain title'), 'plain title');
+  // Whatever sits between the brackets and the parenthesis (a tab, a line break, a no-break space, an invisible character), no link forms.
+  for (const gap of ['', '\t', '\n', '\u00a0', '\u200b', '\u2060']) assert.doesNotMatch(t.forNotice(`[x]${gap}(command:y)`), /\]\(/, JSON.stringify(gap));
   assert.equal(t.forNotice(undefined), '');
   assert.equal(t.forNotice('x'.repeat(300)).length, 200);
   assert.doesNotMatch(t.forNotice('](]( ]('), /\]\(/);

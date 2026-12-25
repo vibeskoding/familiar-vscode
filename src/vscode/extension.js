@@ -31,6 +31,8 @@ const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
+const agentViewState = require('./agent-view');
+const safePath = require('../core/safe-path');
 const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
@@ -41,7 +43,10 @@ const { SessionWatch } = require('./session-watch');
 const watchAllSessions = require('./watch-all');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
+const { contextText } = require('../core/link-copy');
 const { handleRequest } = require('./requests');
+const { NeedsNotice } = require('./needs-notice');
+const { NoticeClaims, safeFolder } = require('../core/notice-owner');
 const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
@@ -62,6 +67,12 @@ const PROJECTS_POLL_SECONDS = 30;
 const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
 const MAX_POLL_SECONDS = 3600;
 const POLL_LIMITS = { pollSeconds: { min: 2, fallback: 5 }, hiddenPollSeconds: { min: 10, fallback: 30 } };
+// The commands that need agent view (`--bg`, `attach`, `stop`, `rm`, `respawn`, `logs`, `claude agents`). While it is off each says why in one line,
+// and Open in Terminal continues the saved conversation as an interactive session instead (agent-view.js). Their menus stay: no background row is listed then.
+const AGENT_VIEW_COMMANDS = new Set(['familiar.attach', 'familiar.sendToBackground', 'familiar.rename', 'familiar.moveHere', 'familiar.moveToFolder',
+  'familiar.group.moveHere', 'familiar.group.moveToFolder', 'familiar.stop', 'familiar.kill', 'familiar.respawn', 'familiar.remove', 'familiar.logs',
+  'familiar.addDirectory', 'familiar.manageDirectory', 'familiar.openAgentView', 'familiar.group.stop', 'familiar.group.kill', 'familiar.group.remove',
+  'familiar.group.removeArchived']);
 
 /** A poll interval setting in seconds, coerced to a finite number and clamped (the schema minimum is not enforced on read). */
 function pollSeconds(key) {
@@ -77,12 +88,21 @@ function indexLimits() {
   return { maxBytes: bounded * MIB };
 }
 
+/** True when this window has the focus of the operating system (`window.state`). */
+const windowFocused = () => Boolean(vscode.window.state && vscode.window.state.focused);
+
 /** URI of folder `p` on the same machine as this window (local or remote); `p` must be absolute. */
 function folderUri(p) {
   if (!ids.isAbsolutePath(p)) throw new Error(`"${p}" is not an absolute folder path`);
   const base = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
   const local = vscode.Uri.file(p);
   return base && base.uri.scheme !== 'file' ? base.uri.with({ path: local.path }) : local;
+}
+
+/** Write the text field `field` of a webview context menu's context to the clipboard; a context without it copies nothing. */
+async function copyFromContext(context, field) {
+  const text = contextText(context, field);
+  if (text) await vscode.env.clipboard.writeText(text);
 }
 
 let teardownCurrent = () => undefined;
@@ -135,6 +155,7 @@ function activate(context) {
   const groupByMode = () => (cfg().get('background.groupBy') === GROUP_CUSTOM ? GROUP_CUSTOM : GROUP_FOLDER);
   let waiting = new Set();
   let first = true;
+  let heartbeatReady = false;
 
   const data = {
     sessions: [],
@@ -191,12 +212,24 @@ function activate(context) {
     life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
+    // Open terminal shows the user's own attach (the one Open in Terminal of the list shows too), at the size of the editor's terminal. It opens in
+    // the terminal panel, so the chat tab stays in view beside it: a command's screen step says there to close it here or press Esc there.
+    showAttach: async ({ jobId, cwd, row }) => {
+      const key = `attach:${jobId}`;
+      const terminal = await terminals.open(key, `claude · ${model.labelOf(row || { id: jobId })}`, ['attach', jobId], cwd, { panel: true });
+      return terminal ? { isClosed: () => terminal.exitStatus !== undefined || !terminals.has(key) } : undefined;
+    },
   });
   // History lists the saved conversations of every folder, from a source of its own (a source's caches hold only what its last listing saw).
   const historySource = new projects.ProjectsSource({ configDir: host.configDir() });
   // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
   const starter = {
     available: true,
+    // While agent view is off in the chosen folder a new session cannot run in the background: it starts in a terminal there instead.
+    off: (folder) => agentViewState.isOffAt(folder),
+    fallback: (folder) => startInTerminal(folder),
+    // A `--bg` that agent view refused although the folder's files said nothing: that folder is off for a while, and the card says so.
+    refused: (folder, error) => agentView.noteRefusal(folder, error),
     start: (cwd, isCancelled, args) => panelNewchat.startSession({
       cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectoryWithin, sleep: (ms) => life.sleep(ms), isCancelled,
     }),
@@ -207,7 +240,8 @@ function activate(context) {
   });
   const panels = new ChatPanels({
     sessionEvents, goneReason: (state) => sessionWatch.goneReason(state),
-    context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
+    // A tab opened or closed: the views mark it, and the other windows learn at once where the session is now (needs-notice.js).
+    context, life, data, folders, onChange: () => { redraw(); beatSoon(); }, input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
   });
@@ -252,11 +286,8 @@ function activate(context) {
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
-    if (first || !cfg().get('notify')) return;
-    for (const s of fresh) {
-      notify.attention(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
-        .then((c) => { if (c === 'Open' && !life.disposed) handoff.open(s); });
-    }
+    // One window tells, and leads to the tab where the session already is, in this window or another (needs-notice.js).
+    needsNotice.announce(first ? [] : fresh, waiting).catch(() => undefined);
   };
 
   let forceFresh = false;
@@ -294,12 +325,14 @@ function activate(context) {
     const startedAt = Date.now();
     try {
       // A refresh within a second of the last listing reuses it: tab events and actions come in bursts, and a listing is a process snapshot.
-      const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
+      // While agent view is off every listing is a fresh run: a listing reused from before it was turned off would say "on" for a moment.
+      const maxAgeMs = forceFresh || agentViewState.isOff() ? 0 : RECENT_LIST_MS;
       forceFresh = false;
       removals.load();
       data.setSessions(await agents.list({ maxAgeMs }));
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
       removals.settle(startedAt - maxAgeMs, data.sessions);
+      await agentView.observe(undefined, { startedAt });
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       announceWaiting();
@@ -310,8 +343,14 @@ function activate(context) {
       await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && model.hasPid(s)));
       first = false;
     } catch (e) {
-      health.observe(e);
-      providers.background.error = providers.projects.notice = failureText(e, 'claude agents');
+      if (await agentView.observe(e, { startedAt })) {
+        // Agent view is off: nothing is listed, and the Background card says why instead of an error row (agent-view.js).
+        data.setSessions([]);
+        providers.background.error = providers.projects.notice = undefined;
+      } else {
+        health.observe(e);
+        providers.background.error = providers.projects.notice = failureText(e, 'claude agents');
+      }
     } finally {
       data.agentsLoaded = true;
       redraw();
@@ -410,7 +449,8 @@ function activate(context) {
         throw Object.assign(new Error('the start key of this window cannot be read'), { code: NO_START_KEY });
       }
       if (!life.disposed) {
-        await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
+        // What the other windows need to tell where a session is: its tabs here, the focus, the first folder (needs-notice.js).
+        await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs(), sessions: panels.openIds(), focused: windowFocused(), folder: folders()[0] });
         heartbeat.status = 'ok';
       }
     } catch (e) {
@@ -423,9 +463,16 @@ function activate(context) {
   function beat() {
     return beater.beat();
   }
+  /** A beat outside the poll; before the heartbeat exists (tabs restored during activation) the first poll's beat carries it. */
+  function beatSoon() {
+    if (heartbeatReady) beat();
+  }
+  heartbeatReady = true;
 
   // ---------- expand / collapse all ----------
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
+  // Agent view (background sessions) on or off, from every agents poll; its card, the chat tab's line and the guarded commands follow it.
+  const agentView = new agentViewState.AgentView({ context, configDir: host.configDir(), life, setContext, folders, trusted: isTrusted, refresh: () => { forceFresh = true; tick(); } });
   const syncExpandContext = () => EXPAND_VIEWS.forEach((v) => setContext(`familiar.expanded.${v}`, providers[v].expandedOr()));
   // The Group/Ungroup menu items and the toggle button follow this key.
   const syncGroupingContext = () => setContext(CUSTOM_GROUPING_CONTEXT, groupByMode() === GROUP_CUSTOM);
@@ -474,6 +521,33 @@ function activate(context) {
    * is where the session starts; it goes to the panel, whose starter (epic E7) places the session, and the panel opens a draft tab now.
    */
   const openNewInFamiliar = (folder) => panels.openNew(folder);
+  /** A new interactive session in a terminal of `folder`: what New Session does while agent view is off. */
+  let terminalStarts = 0;
+  const startInTerminal = (folder) => {
+    status('Agent view is off here, so the new session runs in a terminal.');
+    // Its own key each time: two clicks within one millisecond are two sessions, not one terminal shown twice.
+    terminalStarts += 1;
+    return terminals.open(`new:${Date.now()}:${terminalStarts}`, `claude · ${path.basename(folder || '') || 'new'}`, [], folder);
+  };
+  const pickSaved = async () => {
+    const items = data.projects.filter((x) => ids.isSessionId(x.sessionId)).map((s) => ({ label: model.labelOf(s), description: model.describe(s), s }));
+    if (!items.length) {
+      notify.info('No saved session in the open folders.');
+      return undefined;
+    }
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Session' });
+    return chosen && chosen.s;
+  };
+  /** Open in Terminal while agent view is off: the saved conversation continues as an interactive session (`claude --resume <id>`) in its folder. */
+  const continueInTerminal = async (arg) => {
+    if (switches.refuseIfOff(switches.ATTACH)) return;
+    // Nothing is listed while agent view is off, so the palette offers the saved conversations of the open folders.
+    const s = arg && arg.session ? arg.session : await pickSaved();
+    if (!s || !ids.isSessionId(s.sessionId)) return;
+    // The session's folder comes from its records: it is looked at only through realpathNoShare (open folders and home), never as written.
+    const cwd = ids.isAbsolutePath(s.cwd) ? await safePath.realpathNoShare(s.cwd, [...folders(), os.homedir()]).catch(() => undefined) : undefined;
+    await terminals.open(`resume:${s.sessionId}`, `claude · ${model.labelOf(s)}`, ['--resume', s.sessionId], cwd);
+  };
 
   /** New Session in this window's folder: the Familiar panel, or with familiar.officialPanel.enabled on, the Claude Code panel (a terminal when that extension is missing). */
   const openNewChat = async () => {
@@ -521,8 +595,36 @@ function activate(context) {
   };
 
   const requestDeps = {
-    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.open(s),
+    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.open(s), reveal: (sessionId) => panels.revealExisting(sessionId),
   };
+
+  const needsNotice = new NeedsNotice({
+    pid: process.pid,
+    others: () => registry.others(process.pid),
+    focused: () => windowFocused(),
+    openIds: () => panels.openIds(),
+    isVisible: (sessionId) => panels.isVisible(sessionId),
+    claims: new NoticeClaims(path.join(context.globalStorageUri.fsPath, 'notices')),
+    enabled: () => cfg().get('notify') !== false,
+    stillWaits: (key) => waiting.has(key),
+    show: (message, button) => notify.attention(message, button),
+    open: (s) => handoff.open(s),
+    revealHere: (sessionId) => panels.revealExisting(sessionId),
+    isLive: (win) => host.sameProcess(win.pid, win.startKey),
+    // The folders this window knows: its own and those of the listed sessions; any other must exist here, checked within a bound.
+    safeFolder: (folder) => safeFolder(folder, {
+      known: [...folders(), ...data.sessions.map((r) => r.cwd)],
+      isDirectory: (dir) => host.isDirectoryWithin(dir),
+    }),
+    revealIn: async (win, s) => {
+      if (win.folder) await inFolderWindow(win.folder, { action: 'reveal', sessionId: s.sessionId });
+      else notify.info(`"${text.forNotice(model.labelOf(s))}" is open in another window that has no folder open; switch to that window to answer it.`);
+    },
+    status,
+    labelOf: (s) => text.forNotice(model.labelOf(s)),
+    summaryOf: (s) => text.forNotice(s.summary),
+    life,
+  });
 
   /** Requests from other windows are ignored in Restricted Mode and picked up after trust is granted. */
   const consumePending = async () => {
@@ -688,8 +790,7 @@ function activate(context) {
     handing: handoff.handing,
     acquireLock: (sessionId) => lock.acquire(sessionId),
     agents,
-    cwdFor,
-    runClaude,
+    jobRemoved: (id) => sessionEvents.jobRemoved(id),
     confirm,
     stopJob,
     refresh: refreshEverything,
@@ -863,6 +964,7 @@ function activate(context) {
     'familiar.switchSession': () => sessionPicker.show(),
     'familiar.panel.focusComposer': () => panels.focusActive('composer'),
     'familiar.panel.history': () => panels.focusActive('history'),
+    'familiar.panel.escape': () => panels.escapeActive(),
     'familiar.openDrawingPreview': (uri) => panels.openDrawingPreview(uri),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
@@ -983,6 +1085,10 @@ function activate(context) {
       const dir = folderOf(arg) ? folderOf(arg).path : (await pick(arg, (x) => ids.isAbsolutePath(x.cwd)) || {}).cwd;
       if (dir) await vscode.env.clipboard.writeText(dir);
     },
+    // The webview context menu on a link of the chat, plan or preview page: the text the page put in the link's `data-vscode-context` (link-copy.js).
+    'familiar.copyLink': (context) => copyFromContext(context, 'familiarCopy'),
+    'familiar.copyLinkPath': (context) => copyFromContext(context, 'familiarCopy'),
+    'familiar.copyLinkRelativePath': (context) => copyFromContext(context, 'familiarCopyRelative'),
     'familiar.search': () => searching.openBox(),
     'familiar.clearSearch': () => searching.run(''),
     'familiar.sort': async () => {
@@ -1007,6 +1113,10 @@ function activate(context) {
     'familiar.openAgentView': () => {
       if (requireTrust('Open Agent View')) terminals.open('agentView', 'claude agents', ['agents'], folders()[0]);
     },
+    'familiar.agentViewTurnOn': () => agentView.turnOn(),
+    'familiar.agentViewKeepOff': () => agentView.keepOff(),
+    'familiar.agentViewSetUp': () => agentView.setup(),
+    'familiar.agentViewOpenFile': () => agentView.openFile(),
   };
 
   const reporter = new Reporter({ context, probe, panels });
@@ -1051,19 +1161,32 @@ function activate(context) {
     if (id !== 'familiar.reportIssue') notify.step(`command:${id}`);
     return fn(...args);
   };
-  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, fn)));
+  const titles = new Map((((context.extension && context.extension.packageJSON) || {}).contributes || {}).commands?.map((c) => [c.command, c.title]) || []);
+  // The state where the command acts: the session's folder when it names one (a folder's own settings can turn agent view off), else the home folder's.
+  const guarded = (id, fn) => (AGENT_VIEW_COMMANDS.has(id) ? async (...args) => {
+    const s = args[0] && args[0].session;
+    const here = await agentViewState.offAt(s && typeof s.cwd === 'string' ? s.cwd : undefined);
+    if (!agentViewState.isOffState(here)) return fn(...args);
+    if (id === 'familiar.attach') return continueInTerminal(...args);
+    return agentView.refuse(titles.get(id) || id, here.state);
+  } : fn);
+  for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, guarded(id, fn))));
   context.subscriptions.push(
     ...panels.register(),
     ...Object.values(views),
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),
     vscode.window.tabGroups.onDidChangeTabs((e) => tabs.onTabs(e)),
-    vscode.window.onDidChangeWindowState((w) => { if (w.focused) consumePending(); }),
+    vscode.window.onDidChangeWindowState((w) => {
+      if (w.focused) consumePending();
+      beat();
+    }),
     // The bullet images depend on the theme (status-icons.js).
     vscode.window.onDidChangeActiveColorTheme(() => redraw()),
     vscode.workspace.onDidChangeConfiguration(onConfigChanged),
     vscode.workspace.onDidChangeWorkspaceFolders(() => refreshAll()),
     vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); panels.refreshAll(); }),
+    agentView,
     { dispose: teardown },
   );
   removals.start().catch(() => undefined);

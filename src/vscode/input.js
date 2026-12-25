@@ -4,11 +4,14 @@
 // created with `hideFromUser: true` and runs `claude attach <job id>` through the same spawn plan as every other terminal of Familiar
 // (a Windows shim resolved or refused). On POSIX it attaches at the size the session has now, so no other client's layout changes
 // (core/attach-plan.js), and it is closed as soon as the session takes another size. It is shown only for a terminal step (DV-3).
+const os = require('os');
 const vscode = require('vscode');
 const { Terminal } = require('@xterm/headless');
 const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
+const { commandStamp } = require('../core/command-stamp');
 const { InputChannel } = require('../core/input-channel');
+const { heldBy } = require('../core/delivery-match');
 const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
@@ -125,9 +128,9 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
 class PanelInput {
   /**
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
-   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
+   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels; `showAttach(target)` opens the user's own attach terminal (core/input-channel.js). `runner`, `openTerminal`, `platform`, `sizeOf` and `sizeWatchMs` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, showAttach, runner = host.run, openTerminal, platform = process.platform, sizeOf = sessionSize, sizeWatchMs = SIZE_WATCH_MS }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -137,7 +140,7 @@ class PanelInput {
     this.sizeOf = sizeOf;
     this.sizeWatchMs = sizeWatchMs;
     this.available = true;
-    this.registry = new CommandRegistry(claudePath, { runner });
+    this.registry = new CommandRegistry(claudePath, { runner, stamp: (cwd) => commandStamp(cwd, this.configDir, { stops: [...this.folders(), os.homedir()] }) });
     this.closed = new WeakSet();
     this.tails = new Map();
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
@@ -157,6 +160,7 @@ class PanelInput {
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
       onDelivery,
       onStep,
+      showAttach,
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
@@ -173,6 +177,7 @@ class PanelInput {
       needs: (sessionId) => this.needs(sessionId),
       cliVersion,
       signature: (sessionId, call) => screen.read(sessionId, call),
+      shown: (sessionId, calls) => screen.readAny(sessionId, calls),
       readable: screen.supported,
       open: this.openCalls,
     });
@@ -266,16 +271,15 @@ class PanelInput {
   }
 
   /**
-   * The commands of the session's folder, read without a model turn; undefined when they cannot be read. The probe runs the CLI in that folder
-   * (its hooks and MCP servers start), so it runs only in a trusted window and for a folder that passes the same rule as the diff count
-   * (E2, panel-trust); otherwise nothing is spawned and the static lists stand in.
+   * The commands and skills of folder `cwd`, read without a model turn and without a session; undefined when they cannot be read. The probe
+   * runs the CLI in that folder (its hooks and MCP servers start), so it runs only in a trusted window and for a folder that passes the same
+   * rule as the diff count (E2, panel-trust); otherwise nothing is spawned and the static lists stand in. `refresh` (the `/` menu opened)
+   * reads the list again when a skill or command folder changed since.
    */
-  async commands(sessionId) {
-    const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS });
-    if (!row) return undefined;
-    const trust = panelTrust.folderTrust(row.cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
-    if (!isTrusted() || trust !== panelTrust.TRUSTED) return undefined;
-    return this.registry.commands(row.cwd).catch(() => undefined);
+  async commands(cwd, { refresh = false } = {}) {
+    const trust = panelTrust.folderTrust(cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
+    if (trust !== panelTrust.TRUSTED) return undefined;
+    return (refresh ? this.registry.refresh(cwd) : this.registry.commands(cwd)).catch(() => undefined);
   }
 
   /** What a typed text is (see `check`): no command is refused, so no list is needed here. */
@@ -299,28 +303,20 @@ class PanelInput {
   }
 
   /**
-   * The ids of `items` (`{ id, text, sentAt }`) whose prompt the whole transcript shows, one record per item: used once, after a reload, when the
-   * record may be far above the tail. A stream, O(file) time and one line of memory.
+   * The ids of `items` (`{ id, text, sentAt }`) whose prompt or command record the whole transcript shows (delivery-match.heldBy): used once,
+   * after a reload, when the record may be far above the tail. A stream, O(file) time and one line of memory.
    */
   async delivered(sessionId, items) {
     const found = new Set();
     const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS }).catch(() => undefined);
     const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: row && row.cwd });
     if (!file) return found;
-    const waiting = items.map((i) => ({ ...i, key: probes.matchKey(i.text) }));
+    const waiting = [...items];
     try {
       for await (const line of readLines(file)) {
         if (!waiting.length) break;
-        if (!line.includes('"user"') && !line.includes('"queued_command"')) continue;
-        for (const record of probes.parseTail(line)) {
-          if (probes.inputKind(record) !== 'prompt') continue;
-          const says = probes.matchKey(probes.userText(record));
-          // One record can hold several queued messages (the CLI joins them).
-          for (let at = waiting.length - 1; at >= 0; at -= 1) {
-            const w = waiting[at];
-            if (Date.parse(record.timestamp) >= w.sentAt && w.key && says.includes(w.key)) found.add(waiting.splice(at, 1)[0].id);
-          }
-        }
+        if (!line.includes('"user"') && !line.includes('"queued_command"') && !line.includes('"local_command"')) continue;
+        for (const record of probes.parseTail(line)) for (const item of heldBy(record, waiting)) found.add(item.id);
       }
     } catch {
       return found;

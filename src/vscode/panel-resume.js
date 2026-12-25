@@ -7,6 +7,7 @@ const { host, model, sources } = require('../core');
 const { locateTranscript } = require('../core/panel-follow');
 const { resumeBlock } = require('../core/session-state');
 const { isTrusted } = require('./cli');
+const agentView = require('./agent-view');
 
 const TAIL_BYTES = 65536;
 /** A folder that does not answer a `stat` in this time (a dead share) is treated as gone. */
@@ -18,6 +19,9 @@ const FIX = Object.freeze({
   noFolder: ['familiar.moveToFolder'],
   cli: ['workbench.action.openSettings', 'familiar.claudePath'],
   untrusted: ['workbench.trust.manage'],
+  // Agent view off: Open in Terminal continues the conversation as an interactive session (extension.js `continueInTerminal`).
+  agentView: ['familiar.attach'],
+  agentViewKept: ['familiar.attach'],
 });
 
 /**
@@ -33,8 +37,14 @@ async function conversationOf(sessionId, cwd, configDir) {
   return { conversation: Boolean(model.lastTurn(tail)), cwd: kept || cwd };
 }
 
-/** `{ cwd, blocked }` for a session nobody runs or holds: `blocked` is null when Send may continue it in `cwd`. */
+/**
+ * `{ cwd, blocked }` for a session nobody runs or holds: `blocked` is null when Send may continue it in `cwd`. Only the window's trust is
+ * checked here: the folder's own trust is the CLI's, whose `--bg` refuses a folder it does not trust (`Workspace not trusted`, shown to the
+ * user; code.claude.com/docs/en/permissions, checked on CLI 2.1.348 and 2.1.357).
+ */
 async function resumePlan({ sessionId, cwd, configDir, listed }) {
+  // Agent view off in this folder: nothing can continue in the background, whatever an older listing said.
+  if (await agentView.isOffAt(cwd)) return { cwd, blocked: agentView.isKeptOff() ? 'agentViewKept' : 'agentView' };
   if (!listed) return { cwd, blocked: 'cli' };
   const found = await conversationOf(sessionId, cwd, configDir);
   const folder = found.conversation && Boolean(found.cwd) && await host.isDirectoryWithin(found.cwd, FOLDER_CHECK_MS);
@@ -45,7 +55,8 @@ async function resumePlan({ sessionId, cwd, configDir, listed }) {
 function fix(blocked, session) {
   const [command, argument] = FIX[blocked] || [];
   if (!command) return undefined;
-  return vscode.commands.executeCommand(command, ...(blocked === 'noFolder' ? [{ session }] : argument ? [argument] : []));
+  const withSession = blocked === 'noFolder' || blocked === 'agentView' || blocked === 'agentViewKept';
+  return vscode.commands.executeCommand(command, ...(withSession ? [{ session }] : argument ? [argument] : []));
 }
 
 module.exports = { resumePlan, fix };

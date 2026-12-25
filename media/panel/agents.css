@@ -83,10 +83,11 @@
   border-block-end: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
 
+/* The queued-message editor (queue.js) takes this title too, without .ui-title: the Title role stays declared here until it moves (reuse plan, B). */
 .agt-title {
   margin: 0;
   padding-inline-end: var(--familiar-agt-icon-hit);
-  font-size: var(--familiar-agt-title-size);
+  font-size: var(--familiar-ui-title-size);
   font-weight: var(--familiar-agt-title-weight);
   line-height: var(--familiar-agt-title-line);
   color: var(--familiar-agt-title-ink);
@@ -131,6 +132,8 @@
   inset-block-start: calc(var(--familiar-agt-title-top) + (var(--familiar-agt-title-line) - var(--familiar-agt-mark)) / 2);
 }
 
+/* The queued-message editor (queue.js) builds its close without .ui-icon-button, so the button geometry stays declared here until it moves
+   (reuse plan, B); the other closes and Back carry .ui-icon-button as well. */
 .agt-close,
 .agt-back {
   position: absolute;
@@ -184,30 +187,19 @@
 /* ----- body ----- */
 
 .agt-scroll {
-  /* The gutter is reserved so the right column never moves when a scrollbar appears; the ends below take its width back. */
-  --agt-end: calc(var(--familiar-agt-band-end) - var(--familiar-agt-scroll-width));
-  --agt-pad-end: calc(var(--familiar-agt-pad-end) - var(--familiar-agt-scroll-width));
+  /* Equal insets with or without a scrollbar (docs/ui-standard.md section 2): the gutter is kept on both edges and every inset below takes its width
+     back on both sides, so nothing moves when a bar appears and the left and right edges match. */
+  --agt-start: calc(var(--familiar-agt-band-start) - var(--familiar-scrollbar-width));
+  --agt-end: calc(var(--familiar-agt-band-end) - var(--familiar-scrollbar-width));
+  --agt-task-start: calc(var(--familiar-agt-task-band-start) - var(--familiar-scrollbar-width));
+  --agt-sec-start: calc(var(--familiar-agt-section-inset-start) - var(--familiar-scrollbar-width));
+  --agt-pad-start: calc(var(--familiar-agt-pad) - var(--familiar-scrollbar-width));
+  --agt-pad-end: calc(var(--familiar-agt-pad-end) - var(--familiar-scrollbar-width));
+  --agt-tree-shift: calc(-1 * var(--familiar-scrollbar-width));
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  scrollbar-gutter: stable;
-}
-
-.agt-scroll::-webkit-scrollbar-button,
-.agt-scroll::-webkit-scrollbar-track,
-.agt-scroll::-webkit-scrollbar-corner {
-  display: none;
-  background: transparent;
-}
-
-.agt-scroll::-webkit-scrollbar {
-  width: var(--familiar-agt-scroll-width);
-  height: var(--familiar-agt-scroll-width);
-}
-
-.agt-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-agt-scroll-thumb);
+  scrollbar-gutter: stable both-edges;
 }
 
 .agt-view {
@@ -216,7 +208,7 @@
 
 .agt-view-detail,
 .agt-view-trace {
-  padding: var(--familiar-agt-divider-gap) var(--agt-pad-end) var(--familiar-agt-pad) var(--familiar-agt-pad);
+  padding: var(--familiar-agt-divider-gap) var(--agt-pad-end) var(--familiar-agt-pad) var(--agt-pad-start);
 }
 
 .agt-empty {
@@ -250,9 +242,9 @@
   display: flex;
   gap: var(--familiar-agt-text-gap);
   box-sizing: border-box;
-  width: calc(100% - var(--familiar-agt-band-start) - var(--agt-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
+  width: calc(100% - var(--agt-start) - var(--agt-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
   min-height: var(--familiar-agt-row-height);
-  margin-inline: calc(var(--familiar-agt-band-start) + var(--agt-depth) * var(--familiar-agt-tree-step)) var(--agt-end);
+  margin-inline: calc(var(--agt-start) + var(--agt-depth) * var(--familiar-agt-tree-step)) var(--agt-end);
   padding-block: calc((var(--familiar-agt-row-height) - var(--familiar-agt-line)) / 2);
   padding-inline: var(--familiar-agt-mark-pad) var(--familiar-agt-chevron-pad);
   border: 0;
@@ -358,7 +350,7 @@
   display: flex;
   min-height: var(--familiar-agt-row-height);
   margin: 0;
-  margin-inline-start: var(--familiar-agt-section-inset-start);
+  margin-inline-start: var(--agt-sec-start);
   color: var(--familiar-agt-muted-ink);
 }
 
@@ -378,8 +370,8 @@
 }
 
 .agt-item[data-kind="main"] .agt-row {
-  margin-inline-start: var(--familiar-agt-band-start);
-  width: calc(100% - var(--familiar-agt-band-start) - var(--agt-end));
+  margin-inline-start: var(--agt-start);
+  width: calc(100% - var(--agt-start) - var(--agt-end));
 }
 
 /* The tree: a 1 px line at 21.8 from the left drops from the main row, with a short curved tick to each child's dot. */
@@ -387,7 +379,7 @@
   content: "";
   position: absolute;
   inset-block: calc(-1 * var(--familiar-agt-row-gap)) 0;
-  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-depth) * var(--familiar-agt-tree-step));
+  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-scrollbar-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-agt-tree);
 }
 
@@ -399,7 +391,7 @@
   content: "";
   position: absolute;
   inset-block-start: calc(var(--familiar-agt-title-centre) - var(--familiar-agt-gap));
-  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-depth) * var(--familiar-agt-tree-step));
+  inset-inline-start: calc(var(--familiar-agt-tree-left) + var(--agt-tree-shift, calc(0 * var(--familiar-scrollbar-width))) + var(--agt-depth) * var(--familiar-agt-tree-step));
   width: var(--familiar-agt-tick-width);
   height: var(--familiar-agt-gap);
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-agt-tree);
@@ -411,7 +403,7 @@
   margin: 0;
   padding: var(--familiar-agt-section-gap) 0 var(--familiar-agt-gap-small);
   margin-block-start: var(--familiar-agt-gap);
-  margin-inline: var(--familiar-agt-section-inset-start) var(--agt-pad-end);
+  margin-inline: var(--agt-sec-start) var(--agt-sec-start);
   border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
   font-size: var(--familiar-agt-text-size);
   font-weight: normal;
@@ -419,8 +411,8 @@
 }
 
 .agt-list-tasks .agt-row {
-  margin-inline-start: var(--familiar-agt-task-band-start);
-  width: calc(100% - var(--familiar-agt-task-band-start) - var(--agt-end));
+  margin-inline-start: var(--agt-task-start);
+  width: calc(100% - var(--agt-task-start) - var(--agt-end));
   padding-inline-start: var(--familiar-agt-task-mark-pad);
 }
 
@@ -501,9 +493,34 @@
 
 /* ----- detail ----- */
 
-.agt-link {
+/* Every block of a detail view stands on the header's inset: agt-pad at the start, the scroll gutter plus --agt-pad-end at the end. Sections
+   (Report, Prompt) share one heading row, a small muted title with what acts on the section at its end, and a divider between them. */
+.agt-sec + .agt-sec {
+  margin-block-start: var(--familiar-agt-divider-gap);
+  padding-block-start: var(--familiar-agt-divider-gap);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
+}
+
+.agt-sec-head {
   display: flex;
-  margin-block-end: var(--familiar-agt-gap-small);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-agt-gap);
+  min-height: var(--familiar-agt-button-height);
+}
+
+.agt-sec-title {
+  margin: 0;
+  color: var(--familiar-agt-muted-ink);
+}
+
+.agt-sec-head + * {
+  margin-block-start: var(--familiar-agt-gap-small);
+}
+
+.agt-report-state {
+  margin-block-end: 0;
+  line-height: var(--familiar-agt-report-line);
 }
 
 .agt-report {
@@ -514,6 +531,10 @@
 
 .agt-report.raw {
   white-space: pre-wrap;
+}
+
+.agt-report > :first-child {
+  margin-block-start: 0;
 }
 
 .agt-report.clamped {
@@ -530,20 +551,50 @@
   margin-block: var(--familiar-agt-gap) 0;
   padding: 0;
   border: 0;
+  border-radius: var(--familiar-agt-gap-small);
   background: transparent;
   color: var(--familiar-agt-title-ink);
   font: inherit;
   cursor: pointer;
 }
 
-.agt-prompt-toggle {
-  display: flex;
-  margin-block-start: var(--familiar-agt-pad);
+.agt-toggle:focus-visible {
+  outline-offset: var(--familiar-agt-gap-small);
+}
+
+/* The Prompt disclosure is its section's title: the title's type, brighter on hover. */
+.agt-sec-title .agt-toggle {
+  margin: 0;
+  color: inherit;
+}
+
+.agt-sec-title .agt-toggle:hover {
+  color: var(--familiar-agt-title-ink);
+}
+
+/* The prompt reads like the chat's own text on the trace view's prompt fill: no border, no field, no scroll of its own (the dialog scrolls). */
+.agt-prompt {
+  box-sizing: border-box;
+  padding: var(--familiar-agt-box-pad);
+  border-radius: var(--familiar-agt-trace-prompt-radius);
+  background: var(--familiar-agt-prompt-fill);
+  color: var(--familiar-agt-title-ink);
+  line-height: var(--familiar-agt-report-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agt-prompt.agt-muted {
+  color: var(--familiar-agt-muted-ink);
+}
+
+body.vscode-high-contrast .agt-prompt {
+  border: var(--familiar-divider-width) solid var(--familiar-agt-border);
 }
 
 .agt-box {
   box-sizing: border-box;
-  width: min(var(--familiar-agt-box-width), 100%);
+  width: 100%;
   margin-block-start: var(--familiar-agt-gap);
   padding: var(--familiar-agt-box-pad);
   overflow: auto;
@@ -553,23 +604,19 @@
   color: var(--familiar-agt-text-ink);
 }
 
-.agt-prompt {
-  max-height: var(--familiar-agt-prompt-max);
-  margin-inline: 0;
-  font: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.agt-calls {
-  margin: var(--familiar-agt-gap) 0 0;
-}
-
 .agt-output-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--familiar-agt-gap);
+}
+
+.agt-output-head .agt-toggle {
+  margin: 0;
+}
+
+.agt-earlier {
+  margin-block-start: var(--familiar-agt-gap);
 }
 
 .agt-output-box.bare {
@@ -587,7 +634,8 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-agt-small-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .agt-output:empty {
@@ -616,16 +664,18 @@
   min-height: var(--familiar-agt-line);
 }
 
-.agt-actions {
-  display: flex;
-  gap: var(--familiar-agt-gap);
-  align-items: center;
-  margin-block-start: var(--familiar-agt-stop-gap);
+/* One row of actions under the scroll, on the header's inset and behind a divider like the header's; it wraps at 320. */
+.agt-footer {
+  flex: none;
+  padding: var(--familiar-agt-divider-gap) var(--familiar-agt-pad-end) var(--familiar-agt-pad) var(--familiar-agt-pad);
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
 
-.agt-stop-reason {
-  margin: var(--familiar-agt-gap-small) 0 0;
-  font-size: var(--familiar-agt-small-size);
+.agt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--familiar-agt-gap);
 }
 
 .agt-btn {
@@ -644,23 +694,8 @@
   background: var(--familiar-agt-hover);
 }
 
-.agt-btn[aria-disabled="true"] {
-  opacity: var(--familiar-disabled-opacity);
-  cursor: not-allowed;
-}
-
-.agt-btn[aria-disabled="true"]:hover {
-  background: var(--familiar-agt-surface);
-}
-
-.agt-stop-btn {
-  width: var(--familiar-agt-stop-width);
-  padding-inline: 0;
-}
-
-.agt-footer {
-  flex: none;
-  padding: var(--familiar-agt-gap) var(--familiar-agt-button-inset) var(--familiar-agt-button-inset);
+.agt-btn:focus-visible {
+  outline-offset: var(--familiar-focus-width);
 }
 
 .agt-action {
@@ -813,19 +848,8 @@
   display: none;
 }
 
-.dgs-pop-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-dgs-button-gap);
-  padding: var(--familiar-dgs-row-pad-y) var(--familiar-dgs-button-gap) var(--familiar-dgs-row-pad-y) var(--familiar-agt-pad);
-}
-
 .dgs-pop-title {
   flex: none;
-  margin: 0;
-  font-size: inherit;
-  font-weight: 600;
 }
 
 .dgs-summary-line {
@@ -852,39 +876,31 @@
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: 0;
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
   font: inherit;
   cursor: pointer;
 }
 
 .dgs-new:hover {
-  background: var(--familiar-dgs-primary-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
+/* Equal insets with or without a scrollbar: the 5 px gutter is kept on both edges and the padding is the inset less it (docs/ui-standard.md section 2). */
 .dgs-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-inline: var(--familiar-agt-pad);
-  padding-block-end: var(--familiar-dgs-row-pad-y);
+  scrollbar-gutter: stable both-edges;
+  padding-inline: calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
+  padding-block-end: var(--familiar-ui-space-l);
 }
 
-.dgs-scroll::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-}
+/* A section heading of the standard (owner 2026-12-25: "Decided for you" was too tight): 12 above, 4 below, and no divider under it; dividers only
+   part the items of its list. */
 
-.dgs-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.dgs-section {
-  margin: var(--familiar-dgs-row-gap) 0 0;
-  padding: 0;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-dgs-small-size);
-  font-weight: 400;
+.dgs-list > .dgs-item:first-child {
+  border-block-start-color: transparent;
 }
 
 .dgs-item {
@@ -921,7 +937,8 @@
   flex: 0 1 auto;
   min-width: 0;
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-dgs-id-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
   color: var(--familiar-muted);
 }
 
@@ -1038,8 +1055,8 @@
   padding: 0 var(--familiar-dgs-act-pad);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font: inherit;
   font-size: var(--familiar-dgs-small-size);
   line-height: normal;
@@ -1049,7 +1066,7 @@
 }
 
 .dgs-more:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .dgs-more:focus-visible {
@@ -1060,19 +1077,19 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--familiar-dgs-button-gap);
-  padding-block-end: var(--familiar-dgs-row-pad-y);
-  padding-inline: var(--familiar-agt-pad);
+  gap: var(--familiar-ui-space-m);
+  padding-block-end: var(--familiar-ui-space-s);
+  padding-inline: var(--familiar-ui-space-l);
 }
 
 .dgs-query {
   flex: 1 1 auto;
   box-sizing: border-box;
   min-width: 0;
-  min-height: var(--familiar-target-min);
-  padding: 0 var(--familiar-dgs-button-gap);
+  min-height: var(--familiar-ui-control-height);
+  padding: 0 var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
-  border-radius: var(--familiar-dgs-button-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: var(--familiar-dgs-input-bg);
   color: var(--familiar-dgs-input-fg);
   font: inherit;
@@ -1132,8 +1149,8 @@
   padding: 0 var(--familiar-dgs-button-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
   border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-secondary-bg);
-  color: var(--familiar-dgs-secondary-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
   font: inherit;
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -1141,7 +1158,7 @@
 }
 
 .dgs-btn:hover {
-  background: var(--familiar-dgs-secondary-hover);
+  background: var(--familiar-ui-btn-hover);
 }
 
 .dgs-btn[aria-disabled="true"] {
@@ -1150,13 +1167,13 @@
 }
 
 .dgs-rec {
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
   border-color: var(--familiar-dgs-contrast);
 }
 
 .dgs-rec:hover {
-  background: var(--familiar-dgs-primary-hover);
+  background: var(--familiar-ui-btn-primary-hover);
 }
 
 .dgs-outline {
@@ -1185,7 +1202,8 @@
   background: var(--familiar-dgs-chip-bg);
   color: var(--familiar-dgs-chip-fg);
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-dgs-small-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .dgs-summary {
@@ -1334,11 +1352,6 @@ body.vscode-high-contrast .dgs-card {
   unicode-bidi: isolate;
 }
 
-.dgs-scroll {
-  padding-inline: var(--familiar-agt-pad);
-  padding-block-end: var(--familiar-agt-pad);
-}
-
 /* ----- the view of a slash command (command-view.js; tokens in src/core/command-tokens.js) -----
    The Agents popup's shell with a title row (a tinted tile, the view's name and its command, one line under it), an optional filter field, rows on
    one pitch (a leading glyph or number, label and muted second line, chips or a value at the end, a meter under it), choice groups, and a footer
@@ -1350,7 +1363,6 @@ body.vscode-high-contrast .dgs-card {
   align-items: flex-start;
   gap: var(--familiar-cv-title-gap);
   padding: var(--familiar-cv-head-pad-y) var(--familiar-cv-head-pad-x);
-  border-block-end: var(--familiar-divider-width) solid var(--familiar-agt-divider);
 }
 
 .cv-tile-slot {
@@ -1365,7 +1377,6 @@ body.vscode-high-contrast .dgs-card {
   width: var(--familiar-cv-tile);
   height: var(--familiar-cv-tile);
   border-radius: var(--familiar-cv-tile-radius);
-  background: color-mix(in srgb, var(--cv-hue) var(--familiar-cv-tile-tint), transparent);
   color: var(--cv-hue);
 }
 
@@ -1386,10 +1397,7 @@ body.vscode-high-contrast .dgs-card {
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--familiar-cv-chip-pad);
-  margin: 0;
-  font-size: var(--familiar-agt-title-size);
-  font-weight: var(--familiar-agt-title-weight);
-  line-height: var(--familiar-cv-tile);
+  padding-block: calc((var(--familiar-cv-tile) - var(--familiar-agt-title-line)) / 2);
   color: var(--familiar-agt-title-ink);
 }
 
@@ -1404,9 +1412,9 @@ body.vscode-high-contrast .dgs-card {
   background: color-mix(in srgb, var(--familiar-agt-text-ink) var(--familiar-cv-chip-tint), transparent);
   color: var(--familiar-agt-muted-ink);
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-cv-hint-size);
+  font-size: var(--familiar-tx-code-size);
   font-weight: normal;
-  line-height: var(--familiar-cv-chip-height);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .cv-sub {
@@ -1423,10 +1431,7 @@ body.vscode-high-contrast .dgs-card {
 
 .cv-head .cv-close {
   position: static;
-  flex: none;
   margin: 0;
-  width: var(--familiar-cv-tile);
-  height: var(--familiar-cv-tile);
 }
 
 /* The filter field of a long list. */
@@ -1436,8 +1441,8 @@ body.vscode-high-contrast .dgs-card {
   align-items: center;
   gap: var(--familiar-cv-row-pad-x);
   height: var(--familiar-cv-search-height);
-  margin: var(--familiar-cv-body-pad) var(--familiar-cv-body-pad) 0;
-  padding: 0 var(--familiar-cv-row-pad-x);
+  margin: var(--familiar-ui-space-s) var(--familiar-ui-space-l) 0;
+  padding: 0 var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-cv-search-border);
   border-radius: var(--familiar-cv-search-radius);
   background: var(--familiar-cv-search-bg);
@@ -1470,7 +1475,7 @@ body.vscode-high-contrast .dgs-card {
 }
 
 .cv-body {
-  padding: var(--familiar-cv-body-pad);
+  padding: var(--familiar-cv-body-pad) var(--familiar-cv-body-pad-x);
 }
 
 /* More rows below the visible ones: the last visible row fades out at the edge instead of being cut by it (command-view.js sets the flag). */
@@ -1491,12 +1496,8 @@ body.vscode-high-contrast .dgs-card {
   display: flex;
   align-items: center;
   gap: var(--familiar-cv-chip-pad);
-  margin: var(--familiar-cv-heading-gap) 0 var(--familiar-cv-heading-gap-below);
   padding: 0 var(--familiar-cv-row-pad-x);
   color: var(--familiar-agt-muted-ink);
-  font-size: var(--familiar-cv-heading-size);
-  font-weight: var(--familiar-cv-heading-weight);
-  line-height: var(--familiar-cv-hint-line);
 }
 
 .cv-body > :first-child > .cv-heading:first-child {
@@ -1535,14 +1536,10 @@ body.vscode-high-contrast .dgs-card {
 .cv-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: var(--familiar-cv-row-gap);
+  column-gap: var(--cv-gap, var(--familiar-cv-row-gap));
   align-items: center;
-  box-sizing: border-box;
   width: 100%;
-  min-height: var(--familiar-cv-row-min);
-  padding: var(--familiar-cv-row-pad-y) var(--familiar-cv-row-pad-x);
   border: 0;
-  border-radius: var(--familiar-cv-row-radius);
   background: transparent;
   color: var(--familiar-agt-text-ink);
   font: inherit;
@@ -1590,9 +1587,11 @@ body.vscode-high-contrast .dgs-card {
   font-variant-numeric: tabular-nums;
 }
 
-/* /rewind as a timeline: a rail between the numbers and the messages, from the current point at the top down to the first message. */
+/* /rewind as a timeline: a rail between the numbers and the messages, from the current point at the top down to the first message, ui-rail-gap
+   from both (docs/ui-standard.md section 5). */
 .cv-row:has(> .cv-number),
 .cv-row:has(> .cv-now) {
+  --cv-gap: calc(2 * var(--familiar-ui-rail-gap));
   position: relative;
 }
 
@@ -1601,7 +1600,7 @@ body.vscode-high-contrast .dgs-card {
   content: "";
   position: absolute;
   inset-block: 0;
-  inset-inline-start: calc(var(--familiar-cv-row-pad-x) + var(--familiar-cv-number-width) + var(--familiar-cv-row-gap) / 2);
+  inset-inline-start: calc(var(--familiar-cv-row-pad-x) + var(--familiar-cv-number-width) + var(--familiar-ui-rail-gap));
   width: var(--familiar-divider-width);
   background: var(--familiar-agt-border);
 }
@@ -1620,7 +1619,7 @@ body.vscode-high-contrast .dgs-card {
   position: relative;
   width: var(--familiar-cv-now-dot);
   height: var(--familiar-cv-now-dot);
-  margin-inline-end: calc(-1 * (var(--familiar-cv-row-gap) + var(--familiar-cv-now-dot)) / 2);
+  margin-inline-end: calc(-1 * var(--familiar-ui-rail-gap) - var(--familiar-cv-now-dot) / 2);
   border-radius: 50%;
   background: var(--familiar-cv-info);
   box-shadow: 0 0 0 var(--familiar-cv-dot-ring) var(--familiar-agt-surface);
@@ -1651,7 +1650,8 @@ body.vscode-high-contrast .dgs-card {
 
 .cv-row[data-mono] .cv-label {
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-cv-hint-size);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .cv-row[data-current] .cv-label {
@@ -1660,6 +1660,8 @@ body.vscode-high-contrast .dgs-card {
 
 .cv-row[data-mono-value] .cv-value {
   font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .cv-row[data-tone="error"] .cv-label {
@@ -1835,6 +1837,7 @@ body.vscode-high-contrast .dgs-card {
 .cv-empty .cv-tile {
   width: var(--familiar-cv-empty-tile);
   height: var(--familiar-cv-empty-tile);
+  background: color-mix(in srgb, var(--cv-hue) var(--familiar-cv-tile-tint), transparent);
 }
 
 .cv-empty-text {
@@ -1877,16 +1880,6 @@ body.vscode-high-contrast .dgs-card {
 
 /* ----- footer ----- */
 
-.cv-foot {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--familiar-cmp-footer-gap);
-  padding: var(--familiar-cv-foot-pad) var(--familiar-cv-head-pad-x);
-  border-block-start: var(--familiar-divider-width) solid var(--familiar-agt-divider);
-}
-
 .cv-foot[hidden] {
   display: none;
 }
@@ -1896,8 +1889,8 @@ body.vscode-high-contrast .dgs-card {
 .rw-body {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-cv-empty-gap);
-  padding: var(--familiar-cv-head-pad-y) var(--familiar-cv-head-pad-x);
+  gap: var(--familiar-ui-space-m);
+  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width)) var(--familiar-ui-space-l);
 }
 
 .rw-body .rw-note {
@@ -1936,12 +1929,13 @@ body.vscode-high-contrast .dgs-card {
   padding: 0;
 }
 
+/* A choice is a row of the standard: the radio is its mark, so the chosen one is not tinted or framed as well (docs/ui-standard.md section 4). */
 .rw-body .rw-choice {
   box-sizing: border-box;
   min-height: var(--familiar-cv-row-min);
+  margin-inline: calc(-1 * var(--familiar-cv-row-pad-x));
   padding: var(--familiar-cv-row-pad-y) var(--familiar-cv-row-pad-x);
   border-radius: var(--familiar-cv-row-radius);
-  box-shadow: inset 0 0 0 var(--familiar-divider-width) var(--familiar-agt-border);
   color: var(--familiar-agt-text-ink);
   font-size: var(--familiar-cv-label-size);
   cursor: pointer;
@@ -1951,16 +1945,13 @@ body.vscode-high-contrast .dgs-card {
   background: var(--familiar-agt-hover);
 }
 
-.rw-body .rw-choice:has(input:checked) {
-  background: color-mix(in srgb, var(--familiar-cv-info) var(--familiar-cv-choice-tint), transparent);
-  box-shadow: inset 0 0 0 var(--familiar-divider-width) var(--familiar-cv-info);
-}
-
 .rw-body .rw-choice.off {
   cursor: default;
 }
 
 .rw-choice input {
+  width: var(--familiar-ui-check);
+  height: var(--familiar-ui-check);
   margin: 0;
   accent-color: var(--familiar-cv-info);
 }

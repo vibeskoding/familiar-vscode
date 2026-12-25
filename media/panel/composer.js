@@ -9,7 +9,7 @@
   if (!shared || !logic) return;
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
-  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'ring-arc', 'model', 'model-name', 'model-effort',
+  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'ring-arc', 'ring-spin', 'model', 'model-name', 'model-effort',
     'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'log', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
@@ -18,8 +18,16 @@
   const NOTICE_MS = 6000;
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
-  const PICKER_KINDS = ['mode', 'model', 'ttl'];
+  const PICKER_KINDS = ['mode', 'model', 'ttl', 'ctx'];
   const TTLS = ['5m', '1h'];
+  /** The window sizes the context popover offers besides a number of the user's own, as the CLI's command writes them (compact-window.js PRESETS). */
+  const WINDOW_PRESETS = ['auto', '200k', '400k', '600k', '1m'];
+  /** The window choice made in the open context popover: `{ size, pending, apply }`, then `{ size, ok, error, apply }`. */
+  let winSave = null;
+  /** Turn On or Turn Off of auto-compact in the open context popover: `{ on, pending }`, then `{ on, error }` when the host could not write it. */
+  let autoSave = null;
+  /** What the user typed in the window field and why it was refused, kept while the popover is drawn again. */
+  let winDraft = { text: '', error: '', touched: false };
   /** The choice made in the open cache lifetime popover: `{ ttl, pending }`, then `{ ttl, ok, error }`. */
   let ttlSave = null;
   /** How long a switch the user just chose is drawn while the host has said nothing about it. */
@@ -39,7 +47,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, compactQueued: false, compactWindow: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -401,12 +409,14 @@
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
     el.ring.dataset.compacting = String(Boolean(session.compacting));
-    el.ring.hidden = !(session.compacting && percent !== undefined) && !logic.ringVisible(percent, session.ringAt);
+    // While a compaction runs the ring is the busy mark at any share, the figures known or not.
+    el.ring.hidden = !session.compacting && !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const label = session.compacting ? t('cmp.ctx.compacting') : withContextNote(t('cmp.ctx.aria', { pct: percent }), percent);
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
-    const paths = logic.piePaths(percent);
+    el['ring-spin'].setAttribute('d', session.compacting ? logic.busyArc() : '');
+    const paths = logic.piePaths(percent === undefined ? 0 : percent);
     el['ring-fill'].setAttribute('d', paths.wedge);
     el['ring-arc'].setAttribute('d', paths.arc);
   }
@@ -462,7 +472,7 @@
   }
 
   function renderBorder() {
-    el.box.dataset.border = logic.borderOf(session.mode, focused);
+    el.box.dataset.border = logic.borderOf(focused);
     el.box.dataset.working = String(session.working);
   }
 
@@ -686,6 +696,8 @@
 
   /** The popovers without a text field of their own. */
   const PICKER_TYPING_CLOSES = Object.freeze(['mode', 'model', 'ctx', 'ttl', 'more']);
+  /** The keys that move through a popover: only these show the highlighted row. */
+  const MOVE_KEYS = Object.freeze(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'PageDown', 'PageUp']);
 
   /** The button that opens each popover; typing drives the mention list and the slash menu, so the box belongs to those. */
   const popAnchors = (kind) => ({ mode: [el.mode], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
@@ -698,11 +710,13 @@
   function openPop(kind, small) {
     shared.opened(popup);
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
+    // Another popover in its place (a row of the commands menu opens the model picker) opens with no highlighted row on show.
+    if (kind !== popKind) delete el.pop.dataset.keys;
     popKind = kind;
     el.pop.removeAttribute('style');
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
     el.pop.hidden = false;
-    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : kind === 'ttl' ? 'cmp.ttl.title' : 'cmp.menu.aria'));
+    el.pop.setAttribute('aria-label', t(kind === 'mode' ? 'cmp.mode.menu.aria' : kind === 'model' ? 'cmp.model.menu.aria' : kind === 'ttl' ? 'cmp.ttl.title' : kind === 'ctx' ? 'cmp.ctx.compact' : 'cmp.menu.aria'));
   }
 
   const options = () => [...el.pop.querySelectorAll('[role="option"]')];
@@ -871,6 +885,7 @@
   /** The command menu (FC-MNU-01 to 10): a filter, the sections of the host's menu, then the session's own slash commands that match. */
   function openMenu(initialFilter) {
     openPop('menu');
+    post('composer.commandsWanted');
     const filter = h('input', { cls: 'cmp-filter', attrs: { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-label': t('menu.filter'), placeholder: t('menu.filter'), spellcheck: 'false', 'aria-controls': 'cmp-menu-list' } });
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', id: 'cmp-menu-list', 'aria-label': t('cmp.menu.aria') } });
     el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion, attrs: menuVersionTitle ? { title: menuVersionTitle } : {} }));
@@ -1099,11 +1114,16 @@
   /** The family whose versions hold the current model, or undefined (no catalogue yet, or a model the catalogue does not list). */
   const currentFamily = () => (catalogue ? catalogue.families.find((f) => f.versions.some((v) => v.key === session.modelKey)) : undefined);
 
-  /** A two-line row of the model picker: title (and an optional tag), the description and price below it, a check mark at the right for the current one. */
+  /**
+   * A two-line row of the model picker: the title (an optional tag, and on the current row the model the session runs, small and muted), the
+   * description and price below it, and the check mark of the current one at the right, centred on both lines. The check alone marks it.
+   */
   function modelRow({ id, title, tag, hint, now, checked, run, left }) {
-    const head = h('span', { cls: 'cmp-model-title' }, [h('span', { cls: 'cmp-model-name', text: title }), ...(tag ? [h('span', { cls: 'cmp-model-tag', text: tag })] : [])]);
+    const head = h('span', { cls: 'cmp-model-title' }, [
+      h('span', { cls: 'cmp-model-name', text: title }), ...(tag ? [h('span', { cls: 'cmp-model-tag', text: tag })] : []), ...(now ? [h('span', { cls: 'cmp-model-now', text: now })] : []),
+    ]);
     const node = h('li', { cls: 'cmp-row cmp-model-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-checked': String(Boolean(checked)), tabindex: '-1' } }, [
-      head, h('span', { cls: 'cmp-model-hint', text: hint || '' }), ...(now ? [h('span', { cls: 'cmp-model-now', text: now })] : []), checked ? icon('check') : h('span'),
+      head, h('span', { cls: 'cmp-model-hint', text: hint || '' }), checked ? icon('check') : h('span'),
     ]);
     if (checked) node.dataset.current = 'true';
     node.addEventListener('click', run);
@@ -1204,32 +1224,251 @@
     setActive(keep && before >= 0 ? before : Math.max(0, checked));
   }
 
-  function openCtxMenu() {
-    if (!session.tokens) return;
-    const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
-    // A session update draws an open popover again: the focus is taken only on the first open, or back when it was inside.
-    const takeFocus = popKind !== 'ctx' || el.pop.contains(document.activeElement);
+  /**
+   * The context popover: the share in use and the figures beside Compact now, the bar, one line that says what the button does or why it cannot, and the
+   * auto-compact window (the size in effect, where it comes from, Auto and the common sizes, a size of the user's own). A session update draws it again: the
+   * control that had the focus keeps it (the typed size and the caret too); a first open focuses Compact now, or the window choice for `/autocompact`.
+   */
+  function openCtxMenu(focusOn) {
+    const fresh = popKind !== 'ctx';
+    if (fresh) {
+      winSave = null;
+      autoSave = null;
+      winDraft = { text: '', error: '', touched: false };
+    }
+    const focused = !fresh && el.pop.contains(document.activeElement) ? document.activeElement : undefined;
+    const caret = focused && typeof focused.selectionStart === 'number' ? [focused.selectionStart, focused.selectionEnd] : undefined;
+    const keyOf = new Map();
+    const keyed = (key, node) => { keyOf.set(key, node); node.ctxKey = key; return node; };
     openPop('ctx', true);
-    const block = logic.compactBlocked({ live: session.live, readOnly: session.readOnly });
-    const fill = h('div', { cls: 'cmp-bar-fill' });
-    fill.style.width = `${percent}%`;
-    // The button sits beside the figures (owner, 2026-12-22). It is never disabled by a running turn: the host queues `/compact` as a visible item that runs when the turn ends.
-    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.compactNow');
-    const button = h('button', { cls: 'cmp-pop-button', text: label, attrs: { type: 'button', 'aria-disabled': String(Boolean(block) || session.compacting) } });
-    if (session.working && !block && !session.compacting) button.title = t('cmp.ctx.queued');
+    const compact = compactParts(keyed);
+    el.pop.replaceChildren(...compact.parts, ...windowParts(keyed));
+    // Filled after the region is in the page, so a screen reader announces the change.
+    const status = el.pop.querySelector('.cmp-win-status');
+    if (status) status.textContent = windowStatus();
+    const autoStatus = el.pop.querySelector('.cmp-auto-status');
+    if (autoStatus) autoStatus.textContent = autoSave ? (autoSave.pending ? t('cmp.win.saving') : autoSave.error) : '';
+    const key = focused ? focused.ctxKey : fresh ? (focusOn === 'window' ? 'win-current' : 'compact') : undefined;
+    // A switch that is no longer offered after its click (a file above now decides) hands the focus to Compact now, never to the page.
+    const target = keyOf.get(key) || (key === 'win-current' ? keyOf.get('win-field') : key === 'auto-toggle' ? keyOf.get('compact') : undefined);
+    if (!target) return;
+    target.focus();
+    if (caret && typeof target.setSelectionRange === 'function') target.setSelectionRange(caret[0], caret[1]);
+  }
+
+  /** Compact now in one of its states: `ready`, `after` (a turn runs: it waits in the queue), `queued`, `running`, `off` (with why). */
+  function compactState() {
+    if (logic.compactBlocked({ live: session.live, readOnly: session.readOnly })) return 'off';
+    if (session.compacting) return 'running';
+    if (session.compactQueued) return 'queued';
+    return session.working ? 'after' : 'ready';
+  }
+
+  /** The busy ring of the status icon, small, for the button of a compaction that runs: the arc turns over its dim track (still under reduced motion). */
+  function busyRing() {
+    const svg = document.createElementNS(SVG, 'svg');
+    for (const [name, value] of [['class', 'cmp-busy-ring'], ['width', '14'], ['height', '14'], ['viewBox', '0 0 17 17'], ['aria-hidden', 'true'], ['focusable', 'false']]) svg.setAttribute(name, value);
+    const track = document.createElementNS(SVG, 'circle');
+    for (const [name, value] of [['class', 'cmp-busy-track'], ['cx', '8.5'], ['cy', '8.5'], ['r', '7.5'], ['fill', 'none']]) track.setAttribute(name, value);
+    const arc = document.createElementNS(SVG, 'path');
+    for (const [name, value] of [['class', 'cmp-busy-arc'], ['d', logic.busyArc()], ['fill', 'none']]) arc.setAttribute(name, value);
+    svg.append(track, arc);
+    return svg;
+  }
+
+  function compactParts(keyed) {
+    const state = compactState();
+    const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
+    const label = h('span', { text: t(state === 'running' ? 'cmp.ctx.compacting.short' : state === 'queued' ? 'cmp.ctx.compact.queuedLabel' : 'cmp.ctx.compactNow') });
+    const off = state === 'off' || state === 'running' || state === 'queued';
+    const button = keyed('compact', h('button', { cls: 'cmp-pop-button cmp-compact-button', attrs: { type: 'button', 'data-state': state, 'aria-disabled': String(off), 'aria-describedby': 'cmp-compact-hint' } },
+      [state === 'running' ? busyRing() : icon('cv-compress'), label]));
+    if (state === 'running') button.setAttribute('aria-busy', 'true');
+    // Never disabled by a running turn: the host queues `/compact` as a visible item that runs when the turn ends (owner rule, 2026-12-22).
     button.addEventListener('click', () => {
-      if (block || session.compacting) return;
+      if (off) return;
       post('composer.compact');
       closePop(true);
     });
-    const figures = h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
-      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
-    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar' }, [fill])];
-    const note = logic.contextNote(percent);
-    if (note) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(note) }));
-    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
-    el.pop.replaceChildren(...parts);
-    if (takeFocus) button.focus();
+    const holder = session.holder || t('cmp.readonly.unknown');
+    const why = state === 'off' ? (session.readOnly ? t('cmp.ctx.compact.held', { client: holder }) : t('cmp.ctx.compact.noLive')) : t(`cmp.ctx.compact.${state}`);
+    const hint = h('p', { cls: 'cmp-compact-hint', text: why, attrs: { id: 'cmp-compact-hint' } });
+    hint.dataset.state = state;
+    const figures = percent === undefined
+      ? h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.unknown') })])
+      : h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: scaleText(percent) }), h('div', { cls: 'cmp-row-hint', text: tokensText() })]);
+    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button])];
+    if (percent !== undefined) {
+      const fill = h('div', { cls: 'cmp-bar-fill' });
+      fill.style.width = `${percent}%`;
+      parts.push(h('div', { cls: 'cmp-bar' }, [fill]));
+      const note = logic.contextNote(percent);
+      if (note) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(note) }));
+    }
+    parts.push(hint);
+    return { parts };
+  }
+
+  /** What 100 % of the ring is right now, with the share: the auto-compact window or the model's context (the host says which, compact-switch.js). */
+  function scaleText(percent) {
+    const auto = session.autoCompact;
+    return auto ? t(`cmp.ctx.scale.${auto.scale}`, { pct: percent, size: logic.formatCount(session.tokens.limit) }) : t('cmp.ctx.aria', { pct: percent });
+  }
+
+  /** The tokens used of the limit, and where the CLI compacts when the host could tell it from the documentation. */
+  function tokensText() {
+    const auto = session.autoCompact;
+    const figures = { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) };
+    if (!auto) return t(windowNumber() ? 'cmp.ctx.figures.window' : 'cmp.ctx.figures', figures);
+    return Number.isInteger(auto.at) ? t('cmp.ctx.figures.at', { ...figures, at: logic.formatCount(auto.at) }) : t('cmp.ctx.figures', figures);
+  }
+
+  /**
+   * The auto-compact switch in one line: on, or off and what turns it off. Turn On (or, quietly, Turn Off) only where a write of the user settings decides
+   * it; a variable, managed settings or a project file is named instead. Nothing is written until the click.
+   */
+  function autoParts(keyed) {
+    const auto = session.autoCompact;
+    if (!auto) return [];
+    const from = auto.source === 'env' ? auto.name || '' : t(`cmp.auto.from.${auto.source}`);
+    const row = [h('p', { cls: 'cmp-ttl-note cmp-auto-state', text: auto.on ? t('cmp.auto.on') : t('cmp.auto.off', { from }), attrs: { id: 'cmp-auto-state' } })];
+    if (auto.canToggle) {
+      const pending = Boolean(autoSave && autoSave.pending);
+      const toggle = keyed('auto-toggle', h('button', {
+        cls: auto.on ? 'cmp-auto-toggle cmp-auto-quiet' : 'cmp-pop-button cmp-auto-toggle', text: t(auto.on ? 'cmp.auto.turnOff' : 'cmp.auto.turnOn'),
+        attrs: { type: 'button', 'aria-describedby': 'cmp-auto-state', 'aria-disabled': String(pending) },
+      }));
+      toggle.addEventListener('click', () => turnAutoCompact(!auto.on));
+      row.push(toggle);
+    }
+    const status = h('p', { cls: 'cmp-ttl-status cmp-auto-status', attrs: { role: 'status' } });
+    if (autoSave && autoSave.error) status.dataset.tone = 'error';
+    return [h('div', { cls: 'cmp-auto-row' }, row), status];
+  }
+
+  /** Ask the host to write the switch; one ask at a time. */
+  function turnAutoCompact(on) {
+    if (autoSave && autoSave.pending) return;
+    autoSave = { on, pending: true };
+    post('composer.autoCompact', { on });
+    openCtxMenu();
+  }
+
+  /** The answer to the open popover's own switch: a failure is said here (the note under the box that said it first is taken down); success shows in the next session read. */
+  function showAutoResult(msg) {
+    if (popKind !== 'ctx' || !autoSave || !autoSave.pending || msg.on !== autoSave.on) return;
+    autoSave = msg.ok === true ? null : { on: msg.on, error: String(msg.text) };
+    if (msg.ok !== true) notice('', 'info');
+    openCtxMenu();
+  }
+
+  /** True when the limit of the figures is a window of a known size (the ring reads "how close to compacting"). */
+  const windowNumber = () => Boolean(session.compactWindow && Number.isInteger(session.compactWindow.value));
+  /** A window for the eye: `Auto` or `400k`. */
+  const windowWord = (value) => (Number.isInteger(value) ? logic.formatCount(value) : t('cmp.win.auto'));
+  /** A size as the command writes it (`auto`, `400k`), for a size the settings hold: the button it matches is the current one. */
+  const sizeKey = (text) => {
+    const parsed = typeof text === 'string' ? logic.parseWindowSize(text) : { ok: false };
+    return parsed.ok ? logic.windowArg(parsed.value) : null;
+  };
+
+  /** The size the user settings hold for this model (or for every model), `auto` when nothing is saved and nothing else decides; after a save, the saved one. */
+  function chosenWindow(win) {
+    if (winSave && winSave.ok) return winSave.size;
+    return sizeKey(win.saved) || sizeKey(win.all) || (win.source === 'default' ? 'auto' : null);
+  }
+
+  /** The window part of the context popover. */
+  function windowParts(keyed) {
+    const win = session.compactWindow;
+    // While the CLI does not compact by itself the window decides nothing: it is still offered (it applies once auto-compact is on) but not shown as in effect.
+    const off = Boolean(session.autoCompact && !session.autoCompact.on);
+    const now = off ? t('cmp.win.off') : win ? t('cmp.win.now', { size: windowWord(win.value), from: t(`cmp.win.from.${win.source}`) }) : t('cmp.win.unknown');
+    const parts = [h('div', { cls: 'cmp-win-rule', attrs: { 'aria-hidden': 'true' } }),
+      h('div', { cls: 'cmp-ttl-head' }, [h('p', { cls: 'cmp-ttl-title', text: t('cmp.win.title'), attrs: { id: 'cmp-win-title' } }), h('p', { cls: 'cmp-ttl-now', text: now })]),
+      ...autoParts(keyed), h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.hint') })];
+    if (!win || !win.writable) {
+      if (win) parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.noModel') }));
+      return parts;
+    }
+    const pending = Boolean(winSave && winSave.pending);
+    const chosen = chosenWindow(win);
+    const group = h('div', { cls: 'cmp-win-choices', attrs: { role: 'group', 'aria-labelledby': 'cmp-win-title', 'aria-busy': String(pending) } });
+    if (off) group.dataset.off = 'true';
+    for (const size of WINDOW_PRESETS) {
+      const current = size === chosen;
+      const word = size === 'auto' ? t('cmp.win.auto') : windowWord(logic.parseWindowSize(size).value);
+      const node = h('button', { cls: 'cmp-win-option', attrs: { type: 'button', 'aria-pressed': String(current), 'aria-disabled': String(pending) } }, current ? [icon('check'), h('span', { text: word })] : [h('span', { text: word })]);
+      if (current) node.dataset.current = 'true';
+      node.addEventListener('click', () => chooseWindow(size));
+      group.append(current ? keyed('win-current', node) : keyed(`win-${size}`, node));
+    }
+    parts.push(group);
+    // A saved size that is not one of the buttons shows in the field, so the user sees it and can change it.
+    if (!winDraft.touched && chosen && !WINDOW_PRESETS.includes(chosen)) winDraft = { ...winDraft, text: chosen };
+    const field = keyed('win-field', h('input', { cls: 'cmp-win-field', attrs: { type: 'text', inputmode: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: t('cmp.win.custom.placeholder'), 'aria-label': t('cmp.win.custom.aria'), 'aria-invalid': String(Boolean(winDraft.error)), 'aria-describedby': 'cmp-win-error' } }));
+    field.value = winDraft.text;
+    field.addEventListener('input', () => {
+      winDraft = { text: field.value, error: '', touched: true };
+      field.setAttribute('aria-invalid', 'false');
+      const error = el.pop.querySelector('.cmp-win-error');
+      if (error) error.textContent = '';
+    });
+    field.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      chooseWindow(field.value);
+    });
+    const save = keyed('win-save', h('button', { cls: 'cmp-pop-button cmp-win-save', text: t('cmp.win.save'), attrs: { type: 'button', 'aria-disabled': String(pending) } }));
+    save.addEventListener('click', () => chooseWindow(field.value));
+    if (chosen && !WINDOW_PRESETS.includes(chosen)) field.dataset.current = 'true';
+    if (off) field.dataset.off = 'true';
+    parts.push(h('div', { cls: 'cmp-win-custom' }, [h('span', { cls: 'cmp-win-custom-label', text: t('cmp.win.custom'), attrs: { 'aria-hidden': 'true' } }), field, save]),
+      h('p', { cls: 'cmp-win-error', text: winDraft.error, attrs: { id: 'cmp-win-error' } }));
+    if (win.override) parts.push(h('p', { cls: 'cmp-ttl-note cmp-win-over', text: t(`cmp.win.over.${win.override}`, { size: windowWord(win.value) }) }));
+    parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.scope', { model: session.model || win.model }) }));
+    const status = h('p', { cls: 'cmp-ttl-status cmp-win-status', attrs: { role: 'status' } });
+    if (winSave && !winSave.pending) status.dataset.tone = winSave.error ? 'error' : 'info';
+    parts.push(status);
+    // The CLI reads per-model settings when a session starts (settings.md, "When edits take effect"): a live session takes the size from its own command.
+    if (winSave && winSave.ok && !winSave.apply && session.live && !session.readOnly && !win.override && !off) {
+      const apply = keyed('win-apply', h('button', { cls: 'link-button cmp-win-apply', text: t('cmp.win.apply', { size: winSave.size }), attrs: { type: 'button' } }));
+      apply.addEventListener('click', () => chooseWindow(winSave.size, true));
+      parts.push(h('p', { cls: 'cmp-ttl-note', text: t('cmp.win.live') }), apply);
+    }
+    return parts;
+  }
+
+  /** What the status line says about the last window choice. */
+  function windowStatus() {
+    if (!winSave) return '';
+    if (winSave.pending) return t('cmp.win.saving');
+    if (winSave.error) return winSave.error;
+    return t(winSave.apply ? 'cmp.win.applied' : 'cmp.win.saved', { size: winSave.size });
+  }
+
+  /** Check the size here first (the host checks again), then the host saves it in the user settings and answers; `apply` also runs `/autocompact` in the session. */
+  function chooseWindow(text, apply = false) {
+    if (winSave && winSave.pending) return;
+    const parsed = logic.parseWindowSize(text);
+    if (!parsed.ok) {
+      winDraft = { text: String(text), error: t(`cmp.win.bad.${parsed.reason}`), touched: true };
+      openCtxMenu();
+      return;
+    }
+    const size = logic.windowArg(parsed.value);
+    winDraft = { ...winDraft, error: '' };
+    winSave = { size, pending: true, apply };
+    post('composer.compactWindow', apply ? { size, apply: true } : { size });
+    openCtxMenu();
+  }
+
+  /** The answer to the open popover's own window choice. A failure is said here, so the note under the box that said it first is taken down. */
+  function showWindowResult(msg) {
+    if (popKind !== 'ctx' || !winSave || !winSave.pending || msg.size !== winSave.size) return;
+    winSave = { size: msg.size, ok: msg.ok === true, apply: winSave.apply, error: msg.ok === true ? '' : String(msg.text) };
+    if (!winSave.ok) notice('', 'info');
+    openCtxMenu();
   }
 
   /** The cache lifetime popover: the lifetime now, one control with the two the CLI accepts and what each costs, and the scope; read-only when the choice is not offered. */
@@ -1328,15 +1567,21 @@
     setActive(0);
   }
 
+  /** True for a text field of a popover's own (the window size), whose keys are typing. */
+  const isPopField = (node) => Boolean(node) && typeof node.className === 'string' && node.className.split(' ').includes('cmp-win-field') && el.pop.contains(node);
+
   /** Keys inside a popover: arrows move, Enter (or Space off a text field) runs, Tab and Escape leave. */
   function popKey(event) {
+    // A text field of the popover (the window size) keeps its keys; Escape and Tab still leave.
+    if (isPopField(event.target) && event.key !== 'Escape' && event.key !== 'Tab') return;
     // Typing on a picker (not in a field of its own) means the person is writing: it closes, and the character goes to the box.
     if (PICKER_TYPING_CLOSES.includes(popKind) && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       closePop(false);
       el.text.focus();
       return;
     }
-    if (event.key !== 'Escape') el.pop.dataset.keys = 'true';
+    // The highlighted row shows once the person moves through the popover, never on open (owner, 2026-12-25).
+    if (MOVE_KEYS.includes(event.key)) el.pop.dataset.keys = 'true';
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       arrowed = true;
@@ -1454,9 +1699,8 @@
     if (target === 'model' || target === 'effort') openPicker(target);
     else if (target === 'focus') toggleFocusView();
     else if (target === 'context') openCtxMenu();
+    else if (target === 'window') openCtxMenu('window');
     else if (target === 'mode') openModeMenu();
-    // After this click's own handlers: History closes itself on an outside click.
-    else if (target === 'history') setTimeout(() => byId('history').click(), 0);
   }
 
   /** A command whose terminal screen the panel has its own control for: typed alone it opens that control. Returns true when it did. */
@@ -1545,8 +1789,56 @@
 
   /** Overlays that own Escape themselves: a dialog (history, side question), an approval card, the Bookmarks pane. */
   const OVERLAY = '[role="dialog"], .crd-card, #pane';
+  /** An Esc that VS Code's keybinding forwards (`composer.escape`) this soon (ms) after the page saw one itself is that same press. */
+  const SAME_PRESS_MS = 500;
+  /** When the last idle Esc was pressed (Date.now()), so the next one is the CLI's double Esc; undefined when none is armed. */
+  let escArmedAt;
+  /** When the page itself last saw an Esc keydown. */
+  let escSeenAt = -Infinity;
+  /** The draft a double Esc cleared: Up in the empty box brings it back, as the CLI keeps it in its history. */
+  let escDraft;
 
-  /** Ctrl or Cmd+K toggles the Command menu from anywhere on the page; Escape anywhere on the page closes the box's popover first, then stops the turn (FC-SND-05). */
+  /** A modal dialog of the page is shown (it owns Esc even when the focus is on the page's body). O(dialogs). */
+  const modalShown = () => [...document.querySelectorAll('[aria-modal="true"]')].some((d) => !d.closest('[hidden]') && (!d.getClientRects || d.getClientRects().length > 0));
+  const hasDraft = () => el.text.value.trim().length > 0 || visibleChips().length > 0;
+
+  /** The double Esc on a draft: the box is cleared as one step of its own undo (Ctrl+Z brings it back), and Up brings it back too. */
+  function clearDraft() {
+    escDraft = el.text.value;
+    el.text.focus();
+    el.text.select();
+    if (document.execCommand && document.execCommand('delete') && el.text.value === '') return;
+    el.text.value = '';
+    onInput();
+  }
+
+  /**
+   * One Esc press from the box, the page, or VS Code's keybinding when the page has no focus (`event` undefined), one layer per press: an open
+   * popover closes, a running turn stops (or the notice says why it cannot), and on an idle session a second press within DOUBLE_ESC_MS clears
+   * the draft or, with an empty box, opens the /rewind view. Returns the action taken (`logic.escapeAction`). O(dialogs).
+   */
+  function escape(event) {
+    const now = Date.now();
+    const target = event && event.target;
+    const action = logic.escapeAction({
+      popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: Boolean(event && event.repeat),
+      composing: Boolean(event && event.isComposing), handled: Boolean(event && event.defaultPrevented),
+      overlay: modalShown() || Boolean(target && target !== el.text && target.closest && target.closest(OVERLAY)),
+      hasText: hasDraft(), sinceArmed: escArmedAt === undefined ? undefined : now - escArmedAt,
+    });
+    // A held key and an ignored press leave the armed press as it was; anything else starts again.
+    if (action) escArmedAt = action === 'arm' ? now : undefined;
+    if (!action || action === 'arm') return action;
+    if (event) event.preventDefault();
+    if (action === 'close') closePop(true, true);
+    else if (action === 'stop') post('composer.stop');
+    else if (action === 'cannotStop') notice(t('cmp.note.stop.off'), 'error');
+    else if (action === 'clear') clearDraft();
+    else post('command.run', { name: 'rewind' });
+    return action;
+  }
+
+  /** Ctrl or Cmd+K toggles the Command menu from anywhere on the page; Esc anywhere on the page is `escape` (the box handles its own, FC-SND-05). */
   function onPageKey(event) {
     if (logic.isCommandChord(event)) {
       event.preventDefault();
@@ -1554,15 +1846,13 @@
       else openMenu();
       return;
     }
-    if (event.key !== 'Escape' || event.target === el.text) return;
-    const action = logic.escapeAction({
-      popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: event.repeat,
-      composing: event.isComposing, overlay: Boolean(event.target && event.target.closest && event.target.closest(OVERLAY)), handled: event.defaultPrevented,
-    });
-    if (!action) return;
-    event.preventDefault();
-    if (action === 'close') closePop(true, true);
-    else post('composer.stop');
+    if (event.key === 'Escape' && event.target !== el.text) escape(event);
+  }
+
+  /** Every key the page sees, before any handler: an Esc is noted (for `composer.escape`), any other key ends an armed Esc, as in the CLI. */
+  function onAnyKey(event) {
+    if (event.key === 'Escape') escSeenAt = Date.now();
+    else if (!MODIFIER_KEYS.includes(event.key)) escArmedAt = undefined;
   }
 
   /** Ctrl or Cmd+Enter: the typed text goes to the CLI at once; with an empty box the first held item does. */
@@ -1603,6 +1893,16 @@
     if (grown.start !== start || grown.end !== end) el.text.setSelectionRange(grown.start, grown.end, el.text.selectionDirection);
   }
 
+  /** Up in the empty box first brings back the draft a double Esc cleared (then Up walks the sent messages). Returns true when it took the key. */
+  function restoreCleared(event) {
+    if (event.key !== 'ArrowUp' || escDraft === undefined || el.text.value !== '' || event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return false;
+    event.preventDefault();
+    el.text.value = escDraft;
+    escDraft = undefined;
+    onInput();
+    return true;
+  }
+
   function onKeydown(event) {
     if (deleteToken(event)) return;
     const leave = leaveNext;
@@ -1611,6 +1911,7 @@
       popKey(event);
       return;
     }
+    if (restoreCleared(event)) return;
     // Up and Down walk through the messages this chat has sent (composer-recall.js); a popup that is open owns the arrows (handled above).
     if (recall && recall.key(event, { popup: Boolean(popKind) })) return;
     if (popKind === 'mention' || (popKind === 'menu' && logic.isSlashStart(el.text.value))) {
@@ -1636,13 +1937,14 @@
     } else if (event.key === 'Escape' && !session.working && isShell()) {
       // Esc leaves Shell state, as in the CLI; the command text stays.
       event.preventDefault();
+      escArmedAt = undefined;
       el.text.value = el.text.value.replace(/^(\s*)!/, '$1');
       onInput();
-    } else if (event.key === 'Escape' && session.working) {
-      event.preventDefault();
-      if (!event.repeat && !event.isComposing) post('composer.stop');
-    } else if (event.key === 'Escape' && !event.isComposing) {
-      leaveNext = true;
+    } else if (event.key === 'Escape') {
+      const action = escape(event);
+      if (action === 'arm') leaveNext = true;
+      // While the turn runs a held or composing Esc does nothing else in the box either.
+      else if (session.working) event.preventDefault();
     } else if (event.key === 'Tab' && event.shiftKey && !leave && session.modeNext && !session.modePending) {
       // Only when one step is possible, and not right after Esc (which hands the key back to the browser): otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
@@ -1793,9 +2095,10 @@
   /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
   function showDelivery(clientId, state, text) {
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
-    if (state === 'sent' || state === 'queued') boundHope();
+    const settled = state === 'sent' || state === 'unrecorded';
+    if (settled || state === 'queued') boundHope();
     else if (state === 'failed') endHope(true);
-    if (state === 'sent') {
+    if (settled) {
       pending.delete(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
     } else if (state === 'failed' && !unsent.some((u) => u.clientId === clientId)) unsent = [...unsent, { clientId, text }];
@@ -1851,6 +2154,8 @@
       if (waitChanged) notice('', 'info');
     },
     'composer.cacheTtlResult': showTtlResult,
+    'composer.compactWindowResult': showWindowResult,
+    'composer.autoCompactResult': showAutoResult,
     'header.dir': (msg) => {
       headerDir = isObject(msg.dir) && typeof msg.dir.name === 'string' && typeof msg.dir.parent === 'string' && typeof msg.dir.full === 'string' ? { parent: msg.dir.parent, name: msg.dir.name, full: msg.dir.full } : null;
       renderHeaderDir();
@@ -1945,6 +2250,10 @@
       }
     },
     'composer.focus': (msg) => (msg.onOpen ? focusOnOpen() : el.text.focus()),
+    // VS Code's Esc keybinding while the tab is active and the page has no focus (the tab title, the webview's frame): the same press as on the page.
+    'composer.escape': () => {
+      if (Date.now() - escSeenAt >= SAME_PRESS_MS) escape(undefined);
+    },
     // A slash command the host answers with one of the page's own controls.
     'command.open': (msg) => openControl(msg.target),
     'composer.focusView': (msg) => {
@@ -2044,6 +2353,7 @@
   el.send.addEventListener('click', () => !isOff(el.send) && send());
   el.queue.addEventListener('click', () => !isOff(el.queue) && send({ queue: true }));
   el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));
+  el.stop.title = t('cmp.stop.tip');
   el.add.addEventListener('click', () => post('composer.attach'));
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
@@ -2066,6 +2376,7 @@
   el.pop.addEventListener('keydown', popKey);
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
+  window.addEventListener('keydown', onAnyKey, true);
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });

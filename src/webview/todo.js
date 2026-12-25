@@ -3,18 +3,17 @@
 // "in progress" or "all done"), the popover it opens under itself, and the list a `TodoWrite` row opens in the transcript. The host sends the
 // whole list with every change, so an update replaces the older list; the rows of the transcript keep the history. Every string reaches the
 // page as text. The popover is built on the first open and updated in place afterwards (no flicker, the focus stays on its row).
-const { h, markup } = require('./dom');
-const { svg } = require('../core/panel-icons');
+const { h } = require('./dom');
+const { glyph } = require('./glyph');
 const { summary, tipText, markOf } = require('../core/todo-list');
 
-const icon = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
 /** Rows drawn before "Show {n} more": a cost limit of the rendering only, every task stays reachable. */
 const PAGE_ROWS = 100;
 
 /** One task as a list item: a mark per state (hollow ring waiting, activity ring running, check done), the text (present tense while running), the state in words for a screen reader. */
 function itemParts(item, t, nodesOf = (text) => [text]) {
   return [
-    h('span', { class: 'todo-mark', 'aria-hidden': 'true' }, item.state === 'done' ? icon('check') : undefined),
+    h('span', { class: 'todo-mark', 'aria-hidden': 'true' }, item.state === 'done' ? glyph('check') : undefined),
     h('span', { class: 'sr-only', text: `${t(`todo.state.${item.state}`)}: ` }),
     h('span', { class: 'todo-text' }, ...nodesOf(item.state === 'active' && item.active ? item.active : item.text)),
   ];

@@ -228,9 +228,13 @@ const INBOUND = Object.freeze({
   'transcript.retry': {},
   // Reload panel on the page that could not load its files (panel-boot.js).
   'panel.reload': {},
+  // The page gained or lost the keyboard focus: VS Code's Esc keybinding acts only for a tab whose page does not have it (the page handles its own keys).
+  'panel.focus': { focused: 'boolean' },
   'session.takeover': {},
   // The button of the line that says why Send cannot continue this session; the host knows the reason and runs its action.
   'session.fix': {},
+  // The second button of that line while agent view is off: Set Up shows the Background card that explains it (src/vscode/agent-view.js).
+  'session.setup': {},
   'session.showTab': {},
   // ---- Report Issue ----
   'report.ready': {},
@@ -256,6 +260,9 @@ const OUTBOUND = Object.freeze({
   diff: { diff: { nullable: 'object' } },
   // The session folder and the user's home, for showing a path relative to them (the page never resolves a path), sent with the transcript and when the folder changes.
   'file.paths': { cwd: { optional: PATH }, home: { optional: PATH }, multiCursor: { optional: { enum: ['alt', 'ctrlCmd'] } } },
+  // The chat line height (setting `familiar.chatLineHeight`) in hundredths of the font size, sent when the setting changes; the page takes a value out of
+  // 120 to 180 as the default (line-height.js `normalize`).
+  'panel.lineHeight': { percent: { int: [0, 1000] } },
   'file.stat': { results: { array: { shape: { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } } }, max: MAX_PATHS_PER_MESSAGE } },
   'file.notice': { kind: { enum: ['missing', 'pending', 'refused'] }, path: PATH },
   title: { title: { string: MAX_TITLE_CHARS } },
@@ -273,16 +280,17 @@ const OUTBOUND = Object.freeze({
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
     history: { optional: { int: [0, MAX_INDEX] } },
-    settled: { optional: SETTLED }, preview: { optional: { string: MAX_TEXT_CHARS } },
+    settled: { optional: SETTLED }, preview: { optional: { string: MAX_TEXT_CHARS } }, previewHeld: { optional: 'boolean' },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
     est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED },
-    preview: { optional: { string: MAX_TEXT_CHARS } },
+    preview: { optional: { string: MAX_TEXT_CHARS } }, previewHeld: { optional: 'boolean' },
   },
   // The reply being written, read from the session's screen (empty: none). `transcript.init` and `transcript.append` carry it too, so record and preview swap in one step.
-  'transcript.preview': { text: { string: MAX_TEXT_CHARS } },
+  // `held` (`previewHeld` there): the text stops before a table that is still being written.
+  'transcript.preview': { text: { string: MAX_TEXT_CHARS }, held: { optional: 'boolean' } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   // WP3 and WP4 (docs/rendering.md).

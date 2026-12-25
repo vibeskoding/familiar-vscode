@@ -39,7 +39,7 @@ function startServer() {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(viewerHtml({
         cspSource: origin, nonce: NONCE, copy: planCopy(), csp: renderCsp(), scriptUri: `${origin}/dist/webview/plan-review.js`,
-        styleUri: `${origin}/media/panel/plan-review.css`, extraStyleUris: [`${origin}/dist/webview/renderers.css`, `${origin}/media/panel/transcript.css`],
+        styleUri: `${origin}/media/panel/plan-review.css`, extraStyleUris: [`${origin}/media/panel/diagram-viewer.css`, `${origin}/dist/webview/renderers.css`, `${origin}/media/panel/transcript.css`],
       }));
       return;
     }

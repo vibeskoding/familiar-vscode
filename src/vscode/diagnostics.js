@@ -8,6 +8,7 @@ const notify = require('./notify');
 const { cfg, configuredClaude, hasClaudeExtension } = require('./editor');
 const { isTrusted } = require('./cli');
 const { cliversion, diagnostics } = require('../core');
+const { versionNotice } = require('../core/cli-features');
 
 /** Global-state key of the versions the notice was shown for (a list, newest last); one notice per version, never repeated. */
 const NOTICED_KEY = 'familiar.cliVersionNoticed';
@@ -45,12 +46,13 @@ class CliProbe {
     }
   }
 
-  /** One probe: keep its result and announce an untested version once. */
+  /** One probe: keep its result and say once, per version, what an unverified one turns off. */
   async probeOnce() {
     const result = await cliversion.probeVersion(this.run);
     if (this.life.disposed) return;
     this.result = result;
-    if (!result.ok || result.tested) return;
+    const notice = result.ok ? versionNotice(result.version) : undefined;
+    if (!notice) return;
     const noticed = this.noticed();
     if (noticed.includes(result.version)) return;
     try {
@@ -58,7 +60,7 @@ class CliProbe {
     } catch {
       return;
     }
-    notify.info(cliversion.untestedNotice(result.version));
+    notify.info(notice);
   }
 
   /** The versions already announced; anything else stored under the key counts as none. */

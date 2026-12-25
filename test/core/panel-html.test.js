@@ -78,7 +78,8 @@ test('the header has the buttons in the contract order: the left group (folder, 
 
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
-  const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
+  // A dialog's close also carries the shared .ui-icon-button class (glyph.js, panel.css UI primitives).
+  const buttons = [...page.matchAll(/<button\b[^>]*class="(?:ui-icon-button )?icon-button"[^>]*>/g)].map((m) => m[0]);
   assert.equal(buttons.length, 9, 'task list, approvals, decisions, bookmark, history, new chat, session menu, pane close and dialog close');
   for (const b of buttons) {
     assert.match(b, /type="button"/);
@@ -199,4 +200,11 @@ test('the header has the session folder button and the git tags in place of the 
   assert.match(page, /<span class="gtag gtag-wt" id="gt-wt" role="img" hidden>/, 'the worktree tag is not a button; its name arrives with the worktree');
   assert.doesNotMatch(page, /hdr-ctx/, 'the context figure left the header: the composer ring is the one place');
   assert.doesNotMatch(page, /id="title" title=/, 'the heading has no tooltip: it is not drawn');
+});
+
+// G-12 (2026-12-24): the hidden Decisions button was built with the label and tooltip "undefined".
+test('the Decisions button is named from the digest strings while it is still hidden; nothing on the page reads "undefined"', () => {
+  const page = html();
+  assert.match(page, /id="decisions" aria-label="Decisions" title="Decisions"/);
+  assert.doesNotMatch(page, /="undefined"|>undefined</);
 });

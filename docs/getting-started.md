@@ -1,11 +1,11 @@
 # Getting started
 
-In about 10 minutes you will run a session from Familiar's chat panel, close its tab while it works, find it again, and delete and restore one safely. This tutorial describes Familiar 2.0.0.
+In about 10 minutes you will run a session from Familiar's chat panel, close its tab while it works, find it again, and delete and restore one safely. This tutorial describes Familiar 2.0.1.
 
 ## Before you begin
 
 - Visual Studio Code 1.94 or newer.
-- The Claude Code CLI, signed in, with background sessions. Check in a terminal: `claude agents` should open the agent view.
+- The Claude Code CLI, signed in, with background sessions. Check in a terminal: `claude agents` should open the agent view. If it is off, the **Background** section says why; see [when agent view is off](guide.md#when-agent-view-is-off).
 - A folder open in Visual Studio Code.
 - The official Claude Code extension is not needed.
 
@@ -23,7 +23,7 @@ Close the tab while it works. The session keeps running and stays listed under *
 
 ## 4. Come back
 
-Click the session in **Background**. It opens in the Familiar panel again; a running session is not stopped or restarted by a click. When a background session needs input, a notice with an **Open** button appears (`familiar.notify`).
+Click the session in **Background**. It opens in the Familiar panel again; a running session is not stopped or restarted by a click. When a background session needs input, one notice appears (`familiar.notify`), once per wait and in one window only: the window you are in, else the window that has the session's tab. **Open** shows the tab the session already has; when that tab is in another window, the notice says so and **Go to Window** asks that window to show it. No notice appears while the session's tab is in front of you.
 
 ## 5. Search
 

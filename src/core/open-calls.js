@@ -72,8 +72,11 @@ class OpenCalls {
   async side({ file, agentId }, since, state) {
     if ((await fs.promises.stat(file)).mtimeMs < since) return [];
     const calls = await this.read(file, state, true);
-    const agent = calls.length ? nameOf(await readMeta(file.replace(/\.jsonl$/, '.meta.json'))) : '';
-    return calls.map((call) => ({ ...call, agentId, agent }));
+    const meta = calls.length ? await readMeta(file.replace(/\.jsonl$/, '.meta.json')) : {};
+    const agent = nameOf(meta);
+    // Every name the CLI may put in the dialog's title, so a dialog is bound to this agent (dialog-signatures.js).
+    const agentLabels = [...new Set([meta.name, meta.description, meta.agentType].filter(Boolean))];
+    return calls.map((call) => ({ ...call, agentId, agent, agentLabels }));
   }
 
   /** `{ calls, complete }`: every call with no result that could be showing a prompt. `since` is when the session's process started (epoch ms). */

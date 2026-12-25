@@ -645,7 +645,8 @@
       }
     },
     {
-      "id": "an-empty-reply-text-is-still-a-reply",
+      "id": "a-blank-reply-text-draws-nothing",
+      "description": "the same rule as a blank prompt; the reply after them is drawn",
       "input": [
         [
           {
@@ -659,6 +660,86 @@
                 }
               ]
             }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": ""
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": " \n\t"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": ""
+                },
+                {
+                  "type": "text",
+                  "text": "\n\n"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Done."
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "assistant",
+            "record": 4,
+            "block": "text",
+            "text": "Done."
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-blank-first-text-block-does-not-hide-the-next",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": ""
+                },
+                {
+                  "type": "text",
+                  "text": "Done."
+                }
+              ]
+            }
           }
         ]
       ],
@@ -668,7 +749,50 @@
             "kind": "assistant",
             "record": 0,
             "block": "text",
-            "text": ""
+            "text": "\n\nDone."
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-first-text-block-without-a-string-is-unsupported",
+      "description": "it cannot be read, so it is not a blank reply",
+      "input": [
+        [
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "type": "assistant",
+            "message": {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": 7
+                }
+              ]
+            }
+          }
+        ]
+      ],
+      "expect": {
+        "ok": [
+          {
+            "kind": "unsupported",
+            "record": 0
+          },
+          {
+            "kind": "unsupported",
+            "record": 1
           }
         ]
       }

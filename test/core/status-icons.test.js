@@ -168,9 +168,29 @@ test('the running mark is the outline circle: a faint track and an arc of the sa
     const text = made[`running-${theme}.svg`];
     const [, radius, width] = /<circle cx="9\.5" cy="8" r="([\d.]+)" fill="none" stroke="#\w{6}" stroke-width="([\d.]+)" opacity="0\.3"/.exec(text);
     assert.ok(made[`outside-idle-${theme}.svg`].includes(`r="${radius}" fill="none"`) && made[`outside-idle-${theme}.svg`].includes(`stroke-width="${width}"`), 'the outline glyph\'s circle');
-    const arc = /<path class="a" d="M([\d.]+) ([\d.]+)A([\d.]+) \3 0 0 1 ([\d.]+) ([\d.]+)" fill="none" stroke="#\w{6}" stroke-width="([\d.]+)"/.exec(text).slice(1).map(Number);
+    const arc = /<path class="a" d="M([\d.]+) ([\d.]+)A([\d.]+) \3 0 1 1 ([\d.]+) ([\d.]+)" fill="none" stroke="#\w{6}" stroke-width="([\d.]+)"/.exec(text).slice(1).map(Number);
     assert.deepEqual([arc[2], arc[5]], [Number(radius), Number(width)]);
     for (const [px, py] of [[arc[0], arc[1]], [arc[3], arc[4]]]) assert.ok(Math.abs(Math.hypot(px - x, py - y) - radius) < 0.01, `${px},${py} on the circle`);
     assert.match(text, /\.a\{transform-origin:9\.5px 8px;/);
+    // 75:25 (owner, 2026-12-24): the clockwise sweep from the start to the end of the large arc is three quarters of the circle.
+    const angle = (px, py) => (Math.atan2(px - x, y - py) * 180) / Math.PI;
+    const sweep = (((angle(arc[3], arc[4]) - angle(arc[0], arc[1])) % 360) + 360) % 360;
+    assert.ok(Math.abs(sweep - 270) < 0.5, `the bright arc is ${sweep} of 360 degrees`);
   }
+});
+
+test('the composer\'s busy ring is the running mark: the same share of bright arc and the same dim track', () => {
+  const logic = require('../../src/core/composer-logic');
+  const { ARC_SHARE, TRACK_OPACITY } = require('../../tools/status-icons/generate');
+  assert.equal(ARC_SHARE, 0.75);
+  assert.equal(logic.BUSY_ARC_PERCENT, ARC_SHARE * 100);
+  assert.equal(logic.BUSY_TRACK_OPACITY, TRACK_OPACITY);
+  const css = fs.readFileSync(path.join(ROOT, 'media', 'panel', 'composer.css'), 'utf8');
+  assert.match(css, /\.cmp-ring\[data-compacting="true"\] \.cmp-ring-track \{\s*stroke: var\(--familiar-cmp-busy\);\s*stroke-opacity: 0\.3;/);
+  assert.match(css, /\.cmp-busy-track \{\s*stroke-opacity: 0\.3;/);
+  assert.match(logic.busyArc(), /^M8\.5 1A7\.5 7\.5 0 1 1 1 8\.5$/, 'from 12 o\'clock over three quarters, the large arc');
+  const tokens = require('../../src/core/panel-tokens');
+  const text = JSON.stringify(tokens);
+  for (const colour of [PALETTE.dark.running, PALETTE.light.running]) assert.ok(text.includes(`"cmp-busy":"${colour}"`), `the running orange ${colour} in the fixed themes`);
+  assert.doesNotMatch(text + css, /#D97757/i, 'no terracotta');
 });

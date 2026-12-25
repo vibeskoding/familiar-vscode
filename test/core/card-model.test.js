@@ -242,6 +242,39 @@ test('present: the collapsed line words follow the state, never claiming an outc
   assert.equal(model.outcomeText(make(20, 'Bash', { command: 'x' })), undefined, 'a pending card has no outcome line');
 });
 
+test('present: an expired card says why in one line, naming only the cause the host recorded; every other state has no such line', () => {
+  const store = new model.CardStore({ now: () => 5000 });
+  const causes = ['timeout', 'stopped', 'changed', 'unknown', undefined, 'evil', ''];
+  causes.forEach((cause, i) => {
+    store.add(make(30 + i, 'Bash', { command: 'ls' }));
+    store.expired(ID(30 + i), cause);
+  });
+  const lines = causes.map((_, i) => model.present(store.get(ID(30 + i))).expiry);
+  assert.deepEqual(lines, [
+    'No answer within 10 minutes. If the session still asks, answer where it runs',
+    'The turn stopped before an answer',
+    'The request changed or closed, so your answer was not sent',
+    'Closed before an answer was confirmed. If the session still asks, answer where it runs',
+    'Closed before an answer was confirmed. If the session still asks, answer where it runs',
+    'Closed before an answer was confirmed. If the session still asks, answer where it runs',
+    'Closed before an answer was confirmed. If the session still asks, answer where it runs',
+  ], 'a missing or unknown cause is never turned into a known one');
+  assert.deepEqual(causes.map((_, i) => store.get(ID(30 + i)).expiry), ['timeout', 'stopped', 'changed', 'unknown', 'unknown', 'unknown', 'unknown']);
+  assert.equal(require('../../src/core/hook-settings').WAIT_SECONDS / 60, 10, 'the minutes come from the hook\'s own wait');
+  // A card whose expiry was recorded by an older build (no cause) and one moved by the key route (no patch) read as unknown too.
+  store.add(make(40, 'Bash', { command: 'ls' }));
+  store.move(ID(40), 'expired');
+  assert.match(model.present(store.get(ID(40))).expiry, /^Closed before an answer was confirmed/);
+  store.add(make(41, 'Bash', { command: 'ls' }));
+  assert.equal(model.present(store.get(ID(41))).expiry, undefined, 'pending: no expiry line');
+  store.answered(ID(41), 'once');
+  assert.equal(model.present(store.get(ID(41))).expiry, undefined, 'answered: no expiry line');
+  store.add(make(42, 'Bash', { command: 'ls' }));
+  store.expired(ID(42), 'timeout');
+  assert.equal(store.expired(ID(42), 'stopped'), undefined, 'the first cause stays: an expired card does not expire again');
+  assert.equal(store.get(ID(42)).expiry, 'timeout');
+});
+
 test('CardStore: a resolved card never becomes pending again, and each move needs the right state', () => {
   const store = new model.CardStore();
   store.add(make(1, 'Bash', { command: 'a' }));

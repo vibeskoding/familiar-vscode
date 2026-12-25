@@ -204,7 +204,9 @@ test('estimates: one positive whole number per entry, and a long reply is taller
   assert.ok(est.every((n) => Number.isInteger(n) && n > 0));
   assert.ok(est[2] > est[1]);
   assert.equal(s.estimates(2).length, 1);
-  assert.equal(estimateHeight('compact', 0, 1), 56);
+  assert.equal(estimateHeight('compact', 0, 1), 40);
+  // A tool group: its header and one row per call pair, on the 24 row pitch.
+  assert.equal(estimateHeight('tools', 0, 4) - estimateHeight('tools', 0, 2), 24);
 });
 
 test('fileOf gives the path and the first line of a read row; turnState reports an unanswered prompt', async () => {

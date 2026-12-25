@@ -13,7 +13,8 @@
 //   paste text     a user record when the session is idle; a `queue-operation` record when its state is `working`; a reply of
 //                  `reply` (the session's row in the state file) after `replyMs` ms, when the row has one
 //   escape         the record "[Request interrupted by user]"; a `working` session turns `done`
-//   paste "/cmd"   a command with a screen (no argument): `waitingFor: dialog open` and no record; Esc closes it
+//   paste "/cmd"   a command with a screen (no argument): `waitingFor: dialog open` and no record; Esc closes it. Behind a running turn the
+//                  CLI holds it with a `queue-operation` record (as for any command it queues, CLI 2.1.357) and opens the screen when the turn ends
 //   enter          answers an open dialog (`waitingFor` names a dialog): the row goes back to `working`
 const { spawn } = require('child_process');
 const crypto = require('crypto');
@@ -161,7 +162,7 @@ class FakeAttach {
         return this.work(Number(this.row().compactMs), 'compacted');
       }
       // As the CLI: a command with a screen writes NO record while the screen is open, and behind a running turn it waits for the turn to end.
-      if (!rest.length && SCREENS.includes(name)) return this.openScreen();
+      if (!rest.length && SCREENS.includes(name)) return this.openScreen(trimmed);
       return this.user(`<command-name>/${name}</command-name><command-args>${rest.join(' ')}</command-args>`);
     }
     const target = this.row();
@@ -172,9 +173,10 @@ class FakeAttach {
   }
 
   /** The screen of a command: the row says `dialog open` until Esc closes it; while a turn runs it opens when the turn has ended. */
-  openScreen() {
+  openScreen(command) {
     const open = () => this.update((t) => { t.state = 'blocked'; t.status = 'waiting'; t.waitingFor = 'dialog open'; });
     if (this.row().state !== 'working') return open();
+    this.append('queue-operation', { operation: 'enqueue', content: command });
     const wait = () => (this.row().state === 'working' ? this.later(SCREEN_POLL_MS, wait) : open());
     return this.later(SCREEN_POLL_MS, wait);
   }

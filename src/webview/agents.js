@@ -3,8 +3,10 @@
 // contract section 19, LC-320 to LC-336):
 //   list:   one line per row (state by the colour of its mark, a command by its icon): the main agent, the running sub-agents as a tree and the
 //           running background commands; the finished ones of both fold away behind their count;
-//   detail: one agent (status, time, tokens, type, model, mode; its report clamped to five lines, "Show as written", a collapsible Prompt, the
-//           number of tool calls, "Open transcript"), one background command (the output box and Stop) or the main agent (a summary);
+//   detail: one agent (a header with its status, time, tokens, tool calls, type, model and mode; a Report section: the report clamped to five
+//           lines with "Show as written", or one line that says it is still working or ended without one; a collapsible Prompt section; one
+//           row of actions: "Open transcript" and, while it runs, "Stop in terminal"), one background command (the output box) or the main
+//           agent (a summary);
 //   trace:  the agent's own transcript, 1000 wide: its prompt clamped to three lines, its tool calls drawn by the transcript's own row renderer,
 //           then the report and its time.
 // The dialog is built on the first open (the page at rest holds none of it). It talks to the host only through the typed `agents.*` messages
@@ -15,6 +17,7 @@
 // wraps, Esc and a click on the backdrop close, the focus returns to the opener. Time: O(rows drawn) per answer, at most ROWS_PAGE drawn until
 // "Show earlier agents".
 const { h, markup } = require('./dom');
+const { glyph, closeButton } = require('./glyph');
 const { svg } = require('../core/panel-icons');
 const { createLongText, markdownInto } = require('./long-text');
 const format = require('../core/panel-format');
@@ -45,7 +48,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   const ui = {
     open: false, view: 'list', done: { agents: false, tasks: false }, ref: undefined, rows: [], rowsAt: 0, limit: ROWS_PAGE, running: 0, tick: undefined, opener: undefined, wantFocus: false, returnRef: undefined,
-    detail: undefined, output: undefined, raw: false, reportOpen: false, promptOpen: false, outputOpen: true,
+    detail: undefined, output: undefined, raw: false, reportOpen: false, promptOpen: false, outputOpen: true, bodySig: undefined,
     trace: { ref: undefined, rows: [], from: 0, total: 0, state: 'loading', index: TRACE_ITEM_BASE, promptOpen: false, asked: 0 },
   };
   /** Row entries by ref: `{ item, button, mark, name, task, sub, time, tokens, cache }`. */
@@ -67,7 +70,6 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   const timeOf = (row, now) => (elapsed(row, now) === undefined ? '' : format.duration(elapsed(row, now), t));
   const tokensOf = (row) => (row.tokens === undefined ? '' : t('agt.tokens', { n: format.tokens(row.tokens, t) }));
   const join = (parts) => parts.filter(Boolean).join(' · ');
-  const icon = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
 
   /** What the main row says beside its name: "{model} · {n} tokens in context" (an absent part is left out with its dot). */
   const subOf = (row) => (row.kind !== 'main' ? '' : join([row.model, row.ctx === undefined ? '' : t('agt.tokens.ctx', { n: format.figure(row.ctx, t) })]));
@@ -86,13 +88,13 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   // ---------- building (once, on the first open) ----------
 
   function build() {
-    const close = h('button', { type: 'button', class: 'icon-button agt-close', 'aria-label': t('agt.close'), title: t('agt.close') }, icon('close'));
-    const title = h('h2', { class: 'agt-title', id: 'agents-title', text: t('agt.title') });
+    const close = closeButton({ label: t('agt.close'), cls: 'icon-button agt-close' });
+    const title = h('h2', { class: 'ui-title agt-title', id: 'agents-title', text: t('agt.title') });
     const subtitle = h('p', { class: 'agt-subtitle' });
     const headList = h('div', { class: 'agt-head agt-head-list' }, title, subtitle);
-    const back = h('button', { type: 'button', class: 'icon-button agt-back', 'aria-label': t('agt.back'), title: t('agt.back') }, icon('chevron-right'));
+    const back = h('button', { type: 'button', class: 'ui-icon-button icon-button agt-back', 'aria-label': t('agt.back'), title: t('agt.back') }, glyph('chevron-right'));
     const dMark = mark('done');
-    const dTitle = h('h2', { class: 'agt-title agt-title-detail', id: 'agents-detail-title' });
+    const dTitle = h('h2', { class: 'ui-title agt-title agt-title-detail', id: 'agents-detail-title' });
     const meta1 = h('p', { class: 'agt-meta' });
     const meta2 = h('p', { class: 'agt-meta' });
     const headDetail = h('div', { class: 'agt-head agt-head-detail', hidden: true }, back, dMark, dTitle, meta1, meta2);
@@ -101,7 +103,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const listA = h('div', { class: 'agt-list', role: 'list', 'aria-label': t('agt.list.aria') });
     const listC = h('div', { class: 'agt-list agt-list-tasks', role: 'list', 'aria-label': t('agt.bg') });
     const doneToggle = (group) => h('button', { type: 'button', class: 'agt-toggle agt-done-toggle', 'data-act': 'done', 'data-group': group, 'aria-expanded': 'false', hidden: true },
-      h('span', { class: 'agt-done-text' }), icon('chevron-right'));
+      h('span', { class: 'agt-done-text' }), glyph('chevron-right'));
     const doneA = doneToggle('agents');
     const doneC = doneToggle('tasks');
     const listAD = h('div', { class: 'agt-list agt-list-done', role: 'list', 'aria-label': t('agt.done.agents.aria'), hidden: true });
@@ -114,12 +116,15 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const scroll = h('div', { class: 'agt-scroll' }, listView, detailView, traceView);
 
     const action = h('button', { type: 'button', class: 'agt-btn agt-action', 'data-act': 'transcript' });
-    const footer = h('div', { class: 'agt-footer', hidden: true }, action);
+    // Stopping one agent is not in the protocol: the session's terminal is where it can be stopped, said in the tooltip and to a screen reader.
+    const stopTip = h('span', { class: 'sr-only', id: 'agt-stop-tip' });
+    const terminal = h('button', { type: 'button', class: 'agt-btn agt-terminal', 'data-act': 'terminal', 'aria-describedby': 'agt-stop-tip', text: t('agt.terminal') });
+    const footer = h('div', { class: 'agt-footer', hidden: true }, h('div', { class: 'agt-actions' }, action, terminal), stopTip);
     const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
     const dialog = h('div', { class: 'agt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'agents-title', tabindex: '-1', 'data-view': 'list' }, headList, headDetail, close, scroll, footer, live);
     const layer = h('div', { class: 'agt-layer', hidden: true }, dialog);
     root.append(layer);
-    dom = { layer, dialog, close, back, headList, headDetail, title, subtitle, dMark, dTitle, meta1, meta2, listA, listC, listAD, listCD, doneA, doneC, heading, more, empty, listView, detailView, traceView, scroll, footer, action, live };
+    dom = { layer, dialog, close, back, headList, headDetail, title, subtitle, dMark, dTitle, meta1, meta2, listA, listC, listAD, listCD, doneA, doneC, heading, more, empty, listView, detailView, traceView, scroll, footer, action, terminal, stopTip, live };
     wire();
   }
 
@@ -191,13 +196,16 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     } else if (act === 'terminal') post('composer.terminal');
     else if (act === 'raw') {
       ui.raw = !ui.raw;
+      ui.bodySig = undefined;
       paintDetailBody();
     } else if (act === 'report-more') {
       ui.reportOpen = !ui.reportOpen;
-      paintDetailBody();
+      disclose(target, ui.reportOpen, ui.reportOpen ? t('agt.less') : t('agt.more'));
+      dom.detailView.querySelector('.agt-report').classList.toggle('clamped', !ui.reportOpen);
     } else if (act === 'prompt-toggle') {
       ui.promptOpen = !ui.promptOpen;
-      paintDetailBody();
+      disclose(target, ui.promptOpen);
+      dom.detailView.querySelector('.agt-prompt').hidden = !ui.promptOpen;
     } else if (act === 'output-toggle') {
       ui.outputOpen = !ui.outputOpen;
       paintDetailBody();
@@ -219,7 +227,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const tokens = h('span', { class: 'agt-tokens' });
     const m = mark(row.state);
     const button = h('button', { type: 'button', class: 'agt-row', 'data-ref': row.ref, tabindex: '-1' }, m, row.kind === 'command' ? commandIcon() : undefined,
-      h('span', { class: 'agt-main' }, name, row.kind === 'main' ? sub : undefined), h('span', { class: 'agt-fig' }, tokens, time), h('span', { class: 'agt-chev' }, icon('chevron-right')));
+      h('span', { class: 'agt-main' }, name, row.kind === 'main' ? sub : undefined), h('span', { class: 'agt-fig' }, tokens, time), h('span', { class: 'agt-chev' }, glyph('chevron-right')));
     const item = h('div', { class: 'agt-item', role: 'listitem' }, button);
     return { item, button, mark: m, name, sub, time, tokens, cache: {} };
   }
@@ -384,16 +392,22 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
       dom.dTitle.textContent = title;
       dom.dTitle.title = title;
     }
-    const text = row.kind === 'main' ? subOf(row) : join(row.kind === 'command' ? [timeOf(row, now)] : [timeOf(row, now), tokensOf(row)]);
+    const info = ui.detail && ui.detail.ref === ui.ref ? ui.detail : undefined;
+    const text = row.kind === 'main' ? subOf(row) : join(row.kind === 'command' ? [timeOf(row, now)] : [timeOf(row, now), tokensOf(row), callsOf(row, info)]);
     const signature = `${stateText(row)}|${text}`;
     if (dom.meta1.dataset.sig !== signature) {
       dom.meta1.dataset.sig = signature;
       dom.meta1.replaceChildren(h('span', { class: 'sr-only', text: `${stateText(row)}. ` }), row.kind === 'command' ? commandIcon() : '', text);
     }
-    const info = ui.detail && ui.detail.ref === ui.ref ? ui.detail : undefined;
     const second = row.kind === 'agent' && info ? join([info.agentType, info.model, info.mode ? t('agt.mode.background') : '']) : '';
     if (dom.meta2.textContent !== second) dom.meta2.textContent = second;
     dom.meta2.hidden = !second;
+  }
+
+  /** The number of tool calls of an agent: the row's live count, else the detail's; nothing while neither is known. */
+  function callsOf(row, info) {
+    const n = row.tools !== undefined ? row.tools : info ? info.total : undefined;
+    return n === undefined ? '' : plural(n, 'agt.calls.n.one', 'agt.calls.n');
   }
 
   /** The one-second tick: only the figures of the drawn running rows and the open header change; unchanged text is not written. */
@@ -418,33 +432,54 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   // ---------- the detail view ----------
 
-  const para = (cls, text) => h('p', { class: cls, text });
+  /** A disclosure: its words, then a chevron that says whether it is open. */
+  const disclosure = (act, open, label, attrs = {}) => h('button', { type: 'button', class: 'agt-toggle', 'data-act': act, 'aria-expanded': String(open), ...attrs },
+    h('span', { class: 'agt-toggle-text', text: label }), glyph(open ? 'chevron-down' : 'chevron-right'));
 
-  function reportBlock(info) {
-    if (!info.report) return h('p', { class: 'agt-muted', text: t('agt.no.report') });
+  /** Open or close a disclosure in place: no redraw, so the focus, its ring state and the scroll position stay as they were. */
+  function disclose(button, open, label) {
+    button.setAttribute('aria-expanded', String(open));
+    markup(button.querySelector('.glyph'), svg(open ? 'chevron-down' : 'chevron-right'));
+    if (label !== undefined) button.querySelector('.agt-toggle-text').textContent = label;
+  }
+
+  /** One titled section of a detail view: the heading row (its title, then what acts on it at the end), then the body. */
+  const section = (name, head, ...body) => h('section', { class: `agt-sec agt-sec-${name}`, 'aria-labelledby': `agt-sec-${name}` }, h('div', { class: 'agt-sec-head' }, ...head), ...body);
+  const sectionTitle = (name, ...kids) => h('h3', { class: 'ui-section agt-sec-title', id: `agt-sec-${name}` }, ...kids);
+
+  /** The Report section: the report, or one line that says the truth about its absence (still working, or ended without one). */
+  function reportBlock(row, info) {
+    const title = sectionTitle('report', t('agt.report'));
+    if (!info.report) return section('report', [title], h('p', { class: 'agt-muted agt-report-state', text: t(isRunning(row) ? 'agt.report.wait' : 'agt.no.report') }));
     const long = info.report.length > LONG_CHARS || info.report.split('\n').length > LONG_LINES;
     const body = h('div', { class: `agt-report${ui.raw ? ' raw' : ' md'}${long && !ui.reportOpen ? ' clamped' : ''}`, role: 'article', 'aria-label': t('agt.report.aria') });
     if (ui.raw) body.textContent = info.report;
     else reportInto(body, info.report);
-    return [
-      h('button', { type: 'button', class: 'mini-button agt-link', 'data-act': 'raw', text: ui.raw ? t('agt.report.rendered') : t('agt.report.raw') }),
-      body,
-      long ? h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'report-more', 'aria-expanded': String(ui.reportOpen) }, ui.reportOpen ? t('agt.less') : t('agt.more'), icon(ui.reportOpen ? 'chevron-down' : 'chevron-right')) : undefined,
-    ];
+    const raw = h('button', { type: 'button', class: 'mini-button agt-link', 'data-act': 'raw', text: ui.raw ? t('agt.report.rendered') : t('agt.report.raw') });
+    return section('report', [title, raw], body, long ? disclosure('report-more', ui.reportOpen, ui.reportOpen ? t('agt.less') : t('agt.more')) : undefined);
   }
 
+  /** The Prompt section: folded by default; open, its text reads like the chat's own (no field around it), in the dialog's one scroll. */
   function promptBlock(info) {
-    const label = h('button', { type: 'button', class: 'agt-toggle agt-prompt-toggle', 'data-act': 'prompt-toggle', 'aria-expanded': String(ui.promptOpen) }, t('agt.prompt'), icon(ui.promptOpen ? 'chevron-down' : 'chevron-right'));
-    const box = ui.promptOpen ? h('pre', { class: 'agt-box agt-prompt', tabindex: '0', text: info.prompt === null ? t('agt.prompt.none') : info.prompt }) : undefined;
-    return [label, box];
+    const none = info.prompt === null;
+    const text = h('div', { class: `agt-prompt${none ? ' agt-muted' : ''}`, id: 'agt-prompt-text', text: none ? t('agt.prompt.none') : info.prompt, hidden: !ui.promptOpen });
+    return section('prompt', [sectionTitle('prompt', disclosure('prompt-toggle', ui.promptOpen, t('agt.prompt'), { class: 'agt-toggle agt-prompt-toggle', 'aria-controls': 'agt-prompt-text' }))], text);
   }
 
-  function stopBlock(row) {
-    if (row.state !== 'running') return undefined;
-    const reason = h('p', { class: 'agt-stop-reason agt-muted', id: 'agt-stop-reason', text: t(row.kind === 'command' ? 'agt.stop.off.task' : 'agt.stop.off') });
-    return h('div', { class: 'agt-stop' }, h('div', { class: 'agt-actions' },
-      h('button', { type: 'button', class: 'agt-btn agt-stop-btn', 'aria-disabled': 'true', 'aria-describedby': 'agt-stop-reason', text: t('agt.stop') }),
-      h('button', { type: 'button', class: 'mini-button', 'data-act': 'terminal', text: t('agt.terminal') })), reason);
+  /** The row of actions under a detail view: "Open transcript" when the agent has a file, "Stop in terminal" while it runs. */
+  function paintActions(row) {
+    const info = ui.detail && ui.detail.ref === row.ref ? ui.detail : undefined;
+    const canOpen = row.kind === 'agent' && Boolean(info && info.canOpen);
+    const canStop = row.kind !== 'main' && row.state === 'running';
+    dom.action.hidden = !canOpen;
+    dom.action.textContent = t('agt.transcript');
+    dom.terminal.hidden = !canStop;
+    const tip = canStop ? t(row.kind === 'command' ? 'agt.terminal.tip.task' : 'agt.terminal.tip') : '';
+    if (dom.stopTip.textContent !== tip) {
+      dom.stopTip.textContent = tip;
+      dom.terminal.title = tip;
+    }
+    dom.footer.hidden = !canOpen && !canStop;
   }
 
   function mainBody() {
@@ -462,10 +497,10 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   function commandBody(row) {
     const out = ui.output && ui.output.ref === row.ref ? ui.output : undefined;
-    const toggle = h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'output-toggle', 'aria-expanded': String(ui.outputOpen) }, t('agt.output'), icon(ui.outputOpen ? 'chevron-down' : 'chevron-right'));
+    const toggle = disclosure('output-toggle', ui.outputOpen, t('agt.output'));
     const refresh = h('button', { type: 'button', class: 'mini-button agt-refresh', 'data-act': 'output-refresh', text: t('agt.output.refresh') });
     const header = h('div', { class: 'agt-output-head' }, toggle, ui.outputOpen ? refresh : undefined);
-    if (!ui.outputOpen) return [header, stopBlock(row)];
+    if (!ui.outputOpen) return [header];
     // `column-reverse` keeps the end of a growing output in view and a scrolled-up position where it is, with no script and no layout read.
     const text = out && out.state === 'ok' ? out.text.replace(/\n$/, '') : '';
     const status = !out ? '…' : out.state === 'gone' ? t('agt.output.gone') : out.state === 'none' ? t('agt.output.none') : '';
@@ -473,30 +508,33 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const box = h('div', { class: `agt-box agt-output-box${text ? '' : ' bare'}`, tabindex: '0', role: 'region', 'aria-label': t('agt.output') }, pre, status ? h('span', { class: 'agt-muted agt-output-status', text: status }) : undefined);
     return [
       header,
-      out && out.more ? h('button', { type: 'button', class: 'mini-button', 'data-act': 'output-earlier', text: t('agt.output.earlier') }) : undefined,
+      out && out.more ? h('button', { type: 'button', class: 'mini-button agt-earlier', 'data-act': 'output-earlier', text: t('agt.output.earlier') }) : undefined,
       box,
-      stopBlock(row),
     ];
   }
 
   function agentBody(row) {
     const info = ui.detail && ui.detail.ref === row.ref ? ui.detail : undefined;
     if (!info) return [h('p', { class: 'agt-muted', text: '…' })];
-    return [
-      ...[reportBlock(info)].flat(), ...promptBlock(info),
-      h('p', { class: 'agt-calls agt-muted', text: plural(info.total, 'agt.calls.n.one', 'agt.calls.n') }),
-      stopBlock(row),
-    ];
+    return [reportBlock(row, info), promptBlock(info)];
   }
 
-  /** Redraw the body of the open detail view. A command's output is patched in place when only its text changed (see `onOutput`). */
+  /**
+   * Redraw the body of the open detail view. An agent's body is redrawn only when what it shows changed (its state's running or not, the
+   * report, the prompt, the raw switch), so a live update of its figures never rebuilds it: O(report + prompt) to compare, nothing written. A
+   * command's output is patched in place when only its text changed (see `onOutput`).
+   */
   function paintDetailBody() {
     const row = rowOf(ui.ref);
     if (!row || ui.view !== 'detail') return;
-    const kids = (row.kind === 'main' ? mainBody() : row.kind === 'command' ? commandBody(row) : agentBody(row)).flat().filter(Boolean);
-    redraw(dom.detailView, kids);
-    dom.footer.hidden = !(row.kind === 'agent' && ui.detail && ui.detail.ref === row.ref && ui.detail.canOpen);
-    dom.action.textContent = t('agt.transcript');
+    const info = row.kind === 'agent' && ui.detail && ui.detail.ref === row.ref ? ui.detail : undefined;
+    const sig = row.kind === 'agent' ? [row.ref, isRunning(row), ui.raw, info ? `${info.report}\u0000${info.prompt}` : ''].join('\u0001') : undefined;
+    if (sig === undefined || sig !== ui.bodySig) {
+      ui.bodySig = sig;
+      const kids = (row.kind === 'main' ? mainBody() : row.kind === 'command' ? commandBody(row) : agentBody(row)).flat().filter(Boolean);
+      redraw(dom.detailView, kids);
+    }
+    paintActions(row);
     paintHead();
   }
 
@@ -523,7 +561,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (info && info.prompt) {
       const long = info.prompt.length > LONG_CHARS || info.prompt.split('\n').length > LONG_LINES;
       kids.push(h('div', { class: `agt-trace-prompt${long && !ui.trace.promptOpen ? ' clamped' : ''}` }, h('div', { class: 'agt-trace-text', text: info.prompt }),
-        long ? h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'trace-prompt', 'aria-expanded': String(ui.trace.promptOpen) }, ui.trace.promptOpen ? t('agt.less') : t('agt.more'), icon(ui.trace.promptOpen ? 'chevron-down' : 'chevron-right')) : undefined));
+        long ? h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'trace-prompt', 'aria-expanded': String(ui.trace.promptOpen) }, ui.trace.promptOpen ? t('agt.less') : t('agt.more'), glyph(ui.trace.promptOpen ? 'chevron-down' : 'chevron-right')) : undefined));
     }
     if (ui.trace.state === 'loading') kids.push(h('p', { class: 'agt-muted', role: 'status', text: t('agt.sub.loading') }));
     else if (ui.trace.state === 'none' || (!ui.trace.rows.length && ui.trace.total === 0)) kids.push(h('p', { class: 'agt-muted', text: t('agt.trace.none') }));
@@ -539,6 +577,8 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     }
     redraw(dom.traceView, kids);
     dom.footer.hidden = !(info && info.canOpen);
+    dom.action.hidden = false;
+    dom.terminal.hidden = true;
     dom.action.textContent = t('agt.editor');
     paintHead();
   }
@@ -547,6 +587,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   function setView(view) {
     ui.view = view;
+    ui.bodySig = undefined;
     longText.clear();
     dom.dialog.dataset.view = view;
     dom.headList.hidden = view !== 'list';
@@ -636,14 +677,23 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (ui.view === 'list') paintList();
     else {
       const row = rowOf(ui.ref);
-      // A running agent's detail and trace are read again only when its tool count moved; a command's output at each answer.
-      if (row.kind === 'command' && isRunning(row)) post('agents.output', { ref: row.ref, ...(ui.output ? { bytes: ui.output.bytes } : {}) });
-      else if (row.kind === 'agent' && isRunning(row) && ui.detail && ui.detail.total !== row.tools) {
+      const was = previous.find((r) => r.ref === row.ref);
+      const changed = Boolean(was) && was.state !== row.state;
+      // A running agent's detail and trace are read again when its tool count moved, and once more when its state changed (its report is
+      // written as it ends); a command's output at each answer while it runs and once as it ends.
+      if (row.kind === 'command' && (isRunning(row) || changed)) post('agents.output', { ref: row.ref, ...(ui.output ? { bytes: ui.output.bytes } : {}) });
+      else if (row.kind === 'agent' && ui.detail && (changed || (isRunning(row) && ui.detail.total !== row.tools))) {
         post('agents.detail', { ref: row.ref });
         if (ui.view === 'trace') askTrace();
       }
-      if (row.kind === 'main') paintDetailBody();
-      paintHead();
+      // The figures alone change only the header. A change of state moves the actions at once; an agent's body (its working line, then its
+      // report) follows the detail read again just above, so it never says "ended without a report" before that answer is in.
+      if (ui.view !== 'detail') paintHead();
+      else if (row.kind === 'main' || (changed && row.kind === 'command')) paintDetailBody();
+      else {
+        if (changed) paintActions(row);
+        paintHead();
+      }
     }
     revealSection();
     if (ui.rows.some(isRunning)) startTick();

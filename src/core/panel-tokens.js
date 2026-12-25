@@ -16,9 +16,8 @@ const SIZES = Object.freeze({
   // Code (OD-21, LC-345 amendment, owner 2026-12-22: "by eye it must be the same"): the editor's own code font first, then the fixed stack. On the owner's machines both are
   // DejaVu Sans Mono. The host variable is the one documented exception to "no host font in a stack"; where it is absent the fallback list stands in for it.
   'font-mono': `var(--vscode-editor-font-family, ${MONO_STACK}), ${MONO_STACK}`,
-  // The editor's own size and line height, for source, JSON and table views.
+  // The editor's own size: mono text is never drawn larger than it (min() with tx-code-size in the source, JSON and table views).
   'editor-font-size': 'var(--vscode-editor-font-size, 14px)',
-  'editor-line': '1.4',
   // Body size (LC-TYPE-04, spec-font 2026-12-22): 14 on a 21 pitch (LC-030), no longer the host's 13.
   'font-size': '14px',
   'chat-font-size': '14px',
@@ -26,6 +25,42 @@ const SIZES = Object.freeze({
   'focus-width': '1px',
   // The smallest target of a control (WCAG 2.5.8, 24 x 24): a text button shorter than this gets it by padding that its negative margin takes back.
   'target-min': '24px',
+  // ---- UI standard (docs/ui-standard.md, owner 2026-12-25: one look for every popup, dialog, pane and code box) ----
+  // Type roles. A line height that follows the body line is written as that token, so it moves with the transcript's line setting.
+  'ui-title-size': '14px',
+  'ui-title-weight': '600',
+  'ui-small-size': '12px',
+  'ui-small-line': '16px',
+  // Spacing scale 2, 4, 8, 12, 16, 24: the inset of every floating surface is 12, rows highlight 4 in from both edges with text 12 in.
+  'ui-space-xs': '2px',
+  'ui-space-s': '4px',
+  'ui-space-m': '8px',
+  'ui-space-l': '12px',
+  'ui-space-xl': '16px',
+  'ui-space-xxl': '24px',
+  // One radius for surfaces and code boxes, one for controls, rows, chips and tags.
+  'ui-radius': '8px',
+  'ui-control-radius': '4px',
+  // Controls: buttons, inputs and selects 26 high; icon buttons 24 with a 16 glyph; checkboxes and radios 16; chips 18.
+  'ui-control-height': '26px',
+  'ui-button-pad-x': '12px',
+  'ui-input-pad-x': '8px',
+  'ui-input-pad-y': '4px',
+  'ui-icon-button': '24px',
+  'ui-icon': '16px',
+  'ui-check': '16px',
+  'ui-chip-height': '18px',
+  'ui-chip-pad-x': '6px',
+  // The tint of a chip or tag: its colour at 10 % over the surface.
+  'ui-chip-tint': '10%',
+  // Rows: one line 28 (the body line + 4 + 4, so it follows familiar.chatLineHeight), two lines 44; a row's highlight 6 in from both edges (the 5 px scrollbar gutter kept on both edges plus 1) and its
+  // text 6 further in, so 12 from the edge; the rail of a timeline 8 from the numbers and 8 from the text.
+  'ui-row-inset': '6px',
+  'ui-row-pad-x': '6px',
+  'ui-row-height': 'calc(var(--familiar-tx-body-line) + 2 * var(--familiar-ui-row-pad-y))',
+  'ui-row-pad-y': '4px',
+  'ui-row-two': 'calc(var(--familiar-tx-body-line) + var(--familiar-ui-small-line) + 2 * var(--familiar-ui-row-pad-y))',
+  'ui-rail-gap': '8px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
   // The one reading column of header, transcript and composer (owner, 2026-12-23, UI overhaul): capped at 720, about 100 characters of the 14 px body; below
@@ -35,11 +70,11 @@ const SIZES = Object.freeze({
   // Header (LC-010 to LC-023, LC-025).
   // LC-276: the header block is 34.4 in the reference against 35.6 measured for our 36; LC-274: title 14, weight 600.
   'header-height': '35px',
-  'header-title-size': '14px',
-  'header-title-weight': '600',
+  'header-title-size': 'var(--familiar-ui-title-size)',
+  'header-title-weight': 'var(--familiar-ui-title-weight)',
   'header-pill-height': '23px',
   'header-pill-pad-x': '5px',
-  'header-pill-radius': '4px',
+  'header-pill-radius': 'var(--familiar-ui-control-radius)',
   'header-pill-size': '12px',
   'header-figure-gap': '8px',
   // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); our buttons sit right of the pill (Q-21): its 2 right margin
@@ -66,7 +101,7 @@ const SIZES = Object.freeze({
   'rpt-width': '560px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
-  'header-icon-size': '16px',
+  'header-icon-size': 'var(--familiar-ui-icon)',
   // Distance of the last glyph centre from the column edge (LC-012), and with the pane open from the panel edge (LC-025).
   'header-glyph-inset-column': '6px',
   'header-glyph-inset-wide': '28px',
@@ -76,53 +111,54 @@ const SIZES = Object.freeze({
   'pane-header-height': '30px',
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
-  // Scrollbars of the pane lists, the pane detail and the History list (LC-006, LC-125, LC-099): 5 wide, no buttons, no track.
+  // The one scrollbar of every scroller (docs/ui-standard.md section 4; LC-006, LC-125, LC-099): 5 wide, thumb radius 3, no buttons, no track (UI primitives, panel.css).
   'scrollbar-width': '5px',
   'scrollbar-radius': '3px',
   'pane-body-pad': '12px',
   // ---- E7b ---- Bookmarks pane body: the scope toggle (LC-170), list rows (LC-122, LC-123, LC-171), the list region height (LC-126:
-  // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). Row insets are 9.5 left, 13 right.
-  'bm-scope-row': '36px',
-  'bm-scope-height': '24px',
-  'bm-small-size': '12px',
-  'bm-row-inset-start': '9.5px',
-  'bm-row-inset-end': '13px',
-  'bm-row-height': '27px',
+  // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). The scope toggle and the buttons follow docs/ui-standard.md section 4.
+  // The scope toggle: the segmented control of docs/ui-standard.md, 26 high (it was 24 in a 36 row), 4 above and below it.
+  'bm-scope-height': 'var(--familiar-ui-control-height)',
+  'bm-scope-gap': 'var(--familiar-ui-space-s)',
+  'bm-small-size': 'var(--familiar-ui-small-size)',
+  // Rows 6 from both edges of the pane with their text 12 in, 28 high on the 32 pitch (docs/ui-standard.md: equal insets; it was 9.5 and 13).
+  'bm-row-inset-start': 'var(--familiar-ui-row-inset)',
+  'bm-row-inset-end': 'var(--familiar-ui-row-inset)',
+  'bm-row-height': 'var(--familiar-ui-row-height)',
   'bm-row-pitch': '32px',
-  'bm-row-pad': '7px',
-  'bm-row-radius': '4px',
+  'bm-row-pad': 'var(--familiar-ui-row-pad-x)',
+  'bm-row-radius': 'var(--familiar-ui-control-radius)',
   'bm-twoline-height': '44px',
   'bm-twoline-pitch': '48px',
   'bm-list-max': '160px',
   'bm-twoline-list-max': '192px',
   'bm-divider-gap': '13px',
-  'bm-button-height': '24px',
-  'bm-button-pad-x': '10px',
-  'bm-button-radius': '4px',
   'bm-undo-height': '28px',
   'bm-empty-gap': '12px',
   // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
   // are kept as measured; ours are marked.
-  'tx-body-line': '21px',
-  'tx-small-size': '12px',
+  // Body pitch 20 on the 14 px body, about 1.4 (owner, 2026-12-25: the 1.5 of LC-030 read too loose); every vertical gap of a reply is the old one times 0.7.
+  'tx-body-line': '20px',
+  'tx-small-size': 'var(--familiar-ui-small-size)',
   // A quote block in the user's own message (ours, owner 2026-12-23: like a reply quote in a messenger): text a step under the body size, the
   // lines it shows before "Show more", its padding, corner, and the room around it.
   'tx-quote-size': '13px',
-  'tx-quote-line': '20px',
+  'tx-quote-line': '18px',
   'tx-quote-lines': '3',
   'tx-quote-pad-x': '10px',
   'tx-quote-pad-y': '6px',
   'tx-quote-radius': '6px',
-  'tx-quote-gap': '6px',
+  'tx-quote-gap': '4px',
   'tx-tiny-size': '11px',
   // Tool activity reads a step under the reply (UI overhaul): the answer first, the work quiet.
   'tx-quiet-size': '13px',
-  // The vertical scale of a reply (UI overhaul): 6 between list items, 12 between blocks, 16 before a bold lead-in line, 20 before a heading and 8 after it.
-  'tx-para-gap': '12px',
-  'tx-leadin-gap': '16px',
-  'tx-heading-gap': '20px',
-  'tx-after-heading': '8px',
-  'tx-list-gap': '6px',
+  // The vertical scale of a reply (UI overhaul, tightened by 0.7 on 2026-12-25, ratios kept): 4 between list items, 8 between blocks, 11 before a bold lead-in
+  // line, 14 before a heading and 6 after it.
+  'tx-para-gap': '8px',
+  'tx-leadin-gap': '11px',
+  'tx-heading-gap': '14px',
+  'tx-after-heading': '6px',
+  'tx-list-gap': '4px',
   // A list's text starts where a tool row's text does, so markers and status dots share one gutter.
   'tx-list-indent': '20px',
   'tx-bubble-pad-x': '12px',
@@ -132,12 +168,21 @@ const SIZES = Object.freeze({
   'tx-slash-weight': '600',
   // Inline code and file chips keep the normal weight inside bold text, headings and table heads (owner, 2026-12-22).
   'tx-inline-code-weight': '400',
-  'tx-reply-gap': '12px',
-  'tx-group-gap': '8px',
-  'tx-turn-gap': '48px',
-  // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
+  // Reply 8 and turn 32 (0.7 of 12 and 48). A quiet row (tool group, notice) is a 24 high target around a 13 px line, 4.75 of room above and below its
+  // text: 6 to the text around it shows the same space as 8 between two paragraphs (about 12.5 from text to text).
+  'tx-reply-gap': '8px',
+  'tx-group-gap': '6px',
+  'tx-turn-gap': '32px',
+  // The space seen between the last thing of a turn (text, a quiet row) and the next prompt, and between a prompt and what answers it: two paragraph
+  // gaps (owner, 2026-12-25), measured from the ink, so a row's own room around its text counts toward it.
+  'tx-turn-end-gap': '16px',
+  // The room a quiet row (24) holds above and below its 13 px text, and an action button (25) around its 16 px glyph, in whole pixels: the turn-end gap is
+  // counted from the ink, and a half pixel in a padding made the list drift while a group opened.
+  'tx-quiet-room': '5px',
+  'tx-action-room': '4px',
+  // A user bubble right after another one (no measured value, ours): 7, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
   // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
-  'tx-user-gap': '10px',
+  'tx-user-gap': '7px',
   'tx-note-line': '14px',
   'tx-note-gap': '4px',
   // Space before a chip's thumbnail, so the picture sits inside the chip's fill and not on its edge.
@@ -148,21 +193,22 @@ const SIZES = Object.freeze({
   // Inline code, in em of the text around it. The page refits it to the editor's font (code-size.js: 0.87 of the body x-height, at most 0.87em); this is
   // the value until then.
   'tx-inline-code-size': '0.84em',
-  'tx-code-line': '16px',
-  // A fenced code block (ours, owner 2026-12-23: the look of common chat apps): a line pitch of 1.55 of the code size, the padding of its text, and
-  // the header row with the language and the buttons. The tool rows and diffs keep `tx-code-line`.
-  'tx-fence-line': '19px',
+  // The one mono line (docs/ui-standard.md section 1, owner 2026-12-25: mono must be consistent everywhere): the body's ratio (20 / 14) on the code
+  // size, for fenced blocks, tool rows, diffs, source views, data cells, cards, command views and Report Issue alike. Replaces 16 (tool rows) and 19 (fences).
+  'tx-code-line': '18px',
+  // A fenced code block (ours, owner 2026-12-23: the look of common chat apps): the padding of its text and the header row with the language and the buttons.
   'tx-fence-pad-x': '12px',
-  'tx-fence-pad-y': '10px',
-  'tx-fence-head': '32px',
+  'tx-fence-pad-y': '8px',
+  // The one header row of every code surface (docs/ui-standard.md section 7): a 24 icon button with 2 above and below.
+  'tx-fence-head': 'calc(var(--familiar-ui-icon-button) + 2 * var(--familiar-ui-space-xs))',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
   'tx-table-radius': '7px',
-  'tx-code-radius': '8px',
+  'tx-code-radius': 'var(--familiar-ui-radius)',
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
-  'tx-cell-pad-y': '4px',
+  'tx-cell-pad-y': '3px',
   'tx-cell-min-width': '3ch',
   'tx-cell-path-width': '20ch',
   // Inline code chip, N-84 (spec-diff3): 3.9 CSS px from the fill edge to the glyph ink on both sides; with the 1 px border and the glyph's side bearing that is 2 of padding,
@@ -175,15 +221,15 @@ const SIZES = Object.freeze({
   'tx-chip-line': '0',
   // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
   'tx-chip-gap': '-1px',
-  'tx-chip-radius': '4px',
+  'tx-chip-radius': 'var(--familiar-ui-control-radius)',
   // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
-  'tx-mention-radius': '4px',
+  'tx-mention-radius': 'var(--familiar-ui-control-radius)',
   'tx-mention-pad-x': '4px',
   // 1.3 above and below the text's content area (14 high) gives the measured 16.7; an inline box's vertical padding does not move the lines.
   'tx-mention-pad-y': '1.3px',
   // Inline code chip height (LC-040), the th row of a table (LC-268: 27.2 high), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
-  'tx-th-pad-y': '3.4px',
+  'tx-th-pad-y': '2.4px',
   'tx-bubble-max': '85%',
   // 20, 17 and 15 on the 14 px body (UI overhaul).
   'tx-heading-xl': '1.43em',
@@ -206,8 +252,9 @@ const SIZES = Object.freeze({
   'dock-floor': '125px',
   'hdr-layer': '4',
   'dock-layer': '3',
-  'tx-table-after-gap': '12px',
-  'tx-group-height': '29px',
+  'tx-table-after-gap': '8px',
+  // Quiet rows (2026-12-25): a group header, a tool row and an agent row are each one click target high (target-min), so a run of rows keeps close to the text pitch.
+  'tx-group-height': '24px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
   'tx-group-rows-gap': '1px',
@@ -218,8 +265,8 @@ const SIZES = Object.freeze({
   'tx-chevron-gap': '6px',
   'tx-chevron-gap-text': '10px',
   'tx-chevron-inset': '4px',
-  'tx-row-pitch': '31px',
-  'tx-agent-pitch': '25.6px',
+  'tx-row-pitch': '24px',
+  'tx-agent-pitch': '24px',
   'tx-agent-mark': '12px',
   'tx-dot': '8px',
   'tx-dot-center': '22.6px',
@@ -244,8 +291,9 @@ const SIZES = Object.freeze({
   // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
   'tx-action-gap': '3px',
   'tx-time-gap': '9px',
-  // The row under a user bubble (Rewind, time): a 16 px glyph and 2 px of room each side, its room always reserved (owner, 2026-12-23).
-  'tx-user-row': '20px',
+  // The row under a user bubble (the time; Rewind moved beside the bubble), its room always reserved (owner, 2026-12-23): one line of the 11 px time,
+  // 12 since 2026-12-25 so the bubble sits close to its reply.
+  'tx-user-row': '12px',
   // LC-240: at the end of the scroll the last reply's glyph centre is 61 above the composer top; the end clear of 45 gives 12.5 + 45 = 57.5, so the row adds 3.5.
   'tx-action-end-extra': '3.5px',
   // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text.
@@ -270,8 +318,7 @@ const SIZES = Object.freeze({
   'tx-working-elapsed-slot': '8ch',
   'tx-working-dot': '4px',
   'tx-working-dot-dim': '0.5',
-  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text, 10 above and below.
-  'tx-system-pad': '10px',
+  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text; a notice, the working line and the compacting row are quiet rows (tx-group-gap above them).
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
@@ -288,7 +335,7 @@ const SIZES = Object.freeze({
   'pop-width': '520px',
   'pop-margin': '8px',
   'pop-gap': '4px',
-  'todo-pop-pad': '8px',
+  'todo-pop-pad': 'var(--familiar-ui-row-inset)',
   'todo-mark-dot': '6px',
   'todo-mark-dot-inset': '3px',
   'tx-todo-row': '22px',
@@ -301,8 +348,9 @@ const SIZES = Object.freeze({
   'history-search-height': '41px',
   'history-pad': '4px',
   'history-gap': '8px',
-  'history-radius': '10px',
-  'history-row-radius': '5px',
+  // Every popover and dialog of the panel has the standard's surface and row radius (docs/ui-standard.md section 3).
+  'history-radius': 'var(--familiar-ui-radius)',
+  'history-row-radius': 'var(--familiar-ui-control-radius)',
   'history-shadow': '0 4px 16px',
   // The floating surfaces that lie over the text (the selection toolbar, the inline notice, the copy menu): a tight contact shadow under a wide
   // soft one, so they read as lifted off the page and not as one more box in it (ours).
@@ -311,6 +359,15 @@ const SIZES = Object.freeze({
   // A dark theme's shadow barely shows on a dark page, so there the fill keeps this share of the widget colour and takes the rest from the text
   // colour: one step lighter than the page (Dark Modern: #202020 to #353535). A light page shows the shadow and keeps the plain widget colour.
   'float-keep': '88%',
+  // The soft edge (owner, 2026-12-24): the composer box, the pinned prompt and the floating surfaces over the text draw a hairline of Familiar's
+  // orange (the activity colour) at this share, the rest transparent; the box takes the stronger share while it has focus. High contrast keeps the
+  // solid theme border.
+  'edge-rest-share': '30%',
+  'edge-focus-share': '55%',
+  // The pinned prompt is frosted glass: its fill keeps this share of the bubble colour and the text that scrolls under it shows through, blurred by
+  // this radius, so the bubble's own text stays readable (bottom-edge.test.js measures its contrast over the text below). Opaque in high contrast.
+  'frost-keep': '78%',
+  'frost-blur': '10px',
   // A row of the session menu: 7 above and below its line, 32 high as every menu row.
   'menu-row-pad-y': '7px',
   // The empty and failed states of the transcript: their title a step above the body.
@@ -337,7 +394,7 @@ const SIZES = Object.freeze({
   // The plan review tab: padding, gaps, corner, the comments column and the plan's line length.
   'pln-pad': '16px',
   'pln-gap': '8px',
-  'pln-radius': '6px',
+  'pln-radius': 'var(--familiar-ui-control-radius)',
   'pln-side-width': '18rem',
   'pln-measure': '76ch',
 });
@@ -396,11 +453,15 @@ const COLOURS = Object.freeze({
   'ref-muted': 'var(--vscode-input-placeholderForeground)',
   // Toggled-on glyph (LC-026): the accent colour; contract names no variable, a link colour keeps contrast in every theme.
   accent: 'var(--vscode-textLink-foreground)',
-  // The buttons of the Report Issue dialog: the theme's own primary and secondary button.
-  'rpt-button-bg': 'var(--vscode-button-secondaryBackground)',
-  'rpt-button-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
-  'rpt-primary-bg': 'var(--vscode-button-background)',
-  'rpt-primary-fg': 'var(--vscode-button-foreground)',
+  // The one text button of docs/ui-standard.md section 4 (`.ui-btn`, `.ui-btn-primary`): the theme's own secondary and primary button.
+  'ui-btn-bg': 'var(--vscode-button-secondaryBackground)',
+  'ui-btn-fg': 'var(--vscode-button-secondaryForeground, var(--vscode-foreground))',
+  'ui-btn-hover': 'var(--vscode-button-secondaryHoverBackground)',
+  // The edge of a secondary button: the widget edge, as the Report Issue and Bookmarks buttons drew it.
+  'ui-btn-border': 'var(--vscode-editorWidget-border)',
+  'ui-btn-primary-bg': 'var(--vscode-button-background)',
+  'ui-btn-primary-fg': 'var(--vscode-button-foreground)',
+  'ui-btn-primary-hover': 'var(--vscode-button-hoverBackground)',
   'rpt-contrast': 'var(--vscode-contrastBorder, var(--vscode-button-background))',
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours
@@ -613,6 +674,7 @@ const FIXED = Object.freeze({
     'agt-divider': '#2E2F30',
     'done-ink': '#5FB983', // a done state of a reply action (bookmarked, copied): the same green as a finished agent
     'cmp-pie': '#8B6CF0',
+    'cmp-busy': '#F27B21',
     'agt-idle': '#8B6CF0',
     'agt-running': '#F27B21',
     'agt-input': '#EBC000',
@@ -625,7 +687,6 @@ const FIXED = Object.freeze({
     'agt-button-border': '#3B3C3D',
     'agt-button-ink': '#CCCCCC',
     'agt-underline': '#838383',
-    'agt-scroll-thumb': '#767676',
   }),
   // The same for the light kind.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
@@ -661,6 +722,7 @@ const FIXED = Object.freeze({
     activity: '#BA6C00',
     'crd-accent': '#8A6D00',
     'cmp-pie': '#6A45D9',
+    'cmp-busy': '#B85A00',
     'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8A6D00', 'agt-done': '#1E7A32', 'agt-killed': '#C62828', 'agt-archived': '#6B6B6B',
     'inline-code-text': '#880E4F', // Material pink 900: over 7:1 on the chip tint
     'path-ink': '#004D40', // Material teal 900: over 7:1 on the chip tint
@@ -671,6 +733,7 @@ const FIXED = Object.freeze({
   'body.vscode-high-contrast:not(.vscode-high-contrast-light)': Object.freeze({
     // The context pie is the idle purple here too (docs/status-icons.md: the dark value, and in the light kind the light one).
     'cmp-pie': '#8B6CF0',
+    'cmp-busy': '#F27B21',
     'inline-code-text': '#F8BBD0', // Material pink 100
     'path-ink': '#A7FFEB', // Material teal A100
     'url-ink': '#90CAF9', // Material blue 200
@@ -687,6 +750,7 @@ const FIXED = Object.freeze({
   'body.vscode-high-contrast-light': Object.freeze({
     // The context pie is the idle purple here too (docs/status-icons.md: the dark value, and in the light kind the light one).
     'cmp-pie': '#6A45D9',
+    'cmp-busy': '#B85A00',
     'inline-code-text': '#880E4F', // Material pink 900
     'path-ink': '#004D40', // Material teal 900
     'url-ink': '#0D47A1', // Material blue 900

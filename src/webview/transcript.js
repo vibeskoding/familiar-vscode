@@ -15,6 +15,7 @@ const { liveTail } = require('./live-tail');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { createLinkGesture } = require('./link-gesture');
+const { createLinkCopy } = require('./link-copy');
 const { mountClickFocus } = require('./click-focus');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
@@ -41,6 +42,7 @@ const { safeUrl } = require('../core/panel-links');
 const { watchCodeSize } = require('./code-size');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
+const lineHeight = require('../core/line-height');
 const foldText = require('../core/chat-fold');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
@@ -61,6 +63,8 @@ const PINNED_PARTS = 2;
 /** How long a bubble that is Sent waits for its transcript message before it goes by itself; a command may leave no message at all. */
 const SENT_HOLD_MS = 10000;
 const COMMAND_HOLD_MS = 1500;
+/** A command the CLI ran and keeps no record of: its bubble says so this long, then goes (nothing in the transcript will replace it). */
+const UNRECORDED_HOLD_MS = 6000;
 /** How long a message that was jumped to stays highlighted (about 1.5 s), the name of its word highlight, the gap kept under the pinned bar and how many frames a jump waits for the item. */
 const JUMP_MS = 1500;
 const HIT_HIGHLIGHT = 'familiar-hit';
@@ -97,7 +101,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   mountClickFocus({ composerId: 'cmp-text', scrollerId: 'tx-scroller', signal: filesAbort.signal });
   const files = createFileLinks({ post, t, root, hint: gesture.hint });
   files.listen(filesAbort.signal);
-  const codeBlocks = createCodeBlocks({ post, t, pinned: el.pinned, scroller: el.scroller });
+  const codeBlocks = createCodeBlocks({ post, t, pinned: el.pinned, scroller: el.scroller, header: byId('header') });
   codeBlocks.listen(filesAbort.signal);
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
@@ -158,6 +162,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const renderMarkdown = (source) => markdown(source);
   const copier = createCopier({ t, clip: (text) => post('transcript.clip', { text }), announce: (text) => { live.textContent = text; } });
   /** A clipboard write that no button waits for: its answer is taken off the queue all the same. */
+  // A web address or a found path has a Copy link button while the pointer or the focus is on it (link-copy.js).
+  createLinkCopy({ t, copier, root, where: () => files.where() }).listen(filesAbort.signal);
   const clipQuietly = (text, done = () => {}) => copier.request(undefined, () => post('transcript.clip', { text }), done);
   /** The Markdown of the reply whose row holds `button`, when the page holds it all (a user message and an over-large reply do not). */
   const replyOf = (button) => {
@@ -227,6 +233,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
    */
   function fitBubble(node) {
     fitQuotes(node);
+    fitNotice(node);
     const bubble = node.querySelector('.bubble');
     const text = bubble && bubble.querySelector('.bubble-text');
     if (!text) return;
@@ -239,6 +246,23 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!many) bubble.classList.remove('expanded');
     const chev = bubble.querySelector('.bubble-chev');
     if (chev) chev.hidden = !many;
+  }
+
+  /**
+   * A notice is one line: when its text does not fit (an ellipsis), the line and its chevron open it; one that fits and has no detail has neither.
+   * An open notice keeps its chevron to close. O(1) per notice: one width read.
+   */
+  function fitNotice(node) {
+    if (!node.classList.contains('notice') && !node.classList.contains('one-line')) return;
+    if (node.hasAttribute('data-detail') || node.classList.contains('open')) return;
+    const toggle = node.querySelector('.notice-toggle');
+    if (!toggle) return;
+    const cut = [...node.querySelectorAll('.note-text')].some((text) => text.scrollWidth > text.clientWidth + 1);
+    toggle.hidden = !cut;
+    const line = node.querySelector('.notice-line');
+    if (!line) return;
+    if (cut) line.dataset.act = 'notice';
+    else delete line.dataset.act;
   }
 
   /** What the reader opened by a change of the drawn nodes alone is opened again on a fresh copy of the item, then its bubble is fitted. */
@@ -502,9 +526,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   /**
    * The reply being written, above the held messages and the working line. It is drawn from the session's screen until the transcript
-   * holds it; an empty text removes it.
+   * holds it; an empty text removes it. `held`: the text stops before a table still being written, which a quiet line under it says.
    */
-  function setPreview(text) {
+  function setPreview(text, held = false) {
     let node = tail.querySelector('.tx-live');
     if (drawing && (!text || drawing.box !== node)) {
       drawing.dispose();
@@ -520,6 +544,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       }
       drawing = drawing || liveTail(node, followPreview);
       drawing.show(text);
+      if (held) node.dataset.held = t('trn.live.table');
+      else delete node.dataset.held;
     }
     followPreview();
   }
@@ -557,6 +583,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!copyReady()) return;
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
+    else if (state === 'unrecorded') line.textContent = t('trn.send.unrecorded');
     else if (state === 'failed') {
       line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
         h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
@@ -579,11 +606,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       return;
     }
     // Sent is not the moment to go: the bubble stays, its line cleared, until the transcript message that replaces it is drawn (`settled`).
-    if (state === 'sent') {
+    // Unrecorded has no such message: its line says so for a moment, then the bubble goes.
+    if (state === 'sent' || state === 'unrecorded') {
       if (!bubble) return;
       bubble.dataset.state = state;
       paintLine(bubble, clientId, state);
-      if (!sentTimers.has(clientId)) sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS));
+      const hold = state === 'unrecorded' ? UNRECORDED_HOLD_MS : /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS;
+      if (state === 'unrecorded' || !sentTimers.has(clientId)) {
+        clearTimeout(sentTimers.get(clientId));
+        sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), hold));
+      }
       return;
     }
     const created = !bubble;
@@ -757,6 +789,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
+    // The chat line height changed: the scaled tokens go on the root, over the stylesheet's (the default clears them); the list measures again.
+    'panel.lineHeight': (msg) => {
+      const root = document.documentElement.style;
+      const values = lineHeight.lineTokens(msg.percent / 100);
+      for (const name of lineHeight.SCALED) root.removeProperty(`--familiar-${name}`);
+      for (const [name, value] of Object.entries(values)) root.setProperty(`--familiar-${name}`, value);
+      list.refreshAll();
+    },
     'file.paths': (msg) => {
       gesture.setMultiCursor(msg.multiCursor);
       files.setPaths(msg);
@@ -794,7 +834,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
       settleDeliveries(msg.settled);
-      setPreview(msg.preview || '');
+      setPreview(msg.preview || '', msg.previewHeld === true);
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -817,7 +857,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       // In the same task as the records are drawn: the preview never stands beside its record, nor goes before it.
       if (typeof msg.preview === 'string') {
         list.syncNow();
-        setPreview(msg.preview);
+        setPreview(msg.preview, msg.previewHeld === true);
       }
       settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
@@ -827,7 +867,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (workingNow()) renderWorking();
     },
     'transcript.preview'(msg) {
-      if (typeof msg.text === 'string') setPreview(msg.text);
+      if (typeof msg.text === 'string') setPreview(msg.text, msg.held === true);
     },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
@@ -944,6 +984,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   const commandView = mountCommandView({ root: document.getElementById('panel'), post, t });
   const rewindDialog = mountRewind({ root: document.getElementById('panel'), post, t, announce: (text) => { live.textContent = text; } });
+
+  // Before every other listener (capture): a reader's scroll whose event has not arrived yet counts before any handler of a message follows the end.
+  window.addEventListener('message', () => list.catchUp(), true);
 
   window.addEventListener('message', (event) => {
     const msg = event.data;

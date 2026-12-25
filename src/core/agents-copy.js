@@ -10,9 +10,6 @@ const COPY = Object.freeze({
   'agt.prompt': 'Prompt',
   'agt.calls': 'Tool calls',
   'agt.transcript': 'Open transcript',
-  'agt.stop': 'Stop',
-  'agt.stop.off': 'Stopping one agent is not available in this version',
-  'agt.stop.off.task': 'Stopping one background task is not available in this version', // ours
   'agt.earlier': 'Show earlier agents',
   'agt.close': 'Close Agents', // ours
   'agt.list.aria': 'Agents and background tasks', // ours
@@ -29,7 +26,9 @@ const COPY = Object.freeze({
   'agt.row.aria': '{label}, {state}', // ours
   'agt.exit': 'exit code {n}', // ours
   'agt.last': 'Last: {text}', // ours
-  'agt.terminal': 'Stop it in the terminal', // ours
+  'agt.terminal': 'Stop in terminal', // ours: the one way to stop it, so no dead Stop button stands beside it
+  'agt.terminal.tip': 'Opens the session terminal. Stopping one agent from here is not available yet', // ours
+  'agt.terminal.tip.task': 'Opens the session terminal. Stopping one background task from here is not available yet', // ours
   'agt.prompt.none': 'The prompt is not available', // ours
   'agt.output': 'Output', // ours
   'agt.output.none': 'No output yet', // ours
@@ -64,7 +63,9 @@ const COPY = Object.freeze({
   'agt.summary.finished': '{n} finished', // ours
   'agt.summary.running': '{n} running', // ours
   'agt.report.aria': 'Report of the agent', // ours
-  'agt.no.report': 'The agent has not written a report', // ours
+  'agt.report': 'Report', // ours
+  'agt.report.wait': 'Still working. The report appears here when it ends', // ours
+  'agt.no.report': 'Ended without a report', // ours
   'agt.output.refresh': 'Refresh output', // ours
   'agt.finished': '{label} finished', // ours
   'agt.sub.aria': 'Transcript of the agent', // ours

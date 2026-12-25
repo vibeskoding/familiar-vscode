@@ -133,6 +133,21 @@ test('custom groups list a panel row under its group, Ungrouped by default', asy
   }
 });
 
+test('Remove from Group is offered for a row inside a group only, never under Ungrouped', async () => {
+  const t = window({ settings: { 'familiar.background.groupBy': 'custom' }, globalState: { 'familiar.groups': ['backend'], [`familiar.assign.${sid(2)}`]: 'backend' } });
+  try {
+    t.rows.push(running(1), running(2));
+    const rows = await shownRows(t, 2);
+    const flags = { isWorkspaceTrusted: true, ...SWITCHES, 'familiar.grouping.custom': true };
+    const offered = (name) => commandsFor(rows.find((r) => r.item.session.name === name).item.contextValue, flags).includes('familiar.ungroup');
+    assert.equal(rows.find((r) => r.item.session.name === 'Chat 2').group, 'backend');
+    assert.equal(offered('Chat 2'), true, 'a grouped row');
+    assert.equal(offered('Chat 1'), false, 'an Ungrouped row');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('one row per conversation: the panel row is shown whether the job row is stopped or running', async () => {
   const t = window();
   try {

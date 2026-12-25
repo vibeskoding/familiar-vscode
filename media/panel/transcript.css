@@ -78,51 +78,6 @@
   margin-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
 }
 
-/* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
-.tx-scroller::-webkit-scrollbar,
-.table-scroll::-webkit-scrollbar {
-  width: var(--familiar-scrollbar-width);
-  height: var(--familiar-scrollbar-width);
-}
-
-.tx-scroller::-webkit-scrollbar-button,
-.table-scroll::-webkit-scrollbar-button {
-  display: none;
-}
-
-.tx-scroller::-webkit-scrollbar-thumb,
-.table-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.tx-scroller::-webkit-scrollbar-thumb:hover,
-.table-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
-}
-
-.tx-scroller::-webkit-scrollbar-thumb:active {
-  background: var(--familiar-scrollbar-thumb-active);
-}
-
-.code-body::-webkit-scrollbar {
-  height: var(--familiar-scrollbar-width);
-}
-
-.code-body::-webkit-scrollbar-button,
-.code-body::-webkit-scrollbar-corner {
-  display: none;
-}
-
-.code-body::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-scrollbar-width);
-  background: var(--familiar-scrollbar-thumb);
-}
-
-.code-body::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-scrollbar-thumb-hover);
-}
-
 .tx-scroller:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
@@ -151,9 +106,9 @@
 
 /* Stuck prompt (FC-TRN-16, LC-263 to LC-265): the user's own bubble held at the top, right-aligned on the column, hugging its text up to the
    bubble cap, one line until its chevron opens it (UI overhaul). A zero-height sticky anchor, so showing or hiding it never moves the rows. Only
-   the bubble floats (owner, 2026-12-24): no band and no divider behind it, so the conversation stays in view and scrolls under and beside it; its
-   own fill is opaque and a soft shadow lifts it off the text below. The next prompt's item pushes the wrap out as it arrives, so it is gone when a
-   jump to that prompt lands. */
+   the bubble floats (owner, 2026-12-24): no band and no divider behind it, so the conversation stays in view and scrolls under and beside it; it
+   is frosted glass, the text below softly visible through it, and a soft shadow lifts it off the list. The next prompt's item pushes the wrap out
+   as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
   /* The sticky edge is the scroller's content edge, which the header-height padding already puts under the header. */
@@ -201,18 +156,22 @@
   border: var(--familiar-divider-width) solid;
   border-color: var(--cmp-edge, var(--familiar-widget-border));
   border-radius: var(--familiar-tx-bubble-radius);
-  /* The bubble fill laid over the panel fill, so a translucent theme colour never lets the text below show through. */
-  background: linear-gradient(var(--familiar-bubble-bg), var(--familiar-bubble-bg)), var(--familiar-bg);
+  /* Frosted glass (owner, 2026-12-24): part of the bubble fill, the text that scrolls under it blurred behind. */
+  background: color-mix(in srgb, var(--familiar-bubble-bg) var(--familiar-frost-keep), transparent);
+  backdrop-filter: blur(var(--familiar-frost-blur));
   color: var(--familiar-muted);
   font: inherit;
   font-size: var(--familiar-tx-quiet-size);
   text-align: start;
   cursor: pointer;
-  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
 }
 
-/* High contrast: a theme there has no shadow colour; the border alone is the bubble's edge. */
+/* High contrast: a theme there has no shadow colour and wants solid surfaces: the bubble fill laid over the panel fill, so nothing below shows through,
+   no blur, and the border alone is the bubble's edge. */
 body.vscode-high-contrast .pinned-bar {
+  background: linear-gradient(var(--familiar-bubble-bg), var(--familiar-bubble-bg)), var(--familiar-bg);
+  backdrop-filter: none;
   box-shadow: none;
 }
 
@@ -265,26 +224,31 @@ body.vscode-high-contrast .pinned-bar {
 /* ----- user bubble (LC-033, LC-045, LC-046) ----- */
 
 .tx-item.user {
-  --familiar-tx-user-pad: var(--familiar-tx-turn-gap);
+  --familiar-tx-user-pad: var(--familiar-tx-turn-end-gap);
   position: relative;
   padding-top: var(--familiar-tx-user-pad);
 }
 
-/* The 38 is the gap from a reply to a bubble. A sent message already holds the room of its row below its bubble, which is the whole gap to a
-   bubble that follows it (the next one, or the first waiting one: the tail is a sibling of the rows). Waiting bubbles are 10 apart. */
+/* A prompt sits the turn-end gap under what ends the turn before it. A sent message already holds the room of its row below its bubble, which with
+   nothing more is the whole, stacked gap to a bubble that follows it (the next one, or the first waiting one: the tail is a sibling of the rows). Waiting
+   bubbles are tx-user-gap apart. */
 .tx-item.user:not(.pending) + .tx-item.user,
 .tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
-  --familiar-tx-user-pad: var(--familiar-tx-note-gap);
+  --familiar-tx-user-pad: 0px;
 }
 
 .tx-item.user.pending + .tx-item.user {
   --familiar-tx-user-pad: var(--familiar-tx-user-gap);
 }
 
-/* A reply's action row has its own room, so it counts toward the turn gap (LC-038). */
-.tx-item.user.after-actions,
+/* A reply's action row has its own room (LC-038): the turn-end gap is counted from its glyphs, whose button holds room around them. */
+.tx-item.user.after-actions {
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-action-room));
+}
+
+/* The newest reply's row always shows and holds its end room (action-end-extra) too. */
 .tx-spacer:has(.tx-rows > .tx-item.reply.acted:last-child) ~ .tx-tail > .tx-item.pending:first-child {
-  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-gap) - var(--familiar-tx-action-gap) - var(--familiar-tx-action-pitch));
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-action-room) - var(--familiar-tx-action-end-extra));
 }
 
 .tx-item.reply {
@@ -634,6 +598,14 @@ body.vscode-high-contrast .pinned-bar {
   margin-top: 0;
 }
 
+/* A table the screen still draws is not shown half made: one quiet line stands for it (screen-tables.js). */
+.tx-live[data-held]::after {
+  content: attr(data-held);
+  display: block;
+  margin-top: var(--familiar-tx-para-gap);
+  color: var(--familiar-muted);
+}
+
 .md > :first-child {
   margin-top: 0;
 }
@@ -852,7 +824,7 @@ body.vscode-high-contrast .pinned-bar {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-/* ----- code surfaces (size from --familiar-tx-code-size, pitch fixed at 16; a fenced block has its own, --familiar-tx-fence-line) ----- */
+/* ----- code surfaces (one mono size and line: --familiar-tx-code-size on --familiar-tx-code-line, docs/ui-standard.md) ----- */
 
 .code-text,
 .md code,
@@ -902,21 +874,26 @@ code.inline {
   margin: 0;
 }
 
+/* One box for every code surface (docs/ui-standard.md section 7): fenced blocks, documents, drawn formats and tool bodies share the radius, the
+   edge and the fill; fenced blocks and drawn formats share one header row with the label at the left and the actions at the right. */
 figure.code,
-figure.doc {
+figure.doc,
+figure.rnd {
   margin-inline: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-code-radius);
   background: var(--familiar-code-bg);
 }
 
-.code-head {
+.code-head,
+figure.rnd > .rnd-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--familiar-tx-chip-pad-x);
+  box-sizing: border-box;
   min-height: var(--familiar-tx-fence-head);
-  padding-inline: var(--familiar-tx-fence-pad-x) var(--familiar-tx-chip-pad-x);
+  padding-inline: var(--familiar-tx-fence-pad-x) var(--familiar-ui-space-m);
   border-bottom: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
   /* A light wash of the text colour sets the header apart; the fills under it are opaque, so a translucent theme colour never lets the code show through. */
@@ -936,7 +913,7 @@ figure.code .code-body code,
 figure.doc .code-body,
 figure.doc .code-body code {
   color: var(--familiar-code-text);
-  line-height: var(--familiar-tx-fence-line);
+  line-height: var(--familiar-tx-code-line);
 }
 
 .code-body:focus-visible {
@@ -966,7 +943,17 @@ figure.doc[data-tall] .code-head {
 .code-actions {
   display: flex;
   flex: none;
+  gap: var(--familiar-ui-space-s);
   margin-inline-start: auto;
+}
+
+/* The actions of a code surface are icon buttons of the standard: 24 square, a 16 glyph, 4 rounded, 4 apart. */
+.code-actions > .icon-button,
+figure.rnd > .rnd-actions > .icon-button,
+.table-tools > .icon-button {
+  width: var(--familiar-ui-icon-button);
+  height: var(--familiar-ui-icon-button);
+  border-radius: var(--familiar-ui-control-radius);
 }
 
 .code-wrap[aria-pressed='true'] {
@@ -1013,7 +1000,9 @@ figure.doc[data-view='source'] > .doc-preview {
   display: none;
 }
 
-.icon-button {
+/* The transcript's action button, at the action pitch. A title row's close (.ui-icon-button, panel.css UI primitives) keeps its 24 px: the
+   :where() adds no specificity, so every rule that sized .icon-button before still does. */
+.icon-button:where(:not(.ui-icon-button)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1384,9 +1373,50 @@ button[data-act$='copy'][data-state='fade'] svg {
 
 /* ----- tool-call group (LC-140 to LC-144, LC-200 to LC-206) ----- */
 
-/* A group sits close to what it follows: its own row is 29 high around one quiet line. */
-.tx-item.group {
+/* A quiet row (a group, a notice) sits close to what it follows: its own row is one target high around one quiet line, so the group gap shows the
+   same space between its text and the text around it as the paragraph gap does between two paragraphs. Quiet rows in a run follow each other on
+   the row pitch. */
+.tx-item.group,
+.tx-item.notice,
+.tx-item.note {
   padding-top: var(--familiar-tx-group-gap);
+}
+
+/* The working line and the compaction row are quiet rows too: one target high, the group gap above, nothing below. */
+.working,
+.compacting-row {
+  box-sizing: content-box;
+  min-height: var(--familiar-tx-row-pitch);
+  padding-block: var(--familiar-tx-group-gap) 0;
+}
+
+.tx-item:is(.group, .notice, .note) + .tx-item:is(.group, .notice, .note),
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .working:first-child,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .compacting-row:first-child {
+  padding-top: 0;
+}
+
+.tx-item:is(.group, .notice, .note) + .tx-item.reply,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .tx-live:first-child {
+  padding-top: var(--familiar-tx-group-gap);
+}
+
+/* Prompt to answer and quiet row to the next prompt: the turn-end gap from the ink. The prompt's time row and a quiet row's room around its 13 px
+   text count toward it; the half leading of a body line is (20 - 14) / 2. */
+.tx-item.user + .tx-item.reply,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-live:first-child {
+  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - (var(--familiar-tx-body-line) - var(--familiar-chat-font-size)) / 2));
+}
+
+.tx-item.user + .tx-item:is(.group, .notice, .note),
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .working:first-child,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .compacting-row:first-child {
+  padding-top: max(0px, calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-user-row) - var(--familiar-tx-quiet-room)));
+}
+
+.tx-item:is(.group, .notice, .note) + .tx-item.user,
+.tx-spacer:has(.tx-rows > .tx-item:is(.group, .notice, .note):last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-quiet-room));
 }
 
 .group-head {
@@ -1519,7 +1549,7 @@ span.del {
   display: none;
 }
 
-/* A finished open group: header centre to first row centre 31.0 (LC-201); a running one with agent rows gets 27.4 from the row pitch (LC-140). */
+/* A finished open group: header centre to first row centre 25, one row pitch and the rows gap (LC-201 measured 31.0 on the looser scale before 2026-12-25). */
 .tx-item.group[data-state="done"] .group-head {
   margin-block-end: var(--familiar-tx-group-rows-gap);
 }
@@ -1540,7 +1570,7 @@ span.del {
   position: relative;
 }
 
-/* A running agent or background command: a disc with a lighter halo, 12 across, on a tighter pitch, 25.6 (LC-142). */
+/* A running agent or background command: a disc with a lighter halo, 12 across, on the agent pitch (LC-142 measured 25.6 on the looser scale). */
 .row[data-kind="agent"] .row-line,
 .row[data-state="running"][data-bg] .row-line {
   min-height: var(--familiar-tx-agent-pitch);
@@ -1728,13 +1758,14 @@ span.del {
 
 /* ----- bodies of rows (LC-206 to LC-214) ----- */
 
+/* A tool body is a code box of the standard: the radius, edge and fill of a fenced block, its text 8 and 12 in. */
 .block {
   box-sizing: border-box;
   margin: 0 0 0 var(--familiar-tx-label-start);
-  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-card-border);
-  border-radius: var(--familiar-tx-block-radius);
-  background: var(--familiar-card-bg);
+  padding: var(--familiar-tx-fence-pad-y) var(--familiar-tx-fence-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-radius: var(--familiar-tx-code-radius);
+  background: var(--familiar-code-bg);
   overflow: hidden;
 }
 
@@ -1742,8 +1773,7 @@ span.del {
   margin-block-end: var(--familiar-tx-block-gap);
 }
 
-.block.msg,
-.block.diff {
+.block.msg {
   background: var(--familiar-msg-bg);
 }
 
@@ -1962,15 +1992,19 @@ span.del {
   display: flex;
   align-items: center;
   gap: var(--familiar-tx-chip-pad-x);
+  box-sizing: content-box;
   min-height: var(--familiar-tx-group-height);
-  padding-top: var(--familiar-tx-leadin-gap);
   color: var(--familiar-muted);
 }
 
+.user-unread {
+  padding-top: var(--familiar-tx-group-gap);
+}
+
 /* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
-   10 above and below, at the column left; the status word is plain muted text (an error colour when it failed), the detail folds under it. */
+   a quiet row at the column left (its room above is the group's, see there); the status word is plain muted text (an error colour when it failed),
+   the detail folds under it. */
 .tx-item.notice {
-  padding-block: var(--familiar-tx-system-pad);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
 }
@@ -1978,12 +2012,36 @@ span.del {
 .notice-line {
   display: flex;
   align-items: center;
+  min-height: var(--familiar-tx-row-pitch);
   gap: var(--familiar-tx-system-gap);
 }
 
 .notice-line .icon {
   width: var(--familiar-tx-system-glyph);
   height: var(--familiar-tx-system-glyph);
+}
+
+/* One line, cut with an ellipsis; the chevron shows the whole text (owner, 2026-12-25). Open, the text wraps and stays selectable. */
+.tx-item:is(.notice, .one-line) .note-text {
+  flex: 0 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tx-item:is(.notice, .one-line).open .note-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tx-item.notice.open .notice-line,
+.tx-item.one-line.open {
+  align-items: flex-start;
+}
+
+/* A failed notice or an error note: the error glyph (an exclamation mark in a triangle) in the theme's error colour. */
+.notice-error {
+  color: var(--familiar-error);
 }
 
 .notice-status {
@@ -2080,14 +2138,30 @@ span.del {
   margin-inline-start: auto;
 }
 
+/* Compact now on a "Prompt is too long" row is an action, not a link: a small button in the theme's secondary colours (owner, 2026-12-24). */
+.tx-item.note .compact-now-button {
+  min-block-size: var(--familiar-cmp-btn-size);
+  margin-block: 0;
+  padding: 0 var(--familiar-cmp-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
+  font-size: var(--familiar-cmp-small-size);
+  white-space: nowrap;
+}
+
+.tx-item.note .compact-now-button:hover {
+  background: var(--familiar-cmp-row-hover);
+  text-decoration: none;
+}
+
 .working {
   display: flex;
   align-items: center;
   /* Work in progress is quiet like a tool row; the mark's colour carries it. */
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-quiet-size);
-  /* The same room above as between other blocks, whatever stands there (a bubble, a reply, its icons, a tool group, nothing). */
-  padding-block: var(--familiar-tx-block-gap) var(--familiar-tx-working-gap);
 }
 
 .working .verb {
@@ -2236,20 +2310,55 @@ button.shell-label:focus-visible {
   color: var(--familiar-error);
 }
 
-/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's edge in its current
-   colour (panel.css; owner, 2026-12-24: the widget border blended in) and a two-layer shadow, so they never read as part of the table or code under
-   them. A dark page hides a shadow, so there the fill is lifted. A page with no composer keeps the widget edge. */
+/* The floating surfaces that lie over the text (selection toolbar, inline notice, copy menu): a raised fill, the composer box's soft orange edge in
+   its current strength (panel.css; owner, 2026-12-24: the widget border blended in) and a two-layer shadow, so they never read as part of the table
+   or code under them. A dark page hides a shadow, so there the fill is lifted. A page with no composer keeps the widget edge. */
 .tx-selbar,
 .tx-notice,
-.copy-menu {
+.copy-menu,
+.lnc {
   border: var(--familiar-divider-width) solid;
   border-color: var(--cmp-edge, var(--familiar-float-border));
   background: var(--familiar-float-bg);
   box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
 }
 
-body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-menu) {
+body.vscode-dark:not(.vscode-high-contrast) .tx-selbar,
+body.vscode-dark:not(.vscode-high-contrast) .tx-notice,
+body.vscode-dark:not(.vscode-high-contrast) .copy-menu,
+body.vscode-dark:not(.vscode-high-contrast) .lnc {
   background: color-mix(in srgb, var(--familiar-float-bg) var(--familiar-float-keep), var(--familiar-fg));
+}
+
+/* Copy link (src/webview/link-copy.js): the floating surface of the selection toolbar as one icon button at the end of the link it copies. */
+.lnc {
+  position: fixed;
+  top: var(--familiar-lnc-y, 0);
+  left: var(--familiar-lnc-x, 0);
+  z-index: var(--familiar-sel-layer);
+  margin: 0;
+  border-radius: var(--familiar-tx-block-radius);
+  color: var(--familiar-muted);
+}
+
+.lnc[hidden] {
+  display: none;
+}
+
+.lnc:hover {
+  background: color-mix(in srgb, var(--familiar-float-bg) var(--familiar-float-keep), var(--familiar-fg));
+  color: var(--familiar-fg);
+}
+
+.lnc:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+@media (forced-colors: active) {
+  .lnc {
+    border-color: ButtonText;
+  }
 }
 
 .tx-selbar {
@@ -2313,7 +2422,7 @@ body.vscode-dark:not(.vscode-high-contrast) :is(.tx-selbar, .tx-notice, .copy-me
   height: 100%;
   padding: 0 var(--familiar-sel-button-pad);
   border: 0;
-  border-radius: var(--familiar-tx-block-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -2785,9 +2894,6 @@ body.link-mod .code-body .fpath[data-linked] {
   white-space: nowrap;
 }
 
-.compacting-row {
-  padding-block: var(--familiar-tx-system-pad);
-}
 
 /* A huge code block is laid out chunk by chunk, near the view only; a chunk is as wide as its longest line. */
 .code-chunk {

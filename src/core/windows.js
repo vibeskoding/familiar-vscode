@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { isOwnFolder } = require('./util');
+const { isSessionId } = require('./ids');
+const { hasUnsafe, isNetworkPath, isAbsolute } = require('./path-scan');
 
 const DEFAULT_TTL_MS = 15000;
 const FUTURE_SLACK_MS = 5000;
@@ -22,6 +24,24 @@ const FILE_NAME = /^(\d{1,10})\.json$/;
 const TEMP_FILE = /^\.[0-9a-f]{12}\.tmp$/;
 const STALE_LEFTOVER_MS = 10 * 60 * 1000;
 
+/** The longest folder a heartbeat may name; anything longer is not believed. */
+const MAX_FOLDER_CHARS = 1024;
+/** C0 and C1 controls, DEL and the two Unicode line separators. */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+
+/**
+ * The one check of a folder that a window names in the registry: `folder` normalised when it is a plain local absolute path, else undefined.
+ * A non-empty string of at most MAX_FOLDER_CHARS, no control or line-separator character, no network share or device path, no unsafe
+ * character (path-scan.js), and already in normal form (a trailing separator aside). The registry reads a heartbeat with it and
+ * notice-owner.js `safeFolder` checks a folder with it before it opens one, so the two never disagree. O(length of the folder).
+ */
+function plainLocalFolder(folder) {
+  if (typeof folder !== 'string' || !folder || folder.length > MAX_FOLDER_CHARS || CONTROL.test(folder)) return undefined;
+  if (isNetworkPath(folder) || !isAbsolute(folder) || hasUnsafe(folder)) return undefined;
+  const clean = path.normalize(folder);
+  return clean === folder || `${clean}${path.sep}` === folder ? clean : undefined;
+}
+
 /** The writer's poll interval when it is a finite number of 1 s to 1 h; anything else counts as absent. */
 function validInterval(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= MIN_INTERVAL_MS && value <= MAX_INTERVAL_MS ? value : undefined;
@@ -31,6 +51,19 @@ function validInterval(value) {
  * The entry `{ pid, startKey, at[, intervalMs] }`, or undefined when `e` is not a valid heartbeat at `now`. A heartbeat
  * expires after `max(ttlMs, 3 x its own intervalMs)`: a window that polls rarely is not declared dead after a few seconds.
  */
+/**
+ * What a window may say about itself besides being alive: the sessions it has a chat tab of (session ids, ids.js), whether it has the focus,
+ * its first folder (a plain local absolute path, plainLocalFolder above). O(sessions + folder).
+ */
+const MAX_SESSIONS = 30;
+function extrasOf(e) {
+  const out = {};
+  if (Array.isArray(e.sessions) && e.sessions.length <= MAX_SESSIONS && e.sessions.every((s) => typeof s === 'string' && isSessionId(s))) out.sessions = e.sessions;
+  if (typeof e.focused === 'boolean') out.focused = e.focused;
+  if (plainLocalFolder(e.folder) !== undefined) out.folder = e.folder;
+  return out;
+}
+
 function validWindow(e, now, ttlMs) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return undefined;
   if (!Number.isSafeInteger(e.pid) || e.pid < 2) return undefined;
@@ -38,7 +71,8 @@ function validWindow(e, now, ttlMs) {
   const intervalMs = validInterval(e.intervalMs);
   const lifetime = Math.max(ttlMs, MISSED_BEATS * (intervalMs || 0));
   if (typeof e.at !== 'number' || !Number.isFinite(e.at) || e.at <= now - lifetime || e.at > now + FUTURE_SLACK_MS) return undefined;
-  return intervalMs === undefined ? { pid: e.pid, startKey: e.startKey, at: e.at } : { pid: e.pid, startKey: e.startKey, at: e.at, intervalMs };
+  const base = intervalMs === undefined ? { pid: e.pid, startKey: e.startKey, at: e.at } : { pid: e.pid, startKey: e.startKey, at: e.at, intervalMs };
+  return { ...base, ...extrasOf(e) };
 }
 
 /** A heartbeat from its JSON text: the valid, unexpired entry, else undefined. Errors never carry the input. */
@@ -78,9 +112,9 @@ class WindowRegistry {
    * `intervalMs` is how often this window beats (it keeps the entry alive for 3 intervals, at least `ttlMs`).
    */
   async beat(info) {
-    const { pid, startKey, intervalMs } = info || {};
+    const { pid, startKey, intervalMs, sessions, focused, folder } = info || {};
     const now = this.clock();
-    const entry = validWindow({ pid, startKey, intervalMs, at: now }, now, this.ttlMs);
+    const entry = validWindow({ pid, startKey, intervalMs, at: now, sessions, focused, folder }, now, this.ttlMs);
     if (!entry) throw new Error('Invalid window entry');
     await fs.promises.mkdir(this.dir, { recursive: true, mode: DIR_MODE });
     if (!await isOwnFolder(this.dir)) throw Object.assign(new Error('The window folder is a link or not yours; it is not used'), { code: 'EUNSAFEFOLDER' });
@@ -144,4 +178,4 @@ class WindowRegistry {
   }
 }
 
-module.exports = { WindowRegistry, parseWindow, parseWindows, DEFAULT_TTL_MS };
+module.exports = { WindowRegistry, parseWindow, parseWindows, plainLocalFolder, DEFAULT_TTL_MS, MAX_FOLDER_CHARS };

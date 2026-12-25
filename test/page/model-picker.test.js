@@ -123,6 +123,78 @@ test('step 1 lists Default and the families with description and price; the curr
   }
 });
 
+/** A mouse click on a footer button: a click with a pointer count, as a real click has (a key press on a button clicks with none). */
+const mouseClick = (page, id) => page.evaluate(`document.getElementById('${id}').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })), true`);
+/** The look of the highlighted row of the open picker once its hover fade has ended: its fill, edge and outline, and the open popover's key state. */
+const highlighted = (page, sel = '[aria-selected="true"]') => page.evaluate(`(async () => { const r = document.querySelector('#cmp-pop ${sel}'); await Promise.all(r.getAnimations().map((a) => a.finished.catch(() => undefined))); const s = getComputedStyle(r); return { id: r.id, bg: s.backgroundColor, rail: s.boxShadow, outline: s.outlineStyle, keys: document.getElementById('cmp-pop').dataset.keys || '', check: Boolean(r.querySelector('use[href="#ci-check"]')) }; })()`);
+const CLEAR = 'rgba(0, 0, 0, 0)';
+
+test('owner 2026-12-24: the check alone marks the current model, centred on its two lines, with "Currently ..." small and muted on the title line; no highlight after a mouse open, a hover still shows, the focus shows once the keys move', { skip }, async () => {
+  for (const width of [320, 900]) {
+    const page = await open(width);
+    try {
+      await mouseClick(page, 'cmp-model');
+      await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"model\"] .cmp-model-row')", { what: 'the picker' });
+      assert.deepEqual(await highlighted(page), { id: 'cmp-opt-model-sonnet', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true }, `${width}: the current row is highlighted for the keys but shows nothing`);
+      const g = await page.evaluate(`(() => {
+        const row = document.querySelector('#cmp-pop .cmp-model-row[data-current]'); const r = row.getBoundingClientRect(); const c = row.querySelector('svg').getBoundingClientRect();
+        const name = row.querySelector('.cmp-model-name'); const now = row.querySelector('.cmp-model-now'); const hint = row.querySelector('.cmp-model-hint');
+        const n = name.getBoundingClientRect(); const w = now.getBoundingClientRect(); const h = hint.getBoundingClientRect();
+        const other = document.querySelector('#cmp-pop .cmp-model-row:not([data-current]) .cmp-model-name');
+        return { mid: (c.top + c.bottom) / 2 - (r.top + r.bottom) / 2, inTitle: now.parentElement.className, nowRight: w.left - n.right, nowAbove: h.top - w.bottom, nowSize: parseFloat(getComputedStyle(now).fontSize), nameSize: parseFloat(getComputedStyle(name).fontSize),
+          nowColour: getComputedStyle(now).color, hintColour: getComputedStyle(hint).color, weight: getComputedStyle(name).fontWeight, otherWeight: getComputedStyle(other).fontWeight, over: document.getElementById('cmp-pop').scrollWidth - document.getElementById('cmp-pop').clientWidth };
+      })()`);
+      assert.ok(Math.abs(g.mid) <= 1, `${width}: the check sits at the row's vertical middle (${g.mid})`);
+      assert.equal(g.inTitle, 'cmp-model-title', 'the session model is part of the title line');
+      assert.ok(g.nowRight > 0 && g.nowAbove >= -0.5, `${width}: right of the name, above the description (${g.nowRight}, ${g.nowAbove})`);
+      assert.ok(g.nowSize < g.nameSize, `smaller than the title (${g.nowSize} < ${g.nameSize})`);
+      assert.equal(g.nowColour, g.hintColour, 'muted like the description');
+      assert.equal(g.weight, g.otherWeight, 'the name of the current model is not bolder than the others');
+      assert.equal(g.over, 0, `${width}: nothing scrolls sideways`);
+      await shot(page, `picker-current-${width}`);
+      // A hover still shows: a real pointer over the current row.
+      const at = await page.evaluate("(() => { const r = document.querySelector('#cmp-pop .cmp-model-row[data-current]').getBoundingClientRect(); return { x: r.left + 20, y: r.top + 5 }; })()");
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      assert.notEqual((await highlighted(page, '.cmp-model-row[data-current]')).bg, CLEAR, 'a hover fills the row');
+      await key(page, 'Escape');
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+      // A key open (Enter on the chip clicks it with no pointer count) shows nothing either; the focus shows once the keys move (owner, 2026-12-25).
+      await page.evaluate("document.getElementById('cmp-model').click(), true");
+      assert.deepEqual(await highlighted(page), { id: 'cmp-opt-model-sonnet', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true }, `${width}: no highlight on a key open`);
+      await key(page, 'Shift');
+      assert.equal((await highlighted(page)).keys, '', 'a key that does not move shows nothing');
+      await key(page, 'ArrowDown');
+      const k = await highlighted(page);
+      assert.deepEqual([k.id, k.keys, k.outline, k.bg !== CLEAR], ['cmp-opt-model-haiku', 'true', 'solid', true], 'an arrow key shows the focus ring and the fill on the row it moved to');
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('owner 2026-12-24: the mode and cache lifetime pickers follow the same rule: the check marks the current choice, nothing else after a mouse open; the keys show the focus', { skip }, async () => {
+  const page = await open(400, 800, { ttlSetting: '1h' });
+  try {
+    await mouseClick(page, 'cmp-mode');
+    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"mode\"] .cmp-row')", { what: 'the mode picker' });
+    assert.deepEqual(await highlighted(page), { id: 'cmp-opt-mode-default', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true });
+    await key(page, 'ArrowDown');
+    const moved = await highlighted(page);
+    assert.equal(moved.keys, 'true');
+    assert.notEqual(moved.bg, CLEAR, 'a key move fills the highlighted row');
+    assert.equal(moved.outline, 'solid');
+    await key(page, 'Escape');
+    await mouseClick(page, 'cmp-clock');
+    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"ttl\"] .cmp-ttl-option')", { what: 'the cache lifetime picker' });
+    assert.deepEqual(await highlighted(page, '.cmp-ttl-option[data-current]'), { id: 'cmp-opt-ttl-1h', bg: CLEAR, rail: 'none', outline: 'none', keys: '', check: true }, 'no fill and no edge on the current lifetime');
+    await key(page, 'ArrowLeft');
+    const ttl = await highlighted(page);
+    assert.deepEqual([ttl.keys, ttl.bg !== CLEAR, ttl.outline], ['true', true, 'solid'], 'the keys show where they are');
+  } finally {
+    await page.close();
+  }
+});
+
 test('a family opens its versions in the same surface (title with a back arrow); the current version is checked, the newest tagged Latest; a version switches and closes', { skip }, async () => {
   const page = await open();
   try {
@@ -459,7 +531,7 @@ test('models that do not parse are rows of their own and type the value the CLI 
 
 // ---------- menu polish (spec-diff3 N-95 to N-99, 2026-12-22) ----------
 
-test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb; N-99: the check mark ends 14.4 from the menu edge', { skip }, async () => {
+test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb; the check mark ends as far from the right edge of the menu as the name starts from the left (owner, 2026-12-25; was N-99, 14.4)', { skip }, async () => {
   const page = await open();
   try {
     await openPicker(page);
@@ -467,8 +539,8 @@ test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb;
     assert.equal(slider.overflow, 'hidden');
     assert.ok(slider.radius >= slider.h / 2 - 0.5, `a pill, not a thin line: radius ${slider.radius}`);
     assert.ok(Math.abs(slider.trackH - 17.8) < 0.3 && Math.abs(slider.fillH - 17.8) < 0.3, `the track and its fill are as high as the pill (${slider.trackH}, ${slider.fillH})`);
-    const edge = await page.evaluate("(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect(); const c = document.querySelector('#cmp-pop .cmp-model-row[data-current] svg').getBoundingClientRect(); return pop.right - c.right; })()");
-    assert.ok(Math.abs(edge - 14.4) <= 1.5, `the check mark ends ${edge} from the right edge (reference 14.4)`);
+    const edge = await page.evaluate("(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect(); const row = document.querySelector('#cmp-pop .cmp-model-row[data-current]'); const c = row.querySelector('svg').getBoundingClientRect(); return { right: pop.right - c.right, left: row.querySelector('.cmp-model-name').getBoundingClientRect().left - pop.left }; })()");
+    assert.ok(Math.abs(edge.right - edge.left) <= 1, `the check mark ends ${edge.right} from the right edge, the name starts ${edge.left} from the left`);
   } finally {
     await page.close();
   }
@@ -523,14 +595,15 @@ test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in 
       const header = rows.find((r) => r.classList.contains('cmp-section'));
       return {
         effortLabel: effort.querySelector('.cmp-row-label').textContent, levelColor: getComputedStyle(effort.querySelector('.cmp-level')).color, labelColor: getComputedStyle(effort.querySelector('.cmp-row-label')).color,
-        glyphW: glyph.width, glyphRight: pop.right - glyph.right, hint: byText('MCP servers').querySelector('.cmp-row-hint').textContent, memory: byText('Memory').querySelector('.cmp-row-hint').textContent,
+        glyphW: glyph.width, glyphRight: pop.right - glyph.right, labelLeft: (() => { const r = document.createRange(); r.selectNodeContents(effort.querySelector('.cmp-row-label')); return r.getBoundingClientRect().left - pop.left; })(), hint: byText('MCP servers').querySelector('.cmp-row-hint').textContent, memory: byText('Memory').querySelector('.cmp-row-hint').textContent,
         headerToFirst: centre(rows[rows.indexOf(header) + 1]) - centre(header), pitches, heights, hasFast: Boolean(byText('Fast mode')),
       };
     })()`);
     assert.equal(info.effortLabel, 'Effort (High)');
     assert.equal(info.levelColor, 'rgb(161, 162, 162)', 'the level is muted');
     assert.notEqual(info.levelColor, info.labelColor);
-    assert.ok(Math.abs(info.glyphW - 12.2) < 0.3 && Math.abs(info.glyphRight - 17.2) <= 1.5, `glyph ${info.glyphW} wide, ${info.glyphRight} from the edge`);
+    // Owner 2026-12-25: the glyph ends as far from the right edge as the labels start from the left (was 17.2, N-104).
+    assert.ok(Math.abs(info.glyphW - 12.2) < 0.3 && Math.abs(info.glyphRight - info.labelLeft) <= 1, `glyph ${info.glyphW} wide, ${info.glyphRight} from the right edge, labels ${info.labelLeft} from the left`);
     assert.deepEqual([info.hint, info.memory], ['Connected tools', 'What Claude remembers']);
     // Box centres: header 26 high (centre 13) + the 2.4 N-105 adds + half a 32 row = 31.4 (rows 28 to 32, UI overhaul).
     assert.ok(Math.abs(info.headerToFirst - 31.4) <= 0.6, `header to first row ${info.headerToFirst}`);

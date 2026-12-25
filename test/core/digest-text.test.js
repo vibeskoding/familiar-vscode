@@ -95,3 +95,11 @@ test('the id trie forgets an id once its question is answered, so memory follows
   assert.equal(trie.root.next.size, 0, 'every node was pruned');
   trie.remove('ZZ');
 });
+
+test('a very long line of "[" (agent output has no length limit) is explained quickly: the title reads only its start', () => {
+  const { explainText } = require('../../src/core/digest-text');
+  const started = Date.now();
+  const text = explainText({ kind: 'decision', n: 7, text: '['.repeat(200000) });
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+  assert.ok(text.startsWith(`Explain decision #7 ("${'['.repeat(79)}…") in plain`), text.slice(0, 120));
+});

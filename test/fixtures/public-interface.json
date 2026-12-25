@@ -1,6 +1,10 @@
 {
   "commands": [
     "familiar.addDirectory",
+    "familiar.agentViewKeepOff",
+    "familiar.agentViewOpenFile",
+    "familiar.agentViewSetUp",
+    "familiar.agentViewTurnOn",
     "familiar.archive",
     "familiar.attach",
     "familiar.bookmarks",
@@ -10,6 +14,9 @@
     "familiar.collapseAll.search",
     "familiar.copyDiagnostics",
     "familiar.copyId",
+    "familiar.copyLink",
+    "familiar.copyLinkPath",
+    "familiar.copyLinkRelativePath",
     "familiar.copyPath",
     "familiar.copyTitle",
     "familiar.deleteGroup",
@@ -43,6 +50,7 @@
     "familiar.openInChatPanel",
     "familiar.openPanel",
     "familiar.openSettings",
+    "familiar.panel.escape",
     "familiar.panel.focusComposer",
     "familiar.panel.history",
     "familiar.refresh",
@@ -80,6 +88,9 @@
     "familiar.otherFolder"
   ],
   "contextKeys": [
+    "familiar.agentView",
+    "familiar.agentViewKeptOff",
+    "familiar.agentViewOff",
     "familiar.expanded.background",
     "familiar.expanded.projects",
     "familiar.expanded.search",
@@ -119,6 +130,11 @@
     "familiar.cards.watchAll": {
       "type": "boolean",
       "scope": "machine"
+    },
+    "familiar.chatLineHeight": {
+      "type": "number",
+      "minimum": 1.2,
+      "maximum": 1.8
     },
     "familiar.claudePath": {
       "type": "string",

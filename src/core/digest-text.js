@@ -47,6 +47,8 @@ function undoText(item) {
 
 /** Characters of the title named in a request to explain: enough to recognise the item, its number does the rest. */
 const TITLE_CHARS = 80;
+/** How much of the first line the title is read from: an item has no length limit, and the link pattern is quadratic on a line of "[". */
+const SCAN_CHARS = 2000;
 /** The end of a first sentence: a full stop, question or exclamation mark before a space, or a colon at the end. */
 const SENTENCE_END = /[.!?](\s|$)|:$/;
 const EXPLAIN_TAIL = 'Do not change anything yet. Answer in the language I have been writing in.';
@@ -56,7 +58,7 @@ const EXPLAIN_TAIL = 'Do not change anything yet. Answer in the language I have 
  * when it is text the composer would have to show first (`needsReview`). O(length).
  */
 function titleOf(item) {
-  const line = stripUnsafe(item.text).split('\n').map((l) => l.trim()).find(Boolean) || '';
+  const line = (stripUnsafe(item.text).split('\n').map((l) => l.trim()).find(Boolean) || '').slice(0, SCAN_CHARS);
   const plain = line.replace(/^(#{1,6}|[-*+>]|\d{1,3}\.)\s+/, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/"/g, "'").trim();
   const end = SENTENCE_END.exec(plain);
   const first = (end ? plain.slice(0, end.index) : plain).trim();

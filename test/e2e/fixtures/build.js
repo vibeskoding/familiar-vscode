@@ -101,7 +101,7 @@ function writeJob(configDir, row, now) {
 /** The `agents --json --all` row of a background fixture session. */
 function agentRow(row, cwd, now, pid) {
   return {
-    kind: 'background', id: row.id, sessionId: row.sessionId, cwd, name: row.name, state: row.state,
+    kind: 'background', id: row.id, sessionId: row.sessionId, cwd, name: row.name, state: row.state, hasJobFolder: true,
     pid: row.alive ? pid : undefined, startedAt: now - row.ageMs,
   };
 }

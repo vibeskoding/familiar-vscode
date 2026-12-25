@@ -37,9 +37,28 @@
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
+/* The title line: the title at the left and a short mode note at the right, which wraps below on a narrow panel instead of being cut;
+   a warning takes a full line of its own under the title. */
+.crd-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
+}
+
 .crd-log-title {
   margin: 0;
   font-weight: 600;
+}
+
+.crd-log-head > .crd-notice {
+  flex-basis: 100%;
+}
+
+.crd-log-head > .crd-notice[data-short="true"] {
+  flex-basis: auto;
+  margin-inline-start: auto;
+  padding: 0;
 }
 
 .crd-log > * {
@@ -102,38 +121,17 @@
   min-width: 0;
 }
 
-.crd-list::-webkit-scrollbar,
-.crd-input::-webkit-scrollbar,
-.crd-preview::-webkit-scrollbar {
-  width: var(--familiar-crd-scrollbar-width);
-  height: var(--familiar-crd-scrollbar-width);
-}
-
-.crd-list::-webkit-scrollbar-track,
-.crd-input::-webkit-scrollbar-track,
-.crd-preview::-webkit-scrollbar-track,
-.crd-list::-webkit-scrollbar-corner,
-.crd-input::-webkit-scrollbar-corner,
-.crd-preview::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-.crd-list::-webkit-scrollbar-thumb,
-.crd-input::-webkit-scrollbar-thumb,
-.crd-preview::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-crd-scrollbar-radius);
-  background: var(--familiar-crd-scrollbar-thumb);
+/* The scrollbars are the page-wide ones (panel.css, UI primitives); their thumb keeps the theme's own slider colour (no fixed dark value). */
+.crd-list,
+.crd-input,
+.crd-preview,
+.crd-scroll {
+  --familiar-scrollbar-thumb: var(--familiar-crd-scrollbar-thumb);
 }
 
 /* The list's own thumb is not drawn until the pointer is over the list or focus is in it: at rest it would sit on the edge of a card (N-71, the reference card has none there). */
 .crd-list:not(:hover):not(:focus-within)::-webkit-scrollbar-thumb {
   background: transparent;
-}
-
-.crd-list::-webkit-scrollbar-thumb:hover,
-.crd-input::-webkit-scrollbar-thumb:hover,
-.crd-preview::-webkit-scrollbar-thumb:hover {
-  background: var(--familiar-crd-scrollbar-thumb-hover);
 }
 
 .crd-list {
@@ -164,15 +162,6 @@
 
 .crd-card > :not(.crd-scroll) {
   flex: none;
-}
-
-.crd-scroll::-webkit-scrollbar {
-  width: var(--familiar-crd-scrollbar-width);
-}
-
-.crd-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-crd-scrollbar-radius);
-  background: var(--familiar-crd-scrollbar-thumb);
 }
 
 /* A card taller than the room it has scrolls in the list; its choices and buttons stay at the bottom of the view while the card is in it, so Allow, Deny and the rest are never out of reach. */
@@ -228,9 +217,15 @@
   font-weight: var(--familiar-tx-inline-code-weight);
 }
 
+/* A 12 px chevron in a full-size click target (WCAG 2.5.8); the negative margin keeps the header as tall and wide as before. */
 .crd-fold {
   flex: none;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--familiar-target-min);
+  min-inline-size: var(--familiar-target-min);
+  margin: calc((var(--familiar-crd-fold-glyph-size) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
   background: transparent;
@@ -267,8 +262,9 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: var(--familiar-font-size);
-  font-weight: 600;
+  font-size: var(--familiar-ui-title-size);
+  font-weight: var(--familiar-ui-title-weight);
+  line-height: var(--familiar-tx-body-line);
 }
 
 .crd-folder {
@@ -312,7 +308,7 @@
   padding: calc(var(--familiar-crd-gap) - var(--familiar-crd-chip-pad) / 2) var(--familiar-crd-gap);
   overflow: auto;
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
-  border-radius: var(--familiar-crd-option-radius);
+  border-radius: var(--familiar-ui-radius);
   background: var(--familiar-crd-code-bg);
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
@@ -399,7 +395,7 @@
   gap: var(--familiar-crd-gap);
   box-sizing: border-box;
   min-height: var(--familiar-crd-option-height);
-  padding: 0 var(--familiar-crd-gap);
+  padding: 0 var(--familiar-ui-button-pad-x);
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-option-border);
   border-radius: var(--familiar-crd-option-radius);
   background: transparent;
@@ -581,11 +577,12 @@
 .crd-header-chip {
   display: inline-block;
   margin-bottom: var(--familiar-crd-chip-pad);
-  padding: 0 var(--familiar-crd-gap);
-  border-radius: var(--familiar-crd-radius);
+  padding: 0 var(--familiar-ui-chip-pad-x);
+  border-radius: var(--familiar-ui-control-radius);
   background: var(--familiar-crd-chip-bg);
   color: var(--familiar-crd-chip-fg);
-  font-size: var(--familiar-crd-small-size);
+  font-size: var(--familiar-ui-small-size);
+  line-height: var(--familiar-ui-chip-height);
 }
 
 .crd-choice {
@@ -593,6 +590,13 @@
   align-items: flex-start;
   gap: var(--familiar-crd-gap);
   padding: var(--familiar-crd-chip-pad) 0;
+}
+
+.crd-choice input {
+  flex: none;
+  width: var(--familiar-ui-check);
+  height: var(--familiar-ui-check);
+  margin: calc((var(--familiar-tx-body-line) - var(--familiar-ui-check)) / 2) 0 0;
 }
 
 .crd-choice-text {
@@ -714,6 +718,8 @@
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-input-border);
   border-radius: var(--familiar-crd-chip-pad);
   font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

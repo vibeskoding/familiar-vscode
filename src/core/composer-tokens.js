@@ -11,8 +11,8 @@ const SIZES = Object.freeze({
   'cmp-fill-share': '55%',
   'cmp-text-top': '11px',
   'cmp-text-bottom': '5px',
-  // Right inset of the footer 6 (LC-081); the left stays 5 so the add glyph centre is 19 (LC-075).
-  'cmp-footer-inset-x': '6px',
+  // Right inset of the footer: the same 5 as the left, top and bottom (docs/ui-standard.md: equal insets; it was 6, LC-081), so the add glyph centre stays 19 (LC-075).
+  'cmp-footer-inset-x': 'var(--familiar-cmp-footer-pad)',
   // The gap from the clock to the mode glyph is 13 (LC-080, spec-diff G-17): the footer gap 8 plus 5. Hover is 10 % brighter (LC-083, our design).
   'cmp-clock-gap': '5px',
   'cmp-hover-brightness': '1.1',
@@ -24,11 +24,11 @@ const SIZES = Object.freeze({
   'cmp-footer-gap': '8px',
   'cmp-footer-pad': '5px',
   'cmp-max-height': '40vh',
-  // Buttons (LC-075 to LC-083): 26 square actions with radius 6; glyphs 16; chips and the clock 12 px.
+  // Buttons (LC-075 to LC-083): 26 square actions with the control radius 4 of docs/ui-standard.md (it was 6); glyphs 16; chips and the clock 12 px.
   'cmp-action-size': '26px',
-  'cmp-action-radius': '6px',
+  'cmp-action-radius': 'var(--familiar-ui-control-radius)',
   'cmp-icon': '16px',
-  'cmp-small-size': '12px',
+  'cmp-small-size': 'var(--familiar-ui-small-size)',
   'cmp-notice-line': '16px',
   'cmp-btn-size': '24px',
   // Queued item above the box (LC-390 to LC-396, one capture each): a dashed 1 px box, radius 9, 36 high; the text 11.7 in, the actions area 71.7 (three 23.9 buttons)
@@ -45,13 +45,15 @@ const SIZES = Object.freeze({
   'qi-glyph': '14px',
   'qi-state-size': '12px',
   'qi-max-width': 'calc(100% - 32px)',
-  'cmp-btn-radius': '4px',
-  // Attachment chip (LC-085) and the size strip (LC-182).
+  'cmp-btn-radius': 'var(--familiar-ui-control-radius)',
+  // Attachment chip (LC-085) and the size strip (LC-182). The chip is the standard chip (radius 4, padding 0 6, Small on 16, a 10 % tint) except its
+  // height: 24, the icon button's, because it holds the 24 x 21 thumbnail and its own view and remove buttons (an 18 tag cannot).
   'cmp-chip-height': '24px',
-  'cmp-chip-radius': '5px',
-  // LC-085, LC-086: the row is inset 11.5 from the outer top edge of the box (10.5 plus the 1 px border); the first text line's centre sits 25 below the chips (14.5 + half a 21 line).
-  'cmp-chips-top': '10.5px',
-  'cmp-chips-bottom': '6.5px',
+  'cmp-chip-radius': 'var(--familiar-ui-control-radius)',
+  // The chips row sits 12 from the top, as from the left and right (docs/ui-standard.md: equal insets; it was 10.5 and 6.5 under it, LC-085, LC-086);
+  // the text's own 11 top padding is the room under the chips.
+  'cmp-chips-top': 'var(--familiar-ui-space-l)',
+  'cmp-chips-bottom': '0px',
   'cmp-thumb-width': '24px',
   'cmp-thumb-height': '21px',
   'cmp-thumb-radius': '3px',
@@ -61,9 +63,11 @@ const SIZES = Object.freeze({
   // Popovers (LC-090 to LC-098, LC-181): menu 612 wide at most, rows 28, filter 36, sections 26, radius 8.
   'cmp-pop-width': '612px',
   'cmp-pop-small': '260px',
+  // The context popover: the figures and Compact now on one row, and the auto-compact window's five sizes and its field below them.
+  'cmp-pop-ctx': '340px',
   'cmp-pop-gap': '6px',
   'cmp-pop-height': '447px',
-  'cmp-pop-radius': '10px',
+  'cmp-pop-radius': 'var(--familiar-ui-radius)',
   'cmp-row-height': '32px',
   'cmp-filter-height': '36px',
   'cmp-section-height': '26px',
@@ -71,7 +75,6 @@ const SIZES = Object.freeze({
   // Rows within this distance of a list's scroll edge fade (LC-262): a focused row is scrolled clear of it.
   'cmp-edge-fade': '20px',
   'cmp-hint-column': '142.8px',
-  'cmp-value-inset': '19px',
   'cmp-sep-before': '6px',
   'cmp-sep-after': '5px',
   'cmp-pop-mode': '300px',
@@ -82,19 +85,16 @@ const SIZES = Object.freeze({
   'cmp-row-height-model': '46px',
   'cmp-slider-first': '9px',
   'cmp-menu-lead': '6px',
-  'cmp-menu-trail': '5px',
   'cmp-slider-track': '4px',
   'cmp-switch-thumb-off': '10.6px',
   'cmp-switch-off-inset': '3.9px',
   'cmp-switch-on-inset': '1.7px',
   'cmp-section-gap': '2.4px',
-  'cmp-model-check-pad': '1.4px',
   'cmp-slider-pitch': '14px',
   'cmp-switch-width': '32px',
   'cmp-switch-height': '18px',
   'cmp-switch-thumb': '14px',
   'cmp-switch-pad': '2px',
-  'cmp-scrollbar': '5px',
   'cmp-slider-width': '76px',
   'cmp-slider-height': '17.8px',
   'cmp-slider-thumb': '14px',
@@ -136,14 +136,13 @@ const COLOURS = Object.freeze({
   'cmp-row-active': 'var(--vscode-list-activeSelectionBackground)',
   'cmp-focus': 'var(--vscode-focusBorder, currentColor)',
   'cmp-row-active-fg': 'var(--vscode-list-activeSelectionForeground)',
-  'cmp-button-bg': 'var(--vscode-button-background)',
-  'cmp-button-fg': 'var(--vscode-button-foreground)',
-  'cmp-button-hover': 'var(--vscode-button-hoverBackground)',
   'cmp-activity': 'var(--vscode-progressBar-background)',
   // The context pie: the idle purple of docs/status-icons.md (FIXED in every theme kind); this variable is the fallback.
   'cmp-pie': 'var(--vscode-charts-purple)',
+  // The busy ring while a compaction runs: the running orange of the session list's status icon (tools/status-icons/generate.js PALETTE), FIXED in
+  // every theme kind as the pie is; this variable is the fallback.
+  'cmp-busy': 'var(--vscode-charts-orange)',
   'cmp-info': 'var(--vscode-notificationsInfoIcon-foreground)',
-  'cmp-chip-bg': 'var(--vscode-editorWidget-background)',
   'cmp-drop-border': 'var(--vscode-focusBorder)',
   'cmp-drop-bg': 'var(--vscode-list-dropBackground)',
   'cmp-badge-bg': 'var(--vscode-badge-background)',

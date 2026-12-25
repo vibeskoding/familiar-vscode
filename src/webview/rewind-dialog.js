@@ -3,6 +3,7 @@
 // drives the CLI's own dialog. A refusal or a failure stays in the dialog with its reason and "Open in Terminal"; nothing is silent.
 const { h, markup } = require('./dom');
 const { createModal } = require('./modal');
+const { closeButton } = require('./glyph');
 const { svg } = require('../core/panel-icons');
 
 /** The message is shown up to this many characters. */
@@ -16,12 +17,11 @@ function mountRewind({ root, post, t, announce }) {
 
   // The command views' frame (command-view.js): a title row with the rewind glyph, the content, the buttons in a footer.
   function build() {
-    const title = h('h2', { class: 'cv-title', id: 'rw-title' }, h('span', { class: 'cv-name', text: t('rew.title') }));
-    const close = h('button', { type: 'button', class: 'icon-button agt-close cv-close', 'aria-label': t('rew.close'), title: t('rew.close') });
-    close.append(markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
+    const title = h('h2', { class: 'ui-title cv-title', id: 'rw-title' }, h('span', { class: 'cv-name', text: t('rew.title') }));
+    const close = closeButton({ label: t('rew.close'), cls: 'icon-button agt-close cv-close' });
     const tile = markup(h('span', { class: 'cv-tile', 'aria-hidden': 'true', 'data-hue': 'blue' }), svg('cv-rewind'));
     const body = h('div', { class: 'agt-scroll cv-body rw-body' });
-    const foot = h('div', { class: 'cv-foot', hidden: true });
+    const foot = h('div', { class: 'ui-foot cv-foot', hidden: true });
     const box = h('div', { class: 'agt-dialog qi-dialog cv-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rw-title', tabindex: '-1' },
       h('div', { class: 'cv-head' }, tile, h('div', { class: 'cv-titles' }, title), close), body, foot);
     const layer = h('div', { class: 'agt-layer rw-layer', hidden: true }, box);

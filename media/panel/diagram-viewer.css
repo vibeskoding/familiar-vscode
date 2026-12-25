@@ -1,5 +1,40 @@
 /* Familiar: the viewer tabs (preview and image). Our own design: the reference shows only the glyph that opens its panel. Only the custom
-   properties of src/core/panel-tokens.js and src/core/diagram-tokens.js are used: no literal colour, no literal measure (a 0 and 1-of-1 aside). */
+   properties of src/core/panel-tokens.js and src/core/diagram-tokens.js are used: no literal colour, no literal measure (a 0 and 1-of-1 aside).
+   The plan review tab loads this sheet too (src/vscode/panel-plan.js), for the page, the UI primitives and the one .dgv-button. */
+
+/* ---- UI primitives of the viewer tabs: the block at the top of panel.css (docs/ui-standard.md, "Implementation"), for pages that do not load
+   panel.css. Scrollbar (section 4): 5 wide, thumb radius 3, no track, no buttons, on every scroller; auto on the root undoes the webview's
+   default scrollbar-color, which would turn ::-webkit-scrollbar off. ---- */
+html {
+  scrollbar-color: auto;
+}
+
+::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--familiar-scrollbar-thumb-active);
+}
 
 html,
 body.dgv {
@@ -49,6 +84,7 @@ body.dgv {
   background: none;
   color: var(--familiar-fg);
   font: inherit;
+  line-height: var(--familiar-tx-body-line);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -144,8 +180,8 @@ body.dgv {
 .prv-node pre {
   margin: 0;
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-editor-font-size);
-  line-height: var(--familiar-editor-line);
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
+  line-height: var(--familiar-tx-code-line);
 }
 
 /* A table or a tree fills the tab and is its one scrolling box (its rows are drawn as they come into view). */
@@ -169,7 +205,7 @@ body.dgv {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
-  font-size: var(--familiar-editor-font-size);
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
 }
 
 .dgv-stage.dragging {
@@ -209,8 +245,8 @@ body.dgv {
   overflow: auto;
   background: var(--familiar-code-bg);
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-editor-font-size);
-  line-height: var(--familiar-editor-line);
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
+  line-height: var(--familiar-tx-code-line);
 }
 
 .dgv-source code {

@@ -77,6 +77,15 @@ class PanelPage {
     return waitFor(what, () => this.inner(fn, ...args));
   }
 
+  /**
+   * Waits until the composer takes keys: the page is revealed (`html[data-ready]`, set by core/panel-boot.js only once the document is parsed, so
+   * every script at the end of the body has run and wired its listeners). The box exists as soon as the markup is parsed, before composer.js runs:
+   * a key sent then reaches no listener and is lost (an `/exit` stayed in the box on try 41 of 50 on macOS).
+   */
+  composerReady(what = 'the composer') {
+    return this.wait(what, (d) => Boolean(d.getElementById('cmp-text')) && d.documentElement.hasAttribute('data-ready'));
+  }
+
   /** A script click on the first element matching `selector` (resolves false when there is none). */
   click(selector) {
     return this.inner((d, w, sel) => {

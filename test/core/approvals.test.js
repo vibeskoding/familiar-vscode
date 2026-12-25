@@ -53,6 +53,12 @@ test('approvalsOf: only the exact shape passes; anything else is null', () => {
   for (const bad of [null, undefined, 5, 'off', [], {}, { state: 'off', route: 'elsewhere' }, { state: 'on', route: 'hook', keys: true }, { state: 'off', route: 'hook ', keys: true }, { state: 'off', route: 'hook', keys: 1 }]) assert.equal(logic.approvalsOf(bad), null, JSON.stringify(bad));
 });
 
+test('the bypass note is true: it never says that no approval is needed, and says a request can still appear', () => {
+  const note = cardCopy.COPY['card.notice.bypass'];
+  assert.doesNotMatch(note, /no approvals?\b[^.]*\bneeded|not needed|never asks/i);
+  assert.match(note, /^Bypass mode: .*request can still appear here$/);
+});
+
 test('approvalsView: one sentence for every state, the key route added only when it is off, and one button for the next step where there is one', () => {
   const view = (state, route, keys = true, attachable = false) => logic.approvalsView({ state, route, keys, attachable });
   assert.deepEqual(view('watching', 'hook'), { name: 'card.appr.watching', watched: true, lines: ['card.appr.s.watching'], actions: [] });
@@ -60,6 +66,8 @@ test('approvalsView: one sentence for every state, the key route added only when
   assert.deepEqual(view('watching', 'hook', false, true).actions, [{ type: 'approvals.settings', label: 'card.appr.settings' }]);
   assert.deepEqual(view('watching', 'bypass', false, true), { name: 'card.appr.watching', watched: true, lines: ['card.notice.bypass'], actions: [] });
   assert.deepEqual(view('pending', 'elsewhere', true, true), { name: 'card.appr.pending', watched: false, lines: ['card.appr.s.pending'], actions: [] });
+  assert.deepEqual(view('pending', 'bypass'), { name: 'card.appr.pending', watched: true, lines: ['card.appr.s.pending'], actions: [] }, 'a request waits in bypass: the popover says so, not the mode note');
+  for (const route of approvals.ROUTES) assert.ok(!view('pending', route).lines.includes('card.notice.bypass'), `${route}: no mode note while a request waits`);
   assert.deepEqual(view('off', 'terminalsOff', false, true), { name: 'card.appr.off', watched: false, lines: ['card.appr.r.terminalsOff'], actions: [{ type: 'approvals.turnOn', label: 'card.appr.turnOn' }] });
   assert.deepEqual(view('off', 'elsewhere').lines, ['card.appr.r.elsewhere']);
   assert.deepEqual(view('off', 'elsewhere', false).lines, ['card.appr.r.elsewhereNoKeys'], 'no card is offered with answering by keys off');

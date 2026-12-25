@@ -69,6 +69,11 @@ class PanelSessions {
       }
     }
     if (!folder || this.life.disposed) return;
+    // Agent view off in that folder: no background session can start, so the session starts in a terminal there (extension.js `starter`).
+    if (await this.agentViewOff(folder)) {
+      await this.starter.fallback(folder);
+      return;
+    }
     const draft = this.panels.openDraft(folder);
     if (draft) await this.startDraft(draft);
   }
@@ -84,9 +89,18 @@ class PanelSessions {
     this.panels.attachDraft(draft, result);
   }
 
-  /** Retry of a failed start. */
+  /** True when agent view is off in `folder` (the starter says; a test starter without the check says no). */
+  async agentViewOff(folder) {
+    return typeof this.starter.off === 'function' && await this.starter.off(folder);
+  }
+
+  /** Retry of a failed start; while agent view is off there, the terminal again, never another `--bg` that is refused the same way. */
   async retryStart(draft) {
     if (!draft.startError || !draft.state.draftId || !this.starter.available) return;
+    if (await this.agentViewOff(draft.state.cwd)) {
+      await this.starter.fallback(draft.state.cwd);
+      return;
+    }
     this.panels.restartDraft(draft);
     await this.startDraft(draft);
   }
@@ -131,7 +145,11 @@ class PanelSessions {
     const { FAILURES } = panelNewchat;
     if (result.reason === FAILURES.folder) this.panels.failDraft(draft, panelCopy.copy('new.err.folder'));
     else if (result.reason === FAILURES.unlisted) this.panels.failDraft(draft, panelCopy.copy('new.err.unlisted'));
-    else if (result.reason === FAILURES.cli) this.panels.failDraft(draft, panelCopy.copy('new.err.cli', { reason: cliMessage(result.error) }));
+    else if (result.reason === FAILURES.cli && typeof this.starter.refused === 'function' && this.starter.refused(draft.state.cwd, result.error)) {
+      // Agent view refused it in this folder: say so, and open the session in a terminal there instead of a Retry that would be refused again.
+      this.panels.failDraft(draft, panelCopy.copy('new.err.agentView'));
+      this.starter.fallback(draft.state.cwd);
+    } else if (result.reason === FAILURES.cli) this.panels.failDraft(draft, panelCopy.copy('new.err.cli', { reason: cliMessage(result.error) }));
   }
 
   // ---------- following a session ----------
@@ -152,10 +170,19 @@ class PanelSessions {
     }
   }
 
-  /** The tab follows its job to `change.sessionId`; where that session already has a tab of its own, this tab stays and the next redraw tries again. */
+  /**
+   * The tab follows its job to `change.sessionId`. Where that session already has a tab of its own, this one is a second view of the same job and
+   * closes (what it held stays saved under its old id); the user who was looking at it is shown the other one.
+   */
   moveTo(entry, change) {
     const from = entry.state.sessionId;
-    if (!this.panels.rekey(entry, change.sessionId)) return;
+    if (!this.panels.rekey(entry, change.sessionId)) {
+      const holder = this.panels.entries.get(change.sessionId);
+      const looking = entry.panel.active;
+      entry.panel.dispose();
+      if (looking && holder && !holder.disposed) holder.panel.reveal(undefined, false);
+      return;
+    }
     const rows = this.panels.sessionRows(change.sessionId);
     this.panels.update(entry, { sessionId: change.sessionId, jobId: change.jobId, ...(change.cwd ? { cwd: change.cwd } : {}) });
     // The new session shows the name the job carries; without one the tab keeps the title it had.

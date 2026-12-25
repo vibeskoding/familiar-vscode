@@ -23,6 +23,11 @@ const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BRO
 browser.requireBrowser(test, executable);
 const WIDTHS = [320, 400, 600, 900, 1190];
 const HEIGHT = 720;
+/** How far apart the views are that the pinned-prompt test tries, in px: well under the height of a prompt, so no unpushed stretch is skipped. */
+const PIN_SCAN_STEP_PX = 40;
+/** A scroll height that holds over this many frames is settled; the reads stop after SETTLE_TRIES. */
+const SETTLE_FRAMES = 3;
+const SETTLE_TRIES = 30;
 const FIRST = 'FIRSTLINEMARK';
 const LAST = 'LASTLINEMARK';
 const DARK = {
@@ -117,6 +122,18 @@ const measure = async (page) => { await page.frames(); return page.evaluate(MEAS
 
 const typeLines = (page, n) => page.evaluate(`(() => { const t = document.getElementById('cmp-text'); t.value = Array.from({ length: ${n} }, (_, i) => 'line ' + i).join('\\n'); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 
+/** Resolves once the list's scroll height is the same over SETTLE_FRAMES reads a frame apart, or after SETTLE_TRIES reads. */
+async function settledHeight(page) {
+  const read = () => page.evaluate('document.getElementById("tx-scroller").scrollHeight');
+  let last = await read();
+  for (let same = 0, tries = 0; same < SETTLE_FRAMES && tries < SETTLE_TRIES; tries += 1) {
+    await page.frames();
+    const now = await read();
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+}
+
 function lastAboveDock(m, what) {
   assert.ok(m.last, `${what}: the last line is drawn`);
   assert.ok(m.last.bottom <= m.dock.top + 0.5, `${what}: the last line (bottom ${m.last.bottom}) is above the dock (top ${m.dock.top})`);
@@ -193,6 +210,9 @@ for (const width of WIDTHS) {
       await shot(page, `top-${width}`);
       // R3: the end of the scroll range is exactly the padded end: one more tick moves nothing.
       await page.evaluate('window.familiarTranscript.scrollToEnd(), true');
+      // The jump lands on the end of the rows drawn before it; the rows at the end are drawn in the next frames and the tail's gap follows the last
+      // drawn row, so the end is read once the scroll height has held for a few frames (bounded).
+      await settledHeight(page);
       const end = await measure(page);
       await page.evaluate('document.getElementById("tx-scroller").scrollTop += 500, true');
       const past = await measure(page);
@@ -222,11 +242,18 @@ test('the bars take the pointer; the fade strips do not, so a click at the edge 
 test('the pinned prompt sits just below the header and follows its height', { skip }, async () => {
   const page = await open(600);
   try {
-    // A view where the pinned prompt is not being pushed out by the next one (that is the one place it may leave the header).
-    await page.evaluate('document.getElementById("tx-scroller").scrollTop = 1500, true');
-    await page.waitFor("document.querySelector('.pinned-bar')", { what: 'the pinned prompt' });
-    await page.evaluate(`(() => { const s = document.getElementById('tx-scroller'); const p = document.getElementById('tx-pinned'); for (let i = 0; i < 400 && p.style.getPropertyValue('--familiar-tx-pinned-next'); i += 1) s.scrollTop += 1; return true; })()`);
-    await page.frames();
+    // A view where the pinned prompt is not being pushed out by the next one (that is the one place it may leave the header). The next prompt's
+    // distance is set whenever that prompt is in the view; it pushes only once it is closer than the bubble is tall (transcript.css), so the push
+    // itself is read. Each position gets its frames first, as the page sets the distance in its scroll handler.
+    const settled = "(() => { const w = document.querySelector('.pinned-wrap'); return Boolean(w && w.querySelector('.pinned-bar')) && new DOMMatrix(getComputedStyle(w).transform).m42 === 0; })()";
+    const max = await page.evaluate('(() => { const s = document.getElementById("tx-scroller"); return s.scrollHeight - s.clientHeight; })()');
+    let found = false;
+    for (let y = 0; y <= max && !found; y += PIN_SCAN_STEP_PX) {
+      await page.evaluate(`document.getElementById("tx-scroller").scrollTop = ${y}, true`);
+      await page.frames();
+      found = await page.evaluate(settled);
+    }
+    assert.ok(found, 'some view shows the pinned prompt with no next prompt pushing it');
     const m = JSON.parse(await page.evaluate(`JSON.stringify((() => ({ header: document.querySelector('.header').getBoundingClientRect().bottom, bar: document.querySelector('.pinned-bar').getBoundingClientRect().top, wrap: document.querySelector('.pinned-wrap').getBoundingClientRect().top }))())`));
     assert.ok(m.bar >= m.header - 0.5, `the pinned bar (top ${m.bar}) is below the header (bottom ${m.header})`);
     assert.ok(Math.abs(m.wrap - m.header) <= 1, `the pinned prompt starts at the header (${m.wrap} against ${m.header})`);

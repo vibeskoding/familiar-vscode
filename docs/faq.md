@@ -1,6 +1,6 @@
 # FAQ
 
-Quick answers for Familiar 2.0.0.
+Quick answers for Familiar 2.0.1.
 
 **What do I get that the official extension does not give me?** One sidebar for the sessions of every folder and window, search inside transcripts, groups, archive and a restorable trash, plus a chat panel that opens any of them in the window you are in.
 
@@ -13,7 +13,17 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Do I need the official Claude Code extension?** No. Familiar opens sessions in its own panel. The Claude Code panel is used only when you turn on `familiar.officialPanel.enabled` (off by default).
 
-**What does the Claude Code CLI need?** Background sessions: `claude agents` and `claude --bg`.
+**What does the Claude Code CLI need?** For chats that keep running, background sessions (agent view): `claude agents` and `claude --bg`, CLI 2.1.139 or newer.
+
+**What if agent view is off?** Projects, Search, bookmarks and transcripts still work, and **Open in Terminal** continues a chat. The **Background** section says what turns it off. See [when agent view is off](guide.md#when-agent-view-is-off).
+
+**How do I stop a turn?** Press **Esc** in the chat tab. An open popover closes first. On an idle session, **Esc** twice within 0.8 s opens **/rewind** when the box is empty, and clears the draft otherwise.
+
+**Can I turn auto-compact off, or change when it starts?** The context popover sets the auto-compact window and says whether auto-compact is on. See [context and auto-compact](guide.md#context-and-auto-compact).
+
+**How do I copy a link or a file path?** Point at it or Tab to it and use its copy button, or right-click it.
+
+**Can I make the chat less or more dense?** Set `familiar.chatLineHeight` (1.2 to 1.8, default 1.4).
 
 **If I close a Familiar tab, does the session stop?** No. It keeps running. Use **Stop** to end it.
 
@@ -22,8 +32,6 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 **Can I approve requests from the panel?** Yes. Sessions started from the panel, sessions started in a terminal of this editor and requests a session is already waiting on show cards; both settings for the last two are on by default. See [approvals](guide.md#approvals-in-the-familiar-panel).
 
 **Why does a banner say the chat is open in the Claude Code panel?** That panel already runs the session, and a second process on one conversation would fork it, so Familiar only reads it. **Continue here** (a tab of this window) closes that tab and continues the session in the background; for another window, close the chat there.
-
-**How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory…** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
 
 **Where did Send to Background go?** It is off by default: turn on `familiar.officialPanel.enabled` for Send to Background, Retry in Chat Panel and the hand-off to the Claude Code panel.
 

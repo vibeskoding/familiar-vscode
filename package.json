@@ -2,7 +2,7 @@
   "name": "familiar",
   "displayName": "Familiar",
   "description": "Works with Claude Code: open any session in Familiar's own chat panel, close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "publisher": "vibeskoding",
   "license": "MIT",
   "private": true,
@@ -136,7 +136,48 @@
       },
       {
         "view": "familiar.background",
-        "contents": "No background session yet. A session that keeps running in the background is listed here."
+        "contents": "No background session yet. A session that keeps running in the background is listed here.",
+        "when": "!familiar.agentViewOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "Agent view is off in your Claude Code user settings.\nTurn it on to keep chats running after their tab closes.\n[Turn On Agent View](command:familiar.agentViewTurnOn)\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == offUser && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "A Claude Code settings file turns agent view off.\nRemove disableAgentView there to keep chats running after their tab closes.\n[Open That File](command:familiar.agentViewOpenFile)\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == offFile && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "Your organization's managed settings turn agent view off.\nOnly an administrator can turn it on.\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == offManaged && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "Claude Code says agent view is off, but Familiar cannot find the setting.\nCheck disableAgentView in your Claude Code settings files.\n[Open User Settings](command:familiar.agentViewOpenFile)\n[Refresh](command:familiar.refresh)\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == offUnknown && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "The CLAUDE_​CODE_​DISABLE_​AGENT_​VIEW variable turns agent view off.\nRemove it and restart Visual Studio Code to keep chats running after their tab closes.\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == offEnv && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "Your Claude Code CLI is older than agent view (2.1.139).\nRun claude update, then refresh, to keep chats running after their tab closes.\n[Refresh](command:familiar.refresh)\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == old && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "Claude Code says agent view is not enabled yet.\nTry again in a moment, or update Claude Code.\n[Refresh](command:familiar.refresh)\n[Keep It Off](command:familiar.agentViewKeepOff)",
+        "when": "familiar.agentView == gated && !familiar.agentViewKeptOff"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "Agent view is off. Open in Terminal still continues a chat.\n[Set Up Agent View](command:familiar.agentViewSetUp)",
+        "when": "familiar.agentViewOff && familiar.agentViewKeptOff"
       },
       {
         "view": "familiar.archived",
@@ -149,9 +190,29 @@
         "key": "ctrl+f",
         "mac": "cmd+f",
         "when": "activeWebviewPanelId == 'familiar.panel' && !sideBarFocus && !auxiliaryBarFocus && !panelFocus"
+      },
+      {
+        "command": "familiar.panel.escape",
+        "key": "escape",
+        "when": "familiar.panelActive && !sideBarFocus && !auxiliaryBarFocus && !panelFocus && !inputFocus && !editorTextFocus && !inQuickOpen && !notificationCenterVisible && !webviewFindWidgetVisible"
       }
     ],
     "commands": [
+      {
+        "command": "familiar.copyLink",
+        "title": "Copy Link",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.copyLinkPath",
+        "title": "Copy Path",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.copyLinkRelativePath",
+        "title": "Copy Relative Path",
+        "category": "Familiar"
+      },
       {
         "command": "familiar.openDrawingPreview",
         "title": "Open Preview",
@@ -191,6 +252,11 @@
       {
         "command": "familiar.panel.focusComposer",
         "title": "Focus the Message Box",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.panel.escape",
+        "title": "Esc in the Chat Panel: Close, Stop the Turn or Rewind",
         "category": "Familiar"
       },
       {
@@ -379,6 +445,26 @@
         "icon": "$(terminal)"
       },
       {
+        "command": "familiar.agentViewSetUp",
+        "title": "Set Up Agent View",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.agentViewTurnOn",
+        "title": "Turn On Agent View",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.agentViewKeepOff",
+        "title": "Keep Agent View Off",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.agentViewOpenFile",
+        "title": "Open the Settings File That Turns Agent View Off",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.stopTerminalCards",
         "title": "Stop Approval Cards in Terminals",
         "category": "Familiar"
@@ -547,7 +633,7 @@
         },
         {
           "command": "familiar.openAgentView",
-          "when": "view == familiar.background && isWorkspaceTrusted",
+          "when": "view == familiar.background && isWorkspaceTrusted && !familiar.agentViewOff",
           "group": "1_actions@2"
         },
         {
@@ -749,7 +835,7 @@
         },
         {
           "command": "familiar.ungroup",
-          "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.bg\\./",
+          "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.groupable\\.grouped/",
           "group": "2_edit@3"
         },
         {
@@ -927,7 +1013,36 @@
           "group": "familiar@1"
         }
       ],
+      "webview/context": [
+        {
+          "command": "familiar.copyLink",
+          "when": "webviewId =~ /^familiar\\.(panel|planReview|preview)$/ && webviewSection == 'familiarLinkUrl'",
+          "group": "9_familiar@1"
+        },
+        {
+          "command": "familiar.copyLinkPath",
+          "when": "webviewId =~ /^familiar\\.(panel|planReview|preview)$/ && webviewSection == 'familiarLinkFile'",
+          "group": "9_familiar@1"
+        },
+        {
+          "command": "familiar.copyLinkRelativePath",
+          "when": "webviewId =~ /^familiar\\.(panel|planReview|preview)$/ && webviewSection == 'familiarLinkFile' && familiarCopyRelative",
+          "group": "9_familiar@2"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "familiar.copyLink",
+          "when": "false"
+        },
+        {
+          "command": "familiar.copyLinkPath",
+          "when": "false"
+        },
+        {
+          "command": "familiar.copyLinkRelativePath",
+          "when": "false"
+        },
         {
           "command": "familiar.openDrawingPreview",
           "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw)$/"
@@ -939,6 +1054,10 @@
         {
           "command": "familiar.panel.history",
           "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.escape",
+          "when": "false"
         },
         {
           "command": "familiar.expandAll.projects",
@@ -1014,7 +1133,19 @@
         },
         {
           "command": "familiar.openAgentView",
-          "when": "isWorkspaceTrusted"
+          "when": "isWorkspaceTrusted && !familiar.agentViewOff"
+        },
+        {
+          "command": "familiar.agentViewTurnOn",
+          "when": "familiar.agentView == offUser"
+        },
+        {
+          "command": "familiar.agentViewKeepOff",
+          "when": "familiar.agentViewOff && !familiar.agentViewKeptOff"
+        },
+        {
+          "command": "familiar.agentViewOpenFile",
+          "when": "familiar.agentView == offFile || familiar.agentView == offUnknown"
         },
         {
           "command": "familiar.group.stop",
@@ -1128,6 +1259,13 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show the file open in the editor as a chip above the message box of Familiar's panel, and name it in the message when you send. The cross on the chip leaves it out of that message. Read on every use."
+        },
+        "familiar.chatLineHeight": {
+          "type": "number",
+          "default": 1.4,
+          "minimum": 1.2,
+          "maximum": 1.8,
+          "markdownDescription": "Line height of the text in Familiar's chat panel, as a multiple of its font size (1.4: 20 px lines on the 14 px text). The space between paragraphs, list items, tool rows, messages and turns grows or shrinks with it; font sizes stay. From 1.2 to 1.8; open panels follow at once."
         },
         "familiar.composer.attachSelection": {
           "type": "boolean",
@@ -1367,8 +1505,22 @@
             ]
           },
           {
+            "id": "familiar.step.agentView",
+            "title": "Turn on agent view",
+            "description": "Familiar runs each chat as a Claude Code background session (agent view), which is off on this computer.\n[Set Up Agent View](command:familiar.agentViewSetUp)",
+            "media": {
+              "markdown": "media/walkthrough/03b-background-sessions.md"
+            },
+            "when": "familiar.agentViewOff",
+            "completionEvents": [
+              "onCommand:familiar.agentViewTurnOn",
+              "onCommand:familiar.agentViewKeepOff"
+            ]
+          },
+          {
             "id": "familiar.step.background",
             "title": "Chat, close the tab, it keeps working",
+            "when": "!familiar.agentViewOff",
             "description": "Open a session in the Familiar panel, send a message and close the tab: the session keeps running.\n[Show the sidebar](command:workbench.view.extension.familiar)",
             "media": {
               "markdown": "media/walkthrough/03-close-the-tab.md"

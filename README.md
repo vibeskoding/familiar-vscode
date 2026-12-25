@@ -7,7 +7,7 @@
 [![Marketplace version](https://vsmarketplacebadges.dev/version-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Marketplace installs](https://vsmarketplacebadges.dev/installs-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Open VSX](https://img.shields.io/open-vsx/v/vibeskoding/familiar?label=Open%20VSX)](https://open-vsx.org/extension/vibeskoding/familiar)
-[![License: MIT](https://img.shields.io/github/license/vibeskoding/familiar-vscode)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Sponsor](https://img.shields.io/github/sponsors/ifundeasy?label=Sponsor)](https://github.com/sponsors/ifundeasy)
 
 ## Sound familiar?
@@ -19,11 +19,12 @@
 | "The terminal is heavy. I want a real chat." | A chat panel for every session. |
 | "I have to go to the terminal just to approve something." | Approve from a card in the panel.\* |
 | "I can't type while it is busy." | Queue the next message; send it now, edit or remove each one. |
-| "Which one is waiting for me?" | A colour for every state, and a notice when a background session needs input. |
+| "Which one is waiting for me?" | A colour for every state, and one notice per wait, in one window, when a session needs input. |
+| "Stop, now." | **Esc** stops the running turn; press it twice on an idle session to rewind or clear the draft. |
 | "I fell behind and don't know what to decide." | The **Decisions** button lists open questions; answer with one click.\*\* |
 | "Where was that conversation?" | Search inside every transcript, not just titles. |
-| "It mentions a file and I have to go hunting for it." | File paths in the chat are clickable. |
-| "Prompt is too long, and now I'm stuck." | Familiar compacts once and queues your message again. |
+| "It mentions a file and I have to go hunting for it." | File paths in the chat are clickable, and **Copy** on a link or path copies the real address. |
+| "Prompt is too long, and now I'm stuck." | Familiar compacts once and queues your message again. The context popover sets the auto-compact window and says whether auto-compact is on. |
 | "I want my own slash commands." | The command menu lists what your installed Claude Code offers. |
 | "I also work in the terminal." | Panel and terminal work on the same session. |
 
@@ -37,6 +38,19 @@
 3. Click a conversation, or **New Session**.
 
 You need Visual Studio Code 1.94 or newer and the [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in. Nothing else: no extra account, no server. It works next to the official Claude Code extension, which is optional.
+
+## Agent view (background sessions)
+
+Familiar runs each chat of its panel as a Claude Code background session, the kind Claude Code's agent view (`claude agents`) lists. That is what lets a chat keep running after its tab closes, several run at once, and you chat and approve requests from the panel.
+
+Agent view can be off: `disableAgentView` in a Claude Code settings file (yours, or a workspace folder's `.claude/settings.json` or `settings.local.json`), the `CLAUDE_CODE_DISABLE_AGENT_VIEW` variable, managed settings from your organization, or a CLI older than 2.1.139. The **Background** section then says which, and who can change it.
+
+| | |
+|---|---|
+| **Still works** | Projects, Search, bookmarks and every transcript. **Open in Terminal** continues a chat as a normal `claude --resume` session; **New Session** opens in a terminal. |
+| **Needs it** | Sending from the chat panel, approval cards, Stop, Restart, Dismiss, Show Recent Output, Rename and moving a session. Each says why in one line. |
+| **Turn On Agent View** | Offered only when the switch is in your own `~/.claude/settings.json` and Familiar can edit it safely. On your click it writes `"disableAgentView": false` there and nothing else, after a backup (`settings.json.familiar-bak`). A file that is a link out of the Claude Code folder, or starts with a byte order mark, is opened for you instead. |
+| **Keep It Off** | Remembered in every window: the card shrinks to one line. **Familiar: Set Up Agent View** brings the choice back. |
 
 ## See it
 
@@ -66,6 +80,7 @@ Familiar writes into a session only what you type or pick. Details: [privacy](ht
 - [Session status icons](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/status-icons.md): what each bullet colour and shape means
 - [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md), [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md) and [changelog](CHANGELOG.md)
 - [Support](SUPPORT.md), [security](SECURITY.md), [contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md). Bugs and ideas: [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues)
+- Also from the Familiar family: [Familiar Paste](https://github.com/vibeskoding/familiar-vscode-paste), one paste key for text and screenshots in the terminal ([Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar-paste))
 
 ## Report a problem
 

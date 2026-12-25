@@ -163,6 +163,42 @@ test('a session Send cannot continue: one sentence above the box, one button, Se
   }
 });
 
+test('agent view off: the line says why, Continue in Terminal and Set up; kept off by choice drops Set up; each button asks the host', { skip }, async () => {
+  const { page, posted } = await open('ready', 1);
+  try {
+    await page.post(SESSION({ live: false, sendContinues: false, blocked: 'agentView' }));
+    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'Agent view is off, so this chat cannot continue here.');
+    const labels = await page.evaluate('[...document.querySelectorAll("#ses-slot .ses-button")].map((b) => b.textContent)');
+    assert.deepEqual(labels, ['Continue in Terminal', 'Set up']);
+    assert.equal(await sendState(page), 'true', 'Send is off, the box and its draft stay');
+    assert.equal(await shown(page, '#cmp-box'), true);
+    const box = await page.evaluate('(() => { const s = document.getElementById("ses-slot").getBoundingClientRect(); const b = [...document.querySelectorAll("#ses-slot .ses-button")].map((e) => e.getBoundingClientRect()); return { h: s.height, tops: b.map((r) => Math.round(r.top)) }; })()');
+    assert.equal(new Set(box.tops).size, 1, `both buttons on one line at 900 px: ${JSON.stringify(box)}`);
+    await shoot(page, 'agent-view-chat-tab-900.png');
+    await page.evaluate('document.querySelectorAll("#ses-slot .ses-button")[1].click(), true');
+    await page.evaluate('document.querySelectorAll("#ses-slot .ses-button")[0].click(), true');
+    await wait(50);
+    assert.ok(posted.includes('session.setup') && posted.includes('session.fix'), JSON.stringify(posted));
+    await page.post(SESSION({ live: false, sendContinues: false, blocked: 'agentViewKept' }));
+    assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ses-slot .ses-button")].map((b) => b.textContent)'), ['Continue in Terminal']);
+    await shoot(page, 'agent-view-chat-tab-kept-off-900.png');
+  } finally {
+    await page.close();
+  }
+});
+
+test('agent view off at 320 px: the line and both buttons stay inside the panel, nothing is cut', { skip }, async () => {
+  const { page } = await open('ready', 1, 320);
+  try {
+    await page.post(SESSION({ live: false, sendContinues: false, blocked: 'agentView' }));
+    const fit = await page.evaluate('(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll("#ses-slot .ses-slot-text, #ses-slot .ses-button")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= w + 0.5; }) && document.documentElement.scrollWidth <= w; })()');
+    assert.equal(fit, true);
+    await shoot(page, 'agent-view-chat-tab-320.png');
+  } finally {
+    await page.close();
+  }
+});
+
 test('held by a terminal with nothing to take over: the line says what to do and offers no button', { skip }, async () => {
   const { page } = await open('ready', 1);
   try {

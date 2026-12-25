@@ -4,10 +4,13 @@
 //   E1  the list's bottom fade ends at the dock's top edge (the composer box, or a pending card above it): no flat band of plain background between the
 //       last visible text and the dock, with or without the jump-to-latest button, idle, streaming, with a queued message and with a card;
 //   E2  the jump button stays above the dock;
-//   E3  the pinned prompt has a border of the composer box's current colour and width (neutral, focus, the permission mode's colour), and keeps its shadow
-//       where the theme has one (none in high contrast). Its outer size does not change.
+//   E3  the pinned prompt has a border of the composer box's current colour and width: a faint hairline of Familiar's orange at rest, a step stronger
+//       while the box has focus, the same in every permission mode (owner, 2026-12-24); the solid theme border in high contrast. The box and the
+//       bubble keep their shadows where the theme has one (none in high contrast). Its outer size does not change.
 //   E4  the small floating surfaces over the text (selection toolbar and its caret, copy menu, inline notice) draw the same edge as the composer box,
 //       over a table and over code, and keep their fill and two shadows.
+//   E5  the pinned prompt is frosted glass: a translucent fill and a 10 px backdrop blur, so the text under it shows softly while its own text keeps
+//       4.5:1 against every pixel behind it; opaque and unblurred in high contrast.
 // Set FAMILIAR_SHOTS_DIR to also write screenshots.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -194,37 +197,117 @@ const EDGE = `JSON.stringify((() => {
   const c = getComputedStyle(box);
   const r = bar.getBoundingClientRect();
   return { bar: [b.borderTopColor, b.borderTopWidth, b.borderTopStyle], box: [c.borderTopColor, c.borderTopWidth, c.borderTopStyle], same: ['Right', 'Bottom', 'Left'].every((s) => b['border' + s + 'Color'] === b.borderTopColor),
-    shadow: b.boxShadow, size: [r.width, r.height], border: box.dataset.border };
+    shadow: b.boxShadow, boxShadow: c.boxShadow, blur: b.backdropFilter, fill: b.backgroundColor, layered: b.backgroundImage, size: [r.width, r.height], border: box.dataset.border };
 })())`;
 
+/** The alpha of a computed colour (`rgb()`, `rgba()` or `color(srgb r g b / a)`); 1 when it has none. */
+const alphaOf = (colour) => {
+  const m = colour.match(/\/\s*([\d.]+)\)$/) || colour.match(/^rgba\([^)]*,\s*([\d.]+)\)$/);
+  return m ? Number(m[1]) : 1;
+};
+
+/** The red, green and blue channels (0 to 255) of a computed colour, with no alpha: `rgb()`, `rgba()` or `color(srgb r g b)`. */
+const channelsOf = (colour) => {
+  const n = colour.match(/[\d.]+/g).map(Number);
+  return colour.startsWith('color(') ? n.slice(0, 3).map((v) => Math.round(v * 255)) : n.slice(0, 3);
+};
+
+// Familiar's orange (the activity colour) at the rest and focus shares of the hairline, per theme kind (panel-tokens FIXED: #FF9A1F dark, #BA6C00 light).
+const ORANGE = { dark: [255, 154, 31], light: [186, 108, 0] };
+
 for (const theme of Object.keys(THEMES)) {
-  test(`${theme}: the pinned prompt's border follows the composer box's border in every state and keeps the shadow`, { skip }, async () => {
+  test(`${theme}: the pinned prompt's border follows the composer box's border, one edge per focus state in every mode; both keep their shadow`, { skip }, async () => {
     const page = await open(theme);
     try {
       await scrollTo(page, 'middle');
       await page.waitFor("!document.getElementById('tx-pinned').hidden && document.querySelector('#tx-pinned .pinned-bar')", { what: 'the pinned prompt' });
       const seen = new Set();
+      const edgeOf = new Map();
       let size;
-      for (const [mode, focus] of [['default', false], ['default', true], ['auto', true], ['bypassPermissions', true], ['bypassPermissions', false]]) {
+      for (const [mode, focus] of [['default', false], ['default', true], ['auto', true], ['auto', false], ['bypassPermissions', true], ['bypassPermissions', false]]) {
         await page.post({ type: 'composer.session', ...composerSession({ mode, modes: ['default', 'plan', 'auto', 'bypassPermissions'] }) });
         await page.evaluate(`(document.getElementById('cmp-text').${focus ? 'focus' : 'blur'}(), true)`);
         await page.frames();
         const m = JSON.parse(await page.evaluate(EDGE));
         const what = `${theme}, ${mode}, ${focus ? 'focused' : 'not focused'} (${m.border})`;
-        if (focus) await shot(page, `${theme}-pinned-${m.border}`, 'top');
+        await shot(page, `${theme}-pinned-${mode}-${m.border}`, 'top');
         seen.add(m.border);
         assert.deepEqual(m.bar, m.box, `${what}: the bubble's border is the box's`);
         assert.equal(m.same, true, `${what}: one colour all round`);
-        if (theme === 'contrast') assert.equal(m.shadow, 'none', `${what}: no shadow in high contrast`);
-        else assert.notEqual(m.shadow, 'none', `${what}: the shadow stays`);
+        assert.equal(edgeOf.get(focus) ?? m.box[0], m.box[0], `${what}: the permission mode does not change the edge`);
+        edgeOf.set(focus, m.box[0]);
+        if (theme === 'contrast') {
+          assert.deepEqual([m.shadow, m.boxShadow], ['none', 'none'], `${what}: no shadow in high contrast`);
+          assert.equal(alphaOf(m.box[0]), 1, `${what}: a solid theme border in high contrast`);
+        } else {
+          assert.notEqual(m.shadow, 'none', `${what}: the bubble's shadow stays`);
+          assert.equal(m.boxShadow.split(/px, /).length, 2, `${what}: the box has a soft two-layer shadow`);
+          assert.deepEqual(channelsOf(m.box[0]), ORANGE[theme], `${what}: the edge is Familiar's orange`);
+          assert.equal(alphaOf(m.box[0]), focus ? 0.55 : 0.3, `${what}: faint at rest, a step stronger with focus`);
+        }
         size = size || m.size;
         assert.deepEqual(m.size, size, `${what}: the bubble keeps its size`);
       }
-      assert.deepEqual([...seen].sort(), ['accent', 'danger', 'neutral'], 'every border state of the box was checked');
+      assert.deepEqual([...seen].sort(), ['focus', 'rest'], 'both border states of the box were checked');
+      assert.notEqual(edgeOf.get(true), edgeOf.get(false), 'focus draws a stronger edge than rest');
     } finally {
       await page.close();
     }
   });
+}
+
+for (const theme of Object.keys(THEMES)) {
+  test(`${theme}: the pinned prompt is ${theme === 'contrast' ? 'opaque with no blur' : 'frosted glass whose text keeps 4.5:1 over the text that scrolls under it'}`, { skip }, async () => {
+    const page = await open(theme);
+    try {
+      await scrollTo(page, 'middle');
+      await page.waitFor("!document.getElementById('tx-pinned').hidden && document.querySelector('#tx-pinned .pinned-bar')", { what: 'the pinned prompt' });
+      const m = JSON.parse(await page.evaluate(EDGE));
+      if (theme === 'contrast') {
+        assert.equal(m.blur, 'none', 'no blur in high contrast');
+        assert.match(m.layered, /^linear-gradient/, 'the bubble fill laid over the panel fill: nothing below shows through');
+        return;
+      }
+      assert.equal(m.blur, 'blur(10px)', 'a 10 px backdrop blur');
+      assert.ok(alphaOf(m.fill) > 0.5 && alphaOf(m.fill) < 1, `a translucent fill (${m.fill})`);
+      let worst = Infinity;
+      let spread = 0;
+      // Four list offsets a quarter line apart, so a line of text, a gap and the edge between them each lie under the bubble at least once.
+      for (const step of [0, 6, 12, 18]) {
+        const at = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+          const s = document.getElementById('tx-scroller'); s.scrollTop = Math.round(s.scrollHeight / 3) + ${step};
+          const bar = document.querySelector('#tx-pinned .pinned-bar'); const text = bar.querySelector('.pinned-text');
+          const ink = getComputedStyle(text).color; text.style.color = 'transparent';
+          const r = bar.getBoundingClientRect(); const radius = parseFloat(getComputedStyle(bar).borderTopLeftRadius);
+          return { ink, x: Math.ceil(r.left + radius), y: Math.ceil(r.top + 2), w: Math.floor(r.width - 2 * radius), h: Math.floor(r.height - 4) };
+        })())`));
+        await page.frames();
+        const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: at.x, y: at.y, width: at.w, height: at.h, scale: 1 } });
+        await page.evaluate("(document.querySelector('#tx-pinned .pinned-text').style.color = '', true)");
+        const img = decodePng(Buffer.from(data, 'base64'));
+        const ink = luminance(channelsOf(at.ink));
+        let low = Infinity;
+        let high = 0;
+        for (let i = 0; i < img.data.length; i += img.channels) {
+          const l = luminance([img.data[i], img.data[i + 1], img.data[i + 2]]);
+          low = Math.min(low, l);
+          high = Math.max(high, l);
+          worst = Math.min(worst, (Math.max(ink, l) + 0.05) / (Math.min(ink, l) + 0.05));
+        }
+        spread = Math.max(spread, high - low);
+      }
+      assert.ok(worst >= 4.5, `the bubble text keeps ${worst.toFixed(2)}:1 over every pixel behind it; at least 4.5`);
+      assert.ok(spread > 0.002, `the text below shows softly through the glass (luminance spread ${spread.toFixed(4)})`);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+/** WCAG relative luminance of 8-bit sRGB channels. */
+function luminance(rgb) {
+  const [r, g, b] = rgb.map((c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 /** A reply with a table and a code block, for the toolbar over each. */
@@ -271,7 +354,7 @@ for (const theme of ['dark', 'light']) {
         await page.frames();
         for (const mode of ['default', 'bypassPermissions']) {
           await page.post({ type: 'composer.session', ...composerSession({ mode, modes: ['default', 'plan', 'bypassPermissions'] }) });
-          // The box shows the mode's colour only while it has focus; the selection is made after, as a user would with the box focused before.
+          // The box's edge is a step stronger while it has focus; the selection is made after, as a user would with the box focused before.
           await page.evaluate(`(document.getElementById('cmp-text').${mode === 'default' ? 'blur' : 'focus'}(), true)`);
           await select(page, selector);
           const m = JSON.parse(await page.evaluate(SURFACES));

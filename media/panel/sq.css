@@ -59,10 +59,7 @@
 .sq-title {
   flex: 1 1 auto;
   min-width: 0;
-  margin: 0;
   overflow: hidden;
-  font-size: var(--familiar-sq-title-size);
-  font-weight: var(--familiar-sq-title-weight);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -71,31 +68,6 @@
   display: flex;
   flex: none;
   gap: var(--familiar-sq-button-gap);
-}
-
-.sq-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  box-sizing: border-box;
-  width: var(--familiar-sq-button-size);
-  height: var(--familiar-sq-button-size);
-  padding: 0;
-  border: 0;
-  border-radius: var(--familiar-sq-row-radius);
-  background: transparent;
-  color: var(--familiar-icon);
-  cursor: pointer;
-}
-
-.sq-icon .icon {
-  width: var(--familiar-sq-icon-size);
-  height: var(--familiar-sq-icon-size);
-}
-
-.sq-icon:hover {
-  background: var(--familiar-hover);
 }
 
 .sq-icon[aria-disabled="true"] {
@@ -118,20 +90,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: var(--familiar-sq-body-pad);
-}
-
-.sq-body::-webkit-scrollbar {
-  width: var(--familiar-sq-scrollbar-width);
-}
-
-.sq-body::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.sq-body::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-sq-scrollbar-radius);
-  background: var(--familiar-scrollbar-thumb);
+  scrollbar-gutter: stable both-edges;
+  padding: var(--familiar-sq-body-pad) calc(var(--familiar-sq-body-pad) - var(--familiar-scrollbar-width));
 }
 
 .sq-question {
@@ -343,24 +303,6 @@
 
 .sq-ask {
   flex: none;
-  box-sizing: border-box;
-  width: var(--familiar-sq-ask-width);
+  min-width: var(--familiar-sq-ask-width);
   height: var(--familiar-sq-field-height);
-  padding: 0;
-  border: 0;
-  border-radius: var(--familiar-sq-row-radius);
-  background: var(--familiar-sq-button-bg);
-  color: var(--familiar-sq-button-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.sq-ask:hover {
-  background: var(--familiar-sq-button-hover);
-}
-
-.sq-ask[aria-disabled="true"] {
-  opacity: var(--familiar-disabled-opacity);
-  cursor: default;
-  background: var(--familiar-sq-button-bg);
 }

@@ -17,15 +17,17 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 
 | Area | Command ids |
 |---|---|
-| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.switchSession`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.openDrawingPreview`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.logs`, `familiar.openAgentView` |
+| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.switchSession`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.panel.escape`, `familiar.openDrawingPreview`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.logs`, `familiar.openAgentView` |
 | Sessions: move between folders | `familiar.moveHere`, `familiar.moveToFolder`, `familiar.addDirectory`, `familiar.manageDirectory` |
 | Sessions: lifecycle | `familiar.stop`, `familiar.kill`, `familiar.respawn`, `familiar.remove`, `familiar.archive`, `familiar.unarchive` |
 | Sessions: trash | `familiar.deletePermanently`, `familiar.restoreDeleted` |
 | Sessions: copy | `familiar.copyId`, `familiar.copyTitle`, `familiar.copyPath` |
+| Chat panel: copy a link (webview context menu) | `familiar.copyLink`, `familiar.copyLinkPath`, `familiar.copyLinkRelativePath` |
 | Groups and aliases | `familiar.moveToGroup`, `familiar.ungroup`, `familiar.newGroup`, `familiar.renameGroup`, `familiar.deleteGroup`, `familiar.renameAlias`, `familiar.resetAlias`, `familiar.groupByFolder.background`, `familiar.groupByCustom.background` |
 | All sessions of a folder or group | `familiar.group.stop`, `familiar.group.kill`, `familiar.group.archive`, `familiar.group.unarchive`, `familiar.group.remove`, `familiar.group.removeArchived`, `familiar.group.delete`, `familiar.group.moveHere`, `familiar.group.moveToFolder` |
 | Search, sort and tree | `familiar.search`, `familiar.clearSearch`, `familiar.sort`, `familiar.expandAll.projects`, `familiar.collapseAll.projects`, `familiar.expandAll.background`, `familiar.collapseAll.background`, `familiar.expandAll.search`, `familiar.collapseAll.search` |
 | Settings and support | `familiar.openSettings`, `familiar.copyDiagnostics`, `familiar.reportIssue`, `familiar.stopTerminalCards`, `familiar.watchAll`, `familiar.stopWatchingAll` |
+| Background sessions (agent view) off | `familiar.agentViewSetUp`, `familiar.agentViewTurnOn`, `familiar.agentViewKeepOff`, `familiar.agentViewOpenFile` |
 
 The id of the trash command still says "permanently" although its label is **Delete…**; ids do not follow labels.
 
@@ -39,6 +41,7 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.attachInTerminal.enabled` | boolean | true or false |
 | `familiar.composer.attachOpenFile` | boolean | true or false |
 | `familiar.composer.attachSelection` | boolean | true or false |
+| `familiar.chatLineHeight` | number | any number from 1.2 to 1.8 |
 | `familiar.digest.answerMode` | string | `send` or `draft` |
 | `familiar.digest.enabled` | boolean | true or false |
 | `familiar.streaming.enabled` | boolean | true or false |
@@ -94,6 +97,9 @@ Familiar sets these keys; you can read them in your own `when` clauses. A key ke
 | `familiar.expanded.projects` | The Projects view is in its expanded state (Collapse All shows) |
 | `familiar.expanded.background` | The Background view is in its expanded state |
 | `familiar.expanded.search` | The Search view is in its expanded state |
+| `familiar.agentViewOff` | Claude Code's background sessions (agent view) are known to be off; unknown counts as on |
+| `familiar.agentView` | Not a boolean: `unknown` (before the first listing), `on`, `offUser`, `offFile`, `offManaged`, `offUnknown`, `offEnv`, `old` or `gated`: what turns background sessions off |
+| `familiar.agentViewKeptOff` | The user chose Keep It Off (Set Up undoes it) |
 <!-- public-interface:end -->
 
 ## What is not public
@@ -106,7 +112,7 @@ These can change in any release, with a CHANGELOG line only when users see a dif
 | Menu ids (`familiar.background.thisProject`, `familiar.archived.thisProject`), menu groups and the order of buttons | Layout, not interface |
 | Command titles, view names, setting descriptions, walkthrough ids and text, notification and dialog wording | Text that users read |
 | The storage formats below, and any file or key not named on this page | Internal state; see [Persisted state](#persisted-state) for what is promised |
-| The `claude` CLI's own files and output, which Familiar reads | They belong to Claude Code. Familiar degrades when they change; the README names the Claude Code versions it is tested with |
+| The `claude` CLI's own files and output, which Familiar reads | They belong to Claude Code. Familiar degrades when they change; [SUPPORT.md](../SUPPORT.md) names the Claude Code versions it is tested with |
 | Source files, the bundle `dist/extension.js` and its exports | The extension exposes no API object to other extensions |
 | The test hook `FAMILIAR_RESTORE_WINDOW_MS` | Honoured only outside a production install |
 

@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const os = require('os');
 const { setTimeout: delay } = require('node:timers/promises');
 const { host } = require('../../src/core');
+const { versionNotice } = require('../../src/core/cli-features');
+const { READABLE } = require('../../src/core/session-screen');
 const { activateExtension, waitFor, refreshAndWait } = require('./harness');
 
 const AGENTS = 'agents --json --all';
@@ -25,7 +27,7 @@ function windowWith(answer, options = {}) {
     return args.join(' ') === AGENTS ? '[]' : '';
   };
   const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, claudeInstalled: true, ...options });
-  const notices = () => run.fake.state.messages.filter((m) => /was tested with Claude Code CLI/.test(m.message));
+  const notices = () => run.fake.state.messages.filter((m) => /was tested with Claude Code CLI|has not verified Claude Code/.test(m.message));
   return {
     run, calls, notices,
     versionCalls: () => versionCalls(calls),
@@ -43,16 +45,27 @@ function windowWith(answer, options = {}) {
 
 const fail = (code) => () => { throw Object.assign(new Error('claude: private text /home/someone/project'), { code }); };
 
-test('a tested version shows no notice, for either tested version', async () => {
-  for (const out of ['2.1.348 (Claude Code)\n', '2.1.353 (Claude Code)\n']) {
+test('a fully verified version shows no notice', async () => {
+  for (const out of ['2.1.348 (Claude Code)\n', '2.1.357 (Claude Code)\n']) {
     const w = windowWith(out);
     try {
       await w.settled();
       assert.deepEqual(w.notices(), [], out);
-      assert.equal(w.run.context.globalState.get(NOTICED_KEY), undefined, 'nothing remembered for a tested version');
+      assert.equal(w.run.context.globalState.get(NOTICED_KEY), undefined, 'nothing remembered for a verified version');
     } finally {
       w.cleanup();
     }
+  }
+});
+
+test('a tested version with unsigned dialogs says which buttons are off', { skip: !READABLE.includes(process.platform) }, async () => {
+  const w = windowWith('2.1.353 (Claude Code)\n');
+  try {
+    await w.settled();
+    assert.deepEqual(w.notices().map((n) => n.message), [versionNotice('2.1.353')]);
+    assert.match(w.notices()[0].message, /Rewind and card buttons/);
+  } finally {
+    w.cleanup();
   }
 });
 
@@ -65,8 +78,7 @@ test('an untested version shows one non-modal notice, and never again for the sa
     assert.equal(note.level, 'info');
     assert.equal(note.modal, false);
     assert.deepEqual(note.items, [], 'no button: the notice only informs');
-    assert.match(note.message, /2\.1\.348, 2\.1\.353 and 2\.1\.357/);
-    assert.match(note.message, /yours is 2\.9\.9\./);
+    assert.equal(note.message, versionNotice('2.9.9'));
     assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9']);
     // A refresh runs more polls but not the probe, and shows nothing more.
     await refreshAndWait(w.run, () => agentCalls(w.calls).length);
@@ -139,7 +151,7 @@ test('a missing claude program is reported by the listing, not by the probe', as
 
 test('the probe runs `claude --version` from the home folder with a timeout, trusted or not', async () => {
   for (const trusted of [true, false]) {
-    const w = windowWith('2.1.353\n', { trusted, folders: [__dirname] });
+    const w = windowWith('2.1.357\n', { trusted, folders: [__dirname] });
     try {
       await w.settled();
       const [call] = w.versionCalls();
@@ -157,7 +169,7 @@ test('the probe runs `claude --version` from the home folder with a timeout, tru
 test('the probe never runs a program named by a workspace-scope familiar.claudePath: only the user-scope value counts', async () => {
   const workspaceProgram = __filename;
   // User scope set: that program runs, at startup and after a change of the setting.
-  const withUser = windowWith('2.1.353\n', { workspaceSettings: { 'familiar.claudePath': workspaceProgram }, trusted: true });
+  const withUser = windowWith('2.1.357\n', { workspaceSettings: { 'familiar.claudePath': workspaceProgram }, trusted: true });
   try {
     await withUser.settled();
     changeSettings(withUser.run, 'familiar.claudePath');
@@ -167,7 +179,7 @@ test('the probe never runs a program named by a workspace-scope familiar.claudeP
     withUser.cleanup();
   }
   // User scope unset: the default lookup runs, never the workspace program.
-  const withoutUser = windowWith('2.1.353\n', { settings: { 'familiar.claudePath': undefined }, workspaceSettings: { 'familiar.claudePath': workspaceProgram } });
+  const withoutUser = windowWith('2.1.357\n', { settings: { 'familiar.claudePath': undefined }, workspaceSettings: { 'familiar.claudePath': workspaceProgram } });
   try {
     await withoutUser.settled();
     const [call] = withoutUser.versionCalls();
@@ -223,10 +235,10 @@ const diagnosticsOf = async (run) => {
 };
 
 test('changing familiar.claudePath runs one new probe, and Copy Diagnostics and the notice follow the new CLI', async () => {
-  const w = windowWith(versionsInTurn('2.1.353\n', '2.9.9\n'));
+  const w = windowWith(versionsInTurn('2.1.357\n', '2.9.9\n'));
   try {
     await w.settled();
-    assert.match(await diagnosticsOf(w.run), /^Claude Code CLI: 2\.1\.353 \(tested\)$/m);
+    assert.match(await diagnosticsOf(w.run), /^Claude Code CLI: 2\.1\.357 \(tested\)$/m);
     changeSettings(w.run, 'familiar.claudePath');
     await waitFor(() => w.versionCalls().length === 2, 'the second probe');
     await delay(SETTLE_MS);
@@ -242,7 +254,7 @@ test('changing familiar.claudePath runs one new probe, and Copy Diagnostics and 
 });
 
 test('a change of another familiar setting, or of another extension, runs no probe', async () => {
-  const w = windowWith('2.1.353\n');
+  const w = windowWith('2.1.357\n');
   try {
     await w.settled();
     changeSettings(w.run, 'familiar.pollSeconds');
@@ -258,7 +270,7 @@ test('a change of another familiar setting, or of another extension, runs no pro
 test('changes while a probe runs give at most one more probe, however many came', async () => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  const w = windowWith(versionsInTurn(() => gate.then(() => '2.1.353\n'), '2.1.353\n'));
+  const w = windowWith(versionsInTurn(() => gate.then(() => '2.1.357\n'), '2.1.357\n'));
   try {
     await waitFor(() => w.versionCalls().length === 1, 'the first probe');
     for (let i = 0; i < 5; i += 1) changeSettings(w.run, 'familiar.claudePath');
@@ -277,7 +289,7 @@ test('changes while a probe runs give at most one more probe, however many came'
 });
 
 test('one notice per version still holds when the path switches between CLIs', async () => {
-  const w = windowWith(versionsInTurn('2.9.9\n', '2.9.10\n', '2.9.9\n', '2.9.10\n', '2.1.353\n', '2.9.9\n'));
+  const w = windowWith(versionsInTurn('2.9.9\n', '2.9.10\n', '2.9.9\n', '2.9.10\n', '2.1.357\n', '2.9.9\n'));
   try {
     await w.settled();
     for (let n = 2; n <= 6; n += 1) {
@@ -293,7 +305,7 @@ test('one notice per version still holds when the path switches between CLIs', a
 });
 
 test('a probe that fails after a change is silent and Copy Diagnostics shows the failure', async () => {
-  const w = windowWith(versionsInTurn('2.1.353\n', fail('ENOENT')));
+  const w = windowWith(versionsInTurn('2.1.357\n', fail('ENOENT')));
   try {
     await w.settled();
     changeSettings(w.run, 'familiar.claudePath');
@@ -307,7 +319,7 @@ test('a probe that fails after a change is silent and Copy Diagnostics shows the
 });
 
 test('after the window closed a path change runs no probe', async () => {
-  const w = windowWith('2.1.353\n');
+  const w = windowWith('2.1.357\n');
   try {
     await w.settled();
     w.run.dispose();

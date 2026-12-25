@@ -35,6 +35,22 @@ test('buildArgs: a fork that is never saved, no tool, the question last and unto
   assert.match(args.at(-1), /Do not use any tool/);
 });
 
+test('buildArgs: the CLI itself refuses every tool call, by a permission rule and by a hook, without changing the tool list', () => {
+  const args = sq.buildArgs(SID, 'why?');
+  assert.equal(args.filter((a) => a === '--settings').length, 1);
+  const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+  assert.deepEqual(settings.permissions, { ask: ['*'] }, 'every call needs a prompt, which dontAsk refuses; nothing is allowed here');
+  const [group, ...others] = settings.hooks.PreToolUse;
+  assert.equal(others.length, 0);
+  assert.equal(group.matcher, '*');
+  assert.deepEqual(group.hooks, [{ type: 'command', command: 'exit 2', onFailure: 'block' }]);
+  assert.deepEqual(Object.keys(settings), ['permissions', 'hooks'], 'the user choice to turn hooks off is not overridden');
+  for (const flag of ['--tools', '--disallowedTools', '--disallowed-tools', '--allowedTools', '--allowed-tools', '--strict-mcp-config', '--setting-sources']) {
+    assert.ok(!args.includes(flag), `${flag} would change the tool list and miss the session's prompt cache`);
+  }
+  assert.ok(args.indexOf('--settings') < args.length - 3, 'another option follows the value, so the question stays the prompt');
+});
+
 test('parseResult: the answer; an error flag, an empty answer, other JSON and no JSON are failures with a one-line cause', () => {
   assert.deepEqual(sq.parseResult(JSON.stringify({ type: 'result', result: 'pelican', is_error: false })), { ok: true, text: 'pelican' });
   assert.deepEqual(sq.parseResult(JSON.stringify({ result: 'No conversation found', is_error: true })), { ok: false, reason: 'No conversation found' });

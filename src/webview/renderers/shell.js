@@ -80,7 +80,9 @@ function createShell({ spec, trust = 'inline', env }) {
       prepareSource(code, visibleText(source));
       if (env.colour && !onDemand(source)) env.colour(code, sourceWord(figure.dataset.kind, figure.dataset.lang));
     }
-    figure.prepend(h('div', { class: classNames(prefix, 'actions') }, toggle, expand, copy), status, box);
+    // The header row of every code surface (docs/ui-standard.md section 7): what the block is at the left, the actions at the right.
+    const label = h('span', { class: `code-lang ${classNames(prefix, 'lang')}`, text: figure.dataset.lang || figure.dataset.format || prefix || '' });
+    figure.prepend(h('div', { class: classNames(prefix, 'actions') }, label, toggle, expand, copy), status, box);
     figures.add(figure);
 
     const select = (choice) => {

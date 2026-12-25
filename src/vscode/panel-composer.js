@@ -14,6 +14,8 @@ const reuse = require('../core/reuse-message');
 const messageCopy = require('../core/message-copy');
 const { splitImageMentions } = require('../core/message-images');
 const claudeSettings = require('../core/claude-settings');
+const compactWindow = require('../core/compact-window');
+const compactSwitch = require('../core/compact-switch');
 const autoCompact = require('../core/auto-compact');
 const { isWaiting } = require('../core/input-channel');
 const { createClaims } = require('../core/auto-compact-claims');
@@ -55,7 +57,6 @@ const HOLDER_LIVE_AGE_MS = 5000;
 /** The footer read that follows a live read reuses its listing: one made this moment ago is not made again. */
 const LIVE_SHARE_MS = 1000;
 const INDEX_TTL_MS = 30000;
-const COMMANDS_RETRY_MS = 60000;
 /** How long `@` waits for a folder that is still being read before it answers with what it has. */
 const MENTION_WAIT_MS = 150;
 const HELP_URL = 'https://code.claude.com/docs';
@@ -130,6 +131,8 @@ class ComposerState {
     this.facts = undefined;
     /** The transcript tail as the last read had it, and the auto-compact machine of this session (src/core/auto-compact.js). */
     this.records = [];
+    /** The stop under way (Stop, Esc): a press meanwhile joins it. */
+    this.stopping = undefined;
     this.auto = autoCompact.initial();
     this.autoTimer = undefined;
     /** Follows a compaction while the tab is hidden, when the footer's clock stands still. */
@@ -157,9 +160,10 @@ class ComposerState {
     this.timer = undefined;
     /** The hidden-panel notification of this wait was raised (G-12: once per wait). */
     this.waitNotified = false;
-    this.commandsAt = 0;
     this.loadingCommands = false;
+    /** The command and skill names of `commandsFolder`, once read. */
     this.registry = undefined;
+    this.commandsFolder = undefined;
     /** A mode step is being asked or pressed (a second click finds this and does nothing). */
     this.stepping = false;
     /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state }`, so a rebuilt page gets them back. */
@@ -201,6 +205,8 @@ class PanelComposer {
     this.claims = createClaims(claimsDir);
     /** How long the CLI gets to compact by itself before Familiar does (a property so a test can shorten it). */
     this.autoCompactDelayMs = autoCompact.DEFAULT_DELAY_MS;
+    /** Where an administrator's settings live on this platform (read only; a property so a test points it at its own folder). */
+    this.managedDir = compactWindow.MANAGED_DIRS[process.platform] || null;
     this.hiddenPollMs = TRACK_MS;
     this.clock = clock;
     this.handled = new Set();
@@ -237,8 +243,11 @@ class PanelComposer {
       .on('composer.reuse', (e, m) => this.reuse(e, m))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
+      .on('composer.commandsWanted', (e) => this.freshCommands(e))
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
+      .on('composer.compactWindow', (e, msg) => this.setCompactWindow(e, msg))
+      .on('composer.autoCompact', (e, msg) => this.setAutoCompact(e, msg.on))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('composer.closeScreen', (e) => this.closeScreen(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
@@ -564,6 +573,17 @@ class PanelComposer {
     if (payload.ultracode === null && typeof composer.flags.ultracode === 'boolean') payload.ultracode = composer.flags.ultracode;
     payload.ttlSetting = composer.flags.promptCacheTtl || null;
     payload.ttlLocked = session.cacheTtlLocked(process.env);
+    // The auto-compact window for this model, whether the CLI compacts by itself, and where each is decided, from one read of the same files; the ring's
+    // share follows a window of a known size only while auto-compact is on. Only the host's own variables are read, never the session's.
+    const sources = await compactWindow.readSources({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd), managedDir: this.managedDir });
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    const window = await compactWindow.inEffect({ rawModel, env: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, sources });
+    const layers = compactWindow.layersOf(sources);
+    const auto = compactSwitch.decide({ layers, env: process.env });
+    const context = compactWindow.contextOf(payload.tokens, rawModel);
+    payload.compactWindow = compactWindow.payloadOf(window);
+    payload.autoCompact = compactSwitch.payloadOf({ state: auto, window, context, override: compactSwitch.overrideOf({ layers, env: process.env }) });
+    payload.tokens = compactWindow.limitFor(payload.tokens, window, rawModel, auto.on);
     if (!holder) composer.takeover = false;
     await this.readHeld(composer, sessionId, holder, holderAgeMs === undefined ? maxAgeMs : holderAgeMs);
     if (this.disposed || entry.disposed || !entry.ready) return;
@@ -585,13 +605,14 @@ class PanelComposer {
     payload.working = payload.working && payload.live;
     composer.records = records;
     payload.compacting = await this.autoCompactStep(entry, records, payload);
+    payload.compactQueued = composer.auto.phase === 'compacting' && Boolean(composer.auto.queued);
     if (this.disposed || entry.disposed || !entry.ready) return;
     this.settleEffort(composer, sessionId, records, payload);
     composer.facts = payload;
     if (typeof this.panels.syncControls === 'function') this.panels.syncControls(entry);
     this.postFacts(entry);
     for (const observer of this.observers.session) observer(entry);
-    if (payload.live) this.loadCommands(entry).catch(NOOP);
+    this.loadCommands(entry).catch(NOOP);
   }
 
   /** The footer and the menu from the facts held, each sent only when it changed. */
@@ -824,24 +845,43 @@ class PanelComposer {
     this.panels.post(entry, panelProtocol.message('composer.menu', { sections, version, versionTitle: this.extensionVersion ? copy('menu.version.title', { version: this.extensionVersion }) : '' }));
   }
 
-  /** The session's own command list, read once without a model turn (a process that takes seconds), then kept; a failure is tried again after a minute. */
+  /**
+   * The commands and skills of the tab's folder, for a new, stopped or running session alike: asked until a list was read, never awaited by
+   * a send. The registry behind `input.commands` runs the CLI once per folder and spaces the tries after a failure.
+   */
   async loadCommands(entry) {
     const composer = this.state(entry);
-    const sessionId = entry.state.sessionId;
-    if (composer.loadingCommands || composer.registry || !sessionId || typeof this.input.commands !== 'function') return;
-    if (this.clock() - composer.commandsAt < COMMANDS_RETRY_MS) return;
+    const folder = entry.state.cwd;
+    if (composer.loadingCommands || !folder || folder === composer.commandsFolder || typeof this.input.commands !== 'function') return;
     composer.loadingCommands = true;
-    composer.commandsAt = this.clock();
     try {
-      const list = await this.input.commands(sessionId);
-      if (!list || entry.disposed) return;
+      // The job moved (`/cd`): the other folder's skills leave the menu.
+      if (composer.registry) {
+        composer.registry = composer.commandsFolder = undefined;
+        this.postCommands(entry);
+      }
+      const list = await this.input.commands(folder);
+      if (!list || entry.disposed || entry.state.cwd !== folder) return;
       composer.registry = list.names;
-      const names = [...list.names];
-      composer.lastCommands = names.join(' ');
+      composer.commandsFolder = folder;
       this.postCommands(entry);
     } finally {
       composer.loadingCommands = false;
     }
+  }
+
+  /**
+   * The `/` menu opened: the folder's list is asked again, so a skill or command added since the tab was opened is in the menu. The page
+   * draws the list it has meanwhile and nothing waits for this; the registry keeps it to one run per folder.
+   */
+  async freshCommands(entry) {
+    const composer = this.state(entry);
+    const folder = entry.state.cwd;
+    if (!folder || folder !== composer.commandsFolder) return this.loadCommands(entry);
+    const list = await this.input.commands(folder, { refresh: true });
+    if (!list || entry.disposed || entry.state.cwd !== folder) return undefined;
+    composer.registry = list.names;
+    return this.postCommands(entry);
   }
 
   // ---------- delivery ----------
@@ -851,12 +891,14 @@ class PanelComposer {
     const entry = this.panels.entries.get(sessionId);
     if (entry) {
       const pending = this.state(entry).pending.get(clientId);
+      // Unrecorded is settled like Sent: the CLI took it, and no transcript item will come for it.
+      const settled = state === 'sent' || state === 'unrecorded';
       if (pending) {
         pending.state = state;
         // The pasted images stay on disk after the message is Sent: the message names them with `@path`, and the session may read them again.
-        if (state === 'sent') this.state(entry).pending.delete(clientId);
+        if (settled) this.state(entry).pending.delete(clientId);
       }
-      if (state === 'sent') this.queue.seen(entry, clientId);
+      if (settled) this.queue.seen(entry, clientId);
       if (state === 'failed') notify.record('send.failed');
       // Not sent: the message goes back above the box with its actions instead of a bubble that can only be retried.
       if (state !== 'failed' || !this.queue.unconfirmed(entry, clientId)) this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
@@ -1083,9 +1125,22 @@ class PanelComposer {
     this.track();
   }
 
-  async stop(entry) {
+  /**
+   * Stop the turn (the Stop button, Esc). A press while a stop of the same tab is under way joins it, so a second Esc never writes a second Esc
+   * into a CLI that may be idle by then (Esc twice there opens its rewind dialog). A stop that cannot be made or confirmed says so.
+   */
+  stop(entry) {
+    const composer = this.state(entry);
+    if (!composer.stopping) composer.stopping = this.stopOnce(entry).finally(() => { composer.stopping = undefined; });
+    return composer.stopping;
+  }
+
+  async stopOnce(entry) {
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !this.active) return;
+    if (!sessionId || !this.active) {
+      this.note(entry, 'cmp.note.noLive');
+      return;
+    }
     const result = await this.input.stop(sessionId);
     if (result !== 'stopped') this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.stop');
     this.refresh(entry).catch(NOOP);
@@ -1317,7 +1372,7 @@ class PanelComposer {
     }
   }
 
-  /** The names the `/` menu filters: the session's own list (read by the registry) and the CLI's, with the CLI's description and argument hint when it gave one. */
+  /** The names the `/` menu filters: the folder's own list (read by the registry) and the CLI's, with the CLI's description and argument hint when it gave one. */
   postCommands(entry) {
     const composer = this.state(entry);
     const snapshot = this.snapshot();
@@ -1414,6 +1469,53 @@ class PanelComposer {
     const failure = result.ok ? '' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
     if (failure) this.note(entry, failure);
     this.panels.post(entry, panelProtocol.message('composer.cacheTtlResult', { ttl, ok: result.ok, text: failure ? copy(failure) : '' }));
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /**
+   * The auto-compact window the user picked or typed in the context popover (`size` as the page sent it), saved only on that click or Enter: read again
+   * here, then written for the session's model by compact-window.js `save` (the user settings, as `/autocompact` saves it). With `apply`, `/autocompact
+   * <size>` also goes to the live session (queued behind a running turn), which applies it there now: the CLI reads `modelSettings` when a session
+   * starts (settings.md, "When edits take effect", read 2026-12-24). The page is answered with `composer.compactWindowResult`, then the footer is read again.
+   */
+  async setCompactWindow(entry, { size, apply }) {
+    const facts = this.state(entry).facts || {};
+    const window = facts.compactWindow;
+    const parsed = compactWindow.parseSize(size);
+    let failure = '';
+    if (!parsed.ok) failure = `cmp.win.bad.${parsed.reason}`;
+    else if (!window || !window.writable || !window.model) failure = 'cmp.win.note.model';
+    else {
+      const result = await compactWindow.save({ configDir: this.configDir, model: window.model, value: parsed.value });
+      if (!result.ok) failure = result.reason === 'model' ? 'cmp.win.note.model' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
+    }
+    if (failure) this.note(entry, failure);
+    this.panels.post(entry, panelProtocol.message('composer.compactWindowResult', { size: String(size).slice(0, 40), ok: !failure, text: failure ? copy(failure) : '' }));
+    if (!failure && apply === true && facts.live && !facts.readOnly) {
+      const line = `autocompact ${compactWindow.commandArg(parsed.value)}`;
+      if (facts.working) await this.queueVisible(entry, `/${line}`);
+      else await this.runCommand(entry, line);
+    }
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /**
+   * Turn On or Turn Off of the context popover: `autoCompactEnabled` written to the user settings by the hardened writer (backup, atomic, other keys
+   * kept, a file that is not plain JSON or a link out of the config folder refused), as the CLI's `/config` toggle does, only on that click and only
+   * when the user file decides (the session's facts say `canToggle`) and the state differs. The CLI reloads its settings files while it runs
+   * (settings.md, "When edits take effect", read 2026-12-25). The page is answered with `composer.autoCompactResult`, then the footer is read again.
+   */
+  async setAutoCompact(entry, on) {
+    const auto = (this.state(entry).facts || {}).autoCompact;
+    // A click that the state overtook (already so, or a file above now decides) writes nothing; the page is still answered so it stops waiting.
+    if (!auto || !auto.canToggle || auto.on === on) {
+      this.panels.post(entry, panelProtocol.message('composer.autoCompactResult', { on, ok: Boolean(auto) && auto.on === on, text: '' }));
+      return;
+    }
+    const result = await claudeSettings.write({ configDir: this.configDir, key: compactSwitch.SETTING, value: on });
+    const failure = result.ok ? '' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
+    if (failure) this.note(entry, failure);
+    this.panels.post(entry, panelProtocol.message('composer.autoCompactResult', { on, ok: result.ok, text: failure ? copy(failure) : '' }));
     this.refresh(entry).catch(NOOP);
   }
 
@@ -1772,16 +1874,24 @@ class PanelComposer {
   async mentionRoots(entry) {
     const cwd = folderOf(entry);
     if (!cwd) return { roots: [], trusted: [] };
-    const composer = this.state(entry);
-    composer.dirLog = composer.dirLog || new addedDirs.DirLog();
-    const file = typeof this.panels.transcriptOf === 'function' ? await this.panels.transcriptOf(entry).catch(NOOP) : undefined;
-    const { cwd: started, jobId } = entry.state;
-    const added = await addedDirs.listDirs({ log: composer.dirLog, file, cwd: started, jobId, configDir: this.configDir, projectSettings: this.folderTrusted(started) }).catch(() => []);
+    const added = await this.addedDirs(entry);
     const outside = added.filter(({ path: dir }) => ids.isAbsolutePath(dir) && !ids.isInside(dir, cwd));
     return {
       roots: [cwd, ...outside.map((row) => row.path)],
       trusted: [cwd, ...outside.filter((row) => row.source === 'session').map((row) => row.path), os.homedir()],
     };
+  }
+
+  /**
+   * The folders added to the session beside the one it started in (added-dirs.js `listDirs`, the Manage Directory list): a project's settings
+   * count only in a trusted workspace folder. Read incrementally from the session file; an error is an empty list. O(new bytes + folders).
+   */
+  async addedDirs(entry) {
+    const composer = this.state(entry);
+    composer.dirLog = composer.dirLog || new addedDirs.DirLog();
+    const file = typeof this.panels.transcriptOf === 'function' ? await this.panels.transcriptOf(entry).catch(NOOP) : undefined;
+    const { cwd: started, jobId } = entry.state;
+    return addedDirs.listDirs({ log: composer.dirLog, file, cwd: started, jobId, configDir: this.configDir, projectSettings: this.folderTrusted(started) }).catch(() => []);
   }
 
   /** The reading of `root` (composer-mentions.js `readFolder`), kept INDEX_TTL_MS; an older one is stopped and read again. */

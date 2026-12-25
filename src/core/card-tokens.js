@@ -15,8 +15,9 @@ const SIZES = Object.freeze({
   'crd-scroll-min': '48px',
   // LC-065: one pixel accent border (radius 12, the composer's, UI overhaul); LC-066: rows 25 high, selected row radius 5; LC-175: bar 32 high, radius 8; LC-177: collapsed line 28 high.
   'crd-radius': '12px',
-  'crd-option-radius': '5px',
-  'crd-bar-radius': '8px',
+  // Controls of the UI standard (docs/ui-standard.md section 4): 26 high on a 4 radius. The card keeps the composer's 12 corner it stands on.
+  'crd-option-radius': 'var(--familiar-ui-control-radius)',
+  'crd-bar-radius': 'var(--familiar-ui-radius)',
   'crd-bar-height': '32px',
   'crd-button-height': '24px',
   'crd-line-height': '28px',
@@ -31,15 +32,12 @@ const SIZES = Object.freeze({
   'crd-log-count-line': '11px',
   'crd-log-count-pad': '2px',
   'crd-notice-line': '16px',
-  'crd-option-height': '25px',
-  'crd-small-size': '12px',
+  'crd-option-height': 'var(--familiar-ui-control-height)',
+  'crd-small-size': 'var(--familiar-ui-small-size)',
   'crd-chip-pad': '4px',
   'crd-dot-size': '8px',
-  'crd-icon-size': '16px',
+  'crd-icon-size': 'var(--familiar-ui-icon)',
   'crd-border-width': '1px',
-  // Scrollbars of the card region and its code blocks (LC-006): 5 wide, a rounded thumb, no arrows and no track.
-  'crd-scrollbar-width': '5px',
-  'crd-scrollbar-radius': '3px',
   'crd-fold-glyph-size': '12px',
 });
 
@@ -64,7 +62,6 @@ const COLOURS = Object.freeze({
   'crd-added-bg': 'var(--vscode-diffEditor-insertedLineBackground)',
   'crd-removed-bg': 'var(--vscode-diffEditor-removedLineBackground)',
   'crd-scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
-  'crd-scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'crd-removed': 'var(--vscode-gitDecoration-deletedResourceForeground)',
 });
 

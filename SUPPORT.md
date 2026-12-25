@@ -19,7 +19,7 @@ Familiar is free and maintained in spare time. There is no guaranteed response t
 | | |
 |---|---|
 | Versions | The latest release only; no backports (before 1.0: the latest 0.x release; from 1.0: the latest release). See [SECURITY.md](SECURITY.md). |
-| Claude Code CLI | Tested with 2.1.348, 2.1.353 and 2.1.357. There is no hard minimum: with other versions Familiar may show less detail, and it degrades rather than refusing to run. A bug that appears only on an untested version is still worth reporting, with the output of `claude --version`. |
+| Claude Code CLI | Tested with 2.1.348, 2.1.353 and 2.1.357. There is no hard minimum: with other versions Familiar may show less detail, and it degrades rather than refusing to run. On Linux and macOS, Rewind and the card buttons that type into a waiting session work only with 2.1.348 and 2.1.357, and the line-by-line reply only with the tested versions; with another version Familiar says which are off. A bug that appears only on an untested version is still worth reporting, with the output of `claude --version`. |
 | Visual Studio Code | The version range in the `engines.vscode` field of [`package.json`](package.json). |
 | Stability and what Familiar promises | [docs/stability.md](docs/stability.md) |
 | Known limits | [docs/known-issues.md](docs/known-issues.md) |
@@ -33,6 +33,14 @@ Familiar is free and maintained in spare time. There is no guaranteed response t
 | Windows | Verified by CI | Same as macOS |
 
 Reports from macOS and Windows are the most useful ones right now: use the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml).
+
+### Quick answers
+
+| Question | Where |
+|---|---|
+| The Background section says agent view is off | [When agent view is off](docs/guide.md#when-agent-view-is-off) |
+| Auto-compact, the context ring and its window | [Context and auto-compact](docs/guide.md#context-and-auto-compact) |
+| **Esc**, copying links, line height (`familiar.chatLineHeight`) and the needs-input notice | [The guide](docs/guide.md) |
 
 ## Where to report
 

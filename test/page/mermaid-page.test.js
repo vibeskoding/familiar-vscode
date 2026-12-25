@@ -60,21 +60,22 @@ for (const width of [320, 400, 600]) {
       await drawn(page);
       const m = await page.evaluate(`(() => {
         const f = document.querySelector('figure.diagram'); const cs = getComputedStyle(f); const fr = f.getBoundingClientRect();
-        const img = f.querySelector('img').getBoundingClientRect(); const act = f.querySelector('.diagram-actions').getBoundingClientRect();
+        const img = f.querySelector('img').getBoundingClientRect(); const act = [...f.querySelectorAll('.diagram-actions .icon-button')].pop().getBoundingClientRect();
         const parent = f.parentElement.getBoundingClientRect(); const root = document.getElementById('tx-scroller');
         return { pt: cs.paddingTop, pb: cs.paddingBottom, radius: cs.borderTopLeftRadius, fw: fr.width, pw: parent.width, overflow: root.scrollWidth - root.clientWidth,
           imgStart: img.left - fr.left - parseFloat(getComputedStyle(f.querySelector('img')).marginLeft), imgMax: img.width <= fr.width, actRight: fr.right - act.right, actTop: act.top - fr.top,
           names: [...f.querySelectorAll('.diagram-actions > *')].map((e) => e.textContent.trim() || e.getAttribute('aria-label')), elements: f.querySelectorAll('*').length };
       })()`);
-      assert.deepEqual([m.pt, m.pb, m.radius], ['30px', '21px', '7px']);
+      // docs/ui-standard.md section 7: the box of a fenced block, its actions in a header row instead of a 30 px band.
+      assert.deepEqual([m.pt, m.pb, m.radius], ['0px', '12px', '8px']);
       assert.ok(Math.abs(m.fw - m.pw) <= 1, `fills the column: ${m.fw} of ${m.pw}`);
       assert.ok(m.overflow <= 0, 'no horizontal scroll of the transcript');
       assert.ok(m.imgStart >= 0 && m.imgStart <= 2, `at the left of the box, not centred (${m.imgStart})`);
       assert.equal(m.imgMax, true);
-      assert.ok(m.actRight >= 4 && m.actRight <= 7, `actions ${m.actRight} px from the right edge`);
+      assert.ok(m.actRight >= 8 && m.actRight <= 10, `the last action ${m.actRight} px from the right edge (its glyph 12 in)`);
       assert.ok(m.actTop >= 1 && m.actTop <= 4);
-      assert.deepEqual(m.names, ['Show source', 'Open the diagram in a separate panel', 'Copy diagram source']);
-      assert.ok(m.elements <= 14, `the box stays small: ${m.elements} elements`);
+      assert.deepEqual(m.names, ['mermaid', 'Show source', 'Open the diagram in a separate panel', 'Copy diagram source'], 'the format at the left of the header, then the actions');
+      assert.ok(m.elements <= 15, `the box stays small: ${m.elements} elements`);
     } finally {
       await done();
     }
@@ -108,7 +109,7 @@ test('Copy puts the source on the clipboard and says so briefly; Expand asks the
     await stand.idle();
     assert.deepEqual(stand.calls.clips, [FLOW]);
     assert.equal(await page.evaluate("document.querySelector('[data-act=\"diagram-copy\"]').getAttribute('aria-label')"), 'Copied');
-    await click(page, '.diagram-actions button:nth-child(2)');
+    await click(page, '.diagram-actions .icon-button:not([data-act])');
     await stand.idle();
     const sent = stand.received.filter((m) => m.type === 'preview.open');
     assert.equal(sent.length, 1);

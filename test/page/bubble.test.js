@@ -527,7 +527,7 @@ test('quote lines of a sent message and of a waiting one are quote blocks; the t
     await page.evaluate("document.documentElement.style.setProperty('--vscode-foreground', '#ccc'), document.documentElement.style.setProperty('--vscode-textBlockQuote-border', '#616161'), document.documentElement.style.setProperty('--vscode-textLink-foreground', '#4daafc'), true");
     assertQuoted(await quoteView(page, '.tx-item.user .bubble-text'));
     await q(page, "document.querySelector('.tx-item.user .bubble').classList.add('expanded'), true");
-    assert.equal((await box(page, '.tx-item.user .quote-body')).h, 40, 'two quoted lines, 20 each');
+    assert.equal((await box(page, '.tx-item.user .quote-body')).h, 36, 'two quoted lines, 18 each');
     await page.evaluate(`(window.familiarTranscript.setDelivery('c1', 'queued', ${JSON.stringify(QUOTED)}), true)`);
     await page.frames();
     assertQuoted(await quoteView(page, '.tx-item.pending .bubble-text'));
@@ -567,7 +567,7 @@ test('the pinned prompt draws its quoted lines as one quote line above the reply
     assert.equal(await q(page, "document.querySelector('.pinned-text').textContent"), 'quoted one quoted twothe reply');
     const [quote, bar] = [await box(page, '.pinned-quote'), await box(page, '.pinned-bar')];
     const text = await box(page, '.pinned-text');
-    assert.deepEqual([quote.h, (await box(page, '.pinned-rest')).h, text.h], [32, 21, 59], 'the quote (one line and its padding), the gap, the reply line');
+    assert.deepEqual([quote.h, (await box(page, '.pinned-rest')).h, text.h], [30, 20, 54], 'the quote (one line and its padding), the gap, the reply line');
     assert.ok(text.bottom <= bar.bottom);
   } finally {
     await done();
@@ -590,16 +590,16 @@ test('a quote of more than three lines shows three and "Show more"; three or few
   try {
     await page.waitFor("document.querySelectorAll('.quote-more:not([hidden])').length === 2", { what: 'the two cut quotes' });
     assert.deepEqual(await moreShown(page), [false, true, true]);
-    assert.deepEqual(await q(page, "[...document.querySelectorAll('.quote-body')].map((e) => Math.round(e.getBoundingClientRect().height))"), [60, 60, 60]);
+    assert.deepEqual(await q(page, "[...document.querySelectorAll('.quote-body')].map((e) => Math.round(e.getBoundingClientRect().height))"), [54, 54, 54]);
     const second = "document.querySelectorAll('.tx-item.user .bubble-text')[1]";
     await q(page, `${second}.querySelector('.quote-more').click(), true`);
     await page.frames();
-    assert.equal(await q(page, `${second}.querySelector('.quote-body').offsetHeight`), 80);
+    assert.equal(await q(page, `${second}.querySelector('.quote-body').offsetHeight`), 72);
     assert.deepEqual(await q(page, `[${second}.querySelector('.quote-more').dataset.label, ${second}.querySelector('.quote-more').getAttribute('aria-expanded')]`), ['Show less', 'true']);
     assert.equal(await q(page, `(() => { const r = document.createRange(); r.selectNodeContents(${second}); getSelection().removeAllRanges(); getSelection().addRange(r); return getSelection().toString(); })()`), `${quoted(4)}\nshort`);
     await q(page, `${second}.querySelector('.quote-more').click(), true`);
     await page.frames();
-    assert.equal(await q(page, `${second}.querySelector('.quote-body').offsetHeight`), 60);
+    assert.equal(await q(page, `${second}.querySelector('.quote-body').offsetHeight`), 54);
   } finally {
     await done();
   }
@@ -615,17 +615,17 @@ test('a long quote with a short reply keeps the reply in view; a long reply coll
     await page.waitFor("document.querySelector('.bubble.clampable')", { what: 'the collapsed bubble' });
     assert.deepEqual(await q(page, "[...document.querySelectorAll('.tx-item.user .bubble')].map((b) => b.classList.contains('clampable'))"), [false, true]);
     const collapsed = '.tx-item.user .bubble.clampable .bubble-text';
-    assert.equal(await height(page, collapsed), 20 + 12 + 6 + 21);
-    assert.equal(await height(page, `${collapsed} .quote-body`), 20);
+    assert.equal(await height(page, collapsed), 18 + 12 + 4 + 20);
+    assert.equal(await height(page, `${collapsed} .quote-body`), 18);
     await q(page, "document.querySelector('.bubble-chev:not([hidden])').click(), true");
     await page.frames();
-    assert.equal(await height(page, `${collapsed} .quote-body`), 60, 'expanded, the quote keeps its own three lines');
+    assert.equal(await height(page, `${collapsed} .quote-body`), 54, 'expanded, the quote keeps its own three lines');
   } finally {
     await done();
   }
 });
 
-test('the quote block: accent bar, rounded, padded, muted and smaller, 6 px above the reply, in dark, light and high contrast', { skip }, async () => {
+test('the quote block: accent bar, rounded, padded, muted and smaller, 4 px above the reply, in dark, light and high contrast', { skip }, async () => {
   for (const theme of ['vscode-dark', 'vscode-light', 'vscode-high-contrast']) {
     const t = new Transcript();
     t.user('> quoted\nreply');
@@ -635,10 +635,10 @@ test('the quote block: accent bar, rounded, padded, muted and smaller, 6 px abov
       const look = await q(page, `(() => { const e = document.querySelector('.user-quote'); const c = getComputedStyle(e);
         const r = document.createRange(); r.selectNodeContents(e.nextSibling); return { bar: [c.borderLeftWidth, c.borderLeftStyle, c.borderLeftColor], radius: c.borderRadius, pad: c.padding, size: c.fontSize,
           color: c.color, margin: c.margin, gap: r.getClientRects()[0].top - e.getBoundingClientRect().bottom, tint: c.backgroundColor }; })()`);
-      assert.deepEqual([look.bar, look.radius, look.pad, look.size, look.margin], [['3px', 'solid', 'rgb(77, 170, 252)'], '6px', '6px 10px', '13px', '0px 0px 6px'], theme);
+      assert.deepEqual([look.bar, look.radius, look.pad, look.size, look.margin], [['3px', 'solid', 'rgb(77, 170, 252)'], '6px', '6px 10px', '13px', '0px 0px 4px'], theme);
       assert.notEqual(look.color, 'rgb(204, 204, 204)', theme);
       assert.notEqual(look.tint, 'rgba(0, 0, 0, 0)', theme);
-      assert.ok(look.gap >= 6 && look.gap <= 10, `${theme}: ${look.gap}`);
+      assert.ok(look.gap >= 4 && look.gap <= 8, `${theme}: ${look.gap}`);
     } finally {
       await done();
     }
@@ -652,14 +652,14 @@ test('a waiting bubble draws the same quote as the sent one and offers "Show mor
   try {
     await page.evaluate(`(window.familiarTranscript.setDelivery('c1', 'queued', ${JSON.stringify(`${quoted(5)}\nreply`)}), true)`);
     await page.frames();
-    assert.equal(await height(page, '.pending .quote-body'), 60);
+    assert.equal(await height(page, '.pending .quote-body'), 54);
     assert.equal(await q(page, "document.querySelector('.pending .quote-more').hidden"), false);
     await q(page, "document.querySelector('.pending .quote-more').click(), true");
     await page.frames();
-    assert.equal(await height(page, '.pending .quote-body'), 100);
+    assert.equal(await height(page, '.pending .quote-body'), 90);
     await page.evaluate("(window.familiarTranscript.setDelivery('c1', 'sending'), true)");
     await page.frames();
-    assert.equal(await height(page, '.pending .quote-body'), 100, 'a new delivery state does not close it');
+    assert.equal(await height(page, '.pending .quote-body'), 90, 'a new delivery state does not close it');
   } finally {
     await done();
   }

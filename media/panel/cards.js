@@ -25,6 +25,8 @@
   const MAX_DRAFTS = 20;
   const FOCUSABLE = 'button, input, textarea, [tabindex]';
   const NOTICES = { bypass: 'card.notice.bypass', nokey: 'card.notice.nokey' };
+  /** The notes short enough for the popup's title line: these words show, the full sentence is the tooltip and what a screen reader reads. */
+  const NOTICE_SHORT = { bypass: 'card.notice.bypass.short' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
   /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */
@@ -444,10 +446,24 @@
     return node;
   }
 
-  /** The original card, read-only: what it asked, and nothing to press. */
+  /** When a card was settled (its request's start while it has no such time). */
+  const settledAt = (card) => clock(Number.isFinite(card.resolvedAt) ? card.resolvedAt : card.t);
+
+  /**
+   * The header of a settled request: the tool glyph, the outcome and the time, and, for an expired one, the line that says why. Never the
+   * request's own title: that is a question ("Run this command?") and this one is answered.
+   */
+  function resultHead(card) {
+    const outcome = text(card.outcome);
+    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), h('h3', { cls: 'crd-title', text: outcome, attrs: { title: outcome } }), h('span', { cls: 'crd-time', text: settledAt(card) })]);
+    const why = card.state === 'expired' ? text(card.expiry) : '';
+    return why ? [row, h('p', { cls: 'crd-meta crd-expiry', text: why })] : [row];
+  }
+
+  /** The original card, read-only: what became of it and when, then what it asked, and nothing to press. */
   function readOnlyCard(card) {
-    const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': card.title } });
-    node.append(head(card), ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': text(card.outcome) || card.title } });
+    node.append(...resultHead(card), ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));
@@ -463,7 +479,7 @@
       glyph(STATE_GLYPHS[card.state] || 'info', 'crd-state'),
       h('span', { cls: 'crd-outcome', text: text(card.outcome) }),
       h('span', { cls: 'crd-subject', text: text(card.subject) }),
-      h('span', { cls: 'crd-time', text: clock(Number.isFinite(card.resolvedAt) ? card.resolvedAt : card.t) }),
+      h('span', { cls: 'crd-time', text: settledAt(card) }),
     ]);
     line.addEventListener('click', () => {
       entry.open = !entry.open;
@@ -574,16 +590,31 @@
 
   let noticeWords = '';
 
-  /** The mode note: an info glyph and the text, built only while there is one, so the page holds none of it at rest. */
-  function showNotice(words) {
+  /**
+   * The mode note of kind `kind` (or none): an info glyph and the text, built only while there is one, so the page holds none of it at rest. A note
+   * with short words sits on the title line (`data-short`) and keeps its full sentence as the tooltip and, for a screen reader, in place of the
+   * short words; any other note, a warning, is a full line of its own below the title.
+   */
+  function showNotice(kind) {
+    const words = NOTICES[kind] ? t(NOTICES[kind]) : '';
+    const short = words && NOTICE_SHORT[kind] ? t(NOTICE_SHORT[kind]) : '';
     if (noticeWords === words) return;
     noticeWords = words;
     el.notice.textContent = '';
+    el.notice.title = short ? words : '';
+    if (short) el.notice.setAttribute('data-short', 'true');
+    else el.notice.removeAttribute('data-short');
     if (!words) return;
     const span = document.createElement('span');
     span.className = 'crd-notice-text';
-    span.textContent = words;
+    span.textContent = short || words;
     el.notice.append(glyph('info', 'crd-notice-glyph'), span);
+    if (!short) return;
+    span.setAttribute('aria-hidden', 'true');
+    const full = document.createElement('span');
+    full.className = 'cmp-sr';
+    full.textContent = words;
+    el.notice.append(full);
   }
 
   function refresh() {
@@ -591,7 +622,7 @@
     const done = all.filter((e) => !OPEN_STATES.includes(e.card.state)).map((e) => e.card.id);
     el.region.hidden = done.length === all.length;
     el.notice.hidden = !NOTICES[notice];
-    showNotice(el.notice.hidden ? '' : t(NOTICES[notice]));
+    showNotice(notice);
     log.empty.hidden = done.length > 0;
     refreshLog(done);
     const bar = logic.needsBar(all.map((e) => ({ pending: OPEN_STATES.includes(e.card.state), inView: !e.node || visible(e.node) })));

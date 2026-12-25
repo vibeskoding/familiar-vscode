@@ -14,6 +14,7 @@ const { loadScript } = require('./assets');
 const { createColourer } = require('./colour');
 const { prepareSource, decorateSource, numberLines, sourceWord } = require('./source-view');
 const { createCopier } = require('./copy-feedback');
+const { createLinkCopy } = require('./link-copy');
 const { createCopyMenu } = require('./copy-menu');
 const { createBlockCopy } = require('./block-copy');
 const { createCodeBlocks } = require('./code-block');
@@ -64,6 +65,7 @@ root.append(bar, note, stage, pre);
 // The bar's Copy sends no text (the host holds the source); a button inside a drawn notebook sends its own. Each answer is shown on its button.
 const copier = createCopier({ t, clip: (text) => api.postMessage({ type: 'clip', text }) });
 const copySource = () => copier.request(copyButton, () => api.postMessage({ type: 'copy' }));
+createLinkCopy({ t, copier, root }).listen(new AbortController().signal);
 
 const env = {
   t,

@@ -119,14 +119,14 @@ async function measure(root, st) {
   return { bytes, files };
 }
 
-/** Ids of the background jobs whose state.json names `sessionId`. Bounded: 5,000 job folders, 1 MiB per state file; unreadable ones are skipped. */
+/** Ids of the background jobs whose state.json says they run `sessionId` (`resumeSessionId` counts only for a record with no `sessionId`). Bounded: 5,000 job folders, 1 MiB per state file; unreadable ones are skipped. */
 async function jobsOfSession(configDir, sessionId) {
   const names = (await fs.promises.readdir(path.join(configDir, 'jobs')).catch(() => [])).filter(ids.isJobId).sort().slice(0, MAX_JOB_DIRS);
   const sid = sessionId.toLowerCase();
   const same = (v) => typeof v === 'string' && v.toLowerCase() === sid;
   const hits = await mapLimit(names, CONCURRENCY, async (id) => {
     const read = await sources.readJobState(configDir, id);
-    return read && read.job && (same(read.job.sessionId) || same(read.job.resumeSessionId)) ? id : undefined;
+    return read && read.job && same(read.job.sessionId || read.job.resumeSessionId) ? id : undefined;
   });
   return hits.filter(Boolean);
 }

@@ -15,6 +15,10 @@ const removed = (dir) => record(`Removed directory \u001b[1m${dir}\u001b[22m fro
 
 /** A folder as this platform writes it: Windows paths carry a drive, without which they are refused. */
 const abs = (p) => path.resolve(p);
+const write = (file, value) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(value));
+};
 const ODD = abs('/work/b dir ünï (x)');
 
 test('a record of /add-dir or of a removal names the folder, colour codes, spaces and Unicode kept', () => {
@@ -72,7 +76,23 @@ test('the list: flags and records, a removed folder is gone, settings add their 
   const file = path.join(root, 's.jsonl');
   fs.writeFileSync(file, `${added(abs('/new'))}\n${removed(abs('/gone'))}\n`);
   const rows = await dirs.listDirs({ log: new dirs.DirLog(), file, cwd, jobId: 'abcd1234', configDir, projectSettings: true });
-  assert.deepEqual(rows, [{ path: abs('/kept'), source: 'session' }, { path: abs('/new'), source: 'session' }, { path: path.join(root, 'shared'), source: 'settings' }]);
+  assert.deepEqual(rows, [{ path: abs('/kept'), source: 'session' }, { path: abs('/new'), source: 'session' }, { path: path.join(root, 'shared'), source: 'settings', scope: 'local' }]);
+});
+
+test('a settings row names the file it comes from: user, project or local; the first file that names a folder wins; untrusted, only the user\'s', async () => {
+  const root = tempDir('added-dirs-scope-');
+  const configDir = path.join(root, 'config');
+  const cwd = path.join(root, 'p');
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
+  write(path.join(configDir, 'settings.json'), { permissions: { additionalDirectories: [abs('/mine'), abs('/both')] } });
+  write(path.join(cwd, '.claude', 'settings.json'), { permissions: { additionalDirectories: [abs('/team ünï')] } });
+  write(path.join(cwd, '.claude', 'settings.local.json'), { permissions: { additionalDirectories: [abs('/both'), abs('/local')] } });
+  const list = (projectSettings) => dirs.listDirs({ log: new dirs.DirLog(), file: undefined, cwd, jobId: undefined, configDir, projectSettings });
+  assert.deepEqual(await list(true), [
+    { path: abs('/mine'), source: 'settings', scope: 'user' }, { path: abs('/both'), source: 'settings', scope: 'user' },
+    { path: abs('/team ünï'), source: 'settings', scope: 'project' }, { path: abs('/local'), source: 'settings', scope: 'local' },
+  ]);
+  assert.deepEqual(await list(false), [{ path: abs('/mine'), source: 'settings', scope: 'user' }, { path: abs('/both'), source: 'settings', scope: 'user' }]);
 });
 
 test('project settings: read only when allowed; the user\'s own settings always are', async () => {

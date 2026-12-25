@@ -15,6 +15,7 @@ test.after(cleanup);
 const SID = '00000000-0000-4000-8000-000000000001';
 const JOB = 'aa000001';
 const PROGRAM = process.execPath;
+const DOCS = path.resolve('work-docs');
 const { SCRIPT_BIN } = require('../../src/core/attach-plan');
 
 function setup({ trusted = true, rows = [], runner, folders = [path.resolve('work-docs')], platform = 'linux', sizeOf = async () => ({ cols: 160, rows: 45 }), sizeWatchMs = 5 } = {}) {
@@ -133,19 +134,20 @@ test('commands: the list comes from the CLI run in the session folder (it feeds 
   };
   const t = setup({ rows: [row()], runner });
   try {
-    assert.ok((await t.input.commands(SID)).names.has('access-review'));
+    assert.ok((await t.input.commands(DOCS)).names.has('access-review'));
     assert.deepEqual(await t.input.checkText(SID, 'hello'), { ok: true });
     assert.deepEqual(await t.input.checkText(SID, '/context'), { ok: true, name: 'context', cls: 'text' });
     assert.equal((await t.input.checkText(SID, '/access')).ok, true, 'a name that is in no list is sent as typed');
     assert.equal((await t.input.checkText(SID, ' /exit')).cls, 'detach');
     assert.equal(calls.length, 1, 'one run, then the cache');
-    assert.equal(calls[0].cwd, path.resolve('work-docs'));
+    assert.equal(calls[0].cwd, DOCS);
+    assert.equal(t.calls.list, 0, 'the folder is what is asked: no job is looked up, so a new or stopped chat gets the list too');
   } finally {
     t.cleanup();
   }
   const broken = setup({ rows: [row()], runner: async () => { throw new Error('no cli'); } });
   try {
-    assert.equal(await broken.input.commands(SID), undefined);
+    assert.equal(await broken.input.commands(DOCS), undefined);
     assert.equal((await broken.input.checkText(SID, '/security-review')).ok, true);
   } finally {
     broken.cleanup();
@@ -157,18 +159,47 @@ test('the command probe never runs in Restricted Mode or for a folder that is no
   const runner = async (file, args, options) => { calls.push(options.cwd); return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['security-review'] }); };
   const restricted = setup({ rows: [row()], runner, trusted: false });
   try {
-    assert.equal(await restricted.input.commands(SID), undefined);
+    assert.equal(await restricted.input.commands(DOCS), undefined);
     assert.equal((await restricted.input.checkText(SID, '/security-review')).ok, true, 'commands are still sent as typed without the list');
   } finally {
     restricted.cleanup();
   }
-  const outside = setup({ rows: [row({ cwd: path.resolve('work-other') })], runner });
+  const outside = setup({ runner });
   try {
-    assert.equal(await outside.input.commands(SID), undefined, 'the folder is not open in this window');
+    assert.equal(await outside.input.commands(path.resolve('work-other')), undefined, 'the folder is not open in this window');
+    assert.equal(await outside.input.commands(undefined), undefined, 'a chat without a folder');
   } finally {
     outside.cleanup();
   }
   assert.deepEqual(calls, [], 'the runner was never called');
+});
+
+test('a refresh reads the list again when a skill was added to the config folder since, and only then', async () => {
+  let runs = 0;
+  const t = setup({ runner: async () => { runs += 1; return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: [`run-${runs}`] }); } });
+  try {
+    await t.input.commands(DOCS);
+    await t.input.commands(DOCS, { refresh: true });
+    assert.equal(runs, 1, 'nothing changed: no run');
+    const skill = path.join(t.configDir, 'skills', 'added');
+    fs.mkdirSync(skill, { recursive: true });
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '# added');
+    assert.ok((await t.input.commands(DOCS, { refresh: true })).names.has('run-2'));
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('chats of one folder that ask at the same time share one run', async () => {
+  let runs = 0;
+  const t = setup({ runner: async () => { runs += 1; return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['ccrew-cleanup'] }); } });
+  try {
+    const lists = await Promise.all([t.input.commands(DOCS), t.input.commands(DOCS)]);
+    assert.ok(lists.every((list) => list.names.has('ccrew-cleanup')));
+    assert.equal(runs, 1);
+  } finally {
+    t.cleanup();
+  }
 });
 
 test('the command probe runs in a trusted window for an open folder, with the whole process group ended on a timeout', async () => {
@@ -176,10 +207,10 @@ test('the command probe runs in a trusted window for an open folder, with the wh
   const runner = async (file, args, options) => { seen.push(options); return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['security-review'], terminal_slash_commands: ['doctor'] }); };
   const t = setup({ rows: [row()], runner });
   try {
-    assert.ok((await t.input.commands(SID)).names.has('security-review'));
+    assert.ok((await t.input.commands(DOCS)).names.has('security-review'));
     assert.equal(seen.length, 1);
     assert.equal(seen[0].group, true);
-    assert.ok((await t.input.commands(SID)).terminal.has('doctor'));
+    assert.ok((await t.input.commands(DOCS)).terminal.has('doctor'));
   } finally {
     t.cleanup();
   }

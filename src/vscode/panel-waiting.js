@@ -10,6 +10,7 @@ const card = require('../core/card-model');
 const { openCalls, hasResult, fingerprint } = require('../core/pending-call');
 const hint = require('../core/waiting-hint');
 const waitingRequest = require('../core/waiting-request');
+const { likelyAsking } = require('../core/hook-asked');
 
 /** A pre-flight that cannot confirm yet (the transcript may lag the dialog by a moment) is tried this often before the card says "Not confirmed". */
 const CHECK_TRIES = 3;
@@ -37,8 +38,10 @@ class WaitingCards {
    * card to the page; `foldersOf(rec, request)` the folders for the risk hints; `life` has `setTimeout` and `clearTimeout`; `plan(sessionId)`
    * reads the session's plan file (src/core/waiting-plan.js).
    */
-  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, plan = async () => undefined, open, now = Date.now }) {
+  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, plan = async () => undefined, open, evidence = () => undefined, now = Date.now }) {
     this.gateway = gateway;
+    /** `evidence(rec)`: `{ covered, asked }`, whether the approval hook covers the session and what it was asked (hook-asked.js), or undefined. */
+    this.evidence = evidence;
     this.needs = needs;
     this.plan = plan;
     /** Reads every open call of a session, its sub-agents' included (src/core/open-calls.js); by default only the session's own transcript. */
@@ -92,9 +95,13 @@ class WaitingCards {
   async build(rec, sessionId, situation, { since = 0, again } = {}) {
     rec.building = true;
     try {
-      const { calls, complete } = await this.open.list(sessionId, { since });
+      const listed = await this.open.list(sessionId, { since });
+      const { complete } = listed;
       const needs = await this.needs(sessionId).catch(() => undefined);
-      const found = waitingRequest.pick({ situation, calls, complete, needs });
+      // Every open call stays listed; the hook's evidence only puts the one it points at first, to be named (security review KN-1).
+      const calls = this.pointedFirst(rec, listed.calls);
+      const narrowed = calls !== listed.calls;
+      const found = await this.onScreen(sessionId, situation, listed.calls, waitingRequest.pick({ situation, calls, complete, needs, narrowed }));
       // A plan approval the transcript does not hold yet is shown from the plan file, for review only.
       const unrecorded = situation === 'permission' && complete && !found.calls.length && String(needs).trim() === hint.PLAN_LINE;
       const plan = unrecorded ? await this.plan(sessionId).catch(() => undefined) : undefined;
@@ -127,6 +134,27 @@ class WaitingCards {
     } finally {
       rec.building = false;
     }
+  }
+
+  /**
+   * `calls` with the one call the approval hook's evidence points at as asking (hook-asked.js) first, in a session the hook covers; `calls`
+   * itself when there is no such single call. O(calls).
+   */
+  pointedFirst(rec, calls) {
+    const evidence = this.evidence(rec);
+    if (!evidence || !evidence.covered || calls.length < 2) return calls;
+    const pointed = likelyAsking(calls, evidence.asked);
+    return pointed.length === 1 ? [pointed[0], ...calls.filter((c) => c !== pointed[0])] : calls;
+  }
+
+  /**
+   * Several calls are open: the dialog on the screen may be the own dialog of exactly one of them (dialog signatures, read by the gateway), and
+   * then the card is that call's, checked like any other before a button comes on. Anything else leaves `found` as it is: no key.
+   */
+  async onScreen(sessionId, situation, calls, found) {
+    if (found.why !== 'several' || !this.enabled() || typeof this.gateway.which !== 'function') return found;
+    const seen = await this.gateway.which(sessionId, calls).catch(() => undefined);
+    return seen && seen.call && hint.agrees(situation, seen.call.kind) ? { call: seen.call, calls: found.calls } : found;
   }
 
   /** The card of the call that was picked, else the notice that lists what is open. */

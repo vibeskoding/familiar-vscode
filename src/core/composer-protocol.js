@@ -41,9 +41,9 @@ const MAX_CARET = MAX_SEND_CHARS;
 const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
 const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
 const PR_STATES = STATUSES;
-const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
+const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'unrecorded', 'failed']);
 /** Why Send cannot continue a session that is not running (session-state.js `resumeBlock`). */
-const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untrusted']);
+const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untrusted', 'agentView', 'agentViewKept']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({
@@ -76,7 +76,14 @@ const INBOUND = Object.freeze({
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
+  // The `/` menu opened: the list of commands and skills is read again where it may have changed.
+  'composer.commandsWanted': {},
   'composer.cacheTtl': { ttl: { enum: ['5m', '1h'] } },
+  // The auto-compact window the user picked or typed (`auto`, `400k`, `250000`): the host reads it again with compact-window.js `parseSize` before it saves.
+  // `apply` also types `/autocompact <size>` into the live session, which applies it to that session now.
+  'composer.compactWindow': { size: { string: 40 }, apply: { optional: 'boolean' } },
+  // Turn On or Turn Off of the context popover: the host writes `autoCompactEnabled` in the user settings only when that file decides it (compact-switch.js).
+  'composer.autoCompact': { on: 'boolean' },
   'composer.terminal': {},
   // Close the screen a slash command left open; the host reads the screen before it sends Esc.
   'composer.closeScreen': {},
@@ -93,6 +100,18 @@ const INBOUND = Object.freeze({
 
 const CLOCK = { visible: 'boolean', state: { string: 10 }, minutes: { nullable: { int: [0, 60] } }, ttl: { nullable: { enum: ['5m', '1h'] } } };
 const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
+const WINDOW_SOURCES = ['env', 'managed', 'local', 'project', 'user', 'default'];
+/** The auto-compact window in effect (compact-window.js `decide`): tokens or null for auto, where it comes from, what the user file holds (as the command's size). */
+const WINDOW = {
+  value: { nullable: { int: [1, 1e9] } }, source: { enum: WINDOW_SOURCES }, model: { nullable: { string: 100 } }, saved: { nullable: { string: 20 } }, all: { nullable: { string: 20 } },
+  override: { nullable: { enum: WINDOW_SOURCES } }, writable: 'boolean',
+};
+
+/** Whether the CLI compacts by itself (compact-switch.js `payloadOf`): where that is decided, the variable that turns it off, whether Familiar may switch it, what 100 % of the ring is and where it compacts. */
+const AUTO_COMPACT = {
+  on: 'boolean', source: { enum: WINDOW_SOURCES }, name: { nullable: { enum: ['DISABLE_COMPACT', 'DISABLE_AUTO_COMPACT'] } }, canToggle: 'boolean',
+  scale: { enum: ['window', 'context'] }, at: { nullable: { int: [1, 1e9] } },
+};
 
 /** Host to webview. The `object` entries are built by the host from its own tables. */
 const OUTBOUND = Object.freeze({
@@ -104,8 +123,8 @@ const OUTBOUND = Object.freeze({
   },
   // A view that takes a moment to read: the page shows its frame with placeholder rows until the `command.view` of the same `seq` arrives.
   'command.loading': { seq: { int: [0, 1e9] }, title: { string: 200 }, heading: { optional: { string: 200 } }, icon: { optional: { string: 40 } } },
-  // Open one of the page's own controls (the pickers, History, the context card).
-  'command.open': { target: { enum: ['model', 'effort', 'history', 'focus', 'context', 'mode'] } },
+  // Open one of the page's own controls (the pickers, Focus view, the context card, the mode menu).
+  'command.open': { target: { enum: ['model', 'effort', 'focus', 'context', 'window', 'mode'] } },
   'composer.session': {
     claudePanel: { optional: { nullable: { shape: { where: { enum: ['here', 'other'] }, tab: 'boolean' } } } }, sendContinues: { optional: 'boolean' },
     blocked: { optional: { nullable: { enum: RESUME_BLOCKS } } }, canTakeOver: { optional: 'boolean' },
@@ -114,7 +133,7 @@ const OUTBOUND = Object.freeze({
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeAny: { optional: 'boolean' }, modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
     effortAsk: { optional: { nullable: { shape: { level: { string: 20 }, state: { enum: ['applying', 'queued'] } } } } },
-    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
+    tokens: { nullable: { shape: TOKENS } }, compacting: 'boolean', compactQueued: { optional: 'boolean' }, compactWindow: { optional: { nullable: { shape: WINDOW } } }, autoCompact: { optional: { nullable: { shape: AUTO_COMPACT } } }, ownCompactions: { array: { string: 80 }, max: MAX_OWN_COMPACTIONS }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   // The header's folder (the session's directory as the host wants it shown: the parent and the last name, the absolute path for the tooltip) and its git tags
@@ -138,6 +157,10 @@ const OUTBOUND = Object.freeze({
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS }, pending: { optional: 'boolean' } },
   // The outcome of one `composer.cacheTtl`: the lifetime asked for and whether the settings file holds it now; the reason of a failure is the notice that came before.
   'composer.cacheTtlResult': { ttl: { enum: ['5m', '1h'] }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
+  // The outcome of one `composer.compactWindow`: the size as the page sent it, whether the user settings hold it now, and the sentence to show.
+  'composer.compactWindowResult': { size: { string: 40 }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
+  // The outcome of one `composer.autoCompact`: the state asked for, whether the user settings hold it now, and the sentence of a failure.
+  'composer.autoCompactResult': { on: 'boolean', ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.
@@ -150,6 +173,8 @@ const OUTBOUND = Object.freeze({
   'input.dropped': { clientId: { string: MAX_CLIENT_ID_CHARS } },
   // `onOpen`: the focus of a tab that was just opened; the page takes it only when it has the focus, so it never closes a pick opened meanwhile.
   'composer.focus': { onOpen: { optional: 'boolean' } },
+  // VS Code's Esc keybinding while the tab is active and its page has no focus: the page treats it as one Esc press.
+  'composer.escape': {},
   // The one Focus view setting of all tabs: sent when a page is ready and to every tab when one switches it.
   'composer.focusView': { on: 'boolean' },
 });

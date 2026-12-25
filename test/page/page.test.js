@@ -328,7 +328,7 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
       return { mark: dots.width, toVerb: verb.left - dots.right, toElapsed: elapsed.left - verb.right };
     })()`);
     const rise = await page.evaluate(`(() => { const row = document.querySelector('.group-rows .row').getBoundingClientRect(); const v = document.querySelector('.working .verb').getBoundingClientRect(); return (v.top + v.height / 2) - (row.top + row.height / 2); })()`);
-    assert.ok(Math.abs(rise - 36) < 2, `LC-143 with the block gap above the line (owner, 2026-12-23): 36, got ${rise}`);
+    assert.ok(Math.abs(rise - 24) < 2, `LC-143: the working line is a quiet row (owner, 2026-12-25), one row pitch under the last row: 24, got ${rise}`);
     assert.equal(geometry.mark, 12.5, 'LC-144: the mark is 12.5 wide');
     assert.ok(Math.abs(geometry.toVerb - 8) < 0.5, `8 to the verb, got ${geometry.toVerb}`);
     assert.ok(Math.abs(geometry.toElapsed - 7) < 0.5, `7 to the elapsed time, got ${geometry.toElapsed}`);
@@ -421,6 +421,22 @@ test('D-1: scrolling away and a rebuilt page (a tab hidden and shown again) lose
     assert.equal(await third.page.evaluate("(() => { const s = document.getElementById('tx-scroller'); return s.scrollHeight - s.scrollTop - s.clientHeight <= 8; })()"), true, 'a view at the end stays at the end');
   } finally {
     await third.done();
+  }
+});
+
+test('a message of the host handled between the reader\'s scroll and its scroll event does not pull the view back to the end', { skip }, async () => {
+  const t = longTranscript(40);
+  const { page, stand, done } = await open(t, { height: 600 });
+  try {
+    await new Promise((r) => setTimeout(r, 400));
+    await stand.idle();
+    // One task, as when the message is already waiting: scroll up, then the host's delivery state for a message being sent, which follows the end.
+    const out = await page.evaluate(`(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = Math.floor(s.scrollHeight * 0.4); const at = s.scrollTop;
+      window.dispatchEvent(new MessageEvent('message', { data: { v: ${browser.PROTOCOL}, type: 'queue.items', items: [] } }));
+      window.familiarTranscript.setFocus(false); window.familiarTranscript.setCompacting(true); return { at, after: s.scrollTop }; })()`);
+    assert.equal(out.after, out.at, 'the view stays where the reader put it');
+  } finally {
+    await done();
   }
 });
 
@@ -586,7 +602,7 @@ async function openTwoAt(width) {
 
 const scrollTo = (page, y) => page.evaluate(`(() => { document.getElementById('tx-scroller').scrollTop = ${y}; return true; })()`);
 
-test('the sticky prompt is one floating bubble: one line until opened, opaque with a shadow, no border, no band behind it, and it takes no room', { skip }, async () => {
+test('the sticky prompt is one floating bubble: one line until opened, frosted glass with a shadow and the composer box edge, no band behind it, and it takes no room', { skip }, async () => {
   const { page, done, secondTop } = await openTwoAt(400);
   try {
     await scrollTo(page, secondTop - 300);
@@ -601,7 +617,7 @@ test('the sticky prompt is one floating bubble: one line until opened, opaque wi
         clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
         chevron: !!bar.parentElement.querySelector('.pinned-chev'),
-        fill: s.backgroundImage, shadow: s.boxShadow, band: bar.parentElement.children.length,
+        fill: s.backgroundColor, blur: s.backdropFilter, shadow: s.boxShadow, band: bar.parentElement.children.length,
         beside: (() => { const b = bar.getBoundingClientRect(); const hit = document.elementFromPoint(document.querySelector('.tx-spacer').getBoundingClientRect().left + 4, b.top + b.height / 2); return Boolean(hit && hit.closest('#tx-scroller') && !hit.closest('.tx-pinned')); })(),
       };
     })()`);
@@ -615,7 +631,9 @@ test('the sticky prompt is one floating bubble: one line until opened, opaque wi
     const toggled = await page.evaluate(`(() => { const more = ${BAR}.parentElement.querySelector('.pinned-chev'); const text = ${BAR}.querySelector('.pinned-text'); const at = () => [more.getAttribute('aria-expanded'), more.getAttribute('aria-label'), text.getBoundingClientRect().height > 30]; const rest = at(); more.click(); const open = at(); more.click(); return { rest, open, closed: at() }; })()`);
     assert.deepEqual(toggled, { rest: ['false', 'Show the full message', false], open: ['true', 'Show less', true], closed: ['false', 'Show the full message', false] }, 'the chevron opens the prompt in place and closes it');
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
-    assert.match(m.fill, /linear-gradient/, 'the bubble fill lies over the panel fill, so its own text stays readable');
+    // Frosted glass (owner, 2026-12-24): its text keeps 4.5:1 over what scrolls under it, measured in bottom-edge.test.js (E5).
+    assert.notEqual(m.fill, 'rgba(0, 0, 0, 0)', 'the bubble has a fill');
+    assert.equal(m.blur, 'blur(10px)', 'the text under the bubble is blurred');
     assert.notEqual(m.shadow, 'none', 'a soft shadow lifts the bubble off the text under it');
     assert.equal(m.band, 2, 'only the bubble and its chevron: no band or divider behind them');
     assert.equal(m.beside, true, 'beside the bubble the conversation shows and takes the pointer');
@@ -657,7 +675,8 @@ test('a click on the sticky prompt scrolls to its message and no older prompt is
     await scrollTo(page, secondTop + 200);
     await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
     await page.evaluate(`${BAR}.click(), true`);
-    await page.waitFor(`Math.abs(document.getElementById('tx-scroller').scrollTop - ${secondTop}) <= 1`, { what: 'the view at the message' });
+    // Where the message is now: rows above it are measured as they are drawn, so the offset read when the page opened may have moved since.
+    await page.waitFor(`Math.abs(document.getElementById('tx-scroller').scrollTop - ${SECOND_TOP}) <= 1`, { what: 'the view at the message' });
     await page.waitFor(`!${BAR} || ${BAR}.getBoundingClientRect().bottom <= document.querySelector('.header').getBoundingClientRect().bottom`, { what: 'no bar over the message' });
     assert.equal(await page.evaluate('document.activeElement.id'), 'tx-scroller', 'focus does not fall to the page');
   } finally {
@@ -1218,8 +1237,8 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
     const bubble = await box(page, '.bubble', 0);
     const answer = await box(page, '.tx-item.reply .md', 0);
     const nextBubble = await box(page, '.bubble', 1);
-    assert.equal(Math.round(answer.top - bubble.bottom), 32, 'user bubble to the next block: the row of the message (20) and the reply\'s own 12');
-    assert.equal(Math.round(nextBubble.top - answer.bottom), 48, 'a block to the next user bubble');
+    assert.equal(Math.round(answer.top - bubble.bottom), 13, 'user bubble to the next block: the row of the message (12) and the reply\'s own 1 (the turn-end gap to its ink)');
+    assert.equal(Math.round(nextBubble.top - answer.bottom), 40, 'a block to the next user bubble: the action row (3 + 25) and the turn-end gap from its glyphs (16 - 4.5)');
   } finally {
     await done();
   }
@@ -1243,8 +1262,8 @@ test('TOL-P2: the ring is hollow and the finished mark solid; the dots, label an
     assert.ok(Math.abs((await box('.row .kind', 0)).left - 36.3) < 0.6, 'kind label start');
     const running = await box('.row[data-state="running"] .dot', 0);
     assert.notEqual(running.shadow, 'none', 'the running agent mark has a halo');
-    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); const a = rows[5].getBoundingClientRect().top; return Math.round((rows[6].getBoundingClientRect().top - a) * 10) / 10; })()"), 25.6, 'agent pitch');
-    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); return Math.round((rows[3].getBoundingClientRect().top - rows[2].getBoundingClientRect().top) * 10) / 10; })()"), 31, 'tool pitch');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); const a = rows[5].getBoundingClientRect().top; return Math.round((rows[6].getBoundingClientRect().top - a) * 10) / 10; })()"), 24, 'agent pitch');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); return Math.round((rows[3].getBoundingClientRect().top - rows[2].getBoundingClientRect().top) * 10) / 10; })()"), 24, 'tool pitch');
   } finally {
     await done();
   }
@@ -1370,7 +1389,7 @@ test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, 
     assert.equal(geo.right, 720);
     assert.equal(geo.ghost, '0');
     assert.equal(geo.meta, 'rgb(157, 157, 157)');
-    assert.ok(Math.abs(geo.gap - 25.5) < 0.6, `block bottom to next row centre ${geo.gap}`);
+    assert.ok(Math.abs(geo.gap - 22) < 0.6, `block bottom to next row centre (block gap 10, half a 24 row) ${geo.gap}`);
     assert.equal(await page.evaluate("[...document.querySelectorAll('.row')].at(-1).querySelector('.chev svg') !== null"), true);
   } finally {
     await done();

@@ -18,8 +18,13 @@ const isCacheTtl = (value) => CACHE_TTLS.includes(value);
 /** The keys the panel reads, each with the test of the values it accepts. `ultracode` is read only (the CLI writes it); nothing else is ever touched. */
 const VALID = Object.freeze({ switchModelsOnFlag: isBoolean, ultracode: isBoolean, promptCacheTtl: isCacheTtl });
 const READ_KEYS = Object.freeze(Object.keys(VALID));
-/** The keys a caller writes: the menu switch and the lifetime of the cache clock. */
-const WRITE_KEYS = Object.freeze(['switchModelsOnFlag', 'promptCacheTtl']);
+/**
+ * The keys a caller writes: the menu switch, the lifetime of the cache clock, `disableAgentView`, which only the sidebar card's Turn On writes,
+ * on the user's click, and only to `false` (src/vscode/agent-view.js; settings-reference.md, read 2026-12-25), and `autoCompactEnabled`, which only
+ * the context popover's Turn On and Turn Off write, on the user's click, as the CLI's `/config` toggle does (compact-switch.js). Neither is read here.
+ */
+const WRITABLE = Object.freeze({ switchModelsOnFlag: isBoolean, promptCacheTtl: isCacheTtl, disableAgentView: (value) => value === false, autoCompactEnabled: isBoolean });
+const WRITE_KEYS = Object.freeze(Object.keys(WRITABLE));
 /** The most a settings file may hold: a real one is a few KB; a bigger file (or a device) is unreadable, never parsed. A bound against memory exhaustion, not a product limit. */
 const MAX_BYTES = 1024 * 1024;
 /** A file that does not deliver its bytes (a pipe nobody writes to, a stalled mount) is given up after this long. */
@@ -129,6 +134,25 @@ async function unchanged(file, expected) {
   return now !== null && now === expected;
 }
 
+/** Windows refuses a rename over a file that another process has open at that moment (a reader, a scanner): these pass when it closes. */
+const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** The waits between the tries of one rename, about 0.6 s in all. */
+const RENAME_WAITS_MS = [10, 20, 40, 80, 160, 320];
+
+/** Rename `temp` over `file` while it still holds `expected`, trying again while it is busy. False when it changed meanwhile. O(tries). */
+async function renameOver(temp, file, expected) {
+  for (let i = 0; ; i += 1) {
+    if (!await unchanged(file, expected)) return false;
+    try {
+      await fs.promises.rename(temp, file);
+      return true;
+    } catch (err) {
+      if (!BUSY.has(err.code) || i >= RENAME_WAITS_MS.length) throw err;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_WAITS_MS[i]));
+    }
+  }
+}
+
 /**
  * Write `text` to `file` atomically: a temporary file in the same folder with the mode of the file, flushed to disk, then renamed over it. Another process (a
  * second window, the CLI) may have written since `expected` was read, so the file is compared again after the flush, immediately before the rename, which
@@ -148,11 +172,10 @@ async function replace(file, text, mode, expected) {
   }
   await handle.close();
   try {
-    if (!await unchanged(file, expected)) {
+    if (!await renameOver(temp, file, expected)) {
       await fs.promises.rm(temp, { force: true });
       return false;
     }
-    await fs.promises.rename(temp, file);
   } catch (err) {
     await fs.promises.rm(temp, { force: true }).catch(NOOP);
     throw err;
@@ -220,7 +243,7 @@ async function writeNow(options) {
 }
 
 async function writeOnce({ configDir, key, value }) {
-  if (!WRITE_KEYS.includes(key) || !VALID[key](value)) return { ok: false, reason: 'key' };
+  if (!WRITE_KEYS.includes(key) || !WRITABLE[key](value)) return { ok: false, reason: 'key' };
   const file = await targetOf(path.join(configDir, FILE), configDir);
   if (!file) return { ok: false, reason: 'link' };
   let text;
@@ -266,6 +289,18 @@ function queued(options, task) {
 }
 const write = (options) => queued(options, () => writeNow(options));
 
+/**
+ * A `rewrite` backup that keeps the first copy beside the file, as `write` does: `settings.json.familiar-bak`, 0600, created only when none exists
+ * (O_EXCL: an existing file or link of that name is never replaced or followed). Resolves the copy's path.
+ */
+async function firstCopy(text, file) {
+  const copy = file + BACKUP_SUFFIX;
+  await fs.promises.writeFile(copy, text, { mode: FILE_MODE, flag: 'wx' }).catch((err) => {
+    if (err.code !== 'EEXIST') throw err;
+  });
+  return copy;
+}
+
 /** One try of `rewrite`: see there. */
 async function rewriteOnce({ configDir, change, backup }) {
   const file = await targetOf(path.join(configDir, FILE), configDir);
@@ -283,7 +318,7 @@ async function rewriteOnce({ configDir, change, backup }) {
   if (next.reason) return { ok: false, reason: next.reason };
   if (next.out === undefined) return { ok: true, changed: false, file };
   try {
-    const saved = text === undefined ? undefined : await backup(text);
+    const saved = text === undefined ? undefined : await backup(text, file);
     if (next.out === null) {
       if (!await unchanged(file, text)) return { ok: false, reason: 'changed' };
       await fs.promises.unlink(file);
@@ -300,7 +335,7 @@ async function rewriteOnce({ configDir, change, backup }) {
 /**
  * Change the whole user settings file under the rules of `write` (same link rule, bounds, atomic replace, compare before the rename, one writer at a
  * time). `change(text, file)` (text undefined: no file) returns `{ out }` (the new text, null to remove the file, undefined to leave it) or
- * `{ reason }` to refuse. `backup(text)` saves the old bytes before any change and resolves where. Resolves `{ ok, changed, file, backup }` or `{ ok: false, reason }`.
+ * `{ reason }` to refuse. `backup(text, file)` saves the old bytes before any change and resolves where (`firstCopy` keeps them beside the file, as `write` does). Resolves `{ ok, changed, file, backup }` or `{ ok: false, reason }`.
  */
 function rewrite(options) {
   return queued(options, async () => {
@@ -313,4 +348,4 @@ function rewrite(options) {
   });
 }
 
-module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, boundedText, targetOf, indentOf, read, write, rewrite };
+module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, BACKUP_SUFFIX, boundedText, targetOf, indentOf, read, write, rewrite, firstCopy };

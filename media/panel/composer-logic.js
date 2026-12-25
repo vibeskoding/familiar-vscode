@@ -16,6 +16,17 @@
   const PIE_CENTRE = 8.5;
   const PIE_ARC_RADIUS = 7.5;
   const PIE_WEDGE_RADIUS = 7;
+  /**
+   * The busy ring (a compaction runs): the running mark of the session list (tools/status-icons/generate.js), a bright arc over three quarters of the
+   * circle and a dim track for the last quarter (owner, 2026-12-24: 75:25). Both numbers are the status icon's own; a test holds them equal.
+   */
+  const BUSY_ARC_PERCENT = 75;
+  const BUSY_TRACK_OPACITY = 0.3;
+  /** The auto-compact window sizes (compact-window.js): the CLI's minimum, the bound of the message schema, and the command's "bare number means thousands" range. */
+  const WINDOW_MIN = 100000;
+  const WINDOW_MAX = 1e9;
+  const WINDOW_THOUSANDS = Object.freeze([100, 1000]);
+  const WINDOW_SUFFIX = Object.freeze({ k: 1e3, m: 1e6 });
 
   // C0 controls except TAB (09) and LF (0A), DEL, and the C1 controls (80 to 9F). A lone CR is a control; CR LF is first made LF.
   const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
@@ -143,11 +154,10 @@
     return { send: 'off', stop: sendable ? 'enabled' : 'disabled', queue: hasText ? (ok ? 'enabled' : 'disabled') : 'off' };
   }
 
-  /** FC-CMP-10 (0.3, LC-217): in bypass the border is danger-coloured while the box has focus, auto the same with the accent; neutral otherwise. */
-  function borderOf(mode, focused) {
-    if (!focused) return 'neutral';
-    if (mode === 'bypassPermissions') return 'danger';
-    return mode === 'auto' ? 'accent' : 'neutral';
+  /** The box's edge state (owner, 2026-12-24, in place of the mode colour of FC-CMP-10): Familiar's orange, a step stronger while the box has focus.
+   *  The permission mode shows through its label and shield, never through the edge. */
+  function borderOf(focused) {
+    return focused ? 'focus' : 'rest';
   }
 
   /** FC-CMP-14: the copy key of the warning for `percent` (0 to 100), or '' under the first threshold. */
@@ -186,6 +196,35 @@
     const edge = pieCurve(PIE_WEDGE_RADIUS, percent);
     return { arc: pieCurve(PIE_ARC_RADIUS, percent), wedge: percent >= 100 ? `${edge}Z` : `${centre}L${edge.slice(1)}Z` };
   }
+
+  /** The path of the busy ring's bright arc: three quarters of the pie's outer circle, from 12 o'clock. O(1). */
+  const busyArc = () => pieCurve(PIE_ARC_RADIUS, BUSY_ARC_PERCENT);
+
+  /**
+   * An auto-compact window as the user types it, read as the CLI's `/autocompact` reads a size: `auto`; a token count (`250000`, `250,000`); a `k` or `M`
+   * suffix (`500k`, `1.5M`); a bare 100 to 1000 meaning thousands (`400` is 400,000). `{ ok: true, value }` (tokens or `auto`) or `{ ok: false, reason }`:
+   * `empty`, `number` (not a size), `min` (below 100k), `max`. The page checks with it before it posts; the host checks again before it saves. O(length).
+   */
+  function parseWindowSize(input) {
+    const text = String(input === undefined || input === null ? '' : input).trim().toLowerCase();
+    if (!text) return { ok: false, reason: 'empty' };
+    if (text === 'auto') return { ok: true, value: 'auto' };
+    const found = /^(\d{1,3}(?:[,_ ]\d{3})+|\d+)(?:\.(\d+))?\s*([km])?$/.exec(text);
+    if (!found) return { ok: false, reason: 'number' };
+    const whole = found[1].replace(/[,_ ]/g, '');
+    const number = Number(found[2] ? `${whole}.${found[2]}` : whole);
+    let tokens = found[3] ? number * WINDOW_SUFFIX[found[3]] : number;
+    if (!found[3] && !found[2] && number >= WINDOW_THOUSANDS[0] && number <= WINDOW_THOUSANDS[1]) tokens = number * 1e3;
+    // `1.1M` is 1100000.0000000002 in floating point: a size is whole once rounded to a thousandth of a token.
+    tokens = Math.round(tokens * 1e3) / 1e3;
+    if (!Number.isFinite(tokens) || !Number.isInteger(tokens)) return { ok: false, reason: 'number' };
+    if (tokens < WINDOW_MIN) return { ok: false, reason: 'min' };
+    if (tokens > WINDOW_MAX) return { ok: false, reason: 'max' };
+    return { ok: true, value: tokens };
+  }
+
+  /** A window as the CLI's command writes it: `auto`, `500k`, `1m`, or the token count when it is not a whole number of thousands. O(1). */
+  const windowArg = (value) => (value === 'auto' ? 'auto' : value % 1e6 === 0 ? `${value / 1e6}m` : value % 1e3 === 0 ? `${value / 1e3}k` : String(value));
 
   /**
    * FC-CMP-14: why Compact now is disabled: `'off'` for an ended or read-only session, else undefined. While the agent works it is NOT blocked: the command waits in the queue and runs when the turn ends (owner rule, 2026-12-22).
@@ -253,15 +292,23 @@
   /** Whether a sent text begins a model turn the panel may promise (the working line before the CLI answers): not a slash command (it mostly runs locally) and not a shell line (`!`). */
   const startsTurn = (text) => !/^\s*[/!]/.test(String(text));
 
+  /** Two Esc presses this close together (ms) are the CLI's double Esc: clear the draft, or open rewind on an empty prompt. */
+  const DOUBLE_ESC_MS = 800;
+
   /**
-   * What Escape does at the page level, so a second press is never harmful: `'close'` when a popover of the box is open (it goes first), `'stop'`
-   * when the turn runs and can be stopped, else `''`. Nothing happens for a held key (`repeat`), while an input method is composing, when
-   * another overlay (a card, the Bookmarks pane, a dialog) holds the key, or when the key was already handled. O(1).
+   * What one Esc press does, one layer per press, as the CLI does it (interactive-mode docs, "Esc" and "Esc + Esc"): `'close'` when a popover of
+   * the box is open; while the turn runs `'stop'`, or `'cannotStop'` when this panel cannot stop it (it says so); when idle, a press within
+   * DOUBLE_ESC_MS of an armed one (`sinceArmed`, ms, undefined when none is armed) is `'clear'` with a draft in the box and `'rewind'` with an
+   * empty one, any other press `'arm'`. Nothing happens (`''`) for a held key (`repeat`), while an input method is composing, when another
+   * overlay (a card, the Bookmarks pane, a dialog) holds the key, or when the key was already handled. O(1).
    */
-  function escapeAction({ popOpen, working, canStop, repeat, composing, overlay, handled }) {
+  function escapeAction({ popOpen, working, canStop, repeat, composing, overlay, handled, hasText = false, sinceArmed }) {
     if (repeat || composing || overlay || handled) return '';
     if (popOpen) return 'close';
-    return working && canStop ? 'stop' : '';
+    if (working) return canStop ? 'stop' : 'cannotStop';
+    const second = Number.isFinite(sinceArmed) && sinceArmed >= 0 && sinceArmed <= DOUBLE_ESC_MS;
+    if (!second) return 'arm';
+    return hasText ? 'clear' : 'rewind';
   }
 
   /** The Command menu chord: Ctrl+K, or Cmd+K on a Mac, with no other modifier (so Ctrl+Shift+K and Alt+K stay with the editor). */
@@ -303,6 +350,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, contextNote, percentUsed, ringVisible, piePaths, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
+    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, contextNote, percentUsed, ringVisible, piePaths, busyArc, BUSY_ARC_PERCENT, BUSY_TRACK_OPACITY, WINDOW_MIN, WINDOW_MAX, parseWindowSize, windowArg, compactBlocked, overflow, matches, escapeAction, DOUBLE_ESC_MS, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
   });
 }));

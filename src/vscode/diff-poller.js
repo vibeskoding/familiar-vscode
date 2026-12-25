@@ -54,11 +54,15 @@ class DiffPoller {
     this.loop = new Loop(life, () => this.run(), () => this.nextDelay());
   }
 
-  /** Read now, or right after the read in progress; `force` skips the freshness check. Resolves when that read has ended. */
+  /**
+   * Read now, or right after the read in progress; `force` skips the freshness check. A plain trigger resolves with the read it starts or joins;
+   * a forced one with a read that starts after the call, as the read in progress may have read the transcript before the change that asked.
+   */
   trigger({ force = false } = {}) {
     if (this.disposed) return Promise.resolve();
-    if (force) this.forceNext = true;
-    return this.loop.trigger();
+    if (!force) return this.loop.trigger();
+    this.forceNext = true;
+    return this.loop.triggerNext();
   }
 
   /** The panel was hidden: drop the armed timer now (a read in progress ends by itself; it applies to the page that is gone, harmlessly). */

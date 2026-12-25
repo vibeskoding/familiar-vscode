@@ -43,12 +43,10 @@ test('buttons: send, stop and queue by state (FC-SND-02, 03, 07, 08)', () => {
   assert.deepEqual(logic.buttons({ ...base, working: true, hasText: true, sendable: false }), { send: 'off', stop: 'disabled', queue: 'disabled' });
 });
 
-test('border: danger in bypass and accent in auto only while the box has focus, otherwise neutral (FC-CMP-10, LC-217)', () => {
-  assert.equal(logic.borderOf('bypassPermissions', true), 'danger');
-  assert.equal(logic.borderOf('bypassPermissions', false), 'neutral');
-  assert.equal(logic.borderOf('auto', true), 'accent');
-  assert.equal(logic.borderOf('auto', false), 'neutral');
-  for (const mode of ['default', 'acceptEdits', 'plan', undefined, 'constructor']) assert.equal(logic.borderOf(mode, true), 'neutral');
+test('border: one edge in every permission mode, a step stronger only while the box has focus (owner, 2026-12-24)', () => {
+  assert.equal(logic.borderOf(true), 'focus');
+  assert.equal(logic.borderOf(false), 'rest');
+  assert.equal(logic.borderOf(undefined), 'rest');
 });
 
 test('ring: tone at 79, 80, 94 and 95 percent; visible from the threshold; unknown figures give no percent', () => {
@@ -148,12 +146,25 @@ test('escapeAction: a popover closes first, then a running turn stops; a held ke
   assert.equal(logic.escapeAction(base), 'stop');
   assert.equal(logic.escapeAction({ ...base, popOpen: true }), 'close');
   assert.equal(logic.escapeAction({ ...base, popOpen: true, working: false }), 'close');
-  assert.equal(logic.escapeAction({ ...base, working: false }), '');
-  assert.equal(logic.escapeAction({ ...base, canStop: false }), '');
+  assert.equal(logic.escapeAction({ ...base, canStop: false }), 'cannotStop', 'a turn this panel cannot stop is said, never silent');
+  assert.equal(logic.escapeAction({ ...base, sinceArmed: 10 }), 'stop', 'while working a quick second press stops again, it never rewinds');
   for (const stop of ['repeat', 'composing', 'overlay', 'handled']) {
     assert.equal(logic.escapeAction({ ...base, [stop]: true }), '', stop);
     assert.equal(logic.escapeAction({ ...base, popOpen: true, [stop]: true }), '', `${stop} with a popover`);
+    assert.equal(logic.escapeAction({ ...base, working: false, sinceArmed: 100, [stop]: true }), '', `${stop} on an armed idle press`);
   }
+});
+
+test('escapeAction when idle: the first press arms; a second within DOUBLE_ESC_MS opens rewind on an empty box and clears a draft (CLI Esc + Esc)', () => {
+  const idle = { popOpen: false, working: false, canStop: true, repeat: false, composing: false, overlay: false, handled: false };
+  assert.equal(logic.DOUBLE_ESC_MS, 800);
+  assert.equal(logic.escapeAction(idle), 'arm');
+  assert.equal(logic.escapeAction({ ...idle, canStop: false }), 'arm', 'a session this panel cannot stop still rewinds');
+  for (const [since, want] of [[0, 'rewind'], [1, 'rewind'], [799, 'rewind'], [800, 'rewind'], [801, 'arm'], [5000, 'arm'], [-1, 'arm'], [NaN, 'arm'], [undefined, 'arm'], [Infinity, 'arm'], [null, 'arm']]) {
+    assert.equal(logic.escapeAction({ ...idle, sinceArmed: since }), want, `empty box, ${since} ms`);
+    assert.equal(logic.escapeAction({ ...idle, hasText: true, sinceArmed: since }), want === 'rewind' ? 'clear' : 'arm', `draft, ${since} ms`);
+  }
+  assert.equal(logic.escapeAction({ ...idle, popOpen: true, sinceArmed: 100 }), 'close', 'an open popover still goes first');
 });
 
 test('isCommandChord: Ctrl+K or Cmd+K only, either case, no other modifier', () => {

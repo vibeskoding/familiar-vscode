@@ -275,6 +275,37 @@ test('sending shows "Sending…" with the choices off; not sent shows the error 
   assert.equal(page.list.children.length, 1, 'one card, redrawn in place');
 });
 
+test('an opened history entry states the outcome, the time and, when expired, why; the command and its fields stay readable', () => {
+  const page = load();
+  const why = 'No answer within 10 minutes. If the session still asks, answer where it runs';
+  const fields = [{ name: 'description', value: 'List the folder' }];
+  page.upsert(permission(1, { fields }));
+  page.upsert(permission(1, { fields, state: 'answered', outcome: 'Allowed once', resolvedAt: 1766000060000 }));
+  page.upsert(permission(2, { fields }));
+  page.upsert(permission(2, { fields, state: 'expired', outcome: 'Expired', expiry: why, resolvedAt: 1766000120000 }));
+  const entry = (n) => page.history.children.find((c) => c.attrs['data-id'] === ID(n));
+  for (const n of [1, 2]) entry(n).byClass('crd-line')[0].click();
+  const answered = entry(1).byClass('crd-readonly')[0];
+  const expired = entry(2).byClass('crd-readonly')[0];
+  assert.deepEqual([answered, expired].map((c) => c.byClass('crd-title')[0].textContent), ['Allowed once', 'Expired']);
+  assert.deepEqual([answered, expired].map((c) => c.children[0].className), ['crd-head', 'crd-head'], 'the outcome comes first');
+  assert.equal(expired.children[1].className, 'crd-meta crd-expiry', 'the reason follows the outcome at once');
+  assert.equal(expired.byClass('crd-expiry')[0].textContent, why);
+  assert.deepEqual(answered.byClass('crd-expiry'), [], 'an answered entry has no reason line');
+  for (const c of [answered, expired]) {
+    assert.equal(c.byClass('crd-input')[0].textContent, 'echo aU+202Eb', 'the command, verbatim');
+    assert.equal(c.byClass('crd-input')[1].textContent, 'List the folder', 'its other fields');
+    assert.ok(!c.textContent.includes('?'), 'nothing in it reads as a question');
+    assert.deepEqual([c.byClass('crd-option'), c.byClass('crd-btn')], [[], []], 'no Yes or No');
+  }
+  // A reason sent with a state other than expired is not drawn.
+  page.upsert(permission(3));
+  page.upsert(permission(3, { state: 'answered', outcome: 'Denied', expiry: 'forged', resolvedAt: 1766000180000 }));
+  entry(3).byClass('crd-line')[0].click();
+  assert.deepEqual(entry(3).byClass('crd-expiry'), []);
+  assert.equal(page.posted.length, 0);
+});
+
 test('answered, answered elsewhere and expired cards collapse to one line; a click shows the original read-only and again hides it', () => {
   const page = load();
   for (const [n, state, outcome] of [[1, 'answered', 'Allowed once'], [2, 'elsewhere', 'Answered on phone'], [3, 'expired', 'Expired']]) {
@@ -293,6 +324,12 @@ test('answered, answered elsewhere and expired cards collapse to one line; a cli
   assert.equal(open.byClass('crd-line')[0].attrs['aria-expanded'], 'true');
   assert.equal(open.byClass('crd-input')[0].textContent, 'echo aU+202Eb');
   assert.deepEqual(open.byClass('crd-option'), [], 'read-only: nothing to press');
+  assert.equal(open.byClass('crd-title')[0].textContent, 'Expired', 'the outcome heads the entry, not the question it asked');
+  assert.equal(open.byClass('crd-readonly')[0].attrs['aria-label'], 'Expired');
+  assert.ok(!open.textContent.includes('Run this command?'), 'an answered entry never reads as an open question');
+  assert.equal(open.byClass('crd-readonly')[0].byClass('crd-time')[0].textContent, open.byClass('crd-line')[0].byClass('crd-time')[0].textContent, 'with the time it was settled');
+  assert.deepEqual(open.byClass('crd-expiry'), [], 'no cause from the host: no line claims one');
+  assert.deepEqual(open.byClass('crd-btn'), [], 'no button of any kind');
   open.byClass('crd-line')[0].click();
   assert.deepEqual(page.history.children[0].byClass('crd-card'), []);
   assert.equal(page.posted.length, 0);
@@ -463,7 +500,10 @@ test('the mode note lives in the popup: the region above the composer stays hidd
   assert.deepEqual([page.region.hidden, button.hidden], [true, true]);
   page.init('bypass');
   assert.equal(page.ids['crd-notice'].hidden, false);
-  assert.equal(page.ids['crd-notice'].textContent, 'No approvals needed in this mode');
+  // On the title line: the short words show; the sentence is the tooltip and the screen reader's text, the short words hidden from it.
+  const notice = page.ids['crd-notice'];
+  assert.deepEqual([notice.byClass('crd-notice-text')[0].textContent, notice.byClass('crd-notice-text')[0].attrs['aria-hidden'], notice.title, notice.byClass('cmp-sr')[0].textContent, notice.attrs['data-short']],
+    ['Bypass mode: rarely asks', 'true', 'Bypass mode: Claude Code rarely asks, but a request can still appear here', 'Bypass mode: Claude Code rarely asks, but a request can still appear here', 'true']);
   assert.deepEqual([page.region.hidden, button.hidden], [true, false], 'the note alone takes no room above the composer');
   assert.equal(page.ids['cmp-log-count'].hidden, true, 'a standing mode note is no news');
   page.upsert(permission(1));
@@ -477,7 +517,11 @@ test('the mode note lives in the popup: the region above the composer stays hidd
   page.init('none');
   assert.deepEqual([page.region.hidden, button.hidden], [true, true]);
   page.host({ v: V, type: 'card.notice', notice: 'bypass' });
-  assert.equal(page.ids['crd-notice'].textContent, 'No approvals needed in this mode');
+  assert.equal(page.ids['crd-notice'].title, 'Bypass mode: Claude Code rarely asks, but a request can still appear here');
+  // The warning has no short form: its full sentence shows on a line of its own, with no tooltip and nothing hidden from a screen reader.
+  page.host({ v: V, type: 'card.notice', notice: 'nokey' });
+  assert.deepEqual([page.ids['crd-notice'].textContent, page.ids['crd-notice'].title, page.ids['crd-notice'].byClass('cmp-sr').length, 'data-short' in page.ids['crd-notice'].attrs],
+    ['Approvals are unavailable on this machine: the system key storage did not answer', '', 0, false]);
   page.host({ v: V, type: 'card.notice', notice: 'evil' });
   assert.equal(button.hidden, true, 'an unknown notice is none');
 });

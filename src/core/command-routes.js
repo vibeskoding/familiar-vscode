@@ -7,8 +7,8 @@
 /** Command (and alias) to the panel's own view or control. */
 const PANEL = Object.freeze({
   rewind: 'rewind', checkpoint: 'rewind', undo: 'rewind',
-  model: 'model', effort: 'effort', autocompact: 'autocompact', fast: 'fast',
-  resume: 'history', continue: 'history',
+  model: 'model', effort: 'effort', autocompact: 'compactWindow', fast: 'fast',
+  resume: 'sessions', continue: 'sessions',
   agents: 'agents', tasks: 'tasks', bashes: 'tasks',
   context: 'context', focus: 'focus', diff: 'changes', export: 'export', 'add-dir': 'addDir',
   usage: 'usage', cost: 'usage', stats: 'usage', status: 'status', help: 'help',

@@ -51,7 +51,7 @@ describe('Chat panel: idle accepts sends, waiting refuses, no limits, /exit (E8,
     // reply being written, and "no attach at all" then fails for a session the test believes is idle.
     await session.settle();
     page = await PanelPage.open(BILLING);
-    await page.wait('the composer', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
+    await page.composerReady('the composer');
   }
 
   it('a blocked/idle session with no waitingFor accepts a send: one paste frame and CR to that job', async () => {

@@ -51,7 +51,7 @@ describe('Chat panel: closing the panel keeps the session running (E2, E4)', nee
     seed(BILLING, basicConversation);
     makeIdle(BILLING);
     page = await PanelPage.open(BILLING);
-    await page.wait('the composer to know the session is live', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
+    await page.composerReady('the composer to know the session is live');
     await page.setText('Keep going');
     await waitFor('Send to be enabled', () => page.inner((d) => d.getElementById('cmp-send').getAttribute('aria-disabled') === 'false'));
     await page.key('Enter');

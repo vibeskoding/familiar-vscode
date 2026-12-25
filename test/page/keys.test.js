@@ -47,6 +47,11 @@ const press = (page, target, init) => page.evaluate(`(() => {
 })()`);
 const popOpen = (page) => page.evaluate("!document.getElementById('cmp-pop').hidden");
 const types = (page) => page.sent.map((m) => m.type);
+/** Opening the Command menu asks the host for the current command list (G-06, slash-menu.test.js), and nothing else; the record is then cleared. */
+function menuAsked(page) {
+  assert.deepEqual(types(page), ['composer.commandsWanted'], 'opening the menu only asks for the command list');
+  page.sent.length = 0;
+}
 
 test('Ctrl+K and Cmd+K open the Command menu from the box and from the page, and toggle it shut; other chords do not', { skip }, async () => {
   const page = await open();
@@ -72,7 +77,7 @@ test('Ctrl+K and Cmd+K open the Command menu from the box and from the page, and
   }
 });
 
-test('Esc while working stops once from the page and from the box; a held key and an idle session send nothing', { skip }, async () => {
+test('Esc while working stops once from the page and from the box; a held key and one idle press send nothing; a turn this tab cannot stop is said', { skip }, async () => {
   const page = await open({ working: true });
   try {
     await press(page, 'body', { key: 'Escape' });
@@ -86,12 +91,16 @@ test('Esc while working stops once from the page and from the box; a held key an
     await page.post(SESSION({ working: false }));
     await page.frames();
     await press(page, 'body', { key: 'Escape' });
+    await press(page, 'body', { key: 'a' });
     await press(page, '#cmp-text', { key: 'Escape' });
-    assert.deepEqual(types(page), []);
+    assert.deepEqual(types(page), [], 'one idle press sends nothing (two in a row are the rewind pair, tested below)');
+    await press(page, 'body', { key: 'a' });
     await page.post(SESSION({ working: true, readOnly: true }));
     await page.frames();
     await press(page, 'body', { key: 'Escape' });
-    assert.deepEqual(types(page), []);
+    await press(page, '#cmp-text', { key: 'Escape' });
+    assert.deepEqual(types(page), [], 'a turn this panel cannot stop is not written to');
+    assert.match(await page.evaluate("document.getElementById('cmp-notice').hidden ? '' : document.getElementById('cmp-notice').textContent"), /cannot be stopped from here/, 'and the page says so');
   } finally {
     await page.close();
   }
@@ -101,6 +110,7 @@ test('Esc closes the top overlay first: an open popover, then nothing else; a di
   const page = await open({ working: true });
   try {
     await press(page, '#cmp-text', { key: 'k', ctrlKey: true });
+    menuAsked(page);
     await press(page, 'body', { key: 'Escape' });
     assert.equal(await popOpen(page), false);
     assert.deepEqual(types(page), [], 'the first Esc only closed the menu');
@@ -111,6 +121,105 @@ test('Esc closes the top overlay first: an open popover, then nothing else; a di
     await press(page, '#probe-field', { key: 'Escape' });
     await press(page, '#probe-card', { key: 'Escape' });
     assert.deepEqual(types(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+const typeIn = (page, value) => page.evaluate(`(() => { const t = document.getElementById('cmp-text'); t.focus(); t.value = ${JSON.stringify(value)}; t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+const boxValue = (page) => page.evaluate("document.getElementById('cmp-text').value");
+const rewinds = (page) => page.sent.filter((m) => m.type === 'command.run' && m.name === 'rewind').length;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('idle, empty box: Esc twice within 0.8 s opens /rewind, from the box and from the page; once, far apart, held, composing or with a key between does not', { skip }, async () => {
+  const page = await open();
+  try {
+    await press(page, '#cmp-text', { key: 'Escape' });
+    assert.equal(rewinds(page), 0, 'one press only arms');
+    await press(page, '#cmp-text', { key: 'Escape' });
+    assert.equal(rewinds(page), 1);
+    assert.deepEqual(types(page), ['command.run'], 'nothing is written to the session');
+    page.sent.length = 0;
+    await press(page, 'body', { key: 'Escape' });
+    await press(page, 'body', { key: 'Escape' });
+    assert.equal(rewinds(page), 1, 'from the page too');
+    page.sent.length = 0;
+    await press(page, 'body', { key: 'Escape' });
+    await press(page, 'body', { key: 'Escape', repeat: true });
+    await press(page, 'body', { key: 'Escape', repeat: true });
+    assert.equal(rewinds(page), 0, 'a held key is one press');
+    await wait(900);
+    await press(page, 'body', { key: 'Escape' });
+    assert.equal(rewinds(page), 0, 'two presses 0.9 s apart are two first presses');
+    await press(page, 'body', { key: 'a' });
+    await press(page, 'body', { key: 'Escape' });
+    assert.equal(rewinds(page), 0, 'another key between ends the armed press');
+    await press(page, 'body', { key: 'Escape', isComposing: true });
+    assert.equal(rewinds(page), 0, 'an input method composing is ignored');
+    await press(page, 'body', { key: 'Escape' });
+    assert.equal(rewinds(page), 1, 'the press after the composing one is the second of the pair');
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('idle with a draft: Esc twice clears the box as the CLI does; Up and Ctrl+Z-style undo bring it back; Shell state leaves first', { skip }, async () => {
+  const page = await open();
+  try {
+    await typeIn(page, 'half a thought');
+    await press(page, '#cmp-text', { key: 'Escape' });
+    assert.equal(await boxValue(page), 'half a thought', 'one press keeps the draft');
+    await press(page, '#cmp-text', { key: 'Escape' });
+    assert.equal(await boxValue(page), '');
+    assert.equal(rewinds(page), 0, 'a draft is cleared, rewind does not open');
+    assert.equal(await press(page, '#cmp-text', { key: 'ArrowUp' }), true);
+    assert.equal(await boxValue(page), 'half a thought', 'Up brings the cleared draft back');
+    await typeIn(page, '!ls');
+    await press(page, '#cmp-text', { key: 'Escape' });
+    assert.equal(await boxValue(page), 'ls', 'the first Esc leaves Shell state');
+    await press(page, '#cmp-text', { key: 'Escape' });
+    assert.equal(await boxValue(page), 'ls', 'leaving Shell state does not arm the pair');
+    assert.deepEqual(types(page).filter((x) => x === 'composer.stop'), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the Esc of VS Code\'s keybinding (composer.escape) is one press: it stops a running turn, arms and opens rewind when idle, and is ignored right after the page saw the same Esc', { skip }, async () => {
+  const page = await open({ working: true });
+  try {
+    await page.post({ type: 'composer.escape' });
+    await page.frames();
+    assert.deepEqual(types(page), ['composer.stop']);
+    page.sent.length = 0;
+    await press(page, 'body', { key: 'Escape' });
+    await page.post({ type: 'composer.escape' });
+    await page.frames();
+    assert.deepEqual(types(page), ['composer.stop'], 'the forwarded copy of a press the page handled is not a second press');
+    page.sent.length = 0;
+    await page.post(SESSION({ working: false }));
+    await page.frames();
+    await wait(600);
+    await page.post({ type: 'composer.escape' });
+    await page.post({ type: 'composer.escape' });
+    await page.frames();
+    assert.equal(rewinds(page), 1);
+    assert.equal(await page.evaluate("document.getElementById('cmp-stop').title"), 'Stop (Esc)', 'the Stop button says its key');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a modal dialog owns Esc even with the focus on the page body: the turn is not stopped behind it', { skip }, async () => {
+  const page = await open({ working: true });
+  try {
+    await page.evaluate("(() => { const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.style.cssText = 'width:10px;height:10px'; d.id = 'probe-modal'; document.body.append(d); return true; })()");
+    await press(page, 'body', { key: 'Escape' });
+    assert.deepEqual(types(page), []);
+    await page.evaluate("(() => { document.getElementById('probe-modal').hidden = true; return true; })()");
+    await press(page, 'body', { key: 'Escape' });
+    assert.deepEqual(types(page), ['composer.stop'], 'a hidden dialog holds nothing');
   } finally {
     await page.close();
   }
@@ -251,6 +360,7 @@ test('in a popover Space runs the highlighted row when focus is on a row, but ty
     assert.equal(await popOpen(page), false);
     page.sent.length = 0;
     await press(page, '#cmp-text', { key: 'k', ctrlKey: true });
+    menuAsked(page);
     assert.equal(await press(page, '.cmp-filter', { key: ' ' }), false, 'the filter keeps its space');
     assert.deepEqual(types(page), []);
   } finally {

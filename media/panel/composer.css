@@ -60,7 +60,8 @@
   overflow-wrap: anywhere;
 }
 
-/* The box: input fill and border, radius 8; the border follows the mode while the box has focus (FC-CMP-10, LC-217). */
+/* The box: input fill, a faint hairline of Familiar's orange that is a step stronger while the box has focus (panel.css; owner, 2026-12-24), and a
+   soft two-layer shadow; high contrast draws the solid theme border and no shadow. */
 .cmp-box {
   position: relative;
   box-sizing: border-box;
@@ -72,12 +73,18 @@
   border: var(--familiar-divider-width) solid var(--cmp-edge, var(--familiar-cmp-border));
   border-radius: var(--familiar-cmp-radius);
   background: color-mix(in srgb, var(--familiar-cmp-input-bg) var(--familiar-cmp-fill-share), var(--familiar-bg));
+  box-shadow: var(--familiar-float-shadow-near) var(--familiar-shadow), var(--familiar-float-shadow-far) var(--familiar-shadow);
+}
+
+/* High contrast: a theme there has no shadow colour; the solid border alone is the box's edge. */
+body.vscode-high-contrast .cmp-box {
+  box-shadow: none;
 }
 
 .cmp-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--familiar-cmp-pop-gap);
+  gap: var(--familiar-ui-space-s);
   padding: var(--familiar-cmp-chips-top) var(--familiar-cmp-pad-x) var(--familiar-cmp-chips-bottom);
   /* No limit on the number of chips: past half the box's own height cap the row scrolls, so the text stays in view. */
   max-height: calc(var(--familiar-cmp-max-height) / 2);
@@ -91,10 +98,11 @@
   box-sizing: border-box;
   max-width: 100%;
   height: var(--familiar-cmp-chip-height);
-  padding: 0 var(--familiar-cmp-chip-pad);
+  padding: 0 var(--familiar-ui-chip-pad-x);
   border-radius: var(--familiar-cmp-chip-radius);
-  background: var(--familiar-cmp-chip-bg);
+  background: color-mix(in srgb, var(--familiar-fg) var(--familiar-ui-chip-tint), transparent);
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .cmp-chip-item .cmp-chip-name {
@@ -225,7 +233,7 @@
   color: var(--familiar-cmp-error);
 }
 
-/* Footer: 26 high, items 8 apart, the right group last; it never wraps (FC-CMP-11). */
+/* Footer: 26 high, items 8 apart, the right group last, 5 from the box's left, right and bottom edges; it never wraps (FC-CMP-11). */
 .cmp-footer {
   display: flex;
   align-items: center;
@@ -257,6 +265,7 @@
   color: var(--familiar-icon);
   font-family: inherit;
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
   cursor: pointer;
 }
 
@@ -389,6 +398,7 @@
   gap: var(--familiar-cmp-pop-gap);
   color: var(--familiar-icon);
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .cmp-clock[data-state="cooling"] .cmp-clock-text,
@@ -465,14 +475,14 @@
   fill-opacity: 0.4;
 }
 
-/* Send, queue and stop: 26 square, radius 6 (LC-081 to LC-083). */
+/* Send, queue and stop: 26 square, the control radius 4 (LC-081 to LC-083 measured 6; docs/ui-standard.md section 4). */
 .cmp-action {
   width: var(--familiar-cmp-action-size);
   height: var(--familiar-cmp-action-size);
   padding: 0;
   border-radius: var(--familiar-cmp-action-radius);
   background: var(--familiar-cmp-activity);
-  color: var(--familiar-cmp-button-fg);
+  color: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-action .icon {
@@ -543,6 +553,14 @@
   padding: var(--familiar-cmp-pad-x);
 }
 
+.cmp-pop[data-kind="ctx"] {
+  inset-inline: auto;
+  inset-inline-end: 0;
+  width: min(var(--familiar-cmp-pop-ctx), 100%);
+  padding: var(--familiar-cmp-pad-x);
+  overflow-y: auto;
+}
+
 /* The mode picker is a centred list, the model picker sits over its footer button; both keep their rows inside a 6 px inset. */
 .cmp-pop[data-kind="mode"],
 .cmp-pop[data-kind="model"] {
@@ -584,14 +602,18 @@
   min-height: 0;
   margin: 0;
   padding: 0;
-  padding-inline: var(--familiar-cmp-row-inset);
+  /* Equal insets left and right, with or without a scrollbar (owner, 2026-12-25): the gutter is kept on both edges and the padding is the
+     row inset less that gutter, so the rows sit the row inset from either edge. */
+  padding-inline: max(0px, calc(var(--familiar-cmp-row-inset) - var(--familiar-scrollbar-width)));
   overflow-y: auto;
   scroll-padding-block: var(--familiar-cmp-edge-fade);
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
+  /* The thumb keeps the theme's own slider colour (no fixed dark value); the bar itself is the page-wide one (panel.css, UI primitives). */
+  --familiar-scrollbar-thumb: var(--familiar-cmp-scrollbar-thumb);
   list-style: none;
   display: grid;
-  /* The lead and trail tracks are the row's padding: the label starts 12 from the box edge and the value ends 19 from it (LC-092, LC-094). */
-  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-pad-x) - var(--familiar-cmp-icon) - var(--familiar-cmp-pop-gap) * 2), max-content) minmax(0, 1fr) auto calc(var(--familiar-cmp-value-inset) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
+  /* The lead and trail tracks are the row's padding: the label starts 12 from the box edge and the value ends 12 from the other. */
+  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-pad-x) - var(--familiar-cmp-icon) - var(--familiar-cmp-pop-gap) * 2), max-content) minmax(0, 1fr) auto calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
   grid-auto-rows: min-content;
   column-gap: var(--familiar-cmp-pop-gap);
   align-content: start;
@@ -599,16 +621,6 @@
 
 .cmp-list > * {
   grid-column: 1 / -1;
-}
-
-/* The scrollbar is 5 wide in the right gutter (LC-099). */
-.cmp-list::-webkit-scrollbar {
-  width: var(--familiar-cmp-scrollbar);
-}
-
-.cmp-list::-webkit-scrollbar-thumb {
-  border-radius: var(--familiar-cmp-scrollbar);
-  background: var(--familiar-cmp-scrollbar-thumb);
 }
 
 /* A row without a hint lets its label run over the hint column, so only rows with a hint decide where that column starts (LC-093). */
@@ -668,6 +680,12 @@
   outline-offset: calc(var(--familiar-focus-width) * -1);
 }
 
+/* In the pickers the check alone marks the current row: the highlighted row shows only while the keys drive the popover, never after a mouse
+   open or pick; hover stays (owner, 2026-12-24). */
+.cmp-pop:is([data-kind="mode"], [data-kind="model"]):not([data-keys="true"]) .cmp-row[aria-selected="true"]:not(:hover) {
+  background: none;
+}
+
 .cmp-row[aria-disabled="true"] {
   opacity: var(--familiar-disabled-opacity);
   cursor: default;
@@ -710,7 +728,6 @@
 
 .cmp-pop[data-kind="mode"] .cmp-list {
   display: block;
-  scrollbar-gutter: auto;
 }
 
 /* A mode row: its icon, the name over one muted line, and the check of the current one at the right. */
@@ -847,23 +864,13 @@
   cursor: pointer;
 }
 
-.cmp-ttl-option:hover,
-.cmp-ttl-option[aria-selected="true"] {
+.cmp-ttl-option:hover {
   background: var(--familiar-cmp-row-hover);
 }
 
-.cmp-ttl-option[data-current="true"] {
-  background: var(--familiar-dgs-primary-bg);
-  color: var(--familiar-dgs-primary-fg);
-  outline: var(--familiar-divider-width) solid var(--familiar-dgs-contrast);
-  outline-offset: calc(-1 * var(--familiar-divider-width));
-}
-
-.cmp-ttl-option[data-current="true"] .cmp-ttl-hint {
-  color: inherit;
-}
-
+/* As in the other pickers, the check marks the current lifetime; the highlighted option shows only while the keys drive the popover. */
 .cmp-pop[data-keys="true"] .cmp-ttl-option[aria-selected="true"] {
+  background: var(--familiar-cmp-row-hover);
   outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
   outline-offset: var(--familiar-divider-width);
 }
@@ -938,7 +945,7 @@
   width: var(--familiar-cmp-slider-thumb);
   height: var(--familiar-cmp-slider-thumb);
   border-radius: 50%;
-  background: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-fg);
   transform: translateY(-50%);
 }
 
@@ -979,7 +986,7 @@
 .cmp-switch[data-on="true"]::before {
   width: var(--familiar-cmp-switch-thumb);
   height: var(--familiar-cmp-switch-thumb);
-  background: var(--familiar-cmp-button-fg);
+  background: var(--familiar-ui-btn-primary-fg);
 }
 
 .cmp-switch[data-on="unknown"] {
@@ -1005,7 +1012,7 @@
 
 .cmp-version {
   flex: none;
-  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-value-inset) var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
   text-align: end;
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);
@@ -1051,6 +1058,10 @@
   .cmp-row[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
   }
+
+  .cmp-pop:is([data-kind="mode"], [data-kind="model"]):not([data-keys="true"]) .cmp-row[aria-selected="true"] {
+    outline: none;
+  }
 }
 
 /* ----- the model picker, two steps (LC-360 to LC-363, ours: families, then versions) ----- */
@@ -1058,7 +1069,6 @@
 .cmp-model-list {
   display: flex;
   flex-direction: column;
-  padding-inline: var(--familiar-cmp-row-inset);
 }
 
 .cmp-model-list > * {
@@ -1073,18 +1083,8 @@
   column-gap: var(--familiar-cmp-pop-gap);
   height: auto;
   min-height: var(--familiar-cmp-row-height-model);
-  padding: var(--familiar-cv-row-pad-y) var(--familiar-cmp-model-check-pad) var(--familiar-cv-row-pad-y) var(--familiar-cmp-pop-gap);
+  padding: var(--familiar-cv-row-pad-y) var(--familiar-cmp-pop-gap);
   border-radius: var(--familiar-cv-row-radius);
-}
-
-/* The current model reads at a glance (command views, 2026-12-24): a tint of the accent, a rail at its start and the check in the accent. */
-.cmp-model-row[data-current="true"] {
-  background: color-mix(in srgb, var(--familiar-cv-info) var(--familiar-cv-choice-tint), transparent);
-  box-shadow: inset var(--familiar-cv-quote-rail) 0 0 var(--familiar-cv-info);
-}
-
-.cmp-model-row[data-current="true"][aria-selected="true"] {
-  background: color-mix(in srgb, var(--familiar-cv-info) var(--familiar-cv-tile-tint), transparent);
 }
 
 .cmp-model-row::before,
@@ -1092,11 +1092,13 @@
   content: none;
 }
 
+/* The title line; on a narrow panel the session's model drops below the name instead of being cut. */
 .cmp-model-title {
   grid-column: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--familiar-cmp-pop-gap);
+  gap: 0 var(--familiar-cmp-pop-gap);
   min-width: 0;
   line-height: var(--familiar-cv-label-line);
 }
@@ -1106,11 +1108,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.cmp-model-row[data-current="true"] .cmp-model-name {
-  color: var(--familiar-cmp-title-checked);
-  font-weight: var(--familiar-cv-heading-weight);
 }
 
 /* A tag such as Latest is a chip, as in the command views. */
@@ -1135,36 +1132,21 @@
   overflow-wrap: anywhere;
 }
 
+/* The model the session runs, on the current row's title line: small and muted, after the name. */
 .cmp-model-now {
-  grid-column: 1;
-  grid-row: 3;
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-cv-chip-pad);
-  margin-block-start: var(--familiar-cv-chip-gap);
+  min-width: 0;
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);
-  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
-.cmp-model-now::before {
-  content: "";
-  flex: none;
-  width: var(--familiar-cv-dot);
-  height: var(--familiar-cv-dot);
-  border-radius: 50%;
-  background: var(--familiar-cv-info);
-}
-
+/* The check spans both lines, so it sits at the row's vertical middle. */
 .cmp-model-row > .icon,
 .cmp-model-row > span:last-child {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: 1 / -1;
+  align-self: center;
   color: var(--familiar-cmp-title-checked);
-}
-
-.cmp-model-row[data-current="true"] > .icon {
-  color: var(--familiar-cv-info);
 }
 
 .cmp-model-head {
@@ -1215,13 +1197,13 @@
   justify-content: space-between;
   box-sizing: border-box;
   height: var(--familiar-cmp-row-height);
-  padding: 0 var(--familiar-cmp-pad-x) 0 var(--familiar-cmp-pop-gap);
+  padding: 0 var(--familiar-cmp-pop-gap);
 }
 
-/* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8, the value ends 17.2 from the right edge (LC-351 to LC-355). */
+/* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8 (LC-351 to LC-354); the value ends as far from the right edge as the label starts from the left (owner, 2026-12-25). */
 .cmp-pop[data-kind="wide"] .cmp-list {
   column-gap: 0;
-  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
+  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-lead);
 }
 
 /* Every part of a menu row stays on its one line: an empty value cell beside a label that spans it opened a second line and lifted the label. */
@@ -1273,14 +1255,28 @@
 /* The context popover: the figures on the left, a compact Compact now button on the right of the same row, the bar under them (owner, 2026-12-22). */
 .cmp-ctx-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--familiar-cmp-pop-gap);
   margin-block-end: var(--familiar-cmp-pop-gap);
 }
 
+/* The figures take the room the button leaves; the share stays on one line, the figures under it wrap, and only when even the share does not fit
+   beside the button does the button go under them. */
 .cmp-ctx-figures {
-  min-width: 0;
+  flex: 1 1 0;
+}
+
+.cmp-ctx-figures .cmp-row-hint {
+  white-space: normal;
+}
+
+/* A narrow popover keeps the label and drops the glyph, so the button stays beside the figures. */
+@container (max-width: 300px) {
+  .cmp-compact-button .icon {
+    display: none;
+  }
 }
 
 /* The share used reads in the title colour on one line; the figures under it are muted (command views, 2026-12-24). */
@@ -1293,12 +1289,245 @@
   flex: none;
   white-space: nowrap;
   border-color: transparent;
-  background: var(--familiar-rpt-button-bg);
-  color: var(--familiar-rpt-button-fg);
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
 }
 
 .cmp-ctx-head .cmp-pop-button:not([aria-disabled="true"]):hover {
   background: var(--familiar-cmp-row-hover);
+}
+
+/* Compact now reads as the popover's one primary action: the theme's button colours, a glyph and a label (owner, 2026-12-24). Queued and running are
+   states, not dimmed controls: the secondary colours, full strength; the busy ring turns in the running one. Unavailable is dimmed, and the line under the
+   bar says why. */
+.cmp-ctx-head .cmp-compact-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  background: var(--familiar-ui-btn-primary-bg);
+  color: var(--familiar-ui-btn-primary-fg);
+}
+
+.cmp-ctx-head .cmp-compact-button:not([aria-disabled="true"]):hover {
+  background: var(--familiar-ui-btn-primary-hover);
+}
+
+.cmp-ctx-head .cmp-compact-button[data-state="queued"],
+.cmp-ctx-head .cmp-compact-button[data-state="running"] {
+  opacity: 1;
+  background: var(--familiar-ui-btn-bg);
+  color: var(--familiar-ui-btn-fg);
+}
+
+.cmp-compact-button .icon,
+.cmp-busy-ring {
+  flex: none;
+  width: var(--familiar-cmp-small-size);
+  height: var(--familiar-cmp-small-size);
+}
+
+.cmp-busy-track,
+.cmp-busy-arc {
+  stroke: var(--familiar-cmp-busy);
+  stroke-width: 2;
+}
+
+.cmp-busy-track {
+  stroke-opacity: 0.3;
+}
+
+.cmp-busy-ring {
+  transform-origin: center;
+}
+
+.cmp-compact-hint {
+  margin: var(--familiar-cmp-pop-gap) 0 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+/* The auto-compact window: a rule, the title with the size in effect, one control of equal parts (the current one marked by its check alone, as the
+   cache lifetime's and every picker's: docs/ui-standard.md section 4, owner 2026-12-25 "one is enough"), and a field for a size of the user's own. */
+.cmp-win-rule {
+  height: var(--familiar-divider-width);
+  margin: calc(2 * var(--familiar-cmp-pop-gap)) 0 var(--familiar-cmp-pop-gap);
+  background: var(--familiar-divider);
+}
+
+.cmp-win-rule ~ .cmp-ttl-head + .cmp-ttl-note,
+.cmp-win-choices,
+.cmp-win-custom,
+.cmp-win-error:not(:empty),
+.cmp-win-over,
+.cmp-win-choices ~ .cmp-ttl-note,
+.cmp-win-status:not(:empty),
+.cmp-win-apply {
+  margin-block-start: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-win-choices {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--familiar-divider-width);
+  padding: var(--familiar-divider-width);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+}
+
+.cmp-win-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--familiar-cmp-pop-gap) / 2);
+  min-width: 0;
+  height: var(--familiar-cmp-btn-size);
+  padding: 0 calc(var(--familiar-cmp-pop-gap) / 2);
+  border: 0;
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cmp-win-option .icon {
+  flex: none;
+  width: var(--familiar-cmp-small-size);
+  height: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-option:not([aria-disabled="true"]):hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-win-option[data-current="true"] {
+  color: var(--familiar-cmp-title-checked);
+}
+
+.cmp-win-option:focus-visible,
+.cmp-win-field:focus-visible,
+.cmp-compact-button:focus-visible,
+.cmp-win-save:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+.cmp-win-option[aria-disabled="true"],
+.cmp-win-save[aria-disabled="true"] {
+  cursor: default;
+}
+
+.cmp-win-custom {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-win-custom-label {
+  flex: none;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--familiar-cmp-btn-size);
+  padding: 0 var(--familiar-cmp-pop-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-field[data-current="true"] {
+  border-color: var(--familiar-ui-btn-primary-bg);
+}
+
+.cmp-win-field[aria-invalid="true"] {
+  border-color: var(--familiar-error);
+}
+
+.cmp-win-save {
+  flex: none;
+}
+
+.cmp-win-error {
+  margin: 0;
+  color: var(--familiar-error);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-win-error:empty {
+  display: none;
+}
+
+/* The auto-compact switch under the window's title: one line of state, the switch at its end (Turn On a button, Turn Off a quiet action:
+   docs/ui-standard.md section 4). While it is off the window decides nothing, so its choice is not marked as in effect. */
+.cmp-auto-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-cmp-pop-gap);
+  margin-block-start: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-auto-row .cmp-auto-state {
+  min-width: 0;
+}
+
+.cmp-auto-toggle {
+  flex: none;
+}
+
+.cmp-auto-quiet {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-muted);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  cursor: pointer;
+}
+
+.cmp-auto-quiet:not([aria-disabled="true"]):hover {
+  text-decoration: underline;
+}
+
+.cmp-auto-quiet[aria-disabled="true"] {
+  cursor: default;
+}
+
+.cmp-auto-toggle:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+.cmp-auto-status:not(:empty),
+.cmp-auto-status + .cmp-ttl-note {
+  margin-block-start: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-win-choices[data-off="true"] .cmp-win-option {
+  color: var(--familiar-muted);
+}
+
+.cmp-win-field[data-off="true"][data-current="true"] {
+  border-color: var(--familiar-pill-border);
+}
+
+.cmp-win-over {
+  color: var(--familiar-fg);
+}
+
+.cmp-win-apply {
+  display: block;
+  font-size: var(--familiar-cmp-small-size);
 }
 
 .cmp-ctx-head ~ .cmp-bar {
@@ -1309,9 +1538,38 @@
   border-radius: inherit;
 }
 
-/* While a compaction runs the ring turns (the arc keeps its share); motion.css owns the animation. */
+/* While a compaction runs the pie gives way to the busy ring, the running mark of the session list: a bright arc over three quarters of the circle and a
+   dim track for the last quarter (owner, 2026-12-24: 75:25), in the running orange. It turns; under reduced motion it stands still. motion.css owns the animation. */
 .cmp-ring[data-compacting="true"] .cmp-ring-svg {
   transform-origin: center;
+}
+
+.cmp-ring-spin {
+  display: none;
+  stroke: var(--familiar-cmp-busy);
+  stroke-width: 2;
+}
+
+.cmp-ring[data-compacting="true"] .cmp-ring-fill,
+.cmp-ring[data-compacting="true"] .cmp-ring-arc {
+  display: none;
+}
+
+.cmp-ring[data-compacting="true"] .cmp-ring-spin {
+  display: inline;
+}
+
+/* The dim quarter: the status icon's track opacity (composer-logic.js BUSY_TRACK_OPACITY). */
+.cmp-ring[data-compacting="true"] .cmp-ring-track {
+  stroke: var(--familiar-cmp-busy);
+  stroke-opacity: 0.3;
+}
+
+@media (forced-colors: active) {
+  .cmp-ring-spin,
+  .cmp-ring[data-compacting="true"] .cmp-ring-track {
+    stroke: CanvasText;
+  }
 }
 
 /* ----- the queue above the box: one dashed item per held message (LC-390 to LC-396) ----- */
@@ -1323,6 +1581,11 @@
   align-items: flex-end;
   gap: var(--familiar-qi-gap);
   padding-block-start: var(--familiar-qi-gap);
+}
+
+/* Under the working line (a quiet row, its room around its 13 px text counted): the turn-end gap to the first held message. */
+.working + .qi-list {
+  padding-block-start: calc(var(--familiar-tx-turn-end-gap) - var(--familiar-tx-quiet-room));
 }
 
 .qi-list[hidden] {
@@ -1470,13 +1733,15 @@
 .qi-body {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-qi-gap);
-  padding: var(--familiar-cmp-pad-x);
+  gap: var(--familiar-ui-space-m);
+  /* The body is the dialog's scroller (agt-scroll keeps the gutter on both edges): the padding is the inset less that gutter. */
+  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width)) var(--familiar-ui-space-l);
 }
 
 .qi-label {
   color: var(--familiar-muted);
-  font-size: var(--familiar-qi-state-size);
+  font-size: var(--familiar-ui-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .qi-field {
@@ -1484,9 +1749,9 @@
   width: 100%;
   min-height: calc(6 * var(--familiar-cmp-line));
   max-height: 50vh;
-  padding: var(--familiar-qi-gap) var(--familiar-cmp-pad-x);
+  padding: var(--familiar-ui-input-pad-y) var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
-  border-radius: var(--familiar-cmp-radius);
+  border-radius: var(--familiar-ui-control-radius);
   background: var(--familiar-cmp-input-bg);
   color: var(--familiar-fg);
   font: inherit;
@@ -1506,10 +1771,11 @@
 }
 
 .qi-file {
-  padding: 0 var(--familiar-cmp-chip-pad);
+  padding: 0 var(--familiar-ui-chip-pad-x);
   border-radius: var(--familiar-cmp-chip-radius);
-  background: var(--familiar-cmp-chip-bg);
+  background: color-mix(in srgb, var(--familiar-fg) var(--familiar-ui-chip-tint), transparent);
   font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-ui-small-line);
 }
 
 .qi-buttons {

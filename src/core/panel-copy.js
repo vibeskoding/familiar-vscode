@@ -130,6 +130,7 @@ const COPY = Object.freeze({
   'new.browse.button': 'Start session here',
   'new.err.folder': 'That folder is not available, so no session was started',
   'new.err.cli': 'The session could not start: {reason}',
+  'new.err.agentView': 'Agent view is off for this folder, so the session opens in a terminal instead.',
   'new.err.unlisted': 'The session started but is not listed yet. Find it under Background',
   'new.err.interrupted': 'The window reloaded before the session started',
   'err.action': 'The panel could not do that',
@@ -159,6 +160,11 @@ const COPY = Object.freeze({
   'st.blocked.noFolder.fix': 'Move to Folder',
   'st.blocked.untrusted': 'This window is in Restricted Mode, so no session is started from it.',
   'st.blocked.untrusted.fix': 'Manage trust',
+  'st.blocked.agentView': 'Agent view is off, so this chat cannot continue here.',
+  'st.blocked.agentView.fix': 'Continue in Terminal',
+  'st.blocked.agentView.setup': 'Set up',
+  'st.blocked.agentViewKept': 'Agent view is off, so this chat cannot continue here.',
+  'st.blocked.agentViewKept.fix': 'Continue in Terminal',
   'st.held': 'This chat is open in the {client} panel.',
   'st.held.noTab': 'Its tab was not found. Close the chat there, or reload this window, to continue here.',
   'st.held.other': 'This chat is open in the {client} panel of another window. Close it there to continue here.',
@@ -186,6 +192,7 @@ const COPY = Object.freeze({
   'trn.scrollEnd': 'Jump to latest',
   'trn.send.sending': 'Sending…',
   'trn.send.queued': 'Sent, waiting for the agent',
+  'trn.send.unrecorded': 'Ran. The CLI keeps no record of it',
   'trn.send.failed': 'Not sent',
   // The held queue above the box: one item per message that waits for the end of the turn.
   'queue.aria': 'Queued messages',
@@ -260,8 +267,10 @@ const COPY = Object.freeze({
   'trn.compact.tip.before': '{when} ({utc}) · {before} tokens before',
   'trn.compact.tip.time': '{when} ({utc})',
   'trn.compactNow': 'Compact now',
+  'trn.compactNow.hint': 'Summarises the conversation so far to free up context, then you can send again',
   'trn.compacting': 'Compacting conversation…',
   'trn.live': 'Reply being written',
+  'trn.live.table': 'Writing a table…',
   'trn.compact.show': 'Show the summary',
   'trn.compact.hide': 'Hide the summary',
   'trn.unsupported': 'Unsupported item: {kind}',
@@ -460,6 +469,8 @@ const COPY = Object.freeze({
   'link.file.refused': 'This path was not opened: {path}',
   'link.file.dismiss': 'Dismiss',
   'link.file.line': 'line {line}',
+  'link.copy.url': 'Copy link',
+  'link.copy.path': 'Copy path',
   'link.footnote': 'Footnote {n}',
   'link.footnoteBack': 'Back to the text',
 });
@@ -511,12 +522,12 @@ function transcriptCopy() {
 
 /** The strings of the preview panel: the zoom strings, its own, and every format's (`render.`, `code.`). The tab title is read by the host only. */
 function previewCopy() {
-  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy'].some((p) => key.startsWith(p)) && key !== 'prv.title');
+  const keep = (key) => IMAGE_VIEWER_SHARED.includes(key) || (['prv.', 'render.', 'code.', 'tbl.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p)) && key !== 'prv.title');
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 
 /** The strings of the plan review tab. */
-const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy', 'trn.copied'].some((p) => key.startsWith(p))));
+const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy', 'trn.copied', 'link.copy.'].some((p) => key.startsWith(p))));
 
 /** The zoom strings the image viewer and the preview panel share. */
 const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);

@@ -2,8 +2,8 @@
 // The one way a Copy button reports: a check mark for a moment once the clipboard holds the text, "Copy failed" when it does not, both said by a
 // live region. Plain text goes through the host's clipboard, which answers each request in order (`done`); formatted text is written by the page,
 // inside the click, with the host as the way back. O(1) per copy.
-const { h, markup } = require('./dom');
-const { svg } = require('../core/panel-icons');
+const { h } = require('./dom');
+const { glyph } = require('./glyph');
 const { writeRich } = require('./clipboard');
 
 /** How long the check stays before it fades out (the fade itself is the CSS token mo-dur-fade), and how long a failure shows. */
@@ -11,7 +11,6 @@ const CHECK_MS = 1200;
 const FADE_MS = 300;
 const FAILED_MS = 1500;
 
-const glyph = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg(name));
 
 /** A live region of the page's own, for a page that has none. */
 function liveRegion() {

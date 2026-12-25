@@ -257,6 +257,6 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
     const calls = session.cliCalls().slice(callsBefore);
     assert.ok(calls.length > 0, 'the extension used the fake CLI from familiar.claudePath');
     const other = calls.filter((c) => !(c.args[0] === 'agents' && c.args.includes('--json') && c.args.includes('--all')));
-    assert.deepEqual(other, [], 'viewing sessions never starts, stops or removes one');
+    assert.deepEqual(other, [], `viewing sessions never starts, stops or removes one: ${JSON.stringify(other.map((c) => c.args))}`);
   });
 });

@@ -68,6 +68,8 @@ async function open(width) {
   await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => ['pointerover', 'focusin'].forEach((type) => b.dispatchEvent(new Event(type, { bubbles: true })))), true");
   await page.waitFor("document.querySelectorAll('.user-row .msg-time').length >= 4", { what: 'the times' });
   await page.waitFor("Boolean(document.querySelector('.tx-item.reply img[src^=data], .tx-item.reply .diagram svg'))", { what: 'the diagram' });
+  // The wait above is met by the icons of the diagram's own buttons: the layout is read once the picture is in its box and the status line is gone.
+  await page.waitFor("[...document.querySelectorAll('.tx-item.reply .diagram')].every((d) => d.querySelector('.diagram-box img, .diagram-box svg') && !d.querySelector('.diagram-status').textContent.trim())", { what: 'the drawn diagram' });
   await page.frames();
   return { page, done: () => page.close() };
 }
@@ -104,10 +106,10 @@ for (const width of [320, 900]) {
   test(`${width} px: the action row counts toward the turn gap, whichever items the page has loaded`, { skip }, async () => {
     const { page, done } = await open(width);
     try {
-      // Text of the reply to the next bubble: the 48 of a turn (LC-038, UI overhaul) with the row's 3 + 25 inside it, not added to it.
+      // Text of the reply to the next bubble: the row's 3 + 25, then the turn-end gap of 16 counted from its glyphs (2026-12-25): 3 + 25 + 16 - 4.5.
       const gaps = await page.evaluate("[...document.querySelectorAll('.tx-item.reply.acted')].map((n) => [n.querySelector('.md'), n.nextElementSibling && n.nextElementSibling.querySelector('.bubble')]).filter((p) => p[1]).map(([md, bubble]) => Math.round(bubble.getBoundingClientRect().top - md.lastElementChild.getBoundingClientRect().bottom))");
       assert.ok(gaps.length, 'a reply is followed by a bubble');
-      for (const gap of gaps) assert.ok(gap >= 46 && gap <= 50, `gap ${gap}`);
+      for (const gap of gaps) assert.ok(gap >= 38 && gap <= 41, `gap ${gap}`);
     } finally {
       await done();
     }

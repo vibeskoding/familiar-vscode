@@ -258,6 +258,24 @@ test('delivery states from the channel reach the page of their session only', as
   }
 });
 
+test('an Unrecorded command reaches its page and leaves the waiting list like a Sent one: a rebuilt page does not draw it again', async () => {
+  const { t, panel, input, entry } = await open();
+  try {
+    input.state.sendResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'composer.send', text: '/rename familiar-vscode-paste', clientId: 'r1', attachments: [] });
+    await waitFor(() => input.calls.send.length === 1, 'the send');
+    await waitFor(() => entry.composer.pending.has('r1'), 'the waiting bubble');
+    t.panels.composer.onDelivery(sid(1), 'r1', 'unrecorded');
+    await flush();
+    assert.deepEqual(panel.got('input.delivery').map((m) => [m.clientId, m.state]).at(-1), ['r1', 'unrecorded']);
+    assert.equal(entry.composer.pending.has('r1'), false);
+    await t.panels.composer.onReady(entry);
+    assert.deepEqual(panel.got('input.pending').at(-1).items, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('while a message waits the host polls once a second, and stops by itself when none waits', async () => {
   const { t, input } = await open();
   try {
@@ -286,6 +304,43 @@ test('stop asks the channel; an unconfirmed stop says so', async () => {
     panel.send({ v: 1, type: 'composer.stop' });
     await waitFor(() => notices(panel).length > 0, 'a note');
     assert.equal(notices(panel)[0], 'Stop was not confirmed. Try again');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a second stop while one is under way joins it: one call to the channel, one note', async () => {
+  const { t, panel, input } = await open();
+  try {
+    let release;
+    input.stop = (sessionId) => {
+      input.calls.stop.push(sessionId);
+      return new Promise((resolve) => { release = () => resolve('unconfirmed'); });
+    };
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => input.calls.stop.length > 0, 'the stop');
+    panel.send({ v: 1, type: 'composer.stop' });
+    panel.send({ v: 1, type: 'composer.stop' });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(input.calls.stop.length, 1, 'the presses joined the stop under way');
+    release();
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.deepEqual(notices(panel), ['Stop was not confirmed. Try again']);
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => input.calls.stop.length === 2, 'a later press stops again');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a stop without an input channel says so instead of doing nothing', async () => {
+  const { t, panel, input } = await open();
+  try {
+    delete input.send;
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.deepEqual(notices(panel), ['No live session to send to']);
+    assert.equal(input.calls.stop.length, 0);
   } finally {
     t.cleanup();
   }
@@ -1117,7 +1172,8 @@ test('Clear session asks first, then types /clear; export copies the whole sessi
     t.fake.state.quickPick = (items) => items[1];
     t.fake.state.saveDialog = async () => t.fake.vscode.Uri.file(target);
     panel.send({ v: 1, type: 'composer.command', id: 'export' });
-    await waitFor(() => fs.existsSync(target), 'the file');
+    // fs.promises.writeFile creates the file before it writes it: an empty file is the write still in progress.
+    await waitFor(() => fs.existsSync(target) && fs.statSync(target).size > 0, 'the file');
     assert.match(fs.readFileSync(target, 'utf8'), /## You · 2026-12-22 10:00\n\nHello\n\n## Assistant · 2026-12-22 10:00\n\nHi there\n\n- `Read: \/w\/a\.js`\n$/);
     assert.equal(input.calls.send.length, 1, 'export types nothing');
   } finally {
@@ -1615,6 +1671,128 @@ test('growth: reads never overlap and a burst of growth costs a bounded number o
   }
 });
 
+test('auto-compact window: saved under the model in the user settings by the hardened writer only on the page\'s choice; the footer says what applies and why; apply types /autocompact', async () => {
+  const input = makeInput();
+  input.state.records = [reply()];
+  const { t, panel } = await open({ input });
+  const saved = process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+  delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+  try {
+    const managed = tempDir('test-managed-');
+    t.panels.composer.managedDir = managed;
+    const file = path.join(t.configDir, 'settings.json');
+    fs.mkdirSync(t.configDir, { recursive: true });
+    fs.writeFileSync(file, '{"model":"opus"}');
+    const last = () => panel.got('composer.session').at(-1);
+    const results = () => panel.got('composer.compactWindowResult');
+    const choose = async (size, apply) => {
+      const before = results().length;
+      panel.send({ v: 1, type: 'composer.compactWindow', size, ...(apply ? { apply: true } : {}) });
+      await waitFor(() => results().length > before, `the answer to ${size}`);
+      const { size: asked, ok, text } = results().at(-1);
+      return { size: asked, ok, text };
+    };
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual(last().compactWindow, { value: null, source: 'default', model: 'claude-haiku-5-5', saved: null, all: null, override: null, writable: true });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"model":"opus"}', 'reading never writes');
+    assert.deepEqual(await choose('150k'), { size: '150k', ok: true, text: '' });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', modelSettings: { 'claude-haiku-5-5': { autoCompactWindow: 150000 } } });
+    assert.equal(fs.readFileSync(`${file}.familiar-bak`, 'utf8'), '{"model":"opus"}');
+    await waitFor(() => last().compactWindow.value === 150000, 'the footer reads the saved size');
+    assert.deepEqual([last().compactWindow.source, last().compactWindow.saved, last().tokens.limit], ['user', '150k', 150000], 'the ring reads against the window');
+    const kept = fs.readFileSync(file, 'utf8');
+    assert.deepEqual(await choose('90k'), { size: '90k', ok: false, text: 'The CLI needs at least 100k tokens' });
+    assert.deepEqual(await choose('lots'), { size: 'lots', ok: false, text: 'Type a size such as 500k, 1M or 250000' });
+    assert.equal(fs.readFileSync(file, 'utf8'), kept, 'a refused size never reaches the writer');
+    fs.writeFileSync(file, '{ // comment\n "model": "opus" }');
+    const broken = await choose('200k');
+    assert.deepEqual([broken.ok, broken.text], [false, 'The settings file is not plain JSON, so it was left as it is']);
+    assert.equal(fs.readFileSync(file, 'utf8'), '{ // comment\n "model": "opus" }');
+    fs.writeFileSync(file, '{}');
+    fs.writeFileSync(path.join(managed, 'managed-settings.json'), JSON.stringify({ autoCompactWindow: 300000 }));
+    assert.equal((await choose('400k')).ok, true, 'saved even when a higher scope decides, as /autocompact does');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).modelSettings['claude-haiku-5-5'].autoCompactWindow, 400000);
+    await waitFor(() => last().compactWindow.override === 'managed', 'the managed value is said');
+    assert.deepEqual([last().compactWindow.value, last().compactWindow.saved], [300000, '400k']);
+    process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '250k';
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual([last().compactWindow.value, last().compactWindow.source, last().compactWindow.override], [250000, 'env', 'env']);
+    delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+    fs.rmSync(path.join(managed, 'managed-settings.json'));
+    assert.equal(input.calls.send.length, 0, 'saving types nothing into the session');
+    assert.equal((await choose('1m', true)).ok, true);
+    await waitFor(() => input.calls.send.some(([, text]) => text === '/autocompact 1m'), 'apply types the command');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).modelSettings['claude-haiku-5-5'].autoCompactWindow, 1000000);
+  } finally {
+    if (saved === undefined) delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+    else process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = saved;
+    t.cleanup();
+  }
+});
+
+test('auto-compact switch: off in the user settings is said and switched on only on the page\'s click, by the hardened writer; a managed file or a variable is named and never written', async () => {
+  const input = makeInput();
+  input.state.records = [reply()];
+  const { t, panel } = await open({ input });
+  const names = ['DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  for (const n of names) delete process.env[n];
+  try {
+    const managed = tempDir('test-managed-');
+    t.panels.composer.managedDir = managed;
+    const entry = t.panels.entries.get(sid(1));
+    const file = path.join(t.configDir, 'settings.json');
+    fs.mkdirSync(t.configDir, { recursive: true });
+    const before = '{\n  "model": "opus",\n  "autoCompactEnabled": false,\n  "autoCompactWindow": 150000\n}\n';
+    fs.writeFileSync(file, before);
+    const last = () => panel.got('composer.session').at(-1);
+    const results = () => panel.got('composer.autoCompactResult');
+    const turn = async (on) => {
+      const count = results().length;
+      panel.send({ v: 1, type: 'composer.autoCompact', on });
+      await waitFor(() => results().length > count, `the answer to ${on}`);
+      const { on: asked, ok, text } = results().at(-1);
+      return { on: asked, ok, text };
+    };
+    await t.panels.composer.refresh(entry);
+    assert.deepEqual(last().autoCompact, { on: false, source: 'user', name: null, canToggle: true, scale: 'context', at: null });
+    assert.equal(last().tokens.limit, 200000, 'off: the ring reads against the context, not the 150k window');
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'reading never writes');
+    assert.deepEqual(await turn(true), { on: true, ok: true, text: '' });
+    assert.equal(fs.readFileSync(file, 'utf8'), before.replace('false', 'true'), 'only the switch changed, in place');
+    assert.equal(fs.readFileSync(`${file}.familiar-bak`, 'utf8'), before, 'a first copy');
+    await waitFor(() => last().autoCompact.on === true, 'the footer reads the switch again');
+    assert.deepEqual([last().autoCompact.scale, last().tokens.limit], ['window', 150000], 'on: the ring reads against the window');
+    const onText = fs.readFileSync(file, 'utf8');
+    assert.equal((await turn(true)).ok, true, 'already on: answered, nothing written');
+    assert.equal(fs.readFileSync(file, 'utf8'), onText);
+
+    fs.writeFileSync(path.join(managed, 'managed-settings.json'), JSON.stringify({ autoCompactEnabled: false }));
+    await t.panels.composer.refresh(entry);
+    assert.deepEqual(last().autoCompact, { on: false, source: 'managed', name: null, canToggle: false, scale: 'context', at: null });
+    assert.deepEqual([(await turn(true)).ok, fs.readFileSync(file, 'utf8')], [false, onText], 'managed decides: the user file is not written');
+    fs.rmSync(path.join(managed, 'managed-settings.json'));
+
+    process.env.DISABLE_AUTO_COMPACT = '1';
+    await t.panels.composer.refresh(entry);
+    assert.deepEqual([last().autoCompact.on, last().autoCompact.source, last().autoCompact.name, last().autoCompact.canToggle], [false, 'env', 'DISABLE_AUTO_COMPACT', false]);
+    assert.equal((await turn(true)).ok, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), onText, 'a variable decides: nothing written');
+    delete process.env.DISABLE_AUTO_COMPACT;
+
+    fs.writeFileSync(file, '{ // comment\n "autoCompactEnabled": true }');
+    await t.panels.composer.refresh(entry);
+    assert.equal(last().autoCompact.canToggle, false, 'a file that is not plain JSON is not offered');
+    assert.equal(input.calls.send.length, 0, 'nothing is typed into the session');
+  } finally {
+    for (const n of names) {
+      if (saved[n] === undefined) delete process.env[n];
+      else process.env[n] = saved[n];
+    }
+    t.cleanup();
+  }
+});
+
 test('cache lifetime: the choice is written to the CLI user settings with the hardened writer; the footer reports the setting; nothing is typed into the session', async () => {
   const { t, panel, input, entry } = await open({ setup: { cli: () => ({ ok: true, version: '2.1.353' }) } });
   try {
@@ -1633,7 +1811,10 @@ test('cache lifetime: the choice is written to the CLI user settings with the ha
     await flush();
     assert.equal(fs.statSync(file).mtimeMs, before, 'an unchanged choice writes nothing');
     panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '1h' });
-    await waitFor(() => JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl === '1h', 'the second choice');
+    await waitFor(() => JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl === '1h', 'the second choice').catch((error) => {
+      // Timed out once on the Windows runner: say what the panel was told and what the file holds.
+      throw new Error(`${error.message}: ${JSON.stringify({ notices: notices(panel), results: panel.got('composer.cacheTtlResult'), file: fs.readFileSync(file, 'utf8') })}`);
+    });
     panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '90m' });
     await flush();
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).promptCacheTtl, '1h', 'a value the CLI does not accept never reaches the writer');

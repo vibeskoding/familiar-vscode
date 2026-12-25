@@ -16,7 +16,7 @@ function button({ id, icon, label, cls = 'cmp-btn', extra = '', text = '' }) {
 function composerHtml(t) {
   return `<footer class="composer-region" id="composer-region">
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
-  <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
+  <div class="cmp-box" id="cmp-box" data-border="rest" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
     <div class="cmp-sr" id="cmp-shell-live" role="status" aria-live="polite"></div>
     <div class="cmp-shell" id="cmp-shell" hidden>${use('terminal')}<span class="cmp-shell-label">${esc(t('cmp.shell'))}</span><span class="cmp-shell-note" id="cmp-shell-note"></span></div>
@@ -25,7 +25,7 @@ function composerHtml(t) {
     <div class="cmp-footer" id="cmp-footer">
       ${button({ id: 'cmp-add', icon: 'add', label: t('cmp.add') })}
       ${button({ id: 'cmp-cmds', icon: 'slash-box', label: t('cmp.cmds'), cls: 'cmp-btn cmp-cmds', extra: ' aria-haspopup="true"' })}
-      ${button({ id: 'cmp-ring', icon: '', label: t('cmp.ctx.compact'), cls: 'cmp-btn cmp-ring', extra: ' hidden aria-haspopup="true"', text: '<svg class="cmp-ring-svg" width="17" height="17" viewBox="0 0 17 17" aria-hidden="true" focusable="false"><circle class="cmp-ring-track" cx="8.5" cy="8.5" r="7.5" fill="none"/><path class="cmp-ring-fill" id="cmp-ring-fill"/><path class="cmp-ring-arc" id="cmp-ring-arc" fill="none"/></svg>' })}
+      ${button({ id: 'cmp-ring', icon: '', label: t('cmp.ctx.compact'), cls: 'cmp-btn cmp-ring', extra: ' hidden aria-haspopup="true"', text: '<svg class="cmp-ring-svg" width="17" height="17" viewBox="0 0 17 17" aria-hidden="true" focusable="false"><circle class="cmp-ring-track" cx="8.5" cy="8.5" r="7.5" fill="none"/><path class="cmp-ring-fill" id="cmp-ring-fill"/><path class="cmp-ring-arc" id="cmp-ring-arc" fill="none"/><path class="cmp-ring-spin" id="cmp-ring-spin" fill="none"/></svg>' })}
       ${button({ id: 'cmp-tasks', icon: '', label: t('cmp.tasks.aria'), cls: 'cmp-chip cmp-tasks', extra: ' hidden', text: '<span class="cmp-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="cmp-label" id="cmp-tasks-label"></span>' })}
       ${button({ id: 'cmp-agents', icon: '', label: t('cmp.agents'), cls: 'cmp-chip cmp-agents', extra: ' hidden', text: '<span class="cmp-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="cmp-label" id="cmp-agents-label"></span>' })}
       ${button({ id: 'cmp-model', icon: '', label: t('cmp.model'), cls: 'cmp-chip cmp-model', extra: ' aria-haspopup="true"', text: '<span class="cmp-model-name" id="cmp-model-name"></span><span class="cmp-model-effort" id="cmp-model-effort"></span>' })}
@@ -39,9 +39,11 @@ function composerHtml(t) {
       ${button({ id: 'cmp-send', icon: 'arrow-up', label: t('cmp.send'), cls: 'cmp-btn cmp-action cmp-send', extra: ' aria-disabled="true"' })}
     </div>
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
-    <div class="crd-log" id="crd-log" role="dialog" aria-label="${esc(t('cmp.log'))}" tabindex="-1" hidden>
-      <p class="crd-log-title">${esc(t('cmp.log'))}</p>
-      <p class="crd-notice" id="crd-notice" hidden></p>
+    <div class="crd-log" id="crd-log" role="dialog" aria-label="${esc(t('cmp.log'))}" aria-describedby="crd-notice" tabindex="-1" hidden>
+      <div class="crd-log-head">
+        <p class="crd-log-title">${esc(t('cmp.log'))}</p>
+        <p class="crd-notice" id="crd-notice" hidden></p>
+      </div>
       <div class="crd-history" id="crd-history"></div>
       <p class="crd-log-empty" id="crd-log-empty">${esc(t('cmp.log.empty'))}</p>
     </div>

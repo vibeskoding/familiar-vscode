@@ -27,7 +27,7 @@ const ids = require('./ids');
 const probes = require('./input-probe');
 const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES, drainMs } = require('./input-delivery');
-const { Claims, fromRecord, fromItem } = require('./delivery-match');
+const { Claims, fromRecord, fromItem, commandKey, commandFate } = require('./delivery-match');
 
 /**
  * How long a new attach settles before the first byte. Measured 2026-12-22 (Linux, CLI 2.1.348, 20 trials per value, pty harness): a paste is lost
@@ -79,6 +79,12 @@ const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor |
 // dialog) or reports `status: "waiting"`. `state: "blocked"` with `status: "idle"` and no `waitingFor` is the normal idle
 // session waiting for its next message (seen on CLI 2.1.348): typing into it is the whole point, so it is not "waiting".
 const isWaiting = (row) => Boolean(row) && (Boolean(row.waitingFor) || (Boolean(row.row) && row.row.status === 'waiting'));
+/**
+ * True while a turn runs, which is when the CLI would take a message into it or queue it. The job's `state` says so: a session whose turn has ended but that
+ * still runs background tasks or agents reads `state: done, status: busy` (observed with CLI 2.1.348, 2026-12-22); the CLI is then at its prompt and its
+ * queue has drained. The listing's own state counts such a session as working.
+ */
+const turnRunning = (row) => Boolean(row) && (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' : row.state === 'working');
 /** A key press that cannot be confirmed from outside gets this long to reach the CLI before its terminal is disposed (a paste takes 150 to 200 ms: spikes/io/REPORT.md). */
 const FLUSH_MS = 250;
 /** Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */
@@ -102,11 +108,13 @@ class InputChannel {
    * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel.
    * `keepWhileWorking`: keep a terminal that cannot change another client (POSIX: it has the session's size and closes itself when that changes) while its session runs a turn, so Stop writes Esc
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
+   * `showAttach({ sessionId, jobId, cwd, row })` shows the user's own attach of the job (a terminal at the size of the editor's terminal, which
+   * follows it) and resolves `{ isClosed() }`, or undefined when none opened; without it the hidden attach itself is shown.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
-  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, now = Date.now,
+  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, showAttach, now = Date.now,
     keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, onDelivery, onStep };
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, onDelivery, onStep, showAttach };
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -532,6 +540,13 @@ class InputChannel {
     return command && isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
   }
 
+  /** How the CLI took a command written while a turn ran: 'record', 'queued' (commandFate), 'dialog' (it opened a screen), or false (none yet). */
+  async commandTaken(sessionId, text, sentAt) {
+    const fate = commandFate(await this.records(sessionId), text, sentAt);
+    if (fate) return fate;
+    return isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
+  }
+
   /** Ctrl+U, then the row once more after the CLI took it: a prompt that opened meanwhile would take the paste's Enter as its answer. True when the paste may go. */
   async clearBox(sessionId, put) {
     put(frames.KEYS.clearLine);
@@ -563,11 +578,20 @@ class InputChannel {
       return how === 'dialog' ? { status: 'sent', dialogOpen: true } : { status: 'sent' };
     };
     if (queued) {
-      // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
-      await this.until(taken, CONFIRM_MS + drainMs(text), POLL_MS, sessionId);
-      // Some commands run at once while a turn works (/mcp); the others run when it ends, and their dialog is shown then.
-      if (how === 'dialog') return sent();
+      // Written once, never repeated; the terminal is kept until the CLI has taken it (or the window passes), then disposed by the caller.
+      // Some commands run at once while a turn works (/mcp, /rename); the others are queued and run when it ends, and their dialog is shown then.
+      const waitMs = (command ? 2 * CONFIRM_MS : CONFIRM_MS) + drainMs(text);
+      await this.until(command ? async () => (how = await this.commandTaken(sessionId, text, sentAt)) : taken, waitMs, POLL_MS, sessionId);
+      if (how === 'dialog' || (command && how === 'record')) return sent();
       entry.expectWorking = true;
+      if (command && !how) {
+        // Neither its record nor its queue entry: the CLI ran it at once and keeps no record of it, so no transcript item will ever settle it.
+        if (clientId) {
+          this.delivery.unrecorded(clientId);
+          this.undrawn.delete(clientId);
+        }
+        return { status: 'sent' };
+      }
       if (command) entry.command = { clientId, looks: 0 };
       return { status: 'queued' };
     }
@@ -659,15 +683,21 @@ class InputChannel {
   }
 
   /**
-   * A Queued message of a session that no longer works cannot still be in the CLI's queue (it drains when the turn ends), so once it is older than
-   * QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions). O(queued).
+   * A Queued message of a session whose turn has ended cannot still be in the CLI's queue (it drains when the turn ends, background agents or not), so
+   * once it is older than QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions).
+   * A command left the queue too, and ran: it is Unrecorded, never Not sent, because a Retry would run it a second time. O(queued).
    */
   async settleQueued(sessionId) {
     const queued = this.delivery.queuedOf(sessionId).filter((q) => this.now() - q.sentAt >= QUEUE_STALE_MS);
     if (!queued.length) return;
     const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
-    if (row && (row.state === 'working' || isWaiting(row))) return;
-    for (const item of queued) this.delivery.failed(item.clientId);
+    if (turnRunning(row) || isWaiting(row)) return;
+    for (const item of queued) {
+      if (commandKey(item.text)) {
+        this.delivery.unrecorded(item.clientId);
+        this.undrawn.delete(item.clientId);
+      } else this.delivery.failed(item.clientId);
+    }
   }
 
   /** Apply the Sending timeout, match what the transcript shows and let go of stale queued messages; the panel calls this about once a second while any wait. */
@@ -761,13 +791,14 @@ class InputChannel {
       if (attempt) {
         // A second Esc on an idle empty prompt may open the rewind dialog: only when the turn still runs.
         const row = await this.row(sessionId, BEFORE_WRITE);
-        if (!row || row.state !== 'working') return 'stopped';
+        if (!turnRunning(row)) return 'stopped';
       }
       const at = this.now();
       this.write(got.entry, frames.KEYS.escape);
       const done = await this.until(async () => {
         const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
-        return probes.interruptedSince(await this.records(sessionId), at) || (row && row.state !== 'working');
+        // A turn that ended while background agents run reads `state: done, status: busy`: the stop is done, the agents go on.
+        return probes.interruptedSince(await this.records(sessionId), at) || (row && !turnRunning(row));
       }, STOP_RETRY_MS, POLL_MS);
       if (done) return 'stopped';
     }
@@ -793,8 +824,18 @@ class InputChannel {
     return 'sent';
   }
 
-  /** Show the session's terminal because the user asked for it (Open in terminal): it is kept until the user closes it. Resolves `shown`, `noLive` or `failed`. */
-  reveal(sessionId) {
+  /**
+   * Show the session's terminal because the user asked for it (Open in terminal): it is kept until the user closes it. Resolves `shown`, `noLive` or `failed`.
+   * With `showAttach` it is the user's own attach: the hidden one keeps the size the session had when it attached (attach-plan.js) and, shown,
+   * would draw the CLI at that size in the user's terminal. The hidden attach goes first, unless an operation is using it, so the user's
+   * attach is the last client and the session takes its size; a later hidden attach takes that size again and changes nothing on screen.
+   */
+  async reveal(sessionId) {
+    if (typeof this.deps.showAttach === 'function') {
+      const row = await this.row(sessionId).catch(() => undefined);
+      if (!row || !row.jobId) return 'noLive';
+      return await this.showOwn(sessionId, row) ? 'shown' : 'failed';
+    }
     return this.using(sessionId, async () => {
       const got = await this.ensure(sessionId);
       if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
@@ -890,23 +931,35 @@ class InputChannel {
     return 'open';
   }
 
+  /** Show the user's own attach of `row`'s job; the hidden one of the session goes first unless an operation holds it. The handle, or undefined. */
+  async showOwn(sessionId, row) {
+    if (!this.holds.get(sessionId)) {
+      this.unwatch(sessionId);
+      this.drop(sessionId);
+    }
+    return Promise.resolve(this.deps.showAttach({ sessionId, jobId: row.jobId, cwd: row.cwd, row: row.row })).catch(() => undefined);
+  }
+
   /**
    * DV-3: show the session's terminal until its dialog is closed, the user closes the terminal, or STEP_MAX_MS passes. The listing is read
    * every STEP_POLL_MS and then every STEP_BACKOFF_MS. The terminal is not hidden afterwards (hiding closes the user's whole terminal panel);
    * it is disposed when the send ends, unless the dialog is still open (STEP_MAX_MS passed), when it stays for the user.
    */
   async terminalStep(sessionId, entry) {
-    entry.terminal.show();
+    const own = typeof this.deps.showAttach === 'function' ? await this.showOwn(sessionId, this.known.get(sessionId) || { jobId: entry.jobId }) : undefined;
+    const shown = own || entry.terminal;
+    if (!own) entry.terminal.show();
     this.deps.onStep(sessionId, 'shown', entry.screen);
     const end = this.now() + STEP_MAX_MS;
     let wait = STEP_POLL_MS;
     try {
-      while (!this.disposed && this.now() < end && !entry.terminal.isClosed()) {
+      while (!this.disposed && this.now() < end && !shown.isClosed()) {
         if (!isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }))) return 'terminal';
         await this.sleep(wait);
         wait = Math.min(STEP_BACKOFF_MS, wait * 2);
       }
-      entry.pinned = true;
+      // The user's own attach stays open by itself; only a hidden one shown in its place is kept for them.
+      if (!own) entry.pinned = true;
     } finally {
       this.deps.onStep(sessionId, 'returned');
     }
@@ -949,5 +1002,5 @@ class InputChannel {
 }
 
 module.exports = {
-  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, ANSWER_CONFIRM_MS, ANSWER_MAX_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
+  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, ANSWER_CONFIRM_MS, ANSWER_MAX_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting, turnRunning,
 };

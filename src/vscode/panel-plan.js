@@ -117,7 +117,7 @@ class PlanReviewPanel {
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.extensionPath, ...dir, file))).toString();
     return viewerHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), title: panelCopy.copy('pln.title'), copy: panelCopy.planCopy(), csp: renderCsp(),
-      scriptUri: uri(WEBVIEW_DIR, 'plan-review.js'), styleUri: uri(MEDIA_DIR, 'plan-review.css'), extraStyleUris: [uri(WEBVIEW_DIR, 'renderers.css'), uri(MEDIA_DIR, 'transcript.css')],
+      scriptUri: uri(WEBVIEW_DIR, 'plan-review.js'), styleUri: uri(MEDIA_DIR, 'plan-review.css'), extraStyleUris: [uri(MEDIA_DIR, 'diagram-viewer.css'), uri(WEBVIEW_DIR, 'renderers.css'), uri(MEDIA_DIR, 'transcript.css')],
     });
   }
 

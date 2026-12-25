@@ -34,7 +34,7 @@ describe('Chat panel: the model picker types the CLI\'s own commands', needs('e2
     seed(BILLING, basicConversation);
     makeIdle(BILLING);
     page = await PanelPage.open(BILLING);
-    await page.wait('the composer to know the session is live', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
+    await page.composerReady('the composer to know the session is live');
     await page.wait('the model catalogue', (d) => d.getElementById('cmp-model') && !d.getElementById('cmp-model').hidden);
   }
 

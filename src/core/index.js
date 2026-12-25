@@ -92,6 +92,7 @@ module.exports = {
   grouping: require('./grouping'),
   'hook-asked': require('./hook-asked'),
   'hook-protocol': require('./hook-protocol'),
+  'hook-list': require('./hook-list'),
   'hook-settings': require('./hook-settings'),
   'hook-spool': require('./hook-spool'),
   host: require('./host'),

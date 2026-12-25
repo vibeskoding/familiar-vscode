@@ -79,13 +79,13 @@ function addHook(json, event, matcher, command) {
 }
 
 /**
- * `json` without hook `hook` of group `group` of `event`, when it is still exactly `expected` (compared as JSON, so a file changed meanwhile is not
+ * `json` without hook `hook` of group `group` of `event`, when `still(handler)` says it is the one that was shown (a file changed meanwhile is not
  * edited at the wrong place); a group left with no hook goes, and an event left with no group goes. Undefined when it is not there any more.
  */
-function removeHook(json, event, group, hook, expected) {
+function removeHook(json, event, group, hook, still) {
   const groups = getIn(json, ['hooks', event]);
   const handlers = Array.isArray(groups) && isObject(groups[group]) && Array.isArray(groups[group].hooks) ? groups[group].hooks : undefined;
-  if (!handlers || JSON.stringify(handlers[hook]) !== JSON.stringify(expected)) return undefined;
+  if (!handlers || hook < 0 || hook >= handlers.length || !still(handlers[hook])) return undefined;
   const left = handlers.filter((_, i) => i !== hook);
   const nextGroups = left.length ? groups.map((g, i) => (i === group ? { ...g, hooks: left } : g)) : groups.filter((_, i) => i !== group);
   return editAt(json, ['hooks'], (hooks) => {

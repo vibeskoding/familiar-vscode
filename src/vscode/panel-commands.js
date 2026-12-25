@@ -26,6 +26,7 @@ const { sandboxView } = require('./command-views/sandbox');
 const { permissionsView } = require('./command-views/permissions');
 const { mcpView } = require('./command-views/mcp');
 const { configView } = require('./command-views/config');
+const { hooksView } = require('./command-views/hooks');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -332,12 +333,10 @@ class PanelCommands {
     return mcpView({ commands: this, edits: this.edits }, entry);
   }
 
-  async hooks(entry) {
-    const at = await this.folder(entry);
-    const files = await data.settingsFiles(at);
-    const rows = data.hooksOf(files).map((h) => ({ label: h.event, hint: h.matcher, icon: 'cv-hook', chips: [...h.types.map((type) => ({ text: type })), scopeChip(h.scope)] }));
-    return { note: copy(rows.length ? 'cmd.hooks.note' : 'cmd.hooks.none'), sections: [{ rows }], buttons: this.openButtons(entry, at, files) };
+  hooks(entry) {
+    return hooksView({ commands: this, edits: this.edits }, entry);
   }
+
 
   config(entry) {
     return configView({ commands: this, edits: this.edits }, entry);

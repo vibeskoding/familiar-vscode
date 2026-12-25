@@ -1,6 +1,6 @@
 'use strict';
-// What the read-only views of /permissions, /hooks, /mcp, /config and /memory show (no `vscode` import). Reads only; nothing
-// is ever written. Nothing that can hold a secret leaves this module: no `env` or header value, no token, no command line, no URL path or
+// What the views of /permissions, /mcp, /config and /memory read (no `vscode` import; /hooks reads through hook-list.js). Reads only; nothing
+// is ever written here. Nothing that can hold a secret leaves this module: no `env` or header value, no token, no command line, no URL path or
 // query. A permission rule, a matcher and a name go through the report's redaction. Project files are read only for a trusted folder and
 // never through a link that leaves it (claude-settings.js, safe-path.js). O(files + entries), every file bounded.
 const fs = require('fs');
@@ -74,22 +74,6 @@ function permissionsOf(files) {
     if (typeof p.defaultMode === 'string') modes.push({ scope, mode: clean(p.defaultMode) });
   }
   return { rules, modes };
-}
-
-/** `[{ event, matcher, types, scope }]`: which hooks run, never what they run. */
-function hooksOf(files) {
-  const out = [];
-  for (const { scope, json } of files) {
-    const hooks = json && isObject(json.hooks) ? json.hooks : {};
-    for (const [event, groups] of Object.entries(hooks)) {
-      for (const group of Array.isArray(groups) ? groups : []) {
-        if (!isObject(group)) continue;
-        const types = (Array.isArray(group.hooks) ? group.hooks : []).map((h) => (isObject(h) && typeof h.type === 'string' && PROGRAM.test(h.type) ? h.type : 'other'));
-        out.push({ scope, event: clean(event), matcher: typeof group.matcher === 'string' ? clean(group.matcher) : '', types });
-      }
-    }
-  }
-  return out;
 }
 
 /** Where a server runs, without anything that can carry a secret: the program's file name, or the host of its address. */
@@ -199,4 +183,4 @@ async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = pa
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }
 
-module.exports = { clean, globalValues, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };
+module.exports = { clean, globalValues, settingsFiles, permissionsOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };

@@ -49,10 +49,12 @@ test('hooks: one added as its own group; one removed only while it is still what
   assert.deepEqual(added, { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo hi' }] }] } });
   assert.deepEqual(edit.addHook(added, 'Stop', '', 'x').hooks.Stop, [{ hooks: [{ type: 'command', command: 'x' }] }]);
   const two = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'a' }, { type: 'command', command: 'b' }] }] } };
-  assert.deepEqual(edit.removeHook(two, 'Stop', 0, 0, { type: 'command', command: 'a' }), { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'b' }] }] } });
-  assert.equal(edit.removeHook(two, 'Stop', 0, 0, { type: 'command', command: 'b' }), undefined, 'the file changed: not removed at the wrong place');
-  assert.equal(edit.removeHook(two, 'Stop', 3, 0, {}), undefined);
-  assert.deepEqual(edit.removeHook(added, 'PreToolUse', 0, 0, { type: 'command', command: 'echo hi' }), { hooks: {} });
+  const is = (command) => (h) => h.command === command;
+  assert.deepEqual(edit.removeHook(two, 'Stop', 0, 0, is('a')), { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'b' }] }] } });
+  assert.equal(edit.removeHook(two, 'Stop', 0, 0, is('b')), undefined, 'the file changed: not removed at the wrong place');
+  assert.equal(edit.removeHook(two, 'Stop', 3, 0, is('a')), undefined);
+  assert.equal(edit.removeHook(two, 'Stop', 0, 5, is('a')), undefined);
+  assert.deepEqual(edit.removeHook(added, 'PreToolUse', 0, 0, is('echo hi')), { hooks: {} });
   assert.deepEqual(edit.addHook({ hooks: { Stop: {} } }, 'Stop', '', 'x'), { reason: 'shape' });
 });
 

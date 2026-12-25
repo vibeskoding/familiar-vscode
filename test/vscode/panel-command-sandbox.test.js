@@ -80,11 +80,19 @@ test('/sandbox: missing programs on Linux are said; Windows says where it runs; 
   probe(untrusted);
   try {
     await untrusted.commands.run(untrusted.entry, 'sandbox');
-    assert.equal(untrusted.view().sections[0].rows[0].value, 'Regular permissions');
+    assert.equal(untrusted.view().sections[0].rows[0].value, 'Auto-allow', 'auto-allow unset and the CLI version not known: the wider reading');
     assert.deepEqual(untrusted.view().buttons, []);
     assert.match(untrusted.view().note, /^Read only/);
   } finally {
     untrusted.done();
+  }
+  const current = setup({ trusted: false, facts: { agentVersion: '2.1.357' }, files: { 'config/settings.json': { sandbox: { enabled: true } } } });
+  probe(current);
+  try {
+    await current.commands.run(current.entry, 'sandbox');
+    assert.equal(current.view().sections[0].rows[0].value, 'Regular permissions');
+  } finally {
+    current.done();
   }
   const blocked = setup({ files: { 'work/.claude/settings.local.json': { sandbox: true } } });
   probe(blocked);
@@ -96,4 +104,16 @@ test('/sandbox: missing programs on Linux are said; Windows says where it runs; 
   } finally {
     blocked.done();
   }
+});
+
+// Security review 2026-12-25: an unset autoAllowBashIfSandboxed is false only from CLI 2.1.324 on (settings-reference.md, read 2026-12-25);
+// before, it was true. A view must never say commands are asked about when they run without a question.
+test('state: enabled with auto-allow unset is regular from 2.1.324, auto before it and when the version is not known', () => {
+  const files = [{ scope: 'user', json: { sandbox: { enabled: true } } }];
+  assert.equal(stateOf(files, { cliVersion: '2.1.357' }).mode, 'regular');
+  assert.equal(stateOf(files, { cliVersion: '2.1.324' }).mode, 'regular');
+  assert.equal(stateOf(files, { cliVersion: '2.1.323' }).mode, 'auto');
+  assert.equal(stateOf(files, { cliVersion: undefined }).mode, 'auto');
+  assert.equal(stateOf(files).mode, 'auto');
+  assert.equal(stateOf([{ scope: 'user', json: { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } } }], { cliVersion: '2.1.300' }).mode, 'regular', 'a value in a file wins over the default');
 });

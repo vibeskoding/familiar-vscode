@@ -31,7 +31,7 @@ async function view(cv, entry, saved, options = {}) {
   if (platform === 'win32') return { note: copy('sandbox.windows'), sections: [] };
   const at = await edits.place(entry);
   const files = await data.settingsFiles(at);
-  const state = box.stateOf(files);
+  const state = box.stateOf(files, { cliVersion: cv.commands.facts(entry).agentVersion });
   const missing = platform === 'linux' ? (await Promise.all(LINUX_NEEDS.map(async (name) => ((await find(name, { timeoutMs: FIND_TIMEOUT_MS }).catch(() => undefined)) ? undefined : name)))).filter(Boolean) : [];
   const listRows = (items) => items.map(({ value, scope }) => ({ label: value, mono: true, chips: [{ text: copy(`cmd.scope.short.${scope}`), tone: 'scope' }] }));
   const sections = [

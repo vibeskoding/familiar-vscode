@@ -3,6 +3,13 @@
 // comes from, and the lists the CLI's Config tab shows (sandbox-setup.md, read 2026-12-25). Managed settings and `--settings` can override these
 // and are not read here, which the view says. O(files + list entries).
 const { redactReport } = require('./redact');
+const { atLeast } = require('./cliversion');
+
+/**
+ * The first CLI whose unset `autoAllowBashIfSandboxed` means false (settings-reference.md, read 2026-12-25: "Default: false. Before v2.1.324, the default
+ * was true"). For an older or unknown CLI an unset key is read as true, so the view never says commands are asked about when they are not.
+ */
+const AUTO_OFF_BY_DEFAULT_FROM = Object.freeze([2, 1, 324]);
 
 /** The three modes of the CLI's Mode tab, as `{ enabled, autoAllowBashIfSandboxed }`. */
 const MODES = Object.freeze({ auto: { enabled: true, auto: true }, regular: { enabled: true, auto: false }, off: { enabled: false } });
@@ -22,15 +29,17 @@ function winner(files, key) {
 }
 
 /**
- * `{ mode, modeFrom, strict, strictFrom, lists }` from the settings files (command-data.js `settingsFiles`): `mode` is `auto`, `regular` or `off`;
+ * `{ mode, modeFrom, strict, strictFrom, lists }` from the settings files (command-data.js `settingsFiles`) and the CLI's version (for the defaults: sandbox
+ * off, auto-allow as AUTO_OFF_BY_DEFAULT_FROM says, retries outside the sandbox allowed): `mode` is `auto`, `regular` or `off`;
  * `strict` is true when retries outside the sandbox are off; `*From` the scope that decides, or undefined for the CLI's default. `lists` holds the
  * excluded commands, allowed hosts and writable folders of every file, each with its scope.
  */
-function stateOf(files) {
+function stateOf(files, { cliVersion } = {}) {
   const enabled = winner(files, 'enabled');
   const auto = winner(files, 'autoAllowBashIfSandboxed');
   const retries = winner(files, 'allowUnsandboxedCommands');
-  const mode = enabled && enabled.value ? (auto && auto.value ? 'auto' : 'regular') : 'off';
+  const autoOn = auto ? auto.value : !atLeast(cliVersion, AUTO_OFF_BY_DEFAULT_FROM);
+  const mode = enabled && enabled.value ? (autoOn ? 'auto' : 'regular') : 'off';
   const lists = { excluded: [], hosts: [], writable: [] };
   for (const { scope, json } of files) {
     const box = json && isObject(json.sandbox) ? json.sandbox : {};

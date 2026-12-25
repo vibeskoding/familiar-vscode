@@ -11,18 +11,27 @@ empty, separate config folder (the real settings checksummed before and after).
 | Rule | How |
 |---|---|
 | Nothing is written without a click in the view | Every write is the `run` or `go` of a row or button the host put in the view (`command.act`); the page names only its number |
-| A change that lets code run or widens permissions asks first | A confirmation view names the change and the file (or the CLI command) exactly; its primary button repeats the action. Which changes ask: the tables below, column "Asks" |
+| A change that lets code run or widens permissions asks first | A confirmation view names the change and the file (or the CLI command) exactly; its primary button repeats the action. Which changes ask: the tables below, column "Asks". A widening control skips its question only when the file it writes already holds exactly that value; a value the view shows from a default or from another file never counts (`CommandEdits.holds`) |
+| A removal edits the file it was read from | Each listed entry carries its file and place; Remove is offered only when that file is the one a change writes, the entry is checked against the text shown before it goes, and a removal that changed nothing is said as not removed, never as saved |
+| Names act only as they are | A name from a file or listing becomes an argument or a typed command only when it is exactly the key in the file (the shown text is redacted and may drop an invisible character), is plain (no space, no leading `-`, no control character) and is not a reserved word (`/mcp ... all` acts on every server) |
 | Project files are text | Names, rules, descriptions and hook commands reach the page as strings and are drawn with `textContent`; nothing read from a project is run, opened or followed |
 | Trusted folders only | No action is offered unless the workspace is trusted and the session's folder is inside one of its folders (`folderTrusted`); the view then says so on its note line and stays read-only |
 | Secrets stay out | MCP `env` and header values, URL paths and queries, plugin options and tokens never leave the host; hook commands and rules pass the report redaction (`redact.js`) |
+| Hidden characters are shown | Every value read from a file or listing marks zero-width, bidi, C1 and line-separator characters as `<U+XXXX>` before it is masked (`text.js` `showHidden`), so the text shown is the text there; a typed rule, matcher or command may not hold them |
+| A hook shows what runs | The fields shown are chosen by the hook's `type` (command and args, url, prompt); a field the type does not explain, and every field of an undocumented type, is listed by name; header values only by name |
 | CLI calls | `host.run(file, [args])`, never a shell; every call has a timeout and runs in its own process group; `--json` results are parsed from the last line |
-| Settings writes | `claude-settings.js` `edit`: one writer per file, a backup on the first write (`.familiar-bak`, never replaced), atomic replace, compared again before the rename; a link, a file that is not plain JSON, a file over 1 MB, or a `.claude` folder that is a link is refused, never repaired |
+| Settings writes | `claude-settings.js` `edit`: one writer per file, atomic replace, compared again before the rename; the user file gets a copy on its first write (`.familiar-bak`, never replaced), a project or local file none (it would sit in the working tree, where it can be committed); a link, a file that is not plain JSON, a file over 1 MB, or a `.claude` folder that is a link is refused, never repaired |
 | Live | After an action the view reads its sources again and is drawn anew; the composer stays usable while a view reads or a CLI call runs (Esc closes the view, the action finishes and reports in the chat when it fails) |
 | One look | The command view of the panel (`command-view.js`): rows, chips, segmented choices, footer buttons; a typed value uses the filter field's slot and primitive; no new surface |
 
 The local settings file is where the CLI keeps it: `.claude/settings.local.json` at the root of the git repository that holds the folder
 (the main checkout for a worktree), or in the folder itself outside a repository, when the root is the home folder, on Windows, or when
-the root, its `.git` or its `.claude` is not the user's (settings.md, "Where Claude Code keeps the local file").
+the root, its `.git` or its `.claude` is not the user's (settings.md, "Where Claude Code keeps the local file"). A worktree's `.git` file is
+followed only when its pointers prove each other (its gitdir is a direct child of `<common>/worktrees/` and names the `.git` file back), through
+the bounded reader, and only in a trusted folder.
+
+The sandbox's auto-allow defaults to false from CLI 2.1.324 and to true before (settings-reference.md, read 2026-12-25): an unset key is read as
+false only for a CLI known to be 2.1.324 or newer.
 
 ## Per command
 
@@ -37,7 +46,7 @@ skills with a managed or `--settings` override (the CLI does not cycle them eith
 ### /plugin
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| Installed plugins (id, version, scope, enabled, errors), built-in plugins, marketplaces | Enable, disable, uninstall; install from a marketplace at a chosen scope; add or remove a marketplace; reload plugins in the session | `claude plugin list --json --available`, `claude plugin marketplace list --json`, `claude plugin enable\|disable\|install\|uninstall <id> --scope <s> --json`, `claude plugin marketplace add\|remove ... --json`; `/reload-plugins` typed into the session | Install, enable, uninstall, marketplace add and remove |
+| Installed plugins (id, version, scope, enabled, errors), built-in plugins, marketplaces | Enable, disable, uninstall; install from a marketplace at a chosen scope; add or remove a marketplace; reload plugins in the session | `claude plugin list --json --available`, `claude plugin marketplace list --json`, `claude plugin enable\|disable\|install\|uninstall <id> --scope <s> --json`, `claude plugin marketplace add\|remove ... --json`; `/reload-plugins` typed into the session | Install, enable, disable (a plugin can be a check), uninstall, marketplace add and remove |
 
 Terminal-only: a plugin whose marketplace runs an install command (`shownCommand`: the CLI asks `Run this command now?` and needs a
 TTY; the panel never passes `-y`), plugin options (`/plugin configure`: options can be secrets), `update`, `validate`, `tag`, the Errors
@@ -70,7 +79,7 @@ clearing it, servers from plugins and from the account (the panel cannot read th
 ### /config
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| The settings files and their keys (as before); the `/config` options of CLI 2.1.357 with the value in effect where a file names it | One option, from its fixed values | `/config key=value` typed into the session: the CLI checks the value and saves it where `/config` saves it | `useAutoModeDuringPlan=true`, `workflows=true`, `workflowKeywordTriggerEnabled=true` |
+| The settings files and their keys (as before); the `/config` options of CLI 2.1.357 with the value in effect where a file names it | One option, from its fixed values | `/config key=value` typed into the session: the CLI checks the value and saves it where `/config` saves it | `useAutoModeDuringPlan=true`, `workflows=true`, `workflowKeywordTriggerEnabled=true`, `checkpoints=false` |
 
 Terminal-only: `model`, `permissionMode` and `switchModelsOnFlag` (the panel's pickers and mode menu), `language` (free text), options a
 newer CLI adds (shown by the CLI's own `/config`).
@@ -78,7 +87,7 @@ newer CLI adds (shown by the CLI's own `/config`).
 ### /hooks
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|
-| Each hook: event, matcher, type, file; the command (redacted) in its detail | Remove a hook; add a command hook; turn all hooks off or on | `hooks.<Event>[].hooks[]` and `disableAllHooks` in the chosen settings file | Adding a hook; turning hooks back on |
+| Each hook: event, matcher, type, file; the command (redacted) in its detail | Remove a hook; add a command hook; turn all hooks off or on | `hooks.<Event>[].hooks[]` and `disableAllHooks` in the chosen settings file | Adding or removing a hook; turning hooks off or back on |
 
 The CLI's `/hooks` is a read-only browser (hooks.md, "The /hooks menu"); the changes here are the edits the docs tell users to make in
 the settings file. Terminal-only: hooks of plugins and managed settings, the `http`, `prompt`, `agent` and `mcp_tool` types (they are

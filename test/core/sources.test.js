@@ -544,3 +544,20 @@ test('AgentsSource: an idle job listed working carries its count of running back
     assert.deepEqual(rows.map((r) => [r.pendingTasks, model.stateOf(r)]), [[1, 'working'], [undefined, 'done']]);
   }
 });
+
+test('AgentsSource.listLight: a fresh read (before a keystroke) reads no transcript; it reuses the last count', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const file = sources.transcriptOf(SID, cwd, cfg);
+  const launch = { type: 'user', timestamp: '2026-12-25T10:00:00.000Z', message: { role: 'user', content: [] }, toolUseResult: { backgroundTaskId: 'b1' } };
+  h.writeJsonl(file, [h.user('go'), launch]);
+  const { runner } = fakeRunner([{ id: 'aa000001', sessionId: SID, kind: 'background', cwd, pid: 42, state: 'working', status: 'idle' }]);
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner });
+  const counts = async (options) => (await src.listLight(options)).map((r) => r.pendingTasks);
+  assert.deepEqual(await counts({ fresh: true }), [undefined], 'nothing counted yet, and it does not count now');
+  assert.deepEqual(await counts(), [1]);
+  fs.rmSync(file);
+  assert.deepEqual(await counts({ fresh: true }), [1], 'the last count, with no read of the file');
+  assert.deepEqual(await counts({ maxAgeMs: 60000 }), [undefined], 'any other read counts again');
+  assert.deepEqual(await counts({ fresh: true }), [undefined]);
+});

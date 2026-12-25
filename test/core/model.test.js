@@ -666,7 +666,7 @@ test('an idle process is not working, unless a background task of the session st
   assert.equal(m.stateOf(idle), 'done');
   assert.equal(m.statusOf(idle), 'idle', 'the CLI never said the turn is done, so no Done mark');
   assert.equal(m.isWorkingJob(idle), false);
-  assert.equal(m.isLiveJob(idle), false);
+  assert.equal(m.isLiveJob(idle), true, 'its job is not finished: guards treat it as live');
   assert.equal(m.isRunningJob(idle), true, 'its process still runs');
   assert.equal(m.lastActive(idle, NOW), NOW - 3 * DAY, 'not active now');
   assert.equal(m.isIdleWorking(idle), true);
@@ -693,4 +693,14 @@ test('an idle status changes no other state', () => {
   assert.equal(m.isIdleWorking(bg({ state: 'done', status: 'idle', pid: 4 })), false);
   assert.equal(m.isIdleWorking(bg({ status: 'idle', pid: 4 })), true, 'no state: not reported done, so the stop guard keeps it');
   assert.equal(m.isIdleWorking({ kind: 'interactive', status: 'idle', state: 'working', pid: 4 }), false);
+});
+
+test('an idle job the CLI never reported done is still live without a process, so Delete and Move do not treat it as finished', () => {
+  for (const extra of [{ state: 'working' }, {}, { state: 'working', continued: true, rewoundTo: SID }]) {
+    const row = bg({ status: 'idle', ...extra });
+    assert.equal(m.isLiveJob(row), true, JSON.stringify(extra));
+    assert.equal(m.isRunningJob(row), true);
+    assert.equal(m.isWorkingJob(row), false, 'live is not working');
+  }
+  for (const state of ['done', 'failed', 'stopped']) assert.equal(m.isLiveJob(bg({ state, status: 'idle' })), false, state);
 });

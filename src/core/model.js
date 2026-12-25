@@ -102,9 +102,9 @@ function backgroundStateOf(s) {
 /**
  * True for a job that is `done` only because its process is idle: the CLI never reported it finished (it lists it `working`, or
  * with no state), such as a `/loop` between two iterations. Stopping its process would end what it drives on its own, so the
- * stop guard keeps it (tasks.js). O(1).
+ * stop guard keeps it (tasks.js) and it stays live without a pid (`isLiveJob`). O(1).
  */
-const isIdleWorking = (s) => Boolean(s) && s.kind === 'background' && s.state !== 'done' && stateOf(s) === 'done';
+const isIdleWorking = (s) => Boolean(s) && s.kind === 'background' && !inAPanel(s) && s.state !== 'done' && backgroundStateOf(s) === 'done';
 
 /**
  * A background job listed as `blocked` with no process, status `waiting` or `waitingFor`: its turn ended and the CLI reaped the
@@ -415,11 +415,11 @@ function isElsewhere(s, folders, p = path) {
   return Boolean(s && s.sessionId && s.cwd && folders && folders.length && !canOpenInPanel(s, folders, p));
 }
 
-/** True for a background row the list shows as working or waiting for input (`state`, `status` or `waitingFor`), with or without a pid. */
+/** True for a background row that works or waits for input (`state`, `status` or `waitingFor`), or is `isIdleWorking`, with or without a pid. */
 function isLiveJob(s) {
   if (!s || s.kind !== 'background') return false;
   const state = stateOf({ ...s, pid: undefined });
-  return state === 'working' || state === 'waiting';
+  return state === 'working' || state === 'waiting' || isIdleWorking(s);
 }
 
 /** True when a listed row of the same session shows it running somewhere other than the process `pid` that just ended. */

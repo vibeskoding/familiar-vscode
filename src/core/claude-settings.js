@@ -279,8 +279,8 @@ async function writeOnce({ configDir, key, value }) {
 
 /** One write at a time per settings file in this process (the toggle and another caller in two panels), so the second reads what the first wrote. */
 const queues = new Map();
-function queued(options, task) {
-  const file = path.join(String(options && options.configDir), FILE);
+const queued = (options, task) => queuedOn(path.join(String(options && options.configDir), FILE), task);
+function queuedOn(file, task) {
   const run = (queues.get(file) || Promise.resolve()).then(task);
   const tail = run.catch(() => undefined);
   queues.set(file, tail);
@@ -348,4 +348,99 @@ function rewrite(options) {
   });
 }
 
-module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, BACKUP_SUFFIX, boundedText, targetOf, indentOf, read, write, rewrite, firstCopy };
+/** The settings file name of each scope the command views write; the user file is the one `write` writes. */
+const SCOPE_FILES = Object.freeze({ project: FILE, local: LOCAL_FILE });
+const SCOPES = Object.freeze(['user', 'project', 'local']);
+
+/**
+ * The file of `scope` to edit, or `{ reason }`: the user file under the link rule of `write`; a project file in `<folder>/.claude/` where `folder`
+ * is `cwd` (project) or `root` (local, settings-places.js). The `.claude` folder must be a real folder (made when missing) and the file must not be a
+ * link: a project folder is not the user's to trust, so nothing in it is followed. O(1) file system calls.
+ */
+async function placeOf({ scope, configDir, cwd, root }) {
+  if (scope === 'user') {
+    const file = await targetOf(path.join(configDir, FILE), configDir);
+    return file ? { file } : { reason: 'link' };
+  }
+  const folder = scope === 'local' ? root || cwd : cwd;
+  if (!SCOPE_FILES[scope] || typeof folder !== 'string' || !path.isAbsolute(folder)) return { reason: 'scope' };
+  const dir = path.join(folder, '.claude');
+  const st = await fs.promises.lstat(dir).catch(() => undefined);
+  if (st && (st.isSymbolicLink() || !st.isDirectory())) return { reason: 'link' };
+  if (!st) {
+    try {
+      await fs.promises.mkdir(dir);
+    } catch (err) {
+      if (err.code !== 'EEXIST') return { reason: 'write' };
+      const again = await fs.promises.lstat(dir).catch(() => undefined);
+      if (!again || again.isSymbolicLink() || !again.isDirectory()) return { reason: 'link' };
+    }
+  }
+  const file = path.join(dir, SCOPE_FILES[scope]);
+  const fileSt = await fs.promises.lstat(file).catch(() => undefined);
+  return fileSt && fileSt.isSymbolicLink() ? { reason: 'link' } : { file };
+}
+
+/** `json` as the text of a settings file shaped like `text`: its indent, line ends and final newline (two spaces and a newline for a new file). O(size). */
+function serialise(json, text) {
+  const indent = text === undefined || !text.trim() ? DEFAULT_INDENT : indentOf(text);
+  const crlf = typeof text === 'string' && text.includes('\r\n');
+  const body = JSON.stringify(json, null, indent === 0 ? undefined : indent);
+  const end = text === undefined || /\n\s*$/.test(text) ? '\n' : '';
+  return (body + end).replace(/\n/g, crlf ? '\r\n' : '\n');
+}
+
+/** One try of `edit`: see there. */
+async function editOnce(file, change) {
+  let text;
+  let mode = FILE_MODE;
+  try {
+    text = await boundedText(file);
+    mode = (await fs.promises.stat(file)).mode & 0o777;
+  } catch (err) {
+    if (err.code === 'ETOOBIG' || err.code === 'ENOTFILE' || err.code === 'ELOOP' || err.code === 'ELINK') return { ok: false, reason: err.code === 'ETOOBIG' || err.code === 'ENOTFILE' ? 'parse' : 'link' };
+    if (err.code !== 'ENOENT') return { ok: false, reason: 'write' };
+  }
+  let json = {};
+  if (text !== undefined && text.trim()) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return { ok: false, reason: 'parse' };
+    }
+    if (json === null || typeof json !== 'object' || Array.isArray(json)) return { ok: false, reason: 'parse' };
+  }
+  const next = change(json);
+  if (next === undefined) return { ok: true, changed: false, file };
+  if (next.reason) return { ok: false, reason: next.reason };
+  try {
+    if (text !== undefined) await backupOnce(file);
+    return await replace(file, serialise(next, text), mode, text) ? { ok: true, changed: true, file } : { ok: false, reason: 'changed' };
+  } catch {
+    return { ok: false, reason: 'write' };
+  }
+}
+
+/**
+ * Change the settings file of `scope` ('user', 'project' or 'local') with `change(json)`, a pure function (settings-edit.js) that returns the new
+ * object, undefined for no change, or `{ reason }`. The rules of `write` hold: bounded read with no link followed, a file that is not plain JSON or
+ * not an object is refused and never repaired, a backup beside the file on the first write (never replaced), an atomic replace compared again
+ * before the rename, one writer per file in this process, up to MAX_TRIES when another writer lands. The file is written as JSON with its own
+ * indent and line ends, so a hand-aligned list may be laid out anew (the CLI writes it the same way). Resolves `{ ok, changed, file }` or
+ * `{ ok: false, reason }` with `scope`, `link`, `parse`, `shape`, `changed` or `write`. O(file size).
+ */
+async function edit({ scope, configDir, cwd, root, change }) {
+  if (!SCOPES.includes(scope)) return { ok: false, reason: 'scope' };
+  const place = await placeOf({ scope, configDir, cwd, root });
+  if (place.reason) return { ok: false, reason: place.reason };
+  return queuedOn(place.file, async () => {
+    let result;
+    for (let i = 0; i < MAX_TRIES; i += 1) {
+      result = await editOnce(place.file, change);
+      if (result.reason !== 'changed') return result;
+    }
+    return result;
+  });
+}
+
+module.exports = { SCOPES, edit, placeOf, serialise, READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, BACKUP_SUFFIX, boundedText, targetOf, indentOf, read, write, rewrite, firstCopy };

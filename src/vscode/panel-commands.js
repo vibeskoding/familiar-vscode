@@ -1,7 +1,8 @@
 'use strict';
 // A bare slash command in the panel (core/command-routes.js): instead of a screen only the terminal shows, the panel opens its own control
 // or a view built from what it can read. The page names a command or the number of an action it was shown; the host owns every action.
-// Views only read. A key or a command goes to the session only on the user's click of a button that says what it does.
+// Nothing is written and no key or command goes to the session except on the user's click of a row or button that says what it does; the
+// editable views (command-views/, docs/command-views.md) ask first for a change that lets code run or widens permissions.
 const path = require('path');
 const os = require('os');
 const vscode = require('vscode');
@@ -18,6 +19,8 @@ const { copy, COPY } = require('../core/panel-copy');
 const { shortTime, fullTime } = require('../core/chat-history');
 const { isTrusted } = require('./cli');
 const { revealFolder } = require('./reveal-folder');
+const { CommandEdits } = require('./command-edits');
+const { skillsView } = require('./command-views/skills');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -27,6 +30,7 @@ const NEEDS_SESSION = new Set(['agents', 'tasks', 'changes', 'export', 'addDir']
 /** The name and glyph of each view (command-view.js draws only glyphs it knows). */
 const META = Object.freeze({
   rewind: ['rewind', 'cv-rewind'], mcp: ['mcp', 'cv-plug'], hooks: ['hooks', 'cv-hook'], config: ['config', 'cv-sliders'], permissions: ['permissions', 'shield-check'],
+  skills: ['skills', 'lightbulb'],
   usage: ['usage', 'cv-gauge'], status: ['status', 'cv-pulse'], help: ['help', 'cv-list'], memory: ['memory', 'file'],
   fast: ['fast', 'cv-forward'], copy: ['copy', 'copy'], context: ['context', 'cv-gauge'], terminal: ['terminal', 'terminal'],
 });
@@ -51,10 +55,12 @@ const contextRow = (usage) => (usage
 class PanelCommands {
   /**
    * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog) and
-   * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can.
+   * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can. `claudePath()` is the CLI
+   * the editable views run (`run` a seam for host.run).
    */
-  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined }) {
+  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, run }) {
     Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges });
+    this.edits = new CommandEdits({ commands: this, claudePath, ...(run ? { run } : {}) });
     this.views = new WeakMap();
     this.seq = 0;
   }
@@ -125,33 +131,50 @@ class PanelCommands {
   }
 
   /**
-   * Post the view of `/name`: `{ note?, sections?, buttons?, heading?, icon?, tone? }`, where a row or a button may carry a `run` that the host
-   * keeps. `seq` is the number a loading frame of the same view already showed.
+   * Post the view of `/name`: `{ note?, sections?, buttons?, heading?, icon?, tone?, input? }`, where a row or a button may carry a `run` (an
+   * action that closes the view) or a `go(text)` (the next step, drawn in the open view: it resolves the next body), both kept by the host.
+   * `seq` is the number a loading frame of the same view already showed.
    */
-  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone }, seq) {
+  show(entry, name, { note, sections = [], buttons = [], heading, icon, tone, input }, seq) {
     const actions = [];
     const keep = (thing) => {
-      const { run, ...shown } = thing;
-      if (!run) return shown;
-      actions.push(run);
-      return { ...shown, action: actions.length - 1 };
+      const { run, go, ...shown } = thing;
+      if (!run && !go) return shown;
+      actions.push(go ? { go } : { run });
+      return { ...shown, action: actions.length - 1, ...(go ? { next: true } : {}) };
     };
     if (seq === undefined) this.seq += 1;
     const id = seq === undefined ? this.seq : seq;
     const message = {
       seq: id, title: `/${name}`, sections: sections.filter((s) => s.rows.length).map((s) => ({ ...s, rows: s.rows.map(keep) })), buttons: buttons.filter(Boolean).map(keep),
-      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}),
+      ...(note ? { note } : {}), ...(heading ? { heading } : {}), ...(icon ? { icon } : {}), ...(tone ? { tone } : {}), ...(input ? { input } : {}),
     };
-    this.views.set(entry, { seq: id, actions });
+    this.views.set(entry, { seq: id, actions, name, meta: { heading, icon } });
     this.post(entry, protocol.message('command.view', message));
   }
 
-  /** A click on a row or button of the view on the page: only one the host put there, and only once per view. */
-  async act(entry, { seq, id }) {
+  /**
+   * A click on a row or button of the view on the page: only one the host put there, and only once per view. A `go` step draws its result in the
+   * same view (same number, so a view the user closed meanwhile stays closed); one that fails draws the failure there.
+   */
+  async act(entry, { seq, id, text }) {
     const view = this.views.get(entry);
     if (!view || view.seq !== seq || !view.actions[id]) return;
     this.views.delete(entry);
-    await view.actions[id]();
+    const { run, go } = view.actions[id];
+    if (run) {
+      await run();
+      return;
+    }
+    let body;
+    try {
+      body = await go(typeof text === 'string' ? text : '');
+    } catch {
+      body = { note: copy('cmd.failed', { command: `/${view.name}` }), tone: 'error', buttons: [] };
+    }
+    // Another command was opened meanwhile: this step is not drawn over it.
+    if (this.seq !== seq) return;
+    this.show(entry, view.name, { ...view.meta, ...body }, seq);
   }
 
   /** Show the terminal, then type the command into it: the user asked for exactly that. */
@@ -302,6 +325,10 @@ class PanelCommands {
         ...this.openButtons(entry, at, files),
       ],
     };
+  }
+
+  skills(entry) {
+    return skillsView(this.edits, entry);
   }
 
   async memory(entry) {

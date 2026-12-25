@@ -43,17 +43,20 @@ const projectFiles = async (cwd, trusted, names, { fsApi, p, home }) => (cwd && 
  * The settings files that exist, in the CLI's order (user, project, local): `[{ scope, file, json }]`; `json` is undefined for a file that
  * cannot be read as an object. `trusted` allows the project's two.
  */
-async function settingsFiles({ configDir, cwd, trusted = false, fsApi = fs, p = path, home = os.homedir() }) {
+async function settingsFiles({ configDir, cwd, root, trusted = false, fsApi = fs, p = path, home = os.homedir() }) {
   const [mine] = await filesWithin([p.join(configDir, 'settings.json')], [configDir, home], { fsApi, p });
   const user = mine && await settings.targetOf(mine, configDir);
   const found = [];
   if (user && await exists(user, fsApi)) found.push({ scope: 'user', file: user });
-  const own = [['project', p.join('.claude', 'settings.json')], ['local', p.join('.claude', 'settings.local.json')]];
-  const reachable = new Set(await projectFiles(cwd, trusted, own.map(([, name]) => name), { fsApi, p, home }));
-  for (const [scope, name] of own) {
-    const file = cwd ? p.join(cwd, name) : '';
+  // The local file sits at the repository's root (settings-places.js); one an older CLI left in the folder itself is still read.
+  const own = [['project', cwd, p.join('.claude', 'settings.json')], ['local', root || cwd, p.join('.claude', 'settings.local.json')], ['local', cwd, p.join('.claude', 'settings.local.json')]]
+    .filter(([, dir]) => dir).map(([scope, dir, name]) => [scope, p.join(dir, name)]);
+  const reachable = new Set(cwd && trusted === true ? await filesWithin(own.map(([, file]) => file), [cwd, root, home].filter(Boolean), { fsApi, p }) : []);
+  const seen = new Set([user]);
+  for (const [scope, file] of own) {
     // The user's own file is not the project's when the session runs in the home folder.
-    if (reachable.has(file) && await exists(file, fsApi) && file !== user) found.push({ scope, file });
+    if (reachable.has(file) && !seen.has(file) && await exists(file, fsApi)) found.push({ scope, file });
+    seen.add(file);
   }
   return Promise.all(found.map(async (f) => ({ ...f, json: await readObject(f.file) })));
 }

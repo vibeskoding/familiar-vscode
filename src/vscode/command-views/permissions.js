@@ -107,6 +107,8 @@ function typeRule(cv, entry, kind, scope, value = '', refused) {
       go: (text) => {
         const clean = cleanRule(text);
         if (!clean) return typeRule(cv, entry, kind, scope, text, copy('perm.add.bad'));
+        // A rule that widens is added here only when its question shows it exactly (printable ASCII, nothing masked): else in its settings file.
+        if (widens('add', kind) && !data.shownExactly(clean)) return typeRule(cv, entry, kind, scope, text, copy('perm.add.notExact'));
         const what = copy('perm.add.what', { rule: clean, kind: copy(`cmd.permissions.${kind}`) });
         return change(cv, entry, { scope, edit: (json) => addToList(json, ['permissions', kind], clean), what, ask: widens('add', kind), label: copy('perm.add.go'), back: () => typeRule(cv, entry, kind, scope, text) });
       },

@@ -30,11 +30,13 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 const clean = (value) => redactReport(showHidden(String(value)));
 /** The hash that names a raw value for a change, so an entry is matched exactly and never by its masked text. */
 const fingerprint = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+/** Printable ASCII and the space: nothing else can be told from a look-alike on the page. */
+const ASCII_TEXT = /^[\x20-\x7e]*$/;
 /**
- * Whether `text` is shown exactly as written: no `${` (the CLI expands it in an MCP entry, mcp.md), no hidden or look-alike character, no space at
- * either end or doubled (a page collapses them), and nothing the redaction masks or the marks change. O(length).
+ * Whether `text` is shown exactly as written: printable ASCII only (a non-ASCII letter can be a look-alike of another), no `${` (the CLI expands
+ * it in an MCP entry, mcp.md), no space at either end or doubled (a page collapses them), and nothing the redaction masks. O(length).
  */
-const shownExactly = (text) => typeof text === 'string' && !text.includes('${') && !/^ | $| {2}/.test(text) && !hasHidden(text) && clean(text) === text;
+const shownExactly = (text) => typeof text === 'string' && ASCII_TEXT.test(text) && !text.includes('${') && !/^ | $| {2}/.test(text) && !hasHidden(text) && clean(text) === text;
 
 async function readObject(file, maxBytes) {
   try {

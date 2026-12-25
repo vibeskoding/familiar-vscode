@@ -70,7 +70,7 @@ test('/permissions: removing a deny rule asks first; one whose text is masked ha
     const [masked] = s.view().sections.find((x) => x.heading === 'Deny').rows;
     const deny = await s.click(masked.label);
     assert.ok(!deny.buttons.some((b) => b.label === 'Remove rule'), 'removing it widens, and the question could not show it as written');
-    assert.match(deny.note, /masked or marked here, so remove it in its settings file/);
+    assert.match(deny.note, /is masked here, so remove it in its settings file/);
     await s.click('Back');
     await s.click('Read(./.env)');
     const ask = await s.click('Remove rule');

@@ -5,7 +5,7 @@
 const { redactReport } = require('./redact');
 const { atLeast } = require('./cliversion');
 const { showHidden } = require('./text');
-const { shownExactly } = require('./command-data');
+const { shownExactly, fingerprint } = require('./command-data');
 
 /**
  * The first CLI whose unset `autoAllowBashIfSandboxed` means false (settings-reference.md, read 2026-12-25: "Default: false. Before v2.1.324, the default
@@ -24,6 +24,24 @@ const strings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v 
   const shown = redactReport(showHidden(v)).slice(0, SHOWN_CHARS);
   return { value: shown, exact: v.length <= SHOWN_CHARS && shownExactly(v) };
 }) : []);
+
+/**
+ * The sandbox keys the auto-allow question shows, each with its type (settings-reference.md, read 2026-12-25): the mode and strict-mode switches and
+ * the three lists. Any other key (`network.allowUnixSockets`, `allowLocalBinding`, a proxy port, `filesystem.denyRead`, an unknown one) is not shown.
+ */
+const SHOWN_KEYS = Object.freeze({
+  enabled: 'boolean', autoAllowBashIfSandboxed: 'boolean', allowUnsandboxedCommands: 'boolean', excludedCommands: 'strings',
+  network: Object.freeze({ allowedDomains: 'strings' }), filesystem: Object.freeze({ allowWrite: 'strings' }),
+});
+const fits = (value, spec) => {
+  if (spec === 'boolean') return typeof value === 'boolean';
+  if (spec === 'strings') return Array.isArray(value) && value.every((v) => typeof v === 'string');
+  return isObject(value) && Object.entries(value).every(([key, v]) => Object.prototype.hasOwnProperty.call(spec, key) && fits(v, spec[key]));
+};
+/** Whether every file can be read and its `sandbox` object, if any, holds only keys the question shows, each of its type. O(sandbox size). */
+const allShown = (files) => files.every(({ json }) => isObject(json) && (json.sandbox === undefined || fits(json.sandbox, SHOWN_KEYS)));
+/** The hash of every file's whole raw `sandbox` object, in reading order, so a question is applied only to the settings it showed. */
+const sandboxFingerprint = (files) => fingerprint(JSON.stringify(files.map(({ file, json }) => [file, isObject(json) && json.sandbox !== undefined ? json.sandbox : null])));
 
 /** The value of `key` of the `sandbox` object in the last file that sets it as a boolean (files in user, project, local order), with that file's scope. */
 function winner(files, key) {
@@ -64,4 +82,4 @@ function modeKeys(mode) {
   return m.enabled ? [[['sandbox', 'enabled'], true], [['sandbox', 'autoAllowBashIfSandboxed'], m.auto]] : [[['sandbox', 'enabled'], false]];
 }
 
-module.exports = { MODES, WIDER, stateOf, modeKeys };
+module.exports = { MODES, WIDER, stateOf, modeKeys, allShown, sandboxFingerprint };

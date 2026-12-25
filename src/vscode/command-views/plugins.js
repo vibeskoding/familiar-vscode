@@ -8,6 +8,10 @@ const data = require('../../core/command-data');
 const { copy } = require('../../core/panel-copy');
 const { INSTALL_TIMEOUT_MS, said, saidAll } = require('../command-edits');
 
+/** Matches of a search drawn at once; Previous and Next draw the others. */
+const PAGE_ROWS = 100;
+const yieldTurn = () => new Promise((resolve) => setImmediate(resolve));
+
 const SCOPE_CHIP = (scope) => ({ text: copy(['user', 'project', 'local'].includes(scope) ? `cmd.scope.short.${scope}` : 'plugin.scope.other', { scope }), tone: 'scope' });
 
 /** The installed list and the marketplaces, read anew; a failure of either is said in the note. */
@@ -16,7 +20,7 @@ async function list(cv, entry, said0) {
   const at = await edits.place(entry);
   const [installed, markets, files] = await Promise.all([edits.cli(at, ['plugin', 'list', '--json']), edits.cli(at, ['plugin', 'marketplace', 'list', '--json']), data.settingsFiles(at)]);
   if (!installed.ok) return edits.message(installed.reason, undefined, 'error');
-  const all = plugins.listOf(installed.out).installed;
+  const all = plugins.listOf(installed.out).installed.map(plugins.shownInstalled);
   const row = (p) => ({
     label: p.name, hint: p.builtin ? p.summary : p.id, mono: !p.builtin,
     chips: [{ text: copy(p.enabled ? 'cmd.on' : 'cmd.off'), tone: p.enabled ? 'ok' : 'muted' }, ...(p.errors.length ? [{ text: copy('plugin.errors', { n: p.errors.length }), tone: 'error' }] : []), p.builtin ? { text: copy('plugin.builtin'), tone: 'scope' } : SCOPE_CHIP(p.scope)],
@@ -89,7 +93,7 @@ function detail(cv, entry, p) {
   };
 }
 
-/** The search of every marketplace's plugins: a field, then the matches; a match opens its install step. */
+/** The search of every marketplace's plugins: a field, then the first page of the matches. Nothing is redacted here but what that page draws. */
 async function discover(cv, entry, query = '') {
   const { edits } = cv;
   const at = await edits.place(entry);
@@ -98,13 +102,41 @@ async function discover(cv, entry, query = '') {
   if (!result.ok) return edits.message(result.reason, back, 'error');
   const { available } = plugins.listOf(result.out);
   const found = plugins.search(available, query);
-  const markets = new Set(available.map((p) => p.marketplace)).size;
-  const rows = found.map((p) => ({ label: p.name || p.id, hint: p.description, chips: [{ text: p.marketplace, tone: 'scope' }], go: () => install(cv, entry, p, () => discover(cv, entry, query)) }));
-  const note = query.trim() ? copy(found.length ? 'plugin.found' : 'plugin.foundNone', { n: found.length, query: query.trim() }) : copy('plugin.search.note', { n: available.length, markets });
+  const markets = new Set(available.map((p) => p.raw.marketplaceName)).size;
+  return results(cv, entry, { query, found, unasked: copy('plugin.search.note', { n: available.length, markets }) }, 0);
+}
+
+/** What the search found, in one line; `unasked` when nothing was typed. */
+function foundNote({ query, found, unasked }, from, to) {
+  const asked = query.trim();
+  if (!asked) return unasked;
+  if (!found.length) return copy('plugin.foundNone', { query: asked });
+  return copy(found.length > PAGE_ROWS ? 'plugin.foundPage' : 'plugin.found', { n: found.length, query: asked, from: from + 1, to });
+}
+
+/**
+ * The matches of `search` from number `from` on, PAGE_ROWS at most; a match opens its install step, whose Back returns to this page. Each row's
+ * texts are redacted here, with a turn of the event loop after each, so no page holds the extension host. O(PAGE_ROWS).
+ */
+async function results(cv, entry, search, from) {
+  const { query, found } = search;
+  const to = Math.min(from + PAGE_ROWS, found.length);
+  const page = (at) => () => results(cv, entry, search, at);
+  const rows = [];
+  for (const match of found.slice(from, to)) {
+    const p = plugins.shownAvailable(match);
+    rows.push({ label: p.name || p.id, hint: p.description, chips: [{ text: p.marketplace, tone: 'scope' }], go: () => install(cv, entry, p, page(from)) });
+    await yieldTurn();
+  }
   return {
-    note, input: { label: copy('plugin.search'), placeholder: copy('plugin.search.hint'), value: query },
+    note: foundNote(search, from, to), input: { label: copy('plugin.search'), placeholder: copy('plugin.search.hint'), value: query },
     sections: [{ rows }],
-    buttons: [{ label: copy('ce.back'), go: back }, { label: copy('plugin.search.go'), primary: true, go: (text) => discover(cv, entry, text) }],
+    buttons: [
+      { label: copy('ce.back'), go: () => list(cv, entry) },
+      ...(from > 0 ? [{ label: copy('plugin.page.prev'), go: page(from - PAGE_ROWS) }] : []),
+      ...(to < found.length ? [{ label: copy('plugin.page.next'), go: page(to) }] : []),
+      { label: copy('plugin.search.go'), primary: true, go: (text) => discover(cv, entry, text) },
+    ],
   };
 }
 

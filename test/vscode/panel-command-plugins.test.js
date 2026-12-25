@@ -206,3 +206,39 @@ test('/plugin Install and Turn on: the question names the dependencies too; the 
     s.done();
   }
 });
+
+// Security review 2026-12-25 (P-1): Discover redacted every plugin of every marketplace on each search and stalled the extension host.
+test('/plugin Discover: matches are drawn 100 at a time; every match is reached with Next, Back returns to its page, and no page shows a token', async () => {
+  const many = Array.from({ length: 250 }, (_, i) => ({ pluginId: `tool-${i}@team`, name: `tool-${i}`, marketplaceName: 'team', description: `Useful glpat-${'a1B2'.repeat(5)}${100 + i}` }));
+  const s = setup({ cli: cli({ 'plugin list': (args) => JSON.stringify(args.includes('--available') ? { installed: INSTALLED, available: many } : INSTALLED) }) });
+  const buttons = () => s.view().buttons.map((b) => b.label);
+  try {
+    await s.commands.run(s.entry, 'plugin');
+    await s.click('Discover');
+    const first = await s.click('Search', 'useful');
+    assert.equal(first.note, '250 plugins match \u201cuseful\u201d. Showing 1 to 100');
+    assert.deepEqual(buttons(), ['Back', 'Next', 'Search']);
+    const reached = s.labels();
+    assert.equal(reached.length, 100);
+    await s.click('Next');
+    assert.deepEqual(buttons(), ['Back', 'Previous', 'Next', 'Search']);
+    reached.push(...s.labels());
+    const last = await s.click('Next');
+    assert.equal(last.note, '250 plugins match \u201cuseful\u201d. Showing 201 to 250');
+    assert.equal(last.input.value, 'useful');
+    assert.deepEqual(buttons(), ['Back', 'Previous', 'Search']);
+    reached.push(...s.labels());
+    assert.deepEqual(reached, many.map((p) => p.name));
+    const opened = await s.click('tool-249');
+    assert.equal(opened.note, 'Useful [redacted]');
+    await s.click('Back');
+    assert.equal(s.labels()[0], 'tool-200', 'Back returns to the page the plugin was on');
+    await s.click('Previous');
+    assert.equal(s.labels()[0], 'tool-100');
+    const one = await s.click('Search', 'tool-249');
+    assert.deepEqual([one.note, s.labels(), buttons()], ['1 plugins match \u201ctool-249\u201d', ['tool-249'], ['Back', 'Search']]);
+    assert.ok(!JSON.stringify(s.posted).includes('glpat-'));
+  } finally {
+    s.done();
+  }
+});

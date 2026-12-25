@@ -53,6 +53,9 @@ Terminal-only: a plugin whose marketplace runs an install command (`shownCommand
 TTY; the panel never passes `-y`), plugin options (`/plugin configure`: options can be secrets), `update`, `validate`, `tag`, the Errors
 and Stats tabs.
 
+Discover searches the names, ids, marketplaces and descriptions of every plugin as the marketplaces wrote them and draws the matches 100 at a
+time (**Previous**, **Next**). Only what is drawn passes the redaction, each text up to a bound, so its cost does not grow with the marketplaces.
+
 ### /sandbox
 | Shown | Changed | Mechanism | Asks |
 |---|---|---|---|

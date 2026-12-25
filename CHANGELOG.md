@@ -29,6 +29,7 @@ Views for skills, plugins and the sandbox, editable command views, and fixes for
 - Send right after a session's background job ended no longer says "No live session to send to" and gives the text back: the session is continued and the message is written once.
 - Windows: the session list that Familiar reuses for a moment is now dated from when the CLI answered, not from the end of the slower process query after it, so it is no longer taken for fresher than it is.
 - Windows: a transcript rewritten in place at the same size within the file system's timestamp precision (a restore or a sync) is now read again from the start, instead of the panel keeping what the old file said.
+- `/plugin` Discover no longer freezes the window's extensions for seconds when your marketplaces offer thousands of plugins, or one has a very long description: only the matches on screen are prepared for display, 100 at a time with **Previous** and **Next**, and the search still covers every plugin.
 
 ### Security
 

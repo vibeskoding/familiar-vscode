@@ -92,17 +92,17 @@ test('/mcp: Remove and Add run the CLI with argument arrays after the confirmati
     await s.click((x) => x.primary === true);
     assert.deepEqual(s.calls.map((c) => c.args), [['mcp', 'remove', 'files', '--scope', 'user']]);
     await s.click('Add HTTP server');
-    await s.click('Project: in .mcp.json, shared with the repository');
+    await s.click('Local: only you, in this project');
     assert.equal((await s.click('Next', '--scope user')).tone, 'error');
     assert.equal((await s.click('Next', 'a b')).tone, 'error');
     await s.click('Next', 'docs');
     assert.equal((await s.click('Add server', 'file:///etc/passwd')).tone, 'error');
     const ask = await s.click('Add server', `https://u:${SECRET}@mcp.example.com/mcp?key=${SECRET}`);
-    assert.equal(ask.sections[0].rows[1].label, 'claude mcp add --transport http --scope project docs https://mcp.example.com/mcp');
+    assert.equal(ask.sections[0].rows[1].label, 'claude mcp add --transport http --scope local docs https://mcp.example.com/mcp');
     assert.ok(!JSON.stringify(s.posted).includes(SECRET), 'the address\'s secret parts are never shown');
     assert.equal(s.calls.length, 1);
     await s.click((x) => x.primary === true);
-    assert.deepEqual(s.calls[1].args, ['mcp', 'add', '--transport', 'http', '--scope', 'project', 'docs', `https://u:${SECRET}@mcp.example.com/mcp?key=${SECRET}`]);
+    assert.deepEqual(s.calls[1].args, ['mcp', 'add', '--transport', 'http', '--scope', 'local', 'docs', `https://u:${SECRET}@mcp.example.com/mcp?key=${SECRET}`]);
     assert.equal(s.calls[1].cwd, s.cwd);
   } finally {
     s.done();

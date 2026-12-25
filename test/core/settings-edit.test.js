@@ -141,9 +141,9 @@ test('skills: personal then project in name order, state from the files (local o
   write(path.join(t.cwd, '.claude', 'skills', 'audit', 'SKILL.md'), '---\nname: audit\ndisable-model-invocation: true\n---\n');
   write(path.join(t.cwd, '.claude', 'skills', 'bad name', 'SKILL.md'), '---\nname: "a b"\n---\n');
   write(path.join(t.configDir, 'skills', 'nofile', 'README.md'), 'x');
-  const files = [{ json: { skillOverrides: { zeta: 'off', deploy: 'user-only' } } }, { json: { skillOverrides: { zeta: 'name-only', bogus: 'maybe' } } }];
+  const files = [{ json: { skillOverrides: { zeta: 'off', deploy: 'user-invocable-only' } } }, { json: { skillOverrides: { zeta: 'name-only', bogus: 'maybe' } } }];
   const skills = await skillsOf({ ...t, trusted: true, files });
-  assert.deepEqual(skills.map((s) => [s.name, s.source, s.state, s.fixed]), [['audit', 'project', 'on', true], ['deploy', 'personal', 'user-only', false], ['zeta', 'personal', 'name-only', false]]);
+  assert.deepEqual(skills.map((s) => [s.name, s.source, s.state, s.fixed]), [['audit', 'project', 'on', true], ['deploy', 'personal', 'user-invocable-only', false], ['zeta', 'personal', 'name-only', false]]);
   assert.equal(skills.find((s) => s.name === 'zeta').description, '<img src=x onerror=alert(1)>');
   assert.equal(skills.find((s) => s.name === 'deploy').description, 'Personal deploy', 'a personal skill wins over a project one');
   assert.deepEqual((await skillsOf({ ...t, trusted: false, files: [] })).map((s) => s.name), ['deploy', 'zeta'], 'an untrusted folder: personal only');
@@ -160,12 +160,12 @@ test('skills: a SKILL.md that is a link is not read; a long file is read only at
   assert.deepEqual((await skillsOf({ ...t, files: [] })).map((s) => s.name), ['long']);
 });
 
-test('widening: into on or name-only from user-only or off asks; every other move does not', () => {
+test('widening: into on or name-only from user-invocable-only or off asks; every other move does not', () => {
   assert.equal(widens('off', 'on'), true);
-  assert.equal(widens('user-only', 'name-only'), true);
+  assert.equal(widens('user-invocable-only', 'name-only'), true);
   assert.equal(widens('on', 'name-only'), false);
   assert.equal(widens('on', 'off'), false);
-  assert.equal(widens('off', 'user-only'), false);
+  assert.equal(widens('off', 'user-invocable-only'), false);
 });
 
 // ---------- security review 2026-12-25 (two Medium findings) ----------

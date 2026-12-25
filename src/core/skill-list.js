@@ -8,8 +8,11 @@ const path = require('path');
 const { filesWithin, realpathNoShare } = require('./safe-path');
 const { showHiddenProse } = require('./text');
 
-/** The visibility states in the order the CLI cycles them; a skill with no entry is `on`. */
-const STATES = Object.freeze(['on', 'name-only', 'user-only', 'off']);
+/**
+ * The `skillOverrides` values in the order the CLI cycles them; a skill with no entry is `on` (skills.md and settings-reference.md, read 2026-12-25).
+ * The CLI's menu labels `user-invocable-only` "user-only"; that label is not a value. A value the CLI does not know reads as `unknown`.
+ */
+const STATES = Object.freeze(['on', 'name-only', 'user-invocable-only', 'off']);
 /** States in which Claude may load a skill by itself: moving into one of them from another asks first. */
 const SEEN_BY_MODEL = new Set(['on', 'name-only']);
 /** A skill name as a settings key: what the CLI accepts as a command name. */
@@ -87,7 +90,7 @@ function overridesOf(files) {
   for (const { json } of files) {
     const table = json && json.skillOverrides;
     if (table === null || typeof table !== 'object' || Array.isArray(table)) continue;
-    for (const [name, state] of Object.entries(table)) if (STATES.includes(state)) merged.set(name, state);
+    for (const [name, state] of Object.entries(table)) merged.set(name, STATES.includes(state) ? state : 'unknown');
   }
   return (name) => merged.get(name) || 'on';
 }

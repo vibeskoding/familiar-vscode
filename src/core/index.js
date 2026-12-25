@@ -87,6 +87,7 @@ module.exports = {
   'digest-wire': require('./digest-wire'),
   'file-target': require('./file-target'),
   forks: require('./forks'),
+  'git-exclude': require('./git-exclude'),
   'git-head': require('./git-head'),
   'header-dir': require('./header-dir'),
   grouping: require('./grouping'),

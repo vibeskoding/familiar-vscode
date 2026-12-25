@@ -96,10 +96,11 @@ function argsOf(action, { id, scope, source } = {}) {
       return ID.test(id || '') && scoped ? ['plugin', action, id, ...scoped, '--json'] : undefined;
     case 'marketplace-add': {
       const clean = cleanSource(source);
-      return clean ? ['plugin', 'marketplace', 'add', clean, '--json'] : undefined;
+      return clean ? ['plugin', 'marketplace', 'add', clean, '--scope', 'user', '--json'] : undefined;
     }
     case 'marketplace-remove':
-      return ID.test(id || '') ? ['plugin', 'marketplace', 'remove', id, '--json'] : undefined;
+      // Without --scope the CLI removes the declaration from every scope (plugins/cli-reference.md): always one scope.
+      return ID.test(id || '') && scoped ? ['plugin', 'marketplace', 'remove', id, ...scoped, '--json'] : undefined;
     default:
       return undefined;
   }
@@ -108,4 +109,13 @@ function argsOf(action, { id, scope, source } = {}) {
 /** The command line of `args` as the confirmation shows it. */
 const commandLine = (args) => ['claude', ...args.filter((a) => a !== '--json')].join(' ');
 
-module.exports = { ID, SCOPES, listOf, marketplacesOf, search, cleanSource, argsOf, commandLine, sourceText };
+/**
+ * The scopes whose settings file declares marketplace `name` (`extraKnownMarketplaces`, settings-reference.md), as `[{ scope, file }]` in reading
+ * order. `files` are the settings files (command-data.js `settingsFiles`). O(files).
+ */
+function declaringFiles(files, name) {
+  return files.filter(({ json }) => json && isObject(json.extraKnownMarketplaces) && Object.prototype.hasOwnProperty.call(json.extraKnownMarketplaces, name))
+    .map(({ scope, file }) => ({ scope, file }));
+}
+
+module.exports = { declaringFiles, ID, SCOPES, listOf, marketplacesOf, search, cleanSource, argsOf, commandLine, sourceText };

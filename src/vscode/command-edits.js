@@ -8,6 +8,7 @@ const host = require('../core/host');
 const settings = require('../core/claude-settings');
 const { localRoot } = require('../core/settings-places');
 const { getIn } = require('../core/settings-edit');
+const { keepLocalOutOfGit, PATTERN } = require('../core/git-exclude');
 const { copy } = require('../core/panel-copy');
 const { redactReport } = require('../core/redact');
 
@@ -38,9 +39,12 @@ function lastJson(out) {
 }
 
 class CommandEdits {
-  /** `commands` is the PanelCommands that shows the views (its `folder`, `composer`); `claudePath()` the CLI; `run` a seam for `host.run`. */
-  constructor({ commands, claudePath = () => undefined, run = host.run }) {
-    Object.assign(this, { commands, claudePath, run });
+  /**
+   * `commands` is the PanelCommands that shows the views (its `folder`, `composer`); `claudePath()` the CLI; `run` a seam for `host.run`; `git` the
+   * options of git-exclude.js (tests point its environment and home into a temporary folder).
+   */
+  constructor({ commands, claudePath = () => undefined, run = host.run, git = {} }) {
+    Object.assign(this, { commands, claudePath, run, git });
   }
 
   /** The session's folders and trust: `{ configDir, cwd, root, trusted, writable }`; `root` holds the local settings file. */
@@ -105,10 +109,11 @@ class CommandEdits {
   async save(at, scope, change, then, back, { from, removal = false } = {}) {
     const file = this.fileOf(at, scope);
     if (!at.writable) return this.message(this.readOnlyNote(at), back, 'error');
-    const result = await settings.edit({ scope, configDir: at.configDir, cwd: at.cwd, root: at.root, change, expect: from });
-    if (!result.ok) return this.message(copy(`ce.write.${result.reason}`, { file }), back, 'error');
+    const beforeNew = (target) => keepLocalOutOfGit(target, { root: at.root || at.cwd, ...this.git });
+    const result = await settings.edit({ scope, configDir: at.configDir, cwd: at.cwd, root: at.root, change, expect: from, beforeNew });
+    if (!result.ok) return this.message(copy(`ce.write.${result.reason}`, { file, pattern: PATTERN }), back, 'error');
     if (!result.changed) return removal ? then(copy('ce.gone', { file }), 'error') : then(copy('ce.already', { file }));
-    return then(copy('ce.saved', { file }));
+    return then(result.excluded ? copy('ce.savedExcluded', { file, excludes: short(result.excluded), pattern: PATTERN }) : copy('ce.saved', { file }));
   }
 
   /** Whether an entry read from `file` under `scope` is in the file a change to `scope` writes (an older local file in the folder itself is not). */
@@ -136,10 +141,18 @@ class CommandEdits {
     return { ok: true, out, json };
   }
 
-  /** Type `/line` into the session (queued behind a running turn, held for a chat that is starting). */
+  /**
+   * Type `/line` into the session (queued behind a running turn, held for a chat that is starting) and resolve `{ note, tone }` for the view: a send
+   * that did not reach the session (no live session, refused, failed) is an error there, never "typed".
+   */
   async typed(entry, line) {
-    await this.commands.composer.runCommand(entry, line);
-    return copy('ce.typed', { command: `/${line}` });
+    const { composer } = this.commands;
+    const command = `/${line}`;
+    const status = await composer.sendCommand(entry, line);
+    composer.refresh(entry).catch(() => undefined);
+    if (status === 'sent') return { note: copy('ce.typed', { command }) };
+    if (status === 'queued' || status === 'held') return { note: copy(`ce.typed.${status}`, { command }) };
+    return { note: copy('ce.typed.not', { command }), tone: 'error' };
   }
 }
 

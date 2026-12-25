@@ -129,7 +129,7 @@ test('/plugin: a marketplace that runs an install command is left to the termina
 });
 
 test('/plugin Add marketplace: a source that could read as an option or spans lines is refused before anything runs; a good one asks, then runs', async () => {
-  const s = setup({ cli: cli() });
+  const s = setup({ cli: cli(), files: { 'config/settings.json': { extraKnownMarketplaces: { team: {} } } } });
   try {
     await s.commands.run(s.entry, 'plugin');
     await s.click('Add marketplace');
@@ -138,13 +138,13 @@ test('/plugin Add marketplace: a source that could read as an option or spans li
       assert.equal(v.tone, 'error', JSON.stringify(bad));
     }
     await s.click('Add', ' acme/plugins ');
-    assert.equal(s.view().sections[0].rows[1].label, 'claude plugin marketplace add acme/plugins');
+    assert.equal(s.view().sections[0].rows[1].label, 'claude plugin marketplace add acme/plugins --scope user');
     await s.click((x) => x.primary === true);
-    assert.deepEqual(actions(s.calls), [['plugin', 'marketplace', 'add', 'acme/plugins', '--json']]);
+    assert.deepEqual(actions(s.calls), [['plugin', 'marketplace', 'add', 'acme/plugins', '--scope', 'user', '--json']]);
     await s.click('team');
-    await s.click('Remove marketplace');
+    await s.click('Remove from User settings');
     await s.click((x) => x.primary === true);
-    assert.deepEqual(actions(s.calls)[1], ['plugin', 'marketplace', 'remove', 'team', '--json']);
+    assert.deepEqual(actions(s.calls)[1], ['plugin', 'marketplace', 'remove', 'team', '--scope', 'user', '--json']);
   } finally {
     s.done();
   }

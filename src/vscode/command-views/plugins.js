@@ -4,6 +4,7 @@
 // each one `claude plugin ... --json` call with an argument array; Reload plugins types `/reload-plugins` into the session. Install, enable,
 // uninstall and both marketplace changes ask first, naming the command and the settings file the scope writes.
 const plugins = require('../../core/plugin-list');
+const data = require('../../core/command-data');
 const { copy } = require('../../core/panel-copy');
 const { INSTALL_TIMEOUT_MS, said } = require('../command-edits');
 
@@ -13,7 +14,7 @@ const SCOPE_CHIP = (scope) => ({ text: copy(['user', 'project', 'local'].include
 async function list(cv, entry, said0) {
   const { edits } = cv;
   const at = await edits.place(entry);
-  const [installed, markets] = await Promise.all([edits.cli(at, ['plugin', 'list', '--json']), edits.cli(at, ['plugin', 'marketplace', 'list', '--json'])]);
+  const [installed, markets, files] = await Promise.all([edits.cli(at, ['plugin', 'list', '--json']), edits.cli(at, ['plugin', 'marketplace', 'list', '--json']), data.settingsFiles(at)]);
   if (!installed.ok) return edits.message(installed.reason, undefined, 'error');
   const all = plugins.listOf(installed.out).installed;
   const row = (p) => ({
@@ -22,7 +23,8 @@ async function list(cv, entry, said0) {
     go: () => detail(cv, entry, p),
   });
   const marketRows = (markets.ok ? plugins.marketplacesOf(markets.out) : []).map((m) => ({
-    label: m.name, hint: m.source, icon: 'globe', chips: m.kind ? [{ text: m.kind }] : [], ...(at.writable ? { go: () => marketplace(cv, entry, m) } : {}),
+    label: m.name, hint: m.source, icon: 'globe', chips: m.kind ? [{ text: m.kind }] : [],
+    ...(at.writable ? { go: () => marketplace(cv, entry, m, plugins.declaringFiles(files, m.name).filter((d) => edits.writes(at, d.scope, d.file))) } : {}),
   }));
   const note = said0 || edits.readOnlyNote(at) || copy(all.length ? 'plugin.note' : 'plugin.none');
   return {
@@ -119,14 +121,24 @@ function install(cv, entry, p, back) {
   };
 }
 
-/** One marketplace: Remove. */
-function marketplace(cv, entry, m) {
+/**
+ * One marketplace: Remove from each settings file that declares it, with that scope. The CLI uninstalls every plugin installed from it, and deletes
+ * their saved options and data, when it goes from the last scope that declares it (plugins/cli-reference.md, read 2026-12-25): the question says so.
+ * A marketplace no settings file the panel can change declares offers no Remove.
+ */
+function marketplace(cv, entry, m, declared) {
   const back = () => list(cv, entry);
-  const args = plugins.argsOf('marketplace-remove', { id: m.name });
+  const here = () => marketplace(cv, entry, m, declared);
+  const remove = ({ scope }) => {
+    const args = plugins.argsOf('marketplace-remove', { id: m.name, scope });
+    const last = declared.length === 1;
+    const label = copy(last ? 'plugin.market.remove.last' : 'plugin.market.remove.what', { name: m.name });
+    return args && { label: copy('plugin.market.removeFrom', { scope: copy(`cmd.scope.${scope}`) }), go: () => act(cv, entry, { action: 'marketplace-remove', args, ask: true, label, scope, back: here }) };
+  };
   return {
-    note: copy('plugin.market.note'),
+    note: copy(declared.length ? 'plugin.market.note' : 'plugin.market.undeclared'),
     sections: [{ heading: m.name, rows: [{ label: copy('plugin.market.source'), value: m.source || m.kind }] }],
-    buttons: [{ label: copy('ce.back'), go: back }, ...(args ? [{ label: copy('plugin.market.remove'), go: () => act(cv, entry, { action: 'marketplace-remove', args, ask: true, label: copy('plugin.market.remove.what', { name: m.name }), back: () => marketplace(cv, entry, m) }) }] : [])],
+    buttons: [{ label: copy('ce.back'), go: back }, ...declared.map(remove).filter(Boolean)],
   };
 }
 

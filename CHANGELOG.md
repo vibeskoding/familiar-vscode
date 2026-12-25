@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the session list that Familiar reuses for a moment is now dated from when the CLI answered, not from the end of the slower process query after it, so Send on a saved session no longer acts on an out-of-date list and fails with "No live session to send to".
+
 ## [2.0.1] - 2026-12-25
 
 Copy link, a more compact and consistent chat panel, auto-compact controls, and fixes for stuck messages, duplicate tabs and notices, Esc, and Delete.

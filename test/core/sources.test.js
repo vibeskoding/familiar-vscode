@@ -293,6 +293,32 @@ test('AgentsSource.list({ maxAgeMs }): a young result is returned as it is, an o
   assert.equal(await new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner }).list({ maxAgeMs: 5000 }).then((r) => r.length), 1, 'nothing cached yet: lists');
 });
 
+test('AgentsSource: a listing is as old as the CLI\'s answer, not the end of the process snapshot after it (a slow Windows query)', async () => {
+  const cfg = h.tempDir();
+  const clock = { now: 1000 };
+  let snapshotMs = 1500;
+  const { runner, calls } = fakeRunner([{ id: 'aa000001', sessionId: SID, kind: 'background', state: 'done', status: 'idle', pid: 42, cwd: '/w' }]);
+  const table = { snapshot: async () => { clock.now += snapshotMs; return new Map(); } };
+  const src = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner, clock: () => clock.now });
+  await src.list();
+  assert.equal(calls.length, 1);
+  await src.listLight({ maxAgeMs: 1000 });
+  assert.equal(calls.length, 2, 'the CLI answered 1.5 s ago: too old for a 1 s light read');
+  await src.list();
+  assert.equal(calls.length, 3);
+  await src.list({ maxAgeMs: 1000 });
+  assert.equal(calls.length, 4, 'and too old for a 1 s full read');
+  snapshotMs = 500;
+  await src.list();
+  clock.now += 499;
+  await src.listLight({ maxAgeMs: 1000 });
+  await src.list({ maxAgeMs: 1000 });
+  assert.equal(calls.length, 5, 'answered 999 ms ago: young enough for both');
+  clock.now += 1;
+  await src.listLight({ maxAgeMs: 1000 });
+  assert.equal(calls.length, 6, 'answered exactly 1 s ago: listed again');
+});
+
 test('readJobState: validated folder and file, size cap, unchanged-file shortcut, no input text in failures', async () => {
   const cfg = h.tempDir();
   const put = (id, body) => {

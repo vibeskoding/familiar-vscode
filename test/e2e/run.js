@@ -4,8 +4,8 @@
 // and then checks Reload Window in a second window (reload-check.js), one window at a time.
 // Usage: node test/e2e/run.js            (the npm script builds dist/extension.js first)
 // Env: FAMILIAR_E2E_VSCODE  VS Code version to download (default: the pinned one in ./version.js; `stable` is accepted)
-//      FAMILIAR_E2E_ONLY    run only the test files whose name contains this text, or one of several separated by commas (for example `states` or `panel-diffs,panel-flags`) and not the reload
-//                           check; `reload` runs only the reload check
+//      FAMILIAR_E2E_ONLY    run only the test files whose name contains this text, or one of several separated by commas (for example `states` or `panel-diffs,panel-flags`); the reload
+//                           check and the dialog suite then run only when `reload` or `dialog` is one of them
 //      FAMILIAR_E2E_FEATURES  chat panel suites: `all` runs every epic-tagged suite (the final run), `none` skips them, `e3,e4` runs those;
 //                           unset, a suite runs when its epic is in the build and is skipped with the reason when not (lib/features.js)
 //      FAMILIAR_E2E_HEADED  set to 1 to draw on the X display instead of Chromium's headless platform (Linux; CI uses it under xvfb-run)
@@ -256,6 +256,13 @@ async function runDialogSuite(vscodeExecutablePath, root) {
   }
 }
 
+/** Which windows a `FAMILIAR_E2E_ONLY` value opens: parts name suite files, `reload` the reload check, `dialog` the dialog suite. */
+function windowsOf(only) {
+  if (!only) return { suite: true, reload: true, dialog: true };
+  const parts = only.split(',');
+  return { suite: parts.some((p) => p !== 'reload' && p !== 'dialog'), reload: parts.includes('reload'), dialog: parts.includes('dialog') };
+}
+
 async function main() {
   if (!fs.existsSync(path.join(REPO, 'dist', 'extension.js'))) throw new Error('dist/extension.js is missing: run `npm run build` first');
   fs.mkdirSync(E2E_CACHE, { recursive: true });
@@ -272,16 +279,16 @@ async function main() {
   }), DOWNLOAD_WATCHDOG_MS);
 
   // One window at a time: the second one starts after the first has ended.
-  const only = process.env.FAMILIAR_E2E_ONLY;
-  const suitePassed = only === 'reload' || only === 'dialog' ? true : await runSuite(vscodeExecutablePath, root);
+  const windows = windowsOf(process.env.FAMILIAR_E2E_ONLY);
+  const suitePassed = windows.suite ? await runSuite(vscodeExecutablePath, root) : true;
   if (suitePassed === 'hung') {
     // The window may still be open: no second window until someone has looked at the logs.
     console.error(`End-to-end run failed (hung window); kept ${root} (progress.log, hung-window.png, logs).`);
     process.exit(1);
   }
-  const reloadPassed = only && only !== 'reload' ? true : await runReloadCheck(vscodeExecutablePath, path.join(root, 'reload'));
-  // The dialog suite runs on a full run, or when selected with FAMILIAR_E2E_ONLY=dialog.
-  const dialogPassed = only && only !== 'dialog' ? true : await runDialogSuite(vscodeExecutablePath, root);
+  const reloadPassed = windows.reload ? await runReloadCheck(vscodeExecutablePath, path.join(root, 'reload')) : true;
+  // The dialog suite runs on a full run, or when `dialog` is named in FAMILIAR_E2E_ONLY.
+  const dialogPassed = windows.dialog ? await runDialogSuite(vscodeExecutablePath, root) : true;
   if (!suitePassed || !reloadPassed || !dialogPassed) {
     console.error(`End-to-end run failed; kept ${root} (results.txt, logs, screenshots).`);
     process.exit(1);
@@ -298,4 +305,4 @@ if (require.main === module) {
 }
 
 // For tools/screenshots/capture.js, which opens the same kind of window and stops it with `abortWindow` when it hangs.
-module.exports = { launchArgs, windowEnv, freePort, abortWindow, CHAT_PANEL_STUB, REPO };
+module.exports = { windowsOf, launchArgs, windowEnv, freePort, abortWindow, CHAT_PANEL_STUB, REPO };

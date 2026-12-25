@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-25
+
+Views for skills, plugins and the sandbox, editable command views, and fixes for lost job files, stale background tasks and messages that would not send.
+
 ### Added
 
 - Chat panel: `/skills`, `/plugin` (also `/plugins` and `/marketplace`) and `/sandbox` open a view in the panel instead of only offering the terminal. `/skills` lists personal and project skills and sets who sees each one (On, Name only, User only, Off) in the local settings file. `/plugin` lists installed and built-in plugins and your marketplaces, turns a plugin on or off, uninstalls it, installs one found by a search of every marketplace at the scope you pick, adds or removes a marketplace (each one `claude plugin` call), and types `/reload-plugins`. `/sandbox` shows the mode and strict mode in effect and the file that decides each, the excluded commands, allowed hosts and writable folders, and on Linux whether bubblewrap and socat are installed, and saves a regular-permissions, no-sandbox or strict-mode pick in the local settings file, as `/sandbox` does. **Auto-allow** opens `/sandbox` in the session's terminal, where the CLI's own dialog turns it on.
@@ -504,7 +508,9 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.1...v2.1.0
+[2.0.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/vibeskoding/familiar-vscode/compare/v1.0.1...v2.0.0
 [1.0.1]: https://github.com/vibeskoding/familiar-vscode/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/vibeskoding/familiar-vscode/compare/v0.9.0...v1.0.0

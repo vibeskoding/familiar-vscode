@@ -60,6 +60,16 @@ function removeFromList(json, keys, value) {
   return editAt(json, keys.slice(0, -1), (parent) => { parent[keys[keys.length - 1]] = list.filter((v) => v !== value); });
 }
 
+/**
+ * `json` without the entry at `index` of the list at `keys`, when `still(entry)` says it is the one that was shown (a file changed meanwhile is not
+ * edited at the wrong place); undefined otherwise.
+ */
+function removeAt(json, keys, index, still) {
+  const list = getIn(json, keys);
+  if (!Array.isArray(list) || index < 0 || index >= list.length || !still(list[index])) return undefined;
+  return editAt(json, keys.slice(0, -1), (parent) => { parent[keys[keys.length - 1]] = list.filter((_, i) => i !== index); });
+}
+
 /** `json` with a command hook for `event` and `matcher` added as a group of its own (hooks.md, "Configuration"). */
 function addHook(json, event, matcher, command) {
   const groups = getIn(json, ['hooks', event]);
@@ -84,4 +94,4 @@ function removeHook(json, event, group, hook, expected) {
   });
 }
 
-module.exports = { getIn, setIn, unsetIn, addToList, removeFromList, addHook, removeHook, isObject };
+module.exports = { getIn, setIn, unsetIn, addToList, removeFromList, removeAt, addHook, removeHook, isObject };

@@ -15,7 +15,7 @@ const { route } = require('../core/command-routes');
 const { classify, CLASS } = require('../core/input-commands');
 const { firstLine } = require('../core/rewind-screen');
 const capabilities = require('../core/cli-capabilities');
-const { copy, COPY } = require('../core/panel-copy');
+const { copy } = require('../core/panel-copy');
 const { shortTime, fullTime } = require('../core/chat-history');
 const { isTrusted } = require('./cli');
 const { revealFolder } = require('./reveal-folder');
@@ -23,6 +23,7 @@ const { CommandEdits } = require('./command-edits');
 const { skillsView } = require('./command-views/skills');
 const { pluginsView } = require('./command-views/plugins');
 const { sandboxView } = require('./command-views/sandbox');
+const { permissionsView } = require('./command-views/permissions');
 
 /** Views that are a control of the page itself. `/autocompact` opens the window choice of the context popover, which saves the size as the CLI does. */
 const PAGE_TARGETS = Object.freeze({ model: 'model', effort: 'effort', focus: 'focus', context: 'context', compactWindow: 'window' });
@@ -38,15 +39,12 @@ const META = Object.freeze({
 });
 /** A view that is not drawn this long after the command shows its frame with placeholder rows meanwhile (ms). */
 const LOADING_AFTER_MS = 150;
-const TONES = Object.freeze({ allow: 'ok', ask: 'warn', deny: 'error' });
 const APPROVAL_TONES = Object.freeze({ approved: 'ok', rejected: 'error', pending: 'warn' });
 
 const short = (file, home = os.homedir()) => (file === home || file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
 const tokens = (n) => (n >= 1000000 && n % 100000 === 0 ? `${n / 1000000}m` : `${Math.round(n / 1000)}k`);
 const cut = (text) => String(text).slice(0, SHOWN_CHARS);
 const metaOf = (view) => (META[view] ? { heading: copy(`cmd.title.${META[view][0]}`), icon: META[view][1] } : {});
-/** A permission mode by its name in the panel, or as the file writes it when the panel has no name for it. */
-const modeName = (mode) => (Object.prototype.hasOwnProperty.call(COPY, `mode.${mode}`) ? copy(`mode.${mode}`) : mode);
 /** The scope of a settings file as a badge of a row. */
 const scopeChip = (scope) => ({ text: copy(`cmd.scope.short.${scope}`), tone: 'scope' });
 /** The context row: the figures as text, and the meter the page draws from them. */
@@ -305,28 +303,8 @@ class PanelCommands {
     return { note: copy(rows.length ? 'cmd.help.note' : 'cmd.help.none'), sections: [{ rows }] };
   }
 
-  async permissions(entry) {
-    const at = await this.folder(entry);
-    const files = await data.settingsFiles(at);
-    const { rules, modes } = data.permissionsOf(files);
-    const { mode } = this.facts(entry);
-    const now = [
-      { label: copy('cmd.mode'), value: mode ? copy(`mode.${mode}`) : copy('cmd.unknown'), icon: 'shield-check' },
-      ...modes.map((m) => ({ label: copy('cmd.permissions.default', { scope: copy(`cmd.scope.${m.scope}`) }), value: modeName(m.mode) })),
-    ];
-    const sections = ['allow', 'ask', 'deny'].map((kind) => ({
-      heading: copy(`cmd.permissions.${kind}`), tone: TONES[kind], rows: rules.filter((r) => r.kind === kind).map((r) => ({ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)] })),
-    }));
-    const started = !this.starting(entry);
-    return {
-      note: copy(rules.length ? 'cmd.permissions.note' : 'cmd.permissions.none'),
-      sections: [{ rows: now }, await this.dirsSection(entry, at.cwd), ...sections],
-      buttons: [
-        started ? { label: copy('cmd.permissions.mode'), primary: true, run: () => this.post(entry, protocol.message('command.open', { target: 'mode' })) } : undefined,
-        started && this.canPickFolder(entry) ? { label: copy('cmd.permissions.addDir'), run: () => this.pickFolder(entry) } : undefined,
-        ...this.openButtons(entry, at, files),
-      ],
-    };
+  permissions(entry) {
+    return permissionsView({ commands: this, edits: this.edits }, entry);
   }
 
   skills(entry) {

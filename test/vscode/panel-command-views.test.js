@@ -22,6 +22,8 @@ function setup({ prompts = async () => [], facts = {}, addedDirs = () => [], dra
   const root = tempDir('test-command-views-');
   const configDir = path.join(root, 'config');
   const cwd = path.join(root, 'work');
+  // A repository root of its own: otherwise the local settings file resolves to the checkout these tests run in.
+  fs.mkdirSync(path.join(cwd, '.git'), { recursive: true });
   write(path.join(configDir, 'settings.json'), { permissions: { defaultMode: 'plan', allow: ['Read'] }, env: { TOKEN: SECRET } });
   write(path.join(configDir, '.claude.json'), { mcpServers: { files: { command: '/usr/bin/npx', args: [SECRET], env: { K: SECRET } } } });
   write(path.join(cwd, '.mcp.json'), { mcpServers: { remote: { type: 'http', url: `https://example.com/${SECRET}?k=${SECRET}`, headers: { A: SECRET } }, off: { command: 'x' } } });
@@ -132,7 +134,7 @@ test('/permissions: a Directories section after the mode: the working folder mar
       [shown(path.join(t.root, 'team')), true, ['Project:scope']], [shown(path.join(t.root, 'own')), true, ['Local:scope']],
     ], 'the working folder once, even when a record names it too');
     assert.ok(dirs.every((r) => Number.isInteger(r.action)), 'each folder opens on a click');
-    assert.deepEqual(view.buttons.map((b) => b.label), ['Change permission mode', 'Add directory', 'Open user settings file', 'Open project settings file']);
+    assert.deepEqual(view.buttons.map((b) => b.label), ['Add rule', 'Change permission mode', 'Add directory', 'Open user settings file', 'Open project settings file']);
   } finally {
     done();
   }

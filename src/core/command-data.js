@@ -61,13 +61,16 @@ async function settingsFiles({ configDir, cwd, root, trusted = false, fsApi = fs
   return Promise.all(found.map(async (f) => ({ ...f, json: await readObject(f.file) })));
 }
 
-/** `[{ kind, scope, rule }]` of the allow, ask and deny lists, and the default mode each file sets. */
+/**
+ * `[{ kind, scope, rule, index }]` of the allow, ask and deny lists, and the default mode each file sets. `index` is the rule's place in its list, so
+ * a change finds the very entry that was shown (the shown text is redacted and may not equal the file's).
+ */
 function permissionsOf(files) {
   const rules = [];
   const modes = [];
   for (const { scope, json } of files) {
     const p = json && isObject(json.permissions) ? json.permissions : {};
-    for (const kind of RULE_KINDS) for (const rule of Array.isArray(p[kind]) ? p[kind] : []) if (typeof rule === 'string') rules.push({ kind, scope, rule: clean(rule) });
+    for (const kind of RULE_KINDS) (Array.isArray(p[kind]) ? p[kind] : []).forEach((rule, index) => { if (typeof rule === 'string') rules.push({ kind, scope, rule: clean(rule), index }); });
     if (typeof p.defaultMode === 'string') modes.push({ scope, mode: clean(p.defaultMode) });
   }
   return { rules, modes };
@@ -182,4 +185,4 @@ async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = pa
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }
 
-module.exports = { settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };
+module.exports = { clean, settingsFiles, permissionsOf, hooksOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };

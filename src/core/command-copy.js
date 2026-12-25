@@ -108,6 +108,20 @@ const COPY = Object.freeze({
   'sandbox.hosts': 'Allowed hosts',
   'sandbox.writable': 'Writable folders',
   'sandbox.apply': 'Save',
+  // ---- /permissions ----
+  'perm.note': 'Pick a rule to remove it, or add one. Rules added during a session are not listed',
+  'perm.add': 'Add rule',
+  'perm.add.kind': 'Which list should the rule go in?',
+  'perm.add.rule': 'A rule for {kind} in {scope}, such as Bash(npm run test *) or Read(./.env)',
+  'perm.add.go': 'Add rule',
+  'perm.add.bad': 'Type one rule: a tool name, then what it covers in parentheses',
+  'perm.add.what': 'Add {rule} to {kind}',
+  'perm.rule': 'Rule',
+  'perm.remove': 'Remove rule',
+  'perm.remove.what': 'Remove {rule} from {kind}',
+  'perm.kind.allow': 'Runs without a question',
+  'perm.kind.ask': 'Always asks first',
+  'perm.kind.deny': 'Never runs',
 });
 
 module.exports = { COPY };

@@ -8,11 +8,26 @@
 // grows (the call waits for a CPU), and that is the noise removed. Work of the garbage collector's threads counts too, so nothing is hidden.
 
 /** CPU time of `fn()` in ms (user + system of this process; a synchronous call keeps the other threads idle). O(1) besides `fn`. */
-function cpuMs(fn) {
-  const start = process.cpuUsage();
+function cpuMs(fn, usage = process.cpuUsage) {
+  const start = usage();
   fn();
-  const { user, system } = process.cpuUsage(start);
+  const { user, system } = usage(start);
   return (user + system) / 1000;
+}
+
+/**
+ * The CPU time of one call of `fn`, in ms, averaged over as many calls as add up to `atLeastMs`. On Windows the process CPU clock moves in
+ * ticks of about 15.6 ms, so one call of 20 ms reads as 15.6 or 31.2 and a ratio of two such readings is noise (2026-12-25: a linear input read
+ * 16 -> 62 ms on the Windows runner); over many ticks one tick is a small share. `usage` is a seam for the clock. O(calls).
+ */
+function averageCpuMs(fn, { atLeastMs = 100, maxCalls = 1000, usage = process.cpuUsage } = {}) {
+  let total = 0;
+  let calls = 0;
+  while (total < atLeastMs && calls < maxCalls) {
+    total += cpuMs(fn, usage);
+    calls += 1;
+  }
+  return total / calls;
 }
 
 /**
@@ -25,4 +40,4 @@ function bestCpuMs(fn, { runs = 3, enough = 0 } = {}) {
   return best;
 }
 
-module.exports = { cpuMs, bestCpuMs };
+module.exports = { cpuMs, bestCpuMs, averageCpuMs };

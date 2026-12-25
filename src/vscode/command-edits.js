@@ -44,17 +44,18 @@ function lastJson(out) {
 class CommandEdits {
   /**
    * `commands` is the PanelCommands that shows the views (its `folder`, `composer`); `claudePath()` the CLI; `run` a seam for `host.run`; `git` the
-   * options of git-exclude.js (tests point its environment and home into a temporary folder).
+   * options of git-exclude.js (tests point its environment and home into a temporary folder); `platform` a seam for where the local file lives
+   * (settings-places.js: on Windows the CLI keeps it in the folder itself).
    */
-  constructor({ commands, claudePath = () => undefined, run = host.run, git = {} }) {
-    Object.assign(this, { commands, claudePath, run, git });
+  constructor({ commands, claudePath = () => undefined, run = host.run, git = {}, platform = process.platform }) {
+    Object.assign(this, { commands, claudePath, run, git, platform });
   }
 
   /** The session's folders and trust: `{ configDir, cwd, root, trusted, writable }`; `root` holds the local settings file. */
   async place(entry) {
     const at = await this.commands.folder(entry);
     // The repository's pointer files are looked at only in a trusted folder; elsewhere nothing local is read or written anyway.
-    const root = at.cwd && at.trusted === true ? await localRoot(at.cwd) : undefined;
+    const root = at.cwd && at.trusted === true ? await localRoot(at.cwd, { platform: this.platform }) : undefined;
     return { ...at, root, writable: at.trusted === true && Boolean(at.cwd) };
   }
 

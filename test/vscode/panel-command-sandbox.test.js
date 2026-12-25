@@ -42,7 +42,7 @@ test('/sandbox: regular permissions is saved at once in the local file; auto-all
     assert.deepEqual(readJson(local(s)), { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } });
     const confirm = await s.click('Auto-allow');
     assert.equal(confirm.sections[0].rows[0].label, 'sandbox.enabled: true, sandbox.autoAllowBashIfSandboxed: true');
-    assert.match(confirm.sections[0].rows[1].label, /\.claude\/settings\.local\.json$/);
+    assert.match(confirm.sections[0].rows[1].label, /\.claude[\\/]settings\.local\.json$/);
     await s.click('Cancel');
     assert.deepEqual(readJson(local(s)), { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } });
     await s.click((x) => x.group === 'Strict mode' && x.label === 'On');

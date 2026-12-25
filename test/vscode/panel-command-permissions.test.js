@@ -36,7 +36,7 @@ test('/permissions: a deny rule is added to the chosen file at once; an allow ru
     await s.click('User settings: every project');
     const ask = await s.click('Add rule', 'Bash(npm test)');
     assert.deepEqual(ask.sections[0].rows.map((r) => r.label), ['Add Bash(npm test) to Allow', ask.sections[0].rows[1].label]);
-    assert.match(ask.sections[0].rows[1].label, /config\/settings\.json$/);
+    assert.match(ask.sections[0].rows[1].label, /config[\\/]settings\.json$/);
     assert.ok(!fs.existsSync(userFile(s)), 'nothing written before the confirmation');
     const listed = await s.click((x) => x.primary === true);
     assert.deepEqual(readJson(userFile(s)), { permissions: { allow: ['Bash(npm test)'] } });

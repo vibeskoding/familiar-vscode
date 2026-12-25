@@ -261,11 +261,18 @@ test('S1 the announcement text exists only in handoff.js, and only that file bui
 
 test('S2 the CLI is given text after `--` in only four places: the new-session and hand-off prompt builders, /rename and /cd', () => {
   const counts = {};
+  const gitCalls = [];
+  // A `--` in an argument list given to git (`run(git, [...])`) separates git's own options from a path and never reaches the CLI: those lines
+  // are listed apart and each must end its list with one path after the `--`.
+  const GIT_CALL = /\brun\(git, \[/;
   for (const file of [...sources('core'), ...sources('vscode')]) {
-    const n = (read(file).match(/'--',/g) || []).length;
+    const lines = read(file).split('\n').filter((line) => line.includes("'--',"));
+    for (const line of lines.filter((l) => GIT_CALL.test(l))) gitCalls.push([file, /'--', [A-Za-z_]+\]/.test(line)]);
+    const n = lines.filter((l) => !GIT_CALL.test(l)).reduce((sum, l) => sum + l.match(/'--',/g).length, 0);
     if (n) counts[file] = n;
   }
   assert.deepEqual(counts, { 'core/model.js': 3, 'vscode/moving.js': 2 });
+  assert.deepEqual(gitCalls, [['core/git-exclude.js', true]], 'git\'s own `--`, before one path, in the excludes check only');
 });
 
 test('S3 nothing passes a prompt to the background arguments except the continueOnClose path of toBackground, behind the switch', () => {

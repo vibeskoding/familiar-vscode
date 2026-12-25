@@ -45,7 +45,7 @@ test('F2: a sandbox pick in a fresh repository adds the pattern to the global ex
     sandboxReady(s);
     await s.commands.run(s.entry, 'sandbox');
     const v = await s.click('Regular permissions');
-    assert.match(v.note, /added to .*git-home\/\.config\/git\/ignore to keep it out of git/);
+    assert.match(v.note, /added to .*git-home[\\/]\.config[\\/]git[\\/]ignore to keep it out of git/);
     assert.ok(fs.existsSync(localFile(s)));
     assert.equal(gitStatus(s), '', 'git status shows no settings.local.json');
     assert.equal(fs.readFileSync(path.join(s.gitHome, '.config', 'git', 'ignore'), 'utf8'), '**/.claude/settings.local.json\n');
@@ -106,7 +106,7 @@ test('F3: a marketplace the project declares is removed with --scope project aft
     const ask = s.view();
     assert.match(ask.sections[0].rows[0].label, /uninstalls every plugin installed from it/);
     assert.equal(ask.sections[0].rows[1].label, 'claude plugin marketplace remove team --scope project');
-    assert.match(ask.sections[0].rows[2].label, /work\/\.claude\/settings\.json$/);
+    assert.match(ask.sections[0].rows[2].label, /work[\\/]\.claude[\\/]settings\.json$/);
     assert.equal(s.calls.filter((c) => c.args[2] === 'remove').length, 0);
     await s.click((x) => x.primary === true);
     assert.deepEqual(s.calls.find((c) => c.args[2] === 'remove').args, ['plugin', 'marketplace', 'remove', 'team', '--scope', 'project', '--json']);

@@ -67,7 +67,7 @@ test('/mcp: approving a project server asks and writes the local file; rejecting
     await s.commands.run(s.entry, 'mcp');
     await s.click('shared');
     const ask = await s.click('Approve');
-    assert.match(ask.sections[0].rows[1].label, /work\/\.claude\/settings\.local\.json$/);
+    assert.match(ask.sections[0].rows[1].label, /work[\\/]\.claude[\\/]settings\.local\.json$/);
     await s.click((x) => x.primary === true);
     assert.deepEqual(readJson(path.join(s.cwd, '.claude', 'settings.local.json')), { enabledMcpjsonServers: ['shared'] });
     await s.click('shared');

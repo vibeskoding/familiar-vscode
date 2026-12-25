@@ -42,14 +42,17 @@ test('permissions: Remove checks the raw rule, so a different rule with the same
   }
 });
 
-test('local files: the one at the repository root wins over an older one in the folder, as the CLI reads them', async () => {
-  const s = setup({ nested: true, files: { 'work/sub/.claude/settings.local.json': { sandbox: { enabled: false } }, 'work/.claude/settings.local.json': { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } } } });
-  try {
-    s.commands.sandboxProbe = { platform: 'linux', find: async () => '/usr/bin/x' };
-    await s.commands.run(s.entry, 'sandbox');
-    assert.equal(s.view().sections[0].rows[0].value, 'Regular permissions');
-  } finally {
-    s.done();
+test('local files: the one at the repository root wins over an older one in the folder, as the CLI reads them; on Windows only the folder\'s', async () => {
+  const files = { 'work/sub/.claude/settings.local.json': { sandbox: { enabled: false } }, 'work/.claude/settings.local.json': { sandbox: { enabled: true, autoAllowBashIfSandboxed: false } } };
+  for (const [platform, mode] of [['linux', 'Regular permissions'], ['darwin', 'Regular permissions'], ['win32', 'No sandbox']]) {
+    const s = setup({ nested: true, platform, files });
+    try {
+      s.commands.sandboxProbe = { platform: 'linux', find: async () => '/usr/bin/x' };
+      await s.commands.run(s.entry, 'sandbox');
+      assert.equal(s.view().sections[0].rows[0].value, mode, platform);
+    } finally {
+      s.done();
+    }
   }
 });
 

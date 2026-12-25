@@ -40,7 +40,7 @@ test('/skills: letting Claude load a skill again asks first, naming the key and 
     await s.click('deploy');
     const confirm = await s.click('On');
     assert.deepEqual(confirm.sections[0].rows.map((r) => r.label), ['skillOverrides.deploy: on', confirm.sections[0].rows[1].label]);
-    assert.match(confirm.sections[0].rows[1].label, /work\/\.claude\/settings\.local\.json$/);
+    assert.match(confirm.sections[0].rows[1].label, /work[\\/]\.claude[\\/]settings\.local\.json$/);
     assert.deepEqual(confirm.buttons.map((b) => [b.label, b.primary === true]), [['Cancel', false], ['Let the model load deploy', true]]);
     await s.click('Cancel');
     assert.deepEqual(readJson(path.join(s.cwd, '.claude', 'settings.local.json')), { skillOverrides: { deploy: 'off' } });

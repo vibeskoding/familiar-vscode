@@ -13,7 +13,7 @@ test.after(cleanup);
 const userFile = (s) => path.join(s.configDir, 'settings.json');
 
 test('/permissions: a rule read from a file the panel does not write (an older local file in the folder itself) offers no Remove', async () => {
-  const s = setup({ nested: true, files: { 'work/sub/.claude/settings.local.json': { permissions: { deny: ['Read(./old)'] } }, 'work/.claude/settings.local.json': { permissions: { deny: ['Read(./new)'] } } } });
+  const s = setup({ nested: true, platform: 'linux', files: { 'work/sub/.claude/settings.local.json': { permissions: { deny: ['Read(./old)'] } }, 'work/.claude/settings.local.json': { permissions: { deny: ['Read(./new)'] } } } });
   try {
     await s.commands.run(s.entry, 'permissions');
     const deny = s.view().sections.find((x) => x.heading === 'Deny').rows.map((r) => r.label);

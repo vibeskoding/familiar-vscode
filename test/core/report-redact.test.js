@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { redactReport, CLASSES } = require('../../src/core/redact');
 const { reportFingerprint } = require('../../src/core/report');
 const vectors = require('../fixtures/report-vectors.json');
-const { cpuMs, bestCpuMs } = require('../support/cpu-time');
+const { cpuMs, bestCpuMs, averageCpuMs } = require('../support/cpu-time');
 
 /** The CPU-time budget of one hostile 64k text (the wall-clock number an idle machine kept, now without a busy runner's waits). */
 const HOSTILE_64K_MS = 1000;
@@ -139,10 +139,10 @@ test('hostile sizes stay linear: doubling each hostile input at most triples its
   let fullTotalMs = 0;
   for (let i = 0; i < full.length; i += 1) {
     let [halfMs, fullMs] = [cpuMs(() => redactReport(half[i], vectors.context)), cpuMs(() => redactReport(full[i], vectors.context))];
-    // Measured again only when the pair looks super-linear: the least of 3 of each side decides.
-    for (let again = 1; again < 3 && !linear(halfMs, fullMs); again += 1) {
-      halfMs = Math.min(halfMs, cpuMs(() => redactReport(half[i], vectors.context)));
-      fullMs = Math.min(fullMs, cpuMs(() => redactReport(full[i], vectors.context)));
+    // Measured again only when the pair looks super-linear: each side averaged over many clock ticks (averageCpuMs), the least of 3 decides.
+    for (let again = 1; again <= 3 && !linear(halfMs, fullMs); again += 1) {
+      const [h, f] = [averageCpuMs(() => redactReport(half[i], vectors.context)), averageCpuMs(() => redactReport(full[i], vectors.context))];
+      [halfMs, fullMs] = again === 1 ? [h, f] : [Math.min(halfMs, h), Math.min(fullMs, f)];
     }
     if (!linear(halfMs, fullMs)) slow.push(`${JSON.stringify(full[i].slice(0, 24))}: ${halfMs.toFixed(1)} -> ${fullMs.toFixed(1)} ms`);
     fullTotalMs += fullMs;
@@ -153,4 +153,23 @@ test('hostile sizes stay linear: doubling each hostile input at most triples its
 
 test('fingerprint vectors', () => {
   for (const v of vectors.fingerprint) assert.equal(reportFingerprint(v.feature, v.code), v.out);
+});
+
+test('averageCpuMs: a coarse CPU clock (Windows ticks of 15.6 ms) no longer turns a linear pair into a super-linear one', () => {
+  // A fake clock that only moves in 15.625 ms ticks, and work of 25 ms (half) and 50 ms (full), as the Windows runner read 16 -> 62 ms.
+  const TICK_US = 15625;
+  let now = 0;
+  const usage = (start) => {
+    const ticks = Math.floor(now / TICK_US) * TICK_US;
+    return start ? { user: ticks - start.user, system: 0 } : { user: ticks, system: 0 };
+  };
+  const work = (us) => () => { now += us; };
+  now = TICK_US + 1;
+  const halfOnce = cpuMs(work(25000), usage);
+  now = 4 * TICK_US - 1;
+  const fullOnce = cpuMs(work(50000), usage);
+  assert.ok(fullOnce > GROWTH_LIMIT * halfOnce + TIMER_SLACK_MS, `one call each reads ${halfOnce} -> ${fullOnce} ms: the ticks alone look super-linear`);
+  const [half, full] = [averageCpuMs(work(25000), { usage }), averageCpuMs(work(50000), { usage })];
+  assert.ok(Math.abs(half - 25) < 4 && Math.abs(full - 50) < 4, `averaged: ${half} and ${full} ms`);
+  assert.ok(full <= GROWTH_LIMIT * half + TIMER_SLACK_MS);
 });

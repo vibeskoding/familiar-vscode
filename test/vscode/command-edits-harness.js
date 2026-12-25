@@ -18,7 +18,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
  * A config tree, a session folder and PanelCommands with a stub CLI. `cli(args)` answers each call (a string of stdout, or an Error); `trusted`
  * is the folder's trust; `draft` a chat that has not started.
  */
-function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, facts = {}, nested = false, realGit = false, sendStatus = 'sent' } = {}) {
+function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, facts = {}, nested = false, realGit = false, sendStatus = 'sent', platform } = {}) {
   const root = tempDir('test-command-edits-');
   const configDir = path.join(root, 'config');
   // `nested`: the session runs in work/sub of the repository work, so its local settings file is work/.claude/settings.local.json.
@@ -54,7 +54,7 @@ function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, fa
     if (out instanceof Error) throw out;
     return out;
   };
-  const commands = new PanelCommands({ post: (e, m) => posted.push(m), composer, rewind: { ask: () => undefined }, input: { agentRow: async () => ({ cwd }) }, configDir, claudePath: () => '/opt/claude', run, git: { env: gitEnv, home: gitHome } });
+  const commands = new PanelCommands({ post: (e, m) => posted.push(m), composer, rewind: { ask: () => undefined }, input: { agentRow: async () => ({ cwd }) }, configDir, claudePath: () => '/opt/claude', run, git: { env: gitEnv, home: gitHome }, ...(platform ? { platform } : {}) });
   const view = () => posted.filter((m) => m.type === 'command.view').pop();
   /** Click the row or button whose label is `label` (or the first that matches the test), with `text` in the field. */
   const click = async (label, text) => {

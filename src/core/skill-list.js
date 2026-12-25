@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { filesWithin } = require('./safe-path');
+const { filesWithin, realpathNoShare } = require('./safe-path');
 const { showHiddenProse } = require('./text');
 
 /** The visibility states in the order the CLI cycles them; a skill with no entry is `on`. */
@@ -62,8 +62,13 @@ function frontmatter(text) {
   return out;
 }
 
-/** The skills of one folder: `[{ name, description, source, fixed }]`. */
-async function skillsIn(dir, source, roots, { fsApi, p }) {
+/**
+ * The skills of one folder: `[{ name, description, source, fixed }]`. The folder is followed link by link before it is listed (a `skills` folder can
+ * be a link to a share, and on Windows listing it sends the user's credentials there), and the folder it really is gets listed.
+ */
+async function skillsIn(folder, source, roots, { fsApi, p }) {
+  const dir = await realpathNoShare(folder, roots, { fsApi, p }).catch(() => undefined);
+  if (!dir) return [];
   const entries = await fsApi.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
   const files = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => p.join(dir, e.name, 'SKILL.md'));
   const reachable = await filesWithin(files, roots, { fsApi, p });

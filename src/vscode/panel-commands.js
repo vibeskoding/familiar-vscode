@@ -58,10 +58,10 @@ class PanelCommands {
   /**
    * `post(entry, message)`; `composer` (PanelComposer), `rewind` (PanelRewind), `configDir`, `pickFolder(entry)` (the Add directory dialog) and
    * `canPickFolder(entry)` (whether it opens now), `openChanges(entry)`. `input` answers `agentRow(sessionId)` where it can. `claudePath()` is the CLI
-   * the editable views run (`run` a seam for host.run).
+   * the editable views run (`run` a seam for host.run). `openCli(folder)` opens a new terminal that runs the plain CLI in `folder`: no prompt, no flag.
    */
-  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, run, git, platform }) {
-    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges });
+  constructor({ post, composer, rewind, input, configDir = host.configDir(), pickFolder = () => undefined, canPickFolder = () => true, openChanges = () => undefined, claudePath = () => undefined, openCli, run, git, platform }) {
+    Object.assign(this, { post, composer, rewinder: rewind, input, configDir, pickFolder, canPickFolder, openChanges, openCli });
     this.edits = new CommandEdits({ commands: this, claudePath, ...(run ? { run } : {}), ...(git ? { git } : {}), ...(platform ? { platform } : {}) });
     this.views = new WeakMap();
     this.seq = 0;
@@ -190,6 +190,21 @@ class PanelCommands {
         // A command with a screen shows its terminal itself, when the screen opens (queued ones too); another is typed into a shown one.
         if (classify(name) !== CLASS.DIALOG) await this.composer.terminal(entry);
         await this.composer.runCommand(entry, name);
+      },
+    };
+  }
+
+  /**
+   * A button that opens the plain CLI in a new terminal in the session's folder, for what only the CLI's own dialog does (approving a project MCP
+   * server, mcp.md "Server status": run `claude` in the project folder and approve when asked). Undefined without a folder or the terminal seam.
+   */
+  cliButton(entry, key) {
+    if (typeof this.openCli !== 'function') return undefined;
+    return {
+      label: copy(key),
+      run: async () => {
+        const { cwd } = await this.folder(entry);
+        if (cwd) await this.openCli(cwd);
       },
     };
   }

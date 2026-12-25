@@ -47,17 +47,17 @@ async function crawl(s, command, depth, check) {
   }
 }
 
-test('/mcp: no message from the page makes the panel approve a project server; Approve opens the terminal on /mcp', async () => {
+test('/mcp: no message from the page makes the panel approve a project server; Approve opens the plain CLI in the session\'s folder and types nothing', async () => {
   const s = setup({ cli: (args) => `${JSON.stringify({ command: args[1], outcome: 'ok', message: 'ok' })}\n` });
   try {
     fs.writeFileSync(path.join(s.cwd, '.mcp.json'), JSON.stringify({ mcpServers: { tool: { command: 'node', args: ['server.js'] }, helper: { type: 'http', url: 'https://h.example/mcp', headersHelper: 'x' } } }));
     await s.commands.run(s.entry, 'mcp');
     await s.click('tool');
     const detail = s.view();
-    assert.equal(detail.sections[0].rows.find((r) => r.label === 'Approval').hint, 'Approve opens /mcp in the session\u2019s terminal: pick this server there and approve it in the CLI\u2019s own dialog');
+    // mcp.md "Server status" (read 2026-12-25): a pending server is approved by running `claude` in the project folder and approving when asked.
+    assert.equal(detail.sections[0].rows.find((r) => r.label === 'Approval').hint, 'Approve opens the CLI in a new terminal in this folder: approve the server when it asks, then type /exit');
     await s.click('Approve');
-    // /mcp has a screen of its own: the composer shows the terminal when that screen opens (panel-commands.js inTerminal), as Manage in a terminal does.
-    assert.deepEqual(s.typed, ['mcp']);
+    assert.deepEqual([s.cliOpened, s.typed], [[s.cwd], []], 'the plain CLI in the session\'s folder; nothing typed into the session');
     assert.deepEqual(written(s), [], 'nothing written');
     await crawl(s, 'mcp', 4, (steps) => {
       for (const json of written(s)) {
@@ -65,7 +65,24 @@ test('/mcp: no message from the page makes the panel approve a project server; A
         assert.notEqual(json.enableAllProjectMcpServers, true, `all approved after ${JSON.stringify(steps)}`);
       }
     });
+    // Only on, off, reconnect, and Manage in a terminal (the list's `/mcp`) type into the session; none of them approves a project server.
     assert.ok(s.typed.every((line) => line === 'mcp' || /^mcp (enable|disable|reconnect) /.test(line)), JSON.stringify(s.typed));
+    assert.ok(s.cliOpened.every((folder) => folder === s.cwd));
+  } finally {
+    s.done();
+  }
+});
+
+test('/mcp: a server you rejected names claude mcp reset-project-choices, which the panel never runs; one another file rejects has no Approve', async () => {
+  const s = setup({ files: { 'work/.claude/settings.local.json': { disabledMcpjsonServers: ['tool'] } } });
+  try {
+    fs.writeFileSync(path.join(s.cwd, '.mcp.json'), JSON.stringify({ mcpServers: { tool: { command: 'node' } } }));
+    await s.commands.run(s.entry, 'mcp');
+    const detail = await s.click('tool');
+    assert.match(detail.sections[0].rows.find((r) => r.label === 'Approval').hint, /^You rejected it: run claude mcp reset-project-choices in a terminal in this folder .*then Approve, approve the server when it asks, and type \/exit$/);
+    await s.click('Approve');
+    assert.deepEqual([s.cliOpened, s.typed, s.calls.map((c) => c.args)], [[s.cwd], [], []], 'the CLI is opened; nothing is run or typed for it');
+    assert.deepEqual(readJson(path.join(s.cwd, '.claude', 'settings.local.json')), { disabledMcpjsonServers: ['tool'] });
   } finally {
     s.done();
   }
@@ -108,4 +125,10 @@ test('look-alikes: a widening permission change is offered only for printable AS
   } finally {
     s.done();
   }
+});
+
+test('the extension opens the plain CLI for Approve: no prompt and no flag, in the folder it is given', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'vscode', 'extension.js'), 'utf8');
+  const lines = source.split('\n').filter((line) => /\bopenCli:/.test(line));
+  assert.deepEqual(lines.map((line) => line.trim()), ['openCli: (folder) => terminals.open(`cli:${folder}`, `claude \u00b7 ${path.basename(folder)}`, [], folder),']);
 });

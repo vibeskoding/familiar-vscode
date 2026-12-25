@@ -43,6 +43,8 @@ function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, fa
   const typed = [];
   const notes = [];
   const calls = [];
+  // The folders the plain CLI was opened in (PanelCommands `openCli`, a terminal in the extension).
+  const cliOpened = [];
   const entry = { state: { sessionId: 's1', cwd }, tx: { inited: true, session: { epoch: 1, prompts: async () => [] } } };
   const composer = {
     state: () => ({ facts: { mode: 'default', ...facts } }), draft: () => draft, addedDirs: async () => [], switchFacts: () => ({}), snapshot: () => undefined,
@@ -54,7 +56,7 @@ function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, fa
     if (out instanceof Error) throw out;
     return out;
   };
-  const commands = new PanelCommands({ post: (e, m) => posted.push(m), composer, rewind: { ask: () => undefined }, input: { agentRow: async () => ({ cwd }) }, configDir, claudePath: () => '/opt/claude', run, git: { env: gitEnv, home: gitHome }, ...(platform ? { platform } : {}) });
+  const commands = new PanelCommands({ post: (e, m) => posted.push(m), composer, rewind: { ask: () => undefined }, input: { agentRow: async () => ({ cwd }) }, configDir, claudePath: () => '/opt/claude', openCli: async (folder) => { cliOpened.push(folder); }, run, git: { env: gitEnv, home: gitHome }, ...(platform ? { platform } : {}) });
   const view = () => posted.filter((m) => m.type === 'command.view').pop();
   /** Click the row or button whose label is `label` (or the first that matches the test), with `text` in the field. */
   const click = async (label, text) => {
@@ -66,7 +68,7 @@ function setup({ trusted = true, cli = () => '[]', draft = false, files = {}, fa
     return view();
   };
   const labels = (v = view()) => v.sections.flatMap((s) => s.rows.map((r) => r.label));
-  return { commands, entry, posted, typed, notes, calls, root, cwd, repo, configDir, gitEnv, gitHome, view, click, labels, done: () => hook.uninstall() };
+  return { commands, entry, posted, typed, notes, calls, cliOpened, root, cwd, repo, configDir, gitEnv, gitHome, view, click, labels, done: () => hook.uninstall() };
 }
 
 module.exports = { setup, write, readJson };

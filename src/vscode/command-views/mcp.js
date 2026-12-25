@@ -1,8 +1,8 @@
 'use strict';
 // The /mcp view (docs/command-views.md): the servers of user, local and project scope with transport, host or program, approval and on or off. A
 // server opens its actions: turn on, turn off and reconnect are typed into the session as `/mcp enable|disable|reconnect <name>` (documented to act
-// without the CLI's screen); a project server is rejected in the local settings file, and approved in the CLI's own dialog, which Approve opens in the
-// session's terminal; Remove runs `claude mcp remove`; Add HTTP server runs `claude mcp add --transport http`. Turning on, removing and adding ask first. A name that is not plain is shown and never typed or passed.
+// without the CLI's screen); a project server is rejected in the local settings file, and approved in the CLI's own dialog: Approve opens the plain CLI
+// in a new terminal in the session's folder; Remove runs `claude mcp remove`; Add HTTP server runs `claude mcp add --transport http`. Turning on, removing and adding ask first. A name that is not plain is shown and never typed or passed.
 const data = require('../../core/command-data');
 const { addToList, removeFromList } = require('../../core/settings-edit');
 const { copy } = require('../../core/panel-copy');
@@ -114,15 +114,16 @@ async function remove(cv, entry, s, back) {
 /** Whether Approve is shown: a pending or rejected project server that no other file rejects (a reject in any file wins, mcp.md). */
 const approvable = (s, blocked) => Boolean(s.approval && s.approval !== 'approved' && !blocked);
 
-/** The line under a project server's approval: where it is rejected, or where Approve is done. */
+/** The line under a project server's approval: where it is rejected, or how Approve is done (a rejected one is reset first, mcp.md "Server status"). */
 function approvalHint(s, blocked) {
   if (blocked) return copy('mcp.rejectedIn', { file: blocked });
-  return approvable(s, blocked) ? copy('mcp.approve.inTerminal') : undefined;
+  if (!approvable(s, blocked)) return undefined;
+  return copy(s.approval === 'rejected' ? 'mcp.approve.rejected' : 'mcp.approve.inTerminal');
 }
 
 /**
- * One server: on or off, reconnect, approval for a project server, Remove. Approve opens the session's terminal on the CLI's /mcp, where the CLI's
- * own dialog approves it. `blocked` is a file other than the local one that rejects it: a reject in any file wins (mcp.md), so Approve there would
+ * One server: on or off, reconnect, approval for a project server, Remove. Approve opens a new terminal running the plain CLI in the session's
+ * folder, whose own dialog asks to approve a pending server (mcp.md, "Server status"); the panel types nothing there. `blocked` is a file other than the local one that rejects it: a reject in any file wins (mcp.md), so Approve there would
  * change nothing and is not offered.
  */
 function detail(cv, entry, s, blocked) {
@@ -142,7 +143,7 @@ function detail(cv, entry, s, blocked) {
     buttons: [
       go('ce.back', back),
       ...(s.disabled ? [go('mcp.enable', () => typed(cv, entry, s, 'enable', true, here))] : [go('mcp.disable', () => typed(cv, entry, s, 'disable', false, here)), go('mcp.reconnect', () => typed(cv, entry, s, 'reconnect', false, here))]),
-      ...(approvable(s, blocked) ? [cv.commands.inTerminal(entry, 'mcp', 'mcp.approve')] : []),
+      ...(approvable(s, blocked) ? [cv.commands.cliButton(entry, 'mcp.approve')] : []),
       ...(s.approval && s.approval !== 'rejected' ? [go('mcp.reject', () => reject(cv, entry, s, here))] : []),
       go('mcp.remove', () => remove(cv, entry, s, here)),
     ],

@@ -6,7 +6,7 @@
 // is shown, never run. A hook is identified for a change by a hash of its raw matcher and handler, kept on the host. O(files + hooks).
 const crypto = require('crypto');
 const { redactReport } = require('./redact');
-const { hasInvisible } = require('./text');
+const { showHidden, hasHidden } = require('./text');
 
 /** The hook events of hooks.md's lifecycle table (read 2026-12-25), in its order; a hook is added to one of these. */
 const EVENTS = Object.freeze([
@@ -23,12 +23,9 @@ const SHOWN_CHARS = 4000;
 const CUT_MARK = ' [cut]';
 const MAX_COMMAND = 16384;
 const MAX_MATCHER = 2000;
-/** Characters that are not seen or that move text around: the invisible class of text.js plus the C1 controls and line separators. */
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** `text` with every hidden character shown as `<U+XXXX>`. */
-const visible = (text) => String(text).replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
+const visible = showHidden;
 /** `text` as the view shows it: hidden characters made visible, secrets masked, cut at SHOWN_CHARS with a mark. */
 function shown(text) {
   const out = redactReport(visible(text));
@@ -100,7 +97,7 @@ function allOff(files) {
 /** A typed value, trimmed, or undefined when it is over `max` or holds a control, invisible, bidi or line-separator character. */
 const typed = (text, max) => {
   const value = String(text || '').trim();
-  return value.length <= max && !hasInvisible(value) && !/[\u2028\u2029]/.test(value) ? value : undefined;
+  return value.length <= max && !hasHidden(value) ? value : undefined;
 };
 /** A matcher (may be empty) and a command (may not). */
 const cleanMatcher = (text) => typed(text, MAX_MATCHER);

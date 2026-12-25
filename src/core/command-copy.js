@@ -163,6 +163,7 @@ const COPY = Object.freeze({
   'config.widen.useAutoModeDuringPlan': 'Let auto mode approve actions while in plan mode',
   'config.widen.workflows': 'Turn on workflows: scripts that run steps without asking for each',
   'config.widen.workflowKeywordTriggerEnabled': 'Let a keyword in a message start a workflow',
+  'config.widen.checkpoints': 'Turn checkpoints off: rewind can no longer restore files',
   // ---- /hooks ----
   'hooks.note': 'Pick a hook to see what it runs or remove it. Hooks of plugins and managed settings are not listed',
   'hooks.all': 'Hooks',

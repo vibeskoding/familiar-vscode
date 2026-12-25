@@ -4,6 +4,7 @@
 // and are not read here, which the view says. O(files + list entries).
 const { redactReport } = require('./redact');
 const { atLeast } = require('./cliversion');
+const { showHidden } = require('./text');
 
 /**
  * The first CLI whose unset `autoAllowBashIfSandboxed` means false (settings-reference.md, read 2026-12-25: "Default: false. Before v2.1.324, the default
@@ -16,7 +17,7 @@ const MODES = Object.freeze({ auto: { enabled: true, auto: true }, regular: { en
 /** Modes that take a limit away or skip prompts: moving into one asks first. */
 const WIDER = new Set(['auto', 'off']);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const strings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string').map((v) => redactReport(v).slice(0, 2000)) : []);
+const strings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string').map((v) => redactReport(showHidden(v)).slice(0, 2000)) : []);
 
 /** The value of `key` of the `sandbox` object in the last file that sets it as a boolean (files in user, project, local order), with that file's scope. */
 function winner(files, key) {

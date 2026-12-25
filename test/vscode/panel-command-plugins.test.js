@@ -51,12 +51,14 @@ test('/plugin lists installed, built-in plugins and marketplaces; no marketplace
   }
 });
 
-test('/plugin: turning a plugin off runs at once with its scope; turning one on and uninstalling ask first, naming the command and the file', async () => {
+test('/plugin: turning a plugin off or on and uninstalling ask first, naming the command and the file, then run with the plugin\'s scope', async () => {
   const s = setup({ cli: cli() });
   try {
     await s.commands.run(s.entry, 'plugin');
     await s.click('formatter');
-    const listed = await s.click('Turn off');
+    await s.click('Turn off');
+    assert.equal(actions(s.calls).length, 0, 'nothing ran before the question');
+    const listed = await s.click((x) => x.primary === true);
     assert.equal(listed.note, 'Successfully did disable');
     assert.deepEqual(actions(s.calls), [['plugin', 'disable', 'formatter@team', '--scope', 'project', '--json']]);
     await s.click('broken');
@@ -118,7 +120,8 @@ test('/plugin: a marketplace that runs an install command is left to the termina
     await s.click('Back');
     await s.click('Back');
     await s.click('formatter');
-    const failed = await s.click('Turn off');
+    await s.click('Turn off');
+    const failed = await s.click((x) => x.primary === true);
     assert.equal(failed.note, 'The CLI did not do it: Plugin "formatter" is required by x');
   } finally {
     s.done();

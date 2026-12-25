@@ -38,8 +38,11 @@ const OPTIONS = Object.freeze([
   { key: 'worktreeBaseRef', values: Object.freeze(['fresh', 'head']) },
 ].map(Object.freeze));
 
-/** `key=value` pairs that let more run without a question (auto mode in plan mode, workflows that run scripts): they ask first. */
-const WIDENING = new Set(['useAutoModeDuringPlan=true', 'workflows=true', 'workflowKeywordTriggerEnabled=true']);
+/**
+ * `key=value` pairs that ask first: they let more run without a question (auto mode in plan mode, workflows that run scripts) or take a safety net
+ * away (checkpoints, which rewind restores files from).
+ */
+const WIDENING = new Set(['useAutoModeDuringPlan=true', 'workflows=true', 'workflowKeywordTriggerEnabled=true', 'checkpoints=false']);
 
 const BY_KEY = new Map(OPTIONS.map((o) => [o.key, o]));
 

@@ -4,6 +4,7 @@
 // each action. Every value from the CLI is checked before it becomes an argument: an id or name that could read as an option is refused.
 // Nothing that can carry a secret leaves: a marketplace URL is shown by its host only. O(entries) per call.
 const { redactReport } = require('./redact');
+const { showHidden } = require('./text');
 
 /** A plugin id (`name@marketplace`) or marketplace name as the CLI prints them; never starts with `-`, so it cannot be read as an option. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,199}(@[A-Za-z0-9][A-Za-z0-9._:+-]{0,199})?$/;
@@ -11,7 +12,7 @@ const SCOPES = Object.freeze(['user', 'project', 'local']);
 /** A marketplace source the user types: a GitHub `owner/repo`, a git or https URL, or a path. One line, and never an option. */
 const MAX_SOURCE = 2048;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const text = (value, max = 2000) => (typeof value === 'string' ? redactReport(value).slice(0, max) : '');
+const text = (value, max = 2000) => (typeof value === 'string' ? redactReport(showHidden(value)).slice(0, max) : '');
 
 /** `stdout` of a `--json` listing as a value, or undefined. */
 function parse(stdout) {

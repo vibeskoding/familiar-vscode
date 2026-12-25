@@ -79,7 +79,8 @@ function detail(cv, entry, p) {
     sections: [{ heading: p.name, rows }],
     buttons: [
       { label: copy('ce.back'), go: back },
-      ...(scope ? [p.enabled ? step('disable', false) : step('enable', true), ...(p.builtin ? [] : [step('uninstall', true)])] : []),
+      // Turning a plugin off can take away a check (a built-in privacy or flag guard), so it asks too.
+      ...(scope ? [p.enabled ? step('disable', true) : step('enable', true), ...(p.builtin ? [] : [step('uninstall', true)])] : []),
     ].filter(Boolean),
   };
 }

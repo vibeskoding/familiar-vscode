@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { filesWithin } = require('./safe-path');
+const { showHidden } = require('./text');
 
 /** The visibility states in the order the CLI cycles them; a skill with no entry is `on`. */
 const STATES = Object.freeze(['on', 'name-only', 'user-only', 'off']);
@@ -71,7 +72,7 @@ async function skillsIn(dir, source, roots, { fsApi, p }) {
     const meta = frontmatter(head);
     const folder = p.basename(p.dirname(file));
     const name = NAME.test(meta.name || '') ? meta.name : folder;
-    return { name, description: meta.description || '', source, fixed: meta['disable-model-invocation'] === 'true' };
+    return { name, description: showHidden(meta.description || ''), source, fixed: meta['disable-model-invocation'] === 'true' };
   }).filter((s) => NAME.test(s.name));
 }
 

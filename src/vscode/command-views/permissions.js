@@ -6,6 +6,7 @@ const protocol = require('../../core/panel-protocol');
 const data = require('../../core/command-data');
 const { addToList, removeAt } = require('../../core/settings-edit');
 const { copy, COPY } = require('../../core/panel-copy');
+const { hasHidden } = require('../../core/text');
 
 const KINDS = Object.freeze(['allow', 'ask', 'deny']);
 const SCOPES = Object.freeze(['local', 'project', 'user']);
@@ -21,7 +22,7 @@ const scopeChip = (scope) => ({ text: copy(`cmd.scope.short.${scope}`), tone: 's
 /** A typed rule, trimmed, or undefined when it is not one. */
 function cleanRule(text) {
   const rule = String(text || '').trim();
-  return rule.length <= MAX_RULE && !/[\u0000-\u001f\u007f]/.test(rule) && RULE.test(rule) ? rule : undefined;
+  return rule.length <= MAX_RULE && !hasHidden(rule) && RULE.test(rule) ? rule : undefined;
 }
 
 /** Whether a change widens what runs without a question. */
@@ -68,7 +69,7 @@ async function change(cv, entry, { scope, edit, what, ask, label, back, from, re
  */
 function rule(cv, entry, r, removable) {
   const back = () => list(cv, entry);
-  const edit = (json) => removeAt(json, ['permissions', r.kind], r.index, (value) => typeof value === 'string' && data.clean(value) === r.rule);
+  const edit = (json) => removeAt(json, ['permissions', r.kind], r.index, (value) => typeof value === 'string' && data.fingerprint(value) === r.fingerprint);
   const what = copy('perm.remove.what', { rule: r.rule, kind: copy(`cmd.permissions.${r.kind}`) });
   return {
     note: copy(`perm.kind.${r.kind}`),

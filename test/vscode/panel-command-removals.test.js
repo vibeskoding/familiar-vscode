@@ -17,7 +17,7 @@ test('/permissions: a rule read from a file the panel does not write (an older l
   try {
     await s.commands.run(s.entry, 'permissions');
     const deny = s.view().sections.find((x) => x.heading === 'Deny').rows.map((r) => r.label);
-    assert.deepEqual(deny, ['Read(./new)', 'Read(./old)']);
+    assert.deepEqual(deny, ['Read(./old)', 'Read(./new)'], 'the older file first: the root\'s is read last, and wins');
     const old = await s.click('Read(./old)');
     assert.ok(!old.buttons.some((b) => b.label === 'Remove rule'), 'no Remove for a file a change would not reach');
     await s.click('Back');

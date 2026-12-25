@@ -153,4 +153,11 @@ function wrapLines(value, { width, firstWidth = width, maxLines = Infinity } = {
 /** True when `value` has a character `cleanDisplay` would remove (a path that shows differently from what it is). O(length). */
 const hasInvisible = (value) => HAS_INVISIBLE.test(String(value));
 
-module.exports = { MAX_DISPLAY_CHARS, cleanDisplay, hasInvisible, forNotice, sanitizeError, wrapLines, displayWidth };
+/** Characters that are not seen or that move text around: the invisible class above plus the C1 controls and the line separators. */
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
+/** `text` with every hidden character shown as `<U+XXXX>`, so what is shown is what is there (a name, a rule or a command read from a file). O(length). */
+const showHidden = (text) => String(text).replace(HIDDEN, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
+/** True when `text` holds a hidden character (HIDDEN). O(length). */
+const hasHidden = (text) => new RegExp(HIDDEN.source, 'u').test(String(text));
+
+module.exports = { showHidden, hasHidden, MAX_DISPLAY_CHARS, cleanDisplay, hasInvisible, forNotice, sanitizeError, wrapLines, displayWidth };

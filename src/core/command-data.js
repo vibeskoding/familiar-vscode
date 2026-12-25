@@ -8,7 +8,9 @@ const os = require('os');
 const path = require('path');
 const settings = require('./claude-settings');
 const { filesWithin } = require('./safe-path');
+const crypto = require('crypto');
 const { redactReport } = require('./redact');
+const { showHidden } = require('./text');
 
 /** The CLI's state file holds every project it saw, so it is far larger than a settings file. */
 const STATE_MAX_BYTES = 32 * 1024 * 1024;
@@ -23,7 +25,10 @@ const SHOWN_KEYS = new Set([
 const MAX_PARENTS = 40;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const clean = (value) => redactReport(String(value));
+/** A value as a view shows it: hidden characters as `<U+XXXX>` marks (so the shown text is what is there), then secrets masked. */
+const clean = (value) => redactReport(showHidden(String(value)));
+/** The hash that names a raw value for a change, so an entry is matched exactly and never by its masked text. */
+const fingerprint = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 
 async function readObject(file, maxBytes) {
   try {
@@ -49,7 +54,8 @@ async function settingsFiles({ configDir, cwd, root, trusted = false, fsApi = fs
   const found = [];
   if (user && await exists(user, fsApi)) found.push({ scope: 'user', file: user });
   // The local file sits at the repository's root (settings-places.js); one an older CLI left in the folder itself is still read.
-  const own = [['project', cwd, p.join('.claude', 'settings.json')], ['local', root || cwd, p.join('.claude', 'settings.local.json')], ['local', cwd, p.join('.claude', 'settings.local.json')]]
+  // In reading order, later over earlier: the root's local file wins over an older one in the folder (settings.md: "the root file's value applies").
+  const own = [['project', cwd, p.join('.claude', 'settings.json')], ['local', cwd, p.join('.claude', 'settings.local.json')], ['local', root || cwd, p.join('.claude', 'settings.local.json')]]
     .filter(([, dir]) => dir).map(([scope, dir, name]) => [scope, p.join(dir, name)]);
   const reachable = new Set(cwd && trusted === true ? await filesWithin(own.map(([, file]) => file), [cwd, root, home].filter(Boolean), { fsApi, p }) : []);
   const seen = new Set([user]);
@@ -62,15 +68,15 @@ async function settingsFiles({ configDir, cwd, root, trusted = false, fsApi = fs
 }
 
 /**
- * `[{ kind, scope, file, rule, index }]` of the allow, ask and deny lists, and the default mode each file sets. `file` and `index` are where the rule
- * was read, so a change edits that very entry (the shown text is redacted and may not equal the file's).
+ * `[{ kind, scope, file, rule, index, fingerprint }]` of the allow, ask and deny lists, and the default mode each file sets. `file` and `index` are
+ * where the rule was read and `fingerprint` the hash of its raw text, so a change edits that very entry (the shown text is redacted).
  */
 function permissionsOf(files) {
   const rules = [];
   const modes = [];
   for (const { scope, file, json } of files) {
     const p = json && isObject(json.permissions) ? json.permissions : {};
-    for (const kind of RULE_KINDS) (Array.isArray(p[kind]) ? p[kind] : []).forEach((rule, index) => { if (typeof rule === 'string') rules.push({ kind, scope, file, rule: clean(rule), index }); });
+    for (const kind of RULE_KINDS) (Array.isArray(p[kind]) ? p[kind] : []).forEach((rule, index) => { if (typeof rule === 'string') rules.push({ kind, scope, file, rule: clean(rule), index, fingerprint: fingerprint(rule) }); });
     if (typeof p.defaultMode === 'string') modes.push({ scope, mode: clean(p.defaultMode) });
   }
   return { rules, modes };
@@ -183,4 +189,4 @@ async function memoryFiles({ configDir, cwd, trusted = false, fsApi = fs, p = pa
   return candidates.filter((c, i) => there[i] && !seen.has(c.file) && seen.add(c.file));
 }
 
-module.exports = { clean, globalValues, settingsFiles, permissionsOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };
+module.exports = { clean, fingerprint, globalValues, settingsFiles, permissionsOf, mcpServers, configOf, memoryFiles, stateFile, projectSlug };

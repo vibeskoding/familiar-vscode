@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Removing a background row no longer loses the job's scratch files. **Dismiss**, **Remove All**, the chat panel's **Dismiss Background** and Familiar's own tidy-ups (after a hand-off to the chat panel, an empty chat's Remove, a move, Rename) run `claude rm`, which erases the job's folder, its `tmp/` files included. Familiar now moves those files to its trash first; **Restore Deleted Session…** lists them as "<name> (scratch files of job <id>)" and puts them back. A job with no files in `tmp/` makes no trash entry. When the files cannot be moved the job is not removed and the reason is shown; when `claude rm` fails or keeps the job, the files go back.
+
 ## [2.0.1] - 2026-12-25
 
 Copy link, a more compact and consistent chat panel, auto-compact controls, and fixes for stuck messages, duplicate tabs and notices, Esc, and Delete.

@@ -92,16 +92,16 @@ async function approve(cv, entry, s, yes, back) {
     return removed || added;
   };
   const apply = () => edits.save(at, 'local', edit, (note, tone) => list(cv, entry, note, tone), back);
-  // Rejecting narrows; approving lets the server's program run, and is offered only while it is not approved, so it always asks. The question names
-  // what will run as the CLI reads the entry; at the click the entry is read again, and one that changed or became ambiguous is not approved.
+  // Rejecting narrows; approving lets the server's program run, and is offered only for an entry whose every value the question shows as written
+  // (command-data.js `reviewOf`), so it always asks. At the click the entry is read again and approved only when its whole raw entry is the same.
   if (!yes) return apply();
-  const runs = (x) => (x.transport === 'stdio' ? copy('mcp.runs.stdio', { program: x.program, n: x.args }) : copy('mcp.runs.remote', { transport: x.transport, host: x.target }));
-  const same = (x) => x && !x.ambiguous && x.transport === s.transport && x.target === s.target && x.program === s.program && x.args === s.args;
   const checked = async () => {
     const now = (await data.mcpServers({ ...at, files: await data.settingsFiles(at) })).find((x) => x.scope === 'project' && x.key === s.key);
-    return same(now) ? apply() : edits.message(copy('mcp.approve.changed', { name: s.name }), back, 'error');
+    return now && now.review && now.fingerprint === s.fingerprint ? apply() : edits.message(copy('mcp.approve.changed', { name: s.name }), back, 'error');
   };
-  return edits.confirm({ change: copy('mcp.approve.what', { name: s.name, runs: runs(s) }), where: { file: edits.fileOf(at, 'local') }, label: copy('mcp.approve'), apply: checked, back });
+  const { transport, rows } = s.review;
+  const details = { heading: copy(transport === 'stdio' ? 'mcp.review.stdio' : 'mcp.review.remote'), rows: rows.map((r) => ({ label: r.text, hint: copy(`mcp.field.${r.field}`, r), mono: true, whole: true })) };
+  return edits.confirm({ change: copy('mcp.approve.what', { name: s.name, transport }), where: { file: edits.fileOf(at, 'local') }, label: copy('mcp.approve'), apply: checked, back, details });
 }
 
 /** Remove a server with `claude mcp remove <name> --scope <scope>`, after the confirmation. */
@@ -119,6 +119,17 @@ async function remove(cv, entry, s, back) {
   });
 }
 
+/** Whether Approve is offered: a pending or rejected project server that no other file rejects, whose whole entry the question can show. */
+const approvable = (s, blocked) => Boolean(s.approval && s.approval !== 'approved' && !blocked && !s.ambiguous && s.review);
+
+/** Why a project server that is not approved has no Approve here, or undefined. */
+function approvalHint(s, blocked) {
+  if (blocked) return copy('mcp.rejectedIn', { file: blocked });
+  if (s.approval === 'approved') return undefined;
+  if (s.ambiguous) return copy('mcp.ambiguous');
+  return s.review ? undefined : copy('mcp.approveInTerminal');
+}
+
 /**
  * One server: on or off, reconnect, approval for a project server, Remove. `blocked` is a file other than the local one that rejects it: a reject in
  * any file wins (mcp.md), so Approve there would change nothing and is not offered.
@@ -131,7 +142,7 @@ function detail(cv, entry, s, blocked) {
     { label: copy('mcp.transport'), value: s.transport },
     ...(s.target ? [{ label: copy('mcp.target'), value: s.target, monoValue: true }] : []),
     { label: copy('plugin.scope'), value: copy(`cmd.scope.${s.scope}`) },
-    ...(s.approval ? [{ label: copy('mcp.approval'), value: copy(`cmd.mcp.${s.approval}`), ...(blocked ? { hint: copy('mcp.rejectedIn', { file: blocked }) } : s.ambiguous ? { hint: copy('mcp.ambiguous') } : {}) }] : []),
+    ...(s.approval ? [{ label: copy('mcp.approval'), value: copy(`cmd.mcp.${s.approval}`), ...(approvalHint(s, blocked) ? { hint: approvalHint(s, blocked) } : {}) }] : []),
   ];
   const go = (label, fn) => ({ label: copy(label), go: fn });
   return {
@@ -140,7 +151,7 @@ function detail(cv, entry, s, blocked) {
     buttons: [
       go('ce.back', back),
       ...(s.disabled ? [go('mcp.enable', () => typed(cv, entry, s, 'enable', true, here))] : [go('mcp.disable', () => typed(cv, entry, s, 'disable', false, here)), go('mcp.reconnect', () => typed(cv, entry, s, 'reconnect', false, here))]),
-      ...(s.approval && s.approval !== 'approved' && !blocked && !s.ambiguous ? [go('mcp.approve', () => approve(cv, entry, s, true, here))] : []),
+      ...(approvable(s, blocked) ? [go('mcp.approve', () => approve(cv, entry, s, true, here))] : []),
       ...(s.approval && s.approval !== 'rejected' ? [go('mcp.reject', () => approve(cv, entry, s, false, here))] : []),
       go('mcp.remove', () => remove(cv, entry, s, here)),
     ],

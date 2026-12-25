@@ -62,20 +62,26 @@ test('/permissions: a typed value that is not a rule is refused with the text ke
   }
 });
 
-test('/permissions: removing a deny rule asks first; the entry removed is the one shown, also when its text is redacted', async () => {
-  const s = setup({ files: { 'config/settings.json': { permissions: { deny: [`Bash(curl -H "Bearer ${TOKEN}" x)`, 'Read(./.env)'], allow: ['Read'] } } } });
+test('/permissions: removing a deny rule asks first; one whose text is masked has no Remove; a masked allow rule is removed at its very entry', async () => {
+  const s = setup({ files: { 'config/settings.json': { permissions: { deny: [`Bash(curl -H "Bearer ${TOKEN}" x)`, 'Read(./.env)'], allow: [`Bash(curl -H "Bearer ${TOKEN}" y)`, 'Read'] } } } });
   try {
     await s.commands.run(s.entry, 'permissions');
     assert.ok(!JSON.stringify(s.posted).includes(TOKEN), 'no token reaches the page');
-    const shown = s.view().sections.find((x) => x.heading === 'Deny').rows[0].label;
-    await s.click(shown);
+    const [masked] = s.view().sections.find((x) => x.heading === 'Deny').rows;
+    const deny = await s.click(masked.label);
+    assert.ok(!deny.buttons.some((b) => b.label === 'Remove rule'), 'removing it widens, and the question could not show it as written');
+    assert.match(deny.note, /masked or marked here, so remove it in its settings file/);
+    await s.click('Back');
+    await s.click('Read(./.env)');
     const ask = await s.click('Remove rule');
-    assert.ok(ask.sections[0].rows[0].label.startsWith('Remove Bash(curl'));
+    assert.equal(ask.sections[0].rows[0].label, 'Remove Read(./.env) from Deny');
     await s.click((x) => x.primary === true);
-    assert.deepEqual(readJson(userFile(s)).permissions, { deny: ['Read(./.env)'], allow: ['Read'] });
-    await s.click('Read');
+    assert.deepEqual(readJson(userFile(s)).permissions.deny, [`Bash(curl -H "Bearer ${TOKEN}" x)`]);
+    const allow = s.view().sections.find((x) => x.heading === 'Allow').rows[0];
+    await s.click(allow.label);
     await s.click('Remove rule');
-    assert.deepEqual(readJson(userFile(s)).permissions.allow, [], 'removing an allow rule narrows: no question');
+    assert.deepEqual(readJson(userFile(s)).permissions.allow, ['Read'], 'removing an allow rule narrows: no question, and the very entry goes');
+    assert.ok(!JSON.stringify(s.posted).includes(TOKEN));
   } finally {
     s.done();
   }

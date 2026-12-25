@@ -23,7 +23,7 @@ test('state: local over project over user, the default when nobody says, lists o
   ];
   const s = stateOf(files);
   assert.deepEqual([s.mode, s.modeFrom, s.strict, s.strictFrom], ['regular', 'user', true, 'project']);
-  assert.deepEqual(s.lists, { excluded: [{ value: 'docker *', scope: 'user' }], hosts: [{ value: '<b>x</b>.com', scope: 'user' }], writable: [{ value: '/tmp/build', scope: 'project' }] });
+  assert.deepEqual(s.lists, { excluded: [{ value: 'docker *', exact: true, scope: 'user' }], hosts: [{ value: '<b>x</b>.com', exact: true, scope: 'user' }], writable: [{ value: '/tmp/build', exact: true, scope: 'project' }] });
   assert.deepEqual(stateOf([]), { mode: 'off', modeFrom: undefined, strict: false, strictFrom: undefined, lists: { excluded: [], hosts: [], writable: [] } });
   assert.equal(stateOf([{ scope: 'user', json: { sandbox: 'on' } }, { scope: 'local', json: null }]).mode, 'off');
 });

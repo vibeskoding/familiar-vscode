@@ -66,16 +66,18 @@ async function change(cv, entry, { scope, edit, what, ask, label, back, from, re
 
 /**
  * One rule: where it is, and Remove when its file is one a change writes. The entry is found in that file by its place and checked against the text
- * shown.
+ * shown. A removal that widens what runs asks, naming the rule, so it is offered only for a rule shown exactly as written (`exact`): one the redaction
+ * masks or the marks change is removed in its settings file.
  */
 function rule(cv, entry, r, removable) {
   const back = () => list(cv, entry);
   const edit = (json) => removeAt(json, ['permissions', r.kind], r.index, (value) => typeof value === 'string' && data.fingerprint(value) === r.fingerprint);
   const what = copy('perm.remove.what', { rule: r.rule, kind: copy(`cmd.permissions.${r.kind}`) });
+  const hidden = removable && widens('remove', r.kind) && !r.exact;
   return {
-    note: copy(`perm.kind.${r.kind}`),
+    note: copy(hidden ? 'perm.remove.inFile' : `perm.kind.${r.kind}`),
     sections: [{ rows: [{ label: cut(r.rule), mono: true, chips: [scopeChip(r.scope)] }] }],
-    buttons: [{ label: copy('ce.back'), go: back }, ...(removable ? [{
+    buttons: [{ label: copy('ce.back'), go: back }, ...(removable && !hidden ? [{
       label: copy('perm.remove'), go: () => change(cv, entry, { scope: r.scope, edit, what, ask: widens('remove', r.kind), label: copy('perm.remove'), back: () => rule(cv, entry, r, removable), from: r.file, removal: true }),
     }] : [])],
   };

@@ -217,9 +217,15 @@
   font-weight: var(--familiar-tx-inline-code-weight);
 }
 
+/* A 12 px chevron in a full-size click target (WCAG 2.5.8); the negative margin keeps the header as tall and wide as before. */
 .crd-fold {
   flex: none;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--familiar-target-min);
+  min-inline-size: var(--familiar-target-min);
+  margin: calc((var(--familiar-crd-fold-glyph-size) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
   background: transparent;

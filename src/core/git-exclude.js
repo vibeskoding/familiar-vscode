@@ -3,7 +3,9 @@
 // 2026-12-25): the first time the CLI writes `.claude/settings.local.json` in a git repository that does not already ignore it, it adds
 // `**/.claude/settings.local.json` to the global git excludes file: `core.excludesFile` when the global config sets it to an absolute or `~` path,
 // else `$XDG_CONFIG_HOME/git/ignore`, else `~/.config/git/ignore`. Nothing in the repository is changed. git runs without a shell, with a timeout,
-// with fsmonitor off, and never above the repository's root (GIT_CEILING_DIRECTORIES). O(1) git calls and one bounded read.
+// with fsmonitor off, and never above the home folder (GIT_CEILING_DIRECTORIES): the file can sit below a repository root it does not live at
+// (a repository at the home folder or not owned by the user, settings-places.js), and that repository can still commit it. O(1) git calls and one
+// bounded read.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,6 +15,19 @@ const PATTERN = '**/.claude/settings.local.json';
 const GIT_TIMEOUT_MS = 10000;
 /** The most of an excludes file that is read to look for the pattern; a bigger one is not appended to. */
 const MAX_EXCLUDES_BYTES = 1024 * 1024;
+
+/**
+ * git's answer to "is the folder of `options` in a work tree": 'yes'; 'no' when git says it is not a repository, or there is no git; 'unknown' when
+ * git cannot answer (a timeout, a repository it refuses as not the user's): then the file is not created.
+ */
+async function workTree(git, run, options) {
+  try {
+    return (await run(git, ['-c', 'core.fsmonitor=', 'rev-parse', '--is-inside-work-tree'], options)).trim() === 'true' ? 'yes' : 'no';
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return 'no';
+    return err && err.code === 128 && /not a git repository/.test(err.message) ? 'no' : 'unknown';
+  }
+}
 
 /** The global excludes file, as the docs describe it. */
 async function excludesFile({ git, run, env, home }) {
@@ -35,11 +50,13 @@ async function excludesFile({ git, run, env, home }) {
  * temporary folder), `home`, `run`, `git` seams.
  */
 async function keepLocalOutOfGit(file, { root, env = process.env, home = os.homedir(), run = host.run, git = 'git', fsp = fs.promises } = {}) {
-  const gitEnv = { ...env, GIT_CEILING_DIRECTORIES: path.dirname(root), GIT_OPTIONAL_LOCKS: '0' };
+  // The C locale keeps git's "not a git repository" in English, so it is told apart from a failure.
+  const gitEnv = { ...env, GIT_CEILING_DIRECTORIES: path.dirname(home), GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' };
   const options = { cwd: root, env: gitEnv, timeoutMs: GIT_TIMEOUT_MS };
   // Outside a work tree (or with no git at all) nothing can commit the file, and the CLI adds nothing either.
-  const inside = await run(git, ['-c', 'core.fsmonitor=', 'rev-parse', '--is-inside-work-tree'], options).then((out) => out.trim() === 'true', () => false);
-  if (!inside) return { ok: true };
+  const inside = await workTree(git, run, options);
+  if (inside === 'unknown') return { ok: false };
+  if (inside === 'no') return { ok: true };
   const ignored = async () => {
     try {
       await run(git, ['-c', 'core.fsmonitor=', 'check-ignore', '-q', '--no-index', '--', file], options);

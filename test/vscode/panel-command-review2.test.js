@@ -135,3 +135,41 @@ test('F3: a marketplace declared in two files offers each; one no settings file 
     s.done();
   }
 });
+
+// ---------- F4: an address with a secret part never goes to the committed .mcp.json; the CLI's output is not echoed ----------
+
+const KEY = ['k', 'e', 'y', 'Q1w2E3r4T5y6U7i8O9p0'].join('');
+const addHttp = async (s, scope, url) => {
+  await s.commands.run(s.entry, 'mcp');
+  await s.click('Add HTTP server');
+  await s.click(scope);
+  await s.click('Next', 'docs');
+  return s.click('Add server', url);
+};
+
+test('F4: Project scope refuses an address with a user part, query or fragment before anything runs', async () => {
+  for (const url of [`https://mcp.example.com/mcp?key=${KEY}`, `https://u:${KEY}@mcp.example.com/mcp`, `https://mcp.example.com/mcp#${KEY}`]) {
+    const s = setup({ cli: () => `Added HTTP MCP server docs with URL: ${url}\n` });
+    try {
+      const v = await addHttp(s, 'Project: in .mcp.json, shared with the repository', url);
+      assert.equal(v.tone, 'error', url);
+      assert.match(v.note, /shared with the repository/);
+      assert.equal(s.calls.length, 0, 'nothing ran');
+    } finally {
+      s.done();
+    }
+  }
+});
+
+test('F4: a user or local address with a hidden part says where the full address is kept; the note after it is fixed text, not the CLI output', async () => {
+  const s = setup({ cli: (args) => `Added HTTP MCP server docs with URL: ${args[args.length - 1]} to local config\n` });
+  try {
+    const ask = await addHttp(s, 'Local: only you, in this project', `https://mcp.example.com/mcp?key=${KEY}`);
+    assert.match(ask.sections[0].rows[0].label, /the part after the host.s path is not shown; the full address is kept in ~\/\.claude\.json/);
+    const done = await s.click((x) => x.primary === true);
+    assert.equal(done.note, 'Added the server docs');
+    assert.ok(!JSON.stringify(s.posted).includes(KEY));
+  } finally {
+    s.done();
+  }
+});

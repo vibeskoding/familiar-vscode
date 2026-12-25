@@ -6,7 +6,7 @@
 const data = require('../../core/command-data');
 const { addToList, removeFromList } = require('../../core/settings-edit');
 const { copy } = require('../../core/panel-copy');
-const { said, short } = require('../command-edits');
+const { short } = require('../command-edits');
 
 /** An MCP server name that is safe to type into the session and to pass as an argument: no space, no option, no control character. */
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
@@ -36,6 +36,12 @@ function shownUrl(value) {
   const url = new URL(value);
   return `${url.protocol}//${url.host}${url.pathname}`;
 }
+
+/** Whether an address has a part `shownUrl` leaves out (a user part, a query or a fragment). */
+const hasHiddenPart = (value) => {
+  const url = new URL(value);
+  return Boolean(url.username || url.password || url.search || url.hash);
+};
 
 /** The first settings file other than the local one whose `disabledMcpjsonServers` names `name`, as the user reads it, or undefined. */
 function rejectedElsewhere(edits, at, files, name) {
@@ -96,7 +102,8 @@ async function remove(cv, entry, s, back) {
     change: copy('mcp.remove.what', { name: s.name }), where: { command: `claude ${args.join(' ')}` }, label: copy('mcp.remove'), back,
     apply: async () => {
       const result = await edits.cli(at, args);
-      return result.ok ? list(cv, entry, said(result.out) || copy('ce.done')) : edits.message(result.reason, back, 'error');
+      // The CLI's output can repeat what it removed; the note is fixed text.
+      return result.ok ? list(cv, entry, copy('mcp.removed', { name: s.key })) : edits.message(result.reason, back, 'error');
     },
   });
 }
@@ -154,14 +161,16 @@ function typeUrl(cv, entry, scope, name, value = '', refused) {
       go: async (text) => {
         const url = cleanUrl(text);
         if (!url) return typeUrl(cv, entry, scope, name, text, copy('mcp.add.badUrl'));
+        // .mcp.json is shared with the repository: an address with a part that can hold a secret is not written there.
+        if (scope === 'project' && hasHiddenPart(url)) return typeUrl(cv, entry, scope, name, text, copy('mcp.add.secretInProject'));
         const { edits } = cv;
         const at = await edits.place(entry);
         const args = ['mcp', 'add', '--transport', 'http', '--scope', scope, name, url];
         return edits.confirm({
-          change: copy('mcp.add.what', { name, url: shownUrl(url) }), where: { command: `claude mcp add --transport http --scope ${scope} ${name} ${shownUrl(url)}` }, label: copy('mcp.add.go'), back,
+          change: copy(hasHiddenPart(url) ? 'mcp.add.whatHidden' : 'mcp.add.what', { name, url: shownUrl(url) }), where: { command: `claude mcp add --transport http --scope ${scope} ${name} ${shownUrl(url)}` }, label: copy('mcp.add.go'), back,
           apply: async () => {
             const result = await edits.cli(at, args);
-            return result.ok ? list(cv, entry, said(result.out) || copy('ce.done')) : edits.message(result.reason, back, 'error');
+            return result.ok ? list(cv, entry, copy('mcp.added', { name })) : edits.message(result.reason, back, 'error');
           },
         });
       },

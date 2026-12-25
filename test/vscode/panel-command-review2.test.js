@@ -89,3 +89,49 @@ test('F2: already ignored: no excludes change; core.excludesFile with ~ is honou
     u.done();
   }
 });
+
+// ---------- F3: removing a marketplace names its file, passes its scope, and says its plugins are uninstalled (plugins/cli-reference.md) ----------
+
+const MARKETS = JSON.stringify([{ name: 'team', source: 'github', repo: 'acme/plugins' }, { name: 'loose', source: 'github', repo: 'x/y' }]);
+const marketCli = (args) => (args[1] === 'list' ? '[]' : args[2] === 'list' ? MARKETS : '{"outcome":"ok","message":"Successfully removed marketplace: team"}');
+const declared = { extraKnownMarketplaces: { team: { source: { source: 'github', repo: 'acme/plugins' } } } };
+
+test('F3: a marketplace the project declares is removed with --scope project after a question naming .claude/settings.json and the uninstall', async () => {
+  const s = setup({ cli: marketCli, files: { 'work/.claude/settings.json': declared } });
+  try {
+    await s.commands.run(s.entry, 'plugin');
+    const detail = await s.click('team');
+    assert.ok(!/keeps the plugins/.test(detail.note));
+    await s.click('Remove from Project settings');
+    const ask = s.view();
+    assert.match(ask.sections[0].rows[0].label, /uninstalls every plugin installed from it/);
+    assert.equal(ask.sections[0].rows[1].label, 'claude plugin marketplace remove team --scope project');
+    assert.match(ask.sections[0].rows[2].label, /work\/\.claude\/settings\.json$/);
+    assert.equal(s.calls.filter((c) => c.args[2] === 'remove').length, 0);
+    await s.click((x) => x.primary === true);
+    assert.deepEqual(s.calls.find((c) => c.args[2] === 'remove').args, ['plugin', 'marketplace', 'remove', 'team', '--scope', 'project', '--json']);
+  } finally {
+    s.done();
+  }
+});
+
+test('F3: a marketplace declared in two files offers each; one no settings file declares offers no Remove; Add names the user scope', async () => {
+  const s = setup({ cli: marketCli, files: { 'work/.claude/settings.json': declared, 'config/settings.json': declared } });
+  try {
+    await s.commands.run(s.entry, 'plugin');
+    const both = await s.click('team');
+    assert.deepEqual(both.buttons.map((b) => b.label), ['Back', 'Remove from User settings', 'Remove from Project settings']);
+    await s.click('Remove from User settings');
+    assert.ok(!/uninstalls/.test(s.view().sections[0].rows[0].label), 'another file still declares it: nothing is uninstalled');
+    await s.click('Cancel');
+    await s.click('Back');
+    const loose = await s.click('loose');
+    assert.deepEqual(loose.buttons.map((b) => b.label), ['Back']);
+    await s.click('Back');
+    await s.click('Add marketplace');
+    await s.click('Add', 'acme/more');
+    assert.equal(s.view().sections[0].rows[1].label, 'claude plugin marketplace add acme/more --scope user');
+  } finally {
+    s.done();
+  }
+});

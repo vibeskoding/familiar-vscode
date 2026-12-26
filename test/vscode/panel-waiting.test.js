@@ -600,3 +600,21 @@ test('a row that is gone at the click leaves Allow once and Deny', async () => {
   await settle();
   assert.deepEqual([item.state, item.keys], ['pending', ['once', 'no']]);
 });
+
+test('a call whose hook request is held is not drawn from the listing; another call, and the retiring of a card that is over, go on', async () => {
+  const held = (command) => () => new Set([fingerprint('Bash', { command })]);
+  const own = setup();
+  own.waiting.held = held(BASH.command);
+  own.waiting.consider(own.rec, [WAITING]);
+  await own.settle();
+  assert.equal(only(own.rec).length, 0);
+  const other = setup();
+  other.waiting.held = held('something else');
+  other.waiting.consider(other.rec, [WAITING]);
+  await other.settle();
+  assert.equal(only(other.rec).length, 1);
+  other.waiting.held = held(BASH.command);
+  other.waiting.consider(other.rec, [IDLE]);
+  await other.settle();
+  assert.equal(other.rec.store.pendingCount(), 0);
+});

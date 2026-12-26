@@ -203,6 +203,12 @@ test('AgentsSource: a wait that is over by the CLI\'s own session file is not li
   assert.deepEqual(await listed({ status: 'busy', sessionId: '22222222-2222-4222-8222-222222222222' }), same, 'another session');
   assert.deepEqual(await listed({}), same, 'no status');
   assert.deepEqual(await listed(undefined), same, 'no file');
+  // A wait that is new holds the listing up once, never for each new wait that follows.
+  fs.writeFileSync(file, JSON.stringify({ pid, sessionId, status: 'waiting', statusUpdatedAt: Date.now() + 60000 }));
+  const pauses = [];
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner: async () => JSON.stringify([row]), sleep: async (ms) => { pauses.push(ms); } });
+  assert.equal((await src.list())[0].status, 'waiting');
+  assert.deepEqual(pauses, [800]);
 });
 
 test('AgentsSource: caches are pruned to the current listing and re-read only when the file changed', async () => {

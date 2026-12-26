@@ -190,4 +190,6 @@ test('a wait counts only once it is steady: a request that another hook answers 
 test('filesOf reads what the file says now, without waiting', async () => {
   const s = new tw.SessionFiles(folder({ '1850951.json': { ...FILE, statusUpdatedAt: Date.now() } }), { isAlive: () => true, sleep: () => assert.fail('no pause') });
   assert.deepEqual((await s.filesOf(SID)).map((f) => f.pid), [1850951]);
+  const plain = new tw.SessionFiles(folder({ '1850951.json': { ...FILE, statusUpdatedAt: Date.now() } }), { isAlive: () => true });
+  assert.equal(await plain.needsUser(SID), true, 'with no clock of a caller a wait counts at once');
 });

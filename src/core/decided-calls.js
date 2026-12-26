@@ -6,30 +6,30 @@
 //   hook_permission_decision  attachment { toolUseID, decision }; in a sub-agent's file it is written only when the call ends
 //   tool_result               the call is over (answered, refused or run)
 //   a shell of the session    a sub-agent's Bash call that runs: a child process of the CLI whose text is `eval '<command>'`
-// The request carries no call id, so a call is matched by tool and input, and an identical earlier call must never settle a request that still
-// asks: evidence counts from the start of the request on. Another hook can be a little faster than ours starts; evidence up to EARLY_MS
-// before the request counts only when it cannot belong to an earlier identical request. The session's `busy` status is no evidence: a
-// background sub-agent's open request leaves it so. Whatever cannot be read or matched settles nothing: the card stays.
-// Cost of a look: O(appended bytes + records in the window of WINDOW_BYTES); for a sub-agent's Bash call also one `ps` at most every PS_EVERY_MS.
+// The request carries no call id (this CLI; one that does is taken at its word), so a call is matched by tool and input, and call-owner.js tells
+// equal requests apart: an identical other call must never settle a request that still asks. The session's `busy` status is no evidence: a
+// background sub-agent's open request leaves it so. Whatever cannot be read, matched or told apart settles nothing: the card stays.
+// Cost of a look: O(appended bytes + records in the window of WINDOW_BYTES); for a sub-agent's Bash call also one `ps`, less often the longer the request is open (`psWait`).
 // Memory: one window per watched request, freed by `forget`.
 const { RecordTail } = require('./record-tail');
 const { blocksOf, fingerprint } = require('./pending-call');
 const { OpenCalls } = require('./open-calls');
 const { sideDirOf } = require('./agents-side');
 const { idMs } = require('./card-model');
+const { ownCall } = require('./call-owner');
 const { SessionFiles } = require('./terminal-waiting');
 const host = require('./host');
 
 /** The end of a transcript that is looked at: a request is about a call written a moment ago. */
 const WINDOW_BYTES = 262144;
-/** Another hook of the same prompt decides at most this long before ours has started. */
-const EARLY_MS = 1000;
-/** Two hooks of ONE prompt start this close together. */
-const TWIN_MS = 100;
 const PS_EVERY_MS = 400;
+const PS_MAX_WAIT_MS = 30000;
+/** The wait before the next `ps` for a request that is `age` old: half its age, so an open request costs O(log age) of them until the cap. */
+const psWait = (age) => Math.min(PS_MAX_WAIT_MS, Math.max(PS_EVERY_MS, age / 2));
 const PS_TIMEOUT_MS = 2000;
-/** `ps` gives the age of a process in whole seconds. */
+/** Our hook can start this much after the shell of its own call; `ps` gives an age in whole seconds, cut off. */
 const AGE_SLACK_MS = 1500;
+const PS_ROUNDING_MS = 1000;
 const BY = Object.freeze({ hook: 'hook', person: 'person' });
 
 const msOf = (record) => (typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : NaN);
@@ -38,6 +38,8 @@ const msOf = (record) => (typeof record.timestamp === 'string' ? Date.parse(reco
 function factsOf(record, side) {
   if (!record || typeof record !== 'object') return [];
   const at = msOf(record);
+  if (!Number.isFinite(at)) return [];
+  if (record.resultOf) return [{ id: record.resultOf, what: 'result', at }];
   if (record.type === 'call-started') return [{ id: record.toolUseId, what: 'started', at, name: record.name, input: record.input }];
   const { attachment } = record;
   if (record.type === 'attachment' && attachment && attachment.type === 'hook_permission_decision' && attachment.hookEvent === 'PermissionRequest') {
@@ -84,7 +86,7 @@ class DecidedCalls {
     this.run = run;
     this.now = now;
     this.open = new OpenCalls({ locate });
-    /** Request id to `{ tail, print, calls: Map(call id -> is it a call like the request's) }`. */
+    /** Request id to `{ tail, print, calls: Map(call id -> the call, or undefined when it is not like the request's), psAt }`. */
     this.watched = new Map();
     this.processes = undefined;
   }
@@ -110,52 +112,62 @@ class DecidedCalls {
       this.watched.set(id, watch);
     }
     const facts = (await watch.tail.read()).flatMap((record) => factsOf(record, Boolean(request.agentId)));
-    const found = this.settledBy(id, watch, facts);
-    if (found) return found;
-    return request.agentId && await this.runs(id, request) ? { by: BY.person } : {};
+    for (const fact of facts) this.note(watch, request, fact);
+    const call = this.callOf(id, watch, request);
+    if (call) return { by: call.hook ? BY.hook : BY.person, callId: call.id };
+    return request.agentId && await this.runs(id, watch, request) ? { by: BY.person } : {};
   }
 
-  /** What settles request `id`, as `look` answers, or undefined. O(facts). */
-  settledBy(id, { calls, print }, facts) {
-    for (const { id: callId, name, input } of facts) {
-      if (typeof name === 'string' && !calls.has(callId)) calls.set(callId, fingerprint(name, input || {}) === print);
+  /** Keep what `fact` says about a call like the request's: the one it names, else one with its tool and input. The same fact twice changes nothing. */
+  note({ calls, print }, { toolUseId }, { id, what, at, name, input }) {
+    if (!calls.has(id)) {
+      if (toolUseId === undefined && typeof name !== 'string') return;
+      const like = toolUseId === undefined ? fingerprint(name, input || {}) === print : id === toolUseId;
+      calls.set(id, like ? { id } : undefined);
     }
-    const mine = facts.filter((fact) => fact.what !== 'use' && calls.get(fact.id) === true && this.counts(id, fact));
-    const best = mine.find((fact) => fact.what === 'hook') || mine[0];
-    return best && { by: best.what === 'hook' ? BY.hook : BY.person, callId: best.id };
+    const call = calls.get(id);
+    if (!call) return;
+    if (what === 'use') call.usedAt = at;
+    else if (what === 'result') call.ended = at;
+    else call.began = Math.min(at, call.began === undefined ? at : call.began);
+    if (what === 'hook') call.hook = true;
   }
 
-  /** True when `fact` is about the call of request `id`, not about an earlier identical one. O(kept requests) for a fact from before the request. */
-  counts(id, fact) {
-    const since = idMs(id);
-    if (fact.at >= since) return true;
-    if (!(fact.at >= since - EARLY_MS) || fact.what === 'result') return false;
-    const own = this.asked.get(id);
-    if (!own) return false;
-    return this.asked.alike(id).every((other) => {
-      const twin = other.agentId === own.agentId && Math.abs(other.since - since) <= TWIN_MS;
-      return twin || other.since > since || (other.callId !== undefined && other.callId !== fact.id);
-    });
+  /** The calls like the request's, in the order of the file. */
+  likeOf({ calls }) {
+    return [...calls.values()].filter(Boolean);
+  }
+
+  /** The decided call request `id` is about, or undefined. */
+  callOf(id, watch, request) {
+    const calls = this.likeOf(watch);
+    if (request.toolUseId !== undefined) return calls.find((call) => call.began !== undefined || call.ended !== undefined);
+    const asked = this.asked.promptsOf(id);
+    return asked && ownCall({ since: idMs(id), ...asked, calls });
   }
 
   /** True once a call like the request's was seen in its file: the file then tells how it ends. */
   knows(id) {
     const watch = this.watched.get(id);
-    return Boolean(watch) && [...watch.calls.values()].includes(true);
+    return Boolean(watch) && this.likeOf(watch).length > 0;
   }
 
   /**
    * True when the sub-agent's Bash call of request `id` runs now: a shell of the session's process that started after the request, with exactly
-   * its command. An identical request of another thread that was open meanwhile makes the shell ambiguous: then false.
+   * its command. The shell does not say whose it is: with another request for the same command that was not settled well before this one, or a
+   * second open call like it, it proves nothing.
    */
-  async runs(id, request) {
+  async runs(id, watch, request) {
     const { command } = request.toolInput;
     if (request.toolName !== 'Bash' || typeof command !== 'string' || !command.trim()) return false;
     const since = idMs(id);
-    const rival = this.asked.alike(id).some((other) => other.agentId !== request.agentId && !(other.settledAt < since));
-    if (rival) return false;
+    const now = this.now();
+    if (now < watch.psAt) return false;
+    const rival = this.asked.sameCommand(id).some((prompt) => !(prompt.settledAt < since - AGE_SLACK_MS - PS_ROUNDING_MS));
+    if (rival || this.likeOf(watch).filter((call) => call.ended === undefined).length > 1) return false;
     const pids = new Set((await this.files.filesOf(request.sessionId)).map((file) => file.pid));
     if (!pids.size) return false;
+    watch.psAt = now + psWait(now - since);
     const wanted = shellText(command);
     const { at, output } = await this.snapshot();
     return childrenOf(output, pids).some((row) => row.age <= at - since + AGE_SLACK_MS && row.args.includes(wanted));
@@ -177,4 +189,4 @@ class DecidedCalls {
   }
 }
 
-module.exports = { DecidedCalls, BY, EARLY_MS, TWIN_MS, factsOf, shellText, ageMs, childrenOf };
+module.exports = { DecidedCalls, BY, psWait, shellText, ageMs, childrenOf };

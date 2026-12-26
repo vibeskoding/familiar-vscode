@@ -28,5 +28,7 @@ The decisions of real hooks in the transcripts of 2026-12-24 to 26 came 147 to 5
 
 ## Use
 
-`src/core/decided-calls.js` (evidence), `src/core/request-gate.js` (the 0.8 s hold), `SessionFiles.steady` in `src/core/terminal-waiting.js` (a wait
-counts once it is 0.8 s old). Not covered: a sub-agent's long call that is not Bash keeps its card until the call ends.
+`src/core/decided-calls.js` (evidence), `src/core/call-owner.js` (which of several equal calls a request is about, by order; in doubt none), `src/core/request-gate.js` (the 0.8 s hold), `SessionFiles.steady` in `src/core/terminal-waiting.js` (a wait
+counts once it is 0.8 s old). Not covered, the card stays until the call or the turn ends: a
+sub-agent's long call that is not Bash, or is Bash while another request for the same command is open or was settled in the 2.5 s before it; and a
+result line over 1 MB that names its call after its content.

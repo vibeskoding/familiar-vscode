@@ -17,7 +17,7 @@ class NeedWatch {
    */
   constructor({ configDir, life, entries, mark, refresh = NOOP, watch = fs.watch }) {
     this.dir = path.join(configDir, 'sessions');
-    this.files = new SessionFiles(configDir, { scanMs: 0 });
+    this.files = new SessionFiles(configDir, { scanMs: 0, sleep: (ms) => life.sleep(ms) });
     this.life = life;
     this.entries = entries;
     this.mark = mark;

@@ -6,8 +6,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers');
-const { HookAsked } = require('../../src/core/hook-asked');
-const { DecidedCalls, EARLY_MS, shellText, ageMs, childrenOf } = require('../../src/core/decided-calls');
+const { HookAsked, TWIN_MS } = require('../../src/core/hook-asked');
+const { DecidedCalls, psWait, shellText, ageMs, childrenOf } = require('../../src/core/decided-calls');
+const { EARLY_MS } = require('../../src/core/call-owner');
 
 test.after(h.cleanup);
 
@@ -27,17 +28,18 @@ function setup({ ps = '', pids = [CLI_PID], now = T0 + 5000, transcript = true }
   const dir = h.tempDir('test-decided-');
   const main = path.join(dir, `${SID}.jsonl`);
   if (transcript) h.writeJsonl(main, []);
-  const asked = new HookAsked({ now: () => now });
+  const clock = { now };
+  const asked = new HookAsked({ now: () => clock.now });
   const calls = { ps: 0 };
   const files = { filesOf: async () => pids.map((pid) => ({ pid })) };
   const run = async () => { calls.ps += 1; return typeof ps === 'function' ? ps() : ps; };
-  const decided = new DecidedCalls({ configDir: dir, asked, locate: async () => (transcript ? main : undefined), files, run, now: () => now });
+  const decided = new DecidedCalls({ configDir: dir, asked, locate: async () => (transcript ? main : undefined), files, run, now: () => clock.now });
   return {
-    asked, decided, calls,
+    asked, decided, calls, clock,
     append: (...records) => fs.appendFileSync(main, records.map((r) => `${JSON.stringify(r)}\n`).join('')),
     agent: (agentId, ...records) => h.writeJsonl(path.join(dir, SID, 'subagents', `agent-${agentId}.jsonl`), records),
-    ask(command, { at = T0, agentId, toolName = 'Bash', toolInput = { command } } = {}) {
-      const request = { sessionId: SID, toolName, toolInput, agentId };
+    ask(command, { at = T0, agentId, toolName = 'Bash', toolInput = { command }, toolUseId } = {}) {
+      const request = { sessionId: SID, toolName, toolInput, agentId, toolUseId };
       const id = idAt(at);
       asked.asked(id, request);
       return { id, look: () => decided.look(id, request) };
@@ -217,6 +219,122 @@ test('what was asked: a decision stands when the cancelled hook ends', () => {
   assert.deepEqual([asked.get(a).outcome, asked.get(a).settledAt, asked.get(a).callId], ['decided', 7, 'call']);
   asked.ended(b, 'timeout');
   assert.equal(asked.get(b).outcome, 'undecided');
-  assert.deepEqual(asked.alike(a), [asked.get(b)]);
-  assert.deepEqual(asked.alike('unknown'), []);
+  assert.deepEqual([asked.promptsOf(a).prompts.length, asked.promptsOf(a).own.hooks, asked.promptsOf(b).own.callId], [1, 2, 'call'], 'two hooks of one prompt');
+  assert.equal(asked.promptsOf('unknown'), undefined);
+  assert.deepEqual(asked.sameCommand('unknown'), []);
+});
+
+test('REVIEW 1: the shell of another agent\'s call with the same command never settles a request, however its description reads', async () => {
+  // X was asked and allowed `gap` ms before Y asks; X's shell runs. `ps` cuts the age off to whole seconds.
+  const run = async (gap, { description = 'Run the tests', settled = true, own = false } = {}) => {
+    const shells = [];
+    const s = setup({ ps: () => shells.join(''), now: T0 - gap });
+    s.agent('x', use('a', { command: 'npm test', description: 'Run tests' }, { side: true }));
+    s.agent('y', use('b', { command: 'npm test', description }, { side: true }));
+    const x = s.ask('', { agentId: 'x', at: T0 - gap, toolInput: { command: 'npm test', description: 'Run tests' } });
+    if (settled) s.asked.settle(x.id);
+    const y = s.ask('', { agentId: 'y', toolInput: { command: 'npm test', description } });
+    s.clock.now = T0 + 200;
+    const age = (ms) => `00:${String(Math.floor(ms / 1000)).padStart(2, '0')}`;
+    shells.push(row('npm test', { age: age(gap + 200) }));
+    if (own) shells.push(row('npm test', { age: age(0) }));
+    return (await y.look()).by;
+  };
+  for (const gap of [0, 100, 500, 1000, 1400, 2300, 2499, 2500, 2501, 4000, 9000]) assert.equal(await run(gap), undefined, `${gap} ms, Y is open`);
+  assert.equal(await run(500, { description: 'Run tests' }), undefined, 'the same description');
+  assert.equal(await run(9000, { settled: false, own: true }), undefined, 'X still asks: the new shell may be either\'s');
+  assert.equal(await run(2500, { own: true }), undefined, 'at the bound: in doubt it is shown');
+  assert.equal(await run(2501, { own: true }), 'person', 'past the bound a new shell is Y\'s');
+});
+
+test('REVIEW 1: two open calls like it in the agent\'s file make the shell ambiguous; one that ended does not', async () => {
+  for (const [ended, expected] of [[false, undefined], [true, 'person']]) {
+    const s = setup({ ps: row('make') });
+    s.agent('ag1', use('a', { command: 'make' }, { side: true, at: T0 - 9000 }), ...(ended ? [result('a', { at: T0 - 5000, side: true })] : []), use('b', { command: 'make' }, { side: true }));
+    assert.equal((await s.ask('make', { agentId: 'ag1' }).look()).by, expected, `ended: ${ended}`);
+  }
+});
+
+test('REVIEW 2: equal parallel requests: the start of one settles only its own, in whichever order they are looked at', async () => {
+  for (const order of ['first', 'second']) {
+    const s = setup();
+    s.append(use('a', { command: 'npm test' }, { at: T0 - 90 }), use('b', { command: 'npm test' }, { at: T0 - 80 }));
+    const one = s.ask('npm test');
+    const two = s.ask('npm test', { at: T0 + 300 });
+    s.append(started('a', { command: 'npm test' }, { at: T0 + 400 }));
+    if (order === 'second') assert.deepEqual(await two.look(), {}, 'before the first claimed it');
+    assert.deepEqual(await one.look(), { by: 'person', callId: 'a' });
+    s.asked.settle(one.id, 'a');
+    assert.deepEqual(await two.look(), {}, 'B is still open');
+    s.append(started('b', { command: 'npm test' }, { at: T0 + 900 }));
+    assert.deepEqual(await two.look(), { by: 'person', callId: 'b' });
+  }
+});
+
+test('REVIEW 2: equal requests whose calls are not all in the file yet settle nothing', async () => {
+  const s = setup();
+  const one = s.ask('npm test');
+  const two = s.ask('npm test', { at: T0 + 300 });
+  s.append(started('b', { command: 'npm test' }, { at: T0 + 400 }));
+  assert.deepEqual([await one.look(), await two.look()], [{}, {}], 'it could be either\'s');
+  s.append(use('a', { command: 'npm test' }, { at: T0 - 90 }), use('b', { command: 'npm test' }, { at: T0 - 80 }));
+  assert.deepEqual([await one.look(), await two.look()], [{}, { by: 'person', callId: 'b' }], 'the order of the calls tells');
+});
+
+test('REVIEW 2: hooks that start within TWIN_MS are one prompt, unless two calls are in the file', async () => {
+  for (const [apart, both, expected] of [[TWIN_MS, false, 'person'], [TWIN_MS, true, undefined], [TWIN_MS + 1, false, undefined], [TWIN_MS + 1, true, undefined]]) {
+    const s = setup();
+    s.append(use('a', { command: 'ls' }), ...(both ? [use('b', { command: 'ls' })] : []));
+    const one = s.ask('ls');
+    const two = s.ask('ls', { at: T0 + apart });
+    s.append(started('a', { command: 'ls' }, { at: T0 + 500 }));
+    const first = await one.look();
+    if (first.by) s.asked.settle(one.id, first.callId);
+    assert.equal((await two.look()).by, expected, `${apart} ms apart, two calls: ${both}`);
+  }
+});
+
+test('a repeated command is settled each time, also when the earlier request was answered from a card and named no call', async () => {
+  const s = setup();
+  for (let n = 0; n < 4; n += 1) {
+    const at = T0 + n * 1500;
+    const asks = s.ask('npm test', { at });
+    s.append(use(`c${n}`, { command: 'npm test' }, { at: at - 100 }));
+    assert.deepEqual(await asks.look(), {}, `${n} is open`);
+    s.append(started(`c${n}`, { command: 'npm test' }, { at: at + 50 }), result(`c${n}`, { at: at + 200 }));
+    s.clock.now = at + 100;
+    if (n % 2) s.asked.ended(asks.id, 'decided');
+    else {
+      const seen = await asks.look();
+      assert.equal(seen.callId, `c${n}`);
+      s.asked.settle(asks.id, seen.callId);
+    }
+  }
+});
+
+test('a request that names its call is matched by it alone', async () => {
+  const s = setup();
+  const asks = s.ask('ls', { toolUseId: 'mine' });
+  s.append(started('other', { command: 'ls' }, { at: T0 + 5 }));
+  assert.deepEqual(await asks.look(), {});
+  s.append(started('mine', { command: 'ls', timeout: 5 }, { at: T0 + 5 }));
+  assert.deepEqual(await asks.look(), { by: 'person', callId: 'mine' });
+});
+
+test('a result line over 1 MB still ends its call', async () => {
+  const s = setup();
+  s.append(use('a', { command: 'cat big' }));
+  const asks = s.ask('cat big');
+  assert.deepEqual(await asks.look(), {});
+  s.append({ type: 'user', message: { role: 'user', content: [{ tool_use_id: 'a', type: 'tool_result', content: 'z'.repeat(1100000) }] }, timestamp: stamp(T0 + 50) });
+  assert.deepEqual(await asks.look(), { by: 'person', callId: 'a' });
+});
+
+test('ps is asked less often the longer a sub-agent\'s call is open', async () => {
+  assert.deepEqual([0, 800, 801, 2000, 60000, 600000].map(psWait), [400, 400, 400.5, 1000, 30000, 30000]);
+  const s = setup({ now: T0 });
+  s.agent('ag1', use('a', { command: 'make' }, { side: true }));
+  const asks = s.ask('make', { agentId: 'ag1' });
+  for (s.clock.now = T0; s.clock.now <= T0 + 600000; s.clock.now += 2000) await asks.look();
+  assert.ok(s.calls.ps <= 30, `${s.calls.ps} in ten minutes`);
 });

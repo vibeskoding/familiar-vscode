@@ -1194,3 +1194,58 @@ hookTest('DECIDED ELSEWHERE: a turn that ends while a request is held leaves no 
   assert.equal(sim.last(next).state, 'pending', 'an end from before the request does not hide it');
   sim.dispose();
 });
+
+hookTest('DECIDED ELSEWHERE: two equal parallel requests with no tab: the start of one leaves the other for the tab that opens', async () => {
+  const { sim, calls, tick, looked, cancelled } = await gated({ sessionId: OTHER_SID });
+  const now = Date.now();
+  const idAt = (ms, n) => `${ms}000000-${n}`;
+  calls.use('c1', 'npm test');
+  calls.use('c2', 'npm test');
+  const one = await sim.request('Bash', { command: 'npm test' }, { id: idAt(now - 400, 71) });
+  const two = await sim.request('Bash', { command: 'npm test' }, { id: idAt(now - 100, 72) });
+  await looked();
+  await tick(HOLD_MS);
+  await tick(HOLD_STEP_MS);
+  calls.started('c1', 'npm test');
+  await tick(WATCH_MS);
+  await tick(WATCH_MS);
+  assert.equal(await cancelled(one), true);
+  assert.deepEqual([...sim.cards.unclaimed.keys()], [two]);
+  assert.equal(fs.existsSync(sim.paths.cancel(two)), false);
+  sim.dispose();
+});
+
+hookTest('an equal request asked at the same moment is the second hook of one prompt; one asked later has its own card', async () => {
+  for (const [apart, cards] of [[100, 1], [101, 2]]) {
+    const sim = setup();
+    await sim.start();
+    const base = Date.now() - 1000;
+    await sim.request('Bash', { command: 'ls' }, { id: `${base}000000-81` });
+    await sim.request('Bash', { command: 'ls' }, { id: `${base + apart}000000-82` });
+    assert.equal(sim.rec.store.pendingCount(), cards, `${apart} ms apart`);
+    sim.dispose();
+  }
+});
+
+hookTest('DECIDED ELSEWHERE: a denial of one call does not end the turn, so a held request still becomes a card', async () => {
+  const { sim, tick, looked } = await gated();
+  const id = await sim.request('Bash', { command: 'npm test' });
+  await looked();
+  await sim.event('PermissionDenied', { tool: 'Bash' });
+  await tick(HOLD_MS);
+  assert.equal(sim.last(id).state, 'pending');
+  sim.dispose();
+});
+
+hookTest('DECIDED ELSEWHERE: while a request is held only its own call is kept from the cards of the listing', async () => {
+  const { sim, looked } = await gated();
+  await sim.request('Bash', { command: 'npm test' });
+  await looked();
+  const { fingerprint } = require('../../src/core/pending-call');
+  assert.deepEqual([...sim.cards.heldPrints(sim.rec)], [fingerprint('Bash', { command: 'npm test' })]);
+  let considered = 0;
+  sim.cards.waiting = { consider: () => { considered += 1; } };
+  sim.cards.refresh(sim.entry, [{ kind: 'background', pid: 7, status: 'waiting', waitingFor: 'permission prompt' }]);
+  assert.equal(considered, 1);
+  sim.dispose();
+});

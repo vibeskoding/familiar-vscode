@@ -27,7 +27,7 @@ const copyTable = require('../core/card-copy');
 const panelCopy = require('../core/panel-copy');
 const approvals = require('../core/approvals');
 const { WaitingCards, jobRow } = require('./panel-waiting');
-const { HookAsked } = require('../core/hook-asked');
+const { HookAsked, TWIN_MS } = require('../core/hook-asked');
 const { DecidedCalls, BY } = require('../core/decided-calls');
 const { RequestGate } = require('../core/request-gate');
 const { locateTranscript } = require('../core/panel-follow');
@@ -129,8 +129,8 @@ class PanelCards {
     /** Opens the Familiar settings filtered to the approvals (a seam for tests). */
     this.openSettings = () => vscode.commands.executeCommand('workbench.action.openSettings', 'familiar.cards');
     this.keyAnswers = () => Boolean(answers && answers.enabled());
-    const files = terminalFiles || (configDir ? new SessionFiles(configDir) : undefined);
-    this.terminalCards = answers && files ? new TerminalCards({ files, records: answers.records, open: answers.open, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
+    const files = terminalFiles || (configDir ? new SessionFiles(configDir, { sleep: (ms) => life.sleep(ms) }) : undefined);
+    this.terminalCards = answers && files ? new TerminalCards({ held: (rec) => this.heldPrints(rec), files, records: answers.records, open: answers.open, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
     this.openCalls = answers && answers.open;
     /** What the hook was asked, every session's (the waiting cards tell the call the CLI's dialog is about from the calls that run). */
     this.asked = new HookAsked();
@@ -138,7 +138,7 @@ class PanelCards {
     /** Holds a request until it is clear that nobody else decides it, and watches it while it waits; undefined: every request is a card at once. */
     this.gate = evidence ? new RequestGate({ evidence, life, onOpen: (found) => this.route(found), onDecided: (found, seen) => this.onDecided(found, seen) }) : undefined;
     this.waiting = answers ? new WaitingCards({
-      ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request),
+      ...answers, life, now, held: (rec) => this.heldPrints(rec), push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request),
       evidence: (rec) => ({ covered: this.watchAll === 'on' || rec.covered === true, asked: this.asked.of(rec.sessionId) }),
     }) : undefined;
     // Among several open calls a key that grants needs every other call settled by the hook, by tool_use id (answer-gateway.js, review KR-1).
@@ -517,8 +517,6 @@ class PanelCards {
         rec.checking = undefined;
       });
     }
-    // A request that is held is not drawn from the listing either: it becomes the hook's card, or none.
-    if (this.gate && this.gate.heldOf(rec.sessionId).length) return;
     if (this.waiting && rows) this.waiting.consider(rec, rows);
     if (this.terminalCards && this.now() - (rec.terminalLookAt || 0) >= TERMINAL_LOOK_MS) {
       rec.terminalLookAt = this.now();
@@ -696,9 +694,12 @@ class PanelCards {
     return true;
   }
 
-  /** Twin of a request: the same tool with the same input already waiting in this tab (the hook runs twice for a session that has both the user-scope hook and its own settings file). */
+  /**
+   * Twin of a request: the same tool with the same input, asked at the same moment, already waiting in this tab (the hook runs twice for a session
+   * that has both the user-scope hook and its own settings file). An equal request asked later is about another call and has its own card.
+   */
   twinOf(rec, item) {
-    return rec.store.pending().find((c) => c.source !== 'waiting' && c.id !== item.id && c.state === 'pending' && c.toolName === item.toolName && c.inputDigest === item.inputDigest
+    return rec.store.pending().find((c) => c.source !== 'waiting' && c.id !== item.id && c.state === 'pending' && Math.abs(c.t - item.t) <= TWIN_MS && c.toolName === item.toolName && c.inputDigest === item.inputDigest
       && c.request.agentId === item.request.agentId && c.request.cwd === item.request.cwd);
   }
 
@@ -813,9 +814,15 @@ class PanelCards {
     }
   }
 
-  /** The turn of a thread ended while a request of it was held: nobody can answer it any more, so it never becomes a card. */
-  dropHeld(rec, { agent, t }) {
-    if (!this.gate) return;
+  /** The fingerprints of the calls of `rec`'s session whose request is held. O(held requests). */
+  heldPrints(rec) {
+    const held = this.gate ? this.gate.heldOf(rec.sessionId) : [];
+    return new Set(held.map(({ id }) => (this.asked.get(id) || {}).fingerprint));
+  }
+
+  /** The turn of a thread ended while a request of it was held: nobody can answer it any more, so it never becomes a card. A denial ends one call, not the turn. */
+  dropHeld(rec, { ev, agent, t }) {
+    if (!this.gate || TURN_ENDS[ev] !== 'stopped') return;
     for (const { id, request } of this.gate.heldOf(rec.sessionId)) {
       // An end that is read late may be of the turn before the request.
       if (request.agentId !== agent || (t !== undefined && card.idMs(id) > t / 1e6)) continue;

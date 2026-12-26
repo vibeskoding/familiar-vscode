@@ -56,11 +56,10 @@ const SCAN_MS = 5000;
 const STEADY_MS = 800;
 /** A session whose requests are answered one after the other says `waiting` anew each time: after this many looks it counts as waiting. */
 const STEADY_LOOKS = 3;
-const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 class SessionFiles {
-  /** `configDir` is the CLI's config folder. Test seams: `isAlive(pid)`, `fsImpl`, `now`, `scanMs`, `sleep`. */
-  constructor(configDir, { isAlive = alive, fsImpl = fs, now = Date.now, scanMs = SCAN_MS, sleep = pause } = {}) {
+  /** `configDir` is the CLI's config folder. Test seams: `isAlive(pid)`, `fsImpl`, `now`, `scanMs`. `sleep(ms)` is the caller's `life.sleep`; without it a wait counts at once. */
+  constructor(configDir, { isAlive = alive, fsImpl = fs, now = Date.now, scanMs = SCAN_MS, sleep } = {}) {
     this.sleep = sleep;
     this.dir = path.join(configDir, 'sessions');
     this.isAlive = isAlive;
@@ -156,10 +155,10 @@ class SessionFiles {
     return answer;
   }
 
-  /** The parsed file `name` once a wait it tells of is STEADY_MS old, or what it says instead by then. At most STEADY_LOOKS pauses of STEADY_MS. */
-  async steady(name) {
+  /** The parsed file `name` once a wait it tells of is STEADY_MS old, or what it says instead by then. At most `looks` pauses of STEADY_MS. */
+  async steady(name, looks = STEADY_LOOKS) {
     let file = await this.read(name);
-    for (let looks = 0; looks < STEADY_LOOKS && file && file.status === 'waiting'; looks += 1) {
+    for (let look = 0; this.sleep && look < looks && file && file.status === 'waiting'; look += 1) {
       const left = file.since === undefined ? 0 : file.since + STEADY_MS - this.now();
       if (left <= 0) break;
       await this.sleep(Math.min(left, STEADY_MS));

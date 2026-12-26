@@ -9,13 +9,15 @@ const { fingerprint } = require('./pending-call');
 const { idMs } = require('./card-model');
 
 const MAX_ASKED = 512;
+/** Two hooks of ONE prompt start this close together. */
+const TWIN_MS = 100;
 const OUTCOMES = Object.freeze({ open: 'open', decided: 'decided', undecided: 'undecided' });
 
 class HookAsked {
   constructor({ max = MAX_ASKED, now = Date.now } = {}) {
     this.max = max;
     this.now = now;
-    /** Request id to `{ sessionId, fingerprint, agentId?, since, toolUseId?, outcome, settledAt?, callId? }`, oldest first. */
+    /** Request id to `{ sessionId, fingerprint, command?, agentId?, since, toolUseId?, outcome, settledAt?, callId? }`, oldest first; `command` is the hash of a Bash command. */
     this.byId = new Map();
   }
 
@@ -25,6 +27,7 @@ class HookAsked {
     if (this.byId.has(id)) return;
     const record = { sessionId: request.sessionId.toLowerCase(), fingerprint: fingerprint(request.toolName, request.toolInput || {}), agentId: request.agentId, since: idMs(id), outcome: OUTCOMES.open };
     if (typeof request.toolUseId === 'string') record.toolUseId = request.toolUseId;
+    if (request.toolName === 'Bash') record.command = fingerprint('Bash', { command: (request.toolInput || {}).command });
     this.byId.set(id, record);
     if (this.byId.size > this.max) this.evict();
   }
@@ -59,11 +62,42 @@ class HookAsked {
     return this.byId.get(id);
   }
 
-  /** The other requests of the same session with the same tool and input, oldest first. O(kept). */
-  alike(id) {
-    const own = this.byId.get(id);
-    if (!own) return [];
-    return this.recordsOf(own.sessionId).filter((r) => r !== own && r.fingerprint === own.fingerprint);
+  /**
+   * `records` as prompts, oldest first: the requests of one thread with the same tool and input that started within TWIN_MS are the hooks of one prompt,
+   * `{ since, hooks, agentId, fingerprint, records, callId?, settledAt? }`. O(n log n).
+   */
+  prompts(records) {
+    const out = [];
+    const latest = new Map();
+    for (const record of [...records].sort((a, b) => a.since - b.since)) {
+      const key = `${record.agentId || ''} ${record.fingerprint}`;
+      let prompt = latest.get(key);
+      if (!prompt || record.since - prompt.since > TWIN_MS) {
+        prompt = { since: record.since, hooks: 0, agentId: record.agentId, fingerprint: record.fingerprint, records: new Set() };
+        out.push(prompt);
+        latest.set(key, prompt);
+      }
+      prompt.hooks += 1;
+      prompt.records.add(record);
+      if (prompt.callId === undefined) prompt.callId = record.callId;
+      if (prompt.settledAt === undefined) prompt.settledAt = record.settledAt;
+    }
+    return out;
+  }
+
+  /** `{ own, prompts }`: the prompts of request `id`'s thread with its tool and input, and its own among them; undefined for an unknown request. */
+  promptsOf(id) {
+    const record = this.byId.get(id);
+    if (!record) return undefined;
+    const prompts = this.prompts(this.recordsOf(record.sessionId).filter((r) => r.fingerprint === record.fingerprint && r.agentId === record.agentId));
+    return { own: prompts.find((p) => p.records.has(record)), prompts };
+  }
+
+  /** The other prompts of the session, any thread, that ask to run request `id`'s Bash command, whatever else their input says. */
+  sameCommand(id) {
+    const record = this.byId.get(id);
+    if (!record || !record.command) return [];
+    return this.prompts(this.recordsOf(record.sessionId).filter((r) => r.command === record.command)).filter((p) => !p.records.has(record));
   }
 
   /** The records of `sessionId`, oldest first. O(kept). */
@@ -106,4 +140,4 @@ function likelyAsking(calls, asked) {
   });
 }
 
-module.exports = { HookAsked, likelyAsking, OUTCOMES, MAX_ASKED };
+module.exports = { HookAsked, likelyAsking, OUTCOMES, MAX_ASKED, TWIN_MS };

@@ -66,9 +66,9 @@ async function readJobState(configDir, id, { cachedMtimeMs } = {}) {
 class AgentsSource {
   /**
    * `claudePath` is a function returning the program; `table` a host.ProcessTable (one per extension); `windows` a
-   * function (sync or async) returning the other windows' `{ pid, startKey }` heartbeats (windows.WindowRegistry.others).
+   * function (sync or async) returning the other windows' `{ pid, startKey }` heartbeats (windows.WindowRegistry.others); `sleep(ms)` is `life.sleep`.
    */
-  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run, windows, clock = Date.now } = {}) {
+  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run, windows, clock = Date.now, sleep } = {}) {
     this.claudePath = claudePath;
     this.table = table;
     this.configDir = configDir;
@@ -83,7 +83,7 @@ class AgentsSource {
     this.forks = new Map();
     this.copies = new CopyFinder();
     this.flight = new SingleFlight();
-    this.sessionFiles = new SessionFiles(configDir);
+    this.sessionFiles = new SessionFiles(configDir, { sleep });
   }
 
   /**
@@ -159,11 +159,12 @@ class AgentsSource {
 
   /**
    * `s` without a wait that is over: the listing says `waiting` also for the moment in which another hook answers a request, and nobody needs to
-   * look at that. Only the CLI's own file of the same session and process takes a wait away (terminal-waiting.js). One small read per waiting row.
+   * look at that. Only the CLI's own file of the same session and process takes a wait away (terminal-waiting.js). One small read per waiting row, and one pause
+   * of at most STEADY_MS for all of them together when a wait is that new.
    */
   async withSteadyWait(s) {
     if (s.status !== 'waiting' || !model.hasPid(s) || typeof s.sessionId !== 'string') return s;
-    const file = await this.sessionFiles.steady(`${s.pid}.json`);
+    const file = await this.sessionFiles.steady(`${s.pid}.json`, 1);
     if (!file || file.sessionId !== s.sessionId.toLowerCase() || !file.status || file.status === 'waiting') return s;
     const { waitingFor, ...row } = s;
     return { ...row, status: file.status, ...(s.state === 'blocked' ? { state: 'working' } : {}) };

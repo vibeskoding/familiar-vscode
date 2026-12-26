@@ -44,6 +44,9 @@ function summarise(head, tail) {
     record.attachment = { type: 'queued_command', commandMode: mode ? mode[1] : 'prompt', prompt: prompt ? decode(prompt[1]) : '' };
     return record;
   }
+  // A tool result names its call before its content (the CLI's usual order); one that names it after cannot be told from its two ends.
+  const result = /"content":\[\{(?:"type":"tool_result",)?"tool_use_id":"([A-Za-z0-9_-]{1,128})"/.exec(head);
+  if (result) record.resultOf = result[1];
   const string = /"content":"((?:[^"\\]|\\.)*)/.exec(head);
   const block = /"content":\[\{"type":"(\w+)"/.exec(head);
   if (record.type === 'user' || record.type === 'assistant') {

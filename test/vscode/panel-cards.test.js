@@ -17,6 +17,8 @@ const KEYS = spoolAuth.generateKeys();
 const fake = installFake(createFake({}));
 const { PanelCards, SEND_TIMEOUT_MS, GONE_GRACE_MS } = require('../../src/vscode/panel-cards');
 const { Router } = require('../../src/vscode/panel-router');
+const { HOLD_MS, HOLD_STEP_MS, WATCH_MS, NUDGE_MS } = require('../../src/core/request-gate');
+const { transcriptOf } = require('../../src/core/sources');
 const { NO_APPROVAL_HOOK } = require('../core/helpers');
 
 /** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
@@ -67,7 +69,7 @@ class FakeLife {
 }
 
 /** A card host whose start-up work (sweep, hook programs, spool listening) is awaited by `sim.ready()`; tests await it once before using the spool. */
-function setup({ storage = true, sessionId = SID, draftId, keys = KEYS } = {}) {
+function setup({ storage = true, sessionId = SID, draftId, keys = KEYS, configDir } = {}) {
   const storageDir = h.tempDir('test-cards-');
   const life = new FakeLife();
   const posted = [];
@@ -79,7 +81,7 @@ function setup({ storage = true, sessionId = SID, draftId, keys = KEYS } = {}) {
     entries, post: (entry, message) => posted.push(message), fire: (e) => events.push(e), onEmit: (l) => { listeners.push(l); return { dispose() { listeners.splice(listeners.indexOf(l), 1); } }; },
   };
   const cards = new PanelCards({
-    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys, life,
+    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys, life, configDir,
     openTerminal: (id) => calls.terminal.push(id), openPlan: (md) => calls.plan.push(md), openText: (text) => calls.text.push(text), spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
   });
   const router = new Router();
@@ -1043,5 +1045,152 @@ hookTest('sessionSettings: a session names the link, so it survives an editor up
   assert.ok((await blocking()).includes(path.join(sim.cards.binDir, 'familiar-editor')));
   sim.cards.programRisk = async () => 'temp';
   assert.ok((await blocking()).includes(process.execPath));
+  sim.dispose();
+});
+
+// ---------- a request that was decided elsewhere (request-gate.js, decided-calls.js), over a real transcript ----------
+
+/** A card host with a CLI config folder: the transcript of the session, and the looks of the gate driven by hand. */
+async function gated(options = {}) {
+  const configDir = h.tempDir('test-cards-config-');
+  const file = transcriptOf(SID, CWD, configDir);
+  if (options.transcript !== false) h.writeJsonl(file, []);
+  const sim = setup({ configDir, ...options });
+  await sim.start();
+  const at = (ms = Date.now()) => new Date(ms).toISOString();
+  const write = (...records) => fs.appendFileSync(file, records.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  const calls = {
+    use: (id, command) => write({ type: 'assistant', timestamp: at(), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } }),
+    started: (id, command) => write({ type: 'call-started', timestamp: at(), toolUseId: id, name: 'Bash', input: { command } }),
+    allowed: (id) => write({ type: 'attachment', timestamp: at(), attachment: { type: 'hook_permission_decision', decision: 'allow', toolUseID: id, hookEvent: 'PermissionRequest' } }),
+  };
+  const looked = async () => {
+    for (const end = Date.now() + 5000; [...sim.cards.gate.requests.values()].some((e) => e.looking);) {
+      assert.ok(Date.now() < end, 'a look ends');
+      await settle();
+    }
+    await settle();
+  };
+  const tick = async (ms) => { sim.life.fire(ms); await looked(); };
+  const cancelled = async (id) => {
+    for (const end = Date.now() + 2000; !fs.existsSync(sim.paths.cancel(id));) {
+      if (Date.now() > end) return false;
+      await settle();
+    }
+    return true;
+  };
+  return { sim, calls, tick, looked, cancelled, shown: () => sim.posted.filter((m) => m.type === 'card.upsert').length };
+}
+
+hookTest('DECIDED ELSEWHERE: a request another hook allowed gives no card, no badge, no event, and its waiting hook is cancelled', async () => {
+  const { sim, calls, tick, looked, cancelled, shown } = await gated();
+  const marks = [];
+  sim.cards.panels.mark = (entry, source, on) => marks.push(on);
+  calls.use('c1', 'npm test');
+  const id = await sim.request('Bash', { command: 'npm test' });
+  calls.started('c1', 'npm test');
+  calls.allowed('c1');
+  await looked();
+  await tick(HOLD_STEP_MS);
+  assert.equal(await cancelled(id), true);
+  await tick(HOLD_MS);
+  assert.equal(shown(), 0);
+  assert.equal(marks.includes(true), false);
+  assert.equal(sim.events.some((e) => e.type === cardProtocol.EVENTS.cardPending), false);
+  assert.equal(sim.cards.gate.requests.size, 0);
+  sim.dispose();
+});
+
+hookTest('DECIDED ELSEWHERE: a dialog that is really open is acknowledged at once, shown after the hold, and can be answered', async () => {
+  const { sim, calls, tick, looked, shown } = await gated();
+  calls.use('c1', 'npm test');
+  const id = await sim.request('Bash', { command: 'npm test' });
+  await looked();
+  assert.equal(shown(), 0, 'held');
+  for (const end = Date.now() + 2000; !fs.existsSync(sim.paths.ack(id));) { assert.ok(Date.now() < end, 'acknowledged while held'); await settle(); }
+  await tick(HOLD_MS);
+  assert.equal(sim.last(id).state, 'pending');
+  await sim.send('card.answer', { id, choice: 'once' });
+  assert.equal(sim.dec(id).behavior, 'allow');
+  // The CLI records our own decision like any other hook's: the card on its way stays ours.
+  calls.allowed('c1');
+  await tick(WATCH_MS);
+  await sim.consume(id);
+  assert.equal(sim.last(id).state, 'answered');
+  assert.equal(sim.cards.gate.requests.size, 0);
+  sim.dispose();
+});
+
+hookTest('DECIDED ELSEWHERE: a card already shown goes without a row when a hook decides late, and reads answered in the terminal when a person did', async () => {
+  for (const [record, expected] of [['allowed', undefined], ['started', 'elsewhere']]) {
+    const { sim, calls, tick, looked, cancelled } = await gated();
+    calls.use('c1', 'npm test');
+    const id = await sim.request('Bash', { command: 'npm test' });
+    await looked();
+    await tick(HOLD_MS);
+    await tick(HOLD_STEP_MS);
+    assert.equal(sim.rec.store.pendingCount(), 1);
+    calls[record]('c1', 'npm test');
+    await tick(WATCH_MS);
+    assert.equal(sim.rec.store.pendingCount(), 0);
+    assert.equal((sim.rec.store.get(id) || {}).state, expected);
+    assert.equal(sim.posted.some((m) => m.type === 'card.remove' && m.id === id), expected === undefined);
+    assert.equal(await cancelled(id), true);
+    sim.dispose();
+  }
+});
+
+hookTest('DECIDED ELSEWHERE: with no transcript to read the card shows at once', async () => {
+  const { sim, looked } = await gated({ transcript: false });
+  const id = await sim.request('Bash', { command: 'npm test' });
+  await looked();
+  assert.equal(sim.last(id).state, 'pending');
+  sim.dispose();
+});
+
+hookTest('DECIDED ELSEWHERE: a request with no tab is taken away too, so a tab that opens later shows nothing', async () => {
+  const { sim, calls, tick, cancelled } = await gated({ sessionId: OTHER_SID });
+  calls.use('c1', 'npm test');
+  const id = await sim.request('Bash', { command: 'npm test' });
+  await tick(HOLD_MS);
+  assert.equal(sim.cards.unclaimed.size, 1);
+  calls.started('c1', 'npm test');
+  await tick(WATCH_MS);
+  assert.equal(sim.cards.unclaimed.size, 0);
+  assert.equal(await cancelled(id), true);
+  sim.dispose();
+});
+
+hookTest('DECIDED ELSEWHERE: the end of ANOTHER call of the same tool does not take an open card away; the end of its own does', async () => {
+  const { sim, calls, tick, looked } = await gated();
+  calls.use('c1', 'npm test');
+  const id = await sim.request('Bash', { command: 'npm test' });
+  await looked();
+  await tick(HOLD_MS);
+  calls.use('c2', 'ls');
+  calls.started('c2', 'ls');
+  await sim.event('PostToolUse', { tool: 'Bash' });
+  await tick(NUDGE_MS);
+  assert.equal(sim.last(id).state, 'pending');
+  calls.started('c1', 'npm test');
+  await sim.event('PostToolUse', { tool: 'Bash' });
+  await tick(NUDGE_MS);
+  assert.equal(sim.last(id).state, 'elsewhere');
+  sim.dispose();
+});
+
+hookTest('DECIDED ELSEWHERE: a turn that ends while a request is held leaves no card', async () => {
+  const { sim, tick, looked, cancelled, shown } = await gated();
+  const id = await sim.request('Bash', { command: 'npm test' });
+  await looked();
+  await sim.event('Interrupt');
+  await tick(HOLD_MS);
+  assert.equal(shown(), 0);
+  assert.equal(await cancelled(id), true);
+  const next = await sim.request('Bash', { command: 'npm run lint' });
+  await looked();
+  await sim.event('Stop', { t: (Date.now() - 60000) * 1e6 });
+  await tick(HOLD_MS);
+  assert.equal(sim.last(next).state, 'pending', 'an end from before the request does not hide it');
   sim.dispose();
 });

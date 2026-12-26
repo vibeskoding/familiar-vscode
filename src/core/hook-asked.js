@@ -6,14 +6,16 @@
 // earlier call or a record that was pushed out make it ambiguous). A request that carries the call's `tool_use_id` is evidence about that call
 // alone; one without it is matched by tool and input, which identical calls share. Bounded: at most MAX_ASKED requests, decided ones go first.
 const { fingerprint } = require('./pending-call');
+const { idMs } = require('./card-model');
 
 const MAX_ASKED = 512;
 const OUTCOMES = Object.freeze({ open: 'open', decided: 'decided', undecided: 'undecided' });
 
 class HookAsked {
-  constructor({ max = MAX_ASKED } = {}) {
+  constructor({ max = MAX_ASKED, now = Date.now } = {}) {
     this.max = max;
-    /** Request id to `{ sessionId, fingerprint, toolUseId?, outcome }`, oldest first. */
+    this.now = now;
+    /** Request id to `{ sessionId, fingerprint, agentId?, since, toolUseId?, outcome, settledAt?, callId? }`, oldest first. */
     this.byId = new Map();
   }
 
@@ -21,7 +23,7 @@ class HookAsked {
   asked(id, request) {
     if (typeof id !== 'string' || !request || typeof request.sessionId !== 'string' || typeof request.toolName !== 'string') return;
     if (this.byId.has(id)) return;
-    const record = { sessionId: request.sessionId.toLowerCase(), fingerprint: fingerprint(request.toolName, request.toolInput || {}), outcome: OUTCOMES.open };
+    const record = { sessionId: request.sessionId.toLowerCase(), fingerprint: fingerprint(request.toolName, request.toolInput || {}), agentId: request.agentId, since: idMs(id), outcome: OUTCOMES.open };
     if (typeof request.toolUseId === 'string') record.toolUseId = request.toolUseId;
     this.byId.set(id, record);
     if (this.byId.size > this.max) this.evict();
@@ -41,7 +43,27 @@ class HookAsked {
   /** The hook of request `id` ended for `reason` (`decided`, `timeout`, `cancelled`, ...). */
   ended(id, reason) {
     const found = this.byId.get(id);
-    if (found) found.outcome = reason === 'decided' ? OUTCOMES.decided : OUTCOMES.undecided;
+    // A hook we cancelled because its call was decided elsewhere ends "cancelled": what decided the call still stands.
+    if (!found || found.outcome === OUTCOMES.decided) return;
+    if (reason === 'decided') this.settle(id);
+    else found.outcome = OUTCOMES.undecided;
+  }
+
+  /** Request `id` was decided: through its hook, or elsewhere, and then `callId` is the call it was about when the evidence named one (decided-calls.js). */
+  settle(id, callId) {
+    const found = this.byId.get(id);
+    if (found) Object.assign(found, { outcome: OUTCOMES.decided, settledAt: this.now(), callId });
+  }
+
+  get(id) {
+    return this.byId.get(id);
+  }
+
+  /** The other requests of the same session with the same tool and input, oldest first. O(kept). */
+  alike(id) {
+    const own = this.byId.get(id);
+    if (!own) return [];
+    return this.recordsOf(own.sessionId).filter((r) => r !== own && r.fingerprint === own.fingerprint);
   }
 
   /** The records of `sessionId`, oldest first. O(kept). */

@@ -35,7 +35,9 @@ function parseSessionFile(text, name) {
   if (value.pid !== undefined && value.pid !== pid) return undefined;
   if (typeof value.sessionId !== 'string' || !SESSION_ID.test(value.sessionId)) return undefined;
   const text1 = (v) => (typeof v === 'string' ? v : '');
-  return { pid, sessionId: value.sessionId.toLowerCase(), status: text1(value.status), waitingFor: text1(value.waitingFor), kind: text1(value.kind), entrypoint: text1(value.entrypoint) };
+  const file = { pid, sessionId: value.sessionId.toLowerCase(), status: text1(value.status), waitingFor: text1(value.waitingFor), kind: text1(value.kind), entrypoint: text1(value.entrypoint) };
+  if (Number.isFinite(value.statusUpdatedAt)) file.since = value.statusUpdatedAt;
+  return file;
 }
 
 /** `permission` or `question` when the file says the session waits for that, else undefined. Uses the same words as the listing (waiting-hint.js). */
@@ -47,10 +49,19 @@ function situationOf(file) {
 
 /** The folder is listed (and every file stat-ed) at most this often, however many tabs ask; in between only the files already known for the asked session are looked at. */
 const SCAN_MS = 5000;
+/**
+ * A session says `waiting` from the moment its hooks are asked, also when one of them answers at once (measured on CLI 2.1.357: `busy` again after
+ * 50 to 600 ms). So a wait counts only once it is this old; a file that does not say when its status changed counts at once.
+ */
+const STEADY_MS = 800;
+/** A session whose requests are answered one after the other says `waiting` anew each time: after this many looks it counts as waiting. */
+const STEADY_LOOKS = 3;
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 class SessionFiles {
-  /** `configDir` is the CLI's config folder. Test seams: `isAlive(pid)`, `fsImpl`, `now`, `scanMs`. */
-  constructor(configDir, { isAlive = alive, fsImpl = fs, now = Date.now, scanMs = SCAN_MS } = {}) {
+  /** `configDir` is the CLI's config folder. Test seams: `isAlive(pid)`, `fsImpl`, `now`, `scanMs`, `sleep`. */
+  constructor(configDir, { isAlive = alive, fsImpl = fs, now = Date.now, scanMs = SCAN_MS, sleep = pause } = {}) {
+    this.sleep = sleep;
     this.dir = path.join(configDir, 'sessions');
     this.isAlive = isAlive;
     this.fs = fsImpl;
@@ -145,14 +156,31 @@ class SessionFiles {
     return answer;
   }
 
-  /** The session files of `sessionId` whose process runs. */
-  async liveFilesOf(sessionId) {
+  /** The parsed file `name` once a wait it tells of is STEADY_MS old, or what it says instead by then. At most STEADY_LOOKS pauses of STEADY_MS. */
+  async steady(name) {
+    let file = await this.read(name);
+    for (let looks = 0; looks < STEADY_LOOKS && file && file.status === 'waiting'; looks += 1) {
+      const left = file.since === undefined ? 0 : file.since + STEADY_MS - this.now();
+      if (left <= 0) break;
+      await this.sleep(Math.min(left, STEADY_MS));
+      file = await this.read(name);
+    }
+    return file;
+  }
+
+  /** The session files of `sessionId` whose process runs, as they read now. */
+  filesOf(sessionId) {
+    return this.liveFilesOf(sessionId, (name) => this.read(name));
+  }
+
+  /** The session files of `sessionId` whose process runs, read with `look` (by default a wait must be steady). */
+  async liveFilesOf(sessionId, look = (name) => this.steady(name)) {
     if (typeof sessionId !== 'string') return [];
     const wanted = sessionId.toLowerCase();
     await this.scan();
     const files = [];
     for (const name of [...(this.index.get(wanted) || [])]) {
-      const file = await this.read(name);
+      const file = await look(name);
       if (file && file.sessionId === wanted && this.isAlive(file.pid)) files.push(file);
     }
     return files;
@@ -173,4 +201,4 @@ class SessionFiles {
   }
 }
 
-module.exports = { SCAN_MS, MAX_FILES, MAX_FILE_BYTES, parseSessionFile, situationOf, SessionFiles };
+module.exports = { SCAN_MS, STEADY_MS, MAX_FILES, MAX_FILE_BYTES, parseSessionFile, situationOf, SessionFiles };

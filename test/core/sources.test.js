@@ -182,6 +182,29 @@ test('AgentsSource: a row that waits shows the job\'s open question even when it
   assert.equal((await src.list())[0].summary, 'Which database?', 'status waiting also counts as waiting');
 });
 
+test('AgentsSource: a wait that is over by the CLI\'s own session file is not listed as waiting; any doubt leaves the row', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const pid = h.fakePid(3);
+  const sessionId = '11111111-1111-4111-8111-111111111111';
+  const row = { kind: 'background', id: 'aaaaaaaa', cwd, pid, sessionId, state: 'blocked', status: 'waiting', waitingFor: 'permission prompt' };
+  const file = path.join(cfg, 'sessions', `${pid}.json`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const listed = async (body) => {
+    if (body) fs.writeFileSync(file, JSON.stringify({ pid, sessionId, ...body }));
+    else fs.rmSync(file, { force: true });
+    const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner: async () => JSON.stringify([row]) });
+    const [s] = await src.list();
+    return [s.status, s.waitingFor, s.state];
+  };
+  const same = ['waiting', 'permission prompt', 'blocked'];
+  assert.deepEqual(await listed({ status: 'busy' }), ['busy', undefined, 'working']);
+  assert.deepEqual(await listed({ status: 'waiting', waitingFor: 'permission prompt', statusUpdatedAt: 1 }), same, 'it waits');
+  assert.deepEqual(await listed({ status: 'busy', sessionId: '22222222-2222-4222-8222-222222222222' }), same, 'another session');
+  assert.deepEqual(await listed({}), same, 'no status');
+  assert.deepEqual(await listed(undefined), same, 'no file');
+});
+
 test('AgentsSource: caches are pruned to the current listing and re-read only when the file changed', async () => {
   const cfg = h.tempDir();
   const cwd = path.join(h.REPO, 'work', 'repo');

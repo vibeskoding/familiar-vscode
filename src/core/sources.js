@@ -10,6 +10,7 @@ const { forkParentsIn } = require('./projects');
 const { CopyFinder, firstMessageOf } = require('./forks');
 const { SingleFlight } = require('./util');
 const { countPending } = require('./work-scan');
+const { SessionFiles } = require('./terminal-waiting');
 
 const TAIL_BYTES = 262144;
 
@@ -82,6 +83,7 @@ class AgentsSource {
     this.forks = new Map();
     this.copies = new CopyFinder();
     this.flight = new SingleFlight();
+    this.sessionFiles = new SessionFiles(configDir);
   }
 
   /**
@@ -140,9 +142,10 @@ class AgentsSource {
   }
 
   async listNow(startedAt = this.clock()) {
-    const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
+    const listed = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
     // The listing is as old as the CLI's answer: the process snapshot and the reads after it (seconds on Windows) must not make it look younger.
     const answeredAt = this.clock();
+    const raw = await Promise.all(listed.map((s) => this.withSteadyWait(s)));
     const [{ table, failed }, others] = await Promise.all([this.snapshotOf(raw), this.otherWindows()]);
     // A process query that failed leaves every row without its panel marks, which reads as "open in no panel": say that it is unknown.
     const marked = raw.map((s) => (failed ? { ...this.mark(s, table, others), panelUnknown: true } : this.mark(s, table, others)));
@@ -152,6 +155,18 @@ class AgentsSource {
     this.forgetForksNotIn(result);
     this.last = { at: answeredAt, startedAt, rows: result };
     return result;
+  }
+
+  /**
+   * `s` without a wait that is over: the listing says `waiting` also for the moment in which another hook answers a request, and nobody needs to
+   * look at that. Only the CLI's own file of the same session and process takes a wait away (terminal-waiting.js). One small read per waiting row.
+   */
+  async withSteadyWait(s) {
+    if (s.status !== 'waiting' || !model.hasPid(s) || typeof s.sessionId !== 'string') return s;
+    const file = await this.sessionFiles.steady(`${s.pid}.json`);
+    if (!file || file.sessionId !== s.sessionId.toLowerCase() || !file.status || file.status === 'waiting') return s;
+    const { waitingFor, ...row } = s;
+    return { ...row, status: file.status, ...(s.state === 'blocked' ? { state: 'working' } : {}) };
   }
 
   /** Map pid -> startKey of the other windows' extension hosts; empty when none are given or they cannot be read. */

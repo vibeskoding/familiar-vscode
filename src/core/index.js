@@ -92,6 +92,8 @@ module.exports = {
   'header-dir': require('./header-dir'),
   grouping: require('./grouping'),
   'hook-asked': require('./hook-asked'),
+  'decided-calls': require('./decided-calls'),
+  'request-gate': require('./request-gate'),
   'hook-program': require('./hook-program'),
   'hook-protocol': require('./hook-protocol'),
   'hook-settings': require('./hook-settings'),

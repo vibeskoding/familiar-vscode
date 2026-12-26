@@ -447,6 +447,13 @@ class CardStore {
     return moved;
   }
 
+  /** Card `id` was never a question for the user (another hook decided it): it leaves no row. Returns the card (state `dropped`), or undefined when it was closed already. */
+  drop(id) {
+    const moved = this.move(id, 'dropped');
+    if (moved) this.cards.delete(id);
+    return moved;
+  }
+
   gone(id) {
     return this.move(id, 'gone');
   }

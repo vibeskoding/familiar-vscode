@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Approval cards: a request that another PermissionRequest hook has already answered no longer shows a card, a badge, a "needs input" mark or a notification, also for sub-agents, and its waiting hook ends. A request that is really open shows its card 0.8 seconds after it is asked. A card also closes within about 2 seconds of an answer in the terminal when Watch all sessions is off, and the end of another call of the same tool no longer closes it.
+
 ## [2.1.2] - 2026-12-26
 
 The unsent draft survives walking and reusing the sent messages. 72 commands and 27 settings in total (unchanged since 2.0.1).

@@ -1,6 +1,6 @@
 'use strict';
-// The tab's "needs you" mark follows the CLI's per-session file at once (`<config>/sessions/<pid>.json`, core/terminal-waiting.js)
-// instead of waiting for the next listing poll (up to 5 s): the folder is watched while a chat tab is open. The listing stays the
+// The tab's "needs you" mark follows the CLI's per-session file at once (`<config>/sessions/<pid>.json`, core/terminal-waiting.js:
+// a wait counts once it is 0.8 s old, because another hook may answer it) instead of waiting for the next listing poll (up to 5 s): the folder is watched while a chat tab is open. The listing stays the
 // fallback when the folder cannot be watched or a session has no file.
 const fs = require('fs');
 const path = require('path');

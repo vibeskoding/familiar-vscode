@@ -6,8 +6,9 @@
 //   hook_permission_decision  attachment { toolUseID, decision }; in a sub-agent's file it is written only when the call ends
 //   tool_result               the call is over (answered, refused or run)
 //   a shell of the session    a sub-agent's Bash call that runs: a child process of the CLI whose text is `eval '<command>'`
-// The request carries no call id (this CLI; one that does is taken at its word), so a call is matched by tool and input, and call-owner.js tells
-// equal requests apart: an identical other call must never settle a request that still asks. The session's `busy` status is no evidence: a
+// The request carries no call id (this CLI; one that does is taken at its word), so a call is matched by tool and input, and an open
+// request is never settled by the evidence of an equal one: a call that ended before the request was asked is no evidence, and when more than one
+// equal call or request could explain what was seen, nothing is settled (`callOf`). The session's `busy` status is no evidence: a
 // background sub-agent's open request leaves it so. Whatever cannot be read, matched or told apart settles nothing: the card stays.
 // Cost of a look: O(appended bytes + records in the window of WINDOW_BYTES); for a sub-agent's Bash call also one `ps`, less often the longer the request is open (`psWait`).
 // Memory: one window per watched request, freed by `forget`.
@@ -16,13 +17,22 @@ const { blocksOf, fingerprint } = require('./pending-call');
 const { OpenCalls } = require('./open-calls');
 const { sideDirOf } = require('./agents-side');
 const { idMs } = require('./card-model');
-const { ownCall } = require('./call-owner');
+const { TWIN_MS } = require('./hook-asked');
 const { SessionFiles } = require('./terminal-waiting');
 const host = require('./host');
 
 /** The end of a transcript that is looked at: a request is about a call written a moment ago. */
 const WINDOW_BYTES = 262144;
-const PS_EVERY_MS = 400;
+/** Another hook of the same prompt decides at most this long before ours has started. */
+const EARLY_MS = 1000;
+/** Evidence that is not certain by itself waits this long: by then an equal request asked at the same time, or the end of an earlier call, is seen too. */
+const GRACE_MS = 300;
+/**
+ * Two requests that started together are two hooks of ONE prompt, or two equal calls. A call is written at most 0.6 s after it was made (measured), so
+ * when the file still shows one this long after it first did, they are one prompt.
+ */
+const TWIN_GRACE_MS = 800;
+const PS_EVERY_MS = GRACE_MS;
 const PS_MAX_WAIT_MS = 30000;
 /** The wait before the next `ps` for a request that is `age` old: half its age, so an open request costs O(log age) of them until the cap. */
 const psWait = (age) => Math.min(PS_MAX_WAIT_MS, Math.max(PS_EVERY_MS, age / 2));
@@ -30,6 +40,8 @@ const PS_TIMEOUT_MS = 2000;
 /** Our hook can start this much after the shell of its own call; `ps` gives an age in whole seconds, cut off. */
 const AGE_SLACK_MS = 1500;
 const PS_ROUNDING_MS = 1000;
+/** A shell starts at most this long after its request was settled. */
+const SHELL_START_MS = 500;
 const BY = Object.freeze({ hook: 'hook', person: 'person' });
 
 const msOf = (record) => (typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : NaN);
@@ -86,7 +98,7 @@ class DecidedCalls {
     this.run = run;
     this.now = now;
     this.open = new OpenCalls({ locate });
-    /** Request id to `{ tail, print, calls: Map(call id -> the call, or undefined when it is not like the request's), psAt }`. */
+    /** Request id to `{ tail, print, calls: Map(call id -> the call, or undefined when it is not like the request's), psAt, shellAt }`. */
     this.watched = new Map();
     this.processes = undefined;
   }
@@ -127,7 +139,7 @@ class DecidedCalls {
     }
     const call = calls.get(id);
     if (!call) return;
-    if (what === 'use') call.usedAt = at;
+    if (what === 'use') Object.assign(call, { usedAt: at, seenAt: call.seenAt === undefined ? this.now() : call.seenAt });
     else if (what === 'result') call.ended = at;
     else call.began = Math.min(at, call.began === undefined ? at : call.began);
     if (what === 'hook') call.hook = true;
@@ -138,12 +150,33 @@ class DecidedCalls {
     return [...calls.values()].filter(Boolean);
   }
 
-  /** The decided call request `id` is about, or undefined. */
+  /**
+   * The decided call request `id` is about, or undefined. A call may be the request's when it was made before the request was asked and had not ended
+   * by then; a request may explain a call by the same measure. Only one call that may be this request's, and no other request that may explain
+   * it, settles anything; in doubt the card stays. O(calls + kept requests).
+   */
   callOf(id, watch, request) {
     const calls = this.likeOf(watch);
     if (request.toolUseId !== undefined) return calls.find((call) => call.began !== undefined || call.ended !== undefined);
-    const asked = this.asked.promptsOf(id);
-    return asked && ownCall({ since: idMs(id), ...asked, calls });
+    const since = idMs(id);
+    const isTwin = (other) => Math.abs(other.since - since) <= TWIN_MS;
+    const others = this.asked.equalTo(id);
+    const taken = new Set(others.filter((other) => !isTwin(other)).map((other) => other.callId));
+    const mine = calls.filter((call) => !taken.has(call.id) && !(call.ended <= since) && !(call.usedAt > since) && !(call.began < since - EARLY_MS));
+    if (mine.length !== 1) return undefined;
+    const [call] = mine;
+    const decided = call.began === undefined ? call.ended : call.began;
+    if (decided === undefined) return undefined;
+    if (others.some(isTwin) && !this.alone(call)) return undefined;
+    const explains = (other) => other.callId === undefined && !isTwin(other) && !(call.usedAt > other.since) && !(call.ended <= other.since) && other.since - EARLY_MS <= decided;
+    if (others.some(explains)) return undefined;
+    const certain = call.usedAt !== undefined && decided >= since;
+    return certain || this.now() - Math.max(since, decided) >= GRACE_MS ? call : undefined;
+  }
+
+  /** True when no equal call made at the same time as `call` can still be missing from the file. */
+  alone(call) {
+    return call.seenAt !== undefined && this.now() - call.seenAt >= TWIN_GRACE_MS;
   }
 
   /** True once a call like the request's was seen in its file: the file then tells how it ends. */
@@ -154,8 +187,8 @@ class DecidedCalls {
 
   /**
    * True when the sub-agent's Bash call of request `id` runs now: a shell of the session's process that started after the request, with exactly
-   * its command. The shell does not say whose it is: with another request for the same command that was not settled well before this one, or a
-   * second open call like it, it proves nothing.
+   * its command. The shell does not say whose it is: with another request for the same command that was not settled well before this one, or without
+   * exactly one open call like it in the agent's file, it proves nothing. It counts when it is seen again GRACE_MS later: by then the request it may belong to is seen too.
    */
   async runs(id, watch, request) {
     const { command } = request.toolInput;
@@ -163,14 +196,28 @@ class DecidedCalls {
     const since = idMs(id);
     const now = this.now();
     if (now < watch.psAt) return false;
-    const rival = this.asked.sameCommand(id).some((prompt) => !(prompt.settledAt < since - AGE_SLACK_MS - PS_ROUNDING_MS));
-    if (rival || this.likeOf(watch).filter((call) => call.ended === undefined).length > 1) return false;
+    if (this.ambiguous(id, watch, since)) return false;
     const pids = new Set((await this.files.filesOf(request.sessionId)).map((file) => file.pid));
     if (!pids.size) return false;
     watch.psAt = now + psWait(now - since);
     const wanted = shellText(command);
     const { at, output } = await this.snapshot();
-    return childrenOf(output, pids).some((row) => row.age <= at - since + AGE_SLACK_MS && row.args.includes(wanted));
+    const seen = childrenOf(output, pids).some((row) => row.age <= at - since + AGE_SLACK_MS && row.args.includes(wanted));
+    if (!seen) watch.shellAt = undefined;
+    else {
+      if (watch.shellAt === undefined) watch.shellAt = at;
+      watch.psAt = at + GRACE_MS;
+    }
+    return seen && at - watch.shellAt >= GRACE_MS && !this.ambiguous(id, watch, since);
+  }
+
+  /** True when a shell with request `id`'s command could be another request's or another call's. */
+  ambiguous(id, watch, since) {
+    const own = this.asked.get(id);
+    const open = this.likeOf(watch).filter((call) => call.ended === undefined);
+    if (!own || open.length !== 1) return true;
+    const isTwin = (other) => other.agentId === own.agentId && other.fingerprint === own.fingerprint && Math.abs(other.since - since) <= TWIN_MS;
+    return this.asked.sameCommand(id).some((other) => (isTwin(other) ? !this.alone(open[0]) : !(other.settledAt < since - AGE_SLACK_MS - PS_ROUNDING_MS - SHELL_START_MS)));
   }
 
   /** The process list, shared by every request that looks within PS_EVERY_MS. */
@@ -189,4 +236,4 @@ class DecidedCalls {
   }
 }
 
-module.exports = { DecidedCalls, BY, psWait, shellText, ageMs, childrenOf };
+module.exports = { DecidedCalls, BY, EARLY_MS, GRACE_MS, TWIN_GRACE_MS, psWait, shellText, ageMs, childrenOf };

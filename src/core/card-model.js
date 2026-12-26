@@ -47,7 +47,7 @@ const lines = (value) => value.split(/\r\n|\r|\n/);
 const oneLine = (value, max) => text.cleanDisplay(visibleInputLine(value), max);
 
 /** Milliseconds since the epoch in a card id (the hook's start time). */
-const idMs = (id) => Math.floor(Number(id.split('-')[0]) / 1e6);
+const idMs = (id) => Number(id.split('-')[0].slice(0, -6));
 
 /** The questions of an AskUserQuestion request as `[{ question, header, multi, options: [{ label, description }] }]`, or undefined when they do not fit. */
 function normalizeQuestions(toolInput) {

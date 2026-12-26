@@ -4,10 +4,11 @@
 // (decided-calls.js) takes a request away; a look that fails, finds nothing or takes long opens it all the same after HOLD_MS.
 // Complexity: per watched request one look every HOLD_STEP_MS while held, then every WATCH_MS; memory O(watched requests). Every timer is
 // the caller's `life`'s and ends with the request.
-const { STEADY_MS } = require('./terminal-waiting');
-
-/** How long a request is held: 23 of 26 decisions that other hooks made on 2026-12-24 to 26 came within 0.6 s of the call. */
-const HOLD_MS = STEADY_MS;
+/**
+ * How long a request is held: 23 of 26 decisions that other hooks made on 2026-12-24 to 26 came within 0.6 s of the call, and
+ * evidence that is not certain by itself takes 0.3 s more.
+ */
+const HOLD_MS = 1000;
 const HOLD_STEP_MS = 100;
 const WATCH_MS = 2000;
 /** The result of a call is readable at most about 150 ms after the event that says the tool ended. */

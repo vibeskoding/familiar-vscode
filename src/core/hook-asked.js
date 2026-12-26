@@ -62,42 +62,16 @@ class HookAsked {
     return this.byId.get(id);
   }
 
-  /**
-   * `records` as prompts, oldest first: the requests of one thread with the same tool and input that started within TWIN_MS are the hooks of one prompt,
-   * `{ since, hooks, agentId, fingerprint, records, callId?, settledAt? }`. O(n log n).
-   */
-  prompts(records) {
-    const out = [];
-    const latest = new Map();
-    for (const record of [...records].sort((a, b) => a.since - b.since)) {
-      const key = `${record.agentId || ''} ${record.fingerprint}`;
-      let prompt = latest.get(key);
-      if (!prompt || record.since - prompt.since > TWIN_MS) {
-        prompt = { since: record.since, hooks: 0, agentId: record.agentId, fingerprint: record.fingerprint, records: new Set() };
-        out.push(prompt);
-        latest.set(key, prompt);
-      }
-      prompt.hooks += 1;
-      prompt.records.add(record);
-      if (prompt.callId === undefined) prompt.callId = record.callId;
-      if (prompt.settledAt === undefined) prompt.settledAt = record.settledAt;
-    }
-    return out;
+  /** The other requests of the same thread with the same tool and input. O(kept). */
+  equalTo(id) {
+    const own = this.byId.get(id);
+    return own ? this.recordsOf(own.sessionId).filter((r) => r !== own && r.agentId === own.agentId && r.fingerprint === own.fingerprint) : [];
   }
 
-  /** `{ own, prompts }`: the prompts of request `id`'s thread with its tool and input, and its own among them; undefined for an unknown request. */
-  promptsOf(id) {
-    const record = this.byId.get(id);
-    if (!record) return undefined;
-    const prompts = this.prompts(this.recordsOf(record.sessionId).filter((r) => r.fingerprint === record.fingerprint && r.agentId === record.agentId));
-    return { own: prompts.find((p) => p.records.has(record)), prompts };
-  }
-
-  /** The other prompts of the session, any thread, that ask to run request `id`'s Bash command, whatever else their input says. */
+  /** The other requests of the session, any thread, that ask to run request `id`'s Bash command, whatever else their input says. O(kept). */
   sameCommand(id) {
-    const record = this.byId.get(id);
-    if (!record || !record.command) return [];
-    return this.prompts(this.recordsOf(record.sessionId).filter((r) => r.command === record.command)).filter((p) => !p.records.has(record));
+    const own = this.byId.get(id);
+    return own && own.command ? this.recordsOf(own.sessionId).filter((r) => r !== own && r.command === own.command) : [];
   }
 
   /** The records of `sessionId`, oldest first. O(kept). */

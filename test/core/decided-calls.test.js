@@ -7,8 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const h = require('./helpers');
 const { HookAsked, TWIN_MS } = require('../../src/core/hook-asked');
-const { DecidedCalls, psWait, shellText, ageMs, childrenOf } = require('../../src/core/decided-calls');
-const { EARLY_MS } = require('../../src/core/call-owner');
+const { DecidedCalls, EARLY_MS, GRACE_MS, TWIN_GRACE_MS, psWait, shellText, ageMs, childrenOf } = require('../../src/core/decided-calls');
 
 test.after(h.cleanup);
 
@@ -91,19 +90,30 @@ test('what is not about this call settles nothing', async () => {
   assert.deepEqual(await asks.look(), {});
 });
 
-test('an identical earlier call never settles a request that still asks', async () => {
+test('RULE a: a call that ended before the request was asked is never evidence for it, however it was decided', async () => {
+  // Three in series: a hook allowed the first, the card answered the second (it names no call), the third is open.
   const s = setup();
-  const first = s.ask('npm test', { at: T0 - 400 });
-  s.append(use('a', { command: 'npm test' }, { at: T0 - 500 }), started('a', { command: 'npm test' }, { at: T0 - 300 }), result('a', { at: T0 - 100 }));
-  const second = s.ask('npm test');
-  // The second call is not in the file yet: the records lag by up to 0.6 s.
-  assert.deepEqual(await second.look(), {}, 'the first request is not settled yet, so the start could be either\'s: show');
-  const seen = await first.look();
-  assert.equal(seen.callId, 'a');
-  s.asked.settle(first.id, seen.callId);
-  assert.deepEqual(await second.look(), {}, 'the start belongs to the first request');
-  s.append(started('b', { command: 'npm test' }, { at: T0 - 10 }));
-  assert.deepEqual(await second.look(), { by: 'person', callId: 'b' }, 'another hook was a moment faster than ours started');
+  const [r0, r1, r2] = [100, 1800, 4300].map((ms) => s.ask('npm test', { at: T0 + ms }));
+  const call = (id, made, began, ended) => s.append(use(id, { command: 'npm test' }, { at: T0 + made }), started(id, { command: 'npm test' }, { at: T0 + began }), result(id, { at: T0 + ended }));
+  call('c0', 0, 1000, 1300);
+  s.clock.now = T0 + 1100;
+  assert.equal((await r0.look()).callId, 'c0');
+  s.asked.settle(r0.id, 'c0');
+  call('c1', 1700, 3500, 3800);
+  s.clock.now = T0 + 3500;
+  s.asked.ended(r1.id, 'decided');
+  s.clock.now = T0 + 9000;
+  assert.deepEqual(await r2.look(), {}, 'its call is not written yet');
+  s.append(use('c2', { command: 'npm test' }, { at: T0 + 4200 }));
+  assert.deepEqual(await r2.look(), {}, 'and it is open');
+  s.append(started('c2', { command: 'npm test' }, { at: T0 + 9500 }));
+  assert.equal((await r2.look()).callId, 'c2');
+  for (const [ended, expected] of [[0, undefined], [1, 'person']]) {
+    const one = setup();
+    const asks = one.ask('ls');
+    one.append(use('a', { command: 'ls' }), started('a', { command: 'ls' }, { at: T0 - 50 }), result('a', { at: T0 + ended }));
+    assert.equal((await asks.look()).by, expected, `ended ${ended} ms after the request`);
+  }
 });
 
 test('evidence from before the request counts for a first request, up to EARLY_MS, and for the second hook of one prompt', async () => {
@@ -116,7 +126,9 @@ test('evidence from before the request counts for a first request, up to EARLY_M
   const s = setup();
   const one = s.ask('ls', { at: T0 - 30 });
   const twin = s.ask('ls');
-  s.append(started('a', { command: 'ls' }, { at: T0 - 10 }));
+  s.append(use('a', { command: 'ls' }), started('a', { command: 'ls' }, { at: T0 - 10 }));
+  await Promise.all([one.look(), twin.look()]);
+  s.clock.now += TWIN_GRACE_MS;
   assert.equal((await one.look()).by, 'person');
   s.asked.settle(one.id, 'a');
   assert.equal((await twin.look()).by, 'person');
@@ -147,7 +159,10 @@ test('a sub-agent: its own file, and the shell that runs its command', async () 
 
   const runs = setup({ ps: row('sleep 40') });
   runs.agent('ag1', use('a', { command: 'sleep 40' }, { side: true }));
-  assert.equal((await runs.ask('sleep 40', { agentId: 'ag1' }).look()).by, 'person');
+  const sleeping = runs.ask('sleep 40', { agentId: 'ag1' });
+  assert.deepEqual(await sleeping.look(), {}, 'seen once');
+  runs.clock.now += GRACE_MS;
+  assert.equal((await sleeping.look()).by, 'person', 'and again');
 
   const over = setup();
   over.agent('ag1', use('a', { file_path: '/x' }, { side: true, name: 'Write' }), decision('a', { at: T0 + 2 }), result('a', { at: T0 + 9, side: true }));
@@ -166,7 +181,10 @@ test('a shell is no evidence when it is another session\'s, older than the reque
   for (const [name, options] of Object.entries(cases)) {
     const s = setup(options);
     s.agent('ag1', use('a', { command: 'make' }, { side: true }));
-    assert.deepEqual(await s.ask('make', { agentId: 'ag1' }).look(), {}, name);
+    const asks = s.ask('make', { agentId: 'ag1' });
+    await asks.look();
+    s.clock.now += GRACE_MS;
+    assert.deepEqual(await asks.look(), {}, name);
   }
   const s = setup({ ps: row('make') });
   s.agent('ag1', use('a', { command: 'make' }, { side: true }));
@@ -219,9 +237,8 @@ test('what was asked: a decision stands when the cancelled hook ends', () => {
   assert.deepEqual([asked.get(a).outcome, asked.get(a).settledAt, asked.get(a).callId], ['decided', 7, 'call']);
   asked.ended(b, 'timeout');
   assert.equal(asked.get(b).outcome, 'undecided');
-  assert.deepEqual([asked.promptsOf(a).prompts.length, asked.promptsOf(a).own.hooks, asked.promptsOf(b).own.callId], [1, 2, 'call'], 'two hooks of one prompt');
-  assert.equal(asked.promptsOf('unknown'), undefined);
-  assert.deepEqual(asked.sameCommand('unknown'), []);
+  assert.deepEqual([asked.equalTo(a), asked.sameCommand(a)], [[asked.get(b)], [asked.get(b)]]);
+  assert.deepEqual([asked.equalTo('unknown'), asked.sameCommand('unknown')], [[], []]);
 });
 
 test('REVIEW 1: the shell of another agent\'s call with the same command never settles a request, however its description reads', async () => {
@@ -238,59 +255,77 @@ test('REVIEW 1: the shell of another agent\'s call with the same command never s
     const age = (ms) => `00:${String(Math.floor(ms / 1000)).padStart(2, '0')}`;
     shells.push(row('npm test', { age: age(gap + 200) }));
     if (own) shells.push(row('npm test', { age: age(0) }));
+    await y.look();
+    s.clock.now += GRACE_MS;
     return (await y.look()).by;
   };
-  for (const gap of [0, 100, 500, 1000, 1400, 2300, 2499, 2500, 2501, 4000, 9000]) assert.equal(await run(gap), undefined, `${gap} ms, Y is open`);
+  for (const gap of [0, 100, 500, 1000, 1400, 2300, 2500, 2999, 3000, 3001, 4000, 9000]) assert.equal(await run(gap), undefined, `${gap} ms, Y is open`);
   assert.equal(await run(500, { description: 'Run tests' }), undefined, 'the same description');
   assert.equal(await run(9000, { settled: false, own: true }), undefined, 'X still asks: the new shell may be either\'s');
-  assert.equal(await run(2500, { own: true }), undefined, 'at the bound: in doubt it is shown');
-  assert.equal(await run(2501, { own: true }), 'person', 'past the bound a new shell is Y\'s');
+  assert.equal(await run(3000, { own: true }), undefined, 'at the bound: in doubt it is shown');
+  assert.equal(await run(3001, { own: true }), 'person', 'past the bound a new shell is Y\'s');
 });
 
 test('REVIEW 1: two open calls like it in the agent\'s file make the shell ambiguous; one that ended does not', async () => {
   for (const [ended, expected] of [[false, undefined], [true, 'person']]) {
     const s = setup({ ps: row('make') });
     s.agent('ag1', use('a', { command: 'make' }, { side: true, at: T0 - 9000 }), ...(ended ? [result('a', { at: T0 - 5000, side: true })] : []), use('b', { command: 'make' }, { side: true }));
-    assert.equal((await s.ask('make', { agentId: 'ag1' }).look()).by, expected, `ended: ${ended}`);
+    const asks = s.ask('make', { agentId: 'ag1' });
+    await asks.look();
+    s.clock.now += GRACE_MS;
+    assert.equal((await asks.look()).by, expected, `ended: ${ended}`);
   }
 });
 
-test('REVIEW 2: equal parallel requests: the start of one settles only its own, in whichever order they are looked at', async () => {
-  for (const order of ['first', 'second']) {
-    const s = setup();
-    s.append(use('a', { command: 'npm test' }, { at: T0 - 90 }), use('b', { command: 'npm test' }, { at: T0 - 80 }));
-    const one = s.ask('npm test');
-    const two = s.ask('npm test', { at: T0 + 300 });
-    s.append(started('a', { command: 'npm test' }, { at: T0 + 400 }));
-    if (order === 'second') assert.deepEqual(await two.look(), {}, 'before the first claimed it');
-    assert.deepEqual(await one.look(), { by: 'person', callId: 'a' });
-    s.asked.settle(one.id, 'a');
-    assert.deepEqual(await two.look(), {}, 'B is still open');
-    s.append(started('b', { command: 'npm test' }, { at: T0 + 900 }));
-    assert.deepEqual(await two.look(), { by: 'person', callId: 'b' });
-  }
-});
-
-test('REVIEW 2: equal requests whose calls are not all in the file yet settle nothing', async () => {
+test('RULE b: equal parallel requests: nothing that is seen of their calls settles either', async () => {
   const s = setup();
-  const one = s.ask('npm test');
-  const two = s.ask('npm test', { at: T0 + 300 });
+  const asks = [s.ask('npm test'), s.ask('npm test', { at: T0 + 300 })];
+  const none = async (what) => { for (const a of asks) assert.deepEqual(await a.look(), {}, what); };
   s.append(started('b', { command: 'npm test' }, { at: T0 + 400 }));
-  assert.deepEqual([await one.look(), await two.look()], [{}, {}], 'it could be either\'s');
+  await none('one start, the calls not written yet');
   s.append(use('a', { command: 'npm test' }, { at: T0 - 90 }), use('b', { command: 'npm test' }, { at: T0 - 80 }));
-  assert.deepEqual([await one.look(), await two.look()], [{}, { by: 'person', callId: 'b' }], 'the order of the calls tells');
+  await none('both written');
+  s.append(result('b', { at: T0 + 800 }));
+  await none('one over');
 });
 
-test('REVIEW 2: hooks that start within TWIN_MS are one prompt, unless two calls are in the file', async () => {
-  for (const [apart, both, expected] of [[TWIN_MS, false, 'person'], [TWIN_MS, true, undefined], [TWIN_MS + 1, false, undefined], [TWIN_MS + 1, true, undefined]]) {
+test('RULE b: a call made after the other request was asked is not the other\'s; one made before may be', async () => {
+  for (const [made, expected] of [[T0, undefined], [T0 + 1, 'person']]) {
+    const s = setup({ now: T0 + 9000 });
+    s.ask('npm test');
+    const later = s.ask('npm test', { at: T0 + 2000 });
+    s.append(use('b', { command: 'npm test' }, { at: made }), started('b', { command: 'npm test' }, { at: T0 + 2100 }));
+    assert.equal((await later.look()).by, expected, `made ${made - T0} ms after the first request`);
+  }
+});
+
+test('RULE b: hooks that start within TWIN_MS are one prompt only when the file shows one call', async () => {
+  const cases = [[TWIN_MS, ['a'], 'person'], [TWIN_MS, ['a', 'b'], undefined], [TWIN_MS, [], undefined], [TWIN_MS + 1, ['a'], undefined]];
+  for (const [apart, made, expected] of cases) {
     const s = setup();
-    s.append(use('a', { command: 'ls' }), ...(both ? [use('b', { command: 'ls' })] : []));
-    const one = s.ask('ls');
-    const two = s.ask('ls', { at: T0 + apart });
+    s.append(...made.map((id) => use(id, { command: 'ls' })));
+    const both = [s.ask('ls'), s.ask('ls', { at: T0 + apart })];
     s.append(started('a', { command: 'ls' }, { at: T0 + 500 }));
-    const first = await one.look();
-    if (first.by) s.asked.settle(one.id, first.callId);
-    assert.equal((await two.look()).by, expected, `${apart} ms apart, two calls: ${both}`);
+    for (const asks of both) await asks.look();
+    s.clock.now += TWIN_GRACE_MS - 1;
+    for (const asks of both) assert.deepEqual(await asks.look(), {}, 'an equal call may still be on its way to the file');
+    s.clock.now += 1;
+    for (const asks of both) {
+      const seen = await asks.look();
+      assert.equal(seen.by, expected, `${apart} ms apart, calls: ${made}`);
+      if (seen.by) s.asked.settle(asks.id, seen.callId);
+    }
+  }
+});
+
+test('evidence that is not certain by itself waits GRACE_MS', async () => {
+  for (const [age, expected] of [[GRACE_MS - 1, undefined], [GRACE_MS, 'person']]) {
+    const s = setup({ now: T0 + 10 + age });
+    const asks = s.ask('ls');
+    s.append(started('a', { command: 'ls' }, { at: T0 + 10 }));
+    assert.equal((await asks.look()).by, expected, `${age} ms`);
+    s.append(use('a', { command: 'ls' }));
+    assert.equal((await asks.look()).by, 'person', 'the written call is certain');
   }
 });
 
@@ -331,7 +366,7 @@ test('a result line over 1 MB still ends its call', async () => {
 });
 
 test('ps is asked less often the longer a sub-agent\'s call is open', async () => {
-  assert.deepEqual([0, 800, 801, 2000, 60000, 600000].map(psWait), [400, 400, 400.5, 1000, 30000, 30000]);
+  assert.deepEqual([0, 600, 601, 2000, 60000, 600000].map(psWait), [300, 300, 300.5, 1000, 30000, 30000]);
   const s = setup({ now: T0 });
   s.agent('ag1', use('a', { command: 'make' }, { side: true }));
   const asks = s.ask('make', { agentId: 'ag1' });

@@ -1060,7 +1060,8 @@ async function gated(options = {}) {
   const at = (ms = Date.now()) => new Date(ms).toISOString();
   const write = (...records) => fs.appendFileSync(file, records.map((r) => `${JSON.stringify(r)}\n`).join(''));
   const calls = {
-    use: (id, command) => write({ type: 'assistant', timestamp: at(), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } }),
+    // Made a moment before it is asked: the ids of `request` start a second in the past.
+    use: (id, command) => write({ type: 'assistant', timestamp: at(Date.now() - 1100), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } }),
     started: (id, command) => write({ type: 'call-started', timestamp: at(), toolUseId: id, name: 'Bash', input: { command } }),
     allowed: (id) => write({ type: 'attachment', timestamp: at(), attachment: { type: 'hook_permission_decision', decision: 'allow', toolUseID: id, hookEvent: 'PermissionRequest' } }),
   };
@@ -1195,23 +1196,22 @@ hookTest('DECIDED ELSEWHERE: a turn that ends while a request is held leaves no 
   sim.dispose();
 });
 
-hookTest('DECIDED ELSEWHERE: two equal parallel requests with no tab: the start of one leaves the other for the tab that opens', async () => {
-  const { sim, calls, tick, looked, cancelled } = await gated({ sessionId: OTHER_SID });
-  const now = Date.now();
+hookTest('DECIDED ELSEWHERE: two equal parallel requests with no tab: the start of one call takes neither away', async () => {
+  const { sim, calls, tick, looked } = await gated({ sessionId: OTHER_SID });
+  const now = Date.now() + 5;
   const idAt = (ms, n) => `${ms}000000-${n}`;
   calls.use('c1', 'npm test');
   calls.use('c2', 'npm test');
-  const one = await sim.request('Bash', { command: 'npm test' }, { id: idAt(now - 400, 71) });
-  const two = await sim.request('Bash', { command: 'npm test' }, { id: idAt(now - 100, 72) });
+  const one = await sim.request('Bash', { command: 'npm test' }, { id: idAt(now, 71) });
+  const two = await sim.request('Bash', { command: 'npm test' }, { id: idAt(now + 300, 72) });
   await looked();
   await tick(HOLD_MS);
   await tick(HOLD_STEP_MS);
   calls.started('c1', 'npm test');
   await tick(WATCH_MS);
   await tick(WATCH_MS);
-  assert.equal(await cancelled(one), true);
-  assert.deepEqual([...sim.cards.unclaimed.keys()], [two]);
-  assert.equal(fs.existsSync(sim.paths.cancel(two)), false);
+  assert.deepEqual([...sim.cards.unclaimed.keys()].sort(), [one, two].sort());
+  assert.deepEqual([one, two].map((id) => fs.existsSync(sim.paths.cancel(id))), [false, false]);
   sim.dispose();
 });
 

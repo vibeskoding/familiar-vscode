@@ -104,8 +104,8 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
   https://open-vsx.org/user-settings/trusted-publishers (same repo, workflow, environment) and delete `OVSX_PAT`.
 - Every third-party action is pinned to a full commit SHA with its version in a comment; permissions are least privilege.
 
-**A feature branch is not done until its draft PR passed Linux and Windows CI (`ci.yml`)** (owner, 2026-12-27: releases
-kept failing on what a check could have caught). Open the draft PR when the work is finished and fix what fails there, on
+**A feature branch is not done until its draft PR passed Linux and Windows CI (`ci.yml`)** (2026-12-28, after the 2.2.0
+release kept failing on what an earlier run or a check would have caught). Open the draft PR when the work is finished and fix what fails there, on
 the branch; the push still needs the owner's go, so ask for it with the work. Linux results say nothing about Windows
 paths and timing: in 2.2.0 a test first met Windows in the release PR. Release day only merges and tags: a red run found
 there means the branch was not done. In a test, wait for the condition it asserts (the announced update, the redraw of

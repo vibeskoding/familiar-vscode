@@ -22,6 +22,7 @@ Reopened chats are drawn from this device, a sent message outlives its tab, and 
 
 ### Fixed
 
+- Chat panel: a long pasted message no longer shows twice, once as sent and once still waiting.
 - Approval cards: a request that another PermissionRequest hook has already answered no longer shows a card, a badge, a "needs input" mark or a notification, also for sub-agents, and its waiting hook ends. A request that is really open shows its card about 1 second after it is asked. A card also closes within about 2 seconds of an answer in the terminal when Watch all sessions is off, and the end of another call of the same tool no longer closes it.
 
 ## [2.1.2] - 2026-12-26

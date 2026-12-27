@@ -18,7 +18,8 @@ const OWN_FILE = /[\\/]attachments[\\/](?:paste-[0-9a-f]{16}\.[a-z]+|drop-[0-9a-
 const WRAPPER_LINE = /^<\/?pasted_content\b[^>]*>$/;
 
 /** The two lines the CLI's paste wrapper adds around a long paste, anywhere in a message, and the blank lines around it: not shown. */
-const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/gm;
+const PASTE_TAG = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/;
+const PASTE_TAG_LINE = new RegExp(PASTE_TAG.source, 'gm');
 const LEADING_BLANKS = /^(?:[ \t]*\r?\n)+/;
 
 /**
@@ -147,4 +148,4 @@ function segments(text, count) {
   return out;
 }
 
-module.exports = { TOKEN, splitImageMentions, isOwnFile, segments, viewText };
+module.exports = { TOKEN, PASTE_TAG, splitImageMentions, isOwnFile, segments, viewText };

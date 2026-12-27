@@ -70,6 +70,7 @@ Linux, macOS and Windows, also over Remote-SSH and WSL. Linux is verified end to
 |---|---|
 | **What it reads** | Claude Code's session files on your machine. |
 | **What it sends** | Nothing. No telemetry and no network calls of its own. |
+| **What it keeps** | On the machine you sit at, unencrypted: a copy of each chat you opened, so reopening it sends about 95% less data (a first open and the session list are not faster), and sent messages until the session has them. Recognised credentials are left out; a bare key with no known name or prefix is not recognised. **Familiar: Clear Saved Chats on This Device** empties the copies. |
 | **What it runs** | Your installed `claude` CLI, which sends session content to Anthropic or your configured provider under your own account, and a read-only process listing. |
 
 Familiar writes into a session only what you type or pick. Details: [privacy](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/privacy.md) and [what Familiar runs](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#what-familiar-runs).

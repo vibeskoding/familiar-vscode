@@ -972,7 +972,7 @@ test('a terminal that cannot be opened is a failed message with Not sent, not an
     agentRow: async () => ({ jobId: 'aa000001', cwd: CWD, state: 'done' }),
     sleep: async () => {},
   });
-  assert.deepEqual(await channel.send(SID, 'hi', { clientId: 'k' }), { status: 'failed' });
+  assert.deepEqual(await channel.send(SID, 'hi', { clientId: 'k' }), { status: 'failed', wrote: false });
   assert.equal(await channel.stop(SID), 'unconfirmed');
   assert.equal(await channel.pressMode(SID), 'failed');
   channel.dispose();

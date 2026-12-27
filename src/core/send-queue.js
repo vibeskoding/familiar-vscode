@@ -9,6 +9,16 @@ const MAX_ITEMS = 100000;
 const MAX_TEXT = 2 ** 26;
 const FILE_KINDS = Object.freeze(['file', 'image']);
 
+/** A message kept over a closed page or a reload still goes by itself for this long after it was sent (the mobile app's rule, DEC-288). */
+const GOES_BY_ITSELF_MS = 24 * 60 * 60 * 1000;
+/**
+ * True when `text` is a slash command or a shell line once it is typed: what `sanitize` takes out on the way (a control or tag character) hides none, and
+ * neither does an invisible character that stays. O(length).
+ */
+const isCommandLine = (text) => /^[\s\p{Default_Ignorable_Code_Point}]*[/!]/u.test(logic.sanitize(text));
+/** True when a kept message `{ text, at }` that was never written may still go without a click: plain words, not older than that. A command or a shell line never does. O(length). */
+const goesByItself = ({ text, at }, now) => !isCommandLine(text) && !(now - at > GOES_BY_ITSELF_MS);
+
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** One item cleaned: `{ id, text, files: [{ kind, name, path, own }], named: [string] }` or undefined. Nothing here is trusted: it may come from saved state. */
@@ -18,8 +28,9 @@ function cleanItem(raw) {
     .map((f) => ({ kind: f.kind, name: f.name, path: f.path, own: f.own === true }));
   const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string' && !logic.carriesMention(n));
   // Held until a compaction ends (the failed message queued again): the flag is kept with the item, so a reload does not send it early.
+  // `at`: when the user sent it. `unsent`: never written, and not to be written without a click (see `goesByItself`).
   // `sentAt`: written and not yet seen in the transcript. `unconfirmed`: written or tried, never seen; it waits for the user and is never sent by itself.
-  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}), ...(Number.isFinite(raw.restored) ? { restored: raw.restored } : {}) };
+  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}), ...(raw.unsent === true ? { unsent: true } : {}), ...(Number.isFinite(raw.at) ? { at: raw.at } : {}), ...(Number.isFinite(raw.restored) ? { restored: raw.restored } : {}) };
   return { id: raw.id, text: raw.text, files, named, ...marks };
 }
 
@@ -55,7 +66,7 @@ class SendQueue {
 
   /** The next item the panel may send by itself: the oldest one that does not wait for the user. */
   first() {
-    return this.items.find((i) => !i.unconfirmed);
+    return this.items.find((i) => !i.unconfirmed && !i.unsent);
   }
 
   /** Take `id` out; resolves `{ item, index }` (so it can go back in place) or undefined. */
@@ -142,4 +153,4 @@ function mergeSaved(base, theirs, mine, removed = {}) {
   return { items: [...kept, ...others], lost, base: new Map(kept.map((i) => [i.id, written(i)])) };
 }
 
-module.exports = { SendQueue, cleanItem, mergeSaved, savedView, MAX_ITEMS };
+module.exports = { GOES_BY_ITSELF_MS, goesByItself, isCommandLine, SendQueue, cleanItem, mergeSaved, savedView, MAX_ITEMS };

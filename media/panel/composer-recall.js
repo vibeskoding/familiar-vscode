@@ -57,6 +57,8 @@
    */
   function create({ post, get, set, lines, reuse = () => [] }) {
     let held = [];
+    /** The newest page as the host last sent it: it says `same` instead of sending that page again. */
+    let newest;
     let view;
     let end = false;
     let loading = false;
@@ -141,7 +143,9 @@
       }
     }
 
-    function page(msg) {
+    function page(raw) {
+      const msg = raw.same === true && newest ? newest : raw;
+      if (msg.below === null) newest = msg;
       loading = false;
       loaded = true;
       if (msg.below === null) {

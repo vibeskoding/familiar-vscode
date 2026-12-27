@@ -260,9 +260,15 @@
   const tellFocus = (focused) => post('panel.focus', { focused });
   window.addEventListener('focus', () => tellFocus(true));
   window.addEventListener('blur', () => tellFocus(false));
+  // What the page holds from the client's own copy goes with `ready`, so the host sends only what is new (docs/chat-panel/local-first.md).
+  const store = window.familiarStore;
   const ready = () => {
-    post('ready');
-    tellFocus(document.hasFocus());
+    const say = (held) => {
+      post('ready', held);
+      tellFocus(document.hasFocus());
+    };
+    if (store) store.ready.then(say, () => say());
+    else say();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
   else ready();

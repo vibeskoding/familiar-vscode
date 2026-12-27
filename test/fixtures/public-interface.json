@@ -8,6 +8,7 @@
     "familiar.archive",
     "familiar.attach",
     "familiar.bookmarks",
+    "familiar.clearSavedChats",
     "familiar.clearSearch",
     "familiar.collapseAll.background",
     "familiar.collapseAll.projects",

@@ -47,7 +47,7 @@ const lines = (value) => value.split(/\r\n|\r|\n/);
 const oneLine = (value, max) => text.cleanDisplay(visibleInputLine(value), max);
 
 /** Milliseconds since the epoch in a card id (the hook's start time). */
-const idMs = (id) => Math.floor(Number(id.split('-')[0]) / 1e6);
+const idMs = (id) => Number(id.split('-')[0].slice(0, -6));
 
 /** The questions of an AskUserQuestion request as `[{ question, header, multi, options: [{ label, description }] }]`, or undefined when they do not fit. */
 function normalizeQuestions(toolInput) {
@@ -444,6 +444,13 @@ class CardStore {
     const row = found && found.kind !== 'notice' && found.prompt !== false;
     const moved = this.move(id, row ? state : 'dropped');
     if (moved && !row) this.cards.delete(id);
+    return moved;
+  }
+
+  /** Card `id` was never a question for the user (another hook decided it): it leaves no row. Returns the card (state `dropped`), or undefined when it was closed already. */
+  drop(id) {
+    const moved = this.move(id, 'dropped');
+    if (moved) this.cards.delete(id);
     return moved;
   }
 

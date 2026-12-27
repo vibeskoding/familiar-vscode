@@ -15,9 +15,10 @@ const SOURCE = 'terminal';
 class TerminalCards {
   /**
    * `files.waitingOf(sessionId)` (see SessionFiles), `records(sessionId)` resolves the parsed transcript tail, `push(rec, item)` posts a card to the
-   * page, `foldersOf(rec, request)` gives the folders for the risk hints.
+   * page, `foldersOf(rec, request)` gives the folders for the risk hints. `held(rec)` gives the fingerprints of the calls whose hook request is held (request-gate.js): they are not drawn from here.
    */
-  constructor({ files, records, push, foldersOf, open, now = Date.now }) {
+  constructor({ files, records, push, foldersOf, open, held = () => new Set(), now = Date.now }) {
+    this.held = held;
     this.files = files;
     this.open = open || {
       list: async (sessionId) => ({ calls: openCalls(await records(sessionId)), complete: true }),
@@ -78,6 +79,8 @@ class TerminalCards {
     }
     if (rec.disposed || rec.store.pending().length) return;
     const { call } = picked;
+    const held = this.held(rec);
+    if ((call ? [call] : calls).some((c) => held.has(c.fingerprint))) return;
     const id = `${BigInt(this.now()) * 1000000n}-${++this.seq}`;
     let item;
     if (call) {

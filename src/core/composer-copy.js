@@ -158,6 +158,8 @@ const COPY = Object.freeze({
   'cmp.note.held.forkedKept': 'The CLI started a copy instead of continuing this chat, so nothing was sent and the copy is in your sessions',
   'cmp.note.held.tab': 'A {client} tab with this name is open. Close it, then send again',
   'cmp.note.failed': 'The message could not be sent',
+  'cmp.note.outbox.secret': 'This message holds a password, a token or a key, so it is not saved on this device. Keep this tab open until it is sent.',
+  'cmp.note.outbox.files': 'A message you sent earlier waits: {names} can no longer be found. Attach it again, or send the message without it.',
   'cmp.note.command.failed': '{command} was not confirmed by the session. Open in Terminal shows what happened',
   'cmp.note.command.queued': '{command} is queued until this turn ends. A terminal screen opens then, if it has one',
   'cmp.note.fallback.on': 'Switching models on flagged messages is on',

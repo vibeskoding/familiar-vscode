@@ -172,7 +172,10 @@ const REPORT_PROBLEM = Object.freeze({
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
 const INBOUND = Object.freeze({
   ...composer.INBOUND,
-  ready: {},
+  // What the page holds from the client's own copy (chat-wire.js): the hashes of its items and facts and the mark of its height estimates.
+  ready: { have: { optional: { array: { string: 24 }, max: 2000 } }, est: { optional: { shape: { n: { int: [1, MAX_INDEX] }, h: { string: 24 } } } } },
+  // The names of the copies the client keeps, asked about now and then: the host answers with those whose session is gone.
+  'copies.check': { keys: { array: { string: 24 }, max: 100000 } },
   'diff.open': {},
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
@@ -188,7 +191,8 @@ const INBOUND = Object.freeze({
   'dirs.close': {},
   'chat.new': {},
   // ---- E3 ----
-  'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
+  // `whole`: the page no longer holds something the host counts on.
+  'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] }, whole: { optional: 'boolean' } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } } },
   'transcript.rows': { ...ITEM, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
   'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
@@ -273,10 +277,13 @@ const OUTBOUND = Object.freeze({
   // Manage Directory: the sidebar asks the page to open it; `dirs` is its content.
   'dirs.show': {},
   dirs: { primary: { nullable: { string: 32767 } }, primaryShort: { optional: { string: 32767 } }, rows: { array: { shape: DIR_ROW }, max: 10000 } },
+  // Copies of chats that go from the client's storage: those named, or `all` of them (Clear Saved Chats).
+  'copies.drop': { keys: { array: { string: 24 }, max: 100000 }, all: { optional: 'boolean' } },
   // ---- E3 ----
+  // Items, estimates, the preview and the facts leave the host through chat-wire.js, which puts what the page already has in place of the thing itself.
   'transcript.init': {
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
-    from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: 'object', bookmarks: { array: { string: 64 }, max: MAX_INDEX },
+    from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: { optional: 'object' }, chat: { optional: { string: 24 } }, bookmarks: { array: { string: 64 }, max: MAX_INDEX },
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
     history: { optional: { int: [0, MAX_INDEX] } },

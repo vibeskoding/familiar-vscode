@@ -195,3 +195,12 @@ hookTest('in the panel: a session of a terminal that waits gets the card in its 
     cleanup();
   }
 });
+
+test('a call whose hook request is held gets no read-only card; another call does', async () => {
+  for (const [command, cards] of [[BASH.command, 0], ['something else', 1]]) {
+    const { rec, terminal } = setup();
+    terminal.held = () => new Set([fingerprint('Bash', { command })]);
+    await terminal.consider(rec, []);
+    assert.equal(rec.store.all().length, cards, command);
+  }
+});

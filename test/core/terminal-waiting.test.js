@@ -160,3 +160,36 @@ test('a file that changes to another session moves in the index; a removed file 
   assert.equal(await s.waitingOf(other), undefined);
   assert.deepEqual([s.cache.size, s.index.size], [0, 0]);
 });
+
+test('a wait counts only once it is steady: a request that another hook answers at once needs nobody', async () => {
+  const at = 1000000;
+  const run = async (statuses, { since = at } = {}) => {
+    const config = folder({ '1850951.json': { ...FILE, statusUpdatedAt: since } });
+    const target = path.join(config, 'sessions', '1850951.json');
+    let now = at + 100;
+    let slept = 0;
+    const s = new tw.SessionFiles(config, {
+      isAlive: () => true, now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+        slept += ms;
+        const next = statuses.shift();
+        if (next) fs.writeFileSync(target, JSON.stringify({ ...FILE, waitingFor: undefined, statusUpdatedAt: now, ...next }));
+      },
+    });
+    return { needs: await s.needsUser(SID), slept };
+  };
+  assert.deepEqual(await run([{ status: 'busy' }]), { needs: false, slept: tw.STEADY_MS - 100 });
+  assert.deepEqual(await run([]), { needs: true, slept: tw.STEADY_MS - 100 }, 'still the same wait');
+  assert.deepEqual(await run([], { since: at + 100 - tw.STEADY_MS }), { needs: true, slept: 0 }, 'an old wait is told at once');
+  assert.deepEqual(await run([], { since: null }), { needs: true, slept: 0 }, 'a file with no time counts at once');
+  const again = { status: 'waiting', waitingFor: 'permission prompt' };
+  assert.equal((await run([again, { ...again, name: 'xx' }, { ...again, name: 'xxx' }])).needs, true, 'a new wait each time: in doubt it waits');
+});
+
+test('filesOf reads what the file says now, without waiting', async () => {
+  const s = new tw.SessionFiles(folder({ '1850951.json': { ...FILE, statusUpdatedAt: Date.now() } }), { isAlive: () => true, sleep: () => assert.fail('no pause') });
+  assert.deepEqual((await s.filesOf(SID)).map((f) => f.pid), [1850951]);
+  const plain = new tw.SessionFiles(folder({ '1850951.json': { ...FILE, statusUpdatedAt: Date.now() } }), { isAlive: () => true });
+  assert.equal(await plain.needsUser(SID), true, 'with no clock of a caller a wait counts at once');
+});

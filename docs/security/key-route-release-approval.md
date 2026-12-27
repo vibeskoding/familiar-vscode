@@ -1,20 +1,23 @@
-# Key route release approval, 2.1.2
+# Key route release approval, 2.2.0
 
-Approved: 2026-12-26
+Approved: 2026-12-27
 Owner: ifundeasy
-Commit: b4f07e774263e339d99dd05a52458f45a43b1996
+Commit: d60898a11959c11309e4808fe3e71ec4815b41cc
 CLI range: 2.1.348 to 2.2.0
 
-Recorded by Claude Code for the owner's release request of 2026-12-26 ("kerjakan straight forward ... saya tidak akan pantau ... update 2 mesin jika
-sudah selesai"), with the owner's own settings at confirmation "yolo" and agent decision "auto". The owner did not type this file, was not asked about
-it and did not re-read the key-route changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 2026-12-25), unchanged; this
-record covers 2.1.2 only.
-What changed on the key route since 2.1.1: the watch-all and per-session hooks name a link in Familiar's own folder, repointed to the editor's program,
-instead of the program's versioned path (hook-program.js, hook-settings.js). Security review of that change: GO for 6d799b3e.
+Recorded by Claude Code for the owner's release request of 2026-12-27 ("rilis 2.2.0"), with the owner's own settings at confirmation "yolo" and agent
+decision "auto". The owner did not type this file, was not asked about it and did not re-read the key-route changes. The terms and accepted risks are
+those of 2.1.0 (owner's answer "A" of 2026-12-25), with the F-6 renewal and the two residuals new in 2.2.0 below, both accepted by Claude Code on that
+auto basis and not by the owner. This record covers 2.2.0 only.
+What changed on the key route since 2.1.2: no approval card for a request that was decided elsewhere (another PermissionRequest hook, or the terminal),
+and local-first chat: a copy of the chat on the client, and a sent message stored before it goes and typed at most once. Security review by a separate
+reviewer, 2026-12-27: GO for 4a3ae519..cb12d89c and GO for cb12d89c..e82e0b08 (no High or Medium finding). The commits between e82e0b08 and the
+commit above change no key-route file.
 The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
-real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the release code (record committed)
+real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the release code in one full run each (record committed). Earlier runs (one of
+2.1.348, two of 2.1.357) each had one case end with "no unresolved call in the transcripts" and were run again in full
 dogfood: waived (D-9c)
 Default-on familiar.cards.terminalSessions is accepted for this release.
 Close screen (Esc only, on a verified CLI screen) is accepted as part of the key route.
@@ -24,7 +27,9 @@ R-6 residual, including the rewind keys (Up, Enter, digit), is accepted, expires
 Sending right after a session's background job ended continues the session and writes the message once, to that session only (new in 2.1.0).
 The command views type only what a click names (/mcp, /sandbox, /config key=value, /reload-plugins) through the same route; approving a project
 MCP server and turning on sandbox auto-allow are confirmed in the CLI's own screen, never in the panel (owner, 2026-12-25).
-F-6 residual (incomplete Report Issue redaction, redact.js sha256 85ee0746139ca98cc73ceb843b2b4d6ca3a03e66fdb933a1c2625faba112caf0) is accepted until 2.2.0:
+F-6 residual (incomplete Report Issue redaction, redact.js sha256 f5312d2b7efe5efe13f77d59faf99fa41680dbeb2e1b846c3fab47da719c86ad) is renewed until
+2.3.0. The redaction behaviour is that of 2.1.2: the change to redact.js marks the credential classes and exports three of its patterns for the check
+of what may be copied to the client.
 - Redaction is pattern matching. These can stay visible: a secret in plain prose; a value with no name, no known shape and under 28 characters; the
   second half of a wrapped token of another kind; a token broken by a visible character, such as a full stop, a look-alike letter or a letter like o
   with a stroke; names of other servers and people; internal host names and URLs; paths of two parts or with spaces; and everything inside a
@@ -33,6 +38,12 @@ F-6 residual (incomplete Report Issue redaction, redact.js sha256 85ee0746139ca9
   accents can stall the window's extensions (measured 2026-12-25: 40,000 characters up to 0.4 s, 400,000 characters up to 3.8 s). The same applies
   to the CLI messages and settings values the command views show, which are not cut before they are redacted.
 L-15 (a combining mark inside a token) is fixed in 2.1.0 and is no longer part of this residual.
+
+## Residual risks new in 2.2.0
+
+- The copy of a chat on the client, which is not encrypted, can hold a bare key that has no name and no known prefix: credentials are recognised by
+  pattern.
+- Another process of the same user can hide Familiar's approval card while the CLI's own dialog still asks.
 
 ## Residual risks carried from 2.0.1 into 2.1.0 (security reviews of 2026-12-25)
 

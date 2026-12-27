@@ -14,6 +14,8 @@ const OVERSCAN_PX = 1000;
 const STICK_PX = 8;
 const CACHE_MAX = 800;
 const PREFETCH = 30;
+/** Items between two runs of a copy that are asked for along with them: one more question costs more. */
+const RUN_GAP = 4;
 const MAX_WANT = 60;
 const FRESH_BUDGET = 3;
 const MEASURE_EPSILON = 0.5;
@@ -85,6 +87,17 @@ class VirtualList {
     items.forEach((item, k) => {
       const index = from + k;
       if (index >= this.n && redraw) return;
+      // An item the page could not put together is asked for again.
+      if (!item) {
+        this.cache.delete(index);
+        this.asked.delete(index);
+        return;
+      }
+      const known = this.cache.get(index);
+      if (known && known.item === item) {
+        this.asked.delete(index);
+        return;
+      }
       this.revision += 1;
       this.cache.delete(index);
       this.cache.set(index, { item, rev: this.revision });
@@ -96,6 +109,33 @@ class VirtualList {
       if (!this.drawn.has(index)) this.cache.delete(index);
     }
     if (redraw) this.schedule();
+  }
+
+  /**
+   * The host's list `{ from, n, est, items }` over a list drawn from the client's copy. True when both name the same items by the same numbers, and
+   * then only what differs is drawn again: nothing at all when nothing is new. False: the lists do not meet, and the caller starts over. O(items given).
+   */
+  meet({ from, n, est, items }) {
+    const at = (i) => items[i - from];
+    let same = from;
+    while (same < from + items.length && !this.cache.has(same)) same += 1;
+    const first = same;
+    while (same < from + items.length && at(same) && this.cache.get(same) && this.cache.get(same).item === at(same)) same += 1;
+    if (same === first) return false;
+    if (first > from) this.setItems(from, items.slice(0, first - from));
+    if (same < n || this.n !== n) this.append({ from: same, n, est: est.slice(same), items: items.slice(same - from) });
+    return true;
+  }
+
+  /** The items held that lie before `index`, as runs `{ from, to }`: what a copy brought and the host has not looked at. A small gap joins two runs. O(k log k), k items held. */
+  heldBefore(index) {
+    const runs = [];
+    for (const i of [...this.cache.keys()].filter((each) => each < index).sort((a, b) => a - b)) {
+      const last = runs[runs.length - 1];
+      if (last && i - last.to <= RUN_GAP) last.to = i + 1;
+      else runs.push({ from: i, to: i + 1 });
+    }
+    return runs;
   }
 
   /** `transcript.append`: the list is now `n` long and its items from `from` on changed. Resolves whether the view was at the end. */

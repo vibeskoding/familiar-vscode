@@ -6,8 +6,9 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { lineHeightCss } = require('./line-height');
 const { svg } = require('./panel-icons');
-const { webviewCopy } = require('./panel-copy');
+const { webviewCopy, transcriptCopy } = require('./panel-copy');
 const { bootCss, bootScript, bootMarkup } = require('./panel-boot');
+const { storeScript } = require('./client-store');
 const cardCopy = require('./card-copy');
 const digestCopy = require('./digest-copy');
 const { cardHtml, copyBlock } = require('./card-html');
@@ -141,10 +142,10 @@ function historyPopover(t) {
 /**
  * The HTML of one panel. `title` is the session label shown until the `init` message arrives. Throws when the nonce is not a
  * random-looking token, `cspSource` is not a short list of CSP source tokens, or an address holds anything that could leave its attribute.
- * `csp` is the optional widening of `policy`.
+ * `csp` is the optional widening of `policy`; `client` names the chat's copy on the client (client-store.js `storeScript`), without it the page keeps none.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false, lineHeight, client }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -184,7 +185,7 @@ ${toCss()}${lineHeightCss(lineHeight)}</style>
 <style nonce="${nonce}">
 ${bootCss()}</style>
 <script nonce="${nonce}">${bootScript(PROTOCOL_VERSION)}</script>
-<link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
+${client ? `<script nonce="${nonce}">${storeScript(client)}</script>\n` : ''}<link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
 ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n<link rel="stylesheet" href="${transcript.assetBase}/renderers.css">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <!--sprite-->
@@ -234,9 +235,9 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
   </div>
   ${dirsDialog(t)}
 </div>
-<script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
+<script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>${transcript ? `\n<script type="application/json" id="familiar-tx-copy" nonce="${nonce}">${jsonForPage(transcriptCopy())}</script>` : ''}
 ${copyBlock(nonce, cardText)}
-<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.recall ? `\n<script nonce="${nonce}" src="${composerUris.recall}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
+<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.recall ? `\n<script nonce="${nonce}" src="${composerUris.recall}"></script>` : ''}${composerUris.outbox ? `\n<script nonce="${nonce}" src="${composerUris.outbox}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
 ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.assetBase}/shared.js"></script>\n<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;

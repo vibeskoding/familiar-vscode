@@ -36,9 +36,10 @@ class WaitingCards {
   /**
    * `gateway` is the AnswerGateway; `records(sessionId)` resolves the parsed transcript tail; `enabled()` is the setting; `push(rec, item)` posts a
    * card to the page; `foldersOf(rec, request)` the folders for the risk hints; `life` has `setTimeout` and `clearTimeout`; `plan(sessionId)`
-   * reads the session's plan file (src/core/waiting-plan.js).
+   * reads the session's plan file (src/core/waiting-plan.js). `held(rec)` gives the fingerprints of the calls whose hook request is held (request-gate.js): they are not drawn from here.
    */
-  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, plan = async () => undefined, open, evidence = () => undefined, now = Date.now }) {
+  constructor({ gateway, records, enabled, life, push, foldersOf, needs = async () => undefined, plan = async () => undefined, open, evidence = () => undefined, held = () => new Set(), now = Date.now }) {
+    this.held = held;
     this.gateway = gateway;
     /** `evidence(rec)`: `{ covered, asked }`, whether the approval hook covers the session and what it was asked (hook-asked.js), or undefined. */
     this.evidence = evidence;
@@ -102,6 +103,9 @@ class WaitingCards {
       const calls = this.pointedFirst(rec, listed.calls);
       const narrowed = calls !== listed.calls;
       const found = await this.onScreen(sessionId, situation, listed.calls, waitingRequest.pick({ situation, calls, complete, needs, narrowed }));
+      // The hook's card is on its way for this request, or none is needed: the next look draws what is left.
+      const held = this.held(rec);
+      if ((found.call ? [found.call] : found.calls).some((c) => held.has(c.fingerprint))) return;
       // A plan approval the transcript does not hold yet is shown from the plan file, for review only.
       const unrecorded = situation === 'permission' && complete && !found.calls.length && String(needs).trim() === hint.PLAN_LINE;
       const plan = unrecorded ? await this.plan(sessionId).catch(() => undefined) : undefined;

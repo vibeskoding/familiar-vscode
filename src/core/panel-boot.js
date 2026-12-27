@@ -78,6 +78,11 @@ const bootScript = (protocol) => `(function () {
     delete root.dataset.ready;
     root.dataset.failed = 'true';
   }, true);
+  // The page drew the chat from the client's own copy: it is complete without a word of the host.
+  window.addEventListener('familiar:copied', function () {
+    heard['composer.session'] = heard['transcript.init'] = true;
+    if (!root.dataset.ready) check();
+  });
   window.addEventListener('message', function (event) {
     if (!event.data || typeof event.data.type !== 'string') return;
     heard[event.data.type] = true;

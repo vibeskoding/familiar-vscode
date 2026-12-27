@@ -21,6 +21,7 @@ const panelProtocol = require('../core/panel-protocol');
 const lineHeight = require('../core/line-height');
 const panelTrust = require('../core/panel-trust');
 const { BookmarkReader } = require('../core/bookmark-reader');
+const { ChatWire } = require('../core/chat-wire');
 const { Bookmarks } = require('../core/bookmarks');
 const { isTrusted } = require('./cli');
 const { focusTab, cfg } = require('./editor');
@@ -41,6 +42,7 @@ const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
 const { realpathNoShare } = require('../core/safe-path');
 const { PanelChat } = require('./panel-chat');
+const { ClientCopies } = require('./client-copies');
 const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
@@ -91,6 +93,8 @@ class Entry {
     this.panel = panel;
     this.state = state;
     this.ready = false;
+    /** What the page of this tab holds already (chat-wire.js); one for each page. */
+    this.wire = undefined;
     this.disposed = false;
     this.view = null;
     this.result = undefined;
@@ -183,6 +187,7 @@ class ChatPanels {
         this.digest.onInit(entry);
         this.chat.onInit(entry);
       },
+      chatKey: (entry) => this.copies.keyOf(entry.state.sessionId),
       onText: (entry, result) => this.chat.onText(entry, result),
       settle: (entry, items) => this.composer.settle(entry, items),
       onGrow: (entry) => {
@@ -210,8 +215,10 @@ class ChatPanels {
     });
     this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, signal: life.signal, ...diffOptions });
     this.readEdits = readEdits || ((entry) => this.diffs.summaryOf(entry));
+    // The copies of chats that clients keep: their names, which of them are gone, and Clear (docs/chat-panel/local-first.md).
+    this.copies = new ClientCopies({ configDir, memento: context.globalState, form: context.extension && context.extension.packageJSON ? String(context.extension.packageJSON.version) : '', post: (entry, message) => this.post(entry, message) });
     this.router = this.diffs.handlers(new Router())
-      .on('ready', (entry) => this.onReady(entry))
+      .on('ready', (entry, msg) => this.onReady(entry, msg))
       .on('diff.open', (entry) => this.onDiffClick(entry))
       .on('bookmarks.toggle', (entry, msg) => {
         this.update(entry, { bookmarksOpen: msg.open });
@@ -225,6 +232,7 @@ class ChatPanels {
     // Report Issue: the reporter of the extension (vscode/report.js) sets `this.reporter`; without one these do nothing.
     for (const type of REPORT_MESSAGES) this.router.on(type, (entry, msg) => this.reporter && this.reporter.fromPanel(entry, msg));
     this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
+    this.copies.register(this.router);
     // ---- E3 ----
     this.transcripts.attach(this.router);
     // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
@@ -263,7 +271,7 @@ class ChatPanels {
         onCounts: (entry) => this.composer.refresh(entry),
       }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
-      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry), openReport: (entry) => Boolean(this.reporter && this.reporter.show({ entry, feature: 'other' })) },
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), chatNames: (entry) => this.copies.namesOf(entry), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry), openReport: (entry) => Boolean(this.reporter && this.reporter.show({ entry, feature: 'other' })) },
       input, cli, folders, ringAt: () => cfg().get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => cfg().get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: attachmentsDir,
       memento: context.globalState, life,
@@ -543,6 +551,7 @@ class ChatPanels {
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
     this.composer.queue.attached(entry, draftId);
+    this.renewPage(entry);
     // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
     if (entry.ready) {
       this.transcripts.onReady(entry).catch(NOOP);
@@ -682,7 +691,21 @@ class ChatPanels {
   reloadPage(entry) {
     entry.ready = false;
     entry.panel.webview.options = this.webviewOptions();
-    entry.panel.webview.html = this.html(entry.panel, entry.state);
+    entry.names = this.namesIn(entry);
+    entry.panel.webview.html = this.html(entry.panel, entry.state, entry.draftKey);
+  }
+
+  /** What the page of `entry` is told about its copy, as one text. */
+  namesIn(entry) {
+    return JSON.stringify(this.copies.pageFacts(entry.state, entry.draftKey));
+  }
+
+  /**
+   * The page a hidden tab gets when it is shown is the last one it was given: when the tab shows another session by now, that would draw the old chat and hand
+   * over its messages. A page on screen is told by messages, and is renewed when it is hidden.
+   */
+  renewPage(entry) {
+    if (!entry.disposed && !entry.panel.visible && entry.names !== this.namesIn(entry)) this.reloadPage(entry);
   }
 
   /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
@@ -723,6 +746,7 @@ class ChatPanels {
   attach(panel, state) {
     const html = this.html(panel, state);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
+    entry.names = this.namesIn(entry);
     panel.webview.options = this.webviewOptions();
     panel.iconPath = this.badge.iconOf(entry);
     panel.webview.html = html;
@@ -751,19 +775,20 @@ class ChatPanels {
   }
 
   /** The page of `state`; the room of the approvals button, which the host names a moment later, is kept from the start. */
-  html(panel, state) {
+  html(panel, state, draftKey) {
     const { title } = state;
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...dir, file))).toString();
     return panelHtml.buildHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), motionUri: uri(MEDIA_DIR, 'motion.css'), agentsStyleUri: uri(MEDIA_DIR, 'agents.css'), title,
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
-      composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
+      composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), outbox: uri(MEDIA_DIR, 'composer-outbox.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       reserveApprovals: true,
       starting: Boolean(state.draftId && !state.sessionId),
       csp: renderCsp(),
       lineHeight: lineHeightSetting(),
+      client: this.copies.pageFacts(state, draftKey),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
   }
@@ -772,7 +797,8 @@ class ChatPanels {
 
   post(entry, message) {
     if (entry.disposed || !entry.ready) return;
-    Promise.resolve(entry.panel.webview.postMessage(message)).catch(NOOP);
+    const news = entry.wire ? entry.wire.out(message) : message;
+    if (news) Promise.resolve(entry.panel.webview.postMessage(news)).catch(NOOP);
   }
 
   /**
@@ -832,8 +858,9 @@ class ChatPanels {
     this.post(entry, panelProtocol.message('init', { state: entry.state, diff: entry.view, controls: this.controlsOf(entry) }));
   }
 
-  onReady(entry) {
+  onReady(entry, held) {
     entry.ready = true;
+    entry.wire = new ChatWire(held);
     this.sendInit(entry);
     if (this.reporter) this.reporter.tellPanel(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
@@ -862,6 +889,7 @@ class ChatPanels {
       this.chat.closeHistory(entry);
       entry.poller.pause();
       this.transcripts.onVisible(entry, false);
+      this.renewPage(entry);
       return;
     }
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
@@ -1079,6 +1107,15 @@ class ChatPanels {
   /** The transcript file of the session a tab shows, found by session id, so a `/cd` that moved it does not lose it; undefined when there is none. */
   transcriptOf(entry) {
     return this.sessions.transcriptOf(entry);
+  }
+
+  /** Clear Saved Chats on This Device. Only a page can reach the client's storage: with none on screen the copies go when the next one starts. */
+  async clearSavedChats() {
+    const entries = [...this.entries.values()];
+    const shown = entries.filter((entry) => entry.ready);
+    await this.copies.clear(shown);
+    for (const entry of entries) this.renewPage(entry);
+    notify.info(panelCopy.copy(shown.length ? 'copies.cleared' : 'copies.clearing'));
   }
 
   /** The number of open panels (for Copy Diagnostics and tests). */

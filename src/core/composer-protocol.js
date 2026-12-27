@@ -43,13 +43,16 @@ const MAX_FIELD_TEXT = 65536;
 const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
 const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
 const PR_STATES = STATUSES;
-const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'unrecorded', 'failed']);
+const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'unrecorded', 'failed', 'unconfirmed']);
 /** Why Send cannot continue a session that is not running (session-state.js `resumeBlock`). */
 const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untrusted', 'agentView', 'agentViewKept']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({
   'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } }, now: { optional: 'boolean' }, queue: { optional: 'boolean' } },
+  // Messages an earlier page of this chat stored and never saw through (composer-outbox.js): `at` is when each was sent, a file is named by the id the host gave it.
+  // `chat`: the name it was filed under (client-copies.js), which is not this tab's when the tab went on with another session. `now`: the page's clock as it says so.
+  'outbox.back': { now: { int: [0, 8640000000000000] }, items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, chat: { string: 80 }, text: { string: MAX_SEND_CHARS }, at: { int: [0, 8640000000000000] }, files: { array: { shape: { id: { string: MAX_ID_CHARS }, name: { string: MAX_NAME_CHARS } } }, max: MAX_LIST } } }, max: MAX_LIST } },
   'composer.stop': {},
   // The held queue (send-queue.js): each item is handled by its own id. Edit carries the new text; the host owns the item, its files and its place.
   'queue.sendNow': { id: { string: MAX_CLIENT_ID_CHARS } },
@@ -169,7 +172,7 @@ const OUTBOUND = Object.freeze({
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact', 'close'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.
-  'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST }, unconfirmed: { optional: 'boolean' } } }, max: MAX_LIST } },
+  'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST }, unconfirmed: { optional: 'boolean' }, unsent: { optional: 'boolean' } } }, max: MAX_LIST } },
   'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
   // Text for the box that the user did not type but chose (a digest button with Shift, Undo, Something else): inserted at the caret, after a blank line when the box holds a draft, never replacing it.

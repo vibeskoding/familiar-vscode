@@ -119,7 +119,7 @@ function activate(context) {
   });
   const table = new host.ProcessTable();
   const registry = new windows.WindowRegistry(path.join(context.globalStorageUri.fsPath, 'windows.json'));
-  const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid) });
+  const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid), sleep: (ms) => life.sleep(ms) });
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
   const sessionEvents = new SessionEvents();
@@ -1114,6 +1114,7 @@ function activate(context) {
     ...terminal.commands,
     ...watch.commands,
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
+    'familiar.clearSavedChats': () => panels.clearSavedChats(),
     'familiar.reportIssue': () => reporter.show(),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {

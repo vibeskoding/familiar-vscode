@@ -52,10 +52,10 @@ const NO_STREAM = Object.freeze({ sync() {}, drop() {}, record: () => '', curren
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `chatKey(entry)` (the name of the chat's copy on the client), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, chatKey = () => undefined, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -69,6 +69,7 @@ class Transcripts {
     this.configDir = configDir;
     this.bookmarks = bookmarks;
     this.onInit = onInit;
+    this.chatKey = chatKey;
     this.onGrow = onGrow;
     this.onText = onText;
     this.settle = settle;
@@ -217,7 +218,8 @@ class Transcripts {
   async showLatest(entry, tx) {
     if (!tx.partial) {
       const scroll = entry.state.scroll;
-      if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
+      // A page that shows the chat from its own copy needs no preview: it gets the whole list at once, and only what is new of it.
+      if (tx.session.size > 0 || (scroll && !scroll.stick) || (entry.wire && entry.wire.hasCopy)) return false;
       const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
       if (!file || entry.tx !== tx) return false;
       await tx.session.setFile(file);
@@ -248,7 +250,7 @@ class Transcripts {
   }
 
   emptyInit(entry, status) {
-    return { epoch: 0, status, n: 0, est: [], from: 0, items: [], copy: panelCopy.transcriptCopy(), bookmarks: [], scroll: null, working: null };
+    return { epoch: 0, status, n: 0, est: [], from: 0, items: [], bookmarks: [], scroll: null, working: null };
   }
 
   /**
@@ -272,7 +274,7 @@ class Transcripts {
     // A session that is running has no file for a moment after it starts: that is empty, not gone (FC-SES-08 is for a session that is neither).
     const status = body.n > 0 ? 'ready' : tx.missing && !entry.live && !entry.unnamed ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
-      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
+      ...body, status, chat: this.chatKey(entry), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
       ...(history === undefined ? {} : { history }), settled: this.settle(entry, body.items), preview: this.stream.current(entry),
       ...(this.stream.held(entry) ? { previewHeld: true } : {}),
     }));
@@ -362,6 +364,7 @@ class Transcripts {
   async onWant(entry, msg) {
     const tx = this.current(entry, msg);
     if (!tx || msg.to <= msg.from) return;
+    if (msg.whole && entry.wire) entry.wire.forget();
     const { from, items } = await tx.session.window(msg.from, msg.to);
     if (entry.disposed || !items.length || msg.epoch !== tx.session.epoch) return;
     this.post(entry, panelProtocol.message('transcript.items', { epoch: msg.epoch, from, items }));

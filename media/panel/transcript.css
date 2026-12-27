@@ -2858,6 +2858,13 @@ body.link-mod .code-body .fpath[data-linked] {
   flex: none;
 }
 
+/* The line under a chat that is still this device's own copy. */
+.copy-note {
+  padding-block: var(--familiar-tx-group-gap) 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
 /* ----- the wavy compaction divider and the row shown while a compaction runs (owner, 2026-12-22) ----- */
 .divider.wavy,
 .compacting-row {

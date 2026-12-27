@@ -41,6 +41,7 @@ const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
+const { PanelOutbox } = require('./panel-outbox');
 const { PanelQueue } = require('./panel-queue');
 const resume = require('./panel-resume');
 const { isTrusted } = require('./cli');
@@ -189,6 +190,7 @@ class PanelComposer {
     this.memento = memento;
     this.claimsDir = claimsDir;
     this.queue = new PanelQueue({ composer: this, memento, clock });
+    this.outbox = new PanelOutbox({ queue: this.queue, composer: this, clock });
     this.images = images;
     this.life = life;
     this.input = input;
@@ -226,14 +228,16 @@ class PanelComposer {
 
   /** Register the handlers of every `composer.*` message on `router`. */
   register(router) {
+    // These judge by the footer facts. A page that shows a chat from its own copy can be clicked before the first reading has answered.
+    const judged = (act) => (entry, msg) => (this.state(entry).facts ? act(entry, msg) : this.readAndPost(entry).then(() => act(entry, msg)));
     router
       .on('composer.send', (e, m) => this.send(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
-      .on('composer.mode', (e, m) => this.setMode(e, m))
-      .on('composer.model', (e, m) => this.setModel(e, m.model))
-      .on('composer.ultracode', (e, m) => this.setUltracode(e, m.on))
-      .on('composer.effort', (e, m) => this.setEffort(e, m.effort))
+      .on('composer.mode', judged((e, m) => this.setMode(e, m)))
+      .on('composer.model', judged((e, m) => this.setModel(e, m.model)))
+      .on('composer.ultracode', judged((e, m) => this.setUltracode(e, m.on)))
+      .on('composer.effort', judged((e, m) => this.setEffort(e, m.effort)))
       .on('composer.attach', (e) => this.attach(e))
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
       .on('composer.dropUris', (e, m) => this.dropUris(e, m.uris))
@@ -245,9 +249,9 @@ class PanelComposer {
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.commandsWanted', (e) => this.freshCommands(e))
       .on('composer.compact', (e) => this.compact(e))
-      .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
-      .on('composer.compactWindow', (e, msg) => this.setCompactWindow(e, msg))
-      .on('composer.autoCompact', (e, msg) => this.setAutoCompact(e, msg.on))
+      .on('composer.cacheTtl', judged((e, msg) => this.setCacheTtl(e, msg.ttl)))
+      .on('composer.compactWindow', judged((e, msg) => this.setCompactWindow(e, msg)))
+      .on('composer.autoCompact', judged((e, msg) => this.setAutoCompact(e, msg.on)))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('composer.closeScreen', (e) => this.closeScreen(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
@@ -256,6 +260,7 @@ class PanelComposer {
       .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId))
       .on('session.fix', (e) => this.fixBlocked(e));
     this.queue.register(router);
+    this.outbox.register(router);
     return this;
   }
 
@@ -286,7 +291,7 @@ class PanelComposer {
 
   note(entry, key, tone = 'error', vars, action) {
     if (tone === 'error') notify.record(key, { during: entry.composer && entry.composer.facts && entry.composer.facts.working ? 'working' : undefined });
-    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(action ? { action } : {}) }));
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars).slice(0, protocol.MAX_NOTICE_CHARS), tone, ...(action ? { action } : {}) }));
   }
 
   // ---------- keeping the footer current ----------
@@ -903,6 +908,8 @@ class PanelComposer {
       // Not sent: the message goes back above the box with its actions instead of a bubble that can only be retried.
       if (state !== 'failed' || !this.queue.unconfirmed(entry, clientId)) this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
     }
+    // Also with no page to hear it, and for a command, which leaves no words to look for.
+    if (state === 'sent' || state === 'unrecorded') this.queue.finish(clientId);
     for (const observer of this.observers.delivery) observer(sessionId, clientId, state);
     this.track();
   }
@@ -951,6 +958,20 @@ class PanelComposer {
     if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
   }
 
+  /** Nothing of `msg` was typed: the page takes its bubble back and puts the text in the box again, or the queue keeps it when there is no page. */
+  turnAway(entry, msg, reason) {
+    if (!this.keepUnsent(entry, msg)) this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: String(reason).slice(0, 20) }));
+  }
+
+  /** When the tab is hidden there is no page to take `msg` back: it stays above the box as Not sent, with its files. True when it was kept so. */
+  keepUnsent(entry, msg) {
+    if (entry.ready) return false;
+    const files = this.state(entry).attachments.take(msg.attachments || []).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
+    this.queue.wait(entry, { id: msg.clientId, text: msg.text, files, named: [], at: this.clock(), unsent: true });
+    this.queue.changed(entry);
+    return true;
+  }
+
   /**
    * The session waits for an answer. The panel's own strip says so and offers the terminal step (FC-SND-10); a host notification is raised only
    * when the panel is hidden, so the user is told, and at most once per wait (cleared when the panel is shown again).
@@ -965,6 +986,7 @@ class PanelComposer {
 
   /** `/exit` and `/quit`: the panel's tab closes and nothing is written. */
   leave(entry, clientId) {
+    this.queue.finish(clientId);
     this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: 'detach' }));
     entry.panel.dispose();
   }
@@ -997,7 +1019,8 @@ class PanelComposer {
   async sendInTurn(entry, msg, turn) {
     const sessionId = entry.state.sessionId;
     if (!this.active || (!sessionId && !entry.state.draftId)) {
-      this.report(entry, msg.clientId, { status: 'noLive' });
+      this.report(entry, undefined, { status: 'noLive' });
+      this.turnAway(entry, msg, 'noLive');
       return;
     }
     const text = logic.sanitize(msg.text);
@@ -1009,6 +1032,7 @@ class PanelComposer {
     }
     // A command the panel answers itself is never typed and never queued: its bubble goes.
     if (side && this.commands && !(msg.attachments || []).length && route(side.name, side.rest)) {
+      this.queue.finish(msg.clientId);
       this.panels.post(entry, panelProtocol.message('input.dropped', { clientId: msg.clientId }));
       turn.done();
       await this.commands.run(entry, side.name);
@@ -1021,7 +1045,7 @@ class PanelComposer {
     if ((continues || !sessionId) && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
     // The host holds read-only itself: a page with a stale state would fork a conversation that is open elsewhere. Continuing it here is not that.
     if (composer.facts && composer.facts.readOnly && !continues) {
-      this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: 'readonly' }));
+      this.turnAway(entry, msg, 'readonly');
       return;
     }
     const named = editorContext.mentionsFor(this.editor.current(), folderOf(entry), msg.context, this.editor.allowed());
@@ -1040,7 +1064,14 @@ class PanelComposer {
       composer.pending.delete(msg.clientId);
       if (failed.handOver) this.noteHeld(entry, failed.reason);
       else this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
-      this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: failed.reason.slice(0, 20) }));
+      this.turnAway(entry, msg, failed.reason);
+      return;
+    }
+    // Claimed before the first key: whoever finds the message again after a reload or a lost connection knows that it may have been typed.
+    if (await this.queue.claim(msg.clientId) === 'taken') {
+      composer.pending.delete(msg.clientId);
+      this.queue.wait(entry, { id: msg.clientId, text: msg.text, files, named, at: this.clock(), unconfirmed: true });
+      this.queue.changed(entry);
       return;
     }
     // Kept in saved state until the transcript shows it; a command leaves no prompt record to match, so it is not kept.
@@ -1061,19 +1092,33 @@ class PanelComposer {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);
       this.queue.forget(entry, msg.clientId);
+      await this.queue.unclaim(msg.clientId);
       this.leave(entry, msg.clientId);
       return;
     }
-    if (result.status === 'refused' || result.status === 'noLive') {
+    const refused = result.status === 'refused' || result.status === 'noLive';
+    // Before it is forgotten: an item missing from a save counts as removed.
+    const kept = refused && this.keepUnsent(entry, msg);
+    if (refused) {
       // Nothing was written: the chips stay, and the page gets the text back.
       composer.pending.delete(msg.clientId);
       this.queue.forget(entry, msg.clientId);
+      await this.queue.unclaim(msg.clientId);
     } else {
       this.recordOwners(sessionId, composer.attachments.take(msg.attachments)).catch(NOOP);
     }
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
-    if (result.status === 'failed') this.queue.unconfirmed(entry, msg.clientId);
-    this.report(entry, msg.clientId, result);
+    if (result.status === 'failed') {
+      this.queue.unconfirmed(entry, msg.clientId);
+      const held = result.wrote === false && await this.queue.neverTyped(entry, msg.clientId);
+      // A command that may have run has a bubble, not an item above the box: it says so there.
+      if (!held && result.wrote && composer.pending.has(msg.clientId)) {
+        record.state = 'unconfirmed';
+        this.panels.post(entry, panelProtocol.message('input.delivery', { clientId: msg.clientId, state: 'unconfirmed' }));
+      }
+    }
+    this.report(entry, undefined, result);
+    if (refused && !kept) this.turnAway(entry, msg, result.reason || result.status);
     this.track();
     this.refresh(entry).catch(NOOP);
   }
@@ -1703,6 +1748,7 @@ class PanelComposer {
    * transcripts cannot be listed or read. Forgets the owners of what was deleted.
    */
   async sweep(now = Date.now()) {
+    await this.queue.sweep();
     const owners = (this.memento && this.memento.get(OWNERS_KEY)) || {};
     const sessions = await refs.sessionFiles(this.configDir);
     if (!sessions) return;

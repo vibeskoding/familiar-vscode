@@ -39,7 +39,7 @@ const inits = (panel) => panel.got('transcript.init').filter((m) => m.status !==
 const init = (panel) => inits(panel)[0];
 const ready = (panel) => panel.send({ v: 1, type: 'ready' });
 
-test('ready: the page gets the list: epoch, every height, the last window, the strings and the saved position; every message fits its schema', async () => {
+test('ready: the page gets the list: epoch, every height, the last window and the saved position, and the strings lie in the page; every message fits its schema', async () => {
   const t = setup();
   try {
     writeSession(t, 1, sample().tr);
@@ -51,8 +51,10 @@ test('ready: the page gets the list: epoch, every height, the last window, the s
     assert.equal(msg.est.length, 5);
     assert.deepEqual(msg.items.map((i) => i.k), ['user', 'assistant', 'tools', 'user', 'assistant']);
     assert.deepEqual([msg.scroll, msg.working, msg.bookmarks], [null, null, []]);
-    assert.equal(msg.copy.strings['trn.copy'], 'Copy');
-    assert.equal(msg.copy.verbs.length, 20);
+    const strings = JSON.parse(/id="familiar-tx-copy"[^>]*>([^<]*)</.exec(panel.webview.html)[1]);
+    assert.equal(strings.strings['trn.copy'], 'Copy');
+    assert.equal(strings.verbs.length, 20);
+    assert.equal(msg.copy, undefined, 'and are not sent with each list');
     assert.equal(msg.v, protocol.PROTOCOL_VERSION);
     assert.ok(msg.epoch >= 1);
   } finally {

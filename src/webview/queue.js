@@ -22,7 +22,7 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 function cleanItems(msg) {
   if (!Array.isArray(msg.items)) return undefined;
   return msg.items.filter((i) => isObject(i) && typeof i.id === 'string' && typeof i.text === 'string')
-    .map((i) => ({ id: i.id, text: i.text, unconfirmed: i.unconfirmed === true, files: Array.isArray(i.files) ? i.files.filter((f) => isObject(f) && typeof f.name === 'string').map((f) => ({ kind: f.kind === 'image' ? 'image' : 'file', name: f.name })) : [] }));
+    .map((i) => ({ id: i.id, text: i.text, unconfirmed: i.unconfirmed === true, unsent: i.unsent === true, files: Array.isArray(i.files) ? i.files.filter((f) => isObject(f) && typeof f.name === 'string').map((f) => ({ kind: f.kind === 'image' ? 'image' : 'file', name: f.name })) : [] }));
 }
 
 /** `{ onItems(msg), refresh(), count() }`; `lookup` is the page's copy lookup, `ready()` says the strings have arrived. */
@@ -83,8 +83,10 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
 
   function buildItem(entry) {
     const text = shown(entry.text);
-    const node = h('div', { class: 'qi', role: 'listitem', 'data-id': entry.id, tabindex: '0', 'aria-label': entry.unconfirmed ? `${text}, ${t('queue.unconfirmed')}` : text, title: entry.unconfirmed ? `${t('queue.unconfirmed.tip')}\n${entry.text}` : entry.text });
-    const state = h('span', { class: `qi-state${entry.unconfirmed ? ' qi-warn' : ''}`, text: t(entry.unconfirmed ? 'queue.unconfirmed' : 'queue.state') });
+    // Waits for the reader: its fate is unknown, or it was never typed and must not go by itself.
+    const mark = entry.unconfirmed ? 'queue.unconfirmed' : entry.unsent ? 'queue.unsent' : undefined;
+    const node = h('div', { class: 'qi', role: 'listitem', 'data-id': entry.id, tabindex: '0', 'aria-label': mark ? `${text}, ${t(mark)}` : text, title: mark ? `${t(`${mark}.tip`)}\n${entry.text}` : entry.text });
+    const state = h('span', { class: `qi-state${mark ? ' qi-warn' : ''}`, text: t(mark || 'queue.state') });
     const group = h('div', { class: 'qi-actions', role: 'group', 'aria-label': t('queue.actions') }, state,
       ACTIONS.map(({ act: name, icon, label }) => {
         const button = h('button', { type: 'button', class: `qi-btn qi-${name}`, 'data-act': name, tabindex: '-1', 'aria-label': t(label), title: t(label) });

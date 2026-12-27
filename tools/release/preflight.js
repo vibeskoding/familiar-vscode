@@ -11,6 +11,7 @@ const { checkInterfacePinned } = require('./interface-pinned');
 const { checkKeyRouteApproval, defaultsToTrue } = require('./key-route-approval');
 const { recordProblems } = require('./dialog-contract-record');
 const { checkRemoteImage } = require('./readme-image');
+const { checkWindowsPaths } = require('./windows-paths');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -105,6 +106,7 @@ async function checkReadme() {
 }
 
 (async () => {
+  checkWindowsPaths().forEach(fail);
   checkChangelog();
   checkInterface();
   checkKeyRoute();

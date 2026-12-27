@@ -13,8 +13,8 @@ test('a badge that draws is neither a problem nor a warning', async () => {
   assert.deepEqual(await checkRemoteImage(BADGE, answer(200)), { problems: [], warnings: [] });
 });
 
-test('a badge service that is down (timeout, refused, 5xx) is a warning, never a problem', async () => {
-  const down = [silent('The operation was aborted due to timeout'), silent('fetch failed'), answer(500, 'text/html'), answer(503, 'text/html'), answer(520, 'text/html')];
+test('a badge service that is down or asks to wait (timeout, refused, 408, 429, 5xx) is a warning, never a problem', async () => {
+  const down = [silent('The operation was aborted due to timeout'), silent('fetch failed'), answer(500, 'text/html'), answer(503, 'text/html'), answer(520, 'text/html'), answer(408, 'text/html'), answer(429, 'text/plain')];
   for (const get of down) {
     const { problems, warnings } = await checkRemoteImage(BADGE, get);
     assert.deepEqual(problems, []);
@@ -24,7 +24,7 @@ test('a badge service that is down (timeout, refused, 5xx) is a warning, never a
 });
 
 test('a wrong answer is a problem: 4xx, not an image, a badge that says it is gone', async () => {
-  const wrong = [answer(404), answer(410), answer(429), answer(499), answer(200, 'text/html', '<html></html>'), answer(204, ''), answer(200, 'image/svg+xml', '<svg><text>badge not found</text></svg>')];
+  const wrong = [answer(404), answer(407), answer(409), answer(410), answer(428), answer(430), answer(499), answer(200, 'text/html', '<html></html>'), answer(204, ''), answer(200, 'image/svg+xml', '<svg><text>badge not found</text></svg>')];
   for (const get of wrong) {
     const { problems, warnings } = await checkRemoteImage(BADGE, get);
     assert.equal(problems.length, 1);

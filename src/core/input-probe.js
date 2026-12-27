@@ -3,6 +3,7 @@
 // restored draft may still sit in the prompt (finding S2, Ctrl+U before a paste), and the session's mode, model, effort and context use.
 // The transcript is the CLI's own, undocumented format: every field is read defensively and a record that does not fit is skipped.
 const cacheClock = require('./cache-clock');
+const { PASTE_TAG } = require('./message-images');
 const { isMidTurnMessage, contentOf } = require('./queued-command');
 
 const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>', '<bash-stdout>'];
@@ -59,11 +60,11 @@ function inputKind(record) {
 const IMAGE_LINE = /^\s*@(?:"[^"]+"|\S+)\.(?:png|jpe?g|gif|webp)"?\s*$/i;
 
 /**
- * What a message says, for matching a record with the bubble that was drawn for it: the picture tokens and the image mention lines taken out, white
- * space folded, so a message the CLI trimmed or re-flowed still matches. '' when nothing typed is left (a picture-only message). O(length).
+ * What a message says, for matching a record with the bubble that was drawn for it: the picture tokens, the image mention lines and the lines the CLI
+ * wraps a long paste in taken out, white space folded, so a message the CLI trimmed or re-flowed still matches. '' when nothing typed is left (a picture-only message). O(length).
  */
 function matchKey(text) {
-  return String(text).replace(/\[Image #\d+\]/g, '').split('\n').filter((l) => !IMAGE_LINE.test(l)).join('\n').replace(/\s+/g, ' ').trim();
+  return String(text).replace(/\[Image #\d+\]/g, '').split('\n').filter((l) => !IMAGE_LINE.test(l) && !PASTE_TAG.test(l.trimEnd())).join('\n').replace(/\s+/g, ' ').trim();
 }
 
 /** A user record the CLI wrote itself, such as a task notification (observed 2026-12-23): nobody typed it. A typed record may carry neither field. */

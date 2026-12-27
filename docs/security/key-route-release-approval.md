@@ -2,7 +2,7 @@
 
 Approved: 2026-12-27
 Owner: ifundeasy
-Commit: d60898a11959c11309e4808fe3e71ec4815b41cc
+Commit: efea33913ae425305f25b28fe3543ceeda4c04ba
 CLI range: 2.1.348 to 2.2.0
 
 Recorded by Claude Code for the owner's release request of 2026-12-27 ("rilis 2.2.0"), with the owner's own settings at confirmation "yolo" and agent
@@ -11,13 +11,14 @@ those of 2.1.0 (owner's answer "A" of 2026-12-25), with the F-6 renewal and the 
 auto basis and not by the owner. This record covers 2.2.0 only.
 What changed on the key route since 2.1.2: no approval card for a request that was decided elsewhere (another PermissionRequest hook, or the terminal),
 and local-first chat: a copy of the chat on the client, and a sent message stored before it goes and typed at most once. Security review by a separate
-reviewer, 2026-12-27: GO for 4a3ae519..cb12d89c and GO for cb12d89c..e82e0b08 (no High or Medium finding). The commits between e82e0b08 and the
-commit above change no key-route file.
+reviewer, 2026-12-27: GO for 4a3ae519..cb12d89c, GO for cb12d89c..e82e0b08 and GO for e81d2ea4..efea3391 (no High or Medium finding). The change to
+key-route files since the review of e82e0b08 is the paste-tag matching (input-probe.js, message-images.js): the lines the CLI wraps a long paste in
+no longer keep a record from matching the bubble of the message that was sent.
 The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).
-real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the release code in one full run each (record committed). Earlier runs (one of
-2.1.348, two of 2.1.357) each had one case end with "no unresolved call in the transcripts" and were run again in full
+real-CLI contract test: CLI 2.1.348 and 2.1.357, all cases pass on the release code in one full run each (record committed). Earlier runs on the
+code before efea3391 (one of 2.1.348, two of 2.1.357) each had one case end with "no unresolved call in the transcripts" and were run again in full
 dogfood: waived (D-9c)
 Default-on familiar.cards.terminalSessions is accepted for this release.
 Close screen (Esc only, on a verified CLI screen) is accepted as part of the key route.

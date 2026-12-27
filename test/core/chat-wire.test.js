@@ -236,6 +236,34 @@ test('a token is found whatever stands before it: a line break, a tab, a colour,
   for (const value of ['a\nghp and\tnothing more', `${esc}[31mred${esc}[0m`, 'C:\\new\\table', null, 5, undefined, [], {}, { k: 'tools', rows: [] }]) assert.equal(isPrivate(value), false, JSON.stringify(value));
 });
 
+test('credentials without a token shape are found too: headers, a URL with a password, a webhook, a named secret, also as a field or a name and value row', () => {
+  const fake = `Q${'x7'.repeat(9)}`;
+  for (const text of [`Authorization: Bearer ${fake}`, `curl -H "x-api-key: ${fake}"`, `postgres://app:${fake}@db/x`, `DB_PASSWORD=${fake}`, `{"client_secret": "${fake}"}`, `https://hooks.slack.com/services/T0/B0/${fake}`,
+    `aws_secret_access_key = ${fake}${fake}aB1/`, `run --password ${fake}`]) assert.equal(isPrivate(group(0, [{ ...row(0), out: text }])), true, text);
+  assert.equal(isPrivate({ k: 'tools', rows: [{ body: { t: 'kv', rows: [{ k: 'password', v: fake }] } }] }), true);
+  assert.equal(isPrivate({ input: { api_key: fake } }), true);
+  for (const text of ['max_tokens: 4096', 'used tokens: 12000 of 200000', 'the password field is empty', 'basic idea', 'see hooks.slack.com for more']) assert.equal(isPrivate(reply(0, text)), false, text);
+});
+
+test('sign-in files by their folder or ending; a field named key in code is none', () => {
+  const ran = (cmd) => isPrivate(group(0, [{ ...row(0), cmd }]));
+  for (const cmd of ['cat ~/.aws/credentials', 'type C:\\Users\\me\\.aws\\credentials', 'cat ~/.kube/config', 'cat ~/.docker/config.json', 'cat server.key', 'openssl rsa -in ./tls/site.example.key -out x', 'cat .envrc', 'cat ~/.pypirc', 'cat ~/.config/gh/hosts.yml', 'cat creds.md']) assert.equal(ran(cmd), true, cmd);
+  for (const cmd of ["if (event.key === 'Enter') {", 'const { a } = pick(item.key, 1)', 'rows.map((r) => r.key)', 'cat src/config.json', 'kubectl config view', 'vim key.js', 'a.key.b', 'map.key(3)']) assert.equal(ran(cmd), false, cmd);
+});
+
+test('no text makes the look slow: 200,000 characters of every kind that could', () => {
+  const size = 200000;
+  for (const unit of ['\\', '\\\\n', 'eyJaaaa', '-eyJaaaa', 'eyJaaaa.', '-----BEGIN KEY', 'SG.', 'sk-aaaa ', '\u001b]', '\u001b[0', ' ', 'ghp_ aaa1 ', '.env.example ', 'a://', 'token', 'token-', 'token: 1 ', 'secret\\', 'cookie', 'cookie:\n ', 'bearer ', 'a.', 'a-', 'x.key', 'a.key,', 'key ', '--token', '-u a', 'gh/']) {
+    for (const tail of ['', '9']) {
+      const text = unit.repeat(size / unit.length) + tail;
+      const started = performance.now();
+      isPrivate({ k: 'tools', rows: [{ out: text }] });
+      const ms = performance.now() - started;
+      assert.ok(ms < 1500, `${JSON.stringify(unit)}: ${Math.round(ms)} ms`);
+    }
+  }
+});
+
 test('a sign-in file counts below an item of calls only, however deep it is named', () => {
   assert.equal(isPrivate({ k: 'tools', rows: [{ a: { b: ['\n.env\n'] } }] }), true);
   assert.equal(isPrivate({ k: 'assistant', md: 'as "k":"tools" with .env' }), false, 'the words of a reply make it no call');

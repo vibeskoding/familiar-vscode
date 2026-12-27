@@ -46,7 +46,7 @@ test('only copies of sessions that are gone go; one in the trash can come back a
   writeJsonl(path.join(dir, `${sid(2)}.jsonl`), [user('hi')]);
   await copies.check('e', [copies.keyOf(sid(1)), copies.keyOf(sid(2))]);
   assert.deepEqual(posts, [], 'both are there');
-  await trash.executeDelete(await trash.planDelete({ configDir, sessionId: sid(1), cwd: '/w' }), { isRunning: async () => false });
+  await trash.executeDelete(await trash.planDelete({ configDir, sessionId: sid(1), cwd: path.resolve('/w') }), { isRunning: async () => false });
   assert.equal(fs.existsSync(file), false);
   await copies.check('e', [copies.keyOf(sid(1)), copies.keyOf(sid(2)), copies.keyOf(sid(3))]);
   assert.deepEqual(posts.map(([, m]) => m.keys), [[copies.keyOf(sid(3))]]);

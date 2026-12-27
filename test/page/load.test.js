@@ -3,6 +3,7 @@
 // to report only as "timed out waiting for the reveal of the page" (CI run 52127036148 on Windows, the first page of a fresh browser).
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const browser = require('./browser');
 const { cleanup } = require('../core/helpers');
 
@@ -57,5 +58,26 @@ test('a stylesheet lost every time: the load fails and names it', { skip }, asyn
     await assert.rejects(browser.load(page), (err) => err.message.includes('did not load') && err.message.includes(LOST));
   } finally {
     await page.close();
+  }
+});
+
+/** How long the slow server holds the body back after the headers. */
+const LATE_BODY_MS = 300;
+
+test('a document whose body has not arrived, so it has no root element yet, is waited for', { skip }, async () => {
+  const html = '<!DOCTYPE html><html data-ready="true"><script>window.familiarPanel = window.familiarTranscript = true;</script></html>';
+  const slow = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.flushHeaders();
+    setTimeout(() => res.end(html), LATE_BODY_MS);
+  });
+  await new Promise((resolve) => slow.listen(0, '127.0.0.1', resolve));
+  const page = await browser.openPage(chrome, { origin: `http://127.0.0.1:${slow.address().port}` });
+  try {
+    await browser.load(page);
+  } finally {
+    await page.close();
+    slow.closeAllConnections();
+    await new Promise((resolve) => slow.close(resolve));
   }
 });

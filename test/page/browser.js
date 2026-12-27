@@ -304,7 +304,8 @@ const PAGE_STATE = `({ readyState: document.readyState, lost: window.__lost, err
  * a file that is really missing fails both tries.
  */
 async function load(page) {
-  const failed = 'document.documentElement.dataset.failed';
+  // A document whose first bytes have not arrived has no root element yet: the first wait looks at it that early.
+  const failed = 'document.documentElement && document.documentElement.dataset.failed';
   for (let tries = 1; ; tries += 1) {
     await page.send('Page.navigate', { url: `${page.server.origin}/` });
     try {

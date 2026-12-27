@@ -68,6 +68,8 @@ class ChatCopy {
     this.confirmed = false;
     this.opened = now();
     this.sizes = new WeakMap();
+    /** How often Clear was pressed: a save begun before the last one writes nothing. */
+    this.cleared = 0;
   }
 
   /** The copy of this chat, or undefined; `begin(copy)` runs in the same task, before the page says `ready`. */
@@ -164,16 +166,19 @@ class ChatCopy {
     for (const i of [...wanted].sort((a, b) => b - a)) {
       const item = at(i);
       if (!item || typeof item.h !== 'string') continue;
-      chars += this.sizeOf(item);
-      if (chars > COPY_CHARS && items.length) break;
+      const size = this.sizeOf(item);
+      if (size > COPY_CHARS) continue;
+      if (chars + size > COPY_CHARS) break;
+      chars += size;
       items.push(item);
     }
     return { items: items.reverse(), chars };
   }
 
   async save() {
+    const { cleared } = this;
     const db = await this.store.db;
-    if (!db || !this.key || !this.est.length) return;
+    if (!db || !this.key || !this.est.length || cleared !== this.cleared) return;
     const { items, chars } = this.itemsToKeep();
     const { key } = this;
     const facts = [...this.facts.values()];
@@ -188,6 +193,11 @@ class ChatCopy {
 
   /** Forget these copies; `all` of them when Clear was pressed. */
   async drop(keys, all = false) {
+    if (all) {
+      this.cleared += 1;
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
     const db = this.store && await this.store.db;
     if (!db) return;
     const tx = db.transaction(['chats', 'sizes'], 'readwrite');

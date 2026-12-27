@@ -14,6 +14,8 @@ const OVERSCAN_PX = 1000;
 const STICK_PX = 8;
 const CACHE_MAX = 800;
 const PREFETCH = 30;
+/** Items between two runs of a copy that are asked for along with them: one more question costs more. */
+const RUN_GAP = 4;
 const MAX_WANT = 60;
 const FRESH_BUDGET = 3;
 const MEASURE_EPSILON = 0.5;
@@ -125,10 +127,15 @@ class VirtualList {
     return true;
   }
 
-  /** The numbers of the items held that lie before `index`, as one range, or undefined: what a copy brought and the host has not looked at. O(items held). */
+  /** The items held that lie before `index`, as runs `{ from, to }`: what a copy brought and the host has not looked at. A small gap joins two runs. O(k log k), k items held. */
   heldBefore(index) {
-    const before = [...this.cache.keys()].filter((i) => i < index);
-    return before.length ? { from: before.reduce((a, b) => Math.min(a, b)), to: index } : undefined;
+    const runs = [];
+    for (const i of [...this.cache.keys()].filter((each) => each < index).sort((a, b) => a - b)) {
+      const last = runs[runs.length - 1];
+      if (last && i - last.to <= RUN_GAP) last.to = i + 1;
+      else runs.push({ from: i, to: i + 1 });
+    }
+    return runs;
   }
 
   /** `transcript.append`: the list is now `n` long and its items from `from` on changed. Resolves whether the view was at the end. */

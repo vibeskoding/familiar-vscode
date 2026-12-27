@@ -11,8 +11,8 @@ Chats open from this device, and a sent message outlives its tab. 73 commands an
 ### Added
 
 - Chat panel: a chat you have opened before shows at once from a copy on the machine you sit at, before the host has answered, and then only what is new crosses the connection. The copy never says that a session works, and says from when it is when the host does not answer within a second. This matters with Remote-SSH on a slow line; see `docs/chat-panel/local-first.md`.
-- Chat panel: a message you send is stored on your device before anything else. Closing the tab, reloading the window or losing the connection no longer loses it: a plain message that was never typed goes by itself within a day, a command waits for a click as **Not sent**, and one whose fate is unknown reads **Not confirmed** and is never typed again without a click. A message with a token or a private key is sent without being stored, and the panel says so.
-- **Familiar: Clear Saved Chats on This Device** empties these copies; messages that are not sent yet stay. Text with a token, a private key or the content of a sign-in file is never copied.
+- Chat panel: a message you send is stored on your device before anything else. Closing the tab, reloading the window or losing the connection no longer loses it: a plain message that was never typed goes by itself within a day, a command waits for a click as **Not sent**, and one whose fate is unknown reads **Not confirmed** and is never typed again without a click. A message with a credential in it is sent without being stored, and the panel says so.
+- **Familiar: Clear Saved Chats on This Device** empties these copies; messages that are not sent yet stay. Text in which a credential or a sign-in file is recognised is never copied.
 
 ### Changed
 

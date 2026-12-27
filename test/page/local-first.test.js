@@ -223,6 +223,26 @@ test('a transcript that was rewritten or cut leaves nothing of the old copy stan
   }
 });
 
+test('a copy with the top and the end of a long chat asks about those only, and gets nothing of the middle', { skip }, async () => {
+  const c = chat(conversation(1500));
+  const first = await c.open();
+  await first.evaluate("document.getElementById('tx-rows').parentElement.parentElement.scrollTop = 0, true");
+  await first.waitFor("document.getElementById('tx-rows').innerText.includes('Question 0')", { what: 'the top' });
+  await sleep(SAVED_MS + 500);
+  await first.close();
+  const page = await c.open();
+  try {
+    await sleep(500);
+    const wants = page.host.sent('transcript.want');
+    const items = page.host.out.filter((m) => m.type === 'transcript.items').flatMap((m) => m.items);
+    assert.ok(wants.length <= 8, `${wants.length} questions`);
+    assert.ok(items.filter((item) => !item.same).length <= 60, `${items.filter((item) => !item.same).length} items sent whole`);
+    assert.deepEqual(await errors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('the reader stays where they were when the host confirms a long chat', { skip }, async () => {
   const c = chat(conversation(80));
   await seen(c);
@@ -334,7 +354,7 @@ test('a message with a token goes, in its turn, but never lies in the store, and
     assert.deepEqual(page.host.sent('composer.send').map((m) => m.text), ['First', `use ${TOKEN}`]);
     assert.deepEqual((await mine(page, c)).map((e) => e.text), ['First']);
     assert.equal(JSON.stringify(await stored(page, 'sent')).includes('ghp_'), false);
-    assert.match(await page.evaluate("document.body.innerText"), /holds a token or a key, so it is not saved on this device/);
+    assert.match(await page.evaluate("document.body.innerText"), /holds a password, a token or a key, so it is not saved on this device/);
     assert.deepEqual(await errors(page), []);
   } finally {
     await page.close();

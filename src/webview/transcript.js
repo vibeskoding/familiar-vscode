@@ -168,6 +168,8 @@ const WINDOW_ITEMS = 60;
   /** The host knows that the view is at the end. */
   let toldStick = false;
   let noteTimer;
+  /** The windows of the copy the host was asked about and has not answered: `from -> to`. */
+  const rechecks = new Map();
   /** What was open before focus view was turned on; undefined while it is off, or when the page started with it on. */
   let beforeFocus;
   let colourer;
@@ -853,9 +855,19 @@ const WINDOW_ITEMS = 60;
 
   /** The items of the copy that lie before the ones the host just sent: it looks at those too, and sends the ones that differ. O(items held). */
   function recheck(before) {
-    const range = list.heldBefore(before);
-    if (!range) return;
-    for (let from = range.from; from < range.to; from += WINDOW_ITEMS) post('transcript.want', { epoch, from, to: Math.min(range.to, from + WINDOW_ITEMS) });
+    for (const { from, to } of list.heldBefore(before)) for (let at = from; at < to; at += WINDOW_ITEMS) recheckWindow(at, Math.min(to, at + WINDOW_ITEMS));
+  }
+
+  function recheckWindow(from, to) {
+    rechecks.set(from, to);
+    post('transcript.want', { epoch, from, to });
+  }
+
+  /** The host's answer may stop early (it reads at most so many bytes at once): the rest of the window is asked for too. */
+  function recheckRest(from, count) {
+    const to = rechecks.get(from);
+    rechecks.delete(from);
+    if (count > 0 && from + count < to) recheckWindow(from + count, to);
   }
 
   // ---------- messages from the host ----------
@@ -890,6 +902,7 @@ const WINDOW_ITEMS = 60;
       const place = history === undefined ? undefined : list.position();
       epoch = msg.epoch;
       seq = 0;
+      rechecks.clear();
       ui.full.clear();
       if (history === undefined) {
         ui.pics.clear();
@@ -927,6 +940,7 @@ const WINDOW_ITEMS = 60;
     'transcript.items'(msg) {
       if (msg.epoch !== epoch) return;
       list.setItems(msg.from, chatCopy.readItems(msg).items);
+      recheckRest(msg.from, msg.items.length);
     },
     'transcript.append'(raw) {
       if (raw.epoch !== epoch) return;

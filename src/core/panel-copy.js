@@ -192,7 +192,8 @@ const COPY = Object.freeze({
   'trn.bookmark': 'Bookmark this reply',
   'trn.bookmark.off': 'Remove bookmark',
   'trn.scrollEnd': 'Jump to latest',
-  'copies.cleared': 'Saved chats on this device were cleared. Messages that are not sent yet stay until they are sent.',
+  'copies.cleared': 'Saved chats on this device were cleared. A chat on screen is saved again when it changes. Messages that are not sent yet stay until they are sent.',
+  'copies.clearing': 'Saved chats on this device are deleted when you next open a chat here, and none is shown before that. Messages that are not sent yet stay until they are sent.',
   // The chat drawn from this device's own copy, while the host has not confirmed it yet.
   'trn.copy.from': 'Saved copy from {time}. Checking for news…',
   'trn.send.sending': 'Sending…',

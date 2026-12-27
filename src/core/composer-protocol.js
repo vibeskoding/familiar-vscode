@@ -51,8 +51,8 @@ const RESUME_BLOCKS = Object.freeze(['cli', 'noConversation', 'noFolder', 'untru
 const INBOUND = Object.freeze({
   'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } }, now: { optional: 'boolean' }, queue: { optional: 'boolean' } },
   // Messages an earlier page of this chat stored and never saw through (composer-outbox.js): `at` is when each was sent, a file is named by the id the host gave it.
-  // `now`: the page's clock as it says so.
-  'outbox.back': { now: { int: [0, 8640000000000000] }, items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, at: { int: [0, 8640000000000000] }, files: { array: { shape: { id: { string: MAX_ID_CHARS }, name: { string: MAX_NAME_CHARS } } }, max: MAX_LIST } } }, max: MAX_LIST } },
+  // `chat`: the name it was filed under (client-copies.js), which is not this tab's when the tab went on with another session. `now`: the page's clock as it says so.
+  'outbox.back': { now: { int: [0, 8640000000000000] }, items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, chat: { string: 80 }, text: { string: MAX_SEND_CHARS }, at: { int: [0, 8640000000000000] }, files: { array: { shape: { id: { string: MAX_ID_CHARS }, name: { string: MAX_NAME_CHARS } } }, max: MAX_LIST } } }, max: MAX_LIST } },
   'composer.stop': {},
   // The held queue (send-queue.js): each item is handled by its own id. Edit carries the new text; the host owns the item, its files and its place.
   'queue.sendNow': { id: { string: MAX_CLIENT_ID_CHARS } },

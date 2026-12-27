@@ -6,8 +6,10 @@
 const panelProtocol = require('../core/panel-protocol');
 const { goesByItself, isCommandLine } = require('../core/send-queue');
 
-/** The client's clock is read against this one from a message that took a moment to arrive: a record may be stamped this much before. */
+/** A record of the transcript may be stamped this much before the claim that was made right before its first key. */
 const CLOCK_SLACK_MS = 5000;
+/** Of the files that are gone, a note names this many characters: it has one line under the box. */
+const NAMES_CHARS = 120;
 
 class PanelOutbox {
   /** `queue` is the PanelQueue, `composer` the PanelComposer. */
@@ -24,7 +26,7 @@ class PanelOutbox {
     });
   }
 
-  /** Settle each of `items` (`{ clientId, text, at, files }`), oldest first. The page draws them as Sending until it hears of each. O(items). */
+  /** Settle each of `items` (`{ clientId, chat, text, at, files }`), oldest first. The page draws them as Sending until it hears of each. O(items). */
   async back(entry, items) {
     // What was saved for the session is loaded first, and a message that is typed right now has its claim by then.
     await this.queue.loading(entry);
@@ -47,23 +49,28 @@ class PanelOutbox {
       this.composer.panels.post(entry, panelProtocol.message('input.delivery', { clientId: id, state: waiting.state }));
       return;
     }
-    // The queue draws it, or drew it until it was sent or removed: the message is done as far as this page goes.
+    // The queue draws it already.
     if (this.queue.holds(entry, id)) return;
-    if (this.queue.left(entry, id)) {
+    const claim = await this.queue.claimOf(id);
+    if (claim && claim.done) {
       this.dropped(entry, id);
       return;
     }
     const files = item.files.map((file) => state.attachments.items.get(file.id)).filter(Boolean).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
-    if (await this.queue.typed(entry, id)) {
-      // A command leaves no words to look for: it stays with the user, as a message that is looked for in vain does.
-      if (isCommandLine(text)) this.queue.wait(entry, { id, text, files, named: [], at, unconfirmed: true });
-      else await this.queue.resume(entry, [{ id, text, files, named: [], at, sentAt: at - CLOCK_SLACK_MS, unconfirmed: false }], (found) => this.dropped(entry, found));
+    // It was sent in another session (the tab went on with this one), or it is a command, which leaves no words to look for: only the user can say.
+    if (!this.composer.panels.chatNames(entry).includes(item.chat) || (claim && isCommandLine(text))) {
+      this.queue.wait(entry, { id, text, files, named: [], at, unconfirmed: true });
+      return;
+    }
+    if (claim) {
+      const typedAt = Number.isFinite(claim.at) ? claim.at : at;
+      await this.queue.resume(entry, [{ id, text, files, named: [], at, sentAt: typedAt - CLOCK_SLACK_MS, unconfirmed: false }], (found) => this.dropped(entry, found));
       return;
     }
     const whole = files.length === item.files.length;
     if (whole) state.attachments.take(item.files.map((file) => file.id));
     const lost = whole ? '' : item.files.filter((file) => !state.attachments.items.has(file.id)).map((file) => file.name).join(', ');
-    if (lost) this.composer.note(entry, 'cmp.note.outbox.files', 'error', { names: lost });
+    if (lost) this.composer.note(entry, 'cmp.note.outbox.files', 'error', { names: lost.length > NAMES_CHARS ? `${lost.slice(0, NAMES_CHARS)}…` : lost });
     this.queue.wait(entry, { id, text, files, named: [], at, ...(whole && goesByItself({ text, at }, this.clock()) ? {} : { unsent: true }) });
   }
 

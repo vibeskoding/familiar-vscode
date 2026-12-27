@@ -28,6 +28,8 @@ const POLL_MS = 1000;
 const HOLD_MS = 8000;
 /** A claim is kept a day longer than the client keeps its message, so the host can always say whether that was typed. */
 const CLAIM_KEEP_MS = SENT_KEEP_MS + 24 * 60 * 60 * 1000;
+/** What the claims of messages are filed under, whatever session each is for. */
+const MESSAGE = 'message';
 /** A removed item can be put back for this long, and at most this many are kept. */
 const UNDO_KEEP_MS = 30000;
 const UNDO_KEEP = 10;
@@ -51,6 +53,8 @@ class PanelQueue {
     this.gone = new Map();
     /** One claim per item written, shared by every window, so an item two windows hold is written once. */
     this.claims = createClaims(composer.claimsDir ? path.join(composer.claimsDir, 'queue') : undefined);
+    /** The last change of a claim: the next look comes after it. */
+    this.finishing = Promise.resolve();
     /** A tab with no session yet (a new session that is starting, or that failed to start) is not ready: messages sent then are held and go out, in order, once it is (the poll sends them). */
     this.notReady = (entry) => !entry.state.sessionId;
   }
@@ -210,6 +214,7 @@ class PanelQueue {
     }
     held.base = new Map();
     this.changed(entry);
+    entry.draftKey = undefined;
   }
 
   // ---------- written, not yet seen ----------
@@ -244,6 +249,7 @@ class PanelQueue {
     for (const item of written) {
       if (found.has(item.id)) {
         held.outbox.delete(item.id);
+        this.finish(item.id);
         found_(item.id);
       } else if (typeof composer.input.adopt === 'function') {
         composer.state(entry).pending.set(item.id, { text: item.text, state: 'queued', files: item.files });
@@ -267,14 +273,27 @@ class PanelQueue {
     return held.queue.has(id) || held.outbox.has(id);
   }
 
-  /** True when `id` was here and left: sent, or removed by the user. O(1). */
-  left(entry, id) {
-    return Boolean(this.memento) && Object.prototype.hasOwnProperty.call(this.removedOf(this.keyOf(entry)), id);
+  /** Claim message `id` before its first key, by its id alone: the tab may show another session by the time someone asks. As `claims.take`. */
+  async claim(id) {
+    await this.finishing;
+    return this.claims.take(MESSAGE, id, { at: this.clock() });
   }
 
-  /** True when some window has begun to type `id`, or that cannot be known. */
-  typed(entry, id) {
-    return entry.state.sessionId ? this.claims.has(entry.state.sessionId, id) : Promise.resolve(false);
+  unclaim(id) {
+    this.finishing = this.finishing.then(() => this.claims.release(MESSAGE, id));
+    return this.finishing;
+  }
+
+  /** Message `id` is over: it is in the chat, was answered, or the user took it out. No page that still has it shows or sends it again. */
+  finish(id) {
+    this.finishing = this.finishing.then(() => this.claims.finish(MESSAGE, id));
+    return this.finishing;
+  }
+
+  /** The claim of message `id` (`{ at, done }`), or undefined when no window has begun to type it. */
+  async claimOf(id) {
+    await this.finishing;
+    return this.claims.read(MESSAGE, id);
   }
 
   /** Put `item` at the end of the queue as it is marked; the caller tells the page (`changed`). */
@@ -284,7 +303,7 @@ class PanelQueue {
 
   /** A send of `id` ended without a key typed, and none will follow: it is Not sent, and a later try is a first one. True when it is held here. */
   async neverTyped(entry, id) {
-    await this.claims.release(entry.state.sessionId, id);
+    await this.unclaim(id);
     const held = this.of(entry);
     const at = held.queue.list().findIndex((i) => i.id === id && i.unconfirmed);
     if (at < 0) return false;
@@ -384,10 +403,9 @@ class PanelQueue {
     if (held.dispatching.has(id) || !held.queue.has(id)) return;
     held.dispatching.add(id);
     try {
-      const sessionId = entry.state.sessionId;
       // The user's own resend of a message that was not confirmed replaces the claim of the first try.
-      if (again) await this.claims.release(sessionId, id);
-      if ((await this.claims.take(sessionId, id)) === 'taken') {
+      if (again) await this.unclaim(id);
+      if ((await this.claim(id)) === 'taken') {
         // Another window wrote it: it leaves this one, and stays as that window stored it.
         held.queue.remove(id);
         held.base.delete(id);
@@ -406,7 +424,8 @@ class PanelQueue {
     const sessionId = entry.state.sessionId;
     const gone = held.queue.remove(id);
     if (!gone) {
-      await this.claims.release(sessionId, id);
+      // Taken out by the user while it was being claimed.
+      await this.finish(id);
       return;
     }
     const { unsent, ...item } = gone.item;
@@ -423,7 +442,7 @@ class PanelQueue {
     const result = await sending;
     if (result.status === 'refused' || result.status === 'noLive' || result.status === 'detach') {
       // Nothing was written: the item goes back in its place, and the page draws it as queued again.
-      await this.claims.release(sessionId, item.id);
+      await this.unclaim(item.id);
       composerState.pending.delete(item.id);
       // Back in the queue before the save: an item missing from a save counts as removed.
       held.queue.add(gone.item, gone.index);
@@ -472,6 +491,7 @@ class PanelQueue {
     const now = this.clock();
     held.removed = [{ ...gone, at: now }, ...held.removed.filter((r) => now - r.at < UNDO_KEEP_MS)];
     for (const old of held.removed.splice(UNDO_KEEP)) this.composer.removeFiles(old.item.files);
+    this.finish(id);
     this.changed(entry);
   }
 
@@ -480,6 +500,7 @@ class PanelQueue {
     const at = held.removed.findIndex((r) => r.item.id === id && this.clock() - r.at < UNDO_KEEP_MS);
     if (at < 0) return;
     const [back] = held.removed.splice(at, 1);
+    this.unclaim(id);
     held.queue.add({ ...back.item, restored: this.clock() }, back.index);
     this.changed(entry);
   }

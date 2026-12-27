@@ -114,7 +114,7 @@
     store: window.familiarStore, locks: window.navigator && window.navigator.locks, owner: newOwner(), chat: window.familiarStore && (window.familiarStore.chat || window.familiarStore.draft),
   });
   const stored = Boolean(outbox && outbox.active);
-  /** A message with a token or a private key is not written to this device (copy-privacy.js); neither is one that cannot be looked at. */
+  /** A message in which a credential is recognised is not written to this device (copy-privacy.js); neither is one that cannot be looked at. */
   const holdsSecret = (value) => !(window.familiarTranscript && window.familiarTranscript.isPrivate) || window.familiarTranscript.isPrivate(value);
   /** What became of message `clientId` is known, or the host keeps it from now on. */
   const settled = (clientId) => {
@@ -2163,7 +2163,7 @@
       pending.set(entry.id, entry.text);
       showDelivery(entry.id, 'sending', entry.text);
     }
-    post('outbox.back', { now: Date.now(), items: entries.map(({ id, text, at, files }) => ({ clientId: id, text, at, files: files.map((f) => ({ id: String(f.id || ''), name: String(f.name || '') })) })) });
+    post('outbox.back', { now: Date.now(), items: entries.map(({ id, chat, text, at, files }) => ({ clientId: id, chat: String(chat || ''), text, at, files: files.map((f) => ({ id: String(f.id || ''), name: String(f.name || '') })) })) });
   }
 
   const handlers = {

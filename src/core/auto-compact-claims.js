@@ -20,30 +20,48 @@ function createClaims(dir) {
       memory.set(name, claim);
       return true;
     }
+    let writing = false;
     try {
       await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+      writing = true;
       await fs.promises.writeFile(path.join(dir, name), JSON.stringify(claim), { flag, mode: 0o600 });
       return true;
     } catch (err) {
-      return err && err.code === 'EEXIST' ? false : undefined;
+      if (writing && err && err.code === 'EEXIST') return false;
+      if (flag === 'wx' && memory.has(name)) return false;
+      // This window at least remembers it.
+      memory.set(name, claim);
+      return undefined;
     }
   }
+
+  /** The folder can take claims: only then does a missing file say that there is none. */
+  const usable = () => fs.promises.mkdir(dir, { recursive: true, mode: 0o700 }).then(() => fs.promises.access(dir, fs.constants.W_OK)).then(() => true, () => false);
 
   return {
     /** True when this caller is the first to claim the error. Anything else, a folder that cannot be written included, is false: nothing is sent. */
     claim: async (sessionId, key) => (await put(nameOf(sessionId, key), { key, boundary: null, failed: false }, 'wx')) === true,
     /** As `claim`, but says why not: 'ours' (claimed now), 'taken' (someone has it) or 'unavailable' (the folder cannot be written). */
-    async take(sessionId, key) {
-      const made = await put(nameOf(sessionId, key), { key }, 'wx');
+    async take(sessionId, key, facts = {}) {
+      const made = await put(nameOf(sessionId, key), { key, ...facts }, 'wx');
       if (made === undefined) return 'unavailable';
       return made ? 'ours' : 'taken';
     },
-    /** Whether anyone claimed it; a folder that cannot be read counts as claimed, because only a free claim lets something be typed. */
-    async has(sessionId, key) {
+    /**
+     * The claim as it was written, or undefined when nobody made one. When that cannot be known (the folder cannot be read or written) it is an empty
+     * claim, because only a free one lets something be typed.
+     */
+    async read(sessionId, key) {
       const name = nameOf(sessionId, key);
-      if (!dir) return memory.has(name);
-      return fs.promises.access(path.join(dir, name)).then(() => true, (err) => !(err && err.code === 'ENOENT'));
+      if (!dir || memory.has(name)) return memory.get(name);
+      try {
+        return JSON.parse(await fs.promises.readFile(path.join(dir, name), 'utf8')) || {};
+      } catch (err) {
+        return err && err.code === 'ENOENT' && await usable() ? undefined : {};
+      }
     },
+    /** What the claim was for is over: `done`, whoever made it, or none did. */
+    finish: async (sessionId, key) => (await put(nameOf(sessionId, key), { key, done: true }, 'w')) === true,
     /** Remove the claims older than `maxAgeMs`. O(claims in the folder). */
     async sweep(maxAgeMs, now = Date.now()) {
       if (!dir) return;
@@ -56,8 +74,8 @@ function createClaims(dir) {
     /** Give a claim back: nothing was done under it. */
     async release(sessionId, key) {
       const name = nameOf(sessionId, key);
-      if (!dir) memory.delete(name);
-      else await fs.promises.unlink(path.join(dir, name)).catch(() => undefined);
+      memory.delete(name);
+      if (dir) await fs.promises.unlink(path.join(dir, name)).catch(() => undefined);
     },
     /** The compaction for `key` ended: at `boundary` (its uuid), or without one (`failed`). */
     settle: async (sessionId, key, { boundary = null, failed = false } = {}) => (await put(nameOf(sessionId, key), { key, boundary, failed }, 'w')) === true,

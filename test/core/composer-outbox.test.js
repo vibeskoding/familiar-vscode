@@ -15,6 +15,11 @@ function makeDb({ rows = new Map(), stuck = false } = {}) {
       const tx = { objectStore: () => ({
         put: (row) => { if (!stuck) rows.set(row.id, row); },
         delete: (id) => { rows.delete(id); },
+        getAll: () => {
+          const request = { result: [...rows.values()] };
+          queueMicrotask(() => request.onsuccess());
+          return request;
+        },
         get: (id) => {
           const request = { result: rows.get(id) };
           queueMicrotask(() => request.onsuccess());
@@ -118,4 +123,33 @@ test('what a page still open elsewhere is sending is left to it, and handed over
   end();
   await flush();
   assert.deepEqual(taken, [['b']], 'what it settled itself is not handed over');
+});
+
+test('what a new session sent goes with it when it gets its id; what a session sent stays with that session', async () => {
+  const db = makeDb({ rows: new Map([['x', { ...row('x', 'other'), chat: 'draft:1' }]]) });
+  const out = create({ store: makeStore(db), locks: makeLocks(), owner: 'me', chat: 'draft:1' });
+  out.keep({ id: 'a', text: 'a', at: 1, files: [] }, () => {});
+  out.moveTo('A');
+  out.keep({ id: 'b', text: 'b', at: 2, files: [] }, () => {});
+  await flush();
+  assert.deepEqual([...db.rows.values()].map((r) => [r.id, r.chat]), [['x', 'draft:1'], ['a', 'A'], ['b', 'A']]);
+  out.moveTo('B');
+  await flush();
+  assert.deepEqual([...db.rows.values()].map((r) => r.chat), ['draft:1', 'A', 'A']);
+});
+
+test('rows that take the store longer than a send may wait are still handed over', async () => {
+  const rows = [row('a', 'gone')];
+  const db = makeDb({ rows: new Map(rows.map((r) => [r.id, r])) });
+  const { transaction } = db;
+  db.transaction = () => {
+    const tx = transaction();
+    let end;
+    Object.defineProperty(tx, 'oncomplete', { set(fn) { end = fn; }, get: () => () => setTimeout(end, 30) });
+    return tx;
+  };
+  const taken = [];
+  create({ store: makeStore(db, rows), locks: makeLocks(), owner: 'me', chat: 'c', delay: (fn) => setImmediate(fn) }).adopt((entries) => taken.push(...entries.map((e) => e.id)));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.deepEqual(taken, ['a']);
 });

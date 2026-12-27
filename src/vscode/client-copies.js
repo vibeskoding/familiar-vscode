@@ -29,6 +29,8 @@ async function sessionIds(configDir) {
   return found;
 }
 
+const draftOf = ({ sessionId, draftId }, draftKey) => (sessionId ? draftKey : draftId && `draft:${draftId}`);
+
 class ClientCopies {
   /** `form`: the version whose page draws the copies; another one starts without. `post(entry, message)` of the container. */
   constructor({ configDir, memento, form, post, origin = [os.hostname(), os.userInfo().username, configDir] }) {
@@ -48,9 +50,15 @@ class ClientCopies {
     return sessionId ? chatKey(this.origin, sessionId) : undefined;
   }
 
+  /** The names a tab's messages are filed under: its session, and the draft it was before that had an id (`draftKey`). */
+  namesOf({ state, draftKey }) {
+    return [this.keyOf(state.sessionId), draftOf(state, draftKey)].filter(Boolean);
+  }
+
   /** What the page of a tab needs to open its copy before the host has said a word (client-store.js). */
-  pageFacts({ sessionId, draftId }) {
-    return { chat: this.keyOf(sessionId), ...(draftId && !sessionId ? { draft: `draft:${draftId}` } : {}), form: this.form, since: (this.memento && this.memento.get(CLEARED_KEY)) || 0 };
+  pageFacts(state, draftKey) {
+    const draft = draftOf(state, draftKey);
+    return { chat: this.keyOf(state.sessionId), ...(draft ? { draft } : {}), form: this.form, since: (this.memento && this.memento.get(CLEARED_KEY)) || 0 };
   }
 
   /** The client asks which of its copies are of sessions that are gone. A folder that cannot be read whole answers nothing: no copy goes on a guess. O(sessions). */

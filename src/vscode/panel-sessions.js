@@ -190,6 +190,7 @@ class PanelSessions {
     this.panels.badge.apply(entry);
     this.panels.updateLive(entry, rows);
     this.panels.composer.queue.moved(entry, from);
+    this.panels.renewPage(entry);
     this.panels.sendInit(entry);
     this.panels.transcripts.follow(entry).catch(() => this.panels.transcripts.fail(entry));
     entry.poller.trigger().catch(NOOP);

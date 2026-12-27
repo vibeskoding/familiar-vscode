@@ -11,6 +11,8 @@
 }(typeof globalThis === 'object' ? globalThis : this, function factory() {
   const STORE = 'sent';
   const LOCK = 'familiar.page.';
+  /** How the name of a chat begins that has no session yet (client-copies.js). */
+  const DRAFT = 'draft:';
   /** A store that does not answer never holds a message back for longer. */
   const STORE_MS = 500;
 
@@ -25,15 +27,14 @@
     // Held for as long as this page lives; the browser lets go of it however the page ends.
     if (active && locks) locks.request(`${LOCK}${owner}`, () => new Promise(() => {})).catch(() => {});
 
-    /** One change of the store; resolves when it is on the disk, when it failed, or after STORE_MS. Never rejects. */
-    const change = (act) => Promise.race([
-      store.db.then((db) => db && new Promise((resolve) => {
-        const tx = db.transaction(STORE, 'readwrite', { durability: 'strict' });
-        for (const end of ['oncomplete', 'onerror', 'onabort']) tx[end] = resolve;
-        act(tx.objectStore(STORE));
-      })).catch(() => undefined),
-      new Promise((resolve) => { delay(resolve, STORE_MS); }),
-    ]);
+    /** One change of the store; resolves when it is on the disk or when it failed. Never rejects. */
+    const commit = (act) => store.db.then((db) => db && new Promise((resolve) => {
+      const tx = db.transaction(STORE, 'readwrite', { durability: 'strict' });
+      for (const end of ['oncomplete', 'onerror', 'onabort']) tx[end] = resolve;
+      act(tx.objectStore(STORE));
+    })).catch(() => undefined);
+    /** The same, waited for no longer than STORE_MS. */
+    const change = (act) => Promise.race([commit(act), new Promise((resolve) => { delay(resolve, STORE_MS); })]);
 
     /** Store `entry` (`{ id, text, at, files }`), then run `go`: at once without a store, else in the order of the calls. */
     function keep(entry, go) {
@@ -75,7 +76,8 @@
     /** Those of `entries` that are still there now that their page is gone; from now on they are this page's. */
     async function left(entries) {
       const found = [];
-      await change((sent) => {
+      // Waited for to the end: a row that is this page's now is handed over by no other.
+      await commit((sent) => {
         for (const entry of entries) {
           const request = sent.get(entry.id);
           request.onsuccess = () => {
@@ -88,7 +90,20 @@
       return found;
     }
 
-    return { active, keep, follow, settle, adopt, moveTo: (name) => { chatName = name; } };
+    /** The tab's chat is called `name` from now on. What it sent as a new session without an id goes along; what it sent in another session stays with that one. */
+    function moveTo(name) {
+      const from = chatName;
+      chatName = name;
+      if (!active || from === name || !String(from).startsWith(DRAFT)) return;
+      chain = chain.then(() => change((sent) => {
+        const request = sent.getAll();
+        request.onsuccess = () => {
+          for (const entry of request.result) if (entry.owner === owner && entry.chat === from) sent.put({ ...entry, chat: name });
+        };
+      }));
+    }
+
+    return { active, keep, follow, settle, adopt, moveTo };
   }
 
   return Object.freeze({ create, STORE_MS });

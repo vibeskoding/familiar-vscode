@@ -35,6 +35,7 @@ test('a new session has no copy and files its messages under its draft', () => {
   const { copies } = make();
   assert.deepEqual(copies.pageFacts({ draftId: 'd1' }), { chat: undefined, draft: 'draft:d1', form: '1.0.0', since: 0 });
   assert.equal(copies.pageFacts({ sessionId: sid(1), draftId: 'd1' }).draft, undefined);
+  assert.equal(copies.pageFacts({ sessionId: sid(1) }, 'draft:d1').draft, 'draft:d1', 'a tab that was one has both names');
 });
 
 test('only copies of sessions that are gone go; one in the trash can come back and stays', async () => {

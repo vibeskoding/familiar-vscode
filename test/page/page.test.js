@@ -518,7 +518,7 @@ test('a turn that lands right after a programmatic scroll to the end is followed
   }
 });
 
-test('a waiting bubble drawn before the strings arrive shows no raw copy key, is drawn again with its text once they do, and a picture token is a chip, never raw text', { skip }, async () => {
+test('a waiting bubble drawn before the host has said a word has its text and its state, no raw copy key, and a picture token is a chip, never raw text', { skip }, async () => {
   const { t } = sample();
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
@@ -530,12 +530,10 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
   try {
     await browser.load(page);
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', '[Image #1] berkali2 saya bilang'), window.familiarTranscript.setDelivery('c2', 'failed', 'plain'), true");
-    assert.deepEqual(await text(page, '.pending .delivery'), ['', ''], 'no string yet: nothing is drawn, least of all a key');
-    assert.deepEqual(await text(page, '.pending .bubble-text'), ['', ''], 'the text waits for the strings too: a chip label is a string');
+    assert.deepEqual(await text(page, '.pending .delivery'), ['Sent, waiting for the agent', 'Not sent Retry'], 'the strings lie in the page');
     page.onMessage = handler;
     early.forEach(handler);
     await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the transcript' });
-    await page.waitFor("document.querySelector('.pending .delivery').textContent !== ''", { what: 'the delivery line' });
     assert.deepEqual(await text(page, '.pending .delivery'), ['Sent, waiting for the agent', 'Not sent Retry']);
     assert.equal(await count(page, '.pending .bubble-text .chip'), 1, 'the token is a chip without a thumbnail');
     assert.equal(await count(page, '.pending .bubble-text .thumb.has-img'), 0);

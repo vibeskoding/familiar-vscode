@@ -26,6 +26,7 @@ const { mountQueue } = require('./queue');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
+const { ChatCopy } = require('./chat-copy');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
@@ -73,11 +74,24 @@ const MAX_REVEAL_FRAMES = 120;
 const VERB_MS = 9000;
 const ANNOUNCE_CHARS = 200;
 const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
+/** A chat drawn from the client's copy says from when it is once the host has not confirmed it for this long. */
+const COPY_NOTE_MS = 1000;
+/** Items the host sends in one answer at most (transcript-session.js MAX_WINDOW). */
+const WINDOW_ITEMS = 60;
 
 (function transcript() {
   const panel = window.familiarPanel;
   if (!panel) return;
-  const { post, remember } = panel;
+  const { remember } = panel;
+  /**
+   * What is asked about an item while the list is still the client's copy waits for the host's list: the host knows no item of an old copy. It goes
+   * out once the two are seen to be the same list, else it is dropped.
+   */
+  let later = [];
+  const post = (type, payload) => {
+    if (stale && payload && payload.epoch !== undefined) later.push([type, payload]);
+    else panel.post(type, payload);
+  };
   const nonce = document.currentScript ? document.currentScript.nonce : '';
   const byId = (id) => document.getElementById(id);
   const root = byId('transcript');
@@ -88,7 +102,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let jumpTimer;
-  let copy = FALLBACK_COPY;
+  const isCopy = (value) => isObject(value) && isObject(value.strings);
+  const inPage = JSON.parse((byId('familiar-tx-copy') || { textContent: 'null' }).textContent);
+  let copy = isCopy(inPage) ? inPage : FALLBACK_COPY;
   const t = (key, vars) => {
     const template = Object.prototype.hasOwnProperty.call(copy.strings, key) ? copy.strings[key] : key;
     return vars ? template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name]))) : template;
@@ -144,6 +160,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let epoch = 0;
   let seq = 0;
   let list;
+  /** The client's copy of this chat (chat-copy.js). `stale` while the list on screen is that copy and the host has not confirmed it. */
+  const chatCopy = new ChatCopy({ store: window.familiarStore, post, source: () => ({ n: list.n, at: (i) => list.itemAt(i), drawn: list.drawn.keys() }) });
+  let stale = false;
+  let replaying = false;
+  /** The host knows that the view is at the end. */
+  let toldStick = false;
+  let noteTimer;
   /** What was open before focus view was turned on; undefined while it is off, or when the page started with it on. */
   let beforeFocus;
   let colourer;
@@ -205,10 +228,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
       settle: settleItem,
-      want: (from, to) => post('transcript.want', { epoch, from, to }),
+      want: (from, to) => post('transcript.want', { epoch, from, to, ...(chatCopy.lostAny() ? { whole: true } : {}) }),
       onScroll: (scroll) => {
         remember({ scroll });
-        post('transcript.scroll', { scroll });
+        // At the end is at the end, whatever item is on top there: a reply being written moves nothing the host has to know.
+        if (!(scroll.stick && toldStick)) post('transcript.scroll', { scroll });
+        toldStick = scroll.stick;
       },
       onPin: showPinned,
       onStick: (stick) => {
@@ -521,14 +546,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (list.stick) list.scrollToEnd();
   }
 
-  /** The drawing of the preview on screen (live-tail.js). */
+  /** The drawing of the preview on screen (live-tail.js) and its text: the host sends what comes after the part that stands. */
   let drawing;
+  let previewText = '';
+  const whole = (text, at) => (at ? previewText.slice(0, at) + text : text);
 
   /**
    * The reply being written, above the held messages and the working line. It is drawn from the session's screen until the transcript
    * holds it; an empty text removes it. `held`: the text stops before a table still being written, which a quiet line under it says.
    */
   function setPreview(text, held = false) {
+    previewText = text;
     let node = tail.querySelector('.tx-live');
     if (drawing && (!text || drawing.box !== node)) {
       drawing.dispose();
@@ -584,8 +612,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'unrecorded') line.textContent = t('trn.send.unrecorded');
-    else if (state === 'failed') {
-      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
+    else if (state === 'failed' || state === 'unconfirmed') {
+      line.append(h('span', { text: t(state === 'failed' ? 'trn.send.failed' : 'queue.unconfirmed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
         h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
     }
   }
@@ -786,9 +814,53 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     list.refreshAll();
   }
 
+  // ---------- the client's copy ----------
+
+  /**
+   * Draw the chat from the client's copy, before the host has said anything (docs/chat-panel/local-first.md). It never shows as working, waiting or
+   * live; what a click asks for carries no epoch the host knows, so nothing is done on the word of an old copy. O(items held).
+   */
+  function showCopy(held) {
+    stale = true;
+    const saved = (panel.api && panel.api.getState() || {}).scroll;
+    list.reset({ est: held.est, from: 0, items: [], scroll: null });
+    for (const item of held.items) list.setItems(item.i, [item], false);
+    ui.lastIndex = held.est.length - 1;
+    list.stick = !isObject(saved) || saved.stick !== false;
+    list.place(saved);
+    list.syncNow();
+    list.place(saved);
+    showStatus('ready', held.est.length);
+    replaying = true;
+    for (const msg of [...held.facts, ...(held.session ? [held.session] : [])]) window.dispatchEvent(new MessageEvent('message', { data: msg }));
+    replaying = false;
+    noteTimer = setTimeout(() => {
+      tail.prepend(h('div', { class: 'copy-note', role: 'status', text: t('trn.copy.from', { time: new Date(held.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }) }));
+      if (list.stick) list.scrollToEnd();
+    }, COPY_NOTE_MS);
+    window.dispatchEvent(new CustomEvent('familiar:copied'));
+  }
+
+  /** The host has given the list: what is on screen is no copy any more. True when it was one. */
+  function endStale() {
+    const was = stale;
+    stale = false;
+    clearTimeout(noteTimer);
+    tail.querySelector('.copy-note')?.remove();
+    return was;
+  }
+
+  /** The items of the copy that lie before the ones the host just sent: it looks at those too, and sends the ones that differ. O(items held). */
+  function recheck(before) {
+    const range = list.heldBefore(before);
+    if (!range) return;
+    for (let from = range.from; from < range.to; from += WINDOW_ITEMS) post('transcript.want', { epoch, from, to: Math.min(range.to, from + WINDOW_ITEMS) });
+  }
+
   // ---------- messages from the host ----------
 
   const handlers = {
+    'copies.drop': (msg) => chatCopy.drop(Array.isArray(msg.keys) ? msg.keys : [], msg.all === true).catch(() => undefined),
     // The chat line height changed: the scaled tokens go on the root, over the stylesheet's (the default clears them); the list measures again.
     'panel.lineHeight': (msg) => {
       const root = document.documentElement.style;
@@ -804,13 +876,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'file.stat': (msg) => files.onStat(msg),
     'file.notice': (msg) => files.onNotice(msg),
     'agents.subItems': (msg) => agentSub.onItems(msg),
-    'transcript.init'(msg) {
-      if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
+    'transcript.init'(raw) {
+      if (isCopy(raw.copy)) copy = { strings: raw.copy.strings, verbs: Array.isArray(raw.copy.verbs) ? raw.copy.verbs : [] };
+      // The host still reads the file: the copy on screen says more than an empty list.
+      if (stale && raw.status === 'loading') return;
+      const msg = chatCopy.readInit(raw);
+      const wasStale = endStale();
       repaintDeliveries();
       if (queueView) queueView.refresh();
       // The older history arrived behind a list that shows the latest page: what the reader sees stays where it is, only the numbers move.
-      const history = Number.isInteger(msg.history) ? msg.history : undefined;
-      const kept = history === undefined ? undefined : list.position();
+      const history = Number.isInteger(msg.history) ? msg.history : wasStale ? 0 : undefined;
+      const place = history === undefined ? undefined : list.position();
       epoch = msg.epoch;
       seq = 0;
       ui.full.clear();
@@ -831,8 +907,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (earlySession) sessionStates.session(earlySession);
       earlySession = undefined;
       let scroll = isObject(msg.scroll) ? msg.scroll : null;
-      if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
-      list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
+      if (place) scroll = place.stick ? null : { anchor: place.anchor + history, offset: place.offset, stick: false };
+      const met = wasStale && list.meet(msg);
+      const asked = later;
+      later = [];
+      if (wasStale && !met) ui.pics.clear();
+      if (!met) list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
+      else recheck(msg.from);
+      for (const [type, payload] of met ? asked : []) post(type, { ...payload, epoch });
       settleDeliveries(msg.settled);
       setPreview(msg.preview || '', msg.previewHeld === true);
       renderWorking();
@@ -843,31 +925,32 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'transcript.items'(msg) {
       if (msg.epoch !== epoch) return;
-      list.setItems(msg.from, msg.items);
+      list.setItems(msg.from, chatCopy.readItems(msg).items);
     },
-    'transcript.append'(msg) {
-      if (msg.epoch !== epoch) return;
-      if (msg.seq !== seq + 1) {
+    'transcript.append'(raw) {
+      if (raw.epoch !== epoch) return;
+      if (raw.seq !== seq + 1) {
         post('ready');
         return;
       }
+      const msg = chatCopy.readAppend(raw);
       seq = msg.seq;
       ui.lastIndex = msg.n - 1;
       const stuck = list.append(msg);
       // In the same task as the records are drawn: the preview never stands beside its record, nor goes before it.
       if (typeof msg.preview === 'string') {
         list.syncNow();
-        setPreview(msg.preview, msg.previewHeld === true);
+        setPreview(whole(msg.preview, msg.previewAt), msg.previewHeld === true);
       }
       settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
       if (!stuck) el.dot.hidden = false;
-      const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
+      const reply = msg.items.find((i) => i && i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();
     },
     'transcript.preview'(msg) {
-      if (typeof msg.text === 'string') setPreview(msg.text, msg.held === true);
+      if (typeof msg.text === 'string') setPreview(whole(msg.text, msg.at), msg.held === true);
     },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
@@ -991,6 +1074,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   window.addEventListener('message', (event) => {
     const msg = event.data;
     if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string') return;
+    // What the page draws from its own copy comes through here as well: it is no news of the host.
+    if (!replaying) chatCopy.onMessage(msg);
     if (Object.prototype.hasOwnProperty.call(handlers, msg.type)) handlers[msg.type](msg);
     else formats.message(msg);
   });
@@ -1221,6 +1306,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- code size, theme, lifecycle ----------
 
   build();
+  chatCopy.start(showCopy);
   watchCodeSize(el.scroller, filesAbort.signal);
   const unwatchTables = watchTables(document.body);
   // The dialogs (Agents, Decisions) draw the same Markdown outside the list.
@@ -1235,6 +1321,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const themeWatcher = new MutationObserver(() => formats.themeChanged());
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('pagehide', () => {
+    chatCopy.flush();
     stopTimers();
     selectionBar.dispose();
     if (drawing) drawing.dispose();

@@ -109,7 +109,7 @@ The tooltip of a row names the status, the location, the session it was forked f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 72 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 73 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
@@ -135,6 +135,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Open Agent View in Terminal | Runs `claude agents` in a terminal |
 | Sort Sessions… | Changes the sort order |
 | Copy Diagnostics | Copies what a bug report needs (versions, system, settings, counts; no titles, paths or ids) to the clipboard; see [privacy](privacy.md#what-copy-diagnostics-copies) |
+| Clear Saved Chats on This Device | Empties the copies of chats that Familiar keeps on the machine you sit at, so that a chat opens at once; see [privacy](privacy.md#what-familiar-writes). The conversations stay, and so do messages that were not sent yet |
 
 ### Approvals in the Familiar panel
 

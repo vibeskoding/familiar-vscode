@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+Chats open from this device, and a sent message outlives its tab. 73 commands and 27 settings in total (Clear Saved Chats on This Device is new).
+
+### Added
+
+- Chat panel: a chat you have opened before shows at once from a copy on the machine you sit at, before the host has answered, and then only what is new crosses the connection. The copy never says that a session works, and says from when it is when the host does not answer within a second. This matters with Remote-SSH on a slow line; see `docs/chat-panel/local-first.md`.
+- Chat panel: a message you send is stored on your device before anything else. Closing the tab, reloading the window or losing the connection no longer loses it: a plain message that was never typed goes by itself within a day, a command waits for a click as **Not sent**, and one whose fate is unknown reads **Not confirmed** and is never typed again without a click.
+- **Familiar: Clear Saved Chats on This Device** empties these copies. Text with a token, a private key or the content of a sign-in file is never copied.
+
+### Changed
+
+- Chat panel: while a session works, only what changed is sent to the panel: one more tool call no longer sends its whole group again, and a reply being written sends only its new words.
+
 ### Fixed
 
 - Approval cards: a request that another PermissionRequest hook has already answered no longer shows a card, a badge, a "needs input" mark or a notification, also for sub-agents, and its waiting hook ends. A request that is really open shows its card about 1 second after it is asked. A card also closes within about 2 seconds of an answer in the terminal when Watch all sessions is off, and the end of another call of the same tool no longer closes it.

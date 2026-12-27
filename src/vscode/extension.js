@@ -1114,6 +1114,7 @@ function activate(context) {
     ...terminal.commands,
     ...watch.commands,
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
+    'familiar.clearSavedChats': () => panels.clearSavedChats(),
     'familiar.reportIssue': () => reporter.show(),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {

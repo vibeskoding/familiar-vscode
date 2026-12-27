@@ -108,6 +108,16 @@
   let mentionState;
   let counter = 0;
   const pending = new Map();
+  /** The messages on their way, in the client's own storage (composer-outbox.js). */
+  const newOwner = () => (window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : `${Date.now()}`);
+  const outbox = window.familiarComposerOutbox && window.familiarComposerOutbox.create({
+    store: window.familiarStore, locks: window.navigator && window.navigator.locks, owner: newOwner(), chat: window.familiarStore && (window.familiarStore.chat || window.familiarStore.draft),
+  });
+  const stored = Boolean(outbox && outbox.active);
+  /** What became of message `clientId` is known, or the host keeps it from now on. */
+  const settled = (clientId) => {
+    if (stored) outbox.settle(clientId);
+  };
   /** The ids of the messages the host holds while the session works (`queue.items`): a message sent behind them is held too, so its bubble waits for the host. */
   let held = new Set();
   /**
@@ -1784,7 +1794,10 @@
       if (chip.id) post('composer.unattach', { id: chip.id });
       else if (chip.ref) cancelled.add(chip.ref);
     }
-    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) });
+    const message = { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) };
+    // Stored before the host hears of it. A side question has no bubble and is asked again by hand.
+    if (stored && bubble) outbox.keep({ id: clientId, text, at: Date.now(), files: sent.map((c) => ({ id: c.id, name: c.name })) }, () => post('composer.send', message));
+    else post('composer.send', message);
     chips = [];
     emptyBox();
     const kept = new Set(chips.map(chipKey));
@@ -2104,13 +2117,15 @@
   /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
   function showDelivery(clientId, state, text) {
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
-    const settled = state === 'sent' || state === 'unrecorded';
-    if (settled || state === 'queued') boundHope();
-    else if (state === 'failed') endHope(true);
-    if (settled) {
+    const done = state === 'sent' || state === 'unrecorded';
+    const failed = state === 'failed' || state === 'unconfirmed';
+    if (done || state === 'queued') boundHope();
+    else if (failed) endHope(true);
+    if (done) {
       pending.delete(clientId);
+      settled(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
-    } else if (state === 'failed' && !unsent.some((u) => u.clientId === clientId)) unsent = [...unsent, { clientId, text }];
+    } else if (failed && !stored && !unsent.some((u) => u.clientId === clientId)) unsent = [...unsent, { clientId, text }];
     saveDraft();
   }
 
@@ -2135,7 +2150,20 @@
     }), { once: true });
   }
 
+  /** What an earlier page of this chat sent and did not see through: its bubbles stand again at once, and the host says what became of each. */
+  function takeBack(entries) {
+    for (const entry of entries) {
+      pending.set(entry.id, entry.text);
+      showDelivery(entry.id, 'sending', entry.text);
+    }
+    post('outbox.back', { now: Date.now(), items: entries.map(({ id, text, at, files }) => ({ clientId: id, text, at, files: files.map((f) => ({ id: String(f.id || ''), name: String(f.name || '') })) })) });
+  }
+
   const handlers = {
+    // The tab's chat has another name (a new session got its id, `/clear`): what is sent from now on is filed under it.
+    'transcript.init': (msg) => {
+      if (stored && typeof msg.chat === 'string') outbox.moveTo(msg.chat);
+    },
     init(msg) {
       saveDraft();
       if (isObject(msg.state) && !msg.state.sessionId) el.text.focus();
@@ -2254,6 +2282,7 @@
     'queue.items': (msg) => {
       held = new Set(Array.isArray(msg.items) ? msg.items.filter((i) => isObject(i) && typeof i.id === 'string').map((i) => i.id) : []);
       for (const id of held) {
+        settled(id);
         pending.delete(id);
         if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(id);
       }
@@ -2282,6 +2311,7 @@
     },
     // A bubble that is not going out (a digest send refused): it goes, and the box keeps what the user typed.
     'input.dropped': (msg) => {
+      settled(msg.clientId);
       pending.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
@@ -2313,6 +2343,7 @@
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
+      settled(msg.clientId);
       pending.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
@@ -2414,6 +2445,8 @@
   });
 
   restoreDraft((api.getState() || {}).composer);
+  // Once every script has run (the bubbles are the transcript's, whose script comes after this one) and the page has said `ready`.
+  if (stored) window.addEventListener('DOMContentLoaded', () => window.familiarStore.ready.then(() => outbox.adopt(takeBack)), { once: true });
   applyFocus();
   // Focus view saved by this page from before it was one setting of all tabs: the host takes it over when it has none.
   if (focusView) post('composer.focusSaved');

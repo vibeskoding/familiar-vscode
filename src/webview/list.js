@@ -85,6 +85,17 @@ class VirtualList {
     items.forEach((item, k) => {
       const index = from + k;
       if (index >= this.n && redraw) return;
+      // An item the page could not put together is asked for again.
+      if (!item) {
+        this.cache.delete(index);
+        this.asked.delete(index);
+        return;
+      }
+      const known = this.cache.get(index);
+      if (known && known.item === item) {
+        this.asked.delete(index);
+        return;
+      }
       this.revision += 1;
       this.cache.delete(index);
       this.cache.set(index, { item, rev: this.revision });
@@ -96,6 +107,28 @@ class VirtualList {
       if (!this.drawn.has(index)) this.cache.delete(index);
     }
     if (redraw) this.schedule();
+  }
+
+  /**
+   * The host's list `{ from, n, est, items }` over a list drawn from the client's copy. True when both name the same items by the same numbers, and
+   * then only what differs is drawn again: nothing at all when nothing is new. False: the lists do not meet, and the caller starts over. O(items given).
+   */
+  meet({ from, n, est, items }) {
+    const at = (i) => items[i - from];
+    let same = from;
+    while (same < from + items.length && !this.cache.has(same)) same += 1;
+    const first = same;
+    while (same < from + items.length && at(same) && this.cache.get(same) && this.cache.get(same).item === at(same)) same += 1;
+    if (same === first) return false;
+    if (first > from) this.setItems(from, items.slice(0, first - from));
+    if (same < n || this.n !== n) this.append({ from: same, n, est: est.slice(same), items: items.slice(same - from) });
+    return true;
+  }
+
+  /** The numbers of the items held that lie before `index`, as one range, or undefined: what a copy brought and the host has not looked at. O(items held). */
+  heldBefore(index) {
+    const before = [...this.cache.keys()].filter((i) => i < index);
+    return before.length ? { from: before.reduce((a, b) => Math.min(a, b)), to: index } : undefined;
   }
 
   /** `transcript.append`: the list is now `n` long and its items from `from` on changed. Resolves whether the view was at the end. */

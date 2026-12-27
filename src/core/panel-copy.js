@@ -192,6 +192,9 @@ const COPY = Object.freeze({
   'trn.bookmark': 'Bookmark this reply',
   'trn.bookmark.off': 'Remove bookmark',
   'trn.scrollEnd': 'Jump to latest',
+  'copies.cleared': 'Saved chats on this device were cleared',
+  // The chat drawn from this device's own copy, while the host has not confirmed it yet.
+  'trn.copy.from': 'Saved copy from {time}. Checking for news…',
   'trn.send.sending': 'Sending…',
   'trn.send.queued': 'Sent, waiting for the agent',
   'trn.send.unrecorded': 'Ran. The CLI keeps no record of it',
@@ -201,6 +204,8 @@ const COPY = Object.freeze({
   'queue.state': 'Queued',
   'queue.unconfirmed': 'Not confirmed',
   'queue.unconfirmed.tip': 'Not seen in the session. Check before sending it again.',
+  'queue.unsent': 'Not sent',
+  'queue.unsent.tip': 'Never typed into the session. It goes when you send it.',
   'queue.sendNow': 'Send now',
   'queue.edit': 'Edit',
   'queue.remove': 'Remove from queue',

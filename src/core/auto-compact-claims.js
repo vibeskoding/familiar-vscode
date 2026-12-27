@@ -38,6 +38,21 @@ function createClaims(dir) {
       if (made === undefined) return 'unavailable';
       return made ? 'ours' : 'taken';
     },
+    /** Whether anyone claimed it; a folder that cannot be read counts as claimed, because only a free claim lets something be typed. */
+    async has(sessionId, key) {
+      const name = nameOf(sessionId, key);
+      if (!dir) return memory.has(name);
+      return fs.promises.access(path.join(dir, name)).then(() => true, (err) => !(err && err.code === 'ENOENT'));
+    },
+    /** Remove the claims older than `maxAgeMs`. O(claims in the folder). */
+    async sweep(maxAgeMs, now = Date.now()) {
+      if (!dir) return;
+      for (const name of await fs.promises.readdir(dir).catch(() => [])) {
+        const file = path.join(dir, name);
+        const st = name.endsWith('.json') ? await fs.promises.lstat(file).catch(() => undefined) : undefined;
+        if (st && st.isFile() && now - st.mtimeMs > maxAgeMs) await fs.promises.unlink(file).catch(() => undefined);
+      }
+    },
     /** Give a claim back: nothing was done under it. */
     async release(sessionId, key) {
       const name = nameOf(sessionId, key);

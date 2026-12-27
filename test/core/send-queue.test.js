@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { SendQueue, cleanItem } = require('../../src/core/send-queue');
+const { GOES_BY_ITSELF_MS, SendQueue, cleanItem, goesByItself } = require('../../src/core/send-queue');
 
 const item = (id, text = id, extra = {}) => ({ id, text, files: [], named: [], ...extra });
 
@@ -78,4 +78,23 @@ test('security: a saved path or name with an invisible character before @ is dro
   const bad = ['a \u{E0001}@~/x', 'a \u0001@~/x'];
   const item = cleanItem({ id: 'a', text: 't', files: bad.map((p) => ({ kind: 'file', name: 'x', path: `/repo/${p}` })), named: bad });
   assert.deepEqual([item.files, item.named], [[], []]);
+});
+
+test('a kept message goes by itself within a day of being sent; a command, a shell line and an older one do not', () => {
+  const now = 1000 * GOES_BY_ITSELF_MS;
+  const goes = (text, age) => goesByItself({ text, at: now - age }, now);
+  assert.equal(goes('hello', 0), true);
+  assert.equal(goes('hello', GOES_BY_ITSELF_MS), true, 'exactly a day');
+  assert.equal(goes('hello', GOES_BY_ITSELF_MS + 1), false);
+  assert.equal(goes('see /etc and !important', 0), true, 'a slash or bang later in the text is no command');
+  for (const text of ['/clear', '!ls', '  /clear', '\n!ls']) assert.equal(goes(text, 0), false, JSON.stringify(text));
+  assert.equal(goesByItself({ text: 'saved before messages had a time' }, now), true);
+});
+
+test('an item marked Not sent is kept with its mark and never the next to go by itself', () => {
+  const q = new SendQueue([item('a', 'a', { unsent: true, at: 5 }), item('b')]);
+  assert.equal(q.first().id, 'b');
+  assert.deepEqual([q.list()[0].unsent, q.list()[0].at], [true, 5]);
+  assert.equal(new SendQueue([item('a', 'a', { unsent: true })]).first(), undefined);
+  assert.equal(cleanItem(item('a', 'a', { unsent: 'yes', at: 'x' })).unsent, undefined);
 });

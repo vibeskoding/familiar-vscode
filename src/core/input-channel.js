@@ -436,7 +436,7 @@ class InputChannel {
 
   /**
    * Send `text` to the session. Resolves `{ status }`: `sent`, `queued` (the agent was working: written once, never repeated),
-   * `failed` (not confirmed after one more try; the delivery is Not sent), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
+   * `failed` (not confirmed after one more try; `wrote` says whether any of it was typed, and nothing is typed after it), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
    * `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
    */
   async send(sessionId, rawText, { clientId, answer, retry = false } = {}) {
@@ -483,12 +483,14 @@ class InputChannel {
     const dialog = command && verdict.cls === 'dialog' && !/\s/.test(text);
     const addDir = verdict.name === 'add-dir';
     let terminal;
+    let wrote = false;
     const run = () => this.bounded(async (job) => {
       const got = await this.ensure(sessionId, { refuseWaiting: true, maxAgeMs: ROW_AGE_MS });
       if (got.error === 'waiting') return refused('waiting');
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
       const put = (bytes) => {
         if (job.cancelled) throw CANCELLED;
+        if (bytes !== frames.KEYS.clearLine) wrote = true;
         this.write(got.entry, bytes);
       };
       // The transcript is read before the row, so nothing slow lies between the last look at the prompt and the write.
@@ -509,6 +511,7 @@ class InputChannel {
     }, SEND_MAX_MS + 2 * drainMs(text));
     return this.using(sessionId, async () => {
       const result = await this.serial(sessionId, run);
+      if (result.status === 'failed') result.wrote = wrote;
       // The user may take minutes over a dialog: the step is outside the send's time limit and outside the session's chain.
       if (terminal) result.step = await this.terminalStep(sessionId, terminal);
       return result;

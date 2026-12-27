@@ -41,6 +41,7 @@ const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
+const { PanelOutbox } = require('./panel-outbox');
 const { PanelQueue } = require('./panel-queue');
 const resume = require('./panel-resume');
 const { isTrusted } = require('./cli');
@@ -189,6 +190,7 @@ class PanelComposer {
     this.memento = memento;
     this.claimsDir = claimsDir;
     this.queue = new PanelQueue({ composer: this, memento, clock });
+    this.outbox = new PanelOutbox({ queue: this.queue, composer: this, clock });
     this.images = images;
     this.life = life;
     this.input = input;
@@ -256,6 +258,7 @@ class PanelComposer {
       .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId))
       .on('session.fix', (e) => this.fixBlocked(e));
     this.queue.register(router);
+    this.outbox.register(router);
     return this;
   }
 
@@ -1043,6 +1046,13 @@ class PanelComposer {
       this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: failed.reason.slice(0, 20) }));
       return;
     }
+    // Claimed before the first key: whoever finds the message again after a reload or a lost connection knows that it may have been typed.
+    if (await this.queue.claims.take(sessionId, msg.clientId) === 'taken') {
+      composer.pending.delete(msg.clientId);
+      this.queue.wait(entry, { id: msg.clientId, text: msg.text, files, named, at: this.clock(), unconfirmed: true });
+      this.queue.changed(entry);
+      return;
+    }
     // Kept in saved state until the transcript shows it; a command leaves no prompt record to match, so it is not kept.
     if (!/^\s*[/!]/.test(text)) {
       this.queue.sending(entry, { id: msg.clientId, text: msg.text, files, named });
@@ -1061,6 +1071,7 @@ class PanelComposer {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);
       this.queue.forget(entry, msg.clientId);
+      await this.queue.claims.release(sessionId, msg.clientId);
       this.leave(entry, msg.clientId);
       return;
     }
@@ -1068,11 +1079,20 @@ class PanelComposer {
       // Nothing was written: the chips stay, and the page gets the text back.
       composer.pending.delete(msg.clientId);
       this.queue.forget(entry, msg.clientId);
+      await this.queue.claims.release(sessionId, msg.clientId);
     } else {
       this.recordOwners(sessionId, composer.attachments.take(msg.attachments)).catch(NOOP);
     }
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
-    if (result.status === 'failed') this.queue.unconfirmed(entry, msg.clientId);
+    if (result.status === 'failed') {
+      this.queue.unconfirmed(entry, msg.clientId);
+      const held = result.wrote === false && await this.queue.neverTyped(entry, msg.clientId);
+      // A command that may have run has a bubble, not an item above the box: it says so there.
+      if (!held && result.wrote && composer.pending.has(msg.clientId)) {
+        record.state = 'unconfirmed';
+        this.panels.post(entry, panelProtocol.message('input.delivery', { clientId: msg.clientId, state: 'unconfirmed' }));
+      }
+    }
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);
@@ -1703,6 +1723,7 @@ class PanelComposer {
    * transcripts cannot be listed or read. Forgets the owners of what was deleted.
    */
   async sweep(now = Date.now()) {
+    await this.queue.sweep();
     const owners = (this.memento && this.memento.get(OWNERS_KEY)) || {};
     const sessions = await refs.sessionFiles(this.configDir);
     if (!sessions) return;

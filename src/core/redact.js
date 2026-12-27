@@ -176,7 +176,8 @@ const MARKED = /[^\x00-\x7F]\p{M}{0,32}|[\x00-\x7F]\p{M}{1,32}/gu;
 const LOOK_ALIKES = [MARKED, (run) => unlessSpaced(run, run.normalize('NFKC'))];
 /** A letter without its accents, however it is composed: a mark inside a token (an accent, a strike-through) must not end it. */
 const ACCENTS = [MARKED, (run) => unlessSpaced(run, run.normalize('NFKD').replace(/\p{M}+/gu, ''))];
-const IGNORABLES = [/\p{Default_Ignorable_Code_Point}/gu, ''];
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu;
+const IGNORABLES = [IGNORABLE, ''];
 /** A mark in a replacement; what stands before and after it is kept text. */
 const MARK = /\[[a-z-]{2,20}\]|~/g;
 
@@ -408,4 +409,4 @@ function redactReport(text, context = {}, extra = []) {
   return hidden.length ? masked(main, hidden) : apply([plain], normalised(lines, [[SEQUENCES, ''], [CONTROLS, '']]), own).text;
 }
 
-module.exports = { redactReport, CLASSES, HIDDEN };
+module.exports = { redactReport, CLASSES, HIDDEN, SEQUENCES, CONTROLS, IGNORABLE };

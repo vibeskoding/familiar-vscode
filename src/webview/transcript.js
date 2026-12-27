@@ -27,6 +27,7 @@ const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
 const { ChatCopy } = require('./chat-copy');
+const { isPrivate } = require('../core/copy-privacy');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
@@ -1336,7 +1337,7 @@ const WINDOW_ITEMS = 60;
     dialogCode.dispose();
   });
 
-  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
+  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd(), isPrivate });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.

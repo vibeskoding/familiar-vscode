@@ -80,7 +80,7 @@ test('security: a saved path or name with an invisible character before @ is dro
   assert.deepEqual([item.files, item.named], [[], []]);
 });
 
-test('a kept message goes by itself within a day of being sent; a command, a shell line and an older one do not', () => {
+test('a kept message goes by itself within a day of being sent; a command, a shell line (hidden or not) and an older one do not', () => {
   const now = 1000 * GOES_BY_ITSELF_MS;
   const goes = (text, age) => goesByItself({ text, at: now - age }, now);
   assert.equal(goes('hello', 0), true);
@@ -88,6 +88,8 @@ test('a kept message goes by itself within a day of being sent; a command, a she
   assert.equal(goes('hello', GOES_BY_ITSELF_MS + 1), false);
   assert.equal(goes('see /etc and !important', 0), true, 'a slash or bang later in the text is no command');
   for (const text of ['/clear', '!ls', '  /clear', '\n!ls']) assert.equal(goes(text, 0), false, JSON.stringify(text));
+  for (const text of ['\u0001/clear', '\u001b!ls', '\u0000 \u0007/clear', '\u200b/clear', '\ufeff!ls', '\u{E0001}/clear', '\r/clear', '\u009b!ls']) assert.equal(goes(text, 0), false, `hidden: ${JSON.stringify(text)}`);
+  for (const text of ['\u0001hello /clear', '\u200bhello!']) assert.equal(goes(text, 0), true, JSON.stringify(text));
   assert.equal(goesByItself({ text: 'saved before messages had a time' }, now), true);
 });
 

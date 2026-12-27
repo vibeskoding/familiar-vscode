@@ -4,7 +4,7 @@
 // key every message is claimed by its id in a folder all windows of this machine share, so a message with a claim is only ever looked for, and one
 // without was certainly never typed. The queue does the rest: it sends what may go by itself once the session can take it, and shows what waits for the user.
 const panelProtocol = require('../core/panel-protocol');
-const { goesByItself } = require('../core/send-queue');
+const { goesByItself, isCommandLine } = require('../core/send-queue');
 
 /** The client's clock is read against this one from a message that took a moment to arrive: a record may be stamped this much before. */
 const CLOCK_SLACK_MS = 5000;
@@ -56,7 +56,7 @@ class PanelOutbox {
     const files = item.files.map((file) => state.attachments.items.get(file.id)).filter(Boolean).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
     if (await this.queue.typed(entry, id)) {
       // A command leaves no words to look for: it stays with the user, as a message that is looked for in vain does.
-      if (/^\s*[/!]/.test(text)) this.queue.wait(entry, { id, text, files, named: [], at, unconfirmed: true });
+      if (isCommandLine(text)) this.queue.wait(entry, { id, text, files, named: [], at, unconfirmed: true });
       else await this.queue.resume(entry, [{ id, text, files, named: [], at, sentAt: at - CLOCK_SLACK_MS, unconfirmed: false }], (found) => this.dropped(entry, found));
       return;
     }

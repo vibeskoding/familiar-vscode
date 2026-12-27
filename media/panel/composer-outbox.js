@@ -16,7 +16,7 @@
 
   /**
    * `store`: `window.familiarStore` (undefined in a page without one: messages then go out unstored, as before). `locks`: the browser's
-   * LockManager. Returns `{ active, keep, settle, adopt }`.
+   * LockManager. Returns `{ active, keep, follow, settle, adopt, moveTo }`.
    */
   function create({ store, locks, owner, chat, delay = setTimeout }) {
     const active = Boolean(store);
@@ -43,6 +43,12 @@
       }
       const kept = { ...entry, owner, chat: chatName };
       chain = chain.then(() => change((sent) => sent.put(kept))).then(go);
+    }
+
+    /** Run `go` for a message that must not be stored: after the ones on their way to the store, so the order stays. */
+    function follow(go) {
+      if (active) chain = chain.then(go);
+      else go();
     }
 
     /** What became of `id` is known: it goes, after it was stored. */
@@ -82,7 +88,7 @@
       return found;
     }
 
-    return { active, keep, settle, adopt, moveTo: (name) => { chatName = name; } };
+    return { active, keep, follow, settle, adopt, moveTo: (name) => { chatName = name; } };
   }
 
   return Object.freeze({ create, STORE_MS });

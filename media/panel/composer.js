@@ -114,6 +114,8 @@
     store: window.familiarStore, locks: window.navigator && window.navigator.locks, owner: newOwner(), chat: window.familiarStore && (window.familiarStore.chat || window.familiarStore.draft),
   });
   const stored = Boolean(outbox && outbox.active);
+  /** A message with a token or a private key is not written to this device (copy-privacy.js); neither is one that cannot be looked at. */
+  const holdsSecret = (value) => !(window.familiarTranscript && window.familiarTranscript.isPrivate) || window.familiarTranscript.isPrivate(value);
   /** What became of message `clientId` is known, or the host keeps it from now on. */
   const settled = (clientId) => {
     if (stored) outbox.settle(clientId);
@@ -1795,9 +1797,13 @@
       else if (chip.ref) cancelled.add(chip.ref);
     }
     const message = { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) };
+    const files = sent.map((c) => ({ id: c.id, name: c.name }));
+    const go = () => post('composer.send', message);
+    const unkept = stored && bubble && holdsSecret([text, files]);
     // Stored before the host hears of it. A side question has no bubble and is asked again by hand.
-    if (stored && bubble) outbox.keep({ id: clientId, text, at: Date.now(), files: sent.map((c) => ({ id: c.id, name: c.name })) }, () => post('composer.send', message));
-    else post('composer.send', message);
+    if (stored && bubble && !unkept) outbox.keep({ id: clientId, text, at: Date.now(), files }, go);
+    else if (stored) outbox.follow(go);
+    else go();
     chips = [];
     emptyBox();
     const kept = new Set(chips.map(chipKey));
@@ -1806,6 +1812,7 @@
     renderAll();
     saveDraft();
     el.text.focus();
+    if (unkept) notice(t('cmp.note.outbox.secret'), 'info');
     return true;
   }
 

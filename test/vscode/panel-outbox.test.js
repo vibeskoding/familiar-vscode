@@ -7,6 +7,7 @@ const { waitFor } = require('./harness');
 const { cleanup, tempDir } = require('../core/helpers');
 const { createClaims } = require('../../src/core/auto-compact-claims');
 const { GOES_BY_ITSELF_MS } = require('../../src/core/send-queue');
+const logic = require('../../src/core/composer-logic');
 const { setup, sid, DOCS } = require('./panel-fixture');
 
 test.after(cleanup);
@@ -76,7 +77,7 @@ withPanel('several go one per turn, in the order they were sent', async (w) => {
 });
 
 for (const [name, item] of [
-  ['a slash command', kept('c1', '/clear')], ['a shell line', kept('c2', '!rm x')], ['a command behind spaces', kept('c3', '  /compact')],
+  ['a slash command', kept('c1', '/clear')], ['a shell line', kept('c2', '!rm x')], ['a command behind spaces', kept('c3', '  /compact')], ['a command behind a control character', kept('c6', '\u0001/compact')], ['a shell line behind one', kept('c7', '\u001b!rm x')],
   ['a message sent more than a day ago', kept('c4', 'old', { at: Date.now() - GOES_BY_ITSELF_MS - 60000 })],
   ['a message whose file is gone', kept('c5', 'see this', { files: [{ id: 'gone', name: 'shot.png' }] })],
 ]) {
@@ -89,7 +90,7 @@ for (const [name, item] of [
     assert.equal(lastItems(w.panel)[0].unconfirmed, false);
     w.panel.send({ v: 1, type: 'queue.sendNow', id: item.clientId });
     await waitFor(() => w.input.world.sends.length === 1, 'the send');
-    assert.deepEqual(texts(w.input), [item.text]);
+    assert.deepEqual(texts(w.input), [logic.sanitize(item.text)], 'typed is what is left of it, a command');
   });
 }
 
@@ -147,6 +148,14 @@ withPanel('a command that was begun leaves nothing to look for: Not confirmed at
   await settle(w);
   assert.equal(lastItems(w.panel)[0].unconfirmed, true);
   assert.deepEqual(texts(w.input), []);
+});
+
+withPanel('a command hidden behind a control character that was begun is Not confirmed too, not followed as words', async (w) => {
+  await w.queue.claims.take(sid(1), 'c1');
+  back(w.panel, [kept('c1', '\u0001/model opus')]);
+  await waitFor(() => lastItems(w.panel).length === 1, 'the item');
+  assert.equal(lastItems(w.panel)[0].unconfirmed, true);
+  assert.deepEqual(w.input.world.adopted, []);
 });
 
 withPanel('one that is held already stays one item', async (w) => {

@@ -11,8 +11,13 @@ const FILE_KINDS = Object.freeze(['file', 'image']);
 
 /** A message kept over a closed page or a reload still goes by itself for this long after it was sent (the mobile app's rule, DEC-288). */
 const GOES_BY_ITSELF_MS = 24 * 60 * 60 * 1000;
-/** True when a kept message `{ text, at }` that was never written may still go without a click: plain words, not older than that. A command or a shell line never does. O(1). */
-const goesByItself = ({ text, at }, now) => !/^\s*[/!]/.test(text) && !(now - at > GOES_BY_ITSELF_MS);
+/**
+ * True when `text` is a slash command or a shell line once it is typed: what `sanitize` takes out on the way (a control or tag character) hides none, and
+ * neither does an invisible character that stays. O(length).
+ */
+const isCommandLine = (text) => /^[\s\p{Default_Ignorable_Code_Point}]*[/!]/u.test(logic.sanitize(text));
+/** True when a kept message `{ text, at }` that was never written may still go without a click: plain words, not older than that. A command or a shell line never does. O(length). */
+const goesByItself = ({ text, at }, now) => !isCommandLine(text) && !(now - at > GOES_BY_ITSELF_MS);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -148,4 +153,4 @@ function mergeSaved(base, theirs, mine, removed = {}) {
   return { items: [...kept, ...others], lost, base: new Map(kept.map((i) => [i.id, written(i)])) };
 }
 
-module.exports = { GOES_BY_ITSELF_MS, goesByItself, SendQueue, cleanItem, mergeSaved, savedView, MAX_ITEMS };
+module.exports = { GOES_BY_ITSELF_MS, goesByItself, isCommandLine, SendQueue, cleanItem, mergeSaved, savedView, MAX_ITEMS };

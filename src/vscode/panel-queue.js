@@ -11,6 +11,7 @@ const { createClaims } = require('../core/auto-compact-claims');
 const panelProtocol = require('../core/panel-protocol');
 const protocol = require('../core/composer-protocol');
 const { SendQueue, mergeSaved, savedView, goesByItself } = require('../core/send-queue');
+const { SENT_KEEP_MS } = require('../core/client-store');
 const { isWaiting, turnRunning } = require('../core/input-channel');
 const { NOOP } = require('./lifecycle');
 
@@ -25,8 +26,8 @@ const REMOVED_KEEP = 200;
 const POLL_MS = 1000;
 /** After an item went out, the next waits this long at least: the turn it starts may not show as working yet. */
 const HOLD_MS = 8000;
-/** A claim is looked at only while the client may still ask about its message, which waits for a click after a day. */
-const CLAIM_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** A claim is kept a day longer than the client keeps its message, so the host can always say whether that was typed. */
+const CLAIM_KEEP_MS = SENT_KEEP_MS + 24 * 60 * 60 * 1000;
 /** A removed item can be put back for this long, and at most this many are kept. */
 const UNDO_KEEP_MS = 30000;
 const UNDO_KEEP = 10;

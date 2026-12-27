@@ -210,17 +210,35 @@ test('nothing with a credential gets a hash, so the page never stores it', () =>
 });
 
 test('what must not lie on the client: token shapes and keys anywhere, sign-in files only where something was run or read', () => {
-  const ran = (command) => JSON.stringify(group(0, [{ ...row(0), cmd: command }]));
-  const said = (md) => JSON.stringify(reply(0, md));
+  const ran = (command) => group(0, [{ ...row(0), cmd: command }]);
+  const said = (md) => reply(0, md);
   const pem = ['-----BEGIN RSA', 'PRIVATE KEY-----\nabc'].join(' ');
   for (const text of [said(['ghp', 'A1b2C3d4E5f6G7h8'].join('_')), said(pem), ran('cat ~/.claude/.credentials.json'), ran('CAT ~/.CLAUDE/.CREDENTIALS.JSON'), ran('cat .env'), ran('source ./.env.local'), ran('cat ~/.netrc'),
-    ran('ssh -i ~/.ssh/id_ed25519 host'), ran('openssl x509 -in server.pem'), JSON.stringify({ k: 'shell', command: 'cat .env', out: 'A=1' })]) {
-    assert.equal(isPrivate(text), true, text);
+    ran('ssh -i ~/.ssh/id_ed25519 host'), ran('openssl x509 -in server.pem'), { k: 'shell', command: 'cat .env', out: 'A=1' }]) {
+    assert.equal(isPrivate(text), true, JSON.stringify(text));
     assert.equal(isPrivate(text), true, 'and again: no pattern keeps its place');
   }
   for (const text of [said('Put it in `.env` and restart.'), said('process.env.HOME'), ran('node -e "process.env.PATH"'), ran('cp .env.example x'), ran('npm test'), ran('cat environment.md'), said(''), said('risk-assessment task-management')]) {
-    assert.equal(isPrivate(text), false, text);
+    assert.equal(isPrivate(text), false, JSON.stringify(text));
   }
+});
+
+test('a token is found whatever stands before it: a line break, a tab, a colour, an invisible character, an escape written out', () => {
+  const token = ['ghp', 'A1b2C3d4E5f6G7h8'].join('_');
+  const esc = '\u001b';
+  for (const text of [`out:\n${token}`, `out:\t${token}`, `out:\r\n${token}\n`, `out:\u0001${token}`, `word\u200b${token}`, `${esc}[32m${token}${esc}[0m`, `word${esc}[1m${token}`, `${token.slice(0, 9)}${esc}[0m${token.slice(9)}`,
+    `${token.slice(0, 2)}\u200b${token.slice(2)}`, `{"out":"a\\n${token}"}`, `a\\u000a${token}`, `a\\\\t${token}`]) {
+    for (const value of [text, reply(0, text), group(0, [{ ...row(0), out: text }]), { v: 1, type: 'recall.page', items: [{ i: 0, text }] }, { [text]: 1 }]) assert.equal(isPrivate(value), true, JSON.stringify(value));
+  }
+  const wire = new ChatWire();
+  const [secret] = wire.out(append(0, [reply(0, `here:\n${token}`)])).items;
+  assert.equal(secret.h, undefined, 'and such an item goes without a hash');
+  for (const value of ['a\nghp and\tnothing more', `${esc}[31mred${esc}[0m`, 'C:\\new\\table', null, 5, undefined, [], {}, { k: 'tools', rows: [] }]) assert.equal(isPrivate(value), false, JSON.stringify(value));
+});
+
+test('a sign-in file counts below an item of calls only, however deep it is named', () => {
+  assert.equal(isPrivate({ k: 'tools', rows: [{ a: { b: ['\n.env\n'] } }] }), true);
+  assert.equal(isPrivate({ k: 'assistant', md: 'as "k":"tools" with .env' }), false, 'the words of a reply make it no call');
 });
 
 test('the name of a copy shows neither machine nor session, tells hosts apart, and starts alike for one host', () => {

@@ -69,6 +69,20 @@ test('a message is on the disk before it goes, and messages keep their order; wh
 
 const failed = Promise.reject(new Error('no'));
 failed.catch(() => {});
+test('a message that must not be stored goes in its turn and leaves nothing', async () => {
+  const db = makeDb();
+  const out = create({ store: makeStore(db), locks: makeLocks(), owner: 'me', chat: 'c' });
+  const went = [];
+  out.keep({ id: 'a', text: 'a', at: 1, files: [] }, () => went.push('a'));
+  out.follow(() => went.push('secret'));
+  out.keep({ id: 'b', text: 'b', at: 2, files: [] }, () => went.push('b'));
+  await flush();
+  assert.deepEqual(went, ['a', 'secret', 'b']);
+  assert.deepEqual([...db.rows.keys()], ['a', 'b']);
+  create({ store: undefined, owner: 'me', chat: 'c' }).follow(() => went.push('no store'));
+  assert.equal(went.at(-1), 'no store');
+});
+
 for (const [name, store] of [['a store that never answers', makeStore(makeDb({ stuck: true }))], ['no database', makeStore(null)], ['a database that failed', { db: failed, start: Promise.resolve({ sent: [] }) }]]) {
   test(`${name} never holds a message back`, async () => {
     const waits = [];

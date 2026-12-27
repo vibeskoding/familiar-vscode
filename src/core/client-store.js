@@ -11,13 +11,15 @@ const VERSION = 1;
 const STORES = Object.freeze({ chats: 'key', sizes: 'key', sent: 'id' });
 /** The page never waits longer than this for its own storage: it then starts as a page without a copy. */
 const READ_MS = 300;
+/** A message nobody opened the chat of for this long goes: the host keeps the claims that say whether one was typed no longer (panel-queue.js CLAIM_KEEP_MS). */
+const SENT_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Runs in the page (its source is put into the head, so it may use nothing outside itself). `chat` names the chat's copy (none for a new
  * session, whose messages are filed under `draft`), `form` the version that wrote it, `since` the time of the last Clear: another form or an older copy counts as none. Returns
  * `{ chat, draft, form, since, db, start, ready }`: `db` resolves the database or null, `start` `{ copy, sent }`, `ready` the payload of the page's `ready`.
  */
-function openStore(win, { chat, draft, form, since, name, version, stores, readMs }) {
+function openStore(win, { chat, draft, form, since, name, version, stores, readMs, sentKeepMs }) {
   const settled = (request) => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -44,7 +46,13 @@ function openStore(win, { chat, draft, form, since, name, version, stores, readM
     if (!open) return nothing;
     const tx = open.transaction(['chats', 'sent']);
     const [copy, sent] = await Promise.all([chat ? settled(tx.objectStore('chats').get(chat)) : null, settled(tx.objectStore('sent').getAll())]);
-    return { copy: copy && copy.form === form && copy.at >= since ? copy : null, sent: sent.filter((entry) => entry.chat === (chat || draft)) };
+    const fresh = (entry) => win.Date.now() - entry.at <= sentKeepMs;
+    const old = sent.filter((entry) => !fresh(entry));
+    if (old.length) {
+      const outbox = open.transaction('sent', 'readwrite').objectStore('sent');
+      for (const entry of old) outbox.delete(entry.id);
+    }
+    return { copy: copy && copy.form === form && copy.at >= since ? copy : null, sent: sent.filter((entry) => fresh(entry) && entry.chat === (chat || draft)) };
   }).catch(() => nothing);
   const start = Promise.race([read, new Promise((resolve) => { win.setTimeout(() => resolve(nothing), readMs); })]);
   const ready = start.then(({ copy }) => (copy ? { have: [...copy.items, ...copy.facts].map((held) => held.h), ...(copy.estMark ? { est: copy.estMark } : {}) } : {}));
@@ -52,6 +60,6 @@ function openStore(win, { chat, draft, form, since, name, version, stores, readM
 }
 
 /** The script of the head that opens the store as `window.familiarStore`. `facts`: `{ chat?, draft?, form, since }`, plain words and numbers. */
-const storeScript = ({ chat, draft, form, since }) => `window.familiarStore = (${openStore.toString()})(window, ${JSON.stringify({ chat, draft, form, since, name: DATABASE, version: VERSION, stores: STORES, readMs: READ_MS }).replace(/</g, '\\u003c')});`;
+const storeScript = ({ chat, draft, form, since }) => `window.familiarStore = (${openStore.toString()})(window, ${JSON.stringify({ chat, draft, form, since, name: DATABASE, version: VERSION, stores: STORES, readMs: READ_MS, sentKeepMs: SENT_KEEP_MS }).replace(/</g, '\\u003c')});`;
 
-module.exports = { storeScript, openStore, DATABASE, VERSION, STORES };
+module.exports = { storeScript, openStore, DATABASE, VERSION, STORES, SENT_KEEP_MS };

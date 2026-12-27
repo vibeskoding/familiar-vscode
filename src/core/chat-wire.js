@@ -116,7 +116,7 @@ class ChatWire {
     const text = JSON.stringify(content);
     const before = this.groups.get(i);
     this.groups.delete(i);
-    if (isPrivate(text)) return item;
+    if (isPrivate(content)) return item;
     const h = digest(text);
     const has = this.known.has(h);
     const parts = Array.isArray(item.rows) ? partsOf(item) : undefined;
@@ -152,7 +152,7 @@ class ChatWire {
   fact(message) {
     const { type } = message;
     const text = JSON.stringify(message);
-    if (isPrivate(text)) {
+    if (isPrivate(message)) {
       this.facts.set(type, undefined);
       return message;
     }

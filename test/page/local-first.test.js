@@ -324,6 +324,39 @@ test('a message sent into a dead channel outlives its page: the next one shows i
   }
 });
 
+test('a message with a token goes, in its turn, but never lies in the store, and the box says that it would not outlive the tab', { skip }, async () => {
+  const c = chat(conversation());
+  const page = await c.open();
+  try {
+    await say(page, 'First');
+    await say(page, `use ${TOKEN}`);
+    await sleep(300);
+    assert.deepEqual(page.host.sent('composer.send').map((m) => m.text), ['First', `use ${TOKEN}`]);
+    assert.deepEqual((await mine(page, c)).map((e) => e.text), ['First']);
+    assert.equal(JSON.stringify(await stored(page, 'sent')).includes('ghp_'), false);
+    assert.match(await page.evaluate("document.body.innerText"), /holds a token or a key, so it is not saved on this device/);
+    assert.deepEqual(await errors(page), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a message left for more than 30 days is deleted when any chat opens; a younger one stays', { skip }, async () => {
+  const c = chat(conversation());
+  const day = 24 * 60 * 60 * 1000;
+  const first = await c.open();
+  await first.evaluate(`window.familiarStore.db.then((db) => new Promise((resolve) => { const tx = db.transaction('sent', 'readwrite'); for (const [id, days] of [['old', 31], ['young', 29]]) tx.objectStore('sent').put({ id, text: id, at: Date.now() - days * ${day}, files: [], owner: 'gone', chat: 'another' }); tx.oncomplete = () => resolve(true); }))`);
+  await first.close();
+  const next = await c.open();
+  try {
+    await sleep(200);
+    assert.deepEqual((await stored(next, 'sent')).filter((e) => e.chat === 'another').map((e) => e.id), ['young']);
+    assert.equal(next.host.sent('outbox.back').length, 0);
+  } finally {
+    await next.close();
+  }
+});
+
 for (const [name, answer] of [['sent', (id) => ({ type: 'input.delivery', clientId: id, state: 'sent' })], ['held by the host', (id) => ({ type: 'queue.items', items: [{ id, text: 'x', files: [], unconfirmed: false, unsent: false }] })]]) {
   test(`a message that is ${name} leaves the store`, { skip }, async () => {
     const c = chat(conversation());

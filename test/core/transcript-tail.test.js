@@ -135,8 +135,8 @@ test('retarget (/clear): the old file is dropped at once, the folder is watched 
   fresh.user('after the clear');
   fs.writeFileSync(next, fresh.text_());
   made[made.length - 1].listener();
-  await until(() => session.file === next && session.size === 1);
-  assert.ok(seen.length >= 2);
+  // The index holds the new file a moment before the update is announced: wait for the announcement, the last thing that happens.
+  await until(() => session.file === next && session.size === 1 && seen.length >= 2);
   assert.equal(made.filter((w) => !w.closed).length, 1, 'the folder watcher closed, the file watcher is open');
   assert.notEqual(file, next);
   tail.dispose();

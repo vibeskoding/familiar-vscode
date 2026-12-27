@@ -205,9 +205,10 @@ function startServer({ title = 'Session', composer = false, cards = false, extra
   }));
 }
 
-/** Injected before the page's own scripts: the VS Code api stub, a long-task recorder, a CSP violation recorder. */
+/** Injected before the page's own scripts: the VS Code api stub, a long-task recorder, a CSP violation recorder, the files that did not arrive. */
 const PRELUDE = `
-  window.__long = []; window.__csp = []; window.__errors = [];
+  window.__long = []; window.__csp = []; window.__errors = []; window.__lost = [];
+  window.addEventListener('error', (e) => { const t = e.target; if (t && (t.tagName === 'LINK' || t.tagName === 'SCRIPT')) window.__lost.push(t.href || t.src); }, true);
   try { new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__long.push(e.duration))).observe({ entryTypes: ['longtask'] }); } catch (e) {}
   document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + (e.sourceFile || '') + ':' + (e.lineNumber || '') + ' ' + String(e.sample || '').slice(0, 60)));
   window.addEventListener('error', (e) => window.__errors.push(String(e.message) + ' ' + (e.error && e.error.stack ? e.error.stack.split('\\n').slice(0, 4).join(' | ') : '')));
@@ -290,11 +291,35 @@ async function openPage(browser, server, { width = 1000, height = 800, dpr = 1, 
   return page;
 }
 
-/** Navigate `page` to the panel and wait for its script to have run. */
+/** Tries of one `load`: the first, and the reload a person would press. */
+const LOAD_TRIES = 2;
+/** What a page that did not reveal says of itself, for the error message. */
+const PAGE_STATE = `({ readyState: document.readyState, lost: window.__lost, errors: window.__errors,
+  unstyled: [...document.querySelectorAll('link[rel="stylesheet"]')].filter((l) => !l.sheet).map((l) => l.href) })`;
+
+/**
+ * Navigate `page` to the panel and wait until it has revealed itself. It ends in one of two states: revealed, or `html[data-failed]` (a
+ * stylesheet or script did not arrive; panel-boot.js shows its sentence with Reload panel and stays so for good). Waiting for the reveal alone
+ * timed out on that second state and said nothing about it. On it this does what the person does, reloads once, and names what was lost;
+ * a file that is really missing fails both tries.
+ */
 async function load(page) {
-  await page.send('Page.navigate', { url: `${page.server.origin}/` });
-  await page.waitFor('window.familiarPanel && window.familiarTranscript', { what: 'the page scripts' });
-  await page.waitFor('document.documentElement.dataset.ready', { what: 'the reveal of the page' });
+  const failed = 'document.documentElement.dataset.failed';
+  for (let tries = 1; ; tries += 1) {
+    await page.send('Page.navigate', { url: `${page.server.origin}/` });
+    try {
+      await page.waitFor(`window.familiarPanel && window.familiarTranscript || ${failed}`, { what: 'the page scripts' });
+      await page.waitFor(`document.documentElement.dataset.ready || ${failed}`, { what: 'the reveal of the page' });
+    } catch (err) {
+      throw new Error(`${err.message}: ${JSON.stringify(await page.evaluate(PAGE_STATE))}`);
+    }
+    if (await page.evaluate('Boolean(document.documentElement.dataset.ready)')) return;
+    const state = JSON.stringify(await page.evaluate(PAGE_STATE));
+    if (tries === LOAD_TRIES) throw new Error(`the page did not load in ${LOAD_TRIES} tries: ${state}`);
+    console.warn(`the page did not load, reloading it: ${state}`);
+    // Leave the failed document first, so the next waits cannot read its state.
+    await page.send('Page.navigate', { url: 'about:blank' });
+  }
 }
 
 /**

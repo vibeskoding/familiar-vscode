@@ -3,13 +3,23 @@
 // row on a fire, and a click that lands in that moment loses its row (an inline Delete then opens the "Session" picker).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { setTimeout: delay } = require('node:timers/promises');
 const { waitFor, refreshAndWait } = require('./harness');
 const { window, job, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { listSignature, unitSignatures, sameUnits } = require('../../src/vscode/render-signature');
 
-const SETTLE_MS = 150;
 const TWO_MINUTES_MS = 120000;
+const MINUTE_MS = 60000;
+const START_IN_MINUTE_MS = 1000;
+
+// Every fingerprint is taken for a minute (`inputKey`) and a working row's tooltip holds `Last active <time to the minute>`, so a test that
+// runs across a minute boundary sees one fire more than it caused (CI run 52127036148, started at 15:12:59.5: "3 !== 2"). Each test therefore
+// runs on a clock that starts just after a minute boundary and still moves.
+const realNow = Date.now;
+test.beforeEach(() => {
+  const behind = (realNow() - START_IN_MINUTE_MS) % MINUTE_MS;
+  Date.now = () => realNow() - behind;
+});
+test.afterEach(() => { Date.now = realNow; });
 
 /** A window with one working job; the Background view counts as on screen. Returns helpers over the Background provider. */
 async function shown(options = {}) {
@@ -27,6 +37,26 @@ async function shown(options = {}) {
   await waitFor(async () => (await provider.getChildren()).some((n) => n.session || n.children), 'the Background row');
   await provider.changed();
   return { t, provider, fires: () => fires, view };
+}
+
+/** Press Refresh and resolve when the redraw check of `provider` that follows the new listing is over, whether it fired or not. */
+async function pollRedrawn(t, provider) {
+  const before = t.stub.listings();
+  const changed = provider.changed.bind(provider);
+  let checked;
+  provider.changed = () => {
+    const done = changed();
+    if (t.stub.listings() > before) checked = done;
+    return done;
+  };
+  try {
+    await t.command('familiar.refresh');
+    // `waitFor` awaits what its check returns: ask whether there is a promise, not for the promise.
+    await waitFor(() => checked !== undefined, 'the redraw of the poll');
+    await checked;
+  } finally {
+    delete provider.changed;
+  }
 }
 
 /** Run `fn` with the clock `ms` ahead until it settles (the rows are built in slices, so the clock stays shifted until then). */
@@ -48,29 +78,14 @@ test('a visible view fires the first time, and not again while nothing it shows 
     assert.equal(provider.units !== undefined, true, 'the fingerprints are kept');
     for (let i = 0; i < 5; i += 1) await provider.changed();
     assert.equal(fires(), first, 'five more redraws with the same rows fire nothing');
-    const before = t.stub.listings();
-    await t.command('familiar.refresh');
-    await waitFor(() => t.stub.listings() > before, 'another listing');
-    await delay(SETTLE_MS);
+    await pollRedrawn(t, provider);
     assert.equal(fires(), first, 'a poll that returns the same rows fires nothing');
   } finally {
     t.cleanup();
   }
 });
 
-// A working row shows `Last active <clock time to the minute>` in its tooltip, taken from the clock. When the real clock is about to
-// pass a minute, the shifted second below would change that text and fire (1 of 80 runs under stress, 1 of 3 full unit runs on 2 CPUs:
-// "a second later the label is the same: 2 !== 1"). The test starts at a time of the minute that leaves room for the build, the second
-// and the checks (at most 8 s of waiting, in about 13% of runs).
-const MINUTE_MS = 60000;
-const MINUTE_EDGE_MS = { from: 500, to: 52000 };
-const awayFromMinuteEdge = () => waitFor(() => {
-  const at = Date.now() % MINUTE_MS;
-  return at >= MINUTE_EDGE_MS.from && at < MINUTE_EDGE_MS.to;
-}, 'a time of the minute that is not about to roll over', 10000);
-
 test('a row whose age label moves to the next minute fires, and only then', async () => {
-  await awayFromMinuteEdge();
   const { t, provider, fires } = await shown();
   try {
     await provider.changed();

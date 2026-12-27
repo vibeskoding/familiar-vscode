@@ -6,13 +6,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-Chats open from this device, and a sent message outlives its tab. 73 commands and 27 settings in total (Clear Saved Chats on This Device is new).
+## [2.2.0] - 2026-12-27
+
+Reopened chats are drawn from this device, a sent message outlives its tab, and no approval card shows for a request already answered elsewhere. 73 commands and 27 settings in total (Clear Saved Chats on This Device is new).
 
 ### Added
 
-- Chat panel: a chat you have opened before shows at once from a copy on the machine you sit at, before the host has answered, and then only what is new crosses the connection. The copy never says that a session works, and says from when it is when the host does not answer within a second. This matters with Remote-SSH on a slow line; see `docs/chat-panel/local-first.md`.
-- Chat panel: a message you send is stored on your device before anything else. Closing the tab, reloading the window or losing the connection no longer loses it: a plain message that was never typed goes by itself within a day, a command waits for a click as **Not sent**, and one whose fate is unknown reads **Not confirmed** and is never typed again without a click. A message with a credential in it is sent without being stored, and the panel says so.
-- **Familiar: Clear Saved Chats on This Device** empties these copies; messages that are not sent yet stay. Text in which a credential or a sign-in file is recognised is never copied.
+- Chat panel: a chat you have opened before is drawn from a copy on the machine you sit at, before the host has answered, and then only what is new crosses the connection. Reopening such a chat sends about 95% less data (6 to 8 KB instead of 122 to 159 KB on a chat of 600 items) and showed its text about 0.1 s sooner with 54 ms of round trip, 0.2 to 0.4 s when the line also loses packets. The first open of a chat and the session list are not faster. The copy never says that a session works, and says from when it is when the host does not answer within a second. This matters with Remote-SSH on a slow line; see `docs/chat-panel/local-first.md`.
+- Chat panel: a message you send is stored on your device before anything else. Closing the tab, reloading the window or losing the connection no longer loses it: a plain message that was never typed goes by itself when that chat is next shown within a day, a command waits for a click as **Not sent**, and one whose fate is unknown reads **Not confirmed** and is never typed again without a click. A message with a credential in it is sent without being stored, and the panel says so.
+- **Familiar: Clear Saved Chats on This Device** empties these copies; messages that are not sent yet stay. The copies are not encrypted. Text in which a credential or a sign-in file is recognised is never copied; recognition is pattern matching, so a bare key with no known name or prefix can still be stored.
 
 ### Changed
 
@@ -546,7 +548,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.2...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.0.1...v2.1.0

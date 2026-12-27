@@ -135,7 +135,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Open Agent View in Terminal | Runs `claude agents` in a terminal |
 | Sort Sessions… | Changes the sort order |
 | Copy Diagnostics | Copies what a bug report needs (versions, system, settings, counts; no titles, paths or ids) to the clipboard; see [privacy](privacy.md#what-copy-diagnostics-copies) |
-| Clear Saved Chats on This Device | Empties the copies of chats that Familiar keeps on the machine you sit at, so that a chat opens at once; see [privacy](privacy.md#what-familiar-writes). The conversations stay, and so do messages that were not sent yet |
+| Clear Saved Chats on This Device | Empties the copies of chats that Familiar keeps on the machine you sit at, so that a chat you reopen is drawn before the host has answered; see [privacy](privacy.md#what-familiar-writes). The conversations stay, and so do messages that were not sent yet |
 
 ### Approvals in the Familiar panel
 

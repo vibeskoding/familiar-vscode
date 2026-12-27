@@ -170,6 +170,20 @@ withPanel('a command hidden behind a control character that was begun is Not con
   assert.deepEqual(w.input.world.adopted, []);
 });
 
+withPanel('the first message of a new session that was begun is Not confirmed on a tab revived without a session id, not followed', async (w) => {
+  const draft = w.t.panels.openDraft(DOCS);
+  const panel = w.t.all.at(-1);
+  panel.send({ v: 1, type: 'ready' });
+  await w.queue.claims.take('message', 'd1');
+  back({ t: w.t, panel }, [kept('d1', 'first words', { chat: `draft:${draft.state.draftId}` })]);
+  await waitFor(() => lastItems(panel).length === 1, 'the item');
+  await settle({ t: w.t, entry: draft });
+  assert.deepEqual(lastItems(panel).map((i) => [i.id, i.unconfirmed]), [['d1', true]]);
+  assert.deepEqual(w.input.world.adopted, []);
+  assert.deepEqual(panel.got('input.pending').flatMap((m) => m.items), [], 'no bubble says Sent, waiting');
+  assert.deepEqual(texts(w.input), []);
+});
+
 withPanel('one that is held already stays one item', async (w) => {
   w.input.world.state = 'working';
   await w.t.panels.composer.refresh(w.entry, { maxAgeMs: 0 });

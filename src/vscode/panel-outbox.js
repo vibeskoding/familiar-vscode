@@ -57,8 +57,9 @@ class PanelOutbox {
       return;
     }
     const files = item.files.map((file) => state.attachments.items.get(file.id)).filter(Boolean).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
-    // It was sent in another session (the tab went on with this one), or it is a command, which leaves no words to look for: only the user can say.
-    if (!this.composer.panels.chatNames(entry).includes(item.chat) || (claim && isCommandLine(text))) {
+    // It was sent in another session (the tab went on with this one), or it may have been typed and there is nothing to look for it in (a command
+    // leaves no words, a draft tab has no session id and so no transcript): only the user can say.
+    if (!this.composer.panels.chatNames(entry).includes(item.chat) || (claim && (isCommandLine(text) || !entry.state.sessionId))) {
       this.queue.wait(entry, { id, text, files, named: [], at, unconfirmed: true });
       return;
     }

@@ -72,6 +72,28 @@ test('ready: the page gets its chips, the footer facts and the menu; the session
   }
 });
 
+test('a mode picked on a footer the page kept, before the first reading has answered, waits for it: it is not "no live session"', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }, reply()];
+  let answer;
+  const row = new Promise((resolve) => { answer = () => resolve(input.state.row); });
+  input.agentRow = () => row;
+  const t = setup({ input });
+  try {
+    const panel = await t.open(1);
+    const asked = [];
+    t.panels.composer.confirmMode = async (mode) => { asked.push(mode); return false; };
+    panel.send({ v: 1, type: 'composer.mode', mode: 'acceptEdits' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual([asked, notices(panel)], [[], []], 'nothing is decided yet');
+    answer();
+    await waitFor(() => asked.length === 1, 'the question');
+    assert.deepEqual(notices(panel), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('footer facts come from the transcript tail: mode, model, effort, context and the cache clock; an unchanged read posts nothing more', async () => {
   const input = makeInput();
   input.state.records = [{ type: 'permission-mode', permissionMode: 'acceptEdits' }, reply()];

@@ -228,14 +228,16 @@ class PanelComposer {
 
   /** Register the handlers of every `composer.*` message on `router`. */
   register(router) {
+    // These judge by the footer facts. A page that shows a chat from its own copy can be clicked before the first reading has answered.
+    const judged = (act) => (entry, msg) => (this.state(entry).facts ? act(entry, msg) : this.readAndPost(entry).then(() => act(entry, msg)));
     router
       .on('composer.send', (e, m) => this.send(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
-      .on('composer.mode', (e, m) => this.setMode(e, m))
-      .on('composer.model', (e, m) => this.setModel(e, m.model))
-      .on('composer.ultracode', (e, m) => this.setUltracode(e, m.on))
-      .on('composer.effort', (e, m) => this.setEffort(e, m.effort))
+      .on('composer.mode', judged((e, m) => this.setMode(e, m)))
+      .on('composer.model', judged((e, m) => this.setModel(e, m.model)))
+      .on('composer.ultracode', judged((e, m) => this.setUltracode(e, m.on)))
+      .on('composer.effort', judged((e, m) => this.setEffort(e, m.effort)))
       .on('composer.attach', (e) => this.attach(e))
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
       .on('composer.dropUris', (e, m) => this.dropUris(e, m.uris))
@@ -247,9 +249,9 @@ class PanelComposer {
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.commandsWanted', (e) => this.freshCommands(e))
       .on('composer.compact', (e) => this.compact(e))
-      .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
-      .on('composer.compactWindow', (e, msg) => this.setCompactWindow(e, msg))
-      .on('composer.autoCompact', (e, msg) => this.setAutoCompact(e, msg.on))
+      .on('composer.cacheTtl', judged((e, msg) => this.setCacheTtl(e, msg.ttl)))
+      .on('composer.compactWindow', judged((e, msg) => this.setCompactWindow(e, msg)))
+      .on('composer.autoCompact', judged((e, msg) => this.setAutoCompact(e, msg.on)))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('composer.closeScreen', (e) => this.closeScreen(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))

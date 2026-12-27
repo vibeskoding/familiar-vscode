@@ -4,10 +4,11 @@
 // at all. A wrong hit costs one item of the first screen; a miss would leave a credential behind. Runs on the host and in the page.
 const { CLASSES, SEQUENCES, CONTROLS, IGNORABLE } = require('./redact');
 
-/** What the report redactor knows of credentials (redact.js): the token shapes, and these classes: key blocks, headers, a URL with a password, webhooks, `NAME_SECRET=value`. */
-const CREDENTIALS = Object.freeze(['private-key', 'auth-header', 'bearer', 'url-credentials', 'webhook', 'named-secret']);
-/** `[pattern, mark]`: a rule whose mark is a function decides each match itself (`tokens: 12` is a count). */
-const SECRETS = CLASSES.filter((each) => each.shape || CREDENTIALS.includes(each.id)).flatMap((each) => each.rules({}));
+/**
+ * Every class of credentials the report redactor has (redact.js, `credential`), as `[pattern, mark]`: a rule whose mark is a function decides each match itself
+ * (`tokens: 12` is a count).
+ */
+const SECRETS = CLASSES.filter((each) => each.credential).flatMap((each) => each.rules({}));
 const finds = (text, [pattern, mark]) => (typeof mark !== 'function' ? text.search(pattern) >= 0 : [...text.matchAll(pattern)].some((match) => mark(...match) !== match[0]));
 /** Files that hold a sign-in: a call that names one is not stored, whatever it printed. `.env.example` and its like hold none. */
 const SIGN_IN_FILES = Object.freeze([

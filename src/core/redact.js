@@ -12,8 +12,10 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * pairs; another platform adds its own classes through `redactReport`'s `extra`. docs/report-format.md lists them.
  */
 const fixed = (id, ...rules) => Object.freeze({ id, rules: () => rules });
+/** A class of credentials, by which a sign-in is given away: a text it finds something in is not stored on the client either (copy-privacy.js). */
+const secret = (id, ...rules) => Object.freeze({ ...fixed(id, ...rules), credential: true });
 /** A token shape: the source preview (webview/secrets.js) masks it too. */
-const shape = (id, ...rules) => Object.freeze({ ...fixed(id, ...rules), shape: true });
+const shape = (id, ...rules) => Object.freeze({ ...secret(id, ...rules), shape: true });
 /** A class that runs by itself over each form, not in the ordered chain: what it takes never shortens what another rule reads. */
 const alone = (each) => Object.freeze({ ...each, alone: true });
 
@@ -48,22 +50,22 @@ const joinedToken = (run, prefix) => (run.slice(prefix.length).replace(/\s+/g, '
 const CLASSES = Object.freeze([
   // First: what is written to slip past a rule (a full-width colon, an invisible character inside a word) is made plain.
   fixed('plain-text', [/\u00A0/g, ' '], [/(?<![ \t])[ \t]{2,}(?=[:=])/g, ' '], [/([:=]>?)[ \t]{2,}/g, '$1 '], [/(?<=[A-Za-z])[\u00AD\u200B-\u200D\u2060\uFEFF]+(?=[A-Za-z])/g, ''], [/\uFF1A/g, ':'], [/\uFF1D/g, '=']),
-  fixed('private-key', [/-----BEGIN [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----|$)/g, HIDDEN]),
+  secret('private-key', [/-----BEGIN [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}KEY(?: BLOCK)?-----|$)/g, HIDDEN]),
   // Short and newer token shapes. In a pass of its own, so that taking one never shortens a long run another rule counts.
   alone(shape('short-token', [/\b(?:gh[pousr]_[A-Za-z0-9]{4,}|tskey-[A-Za-z0-9-]{8,}|do[opr]_v1_[A-Za-z0-9]{8,})/g, HIDDEN])),
   // Matched in a pass of its own (see `redactReport`): it sees both halves before a rule takes the first one.
-  alone(fixed('wrapped-token',
+  alone(secret('wrapped-token',
     [SPLIT_TOKEN, joinedToken],
     // A JWT broken at a dot.
     [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,2000}[ \t\n]{0,8}\.[ \t\n]{0,8}[A-Za-z0-9_-]{4,4000}[ \t\n]{0,8}\.(?:[ \t\n]{1,8}(?=[A-Za-z0-9_-]{8}))?[A-Za-z0-9_-]*/g, HIDDEN])),
   // A header, or a name that says "secret": the rest of its line goes, however the value is quoted, escaped or spaced.
-  fixed('auth-header', [/\b((?:proxy-)?authorization|set-cookie|cookie|x-api-key)(\\{0,8}["']?[ \t]{0,8}(?:[:=]|%3[AD]))[^\r\n]*(?:\r?\n[ \t]{1,64}[^\r\n]*)*/gi, `$1$2 ${HIDDEN}`]),
-  fixed('bearer', [/\b(bearer|basic)[ \t]{1,8}[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${HIDDEN}`]),
+  secret('auth-header', [/\b((?:proxy-)?authorization|set-cookie|cookie|x-api-key)(\\{0,8}["']?[ \t]{0,8}(?:[:=]|%3[AD]))[^\r\n]*(?:\r?\n[ \t]{1,64}[^\r\n]*)*/gi, `$1$2 ${HIDDEN}`]),
+  secret('bearer', [/\b(bearer|basic)[ \t]{1,8}[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${HIDDEN}`]),
   // Up to the LAST @ of the run: a password may hold @, / or #.
-  fixed('url-credentials', [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s"'<>]{0,512}@/gi, `$1${HIDDEN}@`]),
-  fixed('webhook', [/\b(hooks\.slack\.com\/services\/|discord(?:app)?\.com\/api\/webhooks\/|api\.telegram\.org\/bot)[^\s"'<>]+/gi, `$1${HIDDEN}`]),
+  secret('url-credentials', [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s"'<>]{0,512}@/gi, `$1${HIDDEN}@`]),
+  secret('webhook', [/\b(hooks\.slack\.com\/services\/|discord(?:app)?\.com\/api\/webhooks\/|api\.telegram\.org\/bot)[^\s"'<>]+/gi, `$1${HIDDEN}`]),
   // Forms of one product each: PHP `define`, XML secret elements, server configs, and tools whose password flag stands alone.
-  fixed('secret-families',
+  secret('secret-families',
     [/(\bdefine[ \t]{0,8}\([ \t]{0,8}(["'])[A-Za-z0-9_.-]{0,60}?(?:PASSWORD|PASSWD|PWD|PASS|SECRET|TOKEN|KEY|SALT)[A-Za-z0-9_.-]{0,60}\2[ \t]{0,8},[ \t]{0,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/(<(?:[A-Za-z0-9_.-]{0,40}:)?[A-Za-z0-9_.-]{0,40}(?:password|passwd|pwd|passcode|secret|token|api[_.-]?key)[A-Za-z0-9_.-]{0,40}(?:[ \t\r\n][^<>]{0,200})?>(?:<!\[CDATA\[)?)[^<\r\n]+/gi, `$1${HIDDEN}`],
     [/(\b(?:requirepass|masterauth)[ \t=]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
@@ -82,7 +84,7 @@ const CLASSES = Object.freeze([
     // The share, the password and the user are all private.
     [/(\bnet[ \t]{1,8}use[ \t]{1,8})(?=[^\r\n]{0,200}(?:\\\\|\/user:))[^\r\n]+/gi, `$1${HIDDEN}`]),
   // More ways a command, a connection string or SQL carries a password.
-  fixed('secret-commands',
+  secret('secret-commands',
     [/((?<![A-Za-z0-9._-])[A-Za-z0-9._-]{1,64}:)[^\s@]{1,128}@(?=(?:tcp|unix)\()/g, `$1${HIDDEN}@`],
     [/(?<![A-Za-z0-9_./-])[A-Za-z][A-Za-z0-9_$]{0,30}\/[^\s/@]{1,64}@(?=[A-Z][A-Z0-9_]{1,30}(?![A-Za-z0-9_.-]))/g, `${HIDDEN}@`],
     [/(\bidentified[ \t]{1,8}by[ \t]{1,8})[^\r\n;]+/gi, `$1${HIDDEN}`],
@@ -99,7 +101,7 @@ const CLASSES = Object.freeze([
     [/((?:password|passwd|pwd|secret|token|api[_-]?key)["']?[ \t]{0,8}\r?\n[ \t]{0,8}[:=])[^\r\n]+/gi, `$1${HIDDEN}`],
     [/(\b[A-Za-z]{0,30}_(?:secret|token|password|access_key)[A-Za-z_]{0,30}[ \t]{1,8})(?=[^\s\d]{0,64}\d)[^\s=:]+/gi, `$1${HIDDEN}`]),
   // Forms that name the secret without `name=value`: netrc, command flags, markup attributes, the next line, a list.
-  fixed('secret-forms',
+  secret('secret-forms',
     [/(\b(?:machine|login)\b[^\r\n]{0,200}?[ \t]password[ \t]{1,8})\S+/g, `$1${HIDDEN}`],
     [/(\bredis-cli\b[^\r\n]{0,200}?[ \t](?:-a|--pass)[ \t=]{0,8})\S+/g, `$1${HIDDEN}`],
     [/(\b(?:zip|unzip)\b[^\r\n]{0,200}?[ \t]-P[ \t]{0,8})\S+/g, `$1${HIDDEN}`],
@@ -113,7 +115,7 @@ const CLASSES = Object.freeze([
     [/(\b(?:passwordnya|sandinya|kata[ \t]sandi(?:nya|[ \t](?:saya|ku))|password[ \t](?:saya|ku))\b[ \t]{0,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/((?<![A-Za-z0-9._*-])[A-Za-z0-9._*-]{1,128}:(?:\d{2,5}|\*):[^:\s]{1,128}:[^:\s]{1,128}:)\S+/g, `$1${HIDDEN}`],
     [/((?:password|passwd|secret|token|api[_-]?key)%22%3A(?:%20)?(?:%22)?)[^&\s]+/gi, `$1${HIDDEN}`]),
-  fixed('secret-shapes',
+  secret('secret-shapes',
     // Said in words, or in a table cell.
     [/(\b(?:password|passwd|passphrase|pwd|kata[ \t]sandi)[ \t]{1,8}(?:is|adalah)(?:[ \t]{0,8}:)?[ \t]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/((?:password|passwd|passphrase|secret|token|api[_-]?key|sandi)[ \t]{0,8}\|)[^\r\n]+/gi, `$1${HIDDEN}`],
@@ -124,7 +126,7 @@ const CLASSES = Object.freeze([
     [/((?:["']auth(?=["'])|\bauth(?==)|sessionid|session_id|signing[_-]?key|account[_-]?key|\bsig|\botp|\bpin|\bsandi)["']?[ \t]{0,8}(?:[:=]|%3[AD])[ \t]{0,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/(:\/\/)[^\s:/?#@]{1,128}:[^\s]{1,256}@/g, `$1${HIDDEN}@`],
     [/(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{1,64}:)[^\s:@/]{1,128}@(?=localhost\b|[A-Za-z0-9-]{1,63}:\d)/g, `$1${HIDDEN}@`]),
-  fixed('named-secret',
+  secret('named-secret',
     [/((?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential|[_-](?:key|auth|pat|pw)|(?<![A-Za-z0-9])pw(?![A-Za-z0-9_-])|(?<![A-Za-z])salt(?![A-Za-z]))[A-Za-z0-9_-]{0,80}\\{0,8}["'`*]{0,3}[ \t]{0,8}(?:=>|[:=]|%3[AD])[ \t]{0,8})([^\r\n]+)/gi, keepCounts],
     [/(--?(?:password|passwd|token|secret|api-key)[ \t]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
     [/((?:^|[ \t])(?:-u|--user)[ \t]{1,8}[^\s:]{1,128}:)[^\s]+/gm, `$1${HIDDEN}`],

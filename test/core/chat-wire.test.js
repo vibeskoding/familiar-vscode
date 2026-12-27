@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { ChatWire, chatKey, EST_MARGIN, KNOWN_MAX, TAIL_GROUPS } = require('../../src/core/chat-wire');
 const { HeldItems, HELD_MAX } = require('../../src/core/item-patch');
 const { isPrivate } = require('../../src/core/copy-privacy');
+const { CLASSES } = require('../../src/core/redact');
 
 const reply = (i, md = `reply ${i}`) => ({ i, k: 'assistant', id: `u${i}`, md });
 const row = (n, out = `output ${n} ${'x'.repeat(200)}`) => ({ ri: n, id: `t${n}`, kind: 'run', state: 'ok', out });
@@ -245,6 +246,21 @@ test('credentials without a token shape are found too: headers, a URL with a pas
   for (const text of ['max_tokens: 4096', 'used tokens: 12000 of 200000', 'the password field is empty', 'basic idea', 'see hooks.slack.com for more']) assert.equal(isPrivate(reply(0, text)), false, text);
 });
 
+test('every class of the redactor is a credential or is named here as none, so a new one is decided on', () => {
+  const none = ['plain-text', 'base64-run', 'remote', 'email', 'number', 'identifier', 'ipv4', 'ipv6', 'project-dir', 'own-home', 'own-host', 'own-user', 'any-home', 'abs-path', 'private-path', 'long-run'];
+  assert.deepEqual(CLASSES.filter((each) => !each.credential).map((each) => each.id), none);
+});
+
+test('the forms in which commands, settings and people write a secret are found', () => {
+  const fake = `Q${'x7'.repeat(5)}`;
+  for (const text of [`define('AUTH_SALT', '${fake}');`, `<adminPassword>${fake}</adminPassword>`, `requirepass ${fake}`, `redis-cli -h db AUTH ${fake}`, `mosquitto_pub -h x -P ${fake}`, `vault login ${fake}`, `net use z: \\\\srv\\s /user:me ${fake}`,
+    `root:${fake}@tcp(db:3306)/x`, `CREATE USER a IDENTIFIED BY '${fake}'`, `curl -u me:${fake} x`, `az login -u me -p ${fake}`, `gpg --passphrase ${fake}`, `echo ${fake} | sudo -S ls`,
+    `machine h login me password ${fake}`, `redis-cli -a ${fake}`, `unzip -P ${fake} a.zip`, `mysql -p${fake}`, `https://x.test/cb?code=${fake}`, `secrets:\n  - ${fake}`,
+    `the password is ${fake}`, `| password | ${fake} |`, `password:\n  ${fake}`, `sshpass -p ${fake} ssh h`, `sessionid=${fake}`,
+    `ghp_\n${fake}`]) assert.equal(isPrivate(group(0, [{ ...row(0), out: text }])), true, text);
+  for (const text of ['npm test -- -p 4', 'git push -u origin main', 'the token expires soon', 'mkdir -p src/core', 'unzip a.zip', 'net use', 'ghp_ is the prefix']) assert.equal(isPrivate(group(0, [{ ...row(0), out: text }])), false, text);
+});
+
 test('sign-in files by their folder or ending; a field named key in code is none', () => {
   const ran = (cmd) => isPrivate(group(0, [{ ...row(0), cmd }]));
   for (const cmd of ['cat ~/.aws/credentials', 'type C:\\Users\\me\\.aws\\credentials', 'cat ~/.kube/config', 'cat ~/.docker/config.json', 'cat server.key', 'openssl rsa -in ./tls/site.example.key -out x', 'cat .envrc', 'cat ~/.pypirc', 'cat ~/.config/gh/hosts.yml', 'cat creds.md']) assert.equal(ran(cmd), true, cmd);
@@ -253,7 +269,7 @@ test('sign-in files by their folder or ending; a field named key in code is none
 
 test('no text makes the look slow: 200,000 characters of every kind that could', () => {
   const size = 200000;
-  for (const unit of ['\\', '\\\\n', 'eyJaaaa', '-eyJaaaa', 'eyJaaaa.', '-----BEGIN KEY', 'SG.', 'sk-aaaa ', '\u001b]', '\u001b[0', ' ', 'ghp_ aaa1 ', '.env.example ', 'a://', 'token', 'token-', 'token: 1 ', 'secret\\', 'cookie', 'cookie:\n ', 'bearer ', 'a.', 'a-', 'x.key', 'a.key,', 'key ', '--token', '-u a', 'gh/']) {
+  for (const unit of ['\\', '\\\\n', 'eyJaaaa', '-eyJaaaa', 'eyJaaaa.', '-----BEGIN KEY', 'SG.', 'sk-aaaa ', '\u001b]', '\u001b[0', ' ', 'ghp_ aaa1 ', '.env.example ', 'a://', 'token', 'token-', 'token: 1 ', 'secret\\', 'cookie', 'cookie:\n ', 'bearer ', 'a.', 'a-', 'x.key', 'a.key,', 'key ', '--token', '-u a', 'gh/', 'define(', '<password ', '<a', 'AUTH ', 'redis-cli ', 'mosquitto_pub ', 'vault login -a ', 'az login ', 'htpasswd -b ', 'ldapsearch ', '-U a', 'echo ', 'machine ', 'zip ', '-p1', 'password\\n', 'key=\\n ', 'key:\\n\\t', 'secrets:\\n-', 'a:1:', 'a:*:a:', 'docker login ', 'name="password" ', 'value="', 'gh', 'ghp_ ', 'ghp_ a1 ', 'sk-ant- ', 'eyJaaaa. ', 'a@', 'a/', ':', '|', 'pin', 'password is ', '-----BEGIN SSH2 ', 'A_', '_TOKEN ']) {
     for (const tail of ['', '9']) {
       const text = unit.repeat(size / unit.length) + tail;
       const started = performance.now();

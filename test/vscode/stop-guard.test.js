@@ -423,7 +423,7 @@ for (const idleFirst of [true, false]) {
   });
 }
 
-test('two idle jobs on one conversation: Move stops both and moves; Rename stops both and renames', async () => {
+test('two idle jobs on one conversation: Move stops both and moves; Rename types into one and stops nothing', async () => {
   const t = window({ answers: ['Stop and Move'] });
   try {
     const a = t.dir('proj-a');
@@ -437,15 +437,18 @@ test('two idle jobs on one conversation: Move stops both and moves; Rename stops
     t.cleanup();
   }
   const r = window();
+  const typing = typedLines();
   try {
     const a = r.dir('proj-a');
     twoJobs(r, a, true, { state: 'blocked' });
     await ready(r);
     r.run.fake.state.input = 'A new name';
     await r.command('familiar.rename', { session: r.rows[0] });
-    assert.deepEqual(r.stub.jobCalls().map((c) => c.join(' ')).filter((c) => c.startsWith('stop')).sort(), ['stop ab12cd01', `stop ${SECOND_ID}`].sort());
-    assert.equal(r.stub.calls.filter((c) => c[0] === '--resume').length, 1);
+    assert.deepEqual(typing.lines, ['/rename A new name']);
+    assert.deepEqual(r.stub.jobCalls(), []);
+    assert.equal(r.stub.calls.filter((c) => c[0] === '--resume').length, 0);
   } finally {
+    typing.restore();
     r.cleanup();
   }
 });

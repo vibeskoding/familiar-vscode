@@ -5,7 +5,7 @@ const notify = require('./notify');
 const { host, ids, model, sources, target: folderTarget, tasks, text, 'resume-copy': resumeCopy } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, isTrusted, requireTrust } = require('./cli');
-const { conversationOf } = require('../core/transcript-file');
+const { conversationOf, findTranscript } = require('../core/transcript-file');
 const switches = require('./switches');
 const agentView = require('./agent-view');
 
@@ -47,14 +47,6 @@ function backgroundArgs(s, name, prompt) {
 }
 
 /**
- * Where a session opens, and how it moves between the chat panel, the background and a terminal.
- * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * openInFamiliarPanel(session), inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId),
- * stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
- * Open goes to the Familiar panel. Open in Terminal and everything that hands a session to the chat panel of the Claude Code
- * extension (or takes it back from there) run only while their setting is on (switches.js), checked on every use.
- */
-/**
  * The chat tabs titled like session `s`, and whether that names one tab for sure: exactly one carries the title and no other chat of this window's
  * panel (`rows`, a listing) has the same name. A title is all a tab tells about its session. O(tabs + rows).
  */
@@ -69,6 +61,14 @@ function placeOf(tab) {
   return group ? `Editor group ${group.viewColumn}, tab ${group.tabs.indexOf(tab) + 1}` : '';
 }
 
+/**
+ * Where a session opens, and how it moves between the chat panel, the background and a terminal.
+ * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
+ * openInFamiliarPanel(session), inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId),
+ * stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
+ * Open goes to the Familiar panel. Open in Terminal and everything that hands a session to the chat panel of the Claude Code
+ * extension (or takes it back from there) run only while their setting is on (switches.js), checked on every use.
+ */
 class Handoff {
   constructor(deps) {
     this.deps = deps;
@@ -363,14 +363,19 @@ class Handoff {
 
   /**
    * A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. `claude rm` also deletes a
-   * worktree of the job's own, so only a job known to have none is removed.
+   * worktree of the job's own, so only a job known to have none is removed. The question can wait under the bell for hours, so the session is looked at
+   * again when it is answered.
    */
   async refuseEmpty(s) {
     const choice = await notify.info(
       `"${model.labelOf(s)}" is an empty chat: no message was sent, so there is nothing to open.`, 'Remove');
     if (choice === 'Remove') {
-      if (await sources.jobSharesFolder(host.configDir(), s.id)) await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
-      else notify.info(`"${text.forNotice(model.labelOf(s))}" was not removed: its background job has a worktree of its own (or a state Familiar cannot read), and removing the job could delete that worktree.`);
+      const stillEmpty = await findTranscript(s.sessionId, { hint: s.cwd }).then((file) => !file, () => false);
+      const why = !stillEmpty ? 'it may hold a conversation by now'
+        : await sources.jobSharesFolder(host.configDir(), s.id) ? undefined
+          : 'its background job has a worktree of its own (or a state Familiar cannot read), and removing the job could delete that worktree';
+      if (why) notify.info(`"${text.forNotice(model.labelOf(s))}" was not removed: ${why}.`);
+      else await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
     }
     this.deps.tick();
   }

@@ -55,6 +55,27 @@ test('Remove on an empty chat keeps a job that may have a worktree of its own', 
   }
 });
 
+test('Remove clicked after the chat got its first message removes nothing', async () => {
+  const t = window();
+  try {
+    const dir = path.join(t.run.configDir, 'jobs', ID);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ sessionId: sid(1), cwd: FOLDER, bgIsolation: 'none' }));
+    const show = t.run.fake.vscode.window.showInformationMessage;
+    t.run.fake.vscode.window.showInformationMessage = async (message, ...rest) => {
+      const shown = await show(message, ...rest);
+      if (!/is an empty chat/.test(message)) return shown;
+      t.write(FOLDER, sid(1));
+      return 'Remove';
+    };
+    await t.command('familiar.open', { session: job(1, { cwd: FOLDER, empty: true }) });
+    await waitFor(() => t.messages('info').some((m) => /was not removed: it may hold a conversation by now/.test(m.message)), 'the reason');
+    assert.deepEqual(t.stub.jobCalls(), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('search reads the transcript where it is', () => {
   const t = window();
   try {

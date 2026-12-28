@@ -466,7 +466,11 @@ class PanelQueue {
     const held = this.of(entry);
     const facts = this.composer.state(entry).facts;
     const item = held.queue.list().find((i) => i.id === id);
-    if (!item || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
+    if (!item || !entry.state.sessionId || !this.composer.active) return;
+    if (facts && facts.readOnly) {
+      this.composer.noteUnreachable(entry, facts);
+      return;
+    }
     // The user's own Send now is a send: it takes its place among the messages, and a session that is not running is continued first.
     const turn = this.composer.takeTurn(entry);
     try {

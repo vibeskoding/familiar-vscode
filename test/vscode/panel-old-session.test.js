@@ -357,3 +357,33 @@ test('Retry of a message on a session whose job ended continues it first', async
     w.t.cleanup();
   }
 });
+
+/** Keep one message above the box, as Not sent, and play Send now or Retry on it. */
+async function clickKept(w, action) {
+  const { composer } = w.t.panels;
+  composer.queue.wait(w.entry, { id: 'k1', text: 'kept', files: [], named: [], at: Date.now(), unsent: true });
+  if (action === 'Send now') await composer.queue.sendNow(w.entry, 'k1');
+  else await composer.retry(w.entry, { clientId: 'k1' });
+  return w.panel.got('composer.notice').map((m) => m.text);
+}
+
+for (const action of ['Send now', 'Retry']) {
+  test(`${action} on a session that cannot be continued or is held elsewhere says why, once, and types nothing`, async () => {
+    const cases = [
+      [{ cwd: path.resolve('a-folder-that-is-gone') }, "This session's folder no longer exists, so it cannot continue there."],
+      [{ saved: false }, 'This session has no saved conversation to continue.'],
+      [{ holder: 'a terminal' }, 'Open in a terminal. You can read it here. To send, exit it there first.'],
+      [{ holder: 'Claude Code' }, 'Close the chat in the Claude Code panel first'],
+    ];
+    for (const [options, said] of cases) {
+      const w = await open(options);
+      try {
+        assert.deepEqual(await clickKept(w, action), [said]);
+        assert.deepEqual([w.world.sent, w.world.retried, w.world.continued], [[], [], []]);
+        assert.ok(w.t.panels.composer.queue.holds(w.entry, 'k1'), 'the message stays');
+      } finally {
+        w.t.cleanup();
+      }
+    }
+  });
+}

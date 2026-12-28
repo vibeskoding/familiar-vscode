@@ -402,7 +402,7 @@ class PanelComposer {
     if (row) return {};
     const holder = typeof this.input.holder === 'function' ? await this.input.holder(sessionId, { maxAgeMs: 0 }).catch(() => null) : null;
     const composer = this.state(entry);
-    if (holder) return composer.held && composer.held.tab ? { continues: true } : { held: true };
+    if (holder) return composer.held && composer.held.tab ? { continues: true } : { held: true, holder };
     const plan = await resume.resumePlan({ sessionId, cwd, configDir: this.configDir, listed });
     composer.blocked = plan.blocked;
     composer.resumeCwd = plan.cwd;
@@ -412,10 +412,18 @@ class PanelComposer {
   /** Continue the session first when it is not running; false when it could not be (said in the panel). For Retry and Send now. */
   async continueIfStopped(entry) {
     const found = await this.continuationFor(entry);
+    if (found.blocked || found.held) this.noteUnreachable(entry, found);
     if (!found.continues) return !found.blocked && !found.held;
     const outcome = await this.continueHere(entry);
     if (!outcome.ok) this.noteHeld(entry, outcome.reason);
     return outcome.ok;
+  }
+
+  /** Why nothing can be typed into the session now: `blocked`, the reason it cannot be continued, else `holder`, who has it open. */
+  noteUnreachable(entry, { blocked, holder }) {
+    if (blocked) this.note(entry, `st.blocked.${blocked}`);
+    else if (holder === HOLDERS.editor) this.noteHeld(entry, 'noTab');
+    else this.note(entry, 'st.readonly.exit', 'error', { client: holder || copy('st.readonly.unknown') });
   }
 
   noteHeld(entry, reason) {

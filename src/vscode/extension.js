@@ -316,7 +316,7 @@ function activate(context) {
     const now = data.background().filter((s) => model.needsUser(s) && !data.archived(s, snapshot));
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
-    views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
+    views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${text.plural(waiting.size, 'session')} ${waiting.size === 1 ? 'needs' : 'need'} input` } : undefined;
     // One window tells, and leads to the tab where the session already is, in this window or another (needs-notice.js).
     needsNotice.announce(first ? [] : fresh, waiting).catch(() => undefined);
   };

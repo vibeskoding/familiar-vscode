@@ -144,7 +144,7 @@ test('Delete on a running background job asks once, then cancels a waiting Remov
     const [ask] = t.calls.confirm;
     assert.equal(ask.message, `Stop and delete "${TITLE}"?`);
     assert.equal(ask.button, 'Stop and Delete');
-    assert.match(ask.detail, /file\(s\) move to/);
+    assert.match(ask.detail, /files? moves? to/);
     assert.match(ask.detail, /transcript/);
     assert.doesNotMatch(ask.detail, /Still busy/, 'an idle job loses nothing');
     assert.deepEqual(t.calls.order, ['claim', 'lock', 'stop', `removed ${JOB_ID}`, 'unlock'], 'the waiting Remove is cancelled before the stop; the session is locked until the files moved');
@@ -203,7 +203,7 @@ test('a job that is working or has background tasks is named in the question: st
     t.setConfirm(false);
     await t.deletion.run(t.session);
     assert.match(t.calls.confirm[0].detail, /Still busy: it is working right now\. Stopping it ends that work and it is not restored\./);
-    assert.match(t.calls.confirm[0].detail, /file\(s\) move to/, 'the plan is there too');
+    assert.match(t.calls.confirm[0].detail, /files? moves? to/, 'the plan is there too');
     assert.equal(t.calls.confirm[0].button, 'Stop and Delete');
     assert.deepEqual(t.calls.claude, []);
   } finally {
@@ -351,7 +351,7 @@ test('the confirm dialog shows the dry run: file count, trash folder and each it
     assert.equal(ask.button, 'Delete');
     assert.match(ask.message, new RegExp(`Delete "${TITLE}"\\?`));
     assert.ok(ask.detail.includes(path.join(t.configDir, 'trash')), 'names the trash folder');
-    assert.match(ask.detail, /2 file\(s\) move to/);
+    assert.match(ask.detail, /2 files move to/);
     assert.match(ask.detail, /transcript/);
     assert.ok(ask.detail.includes(`Familiar's trash`) && ask.detail.includes(`${RESTORE_TITLE} brings them back`), 'says the files are moved and how to get them back');
     assert.doesNotMatch(ask.message + ask.detail, /permanent/i, 'nothing says permanent: Delete moves the files to a restorable trash');
@@ -527,7 +527,7 @@ test('the confirm dialog lists file history and the task list and says what stay
     const { detail } = t.calls.confirm[0];
     assert.match(detail, /file history/);
     assert.match(detail, /task list/);
-    assert.match(detail, /4 file\(s\) move to/);
+    assert.match(detail, /4 files move to/);
     assert.match(detail, /history\.jsonl\) also holds other sessions and stays/);
   } finally {
     t.cleanup();
@@ -685,7 +685,7 @@ test('Delete All holds each stopped session until its files moved, shows progres
     assert.deepEqual(t.calls.filesAtUnlock, [false]);
     assert.equal(t.handing.size, 0);
     const [progress] = t.fake.state.progress;
-    assert.equal(progress.options.title, 'Stopping 1 session(s)…');
+    assert.equal(progress.options.title, 'Stopping 1 session…');
     assert.deepEqual(progress.reports, [{ message: '1 of 1 done' }]);
     assert.equal(progress.open, false);
     assert.ok(t.calls.listArgs.some((a) => a && a.startedAfter >= stoppedAt));

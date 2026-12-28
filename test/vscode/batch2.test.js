@@ -527,7 +527,7 @@ test('Stop All with no argument stops this project\'s Background sessions only, 
     await waitNode(t, 'background', 'proj-a');
     await t.command('familiar.group.stop');
     assert.equal(t.messages('warning').length, 1);
-    assert.ok(t.messages('warning')[0].message.startsWith(`Stop 2 session(s) of "${path.basename(FOLDER)}"?`), t.messages('warning')[0].message);
+    assert.ok(t.messages('warning')[0].message.startsWith(`Stop 2 sessions of "${path.basename(FOLDER)}"?`), t.messages('warning')[0].message);
     assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')).sort(), ['stop ab12cd01', 'stop ab12cd02']);
   } finally {
     t.cleanup();
@@ -982,8 +982,8 @@ test('a confirmation that Familiar shows to the user is not modal either: Stop A
     await t.command('familiar.group.stop', node);
     const ask = t.messages('warning')[0];
     assert.equal(ask.modal, false);
-    assert.ok(ask.message.startsWith('Stop 2 session(s) of "proj-a"?'), ask.message);
-    assert.ok(ask.message.length > 'Stop 2 session(s) of "proj-a"?'.length, 'the detail is in the message');
+    assert.ok(ask.message.startsWith('Stop 2 sessions of "proj-a"?'), ask.message);
+    assert.ok(ask.message.length > 'Stop 2 sessions of "proj-a"?'.length, 'the detail is in the message');
     assert.match(ask.detail, /· Chat 1\n· Chat 2/, 'and also kept unfolded');
     assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')).sort(), ['stop ab12cd01', 'stop ab12cd02']);
     assert.equal(t.run.fake.state.messages.some((m) => m.modal), false, 'no message of the run was modal');

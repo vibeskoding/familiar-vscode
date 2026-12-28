@@ -89,8 +89,7 @@ class Searching {
     provider.results = matched.map((r) => ({ session: byKey.get(r.key), hits: r.hits, count: r.count }));
     // An empty tree says nothing, and the other sections are hidden while a search is on.
     view.message = provider.results.length ? undefined : `No session matches "${text.cleanDisplay(query)}".`;
-    const count = provider.results.length;
-    view.description = `"${query.trim()}" · ${count} session${count === 1 ? '' : 's'}`;
+    view.description = `"${query.trim()}" · ${text.plural(provider.results.length, 'session')}`;
     provider.changed();
   }
 

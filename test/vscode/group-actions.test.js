@@ -34,7 +34,7 @@ test('Stop All Sessions stops only the running sessions after one question, skip
     await t.command('familiar.group.stop', node);
     const ask = warnings(t)[0];
     assert.equal(warnings(t).length, 1);
-    assert.ok(ask.message.startsWith('Stop 2 session(s) of "proj-a"?'));
+    assert.ok(ask.message.startsWith('Stop 2 sessions of "proj-a"?'));
     assert.equal(ask.modal, false, 'a notification, not a modal dialog');
     assert.deepEqual(ask.items, ['Stop']);
     assert.match(ask.detail, /· Chat 1\n· Chat 2/);
@@ -71,7 +71,7 @@ test('Kill All Sessions kills each running process once, checked against its sta
     projectA(t);
     const node = await groupNode(t, 'proj-a');
     await t.command('familiar.group.kill', node);
-    assert.ok(warnings(t)[0].message.startsWith('Kill 2 session(s) of "proj-a"?'));
+    assert.ok(warnings(t)[0].message.startsWith('Kill 2 sessions of "proj-a"?'));
     assert.deepEqual(killed.map(([pid]) => pid), [DEAD_PID, DEAD_PID]);
     assert.equal(infos(t).at(-1).message, 'Killed 2 of 3 sessions of "proj-a"; skipped 1 (not running).');
   } finally {
@@ -98,7 +98,7 @@ test('Archive All archives the sessions of the group without a question; Unarchi
       assert.ok(t.run.context.globalState.get(`familiar.unarchivedAt.${sid(n)}`) > 0);
     }
     await t.command('familiar.group.unarchive', await groupNode(t, 'proj-a'));
-    assert.match(infos(t).at(-1).message, /^Nothing to unarchive in "proj-a": 3 session\(s\) skipped \(not archived\)\.$/);
+    assert.match(infos(t).at(-1).message, /^Nothing to unarchive in "proj-a": 3 sessions skipped \(not archived\)\.$/);
   } finally {
     t.cleanup();
   }
@@ -109,7 +109,7 @@ test('Dismiss All runs claude rm for each session after one question; from Archi
   try {
     projectA(t);
     await t.command('familiar.group.remove', await groupNode(t, 'proj-a'));
-    assert.ok(warnings(t)[0].message.startsWith('Remove 3 session(s) of "proj-a"?'));
+    assert.ok(warnings(t)[0].message.startsWith('Remove 3 sessions of "proj-a"?'));
     assert.deepEqual(t.stub.jobCalls().map((c) => c[1]).sort(), ['ab12cd01', 'ab12cd02', 'ab12cd03']);
     assert.equal(infos(t).at(-1).message, 'Removed 3 of 3 sessions of "proj-a".');
   } finally {
@@ -136,11 +136,11 @@ test('Delete All Sessions stops the running jobs first, asks once naming how man
     await t.command('familiar.group.delete', node);
     assert.equal(warnings(t).length, 1);
     const [ask] = warnings(t);
-    assert.ok(ask.message.startsWith('Delete 4 session(s) of "proj-a"?'));
+    assert.ok(ask.message.startsWith('Delete 4 sessions of "proj-a"?'));
     assert.deepEqual(ask.items, ['Stop and Delete']);
     assert.match(ask.detail, /2 of them run in Background and are stopped first/);
     assert.match(ask.detail, /· Chat 1 \(stopped first\)\n· Chat 2 \(stopped first\)\n· Chat 3\n· Chat 4/);
-    assert.match(ask.detail, /file\(s\) move to .*trash/);
+    assert.match(ask.detail, /files? moves? to .*trash/);
     assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop').map((c) => c.join(' ')).sort(), ['stop ab12cd01', 'stop ab12cd02'], 'only the running ones are stopped');
     for (const n of [1, 2, 3, 4]) assert.equal(fs.existsSync(t.transcriptIn(a, sid(n))), false, `session ${n} deleted`);
     assert.equal(fs.readdirSync(path.join(t.run.configDir, 'trash')).length, 4, 'all in Familiar\'s trash, restorable');
@@ -175,7 +175,7 @@ test('nothing eligible: a message, no question; commands given something that is
     t.rows.push(job(3, { cwd: a }));
     const node = await groupNode(t, 'proj-a');
     await t.command('familiar.group.stop', node);
-    assert.equal(infos(t).at(-1).message, 'Nothing to stop in "proj-a": 1 session(s) skipped (not running).');
+    assert.equal(infos(t).at(-1).message, 'Nothing to stop in "proj-a": 1 session skipped (not running).');
     assert.equal(warnings(t).length, 0);
     for (const id of ['familiar.group.stop', 'familiar.group.delete', 'familiar.group.moveHere']) await t.command(id, { label: 'x' });
     assert.equal(infos(t).length, 1, 'something that is not a group does nothing');
@@ -205,7 +205,7 @@ test('This Project\'s Sessions: a group command without an argument acts on this
     assert.ok(top.every((n) => n.groupRoot === FOLDER), 'session rows, no folder node for this window\'s folder');
     await t.command('familiar.group.stop');
     const ask = warnings(t)[0];
-    assert.ok(ask.message.startsWith(`Stop 2 session(s) of "${path.basename(FOLDER)}"?`), ask.message);
+    assert.ok(ask.message.startsWith(`Stop 2 sessions of "${path.basename(FOLDER)}"?`), ask.message);
     assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')).sort(), ['stop ab12cd01', 'stop ab12cd02']);
   } finally {
     t.cleanup();

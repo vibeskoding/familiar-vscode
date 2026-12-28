@@ -37,7 +37,8 @@ test('a failing subscriber does not keep the others from hearing; a disposed one
 
 test('the queued line: absent for none, names the count otherwise', () => {
   assert.equal(queuedLine(0), undefined);
-  assert.equal(queuedLine(2), '2 queued message(s) of its chat tab are discarded.');
+  assert.equal(queuedLine(1), '1 queued message of its chat tab is discarded.');
+  assert.equal(queuedLine(2), '2 queued messages of its chat tab are discarded.');
 });
 
 // ---------- the panel's answers ----------
@@ -383,7 +384,7 @@ test('sidebar Delete closes the open tab, and the question names the queued mess
     await t.command('familiar.deletePermanently', rowOf(2));
     await waitFor(() => panel.disposed, 'the tab to close');
     assert.equal(other.disposed, false);
-    assert.match(t.messages('warning')[0].detail, /2 queued message\(s\) of its chat tab are discarded\./);
+    assert.match(t.messages('warning')[0].detail, /2 queued messages of its chat tab are discarded\./);
     assert.equal(t.run.context.globalState.get(QUEUE_KEY)[sid(2)], undefined);
   } finally {
     t.cleanup();

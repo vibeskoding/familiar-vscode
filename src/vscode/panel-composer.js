@@ -335,8 +335,12 @@ class PanelComposer {
     const every = composer.fast ? HOLDER_POLL_MS : REFRESH_MS;
     if (this.status) this.status.start(entry);
     const maxAgeMs = composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3;
-    const timedAge = () => (typeof this.input.timedAge === 'function' ? this.input.timedAge(maxAgeMs) : maxAgeMs);
-    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: timedAge() }).catch(NOOP), every);
+    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: this.timedAge(maxAgeMs) }).catch(NOOP), every);
+  }
+
+  /** The listing age a timer or a redraw may accept instead of `ms`: a settled listing is as good as a new one (sources.js `timedAge`). */
+  timedAge(ms) {
+    return typeof this.input.timedAge === 'function' ? this.input.timedAge(ms) : ms;
   }
 
   /** Read-only sessions are read at the holder poll rate, others at the slow one; the timer restarts only when that changes. */

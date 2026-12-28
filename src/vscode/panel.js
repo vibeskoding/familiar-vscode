@@ -1080,7 +1080,7 @@ class ChatPanels {
       }
       this.updateLive(entry, rows);
       // The rows come from a listing made a moment ago: the footer reads that one, not two more.
-      this.composer.refresh(entry, { maxAgeMs: SYNC_LISTING_MS }).catch(NOOP);
+      this.composer.refresh(entry, { maxAgeMs: this.composer.timedAge(SYNC_LISTING_MS) }).catch(NOOP);
       this.cards.refresh(entry, rows);
     }
   }

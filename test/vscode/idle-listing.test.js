@@ -18,7 +18,7 @@ const SHOWN_MS = 2000;
 /** Each window lists once, 12 s after its start, to recover the chats of a reload (extension.js RECOVER_DELAY_MS): counting begins after that. */
 const RECOVERED_MS = 12500;
 
-/** A window whose sidebar is on screen and whose first listings are over; `write(pid, status, more)` is the CLI's own session file. */
+/** A window whose sidebar is on screen and whose first listings are over; `doing(pid, sessionId, status, more)` is the CLI's own session file. */
 async function idleWindow(rows) {
   const w = window({ rows, settings: { 'familiar.pollSeconds': POLL_SECONDS } });
   const { state } = w.run.fake;
@@ -26,7 +26,7 @@ async function idleWindow(rows) {
   const dir = path.join(w.run.configDir, 'sessions');
   fs.mkdirSync(dir);
   const file = (pid) => path.join(dir, `${pid}.json`);
-  const write = (pid, sessionId, status, more = {}) => fs.writeFileSync(file(pid), JSON.stringify({ pid, sessionId, status, statusUpdatedAt: Date.now(), ...more }));
+  const doing = (pid, sessionId, status, more = {}) => fs.writeFileSync(file(pid), JSON.stringify({ pid, sessionId, status, statusUpdatedAt: Date.now(), ...more }));
   const listings = () => w.stub.listings();
   /** Wait for one whole turn of the poll without a listing. */
   const rest = async () => {
@@ -39,7 +39,7 @@ async function idleWindow(rows) {
   };
   const provider = w.view('background').options.treeDataProvider;
   const labels = async () => (await provider.getChildren()).map((n) => n.label);
-  return { ...w, state, file, write, listings, rest, labels, badge: () => (w.view('background').badge || {}).value };
+  return { ...w, state, file, doing, listings, rest, labels, badge: () => (w.view('background').badge || {}).value };
 }
 
 test('nothing works: the timer lists nothing; a session that starts, waits and ends shows within two seconds', async () => {
@@ -55,20 +55,77 @@ test('nothing works: the timer lists nothing; a session that starts, waits and e
 
     const row = job(3, { cwd: FOLDER, name: 'Started outside', state: 'working', status: 'busy', pid: process.pid });
     rows.push(row);
-    w.write(process.pid, sid(3), 'busy');
+    w.doing(process.pid, sid(3), 'busy');
     await waitFor(async () => (await w.labels()).includes('Started outside'), 'the new session', SHOWN_MS);
 
     Object.assign(row, { state: 'blocked', status: 'waiting', waitingFor: 'permission prompt' });
-    w.write(process.pid, sid(3), 'waiting', { waitingFor: 'permission prompt' });
+    w.doing(process.pid, sid(3), 'waiting', { waitingFor: 'permission prompt' });
     await waitFor(() => w.badge() === 1, 'the badge of a session that needs input', SHOWN_MS);
 
     Object.assign(row, { state: 'done', status: 'idle', waitingFor: undefined });
-    w.write(process.pid, sid(3), 'idle');
+    w.doing(process.pid, sid(3), 'idle');
     await waitFor(() => w.badge() === undefined, 'the badge to go', SHOWN_MS);
 
     rows.pop();
     fs.unlinkSync(w.file(process.pid));
     await waitFor(async () => !(await w.labels()).includes('Started outside'), 'the ended session to go', SHOWN_MS);
+  } finally {
+    w.cleanup();
+  }
+});
+
+/** The chat tab of `row`, with its transcript read: what is written from now on is growth. */
+async function openChat(w, row) {
+  w.write(FOLDER, row.sessionId);
+  await w.command('familiar.openPanel', { session: row });
+  await waitFor(() => w.state.panels.length > 0, 'the chat tab');
+  const panel = w.state.panels.at(-1);
+  panel.send({ v: 1, type: 'ready' });
+  await waitFor(() => panel.got('transcript.init').some((m) => m.n > 0), 'the transcript');
+  return panel;
+}
+
+test('at rest a chat still takes its second look at a prompt that no call explains, and nothing is listed for it', async () => {
+  const rows = [job(1, { cwd: FOLDER, state: 'done', status: 'idle', pid: process.pid })];
+  const started = Date.now();
+  const w = await idleWindow(rows);
+  try {
+    w.doing(process.pid, sid(1), 'idle');
+    const panel = await openChat(w, rows[0]);
+    await delay(started + RECOVERED_MS - Date.now());
+    await w.rest();
+    Object.assign(rows[0], { state: 'blocked', status: 'waiting', waitingFor: 'permission prompt' });
+    w.doing(process.pid, sid(1), 'waiting', { waitingFor: 'permission prompt' });
+    await waitFor(() => w.badge() === 1, 'the listing that says so', SHOWN_MS);
+    await waitFor(() => panel.got('card.upsert').length > 0, 'the card', 2 * POLL_SECONDS * 1000);
+    await w.rest();
+    const before = w.listings();
+    await delay(TURNS_MS);
+    assert.equal(w.listings(), before, 'the chat goes on looking at the listing it has');
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('at rest the working line of a turn that ended right after a read said "working" goes', async () => {
+  const rows = [job(1, { cwd: FOLDER, state: 'done', status: 'idle', pid: process.pid })];
+  const w = await idleWindow(rows);
+  try {
+    w.doing(process.pid, sid(1), 'idle');
+    const panel = await openChat(w, rows[0]);
+    const line = () => (panel.got('transcript.working').at(-1) || {}).working;
+    Object.assign(rows[0], { state: 'working', status: 'busy' });
+    const file = w.transcriptIn(FOLDER, sid(1));
+    fs.appendFileSync(file, `${JSON.stringify({ type: 'user', uuid: 'u2', sessionId: sid(1), cwd: FOLDER, timestamp: new Date().toISOString(), message: { role: 'user', content: 'go on' } })}\n`);
+    await waitFor(line, 'the working line', SHOWN_MS);
+    // The reads that this record caused are over: none comes after the end of the turn.
+    await delay(1500);
+    Object.assign(rows[0], { state: 'done', status: 'idle' });
+    fs.unlinkSync(w.file(process.pid));
+    await delay(300);
+    assert.ok(line(), 'the row does not outrank a read this young');
+    // A read of the chat outranks the views' rows for six seconds (panel.js WORKING_FRESH_MS); the next turn of the poll then takes the line away.
+    await waitFor(() => line() === null, 'the working line to go', 6000 + 2 * POLL_SECONDS * 1000);
   } finally {
     w.cleanup();
   }
@@ -99,7 +156,7 @@ test('a transcript or job file that is written, a killed process and Refresh eac
     await waitFor(() => w.listings() > n, 'Refresh', 1000);
 
     Object.assign(rows[0], { pid: process.pid, state: 'working', status: 'busy' });
-    w.write(process.pid, sid(1), 'busy');
+    w.doing(process.pid, sid(1), 'busy');
     await waitFor(() => w.listings() > n + 1, 'the start of work', SHOWN_MS);
     const working = w.listings();
     await delay(TURNS_MS);

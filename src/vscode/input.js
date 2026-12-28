@@ -193,7 +193,7 @@ class PanelInput {
 
   /** The `needs` line of the session's job file (undocumented; one optional signal of the pre-flight), or undefined. */
   async needs(sessionId) {
-    const row = await this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
+    const row = await this.agentRow(sessionId, { maxAgeMs: this.timedAge(PROBE_MAX_AGE_MS) });
     const read = row && await sources.readJobState(this.configDir, row.jobId);
     return read && read.job && typeof read.job.needs === 'string' ? read.job.needs : undefined;
   }
@@ -262,7 +262,7 @@ class PanelInput {
 
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
   async locate(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
-    const row = await this.agentRow(sessionId, { maxAgeMs });
+    const row = await this.agentRow(sessionId, { maxAgeMs: maxAgeMs > 0 ? this.timedAge(maxAgeMs) : 0 });
     // A session can work in another folder than the one it was started in (`/cd`, a worktree): the file is then found by its id.
     return locateTranscript(sessionId, { configDir: this.configDir, hint: (row && row.cwd) || cwd });
   }

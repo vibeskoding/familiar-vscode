@@ -357,10 +357,11 @@ function activate(context) {
     pendingTracker.retain(backgroundBefore);
   };
 
-  /** The timer's turn while nothing can have changed (sources.js `atRest`): no listing, only what other windows need or wrote, and the ages of the rows. */
+  /** The timer's turn while nothing can have changed (sources.js `atRest`): no listing. The views and the panels still go over the rows they
+   * have: ages, what other windows wrote, a working line that a read just before the end of the turn left on, the second look at a prompt that cannot be read. */
   async function restingPoll() {
     removals.load();
-    Object.values(providers).forEach((p) => p.changed());
+    redraw();
     await beat();
   }
 

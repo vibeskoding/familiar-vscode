@@ -437,3 +437,24 @@ test('the URI of a session row, opened as an editor (a drop in another window), 
     t.cleanup();
   }
 });
+
+test('a file an editor association sends to the session editor opens in the text editor of the same group, never a session: also while a listed session has no id yet', async () => {
+  const t = window();
+  try {
+    const { MANIFEST } = require('./fake-vscode');
+    t.rows.push(job(1, { cwd: FOLDER, sessionId: undefined }));
+    await t.command('familiar.refresh');
+    const { vscode, state } = t.run.fake;
+    const opened = [];
+    vscode.commands.registerCommand('vscode.openWith', (uri, editor, column) => opened.push([uri.scheme, uri.path, editor, column]));
+    const provider = state.customEditors.get(MANIFEST.contributes.customEditors[0].viewType);
+    const tab = { viewColumn: 2, disposed: false, dispose() { this.disposed = true; } };
+    await provider.resolveCustomEditor(provider.openCustomDocument(vscode.Uri.from({ scheme: 'file', path: '/project/notes.md' })), tab);
+    assert.deepEqual(opened, [['file', '/project/notes.md', 'default', 2]]);
+    assert.equal(tab.disposed, true);
+    assert.deepEqual([state.panels.length, t.messages('info')], [0, []], 'the listed row without an id is not opened');
+    for (const id of [undefined, '']) assert.equal(await provider.find(id), undefined);
+  } finally {
+    t.cleanup();
+  }
+});

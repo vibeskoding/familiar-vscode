@@ -3,6 +3,8 @@
 // (src/vscode/active-session-mark.js). It follows the active editor tab, waits for a closed folder or section instead of opening it, takes no
 // focus, and leaves what the user selects alone until another session is active.
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
 const { BACKGROUND, SAVED } = require('../fixtures/data');
@@ -11,6 +13,7 @@ const { sessionArg } = require('../lib/panel');
 const { needs } = require('../lib/features');
 const { bounded, waitFor } = require('../lib/wait');
 const { openPane, rowPoint } = require('../lib/workbench');
+const { VIEW_TYPE } = require('../../../src/vscode/session-editor');
 
 const DRAG_MS = 5000;
 const CTRL = process.platform === 'darwin' ? 4 : 2;
@@ -197,5 +200,22 @@ describe('The active session is the selected row of every section', needs('e2', 
       throw new Error(`tabs: ${JSON.stringify(labels())}`);
     });
     await selected(everywhere(LOGIN));
+  });
+
+  it('a file that an editor association sends to the editor of session rows opens as text', async () => {
+    const file = path.join(session.fixture.root, 'associated.md');
+    fs.writeFileSync(file, 'plain');
+    const workbench = vscode.workspace.getConfiguration('workbench');
+    await workbench.update('editorAssociations', { '*.md': VIEW_TYPE }, vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file));
+      await waitFor('one text tab of the file', () => {
+        const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+        if (tabs.length === 1 && tabs[0].input instanceof vscode.TabInputText && tabs[0].label === 'associated.md') return true;
+        throw new Error(`tabs: ${JSON.stringify(labels())}`);
+      });
+    } finally {
+      await workbench.update('editorAssociations', undefined, vscode.ConfigurationTarget.Global);
+    }
   });
 });

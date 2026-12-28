@@ -113,6 +113,7 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | | A row that goes away and comes back is selected again | e2, e8 | |
 | | A terminal tab selects the session attached in it | e2, e8 | A terminal of the panel area that becomes the active one does not move the selection |
 | | A session row dragged to the editor area does nothing in its own window; the same data in another window opens the session | e2, e8 | No error tab, only the tab of the session |
+| | A file that `workbench.editorAssociations` sends to the editor of session rows opens as text | e2, e8 | Exactly one tab, a text editor |
 | `moving.e2e.js` | Move to This Project (palette, session picked in the quick pick) runs `/cd <folder of this window>` | open-flow | No terminal, no panel URI, no `attach`; the row is at the top of Background and in Projects with polling switched off |
 | | Change Directory... (session, then folder picked) runs `/cd` | open-flow | Same |
 | `remove-restore.e2e.js` | Dismiss asks nothing, the row leaves at once, the notice has one Restore button; Restore returns the row | background-ux | The fake CLI never receives `rm`, also after the restore window |

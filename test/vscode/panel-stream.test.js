@@ -188,6 +188,49 @@ test('a resized terminal replaces the reader; a reader that ends by itself is st
   s.stream.dispose();
 });
 
+test('a screen drawn again for a new size replaces the reader without waiting for the next round', async () => {
+  for (const redrawn of ['A reply that was\nwrapped', null]) {
+    const s = setup({ sizeMs: 100000, redrawMs: 5, holdMs: 100000 });
+    const e = s.entry();
+    s.stream.sync(e);
+    await wait(5);
+    s.readers[0].onReply('A reply that was wrapped');
+    await wait(20);
+    assert.equal(s.readers.length, 1, 'same size: the reader stays');
+    s.state.size = { cols: 80, rows: 30 };
+    s.readers[0].onReply(redrawn);
+    await wait(20);
+    assert.equal(s.readers.length, 2, String(redrawn));
+    assert.equal(s.running().length, 1);
+    s.stream.dispose();
+  }
+});
+
+test('growing text, a recorded reply and a screen without a reply read no size', async () => {
+  let reads = 0;
+  const s = setup({ recorded: ['Already recorded.'], sizeMs: 100000, redrawMs: 1, sizeOf: async () => { reads += 1; return { cols: 100, rows: 30 }; } });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  const [reader] = s.readers;
+  for (const text of [null, 'Already recorded.', null]) reader.onReply(text);
+  await wait(10);
+  assert.equal(reads, 1, 'the start only');
+  reader.onReply('New');
+  await wait(10);
+  assert.equal(reads, 2, 'a reply that starts: once');
+  for (const text of ['New words', 'New words', 'New words come']) { reader.onReply(text); await wait(5); }
+  assert.equal(reads, 2);
+  reader.onReply('Rewritten one');
+  reader.onReply('Rewritten two');
+  await wait(10);
+  assert.equal(reads, 3, 'one read for a burst');
+  reader.onReply('Rewritten three');
+  s.stream.dispose();
+  await wait(10);
+  assert.equal(reads, 3, 'none after the end');
+});
+
 test('a reader has a hard lifetime', async () => {
   const s = setup({ lifeMs: 10 });
   const e = s.entry();

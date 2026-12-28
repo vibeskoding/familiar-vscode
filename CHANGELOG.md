@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - One failed read of the terminal size no longer closes the hidden connection to a session, which could happen in the middle of a send, and no longer restarts the reader of the reply being written.
 - Send now and Retry say why nothing is sent when the session cannot be continued or is open somewhere else. They did nothing, without a word.
 - A message still on its way when `/clear` starts a new session no longer leaves its bubble in the chat for ever: it goes when the message was delivered, and the message is marked Not confirmed when it was not.
+- Export session: a file that cannot be written is named in the message, and a target that is not a local file is written where you chose it.
 
 ## [2.3.0] - 2026-12-29
 

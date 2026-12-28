@@ -1655,8 +1655,14 @@ class PanelComposer {
     const name = `${(entry.state.title || 'session').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`;
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(cwd ? path.join(cwd, name) : name), filters: { Markdown: ['md'] } });
     if (!target || entry.disposed) return undefined;
-    await fs.promises.writeFile(target.fsPath, exported.markdown);
-    return this.note(entry, 'menu.export.saved', 'info', { file: path.basename(target.fsPath) });
+    const saved = path.posix.basename(target.path);
+    // The dialog can answer with a place that is no local file, so the editor writes it.
+    try {
+      await vscode.workspace.fs.writeFile(target, Buffer.from(exported.markdown));
+    } catch {
+      return this.note(entry, 'ce.write.write', 'error', { file: saved });
+    }
+    return this.note(entry, 'menu.export.saved', 'info', { file: saved });
   }
 
   /** Compact: the CLI's command, only when the footer's own rule allows it (not while working, not for an ended session). */

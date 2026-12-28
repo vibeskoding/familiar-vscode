@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Delete and the hand-offs are no longer refused for up to 20 seconds after a rename.
 - With two Claude Code chats of the same title, Rename Session, Send to Background and showing the open chat no longer act on the wrong one.
 - A session handed over in another window no longer closes its Familiar tab here, and its queued messages are kept.
+- A side question or command that finished is no longer reported as timed out when a server it started keeps its output open.
 
 ## [2.3.0] - 2026-12-29
 

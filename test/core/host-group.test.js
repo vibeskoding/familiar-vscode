@@ -66,3 +66,28 @@ test('an output over the limit rejects and an error exit keeps its code', { skip
   await assert.rejects(host.run(process.execPath, ['-e', "console.log('x'.repeat(5000))"], { timeoutMs: 5000, group: true, maxBuffer: 100 }));
   await assert.rejects(host.run(process.execPath, ['-e', 'process.exit(3)'], { timeoutMs: 5000, group: true }), (err) => err.code === 3);
 });
+
+test('a program that ended while a child holds its output open is done, with its output and exit code; the child is ended', { skip: process.platform === 'win32' }, async () => {
+  const dir = tempDir('test-host-group-held-');
+  // The child inherits stdout and stderr, does not end on SIGTERM, and outlives the program. The output is larger than one pipe buffer.
+  const holder = (pidFile, code) => `
+const cp = require('child_process');
+const kept = cp.spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ['ignore', 'pipe', 'inherit'] });
+const holds = cp.spawn('sleep', ['30'], { stdio: 'inherit' });
+kept.stdout.once('data', () => {
+  require('fs').writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify([kept.pid, holds.pid]));
+  process.stdout.write('x'.repeat(300000) + 'end', () => process.exit(${code}));
+});
+`;
+  const call = (pidFile, code) => host.run(process.execPath, ['-e', holder(pidFile, code)], { cwd: dir, timeoutMs: 20000, group: true });
+  const started = Date.now();
+  const out = await call(path.join(dir, 'ok'), 0);
+  assert.equal(out.length, 300003);
+  assert.ok(out.endsWith('end'));
+  await assert.rejects(call(path.join(dir, 'failed'), 3), (err) => err.code === 3);
+  assert.ok(Date.now() - started < 20000, 'neither call waited for its timeout');
+  for (const name of ['ok', 'failed']) {
+    const pids = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+    assert.ok(await until(() => pids.every((pid) => !alive(pid)), 10000), `${name}: the children are gone`);
+  }
+});

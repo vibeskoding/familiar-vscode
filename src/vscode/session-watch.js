@@ -10,7 +10,6 @@ const path = require('path');
 const vscode = require('vscode');
 const { ids, model, sources } = require('../core');
 const { REASONS, TYPES } = require('../core/session-events');
-const panelFollow = require('../core/panel-follow');
 const { isJobRow } = require('../core/panel-newchat');
 const { findTranscript } = require('../core/transcript-file');
 const { NOOP } = require('./lifecycle');
@@ -89,6 +88,11 @@ class SessionWatch {
     this.poke();
   }
 
+  /** Whether no project folder holds the conversation; false too when that cannot be told, so nothing is discarded over a read error. */
+  isDeleted(sessionId) {
+    return findTranscript(sessionId, { configDir: this.configDir }).then((file) => !file, () => false);
+  }
+
   /** A job folder went away. Familiar's own removals and a session that something else runs now are no dismiss; what was held for a conversation that is still on disk is kept. */
   async jobGone(file) {
     const at = this.jobPath(file);
@@ -102,8 +106,7 @@ class SessionWatch {
     const rows = await this.list();
     if (rows.some((r) => r.sessionId === sessionId && r.id !== at.id && isHeld(r))) return;
     // Another window may have tidied the job up after a move: only a conversation known to be gone loses its unsent messages.
-    const purge = await findTranscript(sessionId, { configDir: this.configDir }).then((kept) => !kept, () => false);
-    this.events.gone(sessionId, REASONS.dismissed, { purge });
+    this.events.gone(sessionId, REASONS.dismissed, { purge: await this.isDeleted(sessionId) });
   }
 
   async transcriptGone(file) {
@@ -111,7 +114,7 @@ class SessionWatch {
     if (!ids.isSessionId(sessionId)) return;
     await this.life.sleep(this.settleMs);
     if (this.life.disposed) return;
-    if (!await panelFollow.locateTranscript(sessionId, { configDir: this.configDir })) this.events.gone(sessionId, REASONS.deleted, { purge: true });
+    if (await this.isDeleted(sessionId)) this.events.gone(sessionId, REASONS.deleted, { purge: true });
     this.poke();
   }
 
@@ -123,7 +126,7 @@ class SessionWatch {
     const rows = await this.list().catch(() => undefined);
     if (!rows) return undefined;
     const mine = rows.filter((r) => r.sessionId === sessionId);
-    if (!mine.length && !await panelFollow.locateTranscript(sessionId, { configDir: this.configDir })) return REASONS.deleted;
+    if (!mine.length && await this.isDeleted(sessionId)) return REASONS.deleted;
     if (!ids.isJobId(jobId) || mine.some(isHeld) || await exists(path.join(this.configDir, 'jobs', jobId))) return undefined;
     return REASONS.dismissed;
   }

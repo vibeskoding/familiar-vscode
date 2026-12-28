@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Renaming a stopped session that cannot be started (its folder is gone) shows one error and the old name, not the same error again at every change.
 - Delete and the hand-offs are no longer refused for up to 20 seconds after a rename.
 - With two Claude Code chats of the same title, Rename Session, Send to Background and showing the open chat no longer act on the wrong one.
-- A session handed over in another window no longer closes its Familiar tab here, and its queued messages are kept.
+- A session handed over in another window no longer closes its Familiar tab here, and its queued messages are kept, after a window reload as well.
 - A side question or command that finished is no longer reported as timed out when a server it started keeps its output open.
 - Search Sessions says when no session matches; the sidebar was left empty.
 - The sidebar shows a session active less than a minute ago as "now", as the session picker does, and the search count reads "1 session" instead of "1 session(s)".

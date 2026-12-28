@@ -60,7 +60,7 @@ const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
 const { findTab } = require('./panel-changes');
-const { SessionEvents, TYPES } = require('../core/session-events');
+const { SessionEvents, REASONS, TYPES } = require('../core/session-events');
 const { PANEL_MESSAGES: REPORT_MESSAGES } = require('./report');
 
 const VIEW_TYPE = 'familiar.panel';
@@ -626,12 +626,15 @@ class ChatPanels {
     else if (event.type === TYPES.jobRemoved) this.forgetJob(event.jobId);
   }
 
-  /** A restored tab whose session was deleted or dismissed while no window was looking closes as soon as that is known. */
+  /**
+   * A restored tab whose session was deleted or dismissed while no window was looking closes as soon as that is known. Only a delete discards what was
+   * held for it: a dismissed session's conversation is still there, and another window may just have tidied its job up after a hand-off.
+   */
   async closeIfGone(entry) {
     if (!this.goneReason) return;
     const { sessionId } = entry.state;
     const reason = await this.goneReason(entry.state);
-    if (reason && !entry.disposed && entry.state.sessionId === sessionId) this.sessionEvents.gone(sessionId, reason, { purge: true });
+    if (reason && !entry.disposed && entry.state.sessionId === sessionId) this.sessionEvents.gone(sessionId, reason, { purge: reason === REASONS.deleted });
   }
 
   /** The session was deleted or dismissed: its tab, the viewers opened from it and its changes tab close; `purge` also discards what was held. */

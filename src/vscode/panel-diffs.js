@@ -78,6 +78,8 @@ class PanelDiffs {
     this.signal = signal;
     // The plan of an entry's transcript with the file's size and time it was read at: read again only when the file changed.
     this.plans = new WeakMap();
+    // The reader of an entry's transcript: it keeps its place, so a file that grew costs what was added to it.
+    this.scans = new WeakMap();
     this.busy = new WeakSet();
   }
 
@@ -124,10 +126,19 @@ class PanelDiffs {
     const sig = `${st.size}:${st.mtimeMs}`;
     const known = this.plans.get(entry);
     if (known && known.sig === sig) return known.planned;
-    const scan = await diffrebuild.scanTranscript(file);
+    const scan = await this.scanOf(entry, file).read();
     const planned = diffrebuild.plan(scan, { cwd: entry.state.cwd, roots: this.rootsOf(entry) });
     this.plans.set(entry, { sig, planned });
     return planned;
+  }
+
+  scanOf(entry, file) {
+    let scan = this.scans.get(entry);
+    if (!scan || scan.file !== file) {
+      scan = new diffrebuild.EditScan(file);
+      this.scans.set(entry, scan);
+    }
+    return scan;
   }
 
   /** The disk reader for an entry: only inside its roots, and not in Restricted Mode or outside the open folders. */

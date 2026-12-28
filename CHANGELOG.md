@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-29
+
+Much less battery and CPU use, the session you are in marked with the list's own selection, and about fifty fixes in the chat panel, sending, sessions and approvals. 73 commands and 27 settings in total.
+
 ### Changed
 
 - The session you are in is now marked with the list's own selection, as the Explorer marks the file you edit, instead of a text colour and an arrow. Every section on screen that shows the session selects its row, scrolls to it when it is out of sight and takes no focus; no closed folder or section is opened for it: a closed folder that holds the session is selected instead, and the selection moves to the row when you open it. What you select yourself stays until you go to another session. Visual Studio Code cannot clear a selection for an extension, so the last selected row stays while a file is the active editor.
@@ -629,7 +633,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.1...v2.1.2

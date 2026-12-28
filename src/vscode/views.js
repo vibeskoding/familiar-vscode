@@ -5,6 +5,7 @@ const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
 const statusIcons = require('./status-icons');
+const { uriOf } = require('./active-session');
 const { listSignature, unitSignaturesAsync, sameUnits } = require('./render-signature');
 const { STALE, drain, drainAsync, mapSliced, sliceUsed } = require('./slices');
 
@@ -49,6 +50,8 @@ class SessionItem extends vscode.TreeItem {
     this.session = session;
     // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
     this.id = `${section}:${model.keyOf(session)}${session.kind === 'background' && session.id ? `:${session.id}` : ''}`;
+    // One URI per session on all its rows: the highlight of the active session is a decoration of it (active-session.js). The bullet stays the icon.
+    this.resourceUri = uriOf(session.sessionId);
     this.groupRoot = root;
     this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' '), familiar ? FAMILIAR_TAG : ''].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath, familiar, archived }), role: 'treeitem' };

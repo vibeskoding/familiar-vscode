@@ -638,11 +638,12 @@ test('the restore window is 60 s; outside production a plain decimal integer of 
   const cases = [['2500', 2500], ['600', 600], ['500', 500], ['499', 500], ['1', 500], ['abc', 60000], ['0', 60000], ['-5', 60000], ['1.5', 60000], ['0x10', 60000],
     [' 600', 60000], ['1e3', 60000], ['120000', 60000], ['60000', 60000], ['59999', 59999]];
   for (const [value, expected] of cases) {
-    const before = Date.now();
     const t = window({ restoreWindowMs: value });
     try {
       t.rows.push(running(1));
-      await t.command('familiar.remove', await firstRow(t));
+      const row = await firstRow(t);
+      const before = Date.now(); // after the set-up: a slow runner spends more than the tolerance on it
+      await t.command('familiar.remove', row);
       const [stored] = removalKeys(t).map((k) => t.run.context.globalState.get(k));
       assert.ok(stored.dueAt - before >= expected && stored.dueAt - before < expected + 1000, `${value}: ${stored.dueAt - before} ms`);
     } finally {
@@ -653,11 +654,12 @@ test('the restore window is 60 s; outside production a plain decimal integer of 
 
 test('a production install ignores FAMILIAR_RESTORE_WINDOW_MS; development and test hosts honour it', async () => {
   for (const [mode, expected] of [[1, 60000], [2, 600], [3, 600], [undefined, 600]]) {
-    const before = Date.now();
     const t = window({ restoreWindowMs: 600, extensionMode: mode });
     try {
       t.rows.push(running(1));
-      await t.command('familiar.remove', await firstRow(t));
+      const row = await firstRow(t);
+      const before = Date.now(); // after the set-up: a slow runner spends more than the tolerance on it
+      await t.command('familiar.remove', row);
       const [stored] = removalKeys(t).map((k) => t.run.context.globalState.get(k));
       assert.ok(stored.dueAt - before >= expected && stored.dueAt - before < expected + 1000, `mode ${mode}: ${stored.dueAt - before} ms`);
     } finally {

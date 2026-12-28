@@ -276,4 +276,4 @@ function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, openPane, paneRows, trackRow, trackedRowReplaced, actionDiagnostics, clickRow, expandRow, hoverRow, rowHovered, rowActions, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, activeElementOf, press };
+module.exports = { prepare, paneTitles, openPane, paneRows, rowPoint, trackRow, trackedRowReplaced, actionDiagnostics, clickRow, expandRow, hoverRow, rowHovered, rowActions, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, activeElementOf, press };

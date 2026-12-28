@@ -52,6 +52,7 @@ const SUITE_RULES = [
   [/folder|dir|project/, ['panel-folder']],
   [/guard|trust|safe|inject/, ['panel-guard', 'no-inject']],
   [/flag|config|setting|switch/, ['panel-flags']],
+  [/active-session|views/, ['active-session']],
   [/session(?!-state)|history|picker/, ['panel-sessions']],
   [/mov|target/, ['moving']],
   [/remov|trash|delet/, ['remove-restore', 'sync-delete']],

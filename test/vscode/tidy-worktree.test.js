@@ -69,38 +69,3 @@ test('opening a background session in the chat panel removes a plain job\'s row 
   assert.deepEqual(removed, [['rm', 'ab12cd34']]);
   assert.equal(messages.some((m) => /worktree of its own/.test(m)), false);
 });
-
-/** Rename a saved session whose temporary job (the one /rename starts) has state `isolation`; resolves the job calls and infos. */
-async function renameWith(isolation) {
-  const tempId = sid(1).slice(0, 8);
-  const box = {};
-  const pushRenamed = (args) => {
-    const text = args[args.indexOf('--') + 1] || '';
-    if (args[0] === '--resume' && text.startsWith('/rename ')) box.t.rows.push(job(1, { id: tempId, cwd: box.dir, name: text.slice('/rename '.length) }));
-  };
-  const t = window({ onCall: pushRenamed });
-  box.t = t;
-  try {
-    box.dir = t.dir('rename-here');
-    t.write(box.dir, sid(1));
-    jobState(t, tempId, 1, box.dir, isolation);
-    t.run.fake.state.input = 'New name';
-    await t.command('familiar.rename', { session: { sessionId: sid(1), cwd: box.dir, title: 'Old name' } });
-    await waitFor(() => t.run.fake.state.status.some((s) => /renamed to "New name"/.test(s)), 'the rename');
-    return { tempId, jobCalls: t.stub.jobCalls(), infos: t.messages('info').map((m) => m.message) };
-  } finally {
-    t.cleanup();
-  }
-}
-
-test('Rename of a saved session keeps its temporary job (stopped) when that job has a worktree, and says so', async () => {
-  const { tempId, jobCalls, infos } = await renameWith('worktree');
-  assert.deepEqual(jobCalls, [['stop', tempId]], 'stopped, not removed');
-  assert.ok(infos.some((m) => /Renamed to "New name"\. Its temporary background job has a worktree of its own/.test(m)));
-});
-
-test('Rename of a saved session removes a plain temporary job as before, without a note', async () => {
-  const { tempId, jobCalls, infos } = await renameWith('none');
-  assert.deepEqual(jobCalls, [['stop', tempId], ['rm', tempId]]);
-  assert.equal(infos.some((m) => /worktree of its own/.test(m)), false);
-});

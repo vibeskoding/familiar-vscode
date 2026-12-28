@@ -10,26 +10,20 @@ const { channelFor, checkChannel } = require('./channel');
 const { checkInterfacePinned } = require('./interface-pinned');
 const { checkKeyRouteApproval, defaultsToTrue } = require('./key-route-approval');
 const { recordProblems } = require('./dialog-contract-record');
+const { checkRemoteImage } = require('./readme-image');
+const { checkWindowsPaths } = require('./windows-paths');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const ID = `${MANIFEST.publisher}.${MANIFEST.name === 'familiar-vscode' ? 'familiar' : MANIFEST.name}`;
 const TIMEOUT_MS = 15000;
 const RELEASE = process.env.FAMILIAR_PREFLIGHT_RELEASE === '1';
-// https://code.visualstudio.com/api/references/extension-manifest#approved-badges (read 2026-12-21).
-const APPROVED_BADGE_HOSTS = ['api.travis-ci.com', 'app.fossa.io', 'badge.buildkite.com', 'badge.fury.io', 'badgen.net', 'badges.frapsoft.com',
-  'badges.gitter.im', 'cdn.travis-ci.com', 'ci.appveyor.com', 'circleci.com', 'cla.opensource.microsoft.com', 'codacy.com', 'codeclimate.com',
-  'codecov.io', 'coveralls.io', 'david-dm.org', 'deepscan.io', 'dev.azure.com', 'docs.rs', 'flat.badgen.net', 'github.com', 'gitlab.com',
-  'godoc.org', 'goreportcard.com', 'img.shields.io', 'isitmaintained.com', 'marketplace.visualstudio.com', 'nodesecurity.io',
-  'opencollective.com', 'snyk.io', 'travis-ci.com', 'visualstudio.com', 'vsmarketplacebadges.dev'];
-// Words a badge service draws when it no longer serves or cannot find what was asked.
-const BROKEN_BADGE = /retired|deprecated|not found|invalid|inaccessible|no longer/i;
 const DISCLAIMER = 'Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.';
 
 const problems = [];
 const fail = (msg) => problems.push(msg);
 const warnings = [];
-/** A network failure (timeout, refused, 5xx): fatal in release mode, where nothing may ship unchecked; a CI warning otherwise. */
+/** The Marketplace or Open VSX not answering: fatal in release mode, where the version must be known to be new; a CI warning otherwise. A README image that is down is only ever a warning (readme-image.js). */
 const unreachable = (msg) => (RELEASE ? fail(msg) : warnings.push(msg));
 
 async function get(url, options = {}) {
@@ -102,23 +96,17 @@ async function checkReadme() {
       if (/\.svg$/i.test(src)) fail(`README image ${src} is an SVG file; the Marketplace refuses SVG images that are not badges`);
       continue;
     }
-    const host = new URL(src).hostname;
     if (/raw\.githubusercontent\.com|github\.com\/.*\/raw\//.test(src) && src.includes(MANIFEST.repository.url.replace(/^.*github\.com\//, '').replace(/\.git$/, ''))) {
       fail(`README image ${src} points at a branch of this repository; use a relative path so it shows the file of the commit being read`);
     }
-    if (!APPROVED_BADGE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) fail(`README image host ${host} is not an approved badge provider (${src})`);
-    try {
-      const res = await get(src);
-      if (res.status >= 500) unreachable(`README image ${src} answers ${res.status}`);
-      else if (res.status !== 200 || !/^image\//.test(res.type)) fail(`README image ${src} answers ${res.status} ${res.type}`);
-      else if (/svg/.test(res.type) && BROKEN_BADGE.test(res.body.replace(/<[^>]+>/g, ' '))) fail(`README badge ${src} draws "${(res.body.replace(/<[^>]+>/g, ' ').match(BROKEN_BADGE) || [''])[0]}"`);
-    } catch (e) {
-      unreachable(`README image ${src} cannot be fetched: ${e.message}`);
-    }
+    const found = await checkRemoteImage(src, get);
+    found.problems.forEach(fail);
+    warnings.push(...found.warnings);
   }
 }
 
 (async () => {
+  checkWindowsPaths().forEach(fail);
   checkChangelog();
   checkInterface();
   checkKeyRoute();

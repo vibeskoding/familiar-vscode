@@ -16,6 +16,7 @@ const STOP = 'familiar.stop';
 const KILL = 'familiar.kill';
 const DELETE = 'familiar.deletePermanently';
 const UNARCHIVE = 'familiar.unarchive';
+const RENAME = 'familiar.rename';
 const OPEN = 'familiar.open';
 // The two directory commands of a session with a running process (owner, 2026-12-22).
 const DIRS = ['familiar.addDirectory', 'familiar.manageDirectory'];
@@ -74,6 +75,8 @@ function expectedAdded(value) {
   // Open covers an archived row too (Open in Familiar Panel is gone); Add and Manage Directory are on every row with a running process.
   const dirs = /\.bg\.running|^archived\.running$/.test(value) ? DIRS : [];
   if (value === 'archived') return [DELETE, OPEN];
+  // A chat of another window is renamed too: its title is written to the transcript (vscode/renaming.js).
+  if (/^(active|projects|background)\.panelOther$/.test(value)) return [RENAME];
   if (value === 'archived.running') return [DELETE, KILL, STOP, OPEN, ...dirs];
   if (/^folderGroup\.archived.*\.running$/.test(value)) return [ALL_KILL, ALL_STOP];
   if (/^background\.(group|ungrouped)/.test(value)) return /\.running$/.test(value) ? [ALL_DELETE, ALL_KILL, ALL_STOP] : [ALL_DELETE];

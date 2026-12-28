@@ -786,7 +786,8 @@
     apprBtn.dataset.watched = String(view.watched);
     apprBtn.setAttribute('aria-label', t(view.name));
     apprBtn.title = t(view.name);
-    if (isOpen && !still.holds(() => false)) fillPop();
+    // Any line that changes moves the buttons below it; without a button there is nothing to press.
+    if (isOpen && !still.holds(() => !popActions.hidden)) fillPop();
   }
 
   /** The popover's paragraphs and its buttons (this session's next step, then "watch all sessions"); text only. */
@@ -853,6 +854,7 @@
   function closePop(restoreFocus) {
     if (!isOpen) return;
     isOpen = false;
+    still.closed();
     pop.hidden = true;
     apprBtn.setAttribute('aria-expanded', 'false');
     if (restoreFocus) apprBtn.focus();

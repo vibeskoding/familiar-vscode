@@ -193,3 +193,68 @@ test('Approvals: an update between the press and the release does not lose the c
   await release(page, at);
   assert.equal(posted(page, 'approvals.turnOn').length, 1);
 }));
+
+test('Approvals: an update waits for the pointer on the popup, whose button stays where it is, and shows once it leaves', { skip }, () => withPage(async (page) => {
+  const state = (route) => ({ type: 'card.approvals', state: 'off', route, keys: true });
+  const lines = () => page.evaluate("document.getElementById('approvals-text').textContent");
+  await tell(page, state('terminalsOff'));
+  await press(page, '#approvals');
+  const before = await lines();
+  await aim(page, '.appr-actions .crd-btn');
+  await tell(page, state('bypass'));
+  assert.equal(await lines(), before);
+  await mouse(page, 'mouseMoved', { x: 5, y: 600 });
+  await page.frames();
+  assert.notEqual(await lines(), before);
+}));
+
+test('a finger: rows arriving during the touch do not lose the tap', { skip }, () => withPage(async (page) => {
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await press(page, '#cmp-cmds');
+  await page.evaluate("document.querySelector('#cmp-opt-usage').scrollIntoView({ block: 'nearest' }), true");
+  const at = await middle(page, '#cmp-opt-usage');
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await tell(page, menuOf({ caps: CAPS }));
+  assert.equal(await has(page, '#cmp-opt-fast'), false);
+  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitFor("document.getElementById('cmp-pop').hidden", { what: 'the tap to run its row' });
+  assert.deepEqual(posted(page, 'composer.command').map((m) => m.id), ['usage']);
+}));
+
+const pressKey = async (page, key, virtual) => {
+  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: virtual });
+  await page.frames();
+};
+
+test('a key while rows wait shows them although the mouse still rests on the menu, and moves from the row it saw', { skip }, () => withPage(async (page) => {
+  await press(page, '#cmp-cmds');
+  await aim(page, '#cmp-opt-usage');
+  await tell(page, menuOf({ caps: CAPS }));
+  assert.equal(await has(page, '#cmp-opt-fast'), false);
+  await pressKey(page, 'ArrowUp', 38);
+  await page.waitFor("document.querySelector('#cmp-opt-fast')", { what: 'the rows that waited' });
+  assert.equal(await page.evaluate("document.querySelector('#cmp-pop [aria-selected=true]').id"), 'cmp-opt-report');
+}));
+
+test('a key while the button is down does not draw under the press', { skip }, () => withPage(async (page) => {
+  await press(page, '#cmp-cmds');
+  const at = await aim(page, '#cmp-opt-usage');
+  await mouse(page, 'mousePressed', at, 1);
+  await tell(page, menuOf({ caps: CAPS }));
+  await pressKey(page, 'Shift', 16);
+  assert.equal(await has(page, '#cmp-opt-fast'), false);
+  await release(page, at);
+  assert.deepEqual(posted(page, 'composer.command').map((m) => m.id), ['usage']);
+}));
+
+test('a menu closed while rows wait stays closed, and opens again with them', { skip }, () => withPage(async (page) => {
+  await press(page, '#cmp-cmds');
+  await aim(page, '#cmp-opt-usage');
+  await tell(page, menuOf({ caps: CAPS }));
+  await pressKey(page, 'Escape', 27);
+  await mouse(page, 'mouseMoved', AWAY);
+  await page.frames();
+  assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden && !document.querySelector('#cmp-pop .cmp-row')"), true);
+  await press(page, '#cmp-cmds');
+  assert.equal(await has(page, '#cmp-opt-fast'), true);
+}));

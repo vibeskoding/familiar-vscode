@@ -17,7 +17,7 @@ const key = (text) => closingKey([{ type: 'text', text }]);
 const note = (id, summary = `Background command "${id}" completed`) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<summary>${summary}</summary>\n</task-notification>`;
 
 test('closingKey: the same line in other clothes is equal', () => {
-  for (const same of ['still running; I\u2019ll tell you when it\u2019s ready', 'Still running \u2014 I\'ll let you know once it is ready.', '  It is still running. I will let you know as soon as it\'s ready!  ', 'Running, and I will tell you when it is ready\u2026']) {
+  for (const same of ['still running; I\u2019ll tell you when it\u2019s ready', 'Still running \u2014 I\'ll let you know once it is ready.', '  Is still running. I will let you know as soon as it\'s ready!  ', 'Running, and I will tell you when it is ready\u2026']) {
     assert.equal(key(same), key(WAIT), same);
   }
   const other = '\u307e\u3060\u5b9f\u884c\u4e2d\u3067\u3059\u3002';
@@ -29,6 +29,8 @@ test('closingKey: any news makes another line', () => {
     assert.ok(key(news), news);
     assert.notEqual(key(news), key(WAIT), news);
   }
+  assert.notEqual(key('I stopped.'), key('It stopped.'), 'who did it is news');
+  assert.notEqual(key('It is running.'), key('Running.'));
   assert.notEqual(key('A waits for B.'), key('B waits for A.'));
   assert.notEqual(key('The build is ready.'), key('The build will be ready.'));
   assert.notEqual(key('Took 3.5 s.'), key('Took 35 s.'));

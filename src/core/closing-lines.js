@@ -12,8 +12,8 @@ const MAX_CHARS = 200;
 const NOT_PLAIN = /[\n\r`|<>#[\]*_~$\\?\uff1f\u061f]|:\/\/|^(?:[-+\u2022]|\d+[.)])\s/;
 /** Other ways to write the same words, before the words are compared. */
 const SAME_WORDS = [[/\u2019/g, "'"], [/'ll\b/g, ' will'], [/'(?:m|s|re)\b/g, ' is'], [/\blet you know\b/g, 'tell you'], [/\b(?:once|as soon as)\b/g, 'when']];
-/** Words whose presence changes nothing. No negation, tense, order, quantity or outcome belongs here ("will", "not", "again", "all", "done"). */
-const FILLER = new Set(['a', 'an', 'the', 'i', 'it', 'is', 'am', 'are', 'and', 'so', 'just', 'still', 'now']);
+/** Words whose presence changes nothing. No negation, tense, order, quantity or outcome or pronoun belongs here ("will", "not", "again", "all", "done", "I", "it"). */
+const FILLER = new Set(['a', 'an', 'the', 'is', 'am', 'are', 'and', 'so', 'just', 'still', 'now']);
 const EDGE_PUNCTUATION = /^[.,;:!()"'\u201c\u201d\u2018\u2026]+|[.,;:!()"'\u201c\u201d\u2018\u2026]+$/g;
 const BETWEEN_WORDS = /[\s\u2013\u2014]+/;
 

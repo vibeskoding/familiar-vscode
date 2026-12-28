@@ -127,6 +127,15 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
       image: ({ text, href }) => `<span class="image-alt">${text && !verbatim ? drawReferences(text, escapeHtml) : escapeHtml(text || href || '')}</span>`,
       checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,
+      // `dir="auto"`: the markers stand on the side the list's own text starts from; the text itself takes its direction by paragraph (transcript.css).
+      list(token) {
+        const tag = token.ordered ? 'ol' : 'ul';
+        const start = token.ordered && token.start !== 1 ? ` start="${Number(token.start)}"` : '';
+        return `<${tag}${start} dir="auto">\n${token.items.map((item) => this.listitem(item)).join('')}</${tag}>\n`;
+      },
+      blockquote({ tokens }) {
+        return `<blockquote dir="auto">\n${this.parser.parse(tokens)}</blockquote>\n`;
+      },
       listitem(item) {
         return `<li${item.task ? ' class="task"' : ''}>${this.parser.parse(item.tokens)}</li>\n`;
       },

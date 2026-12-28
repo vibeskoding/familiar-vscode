@@ -180,3 +180,22 @@ test('character references outside code are drawn as characters, in code as writ
     assert.deepEqual(await texts(page, '.md > p, .md h2, .md th, .md td'), ['Fish & chips, <tag>, \u00a9 2026, a\u00a0b, \u20ac5 and &amp;.', 'Q&A', 'a & b', '<br>']);
   });
 });
+
+test('right-to-left text reads from the right, paragraph by paragraph, in replies, lists and messages; other text and code stay', { skip }, async () => {
+  const arabic = '\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645.';
+  const t = new Transcript();
+  t.user(`${arabic}\nSecond line.`);
+  t.text(`${arabic}\n\nEnglish text.\n\n- ${arabic}\n\n1. English item\n\n> ${arabic}\n\n\`\`\`js\nconst a = 1;\n\`\`\``);
+  await on(t, { width: 500, name: 'right-to-left' }, async (page) => {
+    const m = await page.evaluate(`(() => {
+      const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e); const c = r.getClientRects()[0]; const b = e.getBoundingClientRect(); return { start: Math.round(c.left - b.left), end: Math.round(b.right - c.right) }; };
+      // The full stop is the last letter: in a right-to-left line it is drawn left of the first one.
+      const stopLeft = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); const n = w.nextNode(); const at = n.data.indexOf('.'); const x = (i) => { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); return r.getBoundingClientRect().left; }; return x(at) < x(0); };
+      const q = (s) => document.querySelector(s);
+      const [ar, en] = document.querySelectorAll('.md > p');
+      return { ar: [stopLeft(ar), ink(ar).end < 12 && ink(ar).start > 100], en: [stopLeft(en), ink(en).start < 2], bubble: stopLeft(q('.bubble-text')), quote: stopLeft(q('.md blockquote p')),
+        ul: [stopLeft(q('.md ul li')), getComputedStyle(q('.md ul')).direction], ol: getComputedStyle(q('.md ol')).direction, code: getComputedStyle(q('.md pre')).direction, page: document.documentElement.scrollWidth <= window.innerWidth };
+    })()`);
+    assert.deepEqual(m, { ar: [true, true], en: [false, true], bubble: true, quote: true, ul: [true, 'rtl'], ol: 'ltr', code: 'ltr', page: true });
+  });
+});

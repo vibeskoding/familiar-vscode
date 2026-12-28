@@ -9,7 +9,7 @@ const { copy } = require('../../src/core/panel-copy');
 const render = createRenderer((key, vars) => copy(key, vars));
 
 const ALLOWED_TAGS = new Set(['p', 'br', 'wbr', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
-const ALLOWED_ATTRS = new Set(['aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
+const ALLOWED_ATTRS = new Set(['dir', 'aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
 
 /** Every tag of `html` with its attributes; a `<` that does not start a well-formed tag fails the test. */
 function tags(html) {
@@ -176,10 +176,10 @@ test('a table carries its whole Markdown source for Copy as Markdown, escaped in
 test('ordinary Markdown still works: lists, nested lists, emphasis, quotes, headings, task items as text', () => {
   const html = render('# T\n\n- a\n  - b\n- **c** *d* ~~e~~\n\n> q\n\n1. one\n2. two\n\n- [x] done\n- [ ] todo');
   assert.match(html, /<h1>T<\/h1>/);
-  assert.match(html, /<ul>\n<li>a<ul>\n<li>b<\/li>/);
+  assert.match(html, /<ul dir="auto">\n<li>a<ul dir="auto">\n<li>b<\/li>/);
   assert.match(html, /<strong>c<\/strong> <em>d<\/em> <del>e<\/del>/);
-  assert.match(html, /<blockquote>/);
-  assert.match(html, /<ol>/);
+  assert.match(html, /<blockquote dir="auto">/);
+  assert.match(html, /<ol dir="auto">/);
   assert.match(html, /<li class="task"><input type="checkbox" class="task-box" disabled checked>done<\/li>/);
   assert.match(html, /<li class="task"><input type="checkbox" class="task-box" disabled>todo<\/li>/);
   assertClosedList(html);
@@ -247,8 +247,8 @@ test('appsec F-1: an exception inside the parser also falls back to escaped text
 });
 
 test('nesting within the limit still parses (32 levels of quotes, a normal nested list)', () => {
-  assert.match(render('> '.repeat(MAX_NESTING) + 'x'), /<blockquote>/);
-  assert.match(render('- a\n  - b\n    - c'), /<ul>/);
+  assert.match(render('> '.repeat(MAX_NESTING) + 'x'), /<blockquote dir="auto">/);
+  assert.match(render('- a\n  - b\n    - c'), /<ul dir="auto">/);
   assert.equal(tooDeep('> '.repeat(MAX_NESTING)), false);
   assert.equal(tooDeep('> '.repeat(MAX_NESTING + 1)), true);
 });

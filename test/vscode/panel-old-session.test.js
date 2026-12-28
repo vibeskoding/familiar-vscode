@@ -387,3 +387,18 @@ for (const action of ['Send now', 'Retry']) {
     }
   });
 }
+
+test('a message with a file whose session could not be continued comes back with its file', async () => {
+  const w = await open({ outcome: { ok: false, reason: 'failed' } });
+  try {
+    const file = path.join(tempDir('old-file-'), 'notes.md');
+    fs.writeFileSync(file, 'x');
+    const added = w.t.panels.composer.state(w.entry).attachments.add(file);
+    const lists = w.panel.got('composer.attachments').length;
+    w.panel.send({ v: 1, type: 'composer.send', text: 'with a file', clientId: 'c1', attachments: [added.id] });
+    await waitFor(() => w.panel.got('input.refused').length === 1, 'the text back');
+    assert.deepEqual(w.panel.got('composer.attachments').slice(lists).map((m) => m.items), [[added]]);
+  } finally {
+    w.t.cleanup();
+  }
+});

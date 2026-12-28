@@ -980,6 +980,8 @@ class PanelComposer {
   turnAway(entry, msg, reason) {
     if (this.keepUnsent(entry, msg)) return;
     this.queue.refused(entry, msg);
+    // The page let go of the chips with the send: they come back ahead of the text.
+    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: this.state(entry).attachments.list() }));
     this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: String(reason).slice(0, 20) }));
   }
 

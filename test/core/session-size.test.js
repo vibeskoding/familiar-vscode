@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sessionSize } = require('../../src/core/session-size');
+const { sessionSize, sizeWatch, UNREAD_LOOKS } = require('../../src/core/session-size');
 
 const runner = (answers) => (file, args, options, callback) => {
   const answer = answers(file, args);
@@ -29,4 +29,20 @@ test('no size on Windows, without a process, a terminal or a sensible answer', a
   assert.equal(await linux({ run: runner(() => undefined) }), undefined);
   assert.equal(await linux({ run: runner(() => '0 0') }), undefined);
   assert.equal(await linux({ run: runner(() => '30 100000') }), undefined);
+});
+
+test('sizeWatch: another size ends the attach at once; an unknown one only after several looks in a row, and never while it is busy', () => {
+  const size = { cols: 100, rows: 30 };
+  const fits = sizeWatch(size);
+  assert.deepEqual([fits(size), fits({ cols: 100, rows: 31 }), fits({ cols: 99, rows: 30 })], [true, false, false]);
+  for (let look = 1; look < UNREAD_LOOKS; look += 1) assert.equal(fits(undefined), true);
+  assert.equal(fits(size), true, 'a look that reads starts the count again');
+  for (let look = 1; look < UNREAD_LOOKS; look += 1) assert.equal(fits(undefined), true);
+  assert.equal(fits(undefined), false);
+  let busy = true;
+  const held = sizeWatch(size, () => busy);
+  for (let look = 0; look < 10 * UNREAD_LOOKS; look += 1) assert.equal(held(undefined), true);
+  assert.equal(held({ cols: 1, rows: 1 }), false);
+  busy = false;
+  assert.deepEqual(Array.from({ length: UNREAD_LOOKS }, () => held(undefined)).at(-1), false);
 });

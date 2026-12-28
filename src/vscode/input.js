@@ -24,7 +24,7 @@ const { sessionScreen } = require('../core/session-screen');
 const { waitingPlan } = require('../core/waiting-plan');
 const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
-const { sessionSize } = require('../core/session-size');
+const { sessionSize, sizeWatch } = require('../core/session-size');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
@@ -32,7 +32,6 @@ const { RecordTail } = require('../core/record-tail');
 const { locateTranscript } = require('../core/panel-follow');
 const { readLines } = require('../core/util');
 const { isTrusted, requireTrust } = require('./cli');
-const { sizeWatch } = require('./panel-stream');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;

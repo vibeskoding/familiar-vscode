@@ -14,7 +14,7 @@ const { isTested } = require('../core/cliversion');
 const panelProtocol = require('../core/panel-protocol');
 const { AttachScreen } = require('../core/attach-screen');
 const { streamLaunch } = require('../core/stream-launch');
-const { sessionSize } = require('../core/session-size');
+const { sessionSize, sizeWatch } = require('../core/session-size');
 const { RecordedReplies, Reliability, KEPT } = require('../core/reply-match');
 
 /** Each reader is one more `claude attach` process (about 89 MB resident). */
@@ -30,24 +30,6 @@ const DETACH_MS = 1000;
 /** A reader that ended on its own starts again after RETRY_MS, at most MAX_FAILURES times while the session keeps working. */
 const RETRY_MS = 5000;
 const MAX_FAILURES = 3;
-/** A size that cannot be read is "not known", not "resized"; one that stays unknown for this many looks in a row is given up. */
-const UNREAD_LOOKS = 3;
-
-/**
- * What judges each look at the size of a session whose attach was made for `size`: true while the attach may stay. A look that read nothing
- * does not count while `busy()`. O(1).
- */
-function sizeWatch(size, busy = () => false) {
-  let unread = 0;
-  return (now) => {
-    if (now) {
-      unread = 0;
-      return now.cols === size.cols && now.rows === size.rows;
-    }
-    if (!busy()) unread += 1;
-    return unread < UNREAD_LOOKS;
-  };
-}
 
 class PanelStream {
   /**
@@ -262,4 +244,4 @@ async function defaultLaunch(claudePath, jobId, size) {
   return streamLaunch(await host.spawnPlan(claudePath, ['attach', jobId]), size);
 }
 
-module.exports = { PanelStream, sizeWatch, MAX_READERS, HOLD_MS, LIFE_MS, SIZE_MS, MAX_FAILURES };
+module.exports = { PanelStream, MAX_READERS, HOLD_MS, LIFE_MS, SIZE_MS, MAX_FAILURES };

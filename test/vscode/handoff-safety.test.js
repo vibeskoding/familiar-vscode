@@ -50,7 +50,7 @@ test('opening a background row whose id is "--all" never runs claude stop or rm'
   }
 });
 
-test('renaming a background row whose id is "--all" never runs claude stop, rm or resume', async () => {
+test('renaming a background row whose id is "--all" never runs claude stop, rm, attach or resume', async () => {
   const stub = stubRun();
   const run = activateExtension(withClaude({ input: 'A new name' }));
   try {
@@ -58,7 +58,6 @@ test('renaming a background row whose id is "--all" never runs claude stop, rm o
     await run.fake.vscode.commands.executeCommand('familiar.rename', { session: row({ id: '--all', status: 'waiting' }) });
     assert.deepEqual(stub.jobCalls(), []);
     assert.equal(stub.calls.some((c) => c.args[0] !== 'agents' && (c.args.includes('--resume') || c.args.includes('--all'))), false);
-    assert.ok(errors(run).some((m) => /Rename failed: the background session has no valid id/.test(m.message)));
   } finally {
     stub.restore();
     run.cleanup();

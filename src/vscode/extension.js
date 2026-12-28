@@ -44,6 +44,8 @@ const watchAllSessions = require('./watch-all');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { contextText } = require('../core/link-copy');
+const { SessionRenames } = require('../core/session-rename');
+const { locateTranscript } = require('../core/panel-follow');
 const { handleRequest } = require('./requests');
 const { NeedsNotice } = require('./needs-notice');
 const { NoticeClaims, safeFolder } = require('../core/notice-owner');
@@ -52,9 +54,7 @@ const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, job
 
 const MS_PER_SECOND = 1000;
 const MIB = 1024 * 1024;
-const RENAME_TIMEOUT_MS = 20000;
 const RECOVER_DELAY_MS = 12000;
-const WAIT_POLL_MS = 500;
 const PANEL_SEEN_KEY = 'familiar.panelSeen';
 const GROUP_FOLDER = 'folder';
 const GROUP_CUSTOM = 'custom';
@@ -69,7 +69,7 @@ const MAX_POLL_SECONDS = 3600;
 const POLL_LIMITS = { pollSeconds: { min: 2, fallback: 5 }, hiddenPollSeconds: { min: 10, fallback: 30 } };
 // The commands that need agent view (`--bg`, `attach`, `stop`, `rm`, `respawn`, `logs`, `claude agents`). While it is off each says why in one line,
 // and Open in Terminal continues the saved conversation as an interactive session instead (agent-view.js). Their menus stay: no background row is listed then.
-const AGENT_VIEW_COMMANDS = new Set(['familiar.attach', 'familiar.sendToBackground', 'familiar.rename', 'familiar.moveHere', 'familiar.moveToFolder',
+const AGENT_VIEW_COMMANDS = new Set(['familiar.attach', 'familiar.sendToBackground', 'familiar.moveHere', 'familiar.moveToFolder',
   'familiar.group.moveHere', 'familiar.group.moveToFolder', 'familiar.stop', 'familiar.kill', 'familiar.respawn', 'familiar.remove', 'familiar.logs',
   'familiar.addDirectory', 'familiar.manageDirectory', 'familiar.openAgentView', 'familiar.group.stop', 'familiar.group.kill', 'familiar.group.remove',
   'familiar.group.removeArchived']);
@@ -160,6 +160,23 @@ function activate(context) {
   let first = true;
   let heartbeatReady = false;
 
+  // Renames the CLI does not show yet (core/session-rename.js): kept in global state, tried again when their session changes.
+  const renames = new SessionRenames({
+    memento: context.globalState,
+    rows: async (sessionId) => (await agents.list({ maxAgeMs: 0 })).filter((r) => r.sessionId === sessionId),
+    locate: (sessionId, cwd) => locateTranscript(sessionId, { configDir: host.configDir(), hint: cwd }),
+    send: (sessionId, line) => panelInput.send(sessionId, line),
+    wake: (request) => wakeRename(request),
+    // A session that is being moved or handed over, or whose job waits out a Dismiss, is left alone until that has ended.
+    lock: async (sessionId) => (handoff.handing.has(sessionId) || data.sessions.some((r) => r.sessionId === sessionId && removals.hides(r)) ? undefined : lock.acquire(sessionId)),
+    ready: () => isTrusted(),
+    changed: () => refreshEverything(),
+    applied: (name) => status(`renamed to "${name}"`),
+    failed: (e) => notify.error(`Rename failed: ${cliMessage(e)}`),
+    sleep: (ms) => life.sleep(ms),
+    stopped: () => life.disposed,
+  });
+
   const data = {
     sessions: [],
     agentsLoaded: false,
@@ -169,8 +186,8 @@ function activate(context) {
     get folders() { return folders(); },
     store: () => store.get(),
     // Keep the previous list when the new one holds the same rows, so the views see "nothing changed" by identity (stable-rows.js).
-    setSessions(rows) { data.sessions = stableRows(data.sessions, rows); },
-    setProjects(rows) { data.projects = stableRows(data.projects, rows); },
+    setSessions(rows) { data.sessions = stableRows(data.sessions, renames.overlay(rows)); },
+    setProjects(rows) { data.projects = stableRows(data.projects, renames.overlay(rows)); },
     // Everything besides the two lists that the rows are built from; the views rebuild when this string changes (views.js `inputKey`).
     stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys(), panels.openIds()]),
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
@@ -335,7 +352,10 @@ function activate(context) {
       const maxAgeMs = forceFresh || agentViewState.isOff() ? 0 : RECENT_LIST_MS;
       forceFresh = false;
       removals.load();
-      data.setSessions(await agents.list({ maxAgeMs }));
+      const rows = await agents.list({ maxAgeMs });
+      data.setSessions(rows);
+      // Not awaited: applying a pending rename types into a session, and the poll does not wait for that.
+      renames.observe(rows).catch(() => undefined);
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
       removals.settle(startedAt - maxAgeMs, data.sessions);
       await agentView.observe(undefined, { startedAt });
@@ -779,18 +799,6 @@ function activate(context) {
     await setAlias(arg, cleaned.value);
   };
 
-  /** Resolves once agent view lists session `sessionId` under `name`, after RENAME_TIMEOUT_MS, or on dispose. */
-  const waitForName = async (sessionId, name) => {
-    // The CLI keeps the first 200 characters of a name and the listing cuts at 200 too, so a longer name is compared by its first 200.
-    const stored = text.cleanDisplay(name);
-    const end = Date.now() + RENAME_TIMEOUT_MS;
-    while (!life.disposed && Date.now() < end) {
-      const now = await handoff.recentSessions().catch(() => []);
-      if (now.some((x) => x.sessionId === sessionId && x.name === stored)) return;
-      await life.sleep(WAIT_POLL_MS);
-    }
-  };
-
   const deletion = new Deletion({
     claim,
     handing: handoff.handing,
@@ -818,99 +826,48 @@ function activate(context) {
     confirm, runJob, stopJob, store, isArchived: (s, snapshot) => data.archived(s, snapshot), deletion, moving, refresh: refreshEverything,
   });
 
-  /** Rename through the CLI: stop every running row of the session, wake the conversation under `name`, drop the temporary row of a saved one. */
-  const renameViaCli = async (s, name, running) => {
+  /**
+   * Rename a job that has no process: stop what the CLI still lists as running, then wake the conversation under its id in the background, where it runs
+   * the local `/rename` command (no model call). False, with nothing woken, when a stop would end work or a job did not stop.
+   */
+  const wakeRename = async ({ sessionId, cwd, name, rows }) => {
+    const running = rows.filter((r) => model.isRunningJob(r));
+    // `--resume --bg` on a session whose process is still alive forks a new id, so a job that did not stop is not renamed.
+    if (await tasks.checkStopAll(running)) return false;
+    for (const r of running) if (!await stopJob(r)) return false;
+    await runClaude(model.renameArgs(sessionId, name), (rows.find((r) => r.cwd) || {}).cwd || cwd);
+    return true;
+  };
+
+  /** Rename in every state: the chat panel's own rename for an open tab, else core/session-rename.js picks the way that fits the session now. */
+  const rename = async (arg) => {
+    if (!requireTrust('Rename')) return;
+    const s = await pick(arg, (x) => x.sessionId);
+    if (!s) return;
+    await claim(s);
+    if (s.inPanel) {
+      // Open in this window's chat panel: the Claude Code extension renames its own tab.
+      const tab = chatTabs().find((t) => t.label === s.name);
+      if (tab) {
+        await focusTab(tab);
+        await vscode.commands.executeCommand('claude-vscode.renameSessionTab');
+        tick();
+        return;
+      }
+    }
+    const name = model.cleanName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
+    if (!name || name === model.labelOf(s)) return;
     try {
-      const saved = s.kind !== 'background';
-      // `--resume --bg` on a session whose process is still alive forks a new id, so a job that did not stop is not renamed.
-      for (const r of running) {
-        if (!await stopJob(r)) {
-          notify.warn(`"${model.labelOf(s)}" did not stop, so it was not renamed.`);
-          return;
-        }
-      }
-      if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
-      // Wakes the conversation under its id in the background and runs the local /rename command (no model call).
-      const out = await runClaude(model.renameArgs(s.sessionId, name), s.cwd);
-      const id = model.attachIdFrom(out) || String(s.sessionId).slice(0, 8);
-      if (saved) {
-        // A saved conversation stays saved: once the new title is written, drop the temporary background row.
-        await waitForName(s.sessionId, name);
-        await runJob('stop', id, s.cwd).catch(() => undefined);
-        // `claude rm` would also delete a worktree of the job's own: such a job stays (stopped) in Background.
-        if (await sources.jobSharesFolder(host.configDir(), id)) await runJob('rm', id, s.cwd).catch(() => undefined);
-        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Dismiss Background when you no longer need it.`);
-      }
-      status(`renamed to "${name}"`);
+      const outcome = await renames.request(s, name);
+      if (outcome === 'gone') notify.error('Rename failed: the conversation is no longer there');
+      else if (outcome === 'done') status(`renamed to "${name}"`);
+      else if (outcome === 'hold') status(`renamed to "${name}"; the program that has the session open shows it after it opens the session again`);
+      else status(`renamed to "${name}"; it is applied to the session as soon as it can take it`);
     } catch (e) {
       notify.error(`Rename failed: ${cliMessage(e)}`);
     } finally {
       refreshAll();
     }
-  };
-
-  /** Every row of session `s` in a fresh listing (never an older one: it decides what is stopped); rejects when the listing cannot be read. O(listed rows). */
-  const liveRowsOf = async (s) => (await agents.list({ maxAgeMs: 0 })).filter((r) => r.sessionId === s.sessionId);
-
-  /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
-  const renameBlock = (s) => {
-    if (s.inOtherWindow) return `"${model.labelOf(s)}" is open in a chat panel of another window; rename it there.`;
-    if (s.kind !== 'background' && model.hasPid(s) && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
-    return undefined;
-  };
-
-  /** `renameBlock` for another live row of the session: a chat open in this window's panel next to a job counts too (`--resume --bg` would fork it). */
-  const otherRowBlock = (r) => renameBlock(r) || (r.inPanel ? `"${model.labelOf(r)}" is open in a chat panel of this window; rename it there.` : undefined);
-
-  /** Rename: the chat panel's own rename for an open tab, else through the CLI once the session is idle. */
-  const rename = async (arg) => {
-    if (!requireTrust('Rename')) return;
-    const s = await pick(arg, (x) => !renameBlock(x) && x.sessionId);
-    if (!s) return;
-    await claim(s);
-    const blocked = renameBlock(s);
-    if (blocked) {
-      notify.warn(blocked);
-      return;
-    }
-    if (s.inPanel) {
-      // Open in this window's chat panel: the Claude Code extension renames its own tab.
-      const tab = chatTabs().find((t) => t.label === s.name);
-      if (tab) await focusTab(tab);
-      await vscode.commands.executeCommand('claude-vscode.renameSessionTab');
-      tick();
-      return;
-    }
-    const name = model.cleanName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
-    if (!name || name === model.labelOf(s)) return;
-    if (model.stateOf(s) === 'working') {
-      notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
-      return;
-    }
-    // The rename stops every running row of the session (two jobs can share one conversation) and wakes it with `--resume --bg`, which
-    // forks it while any other process runs on it. So: a fresh listing is required, every other live row of the session (a terminal, a
-    // chat in a panel or another window) refuses, and the guard asks about every running job (L-6, R2-1).
-    let rows;
-    try {
-      rows = await liveRowsOf(s);
-    } catch (e) {
-      notify.error(`Cannot check whether "${model.labelOf(s)}" is running: ${cliMessage(e)}`);
-      return;
-    }
-    const elsewhere = rows.map(otherRowBlock).find(Boolean);
-    if (elsewhere) {
-      notify.warn(elsewhere);
-      return;
-    }
-    const listedRunning = rows.filter((r) => model.isRunningJob(r));
-    // The clicked row stays in the set when the listing no longer shows it: it is still checked and stopped.
-    const running = model.isRunningJob(s) && !listedRunning.some((r) => r.id === s.id) ? [s, ...listedRunning] : listedRunning;
-    const guard = await tasks.checkStopAll(running);
-    if (guard) {
-      notify.warn(tasks.refusalText(guard, model.labelOf(s), 'rename'));
-      return;
-    }
-    await renameViaCli(s, name, running);
   };
 
   /**

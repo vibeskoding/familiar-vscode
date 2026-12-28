@@ -6,12 +6,21 @@ const assert = require('node:assert/strict');
 const { window, job, sid, DEAD_PID } = require('./folders-fixture');
 
 const TITLE = 'Fix the login bug';
+
+/** The job cannot be typed into (its attach does not start), so an idle one is renamed by waking it, stopped first. Call after `window()`; returns the undo. */
+function noTyping() {
+  const { PanelInput } = require('../../src/vscode/input');
+  const real = PanelInput.prototype.send;
+  PanelInput.prototype.send = async () => ({ status: 'failed', wrote: false });
+  return () => { PanelInput.prototype.send = real; };
+}
 const jobCalls = (t) => t.stub.jobCalls();
 
 test('N-10: Rename does not wake a conversation whose job did not stop', async () => {
   const { host } = require('../../src/core');
   const waitForExit = host.waitForExit;
   const t = window({ tabLabel: TITLE });
+  const typing = noTyping();
   try {
     const dir = t.dir('proj-a');
     t.write(dir, sid(1));
@@ -22,10 +31,10 @@ test('N-10: Rename does not wake a conversation whose job did not stop', async (
     await t.command('familiar.rename', { session: row });
     assert.deepEqual(jobCalls(t), [['stop', row.id]], 'it asked the job to stop, once');
     assert.equal(t.stub.calls.some((a) => a.includes('--resume')), false, '--resume --bg would fork a new id from a session that may still be alive');
-    assert.match(t.messages('warning').at(-1).message, new RegExp(`"${TITLE}" did not stop, so it was not renamed\\.`));
-    assert.deepEqual(t.messages('error'), []);
+    assert.deepEqual([t.messages('warning'), t.messages('error')], [[], []], 'nothing refused: the name is kept and tried again');
   } finally {
     host.waitForExit = waitForExit;
+    typing();
     t.cleanup();
   }
 });
@@ -34,6 +43,7 @@ test('N-10: Rename of a running job that does stop still renames it', async () =
   const { host } = require('../../src/core');
   const waitForExit = host.waitForExit;
   const t = window({ tabLabel: TITLE });
+  const typing = noTyping();
   try {
     const dir = t.dir('proj-a');
     t.write(dir, sid(1));
@@ -46,6 +56,7 @@ test('N-10: Rename of a running job that does stop still renames it', async () =
     assert.deepEqual(t.messages('warning'), []);
   } finally {
     host.waitForExit = waitForExit;
+    typing();
     t.cleanup();
   }
 });
@@ -54,6 +65,7 @@ test('Rename passes a name longer than 200 characters whole to the CLI (the CLI 
   const { host } = require('../../src/core');
   const waitForExit = host.waitForExit;
   const t = window({ tabLabel: TITLE });
+  const typing = noTyping();
   try {
     const dir = t.dir('proj-a');
     t.write(dir, sid(1));
@@ -67,6 +79,7 @@ test('Rename passes a name longer than 200 characters whole to the CLI (the CLI 
     assert.deepEqual(t.messages('error'), []);
   } finally {
     host.waitForExit = waitForExit;
+    typing();
     t.cleanup();
   }
 });

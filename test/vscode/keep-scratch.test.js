@@ -138,26 +138,3 @@ test('the tidy-up after a move (moving.js) keeps the scratch files of the old jo
     t.cleanup();
   }
 });
-
-test('Rename of a saved session (extension.js) keeps the scratch files of its temporary job', async () => {
-  const tempId = sid(1).slice(0, 8);
-  const box = {};
-  const t = window({
-    onCall: (args) => {
-      const said = args[args.indexOf('--') + 1] || '';
-      if (args[0] !== '--resume' || !said.startsWith('/rename ')) return;
-      box.t.rows.push(job(1, { id: tempId, cwd: box.dir, name: said.slice('/rename '.length) }));
-      scratchJob(box.t, tempId, 1, box.dir);
-    },
-  });
-  box.t = t;
-  try {
-    box.dir = t.dir('rename-here');
-    t.write(box.dir, sid(1));
-    t.run.fake.state.input = 'New name';
-    await t.command('familiar.rename', { session: { sessionId: sid(1), cwd: box.dir, title: 'Old name' } });
-    await assertKept(t, tempId);
-  } finally {
-    t.cleanup();
-  }
-});

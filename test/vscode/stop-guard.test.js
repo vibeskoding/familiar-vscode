@@ -197,17 +197,20 @@ test('Delete on a running session: the Stop and Delete question names the work i
   }
 });
 
-test('Rename refuses a session with background tasks and stops nothing', async () => {
+test('Rename of a session with background tasks types /rename and stops nothing', async () => {
   const t = window();
+  const typing = typedLines();
   try {
     const a = t.dir('proj-a');
     const busy = running(t, 1, a, 2);
     await ready(t);
     t.run.fake.state.input = 'A new name';
     await t.command('familiar.rename', { session: busy });
-    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${TWO}), so it was not renamed. Rename it once it is idle.`);
+    assert.deepEqual(typing.lines, ['/rename A new name']);
+    assert.deepEqual(warnings(t), []);
     assert.deepEqual(t.stub.jobCalls(), []);
   } finally {
+    typing.restore();
     t.cleanup();
   }
 });
@@ -217,6 +220,18 @@ test('Rename refuses a session with background tasks and stops nothing', async (
 
 const UNKNOWN = 'Familiar cannot read its background tasks';
 const UNREADABLE_LAUNCH = { type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { stdout: '', backgroundTaskId: 42 } };
+
+/** What Familiar would type into a job, recorded at the input channel's door. Call after `window()`; a typed line is never shown by the CLI here. */
+function typedLines() {
+  const { PanelInput } = require('../../src/vscode/input');
+  const real = PanelInput.prototype.send;
+  const lines = [];
+  PanelInput.prototype.send = async (sessionId, line) => {
+    lines.push(line);
+    return { status: 'refused', reason: 'waiting' };
+  };
+  return { lines, restore: () => { PanelInput.prototype.send = real; } };
+}
 
 /** An idle running session whose transcript holds a launch record with no readable id (the shape change of F2). */
 function unreadable(t, n, cwd) {
@@ -309,17 +324,19 @@ test('an unreadable launch record: Kill All and Delete say it in their one quest
   }
 });
 
-test('an unreadable launch record: Rename refuses and stops nothing', async () => {
+test('an unreadable launch record: Rename types /rename and stops nothing', async () => {
   const t = window();
+  const typing = typedLines();
   try {
     const a = t.dir('proj-a');
     const row = unreadable(t, 1, a);
     await ready(t);
     t.run.fake.state.input = 'A new name';
     await t.command('familiar.rename', { session: row });
-    assert.equal(warnings(t).at(-1).message, `"Chat 1": ${UNKNOWN}, so it was not renamed. Stop it first (Stop), then rename it.`);
+    assert.deepEqual(typing.lines, ['/rename A new name']);
     assert.deepEqual(t.stub.jobCalls(), []);
   } finally {
+    typing.restore();
     t.cleanup();
   }
 });
@@ -371,18 +388,21 @@ for (const idleFirst of [true, false]) {
     }
   });
 
-  test(`two jobs on one conversation (${order}): Rename of the idle job refuses, and stops and wakes nothing`, async () => {
+  test(`two jobs on one conversation (${order}): Rename of the idle job types into a job, and stops and wakes nothing`, async () => {
     const t = window();
+    const typing = typedLines();
     try {
       const a = t.dir('proj-a');
       const { idle } = twoJobs(t, a, idleFirst);
       await ready(t);
       t.run.fake.state.input = 'A new name';
       await t.command('familiar.rename', { session: idle });
-      assert.equal(warnings(t).at(-1).message, '"Chat 1" is still busy (it is working right now), so it was not renamed. Rename it once it is idle.');
+      assert.deepEqual(typing.lines, ['/rename A new name']);
+      assert.deepEqual(warnings(t), []);
       assert.deepEqual(t.stub.jobCalls(), []);
       assert.deepEqual(t.stub.calls.filter((c) => c[0] === '--resume'), []);
     } finally {
+      typing.restore();
       t.cleanup();
     }
   });

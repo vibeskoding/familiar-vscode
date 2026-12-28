@@ -222,7 +222,7 @@ test('with agent view off, every command that needs it says why in one line or r
   try {
     w.refresh();
     await stateIs(w, 'offUser');
-    const ids = ['familiar.sendToBackground', 'familiar.rename', 'familiar.moveHere', 'familiar.moveToFolder', 'familiar.group.moveHere', 'familiar.group.moveToFolder',
+    const ids = ['familiar.sendToBackground', 'familiar.moveHere', 'familiar.moveToFolder', 'familiar.group.moveHere', 'familiar.group.moveToFolder',
       'familiar.stop', 'familiar.kill', 'familiar.respawn', 'familiar.remove', 'familiar.logs', 'familiar.addDirectory', 'familiar.manageDirectory', 'familiar.openAgentView',
       'familiar.group.stop', 'familiar.group.kill', 'familiar.group.remove', 'familiar.group.removeArchived'];
     for (const id of ids) {
@@ -250,9 +250,9 @@ test('Keep It Off: the refusals become a status line, with no notification to di
     w.refresh();
     await stateIs(w, 'offUser');
     const before = w.messages().length;
-    await w.command('familiar.rename', { session: { sessionId: SESSION_ID, cwd: w.folder } });
+    await w.command('familiar.logs', { session: { sessionId: SESSION_ID, cwd: w.folder } });
     assert.equal(w.messages().length, before, 'no notification');
-    assert.ok(w.run.fake.state.status.some((s) => /Rename Session needs Claude Code's agent view/.test(s)));
+    assert.ok(w.run.fake.state.status.some((s) => /Show Recent Output needs Claude Code's agent view/.test(s)));
   } finally {
     w.cleanup();
   }

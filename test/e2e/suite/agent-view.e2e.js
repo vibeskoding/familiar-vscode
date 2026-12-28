@@ -168,7 +168,7 @@ describe('Agent view off: onboarding and graceful behaviour', () => {
     } finally {
       page.close();
     }
-    const ids = ['familiar.newSession', 'familiar.sendToBackground', 'familiar.rename', 'familiar.moveHere', 'familiar.moveToFolder', 'familiar.stop', 'familiar.kill',
+    const ids = ['familiar.newSession', 'familiar.sendToBackground', 'familiar.moveHere', 'familiar.moveToFolder', 'familiar.stop', 'familiar.kill',
       'familiar.respawn', 'familiar.remove', 'familiar.logs', 'familiar.openAgentView', 'familiar.refresh', 'familiar.agentViewTurnOn', 'familiar.agentViewOpenFile'];
     const arg = { session: { sessionId: saved.sessionId, cwd: `${session.fixture.work}/${saved.folder}`, title: saved.title } };
     for (const id of ids) {

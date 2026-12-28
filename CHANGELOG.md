@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- The sidebar highlights the session you are in on every row it has (Projects, Background, Archived, Search): its text takes the theme's list highlight colour and a small arrow stands at the end of the row. It follows the active editor tab (a Familiar chat, a Claude Code chat, a terminal that runs a session), leaves when another kind of editor is active, and never scrolls the list, selects a row or takes the focus.
+
 ## [2.2.0] - 2026-12-27
 
 Reopened chats are drawn from this device, a sent message outlives its tab, and no approval card shows for a request already answered elsewhere. 73 commands and 27 settings in total (Clear Saved Chats on This Device is new).

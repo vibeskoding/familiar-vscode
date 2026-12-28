@@ -52,6 +52,14 @@ class Terminals {
     return this.byKey.has(key);
   }
 
+  /** What Familiar started in `terminal`: `{ jobId }` for an attach, `{ sessionId }` for a resumed conversation, else `{}`. O(open terminals). */
+  targetOf(terminal) {
+    const [key = ''] = [...this.byKey].find(([, t]) => t === terminal) || [];
+    const [kind, id] = key.split(':');
+    if (kind === 'attach') return { jobId: id };
+    return kind === 'resume' ? { sessionId: id } : {};
+  }
+
   closed(terminal) {
     for (const [key, t] of this.byKey) if (t === terminal) this.byKey.delete(key);
   }

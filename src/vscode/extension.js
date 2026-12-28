@@ -36,6 +36,7 @@ const safePath = require('../core/safe-path');
 const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
+const { ActiveSession } = require('./active-session');
 const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
 const { SessionEvents, TYPES, REASONS } = require('../core/session-events');
@@ -251,6 +252,7 @@ function activate(context) {
     // No prompt and no flag: the user answers the CLI's own dialogs. One terminal per folder, shown again while it is open.
     openCli: (folder) => terminals.open(`cli:${folder}`, `claude · ${path.basename(folder)}`, [], folder),
   });
+  const activeSession = new ActiveSession({ panels, terminals, data });
   // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
   const sessionPicker = new SessionPicker({
     list: () => panels.sessions.historyList(),
@@ -279,6 +281,7 @@ function activate(context) {
   const redraw = () => {
     Object.values(providers).forEach((p) => p.changed());
     panels.sync();
+    activeSession.update();
     sessionPicker.refresh().catch(() => undefined);
   };
   const anyVisible = () => Object.values(views).some((v) => v.visible);
@@ -1180,6 +1183,7 @@ function activate(context) {
   for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, stepped(id, guarded(id, fn))));
   context.subscriptions.push(
     ...panels.register(),
+    ...activeSession.register(),
     ...Object.values(views),
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),

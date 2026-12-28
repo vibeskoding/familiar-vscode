@@ -151,6 +151,9 @@ class ChatPanels {
     });
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
+    /** Fires when a chat tab opens, closes, or becomes or stops being the active editor (active-session.js). */
+    this.activeChanged = new vscode.EventEmitter();
+    this.onDidChangeActive = this.activeChanged.event;
     this.bookmarks = new Bookmarks(context.globalState);
     // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
     this.images = new ImageViewer({ extensionPath: context.extensionPath });
@@ -349,6 +352,7 @@ class ChatPanels {
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       vscode.workspace.onDidChangeConfiguration((e) => this.onSettings(e)),
       this.events,
+      this.activeChanged,
       this.stream,
       this.sessionEvents.subscribe((event) => this.onSessionEvent(event)),
       // ---- E3 ----
@@ -806,7 +810,7 @@ class ChatPanels {
    * Returns false when no Familiar tab is the active one. O(open tabs).
    */
   focusActive(target) {
-    const entry = [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
+    const entry = this.frontEntry();
     if (!entry) return false;
     this.post(entry, panelProtocol.message(target === 'history' ? 'history.toggle' : 'composer.focus'));
     return true;
@@ -817,7 +821,8 @@ class ChatPanels {
    * editor group value that the keybinding did not see with the focus on the tab title (e2e panel-stop-keys, VS Code 1.151.1, 2026-12-25). O(open tabs).
    */
   syncActiveContext() {
-    const active = [...this.entries.values()].some((e) => !e.disposed && e.panel.active);
+    this.activeChanged.fire();
+    const active = Boolean(this.frontEntry());
     if (active === this.activeContext) return;
     this.activeContext = active;
     Promise.resolve(vscode.commands.executeCommand('setContext', 'familiar.panelActive', active)).catch(NOOP);
@@ -828,7 +833,7 @@ class ChatPanels {
    * frame right after it was revealed); a page with the focus handles the key itself, so nothing is sent twice. Returns true when it acted. O(open tabs).
    */
   escapeActive() {
-    const entry = [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
+    const entry = this.frontEntry();
     if (!entry || (entry.ready && entry.pageFocused === true)) return false;
     // The page is drawn anew each time the tab is shown (it keeps no context while hidden): until it is up, Esc stops a running turn from here.
     if (!entry.ready) {
@@ -841,9 +846,21 @@ class ChatPanels {
     return true;
   }
 
+  /** The chat tab that is the active editor, or undefined. O(open tabs). */
+  frontEntry() {
+    return [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
+  }
+
+  /** The session of the active chat tab; undefined when another editor is active or the tab's new session has no id yet. O(open tabs). */
+  activeSession() {
+    const entry = this.frontEntry();
+    return entry && entry.state.sessionId;
+  }
+
   /** The chat tab the user is in and whose page is up, or undefined. O(open tabs). */
   activeEntry() {
-    return [...this.entries.values()].find((e) => !e.disposed && e.ready && e.panel.active);
+    const entry = this.frontEntry();
+    return entry && entry.ready ? entry : undefined;
   }
 
   /** A message from the webview: the Router validates it and runs its handler. A refused one is dropped; a failing handler shows one fixed notice. */

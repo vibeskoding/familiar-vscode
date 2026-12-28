@@ -134,6 +134,8 @@ class FakeWebviewPanel {
   }
 }
 
+class FakeTabInputTerminal {}
+
 class FakeUri {
   constructor(scheme, uriPath, text, fsPath = '') {
     this.scheme = scheme;
@@ -160,6 +162,10 @@ class FakeUri {
 
   static file(p) {
     return new FakeUri('file', p.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1'), undefined, p);
+  }
+
+  static from({ scheme, path: uriPath }) {
+    return new FakeUri(scheme, uriPath);
   }
 
   static parse(text) {
@@ -277,9 +283,15 @@ function makeWindow(state) {
       return terminal;
     },
     onDidCloseTerminal: new FakeEmitter().event,
+    activeTerminal: undefined,
+    onDidChangeActiveTerminal: state.activeTerminalChanged.event,
+    registerFileDecorationProvider: (provider) => {
+      state.decorationProviders.add(provider);
+      return { dispose: () => state.decorationProviders.delete(provider) };
+    },
     onDidChangeWindowState: state.windowState.event,
     onDidChangeActiveColorTheme: state.colorTheme.event,
-    tabGroups: { all: state.tabGroups, activeTabGroup: { activeTab: undefined }, onDidChangeTabs: state.tabsChanged.event, close: async (tab) => { state.closedTabs.push(tab.label); return true; } },
+    tabGroups: { all: state.tabGroups, activeTabGroup: { activeTab: undefined }, onDidChangeTabs: state.tabsChanged.event, onDidChangeTabGroups: state.tabGroupsChanged.event, close: async (tab) => { state.closedTabs.push(tab.label); return true; } },
   };
 }
 
@@ -332,7 +344,8 @@ function createFake(options = {}) {
     trustGranted: new FakeEmitter(),
     configChanged: new FakeEmitter(),
     colorTheme: new FakeEmitter(), windowState: new FakeEmitter(),
-    tabsChanged: new FakeEmitter(),
+    tabsChanged: new FakeEmitter(), tabGroupsChanged: new FakeEmitter(), activeTerminalChanged: new FakeEmitter(),
+    decorationProviders: new Set(),
     saved: new FakeEmitter(),
     closedDocs: new FakeEmitter(),
     cspSource: options.cspSource,
@@ -369,6 +382,8 @@ function createFake(options = {}) {
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
     TabInputWebview: FakeTabInputWebview,
+    TabInputTerminal: FakeTabInputTerminal,
+    FileDecoration: class { constructor(badge, tooltip, color) { this.badge = badge; this.tooltip = tooltip; this.color = color; } },
     TerminalLocation: { Panel: 1, Editor: 2 },
     ConfigurationTarget: { Global: 1 },
     ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
@@ -423,4 +438,4 @@ function createContext(storageDir, seed = {}) {
   };
 }
 
-module.exports = { SWITCHES_ON, createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, FakeWebviewPanel, REPO, MANIFEST };
+module.exports = { SWITCHES_ON, createFake, installFake, createContext, FakeEmitter, FakeTabInputTerminal, FakeTabInputWebview, FakeWebviewPanel, REPO, MANIFEST };

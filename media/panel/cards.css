@@ -443,9 +443,15 @@
   overflow-wrap: anywhere;
 }
 
-/* A rule too long for the card's room: the card grows and the list scrolls all of it. */
+/* A rule too long for the card's room: the card grows and the list scrolls all of it. Its choices are not pinned, so the request keeps a limit and a
+   scroll of its own: a long command never pushes Allow and Deny out of reach. */
 .crd-card.crd-long {
   max-height: none;
+}
+
+.crd-card.crd-long > .crd-scroll {
+  max-height: calc(var(--familiar-crd-region-max-height) / 2);
+  overflow-y: auto;
 }
 
 .crd-card.crd-long > .crd-options,

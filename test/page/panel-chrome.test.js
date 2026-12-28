@@ -271,6 +271,29 @@ test('approval card: a short request scrolls nothing, and a taller panel gives t
   assert.deepEqual(await scrollers(page, '#crd-list'), []);
 }));
 
+const LONG_RULE = { key: 'always', label: `Always allow in this project:\n${'Bash(echo a-rule-with-many-words:*)\n'.repeat(14)}` };
+for (const height of [380, 700]) {
+  test(`${height} px high: a 200-line command with a long "Always allow" rule keeps Allow in view and Deny one scroll away`, { skip }, () => withPage([600, height], async (page) => {
+    await page.post({ type: 'card.init', notice: 'none' });
+    await page.post({ type: 'card.upsert', card: card(1, { input: Array.from({ length: 200 }, (_, i) => `echo ${i}`).join('\n'), options: [{ key: 'once', label: 'Allow once' }, LONG_RULE, { key: 'no', label: 'Deny' }] }) });
+    await page.frames();
+    const m = await page.evaluate(`(() => {
+      const list = document.getElementById('crd-list'); const view = list.getBoundingClientRect(); const at = (key) => document.querySelector('[data-key="' + key + '"]').getBoundingClientRect();
+      const request = document.querySelector('.crd-scroll'); const once = at('once'); const rule = at('always');
+      request.scrollTop = request.scrollHeight;
+      const seen = document.querySelector('.crd-input').getBoundingClientRect().bottom <= request.getBoundingClientRect().bottom + 1;
+      document.querySelector('[data-key="no"]').scrollIntoView({ block: 'nearest' });
+      const no = at('no');
+      return { long: document.querySelector('.crd-card').classList.contains('crd-long'), once: [once.top, once.bottom], view: [view.top, view.bottom], request: request.clientHeight, seen, no: no.top >= view.top && no.bottom <= view.bottom + 1, ruleHeight: rule.height };
+    })()`);
+    assert.equal(m.long, true);
+    assert.ok(m.once[0] >= m.view[0] && m.once[1] <= m.view[1] + 1, `Allow once is in view when the card opens: ${JSON.stringify(m)}`);
+    assert.ok(m.request >= 48 && m.request <= height * 0.45 / 2 + 1, `the request keeps its limit: ${m.request}`);
+    assert.equal(m.seen, true, 'its last line can be read');
+    assert.equal(m.no, true, 'Deny can be reached');
+  }));
+}
+
 test('an answered request opened in the approvals popup is whole: only the popup scrolls', { skip }, () => withPage([600, 700], async (page) => {
   await page.post({ type: 'card.init', notice: 'none' });
   await page.post({ type: 'card.upsert', card: card(1, { state: 'answered', outcome: 'Allowed once' }) });

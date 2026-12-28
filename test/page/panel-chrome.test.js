@@ -314,6 +314,16 @@ test('every radio and check box draws in the theme\'s checkbox colours, 16 px, a
   assert.ok(Math.abs((done.top - lines[0]) - (open_.top - lines[1])) <= 0.5, 'a done and an open task box sit alike on their line');
 }));
 
+// ---------- the message bubble in high contrast ----------
+
+for (const [theme, edge] of [['vscode-high-contrast vscode-high-contrast-light', 'rgb(15, 74, 133)'], ['vscode-high-contrast', 'rgb(111, 195, 223)'], ['vscode-light', ''], ['vscode-dark', '']]) {
+  test(`${theme}: the user's message ${edge ? 'has the theme\'s contrast edge' : 'keeps its fill and has no edge'}`, { skip }, () => withPage([600, 500, { vars: edge ? { '--vscode-contrastBorder': edge } : {} }], async (page) => {
+    const m = await page.evaluate(`(() => { document.body.classList.remove('vscode-dark'); document.body.classList.add(...${JSON.stringify(theme.split(' '))}); const b = document.createElement('div'); b.className = 'bubble'; b.textContent = 'hello'; document.getElementById('tx-rows').append(b); const s = getComputedStyle(b); return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor]; })()`);
+    if (edge) assert.deepEqual(m, ['1px', 'solid', edge]);
+    else assert.equal(m[0], '0px');
+  }));
+}
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

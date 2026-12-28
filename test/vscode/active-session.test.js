@@ -177,7 +177,7 @@ const folder = (id, ...sessionIds) => ({ id, sessionIds, children: () => [] });
 
 /** One section over a fake view: `draw(parent, rows)` is VS Code fetching a list, `redraw()` the view asking for it, `wait()` the settling time. */
 function section(ctx, { active, visible = true } = {}) {
-  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const fake = createFake();
   const hook = installFake(fake);
   ctx.after(() => hook.uninstall());
@@ -194,7 +194,7 @@ function section(ctx, { active, visible = true } = {}) {
     draw: (parent, list) => rows.keep(parent, list),
     redraw: () => rows.outdate(),
     activate(id) { session.current = id; changed.fire(); },
-    wait: () => ctx.mock.timers.tick(SETTLE_MS),
+    wait: (ms = SETTLE_MS) => ctx.mock.timers.tick(ms),
     show(on) { view.visible = on; view.visibility.fire({ visible: on }); },
     revealed: () => view.revealed.map((r) => r.row.id),
     selected: () => view.selection.map((r) => r.id),
@@ -320,6 +320,57 @@ test('mark: another folder the user selects stays, also when the one that holds 
   t.view.expand.fire({ element: f });
   t.wait();
   assert.deepEqual(t.selected(), ['a']);
+});
+
+test('mark: a click on the label of the folder that holds the session follows, whichever VS Code tells first, the selection or the folder; its selection alone does not', (ctx) => {
+  for (const toggleFirst of [true, false]) {
+    const t = section(ctx, { active: A });
+    const [f, other] = [folder('f', A), folder('other', B)];
+    const click = (event) => {
+      const steps = [() => event.fire({ element: f }), () => t.view.select(f)];
+      for (const step of toggleFirst ? steps : steps.reverse()) step();
+      t.wait();
+    };
+    t.draw(undefined, [f, other]);
+    t.draw(f, [row('a', A)]);
+    t.wait();
+    assert.deepEqual(t.selected(), ['a']);
+    click(t.view.collapse);
+    assert.deepEqual(t.selected(), ['f'], 'closed');
+    t.view.expand.fire({ element: f });
+    t.wait();
+    assert.deepEqual(t.selected(), ['a'], 'opened again');
+    click(t.view.collapse);
+    t.view.select(other);
+    click(t.view.expand);
+    assert.deepEqual(t.selected(), ['a'], 'opened by its label after another choice');
+    t.wait(SETTLE_MS + 1);
+    t.view.select(f);
+    t.redraw();
+    t.draw(undefined, [f, other]);
+    t.draw(f, [row('a', A)]);
+    t.wait();
+    assert.deepEqual(t.selected(), ['f'], 'selected without opening or closing it');
+    ctx.mock.timers.reset();
+  }
+});
+
+test('mark: a click some time after the selected row went away without a word from VS Code is the user\'s', (ctx) => {
+  const LATE_MS = 1001;
+  for (const [ms, expected] of [[LATE_MS, 'c'], [LATE_MS - 1, 'a']]) {
+    const t = section(ctx, { active: A });
+    const [a, b, c] = [row('a', A), row('b', B), row('c', sid(3))];
+    t.draw(undefined, [a, b, c]);
+    t.wait();
+    t.view.select(b);
+    t.redraw();
+    t.draw(undefined, [a, c]);
+    t.wait(ms);
+    t.view.select(c);
+    t.wait();
+    assert.deepEqual(t.selected(), [expected], `${ms} ms`);
+    ctx.mock.timers.reset();
+  }
 });
 
 test('mark: the click that opened the session is its mark: no second selection, no scroll', (ctx) => {

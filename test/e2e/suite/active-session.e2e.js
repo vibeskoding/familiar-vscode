@@ -99,8 +99,13 @@ describe('The active session is the selected row of every section', needs('e2', 
     await selected(['Projects: docs'], ['Projects']);
     await openPanel(NOTES);
     assert.deepEqual((await selected(['Background: beta'], ['Background'])).open, []);
-    await session.clickRow('Background', 'beta');
-    await selected([`Background: ${NOTES.name}`], ['Background']);
+    // By its label, which also selects the folder.
+    for (const expected of [NOTES.name, 'beta', NOTES.name]) {
+      await session.clickRow('Background', 'beta');
+      await selected([`Background: ${expected}`], ['Background']);
+      await session.settle();
+      await selected([`Background: ${expected}`], ['Background']);
+    }
   });
 
   it('opens no section and does not leave another view container: the row is selected when the section is shown', async () => {

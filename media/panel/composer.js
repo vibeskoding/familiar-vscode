@@ -502,8 +502,7 @@
     el.mode.dataset.short = 'false';
     el.queue.dataset.short = 'false';
     el['tasks-label'].textContent = tasksLabel();
-    el.tasks.style.display = '';
-    el.log.style.display = '';
+    for (const node of [el.tasks, el.log, el.agents, el.clock, el.mode]) node.style.display = '';
     for (const [name, node] of [['add', el.add], ['tasks', el.tasks], ['agents', el.agents], ['mode', el.mode], ['log', el.log], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
@@ -522,24 +521,26 @@
     el.more.dataset.moved = moved.join(' ');
     el.more.dataset.dot = String(session.drift && moved.includes('commands'));
     // Last resorts at 320 px (reflow, WCAG 1.4.10): everything movable is gone and the row still runs over. Each step is taken only while it does, in this
-    // order: the mode shows its icon only, the agents chip its count only, the tasks chip its count only and then goes into the menu, Queue shows its icon only.
+    // order: the mode shows its icon only, the agents chip its count only, the tasks chip its count only and then goes into the menu, Queue shows its icon only;
+    // below that (about 265 px) the approvals button, the clock, the agents chip and the mode go into the menu too.
     // Send, Queue and Stop stay in the box at their 26 px target.
+    const fold = (name, node) => {
+      if (node.hidden) return;
+      node.style.display = 'none';
+      el.more.hidden = false;
+      const names = el.more.dataset.moved.split(' ').filter(Boolean);
+      if (!names.includes(name)) el.more.dataset.moved = [...names, name].join(' ');
+    };
     const steps = [
       () => { el.mode.dataset.short = 'icon'; },
       () => { el['agents-label'].textContent = String(session.agents); },
       () => { el['tasks-label'].textContent = String(tasksCount()); },
-      () => {
-        el.tasks.style.display = 'none';
-        el.more.hidden = false;
-        el.more.dataset.moved = [...moved, ...(el.tasks.hidden ? [] : ['tasks'])].join(' ');
-      },
+      () => fold('tasks', el.tasks),
       () => { el.queue.dataset.short = 'true'; },
-      () => {
-        if (el.log.hidden) return;
-        el.log.style.display = 'none';
-        el.more.hidden = false;
-        el.more.dataset.moved = [...el.more.dataset.moved.split(' ').filter(Boolean), 'log'].join(' ');
-      },
+      () => fold('log', el.log),
+      () => fold('clock', el.clock),
+      () => fold('agents', el.agents),
+      () => fold('mode', el.mode),
     ];
     for (const step of steps) {
       if (!(el.footer.scrollWidth > el.footer.clientWidth)) break;
@@ -628,13 +629,14 @@
    * The narrow header, by what fits and not by a fixed width. The folder's parent gives way by itself; while the folder's name or the branch would be cut,
    * the pull request goes first, then the worktree tag. If the row still runs over (every button shown on a phone-narrow panel), the header tightens its
    * margin, buttons and pill; the branch keeps its glyph only before the folder's name is cut (the name says where you are, the tooltip has the branch).
-   * The diff always stays. O(1) layout reads.
+   * Where that still runs over (below about 320 px with every button shown) the branch goes, then the folder's name (its glyph keeps the tooltip and the
+   * click), then the folder; the diff goes last of all, so nothing ever lies over a button. O(1) layout reads.
    */
   function layoutHeader() {
     const header = byId('header');
     const last = byId('session-menu-button');
     if (!header || !head.dir || !last) return;
-    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph']) header.removeAttribute(key);
+    for (const key of ['data-nopr', 'data-nowt', 'data-tight', 'data-glyph', 'data-nobranch', 'data-noname', 'data-nodir', 'data-nodiff']) header.removeAttribute(key);
     const inner = header.querySelector('.header-inner');
     const tags = byId('gtags');
     // Over: the last button leaves the row, or the left group clips a tag or the diff pill.
@@ -642,7 +644,7 @@
     // A long branch name is cut at its cap (40 % of the row) at any width: that is not a squeeze, only a cut below the cap is.
     const branchSqueezed = () => isCut(head['gt-branch-text']) && head['gt-branch'].getBoundingClientRect().width < inner.clientWidth * BRANCH_SHARE - 1;
     const squeezed = () => isCut(head['dir-name']) || branchSqueezed() || over();
-    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', squeezed]]) {
+    for (const [key, needed] of [['data-nopr', squeezed], ['data-nowt', squeezed], ['data-tight', over], ['data-glyph', squeezed], ['data-nobranch', over], ['data-noname', over], ['data-nodir', over], ['data-nodiff', over]]) {
       if (needed()) header.setAttribute(key, '');
     }
   }
@@ -712,7 +714,7 @@
   const MOVE_KEYS = Object.freeze(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'PageDown', 'PageUp']);
 
   /** The button that opens each popover; typing drives the mention list and the slash menu, so the box belongs to those. */
-  const popAnchors = (kind) => ({ mode: [el.mode], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
+  const popAnchors = (kind) => ({ mode: [el.mode, el.more], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
   const popup = {
     isOpen: () => Boolean(popKind),
     close: () => closePop(false),
@@ -1534,14 +1536,16 @@
   function placeAbove(anchor) {
     const host = el.pop.offsetParent;
     if (!host) return;
-    const box = host.getBoundingClientRect();
+    // Inside the host's border, which `left` counts from.
+    const start = host.getBoundingClientRect().left + host.clientLeft;
+    const room = host.clientWidth;
     const at = anchor.getBoundingClientRect();
     const width = el.pop.offsetWidth;
-    let left = box.width - width;
-    if (at.width) left = at.left + at.width / 2 > box.left + box.width / 2 ? at.right - box.left - width : at.left - box.left;
+    let left = room - width;
+    if (at.width) left = at.left + at.width / 2 > start + room / 2 ? at.right - start - width : at.left - start;
     el.pop.style.insetInline = 'auto';
     el.pop.style.margin = '0';
-    el.pop.style.left = `${Math.max(0, Math.min(left, box.width - width))}px`;
+    el.pop.style.left = `${Math.max(0, Math.min(left, room - width))}px`;
   }
 
   /** The host writes the CLI setting and answers; the footer follows the transcript once the next request shows the new lifetime. */
@@ -1571,6 +1575,8 @@
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
       tasks: () => row({ id: 'more-tasks', label: t('cmp.tasks.aria', { n: tasksCount() }), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
       // The popup belongs to the card script; its button is pressed for it.
+      agents: () => row({ id: 'more-agents', label: agentsLabel(), run: () => { closePop(false); post('composer.command', { id: 'agents' }); } }),
+      mode: () => row({ id: 'more-mode', iconName: 'shield', label: t('cmp.mode.menu.aria'), value: el['mode-name'].textContent, run: () => openModeMenu() }),
       log: () => row({ id: 'more-log', iconName: 'pass', label: el.log.title, run: () => { closePop(false); el.log.click(); } }),
     };
     for (const name of moved) list.append(entries[name]());

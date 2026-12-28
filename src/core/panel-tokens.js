@@ -96,6 +96,8 @@ const SIZES = Object.freeze({
   'header-tight-margin': '8px',
   'header-tight-button': '26px',
   'header-dir-min': '48px',
+  // The least of the folder in the narrowest header: its glyph, the gap and two letters.
+  'header-dir-least': '36px',
   'header-button-size': '28px',
   // The widest the Report Issue dialog gets (ours).
   'rpt-width': '560px',

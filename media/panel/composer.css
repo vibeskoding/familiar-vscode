@@ -555,8 +555,36 @@ body.vscode-high-contrast .cmp-box {
 .cmp-pop[data-kind="small"] {
   inset-inline: auto;
   inset-inline-end: 0;
-  width: var(--familiar-cmp-pop-small);
-  padding: var(--familiar-cmp-pad-x);
+  width: min(var(--familiar-cmp-pop-small), 100%);
+  padding: var(--familiar-cmp-pop-gap) 0;
+}
+
+/* The More options menu holds what a narrow footer has no room for, so nothing in it is cut: a long label wraps and the value is a small line under it. */
+.cmp-pop[data-kind="small"] .cmp-row {
+  height: auto;
+  min-height: var(--familiar-cmp-row-height);
+  align-content: center;
+  padding-block: var(--familiar-ui-row-pad-y);
+}
+
+.cmp-pop[data-kind="small"] .cmp-row > :first-child {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+.cmp-pop[data-kind="small"] .cmp-row > .cmp-row-label {
+  grid-area: 1 / 3 / 2 / 6;
+  white-space: normal;
+}
+
+.cmp-pop[data-kind="small"] .cmp-row > .cmp-row-value {
+  grid-area: 2 / 3 / 3 / 6;
+  justify-content: flex-start;
+  line-height: var(--familiar-ui-small-line);
+}
+
+.cmp-pop[data-kind="small"] .cmp-row::before,
+.cmp-pop[data-kind="small"] .cmp-row::after {
+  content: none;
 }
 
 .cmp-pop[data-kind="ctx"] {

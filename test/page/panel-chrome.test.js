@@ -127,6 +127,77 @@ for (const width of [280, 320, 400]) {
   }));
 }
 
+for (const width of [220, 240, 260, 280, 300, 320]) {
+  test(`${width} px: no two things of the full header lie over each other, every button is in the panel, and what goes goes in order`, { skip }, () => withPage([width, 500], async (page) => {
+    await fillHeader(page);
+    await showButtons(page);
+    const row = await page.evaluate(`['dir', 'gt-wt', 'gt-branch', 'pill', 'gt-pr', 'todo', 'decisions', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button'].map((id) => document.getElementById(id)).filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); const glyph = n.querySelector('svg'); const g = glyph && glyph.getClientRects().length ? glyph.getBoundingClientRect() : r; return { id: n.id, left: Math.min(r.left, g.left), right: Math.max(r.right, g.right) }; })`);
+    const table = JSON.stringify(row);
+    for (let i = 1; i < row.length; i += 1) assert.ok(row[i].left >= row[i - 1].right - 0.5, `${row[i - 1].id} and ${row[i].id}: ${table}`);
+    assert.ok(row[0].left >= 0 && row.at(-1).right <= width + 0.5, table);
+    const shown = new Set(row.map((r) => r.id));
+    for (const id of ['todo', 'decisions', 'bookmark', 'history', 'approvals', 'new-chat', 'session-menu-button']) assert.ok(shown.has(id), `${id} stays: ${table}`);
+    if (shown.has('gt-branch')) assert.ok(shown.has('dir'), `the branch goes before the folder: ${table}`);
+    if (shown.has('dir')) assert.ok(shown.has('pill'), `the diff goes last: ${table}`);
+  }));
+}
+
+for (const width of [240, 320, 600]) {
+  test(`${width} px: the header stays in place under the Bookmarks pane, so a second click at the same point closes it`, { skip }, () => withPage([width, 500], async (page) => {
+    await fillHeader(page);
+    await showButtons(page);
+    const at = await press(page, '#bookmark');
+    assert.ok(await box(page, '#pane'), 'the pane opened');
+    assert.ok(Math.abs((await box(page, '#bookmark')).left - at.left) <= 0.5, 'the button did not move');
+    await mouseClick(page, at.left + at.width / 2, at.top + at.height / 2);
+    assert.equal(await box(page, '#pane'), null, 'the pane closed');
+    assert.equal(await box(page, '#history-pop'), null, 'and nothing else opened');
+  }));
+}
+
+// ---------- the narrow footer ----------
+
+const CROWDED = { working: true, agents: 12, tasks: 2, mode: 'acceptEdits', modes: ['default', 'acceptEdits'], modeNext: 'default', tokens: { used: 90000, limit: 100000 }, clock: { visible: true, state: 'warm', minutes: 42, ttl: '1h' } };
+const typeText = (page, value) => page.evaluate(`(() => { const t = document.getElementById('cmp-text'); t.value = ${JSON.stringify(value)}; t.dispatchEvent(new Event('input', { bubbles: true })); })(), true`);
+
+for (const width of [220, 240, 260, 280, 300]) {
+  test(`${width} px: a crowded footer stays in its box; what has no room is in a More options menu that is in the box's width and cuts no label`, { skip }, () => withPage([width, 600, { session: CROWDED }], async (page) => {
+    await typeText(page, 'hello');
+    await page.frames();
+    const edge = await box(page, '#cmp-box');
+    const items = await page.evaluate("[...document.getElementById('cmp-footer').children].filter((c) => c.getClientRects().length && c.className !== 'cmp-spacer').map((c) => { const r = c.getBoundingClientRect(); return { id: c.id, left: r.left, right: r.right }; })");
+    for (const item of items) assert.ok(item.left >= edge.left && item.right <= edge.right, `${item.id} is in the box: ${JSON.stringify({ edge, items })}`);
+    const shown = items.map((i) => i.id);
+    for (const id of ['cmp-add', 'cmp-more', 'cmp-queue', 'cmp-stop']) assert.ok(shown.includes(id), `${id} stays`);
+    await press(page, '#cmp-more');
+    const pop = await box(page, '#cmp-pop');
+    assert.ok(pop.left >= edge.left - 0.5 && pop.right <= edge.right + 0.5, `the menu ${pop.left} to ${pop.right} is over the box ${edge.left} to ${edge.right}`);
+    const rows = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].map((r) => ({ id: r.id.slice('cmp-opt-more-'.length), cut: [...r.querySelectorAll('.cmp-row-label, .cmp-row-value')].some((n) => n.scrollWidth > n.clientWidth) }))");
+    assert.deepEqual(rows.filter((r) => r.cut), [], 'no label or value is cut');
+    const names = rows.map((r) => r.id);
+    for (const [chip, row] of [['cmp-clock', 'clock'], ['cmp-agents', 'agents'], ['cmp-tasks', 'tasks'], ['cmp-mode', 'mode'], ['cmp-model', 'model'], ['cmp-ring', 'ring'], ['cmp-cmds', 'cmds']]) {
+      assert.ok(shown.includes(chip) || names.includes(row), `${chip} shows or is in the menu: ${JSON.stringify({ shown, names })}`);
+    }
+  }));
+}
+
+test('220 px: Mode and the agents open from the More options menu, and the controls come back when the panel is wide again', { skip }, () => withPage([220, 600, { session: CROWDED }], async (page) => {
+  const sent = [];
+  page.onMessage = (m) => sent.push(m);
+  await typeText(page, 'hello');
+  await page.frames();
+  await press(page, '#cmp-more');
+  await page.evaluate("document.getElementById('cmp-opt-more-mode').click(), true");
+  assert.equal(await page.evaluate("document.getElementById('cmp-pop').dataset.kind"), 'mode');
+  await press(page, '#cmp-more');
+  await page.evaluate("document.getElementById('cmp-opt-more-agents').click(), true");
+  await page.frames();
+  assert.deepEqual(sent.filter((m) => m.type === 'composer.command').map((m) => [m.id, m.text]), [['agents', undefined]]);
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 600, deviceScaleFactor: 1, mobile: false });
+  await page.waitFor("document.getElementById('cmp-more').hidden", { what: 'the wide footer' });
+  for (const id of ['#cmp-mode', '#cmp-agents', '#cmp-tasks', '#cmp-clock']) assert.ok(await box(page, id), `${id} is back`);
+}));
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

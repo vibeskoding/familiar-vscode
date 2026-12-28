@@ -336,11 +336,14 @@ body:has(#cmp-box[data-drop="true"]) {
   margin-inline: auto;
 }
 
-/* Pane open: the header spans the whole panel, title 11 from the left, last glyph centre 28 from the right (LC-025). */
-.panel[data-pane="open"] .header-inner {
-  width: 100%;
-  padding-inline-start: var(--familiar-header-title-inset-wide);
-  padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+/* Pane open beside the chat (640 px and up, as the pane's own rule): the header spans the whole panel, title 11 from the left, last glyph centre 28 from
+   the right (LC-025). On a narrower panel the pane lies over the chat and the header keeps its place, so a second click on Bookmarks closes the pane. */
+@media (min-width: 640px) {
+  .panel[data-pane="open"] .header-inner {
+    width: 100%;
+    padding-inline-start: var(--familiar-header-title-inset-wide);
+    padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+  }
 }
 
 .title {
@@ -405,8 +408,10 @@ body:has(#cmp-box[data-drop="true"]) {
   margin-inline-end: calc(var(--familiar-header-glyph-inset-column) - var(--familiar-header-button-size) / 2);
 }
 
-.panel[data-pane="open"] .actions {
-  margin-inline-end: 0;
+@media (min-width: 640px) {
+  .panel[data-pane="open"] .actions {
+    margin-inline-end: 0;
+  }
 }
 
 /* Scoped to the header: transcript.css loads later and sizes its own .icon-button at the action pitch, which made these 25 wide at a 27 pitch. */
@@ -1524,10 +1529,14 @@ button.gtag:hover {
 }
 
 /* The narrow header (composer.js, layoutHeader): the pull request goes first, then the worktree; then, only when the row still runs over, a tighter margin,
-   buttons and pill, and the branch as its glyph. */
+   buttons and pill, and the branch as its glyph; at last the branch, the folder's name, the folder and the diff go, in that order. */
 .header[data-nopr] #gt-pr,
 .header[data-nowt] #gt-wt,
-.header[data-glyph] #gt-branch .gtag-text {
+.header[data-glyph] #gt-branch .gtag-text,
+.header[data-nobranch] #gt-branch,
+.header[data-noname] .dir-name,
+.header[data-nodir] .dir,
+.header[data-nodiff] .pill {
   display: none;
 }
 
@@ -1561,6 +1570,11 @@ button.gtag:hover {
 }
 
 .header[data-glyph] .dir {
+  min-width: var(--familiar-header-dir-least);
+}
+
+.header[data-noname] .dir {
+  flex: none;
   min-width: 0;
 }
 

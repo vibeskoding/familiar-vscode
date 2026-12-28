@@ -11,6 +11,8 @@ changes. The terms and accepted risks are those of 2.1.0 (owner's answer "A" of 
 below, all but the first accepted by Claude Code on that auto basis and not by the owner. This record covers 2.3.0 only.
 What changed since 2.2.0: the sidebar highlights the active session, and Rename Session works in every state (it types /rename, or appends a title record
 to a saved transcript). No key-route file changed since the commit the 2.2.0 record named (efea3391).
+Security review by a separate reviewer, 2026-12-29: GO for 2b1d2d57..9c5e28f3 (src and package.json, static), no High or Medium finding; four Low findings
+are kept for the next version.
 The tests run for this release are those of the changed and related code only (owner, 2026-12-25).
 
 B5 dialog signatures: accepted for CLI 2.1.348 and 2.1.357, including the diff-pane cut (a key needs the pane's border on every row beside it).

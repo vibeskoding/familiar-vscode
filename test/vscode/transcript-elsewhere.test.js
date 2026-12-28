@@ -76,6 +76,22 @@ test('Remove clicked after the chat got its first message removes nothing', asyn
   }
 });
 
+test('the diffs of a chat are read from the transcript where it is', async () => {
+  const t = window();
+  try {
+    const { PanelDiffs } = require('../../src/vscode/panel-diffs');
+    const dir = t.dir('tree');
+    t.write(dir, sid(1));
+    const diffs = new PanelDiffs({ trustOf: () => undefined, configDir: () => t.run.configDir });
+    const entry = (n) => ({ state: { sessionId: sid(n), cwd: FOLDER } });
+    assert.equal(await diffs.transcriptFile(entry(1)), t.transcriptIn(dir, sid(1)));
+    assert.ok(await diffs.planOf(entry(1)));
+    assert.equal(await diffs.planOf(entry(2)), undefined);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('search reads the transcript where it is', () => {
   const t = window();
   try {

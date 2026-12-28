@@ -1958,14 +1958,8 @@ body.vscode-high-contrast .dgs-card {
   cursor: default;
 }
 
-.rw-choice input {
-  width: var(--familiar-ui-check);
-  height: var(--familiar-ui-check);
-  margin: 0;
-  accent-color: var(--familiar-cv-info);
+/* The whole row is dim already. */
+.rw-body .rw-choice.off > input {
+  opacity: 1;
 }
 
-.rw-choice input:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-  outline-offset: var(--familiar-focus-width);
-}

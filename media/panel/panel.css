@@ -87,6 +87,66 @@ html {
   outline-offset: 0;
 }
 
+/* Check box and radio (section 4): 16 x 16 in the theme's checkbox colours. The browser draws its own in the page's colour scheme, which Visual Studio
+   Code leaves unset, so in a dark theme they were white. A view sets only its margin, or its size. */
+input:where([type="checkbox"], [type="radio"]) {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-ui-check);
+  height: var(--familiar-ui-check);
+  margin: 0;
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--familiar-ui-check-border);
+  border-radius: var(--familiar-ui-control-radius);
+  background: var(--familiar-ui-check-bg);
+  color: var(--familiar-ui-check-fg);
+}
+
+input:where([type="radio"]) {
+  border-radius: 50%;
+}
+
+input:where([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--familiar-ui-check-on-border);
+}
+
+/* The mark: a check, or the dot of a radio. It is there unseen when nothing is chosen, so a check never moves the box off its line. */
+input:where([type="checkbox"], [type="radio"])::before {
+  content: "";
+  width: calc(var(--familiar-ui-check) / 2);
+  aspect-ratio: 1;
+  clip-path: polygon(12% 48%, 0 62%, 40% 98%, 100% 18%, 86% 6%, 38% 72%);
+}
+
+input:where([type="radio"])::before {
+  border-radius: 50%;
+  clip-path: none;
+}
+
+input:where([type="checkbox"], [type="radio"]):checked::before {
+  background: currentColor;
+}
+
+/* The boxes of a task list in a reply can never be pressed: they are its text, not a control that is off. */
+input:where([type="checkbox"], [type="radio"]):disabled:not(.task-box) {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+input:where([type="checkbox"], [type="radio"]):focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+@media (forced-colors: active) {
+  input:where([type="checkbox"], [type="radio"]):checked::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
 /* Text button (section 4): 26 high, padding 0 12, radius 4, Body text, a 1 px edge; the theme's secondary button, or with .ui-btn-primary its
    primary one (the edge in the fill colour). A view keeps only its focus ring and its own width. */
 .ui-btn {
@@ -1832,12 +1892,6 @@ textarea.rpt-mono {
   margin: var(--familiar-ui-space-m) var(--familiar-ui-space-l) 0;
 }
 
-.rpt-check input {
-  width: var(--familiar-ui-check);
-  height: var(--familiar-ui-check);
-  margin: 0;
-}
-
 .rpt-images {
   margin: 0;
   padding: 0;
@@ -1890,8 +1944,7 @@ textarea.rpt-mono {
 /* Buttons of the standard: 26 high, 12 at the sides, 4 radius, a 1 px edge; the primary is filled and edged in its own colour. */
 .rpt-btn:focus-visible,
 .rpt-input:focus-visible,
-.rpt-preview:focus-visible,
-.rpt-check input:focus-visible {
+.rpt-preview:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: 0;
 }

@@ -462,6 +462,11 @@ const COLOURS = Object.freeze({
   // The edge of a secondary button: the widget edge, as the Report Issue and Bookmarks buttons drew it.
   'ui-btn-border': 'var(--vscode-editorWidget-border)',
   'ui-btn-primary-bg': 'var(--vscode-button-background)',
+  // The one check box and radio (section 4), the theme's own; a checked one takes the stronger edge.
+  'ui-check-bg': 'var(--vscode-checkbox-background)',
+  'ui-check-fg': 'var(--vscode-checkbox-foreground, var(--vscode-foreground))',
+  'ui-check-border': 'var(--vscode-checkbox-border, var(--vscode-widget-border))',
+  'ui-check-on-border': 'var(--vscode-checkbox-selectBorder, var(--vscode-checkbox-border))',
   'ui-btn-primary-fg': 'var(--vscode-button-foreground)',
   'ui-btn-primary-hover': 'var(--vscode-button-hoverBackground)',
   'rpt-contrast': 'var(--vscode-contrastBorder, var(--vscode-button-background))',

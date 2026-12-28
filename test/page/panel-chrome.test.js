@@ -279,6 +279,41 @@ test('an answered request opened in the approvals popup is whole: only the popup
   assert.deepEqual(await scrollers(page, '#crd-log'), ['crd-log']);
 }));
 
+// ---------- check boxes and radios ----------
+
+const CHECK_VARS = { '--vscode-checkbox-background': '#313131', '--vscode-checkbox-border': '#3c3c3c', '--vscode-checkbox-foreground': '#cccccc', '--vscode-checkbox-selectBorder': '#dddddd' };
+const QUESTION = { kind: 'question', toolName: 'AskUserQuestion', title: 'A question', input: '', options: [], questions: [{ question: 'Which?', multi: false, options: [{ label: 'One' }, { label: 'Two' }] }, { question: 'What?', multi: true, options: [{ label: 'Three' }, { label: 'Four' }] }] };
+
+test('every radio and check box draws in the theme\'s checkbox colours, 16 px, and a choice changes its mark and not its place', { skip }, () => withPage([600, 800, { vars: CHECK_VARS }], async (page) => {
+  await page.post({ type: 'card.init', notice: 'none' });
+  await page.post({ type: 'card.upsert', card: card(1, QUESTION) });
+  await say(page, 'report.enabled', { on: true });
+  await say(page, 'report.show', {});
+  await page.frames();
+  // A task list of a reply, as markdown.js writes it.
+  await page.evaluate(`(() => { const d = document.createElement('div'); d.className = 'md'; d.innerHTML = '<ul><li class="task"><input type="checkbox" class="task-box" disabled checked>a</li><li class="task"><input type="checkbox" class="task-box" disabled>b</li></ul>'; document.getElementById('tx-rows').append(d); return true; })()`);
+  const read = () => page.evaluate(`[...document.querySelectorAll('input[type=radio], input[type=checkbox]')].map((n) => { const s = getComputedStyle(n); const m = getComputedStyle(n, '::before'); const r = n.getBoundingClientRect(); return { type: n.type, task: n.className === 'task-box', checked: n.checked, native: s.appearance, fill: s.backgroundColor, edge: s.borderTopColor, round: s.borderTopLeftRadius, size: r.width, left: r.left, top: r.top, mark: m.backgroundColor }; })`);
+  const before = await read();
+  assert.equal(before.filter((c) => c.type === 'radio').length, 2, 'the question');
+  assert.ok(before.filter((c) => c.type === 'checkbox').length >= 6, 'the question, the task list and Report Issue');
+  await page.evaluate("[...document.querySelectorAll('.crd-choice input')].filter((n, i) => i === 0 || i === 2).forEach((n) => n.click()), true");
+  const after = await read();
+  assert.deepEqual(after.filter((c) => !c.task).slice(0, 4).map((c) => c.checked), [true, false, true, false]);
+  after.forEach((c, i) => {
+    const what = JSON.stringify(c);
+    assert.equal(c.native, 'none', what);
+    assert.equal(c.fill, 'rgb(49, 49, 49)', what);
+    assert.equal(c.edge, c.checked ? 'rgb(221, 221, 221)' : 'rgb(60, 60, 60)', what);
+    assert.equal(c.mark, c.checked ? 'rgb(204, 204, 204)' : 'rgba(0, 0, 0, 0)', what);
+    assert.equal(c.round, c.type === 'radio' ? '50%' : '4px', what);
+    if (!c.task && c.size) assert.equal(c.size, 16, what);
+    assert.deepEqual([c.left, c.top], [before[i].left, before[i].top], what);
+  });
+  const [done, open_] = after.filter((c) => c.task);
+  const lines = await page.evaluate("[...document.querySelectorAll('li.task')].map((n) => n.getBoundingClientRect().top)");
+  assert.ok(Math.abs((done.top - lines[0]) - (open_.top - lines[1])) <= 0.5, 'a done and an open task box sit alike on their line');
+}));
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

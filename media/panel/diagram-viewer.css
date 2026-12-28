@@ -36,6 +36,65 @@ html {
   background: var(--familiar-scrollbar-thumb-active);
 }
 
+/* Check box and radio (section 4): the block of panel.css. */
+input:where([type="checkbox"], [type="radio"]) {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-ui-check);
+  height: var(--familiar-ui-check);
+  margin: 0;
+  border: var(--familiar-divider-width) solid;
+  border-color: var(--familiar-ui-check-border);
+  border-radius: var(--familiar-ui-control-radius);
+  background: var(--familiar-ui-check-bg);
+  color: var(--familiar-ui-check-fg);
+}
+
+input:where([type="radio"]) {
+  border-radius: 50%;
+}
+
+input:where([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--familiar-ui-check-on-border);
+}
+
+/* The mark: a check, or the dot of a radio. It is there unseen when nothing is chosen, so a check never moves the box off its line. */
+input:where([type="checkbox"], [type="radio"])::before {
+  content: "";
+  width: calc(var(--familiar-ui-check) / 2);
+  aspect-ratio: 1;
+  clip-path: polygon(12% 48%, 0 62%, 40% 98%, 100% 18%, 86% 6%, 38% 72%);
+}
+
+input:where([type="radio"])::before {
+  border-radius: 50%;
+  clip-path: none;
+}
+
+input:where([type="checkbox"], [type="radio"]):checked::before {
+  background: currentColor;
+}
+
+/* The boxes of a task list in a reply can never be pressed: they are its text, not a control that is off. */
+input:where([type="checkbox"], [type="radio"]):disabled:not(.task-box) {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+input:where([type="checkbox"], [type="radio"]):focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+@media (forced-colors: active) {
+  input:where([type="checkbox"], [type="radio"]):checked::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
 html,
 body.dgv {
   height: 100%;

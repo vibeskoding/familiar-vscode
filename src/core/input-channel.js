@@ -506,7 +506,7 @@ class InputChannel {
       };
       // The transcript is read before the row, so nothing slow lies between the last look at the prompt and the write.
       const typedAt = ticket && ticket.item.typedAt;
-      const clears = got.row.state !== 'working' || this.stopped.has(sessionId);
+      const clears = !turnRunning(got.row) || this.stopped.has(sessionId);
       const records = clears || typedAt !== undefined ? await this.records(sessionId) : [];
       const left = clears ? this.leftInBox(sessionId, records) : undefined;
       // The row read before the settle may be old: read it again before anything is written.
@@ -589,7 +589,8 @@ class InputChannel {
   }
 
   async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, left }, put) {
-    const queued = row.state === 'working';
+    // Background agents that go on after the turn do not count: the CLI is at its prompt and takes the message at once.
+    const queued = turnRunning(row);
     // Seen meanwhile, in the copy an earlier try typed: a second one would enter it twice.
     const alreadySeen = () => Boolean(clientId) && !this.delivery.get(clientId);
     if (alreadySeen()) return { status: 'sent' };

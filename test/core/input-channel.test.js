@@ -2049,3 +2049,16 @@ test('a first try that typed nothing is not taken for sent because another messa
   assert.deepEqual(log.writes, [paste('ok')]);
   channel.dispose();
 });
+
+test('a Stop before the first token while background agents run: the box is cleared, and the next message is typed as at an idle prompt', async () => {
+  const { channel, log, world } = setup();
+  await channel.send(SID, 'one\ntwo');
+  Object.assign(world.row, { state: 'working', row: { state: 'working', status: 'busy' } });
+  world.onEsc = () => { world.row.row = { state: 'done', status: 'busy' }; };
+  assert.equal(await channel.stop(SID), 'stopped');
+  log.writes.length = 0;
+  assert.equal((await channel.send(SID, 'again', { clientId: 'm2' })).status, 'sent');
+  assert.deepEqual(log.writes, [frames.clearFrame('one\ntwo'), paste('again')]);
+  assert.ok(!log.deliveries.some(([id, state]) => id === 'm2' && state === 'queued'));
+  channel.dispose();
+});

@@ -54,6 +54,21 @@ function backgroundArgs(s, name, prompt) {
  * Open goes to the Familiar panel. Open in Terminal and everything that hands a session to the chat panel of the Claude Code
  * extension (or takes it back from there) run only while their setting is on (switches.js), checked on every use.
  */
+/**
+ * The chat tabs titled like session `s`, and whether that names one tab for sure: exactly one carries the title and no other chat of this window's
+ * panel (`rows`, a listing) has the same name. A title is all a tab tells about its session. O(tabs + rows).
+ */
+function tabsTitled(s, rows) {
+  const tabs = s.name ? chatTabs().filter((t) => t.label === s.name) : [];
+  return { tabs, sure: tabs.length === 1 && !model.panelChatWithLabel(rows.filter((r) => r.inPanel), s.name, s.sessionId) };
+}
+
+/** Where a tab is, for a choice between tabs of one title. */
+function placeOf(tab) {
+  const group = vscode.window.tabGroups.all.find((g) => g.tabs.includes(tab));
+  return group ? `Editor group ${group.viewColumn}, tab ${group.tabs.indexOf(tab) + 1}` : '';
+}
+
 class Handoff {
   constructor(deps) {
     this.deps = deps;
@@ -75,6 +90,15 @@ class Handoff {
   async closeOwnTab(tab) {
     this.suppressed.set(tab.label, Date.now() + SUPPRESS_MS);
     await vscode.window.tabGroups.close(tab);
+  }
+
+  /** The Claude Code chat tab of `s`: `undefined` when none has its title, `null` when more than one chat could be meant and the user picked none. */
+  async tabOf(s) {
+    const { tabs, sure } = tabsTitled(s, (this.deps.data && this.deps.data.sessions) || []);
+    if (sure || !tabs.length) return tabs[0];
+    const items = tabs.map((tab) => ({ label: text.cleanDisplay(tab.label), description: placeOf(tab), tab }));
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'More than one chat has this title: which tab is it?' });
+    return chosen ? chosen.tab : null;
   }
 
   closedByUs(tab) {
@@ -281,7 +305,7 @@ class Handoff {
     const rows = listed.length ? listed : [s];
     const here = rows.find((r) => r.inPanel);
     if (here) {
-      const tab = chatTabs().find((t) => t.label === here.name);
+      const tab = await this.tabOf(here);
       if (tab) await focusTab(tab);
       return true;
     }
@@ -637,7 +661,8 @@ class Handoff {
   async sendToBackground(s) {
     if (switches.refuseIfOff(switches.OFFICIAL_PANEL)) return;
     if (!requireTrust('Send to Background')) return;
-    const tab = chatTabs().find((t) => t.label === s.name);
+    const tab = await this.tabOf(s);
+    if (tab === null) return;
     const wasBusy = s.status === 'busy';
     if (tab) await this.closeOwnTab(tab);
     if (!await host.waitForExit(s.pid, EXIT_TIMEOUT_MS)) {
@@ -648,4 +673,4 @@ class Handoff {
   }
 }
 
-module.exports = { Handoff, backgroundArgs, panelRefused, RESUME_PROMPT, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };
+module.exports = { Handoff, tabsTitled, backgroundArgs, panelRefused, RESUME_PROMPT, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };

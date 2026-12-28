@@ -32,6 +32,7 @@ Much less battery and CPU use, the session you are in marked with the list's own
 
 ### Fixed
 
+- Chat panel: a click in the `/` menu, the `@` list, a picker, History or the approvals popup is no longer lost, and no longer lands on another row, when the popup gets new rows at that moment. The rows stay still under the pointer and the new ones show once it leaves.
 - Approval cards: a plan longer than 64 KiB, or a question that long, can be approved or answered from its card. Before, the card said Not sent, and Retry said the same.
 - Approval cards on a Mac whose `date` command knows no nanoseconds: a card closes when you answered the request in the terminal; before it stayed open.
 - Approval cards: after `/clear` in an open chat tab, a card that was open can still be answered, and the approvals button no longer says that the session is not watched.

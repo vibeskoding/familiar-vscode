@@ -100,3 +100,16 @@ test('a panel that gets shorter keeps the end of the chat in view; a reader who 
     assert.deepEqual([(await view()).top, (await view()).jump], [200, true], 'the reading position is kept');
   });
 });
+
+test('a word or an address longer than the line wraps in every kind of text; a word in a table stays whole', { skip }, async () => {
+  const word = 'abcdefghij'.repeat(10);
+  await on(reply(`${word}\n\n## ${word}\n\n**${word}** and *${word}*\n\n- ${word}\n\n> ${word}\n\n| a | b |\n|---|---|\n| Verification | authentication |`), { width: 320, name: 'long-words' }, async (page) => {
+    const m = await page.evaluate(`(() => {
+      const md = document.querySelector('.md');
+      const over = [...md.querySelectorAll('p, h2, strong, em, li, blockquote')].filter((e) => { const r = document.createRange(); r.selectNodeContents(e); return [...r.getClientRects()].some((x) => x.right > md.getBoundingClientRect().right + 0.5); }).map((e) => e.localName);
+      const lines = [...md.querySelectorAll('td')].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; });
+      return { over, lines, page: document.documentElement.scrollWidth <= window.innerWidth };
+    })()`);
+    assert.deepEqual(m, { over: [], lines: [1, 1], page: true });
+  });
+});

@@ -863,11 +863,18 @@ code.inline {
   padding-inline-end: var(--familiar-tx-inline-chip-pad-x);
 }
 
-/* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
+/* A word longer than the line breaks inside the column at every width, wherever it stands; a table keeps its words whole and scrolls instead. */
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md :is(.table, .data-view) {
+  overflow-wrap: normal;
+}
+
 .md li,
 .md blockquote {
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .md pre {

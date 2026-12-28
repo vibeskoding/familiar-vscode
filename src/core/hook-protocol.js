@@ -13,14 +13,19 @@ const ids = require('./ids');
 const permissionRules = require('./permission-rules');
 
 const PROTOCOL = 1;
+/** See LIMITS.REQUEST_BYTES. */
+const REQUEST_BYTES = 64 * 1024 * 1024;
 const LIMITS = Object.freeze({
   /**
    * The most one request file may hold. A tool input is text the model wrote, so it is bounded by the context window; this bound only keeps a
    * runaway file from filling the host's memory (the file is read whole to parse it). A request below it is always answerable in a card.
    */
-  REQUEST_BYTES: 64 * 1024 * 1024,
-  /** A decision file the hook would print. */
-  DECISION_BYTES: 64 * 1024,
+  REQUEST_BYTES,
+  /**
+   * The decision text the hook would print. An approved plan and an answered question repeat the whole tool input (the CLI needs `updatedInput` for
+   * both tools), so this is the request bound plus room for the answer around it. media/hook/familiar-hook.js has the same number.
+   */
+  DECISION_BYTES: REQUEST_BYTES + 1024 * 1024,
   /** One line of events.jsonl, and the most that one scan reads from the file. */
   EVENT_LINE_CHARS: 2048,
   EVENTS_SCAN_BYTES: 1024 * 1024,

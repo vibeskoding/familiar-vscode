@@ -62,6 +62,7 @@ function runHook(program, kind, { spool, key = KEYS.publicKey, wait, patience, a
     if (program.name === 'node' && spool !== undefined) args.push(key === null ? '' : key, ...(wait !== undefined || ack !== undefined ? [String(wait === undefined ? 600 : wait)] : []), ...(patience !== undefined || ack !== undefined ? [String(patience === undefined ? 600 : patience)] : []), ...(ack !== undefined ? [String(ack)] : []));
     const child = spawn(program.command, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: limitMs, killSignal: 'SIGKILL' });
     let stdout = '';
+    child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.on('error', reject);
     child.on('close', (code, signal) => resolve({ code, signal, stdout, ms: Date.now() - started, child }));

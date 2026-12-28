@@ -1004,6 +1004,12 @@ hookTest('large and raw cards (AR-6): Deny works at once, Allow is refused until
   await sim.send('card.answer', { id: bigPlan, choice: 'revise' });
   assert.equal(sim.dec(bigPlan).behavior, 'deny');
 
+  const readPlan = await sim.request('ExitPlanMode', { plan: `1. b\n${'p'.repeat(300 * 1024)}` });
+  await sim.send('card.open', { id: readPlan });
+  await sim.send('card.answer', { id: readPlan, choice: 'approve' });
+  assert.equal(sim.last(readPlan).state, 'sending', 'a long plan that was read is approved');
+  assert.equal(sim.dec(readPlan).updatedInput.plan.length, 300 * 1024 + 5);
+
   const raw = await sim.request('AskUserQuestion', { questions: 'not a list' });
   assert.deepEqual(sim.last(raw).options.map((o) => o.key), ['no', 'tell']);
   await sim.send('card.answer', { id: raw, choice: 'once' });

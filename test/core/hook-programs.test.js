@@ -126,6 +126,17 @@ test('a signed decision is printed once, the request is removed, and both ends a
   assert.ok(log.every((e) => e.ev === 'PermissionRequest' && e.pid > 0));
 });
 
+test('a plan far over 64 KiB is approved: the hook prints the whole signed decision', async () => {
+  const plan = 'p\u00e9'.repeat(100000);
+  const { run, spool } = await answered({ stdin: fx.payload({ tool_name: 'ExitPlanMode', tool_input: { plan } }) }, async (id, dir) => {
+    const request = hook.parseRequest(fs.readFileSync(path.join(dir, 'req', `${id}.json`), 'utf8'));
+    assert.equal(await fx.answerOf(dir, id, hook.buildDecision('plan', request, { choice: 'approve' })), 'written');
+  });
+  assert.equal(run.code, 0);
+  assert.equal(JSON.parse(run.stdout).hookSpecificOutput.decision.updatedInput.plan, plan);
+  assert.equal(fx.events(spool).at(-1).reason, 'decided');
+});
+
 test('SECURITY: a decision the session itself wrote is never printed (unsigned, wrong key, another request, other request bytes, edited after signing, bad signature line)', async () => {
   const attacker = spoolAuth.signerOf(spoolAuth.generateKeys());
   const other = spoolAuth.digestOf(Buffer.from('{"some":"other request"}'));

@@ -44,7 +44,7 @@ const watchAllSessions = require('./watch-all');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { contextText } = require('../core/link-copy');
-const { SessionRenames } = require('../core/session-rename');
+const { SessionRenames } = require('./renaming');
 const { locateTranscript } = require('../core/panel-follow');
 const { handleRequest } = require('./requests');
 const { NeedsNotice } = require('./needs-notice');
@@ -160,7 +160,7 @@ function activate(context) {
   let first = true;
   let heartbeatReady = false;
 
-  // Renames the CLI does not show yet (core/session-rename.js): kept in global state, tried again when their session changes.
+  // Renames the CLI does not show yet (renaming.js): kept in global state, tried again when their session changes.
   const renames = new SessionRenames({
     memento: context.globalState,
     rows: async (sessionId) => (await agents.list({ maxAgeMs: 0 })).filter((r) => r.sessionId === sessionId),
@@ -839,7 +839,7 @@ function activate(context) {
     return true;
   };
 
-  /** Rename in every state: the chat panel's own rename for an open tab, else core/session-rename.js picks the way that fits the session now. */
+  /** Rename in every state: the chat panel's own rename for an open tab, else renaming.js picks the way that fits the session now. */
   const rename = async (arg) => {
     if (!requireTrust('Rename')) return;
     const s = await pick(arg, (x) => x.sessionId);

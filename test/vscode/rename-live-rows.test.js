@@ -1,6 +1,6 @@
 'use strict';
 // The Rename command in every state of a session: nothing is refused, a running job is never stopped or woken, and only a rename the state allows is run
-// (core/session-rename.js). The fake `claude` answers the listing; what would be typed into a job is recorded at the input channel's door.
+// (vscode/renaming.js). The fake `claude` answers the listing; what would be typed into a job is recorded at the input channel's door.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

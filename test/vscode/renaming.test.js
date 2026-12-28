@@ -1,11 +1,11 @@
 'use strict';
-// Rename in every state (core/session-rename.js): which route each state takes, what is typed or appended, and that a name that cannot be applied yet is
+// Rename in every state (vscode/renaming.js): which route each state takes, what is typed or appended, and that a name that cannot be applied yet is
 // shown, survives a reload and is applied once by itself. Synthetic rows, transcripts under .cache; no CLI and nothing of the real ~/.claude.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { SessionRenames, routeOf, writeTitle, currentTitle } = require('../../src/core/session-rename');
+const { SessionRenames, routeOf, writeTitle, currentTitle } = require('../../src/vscode/renaming');
 
 const SID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e01';
 const job = (over = {}) => ({ kind: 'background', id: 'ab12cd01', sessionId: SID, name: 'Old', state: 'done', status: 'idle', pid: 4242, ...over });

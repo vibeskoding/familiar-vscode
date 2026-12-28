@@ -1,5 +1,5 @@
 'use strict';
-// Rename a session in every state (no `vscode` import; owner, 2026-12-28: a rename is never refused). Routes, each measured on CLI 2.1.357:
+// Rename a session in every state (no `vscode` import: what it needs of the editor is passed in; owner, 2026-12-28: a rename is never refused). Routes, each measured on CLI 2.1.357:
 //   type  a background job with a process that waits for nothing: `/rename <name>` typed into it (runs at once, mid-turn too; job, listing and transcript follow)
 //   wake  a background job without a process: the CLI's `--resume <id> --bg -- "/rename <name>"`
 //   write no job and no process: `custom-title` and `agent-name` appended to the transcript, the records `/rename` itself writes and the Agent SDK's
@@ -9,11 +9,11 @@
 //   defer a card or dialog waits, or the job cannot be woken now: nothing is written; applied when the state allows
 // Until the CLI shows the name it is kept in global state and laid over the listed rows, so a reload loses nothing.
 const fs = require('fs');
-const host = require('./host');
-const ids = require('./ids');
-const model = require('./model');
-const text = require('./text');
-const { titlesFromChunk } = require('./projects');
+const host = require('../core/host');
+const ids = require('../core/ids');
+const model = require('../core/model');
+const text = require('../core/text');
+const { titlesFromChunk } = require('../core/projects');
 
 const KEY_PREFIX = 'familiar.rename.';
 /** How much of a transcript's end is read for its current title. */

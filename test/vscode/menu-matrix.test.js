@@ -75,7 +75,7 @@ function expectedAdded(value) {
   // Open covers an archived row too (Open in Familiar Panel is gone); Add and Manage Directory are on every row with a running process.
   const dirs = /\.bg\.running|^archived\.running$/.test(value) ? DIRS : [];
   if (value === 'archived') return [DELETE, OPEN];
-  // A chat of another window is renamed too: its title is written to the transcript (core/session-rename.js).
+  // A chat of another window is renamed too: its title is written to the transcript (vscode/renaming.js).
   if (/^(active|projects|background)\.panelOther$/.test(value)) return [RENAME];
   if (value === 'archived.running') return [DELETE, KILL, STOP, OPEN, ...dirs];
   if (/^folderGroup\.archived.*\.running$/.test(value)) return [ALL_KILL, ALL_STOP];

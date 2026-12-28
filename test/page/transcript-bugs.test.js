@@ -113,3 +113,22 @@ test('a word or an address longer than the line wraps in every kind of text; a w
     assert.deepEqual(m, { over: [], lines: [1, 1], page: true });
   });
 });
+
+test('links are text: no gap after a footnote number, and a long address wraps with its arrow and the next word on its last line', { skip }, async () => {
+  const url = `https://example.test/${'segment/'.repeat(14)}end`;
+  await on(reply(`One[^1]two words.\n\nRead ${url} then go on.\n\n[^1]: The note.`), { width: 420, name: 'links' }, async (page) => {
+    const m = await page.evaluate(`(() => {
+      const box = (node, from, to) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); return [...r.getClientRects()].pop(); };
+      const ref = document.querySelector('.fn-ref');
+      const link = document.querySelector('a.link[data-url]');
+      const rects = [...link.getClientRects()];
+      const next = box(link.nextSibling, 1, 5);
+      const before = box(link.previousSibling, 0, 4);
+      return { gap: box(ref.nextSibling, 0, 3).left - ref.getBoundingClientRect().right, lines: rects.length, sameLine: Math.abs(next.top - rects[rects.length - 1].top), after: next.left - rects[rects.length - 1].right, starts: rects[0].top - before.top, column: link.closest('.md').getBoundingClientRect().right - Math.max(...rects.map((r) => r.right)) };
+    })()`);
+    assert.ok(m.gap >= 0 && m.gap <= 3, `the text goes on right after the number (${m.gap})`);
+    assert.ok(m.lines >= 2, `the address wraps (${m.lines} lines)`);
+    assert.ok(m.sameLine <= 2 && m.after >= 0 && m.after <= 8, `the sentence goes on after the arrow (${JSON.stringify(m)})`);
+    assert.ok(m.column >= -0.5, 'inside the column');
+  });
+});

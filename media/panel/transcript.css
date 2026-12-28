@@ -789,11 +789,6 @@ body.vscode-high-contrast .pinned-bar {
 .link,
 .file-link,
 .link-button {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--familiar-target-min);
-  min-inline-size: var(--familiar-target-min);
-  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
   background: none;
@@ -801,6 +796,16 @@ body.vscode-high-contrast .pinned-bar {
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+/* A control that stands alone is a full target; a link in a sentence is text: it wraps with it and takes no room of its own. */
+.file-link,
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--familiar-target-min);
+  min-inline-size: var(--familiar-target-min);
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
 }
 
 .md .link {
@@ -1088,15 +1093,6 @@ figure.doc[data-view='source'] > .doc-preview {
 .table .link,
 .table .file-link {
   overflow-wrap: anywhere;
-}
-
-/* A link in a cell wraps like the text around it (an inline link needs no 24 px target of its own). */
-.table .link,
-.table .file-link {
-  display: inline;
-  min-block-size: 0;
-  min-inline-size: 0;
-  margin-block: 0;
 }
 
 .table thead th {

@@ -227,8 +227,16 @@
     return reusedChips(item.files, ref).map((c) => ({ ...c, recalled: true }));
   }
 
-  /** Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. */
+  /** The draft that walking the sent messages has set aside, or undefined; and the chips of the box and of that draft. */
+  const asideDraft = () => (recall ? recall.aside() : undefined);
+  const allChips = () => [...chips, ...((asideDraft() || {}).chips || [])];
+
+  /**
+   * Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. A
+   * send that waited for a picture's name was for the text that leaves the box, so it is off.
+   */
   function replaceChips(next) {
+    sendWhenNamed = false;
     for (const chip of chips.filter((c) => c.recalled && !next.includes(c))) {
       if (chip.id) post('composer.unattach', { id: chip.id });
       else if (chip.ref) cancelled.add(chip.ref);
@@ -364,7 +372,7 @@
 
   /** Keep `url` as the thumbnail of chip `key` and draw the chips again, when the chip is still there. */
   function setThumb(key, url) {
-    if (!url || !chips.some((c) => chipKey(c) === key)) return;
+    if (!url || !allChips().some((c) => chipKey(c) === key)) return;
     thumbs.set(key, url);
     renderChips();
   }
@@ -2027,10 +2035,17 @@
     }
   }
 
-  /** A picture the host did not take: its chip and token go. */
+  /** A picture the host did not take: its chip and token go, from the draft a walk has set aside too. */
   function dropUnnamed(ref) {
-    const chip = chips.find((c) => c.ref === ref && !c.id);
+    const chip = allChips().find((c) => c.ref === ref && !c.id);
     if (!chip) return;
+    if (!chips.includes(chip)) {
+      const aside = asideDraft();
+      aside.chips = aside.chips.filter((c) => c !== chip);
+      if (chip.token) aside.text = withoutToken(aside.text, chip.token);
+      thumbs.delete(ref);
+      return;
+    }
     chips = chips.filter((c) => c !== chip);
     thumbs.delete(ref);
     if (chip.token) el.text.value = withoutToken(el.text.value, chip.token);
@@ -2241,7 +2256,7 @@
         post('composer.unattach', { id: msg.id });
         return;
       }
-      const mine = typeof msg.ref === 'string' ? chips.find((c) => c.ref === msg.ref && !c.id) : undefined;
+      const mine = typeof msg.ref === 'string' ? allChips().find((c) => c.ref === msg.ref && !c.id) : undefined;
       if (typeof msg.ref === 'string' && !mine) {
         // The page dropped that picture meanwhile (an error took its chip): the host's copy goes too.
         post('composer.unattach', { id: msg.id });
@@ -2281,7 +2296,7 @@
       if (msg.tone === 'error') {
         sendWhenNamed = false;
         // A picture the host refused never gets a name: its chip and token go.
-        for (const chip of chips.filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
+        for (const chip of allChips().filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
       }
       notice(String(msg.text || ''), msg.tone, msg.action);
     },

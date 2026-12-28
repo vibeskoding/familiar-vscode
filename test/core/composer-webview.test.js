@@ -13,6 +13,7 @@ const { composerSession } = require('../support/composer-session');
 
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 const LOGIC = fs.readFileSync(path.join(MEDIA, 'composer-logic.js'), 'utf8');
+const RECALL = fs.readFileSync(path.join(MEDIA, 'composer-recall.js'), 'utf8');
 const SOURCE = fs.readFileSync(path.join(MEDIA, 'composer.js'), 'utf8');
 const V = 1;
 
@@ -30,6 +31,7 @@ class Node {
     this.selectionEnd = 0;
     this.scrollHeight = 21;
     this.offsetWidth = 0;
+    this.offsetTop = 0;
     this.clientWidth = 0;
     this.title = attrs.title || '';
     this.placeholder = attrs.placeholder || '';
@@ -55,7 +57,7 @@ class Node {
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
   removeAttribute(name) { delete this.attrs[name]; }
-  append(...nodes) { for (const n of nodes) n.parent = this; this.children.push(...nodes); }
+  append(...nodes) { for (const n of nodes) if (typeof n === 'object') n.parent = this; this.children.push(...nodes); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = undefined; }
   getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 40, width: 40, height: 24 }; }
   replaceChildren(...nodes) { this.children = nodes; this.own = ''; }
@@ -83,7 +85,7 @@ class Event {
 }
 
 /** The page: elements by id from the real markup, the host's copy as a data block, and the script and its logic loaded. */
-function load({ stored, transcript = true } = {}) {
+function load({ stored, transcript = true, recall = false } = {}) {
   const page = { posted: [], saved: [], active: undefined, copied: 0, inserted: [], deleted: 0 };
   const html = composerHtml((key) => copy(key));
   const elements = new Map();
@@ -150,6 +152,12 @@ function load({ stored, transcript = true } = {}) {
   Object.assign(window, { window, document, Event, setTimeout: (fn) => timers.push(fn) && timers.length, clearTimeout: () => {} });
   const context = vm.createContext(window);
   vm.runInContext(LOGIC, context);
+  // The recall lays the text out to find the caret's line: every text here is one line of 20 px.
+  if (recall) {
+    document.defaultView = { getComputedStyle: () => ({ lineHeight: '20px' }) };
+    elements.get('cmp-text').ownerDocument = document;
+    vm.runInContext(RECALL, context);
+  }
   vm.runInContext(SOURCE, context);
   const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
   const el = (id) => elements.get(`cmp-${id}`);
@@ -1051,8 +1059,8 @@ test('a file the page cannot hold gets a notice and nothing is sent', async () =
 // ---------- picture tokens: `[Image #N]` in the text, linked to a chip ----------
 
 /** A page with a FileReader and a `createImageBitmap` that decodes at once (the bitmap is 96 x 48), a canvas that records its draws; the thumbnail data URL is `data:image/png;base64,T<n>`. */
-function pictureLoad() {
-  const t = load();
+function pictureLoad(options) {
+  const t = load(options);
   fakeReader(t.window, 'QUJD');
   let n = 0;
   const canvas = () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => `data:image/png;base64,T${n += 1}` });
@@ -1868,4 +1876,60 @@ test('Ctrl+Enter with an empty box sends the first held item only; with nothing 
   t.type('plain');
   t.key('Enter');
   assert.equal('now' in t.posted('composer.send')[0], false);
+});
+
+// ---------- walking the sent messages with a draft set aside ----------
+
+/** A live page with the recall and `messages` to walk, newest first. */
+function walking(messages) {
+  const t = pictureLoad({ recall: true });
+  live(t);
+  t.host({ v: V, type: 'recall.page', below: null, items: messages.map((m, k) => ({ i: messages.length - k, ...m })), end: true });
+  return t;
+}
+
+/** Paste one picture; resolves the page's own name for it once the host was asked. */
+async function pastePicture(t) {
+  t.el('text').emit('paste', pasteOf([png()]));
+  await settle();
+  return t.posted('composer.pasteImage').at(-1).ref;
+}
+
+test('Up before a pasted picture is named: the picture keeps its place in the draft, which Down brings back ready to send', async () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('look at ');
+  const ref = await pastePicture(t);
+  const draft = t.el('text').value;
+  assert.match(draft, /\[Image #1\]/);
+  t.key('ArrowUp');
+  assert.equal(t.el('text').value, 'an old message');
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'Image 1', ref });
+  assert.deepEqual(t.posted('composer.unattach'), [], 'the host keeps the file');
+  t.key('ArrowDown');
+  assert.equal(t.el('text').value, draft);
+  t.key('Enter');
+  assert.deepEqual(t.posted('composer.send').map((m) => [m.text, m.attachments]), [[draft, ['a1']]]);
+});
+
+test('Up before a pasted picture is refused: its chip and its token leave the draft', async () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('look at ');
+  await pastePicture(t);
+  t.key('ArrowUp');
+  t.host({ v: V, type: 'composer.notice', text: 'The file is too large', tone: 'error' });
+  t.key('ArrowDown');
+  assert.equal(t.el('text').value.trim(), 'look at');
+  t.key('Enter');
+  assert.deepEqual(t.posted('composer.send').map((m) => [m.text.trim(), m.attachments]), [['look at', []]]);
+});
+
+test('Enter that waits for a picture, then Up: naming the picture does not send the recalled message', async () => {
+  const t = walking([{ text: 'an old message' }]);
+  t.type('look at ');
+  const ref = await pastePicture(t);
+  t.key('Enter');
+  t.key('ArrowUp');
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'Image 1', ref });
+  assert.deepEqual(t.posted('composer.send'), []);
+  assert.equal(t.el('text').value, 'an old message');
 });

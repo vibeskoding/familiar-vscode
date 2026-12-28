@@ -8,7 +8,7 @@ const { copy } = require('../../src/core/panel-copy');
 
 const render = createRenderer((key, vars) => copy(key, vars));
 
-const ALLOWED_TAGS = new Set(['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
+const ALLOWED_TAGS = new Set(['p', 'br', 'wbr', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
 const ALLOWED_ATTRS = new Set(['aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
 
 /** Every tag of `html` with its attributes; a `<` that does not start a well-formed tag fails the test. */
@@ -281,7 +281,9 @@ test('file links: paths in prose, chips, headings, lists and cells go to the fil
     '',
     '![src/image.png](x.png)',
   ].join('\n'));
-  const found = [...html.matchAll(/<F( chip)? p="([^"]+)">([^<]+)<\/F>/g)].map((m) => [Boolean(m[1]), m[2], m[3]]);
+  // A cell may break after a slash (`<wbr>`): no character of its text.
+  assert.ok(html.includes('src/<wbr>e.js'));
+  const found = [...html.replaceAll('<wbr>', '').matchAll(/<F( chip)? p="([^"]+)">([^<]+)<\/F>/g)].map((m) => [Boolean(m[1]), m[2], m[3]]);
   assert.deepEqual(found, [[false, 'src/a.js', 'src/a.js'], [false, 'src/b.js', 'src/b.js:3'], [true, 'src/c.js', 'src/c.js'], [false, 'docs/d.md', 'docs/d.md'], [false, 'src/e.js', 'src/e.js'], [false, 'src/after.js', 'src/after.js']]);
   assert.ok(html.includes('<code class="inline">npm run x</code>'));
   assert.ok(html.includes('src/fence.js') && !html.includes('p="src/fence.js"'));

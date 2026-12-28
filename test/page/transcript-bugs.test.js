@@ -153,3 +153,24 @@ test('an output opened by hand stays when the last running call ends; a group no
     });
   }
 });
+
+test('a table wider than a narrow panel scrolls in its box and keeps its words whole; the page does not scroll', { skip }, async () => {
+  const table = '| Package | Version | Feature | Status | Owner | Changed |\n|---|---|---|---|---|---|\n| gateway | 2.14.3 | authentication | Verification | platform | yesterday |\n| `web-client` | 10.0.1 | [documentation](https://example.test/docs) | Completed | src/app/main.js | today |';
+  await on(reply(`Before.\n\n${table}\n\nAfter.`), { width: 420, name: 'table-420' }, async (page) => {
+    const m = await page.evaluate(`(() => {
+      const box = document.querySelector('.table-scroll');
+      const split = [];
+      const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) for (const word of walk.currentNode.data.matchAll(/[a-z0-9.]+/gi)) {
+        const r = document.createRange();
+        r.setStart(walk.currentNode, word.index);
+        r.setEnd(walk.currentNode, word.index + word[0].length);
+        if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) split.push(word[0]);
+      }
+      box.scrollLeft = 9999;
+      const last = box.querySelector('tbody tr').lastElementChild.getBoundingClientRect();
+      return { split, scrolls: box.scrollLeft > 0, reached: last.right <= box.getBoundingClientRect().right + 1, page: document.documentElement.scrollWidth <= window.innerWidth };
+    })()`);
+    assert.deepEqual(m, { split: [], scrolls: true, reached: true, page: true });
+  });
+});

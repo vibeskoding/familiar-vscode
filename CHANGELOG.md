@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: a word or an address longer than the line wraps everywhere in a reply instead of running out of the panel.
 - Chat panel: links flow with the sentence: no gap after a footnote number, and a long address wraps with its arrow at its end.
 - Chat panel: an output you opened in a running group stays open when the last call ends.
+- Chat panel: a table wider than the panel scrolls sideways and keeps its words whole.
 - Chat panel: a row that opens and closes (thought, tool call, group of calls, finished agent, command output, compaction and the like) reacts to the pointer only from its text to its chevron; the empty rest of the line does nothing.
 
 ## [2.3.0] - 2026-12-29

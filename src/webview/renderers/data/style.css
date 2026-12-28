@@ -45,7 +45,7 @@
   text-align: end;
 }
 
-/* A table drawn whole wraps to the box; `snug` and `squeeze` are the steps of table-fit.js before the box scrolls. */
+/* A table drawn whole wraps to the box; `snug` is the step of table-fit.js before the box scrolls. A word stays whole, long text may break. */
 .data-scroll.wraps {
   white-space: normal;
 }
@@ -56,17 +56,13 @@
   white-space: pre-wrap;
 }
 
-.data-scroll.wraps .long,
-.data-view.squeeze .data-scroll.wraps :is(th, td) {
+.data-scroll.wraps .long {
+  min-width: var(--familiar-tx-cell-min-width);
   overflow-wrap: anywhere;
 }
 
 .data-view.snug .data-scroll.wraps :is(th, td) {
   padding-inline: 0.5ch;
-}
-
-.data-view.squeeze .data-scroll.wraps :is(th, td) {
-  min-width: var(--familiar-tx-cell-min-width);
 }
 
 .data-table th {

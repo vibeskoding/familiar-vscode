@@ -1047,7 +1047,7 @@ figure.doc[data-view='source'] > .doc-preview {
 
 /* The box is as wide as the table and centred in the message. The table lays out by content (auto layout): a column never gets less than
    its longest unbreakable word, a short column keeps its natural width and the free width goes to the long-text columns. Long code,
-   paths and addresses break anywhere. A table that still does not fit gives up room in steps (table-fit.js). Only a table that does not fit even then scrolls inside its box; the transcript never scrolls sideways. */
+   paths and addresses break anywhere. A table that still does not fit gives up room in steps (table-fit.js) and then scrolls inside its box, its words whole; the transcript never scrolls sideways. */
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -1119,13 +1119,13 @@ figure.doc[data-view='source'] > .doc-preview {
   text-align: end;
 }
 
-/* A column of long code gets a readable share: it can wrap anywhere, so auto layout would otherwise hand its room to prose. Only a
-   short chip is inside `nb`, so a direct child is a long one. */
-.table:not(.narrow) td:has(> code.inline) {
+/* A column of long code, paths or addresses gets a readable share: they can wrap anywhere, so auto layout would otherwise hand their room to
+   prose. A short one is inside `nb`, one made of short parts in `parts` (markdown.js): their words stay whole. */
+.table :is(th, td):has(:is(code.inline, .fpath, .link):not(:is(.nb, .parts) *)) {
   min-width: var(--familiar-tx-cell-path-width);
 }
 
-/* The steps of a table that does not fit (table-fit.js). First tighter cells, and names and paths break at a slash or hyphen. */
+/* The steps of a table that does not fit (table-fit.js). First tighter cells, and names break at a slash or hyphen; a word stays whole. */
 .table.snug th,
 .table.snug td {
   padding-inline: var(--familiar-tx-chip-pad-x);
@@ -1135,11 +1135,13 @@ figure.doc[data-view='source'] > .doc-preview {
   white-space: normal;
 }
 
-/* The last resort before scrolling. The floor keeps a column from becoming one letter wide. */
-.table.squeeze th,
-.table.squeeze td {
+.table :is(.nb, .parts) :is(code.inline, .fpath, .link) {
+  overflow-wrap: normal;
+}
+
+/* The last step before the box scrolls. */
+.table.narrow :is(th, td):has(:is(code.inline, .fpath, .link):not(:is(.nb, .parts) *)) {
   min-width: var(--familiar-tx-cell-min-width);
-  overflow-wrap: anywhere;
 }
 
 /* Every block starts at the left edge of the message, with the text. The copy button stands beside the table's top right corner, in a

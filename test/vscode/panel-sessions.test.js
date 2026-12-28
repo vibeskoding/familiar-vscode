@@ -356,6 +356,48 @@ test('follow: when the job gets a new session id (/clear) the tab moves to it: s
   }
 });
 
+/** Write a request of session `n` into the shared spool as the hook does, and let the window see it. Resolves the card id. */
+async function askIn(t, n, stamp) {
+  const id = `${Date.now() - 1000}${String(stamp).padStart(6, '0')}-${stamp}`;
+  const { spool } = t.panels.cards;
+  fs.writeFileSync(spool.paths.req(id), JSON.stringify({ session_id: sid(n), cwd: DOCS, permission_mode: 'default', tool_name: 'Write', tool_input: { file_path: path.join(DOCS, 'a.txt'), content: String(stamp) } }), { mode: 0o600 });
+  await spool.scan();
+  return id;
+}
+
+hookTest('follow: the approval cards go with the tab through /clear: an open card is still answered, the session stays watched, also after a reload', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    const panel = await t.open(1);
+    const { cards } = t.panels;
+    await cards.ready;
+    await cards.sessionSettings(sid(1));
+    const record = cards.recs.get(sid(1));
+    const shown = (id) => panel.got('card.upsert').filter((m) => m.card.id === id).pop();
+    const before = await askIn(t, 1, 7001);
+    await waitFor(() => shown(before), 'the card');
+
+    for (const next of [2, 3]) {
+      t.data.sessions = [job(1, { sessionId: sid(next) })];
+      t.panels.sync();
+      assert.deepEqual([...cards.recs.keys()], [sid(next)], 'one record, under the new session');
+      assert.equal(cards.recs.get(sid(next)), record);
+      assert.deepEqual([cards.approvalsOf(record).state, cards.approvalsOf(record).route], ['pending', 'hook']);
+      await waitFor(() => fs.existsSync(path.join(cards.bindRoot, sid(next))), 'the link to the settings of the first session');
+    }
+    assert.equal(await cards.hasSettingsFile({ state: { sessionId: sid(3) } }), true, 'watched after a reload too');
+
+    const after = await askIn(t, 3, 7002);
+    await waitFor(() => shown(after), 'a request of the new session becomes a card');
+    for (const id of [before, after]) {
+      panel.send({ v: 1, type: 'card.answer', id, choice: 'once' });
+      await waitFor(() => fs.existsSync(cards.spool.paths.dec(id)), 'the decision');
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
 /** Write the transcript of session `n` where the host looks for it, from `texts` (one user turn each). */
 function writeTranscript(t, n, ...texts) {
   const tr = new Transcript();

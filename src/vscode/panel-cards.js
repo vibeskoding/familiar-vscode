@@ -306,12 +306,17 @@ class PanelCards {
 
   /** True when a settings file of Familiar exists for one of the keys of `entry`'s session (started through the panel, even before a reload). */
   async hasSettingsFile(entry) {
-    if (!this.storageDir) return false;
-    for (const key of [entry.state.sessionId, entry.state.draftId, await this.boundKey(entry.state.sessionId)]) {
+    return (await this.settingsKey(entry.state)) !== undefined;
+  }
+
+  /** The key of the settings file that arms the hook for a session: its own id, its draft's, or the one linked to it; undefined when none does. */
+  async settingsKey({ sessionId, draftId }) {
+    if (!this.storageDir) return undefined;
+    for (const key of [sessionId, draftId, await this.boundKey(sessionId)]) {
       if (typeof key !== 'string' || !KEY.test(key)) continue;
-      if (await this.settingsArmed(path.join(this.settingsRoot, `${key}.json`))) return true;
+      if (await this.settingsArmed(path.join(this.settingsRoot, `${key}.json`))) return key;
     }
-    return false;
+    return undefined;
   }
 
   /** True when the settings file at `file` arms the hook for THIS window: it names this window's signing key and the shared spool folder (a file of an older key or another storage would leave a request unanswerable). O(file size). */
@@ -342,22 +347,42 @@ class PanelCards {
    * survives a window reload). The record of the draft moves to the tab's new key at once; the link is written after.
    */
   async adopt(entry, oldKey, launchKey) {
+    const rec = this.moveRec(entry, oldKey);
+    if (await this.link(entry.state.sessionId, launchKey) && rec) rec.covered = true;
+    if (!entry.disposed) this.refresh(entry);
+  }
+
+  /**
+   * The job of a tab went on under a new session id (`/clear`): the same process, so the same hook. The record moves at once, with its open cards,
+   * and the new session is linked to the settings the process was started with.
+   */
+  async follow(entry, from) {
+    this.moveRec(entry, from);
+    await this.link(entry.state.sessionId, await this.settingsKey({ sessionId: from }));
+    if (!entry.disposed) this.refresh(entry);
+  }
+
+  /** File the record of `oldKey` under the key and the session `entry` has now; the record, or undefined when there was none. */
+  moveRec(entry, oldKey) {
     const rec = this.recs.get(oldKey);
-    if (rec) {
-      this.recs.delete(oldKey);
-      this.recs.set(entry.key, rec);
+    if (!rec) return undefined;
+    this.recs.delete(oldKey);
+    this.recs.set(entry.key, rec);
+    rec.sessionId = entry.state.sessionId;
+    return rec;
+  }
+
+  /** Link `sessionId` to the settings file `launchKey`, for after a reload. True when the link was written. */
+  async link(sessionId, launchKey) {
+    if (!this.storageDir || !KEY.test(sessionId || '') || !KEY.test(launchKey || '')) return false;
+    try {
+      await ensureFolder(this.bindRoot);
+      await fs.promises.writeFile(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 });
+      return true;
+    } catch {
+      // No link: after a reload the header button says the session is not watched until a request arrives; nothing else is lost.
+      return false;
     }
-    const sessionId = entry.state.sessionId;
-    if (this.storageDir && KEY.test(sessionId || '') && KEY.test(launchKey || '')) {
-      try {
-        await ensureFolder(this.bindRoot);
-        await fs.promises.writeFile(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 });
-        if (rec) rec.covered = true;
-      } catch {
-        // No link: after a reload the header button says the session is not watched until a request arrives; nothing else is lost.
-      }
-    }
-    this.refresh(entry);
   }
 
   /** The record of `entry`; the requests waiting for its session are claimed when the session id is known. */

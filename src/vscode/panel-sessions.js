@@ -185,6 +185,7 @@ class PanelSessions {
     }
     const rows = this.panels.sessionRows(change.sessionId);
     this.panels.update(entry, { sessionId: change.sessionId, jobId: change.jobId, ...(change.cwd ? { cwd: change.cwd } : {}) });
+    this.panels.cards.follow(entry, from).catch(NOOP);
     // The new session shows the name the job carries; without one the tab keeps the title it had.
     if (panelHistory.isNamed(rows)) this.panels.update(entry, { title: panelProtocol.cleanTitle(panelHistory.labelOf(rows), entry.state.title) });
     this.panels.badge.apply(entry);

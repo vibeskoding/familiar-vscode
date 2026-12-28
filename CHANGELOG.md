@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Approval cards: after `/clear` in an open chat tab, a card that was open can still be answered, and the approvals button no longer says that the session is not watched.
 - New session: a session that takes more than 5 seconds to be listed, or whose window is reloaded while it starts, gets its tab as soon as it is listed, and Retry looks for it first. Before, Retry started a second session.
 
+### Removed
+
+- Chat panel: the limit of 30 open chat tabs in one window. As many sessions as you like can be open.
+
 ## [2.3.0] - 2026-12-29
 
 The sidebar shows which session you are in, and a session can be renamed in any state. 73 commands and 27 settings in total (no change).

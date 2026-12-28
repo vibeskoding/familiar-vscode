@@ -143,11 +143,11 @@ test('WindowRegistry: invalid beats throw; tampered files are ignored', async ()
   const dir = `${file}.d`;
   fs.writeFileSync(path.join(dir, '7777.json'), JSON.stringify(entry({ pid: 8888, at: NOW })));
   fs.writeFileSync(path.join(dir, '6666.json'), 'garbage');
-  fs.writeFileSync(path.join(dir, '5555.json'), JSON.stringify({ ...entry({ pid: 5555, at: NOW }), pad: 'x'.repeat(5000) }));
+  fs.writeFileSync(path.join(dir, '5555.json'), JSON.stringify({ ...entry({ pid: 5555, at: NOW }), pad: 'x'.repeat(256 * 1024) }));
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
   fs.writeFileSync(path.join(dir, '..hidden.json'), JSON.stringify(entry({ at: NOW })));
   fs.mkdirSync(path.join(dir, '4444.json'));
-  assert.deepEqual((await registry.others(1)).map((e) => e.pid), [4242], 'wrong pid in the file, garbage, over 4 KiB, other names and folders are skipped');
+  assert.deepEqual((await registry.others(1)).map((e) => e.pid), [4242], 'wrong pid in the file, garbage, over 256 KiB, other names and folders are skipped');
 });
 
 test('N-1: a window folder that is a link is refused and nothing in its target is removed', async (t) => {

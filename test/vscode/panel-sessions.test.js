@@ -394,18 +394,7 @@ test('new session: refused in Restricted Mode with the one explanation; the star
   }
 });
 
-test('new session: the tab limit is checked before anything starts; a session that already has a tab closes the draft', async () => {
-  const t = setup();
-  try {
-    t.fake.state.quickPick = (items) => items[0];
-    for (let i = 1; i <= 30; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
-    const panel = t.all[0];
-    panel.send({ v: 1, type: 'chat.new' });
-    await waitFor(() => t.fake.state.messages.some((m) => m.level === 'warning'), 'the limit notice');
-    assert.deepEqual(t.calls.start, [], 'no session started for a tab that cannot open');
-  } finally {
-    t.cleanup();
-  }
+test('new session: a session that already has a tab closes the draft', async () => {
   const u = setup({ start: { ok: true, jobId: 'aa000009', sessionId: sid(9), row: job(9) } });
   try {
     u.fake.state.quickPick = (items) => items[0];

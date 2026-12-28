@@ -240,18 +240,13 @@ test('stubs: while the backends of Add folder and New chat are stubs both stay d
   }
 });
 
-test('limits: at most 30 panel tabs, then one notice and no tab; a draft tab from code counts too', async () => {
+test('no limit on the number of tabs: 60 sessions and a draft each get one, with no notice', async () => {
   const t = setup();
   try {
-    for (let i = 1; i <= 30; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
-    assert.equal(t.panels.size, 30);
-    assert.equal(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), undefined);
-    assert.equal(t.panels.openDraft(DOCS), undefined);
-    assert.equal(t.all.length, 30);
-    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'warning').map((m) => m.message), ['Too many sessions are open here. Close one to open another', 'Too many sessions are open here. Close one to open another']);
-    assert.deepEqual(t.calls.start, [], 'no session started for a tab that was not opened');
-    t.all[0].dispose();
-    assert.ok(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), 'room again');
+    for (let i = 1; i <= 60; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
+    assert.ok(t.panels.openDraft(DOCS));
+    assert.deepEqual([t.panels.size, t.all.length, t.panels.openIds().length], [61, 61, 60]);
+    assert.deepEqual(t.fake.state.messages, []);
   } finally {
     t.cleanup();
   }

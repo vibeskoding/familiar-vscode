@@ -13,25 +13,10 @@ const { countPending } = require('./work-scan');
 const { SessionFiles } = require('./terminal-waiting');
 const { transcriptOf, findTranscript, locateTranscript, isMissing } = require('./transcript-file');
 
-const TAIL_BYTES = 262144;
 
 /** `rows` itself when `out` holds the same rows: a reused listing stays the same array. */
 const unlessSame = (rows, out) => (out.some((s, i) => s !== rows[i]) ? out : rows);
 const MAX_STATE_BYTES = 1024 * 1024;
-
-/**
- * True when the session has at least one turn on disk under the project folder of `cwd`: the CLI can resume it there. A conversation kept under another
- * folder is found by `conversationOf` (transcript-file.js), which also says where it can be resumed.
- */
-async function hasConversation(sessionId, cwd, configDir = host.configDir()) {
-  const file = transcriptOf(sessionId, cwd, configDir);
-  if (!file) return false;
-  try {
-    return Boolean(model.lastTurn(await host.readTail(file, TAIL_BYTES)));
-  } catch {
-    return false;
-  }
-}
 
 /** The only fields of a job's state file Familiar keeps (the file may also hold credentials, which are never read on). */
 function pickJob(job) {
@@ -322,4 +307,4 @@ async function jobSharesFolder(configDir, id) {
   return Boolean(read && read.job) && read.job.bgIsolation === 'none';
 }
 
-module.exports = { AgentsSource, hasConversation, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES };
+module.exports = { AgentsSource, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES };

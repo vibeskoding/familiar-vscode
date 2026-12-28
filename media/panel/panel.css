@@ -191,6 +191,12 @@ input:where([type="checkbox"], [type="radio"]):focus-visible {
   padding: var(--familiar-ui-space-m) var(--familiar-ui-space-l) var(--familiar-ui-space-l);
 }
 
+/* Dialog (section 3): one width, and one distance to the panel's sides when the panel is narrower. */
+.ui-dialog {
+  box-sizing: border-box;
+  width: min(var(--familiar-ui-dialog-width), calc(100% - 2 * var(--familiar-ui-dialog-margin)));
+}
+
 /* Section heading (section 6): the Section role, 12 above and 4 below, muted. */
 .ui-section {
   margin: var(--familiar-ui-space-l) 0 var(--familiar-ui-space-s);
@@ -1344,7 +1350,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--familiar-history-margin);
+  padding-block: var(--familiar-ui-dialog-margin);
   background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
 }
 
@@ -1353,8 +1359,6 @@ code {
 .dirs-dialog {
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  width: min(100%, var(--familiar-pop-width));
   max-height: 100%;
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-ui-radius);
@@ -1771,7 +1775,7 @@ body:not([data-report="on"]) .report-link {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--familiar-history-margin);
+  padding-block: var(--familiar-ui-dialog-margin);
   background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
 }
 
@@ -1784,8 +1788,6 @@ body:not([data-report="on"]) .report-link {
 .rpt-dialog {
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  width: min(100%, var(--familiar-rpt-width));
   max-height: 100%;
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-ui-radius);

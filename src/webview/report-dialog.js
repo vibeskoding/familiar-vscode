@@ -189,7 +189,7 @@ function mountReport({ root, post, protocol, standalone = false }) {
     // The close control of the standard's title row: an icon button named by its label (docs/ui-standard.md section 3).
     const close = closeButton({ label: COPY.close, cls: 'rpt-close' });
     close.addEventListener('click', () => modal.hide());
-    const dialog = h('div', { class: 'rpt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rpt-title', tabindex: '-1' },
+    const dialog = h('div', { class: 'ui-dialog rpt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rpt-title', tabindex: '-1' },
       h('div', { class: 'ui-head rpt-head' }, h('h2', { class: 'ui-title rpt-title', id: 'rpt-title', text: COPY.title }), close),
       h('div', { class: 'rpt-body' },
         h('p', { class: 'rpt-muted', text: COPY.intro }),

@@ -55,7 +55,7 @@ function mountCommandView({ root, post, t }) {
     const body = h('div', { class: 'agt-scroll cv-body' });
     const foot = h('div', { class: 'ui-foot cv-foot', hidden: true });
     const status = h('p', { class: 'cv-status sr-only', role: 'status' });
-    const box = h('div', { class: 'agt-dialog qi-dialog cv-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cv-title', tabindex: '-1' },
+    const box = h('div', { class: 'ui-dialog agt-dialog cv-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cv-title', tabindex: '-1' },
       h('div', { class: 'cv-head' }, icon, titles, close), filter, body, foot, status);
     const layer = h('div', { class: 'agt-layer cv-layer', hidden: true }, box);
     root.append(layer);
@@ -341,7 +341,9 @@ function mountCommandView({ root, post, t }) {
       }
       dialog.body.replaceChildren(...(filled ? [...sections, none, ...choices] : asks ? [] : [emptyOf(msg, icon)]).filter(Boolean));
       if (plain.length) {
-        dialog.foot.replaceChildren(...plain.map(buttonOf));
+        // The primary button is the last one of every footer (docs/ui-standard.md section 3), in whatever order the host names them.
+        const ordered = [...plain.filter((b) => !b.primary), ...plain.filter((b) => b.primary)];
+        dialog.foot.replaceChildren(...ordered.map(buttonOf));
         dialog.foot.hidden = false;
       }
       field = asks ? inputField(msg.input) : null;

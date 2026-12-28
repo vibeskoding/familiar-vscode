@@ -9,6 +9,7 @@ const { DARK } = require('./dark-theme');
 const menu = require('../../src/core/composer-menu');
 const caps = require('../../src/core/cli-capabilities');
 const protocol = require('../../src/core/panel-protocol');
+const { transcriptCopy } = require('../../src/core/panel-copy');
 const { composerSession } = require('../support/composer-session');
 
 const executable = browser.findBrowser();
@@ -377,6 +378,56 @@ test('History: a mouse open highlights no row; the arrow keys and typed words do
   await page.send('Input.insertText', { text: 'mess' });
   await page.frames();
   assert.equal((await activeRow(page, '#history-pop')).fill, FILLED);
+}));
+
+// ---------- the dialogs ----------
+
+const VIEW = { type: 'command.view', seq: 3, title: '/permissions', heading: 'Permissions', note: 'Rules', sections: [{ heading: 'Allow', rows: [{ label: 'Bash(ls)', action: 1 }] }], buttons: [{ label: 'Add rule', primary: true, action: 90 }, { label: 'Open settings', action: 91 }, { label: 'Close', action: 92 }] };
+/** The strings of the transcript page, which the queue draws with. */
+const sayStrings = (page) => say(page, 'transcript.init', { epoch: 1, status: 'empty', n: 0, est: [], from: 0, items: [], copy: transcriptCopy(), bookmarks: [], scroll: null, working: null });
+const DIALOGS = {
+  'a command view': (page) => page.post(VIEW),
+  agents: (page) => say(page, 'agents.show', {}),
+  'the queue editor': async (page) => {
+    await page.post({ type: 'queue.items', items: [{ id: 'a', text: 'a message', files: [] }] });
+    await page.waitFor("document.querySelector('.qi-edit')", { what: 'the queued message' });
+    await page.evaluate("document.querySelector('.qi-edit').click(), true");
+  },
+  'Manage Directory': (page) => say(page, 'dirs.show', {}),
+  'Report Issue': async (page) => {
+    await say(page, 'report.enabled', { on: true });
+    await say(page, 'report.show', {});
+  },
+};
+
+for (const [width, margin] of [[1000, 220], [600, 20], [320, 16], [240, 16]]) {
+  test(`${width} px: every dialog stands ${margin} from both sides of the panel`, { skip }, async () => {
+    const found = {};
+    for (const [name, show] of Object.entries(DIALOGS)) {
+      await withPage([width, 700], async (page) => {
+        await sayStrings(page);
+        await show(page);
+        await page.waitFor("[...document.querySelectorAll('[role=dialog][aria-modal=true]')].some((n) => n.getClientRects().length)", { what: name });
+        await settled(page);
+        found[name] = await page.evaluate("(() => { const r = [...document.querySelectorAll('[role=dialog][aria-modal=true]')].find((n) => n.getClientRects().length).getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; })()");
+      });
+    }
+    assert.deepEqual(found, Object.fromEntries(Object.keys(DIALOGS).map((name) => [name, [margin, margin]])));
+  });
+}
+
+test('a command view puts its primary button last, in the row and in the tab order, and Enter in its field still runs it', { skip }, () => withPage([600, 700], async (page) => {
+  const sent = [];
+  page.onMessage = (m) => sent.push(m);
+  await page.post(VIEW);
+  await page.frames();
+  const labels = "[...document.querySelectorAll('.cv-foot button')].map((b) => b.textContent)";
+  assert.deepEqual(await page.evaluate(labels), ['Open settings', 'Close', 'Add rule']);
+  await page.post({ ...VIEW, seq: 4, sections: [], input: { label: 'Rule' } });
+  await page.frames();
+  await page.evaluate("document.querySelector('.cv-field-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), true");
+  await page.frames();
+  assert.deepEqual(sent.filter((m) => m.type === 'command.act').map((m) => m.id), [90]);
 }));
 
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {

@@ -113,7 +113,7 @@ function sessionMenu(t) {
 function dirsDialog(t) {
   const data = ['primary', 'primary.tip', 'session', 'settings', 'none', 'loading'].map((name) => ` data-${name.replace('.', '-')}="${escapeHtml(t(`dirs.${name}`))}"`).join('');
   return `<div class="dirs-layer" id="dirs-layer" hidden>
-    <div class="dirs-dialog" id="dirs-dialog" role="dialog" aria-modal="true" aria-labelledby="dirs-title" tabindex="-1"${data}>
+    <div class="ui-dialog dirs-dialog" id="dirs-dialog" role="dialog" aria-modal="true" aria-labelledby="dirs-title" tabindex="-1"${data}>
       <div class="ui-head dirs-head"><h2 class="ui-title dirs-title" id="dirs-title">${escapeHtml(t('dirs.title'))}</h2>${iconButton({ id: 'dirs-close', icon: 'close', label: t('dirs.close'), cls: 'ui-icon-button' })}</div>
       <ul class="dirs-list" id="dirs-list" aria-live="polite"></ul>
       <p class="dirs-hint" id="dirs-hint">${escapeHtml(t('dirs.hint'))}</p>

@@ -1771,10 +1771,6 @@ body.vscode-high-contrast .cmp-box {
 }
 
 /* The edit popup: the panel's own dialog shell, a multi-line field, the attached names, Cancel and Save. */
-.qi-dialog {
-  width: min(560px, calc(100% - 2 * var(--familiar-column-margin)));
-}
-
 .qi-body {
   display: flex;
   flex-direction: column;

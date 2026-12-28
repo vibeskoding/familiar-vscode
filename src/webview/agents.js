@@ -121,7 +121,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const terminal = h('button', { type: 'button', class: 'agt-btn agt-terminal', 'data-act': 'terminal', 'aria-describedby': 'agt-stop-tip', text: t('agt.terminal') });
     const footer = h('div', { class: 'agt-footer', hidden: true }, h('div', { class: 'agt-actions' }, action, terminal), stopTip);
     const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
-    const dialog = h('div', { class: 'agt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'agents-title', tabindex: '-1', 'data-view': 'list' }, headList, headDetail, close, scroll, footer, live);
+    const dialog = h('div', { class: 'ui-dialog agt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'agents-title', tabindex: '-1', 'data-view': 'list' }, headList, headDetail, close, scroll, footer, live);
     const layer = h('div', { class: 'agt-layer', hidden: true }, dialog);
     root.append(layer);
     dom = { layer, dialog, close, back, headList, headDetail, title, subtitle, dMark, dTitle, meta1, meta2, listA, listC, listAD, listCD, doneA, doneC, heading, more, empty, listView, detailView, traceView, scroll, footer, action, terminal, stopTip, live };

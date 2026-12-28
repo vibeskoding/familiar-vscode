@@ -61,6 +61,9 @@ const SIZES = Object.freeze({
   'ui-row-pad-y': '4px',
   'ui-row-two': 'calc(var(--familiar-tx-body-line) + var(--familiar-ui-small-line) + 2 * var(--familiar-ui-row-pad-y))',
   'ui-rail-gap': '8px',
+  // Every dialog (section 3): this wide at most, and this far from the panel's sides (the trace view alone is wider, `agt-width-wide`).
+  'ui-dialog-width': '560px',
+  'ui-dialog-margin': '16px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
   // The one reading column of header, transcript and composer (owner, 2026-12-23, UI overhaul): capped at 720, about 100 characters of the 14 px body; below
@@ -100,7 +103,6 @@ const SIZES = Object.freeze({
   'header-dir-least': '36px',
   'header-button-size': '28px',
   // The widest the Report Issue dialog gets (ours).
-  'rpt-width': '560px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
   'header-icon-size': 'var(--familiar-ui-icon)',

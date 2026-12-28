@@ -157,7 +157,7 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     const save = h('button', { type: 'button', class: 'dgs-btn dgs-rec qi-save', text: t('queue.edit.save') });
     const cancel = h('button', { type: 'button', class: 'dgs-btn qi-cancel', text: t('queue.edit.cancel') });
     const body = h('div', { class: 'agt-scroll qi-body' }, label, field, files, h('div', { class: 'qi-buttons' }, cancel, save));
-    const box = h('div', { class: 'agt-dialog qi-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qi-title', tabindex: '-1' }, h('div', { class: 'agt-head' }, title, close), body);
+    const box = h('div', { class: 'ui-dialog agt-dialog qi-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qi-title', tabindex: '-1' }, h('div', { class: 'agt-head' }, title, close), body);
     const layer = h('div', { class: 'agt-layer qi-layer', hidden: true }, box);
     root.append(layer);
     const modal = createModal({ root, layer, dialog: box, fallback: () => document.getElementById('cmp-text'), onHide: () => { editing = undefined; keepEdit(undefined); } });

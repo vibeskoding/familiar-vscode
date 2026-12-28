@@ -42,6 +42,7 @@ Row highlights are inset 6 from both edges (the 5 px gutter plus 1); row text st
 - One radius: **8** for every floating surface and every code box; **4** for controls, rows, chips and tags; 12 only for message bubbles
   and the approval cards that stand on the composer (they share its corner).
 - 1 px `widget.border`, `widget.shadow`, one fill (`editorWidget.background`, lifted 12 % to the foreground in dark themes).
+- A dialog is at most 560 wide and stays 16 from the panel's sides; only the agent's trace view is wider (1000).
 - Anatomy, top to bottom:
   1. **Title row**: 8 top, 12 sides; optional 16 px glyph, 8 gap, title (Title role); secondary facts (Small, muted) on the same row after a
      4 gap or right-aligned before the close control; close is a 24 x 24 icon button at the right edge. No icon tiles.
@@ -149,7 +150,9 @@ Each rule above is declared once; a view adds the shared class and keeps only wh
 | Title row (section 3) | `.ui-head`, `.ui-title` | panel.css UI primitives |
 | Icon button, close (sections 3, 4) | `.ui-icon-button`; `closeButton({ label, cls })` and `glyph(name, cls)` | panel.css; `src/webview/glyph.js` |
 | Text button (section 4) | `.ui-btn`, `.ui-btn-primary`; colours `ui-btn-bg`, `-fg`, `-hover`, `-border`, `ui-btn-primary-bg`, `-fg`, `-hover` | panel.css; `src/core/panel-tokens.js`. The viewer tabs keep the one `.dgv-button` of diagram-viewer.css |
-| Footer (section 3) | `.ui-foot` | panel.css |
+| Footer (section 3) | `.ui-foot`; the command views put the primary button last themselves (`command-view.js`) | panel.css |
+| Dialog width and side margins (section 3) | `.ui-dialog` | panel.css |
+| Check box, radio (section 4) | every `input[type=checkbox]` and `input[type=radio]`; colours `ui-check-*` | panel.css, diagram-viewer.css |
 | Section heading (section 6) | `.ui-section` | panel.css |
 | One-line row (section 5) | `.ui-row` | panel.css |
 | Numbers | `--familiar-ui-*` tokens; a surface token that means the same value names its `ui-*` token | `src/core/panel-tokens.js` and the other `*-tokens.js` |

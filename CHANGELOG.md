@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: right-to-left text in replies and messages reads from the right.
 - Chat panel: the output of a search, a page fetch or another tool stands in the same box as the output of a command.
 - Chat panel: the numbers of a list from 100 on stay inside the reply.
+- Chat panel: a compaction shows its time in the same format as the messages, and a single search reads "searched once".
 - Chat panel: a row that opens and closes (thought, tool call, group of calls, finished agent, command output, compaction and the like) reacts to the pointer only from its text to its chevron; the empty rest of the line does nothing.
 
 ## [2.3.0] - 2026-12-29

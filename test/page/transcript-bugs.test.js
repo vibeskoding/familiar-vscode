@@ -239,3 +239,17 @@ test('the numbers of a long list stay inside the reply, whatever their length; a
     });
   }
 });
+
+test('a compaction tells the time as the messages around it do, and one search reads "once"', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.result(t.tool('Grep', { pattern: 'x' }).id, 'one');
+  t.text('Found.');
+  t.compact({ trigger: 'manual', pre: 168000 });
+  await on(t, {}, async (page) => {
+    assert.deepEqual(await texts(page, '.group-head .sentence'), ['Searched once']);
+    const [label] = await texts(page, '.divider .label');
+    const [time] = await texts(page, '.actions-row .msg-time');
+    assert.ok(label.endsWith(` \u00b7 ${time}`), `${label} against ${time}`);
+  });
+});

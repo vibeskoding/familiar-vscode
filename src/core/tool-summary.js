@@ -18,11 +18,12 @@ const DISTINCT = new Set(['read', 'edit']);
 const STARTABLE = new Set(['run', 'agent']);
 const VOWEL = /^[aeiou]/i;
 
-/** `Read {n} file(s)` for `n`: "Read a file", "Read 3 files". `{n}` is followed by the noun with "(s)". */
+/** `Read {n} file(s)` for `n`: "Read a file", "Read 3 files"; one time reads "once". `{n}` is followed by the noun with "(s)". */
 function phrase(template, n) {
   const m = /\{n\} (\w+)\(s\)/.exec(template);
   if (!m) return template.replace('{n}', String(n));
   const noun = m[1];
+  if (n === 1 && noun === 'time') return template.replace(m[0], 'once');
   const counted = n === 1 ? `${VOWEL.test(noun) ? 'an' : 'a'} ${noun}` : `${n} ${noun}s`;
   return template.replace(m[0], counted);
 }

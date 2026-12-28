@@ -21,7 +21,7 @@ test('TOL-A: two reads of one file, four commands, one message, three edits of o
 
 test('parts appear in the contract order and only when present; the first part has a capital', () => {
   const rows = [{ kind: 'edit', state: 'done', file: file('x') }, { kind: 'search', state: 'done' }, { kind: 'agent', state: 'done' }, { kind: 'fetch', state: 'done' }, { kind: 'write', state: 'done' }, { kind: 'other', state: 'done' }];
-  assert.equal(summarize(rows, t).sentence, 'Searched a time, fetched a page, ran an agent, used a tool, created a file, edited a file');
+  assert.equal(summarize(rows, t).sentence, 'Searched once, fetched a page, ran an agent, used a tool, created a file, edited a file');
   assert.equal(summarize([{ kind: 'write', state: 'done' }, { kind: 'write', state: 'done' }], t).sentence, 'Created 2 files');
   assert.equal(summarize([], t).sentence, '');
 });
@@ -44,6 +44,10 @@ test('a failed call is counted for the suffix; a declined one never reads as don
   assert.deepEqual([summarize([declined], t).sentence, summarize([declined], t).stopped], ['You declined a call', 0]);
   assert.equal(summarize([{ kind: 'run', state: 'done' }, declined, declined], t).sentence, 'Ran a command, you declined 2 calls');
   assert.equal(summarize([{ kind: 'run', state: 'done' }], t).failed, 0);
+});
+
+test('phrase: one time is "once", more are counted', () => {
+  assert.deepEqual([0, 1, 2].map((n) => phrase('Searched {n} time(s)', n)), ['Searched 0 times', 'Searched once', 'Searched 2 times']);
 });
 
 test('phrase: a, an, the number; templates without the noun marker keep the number', () => {

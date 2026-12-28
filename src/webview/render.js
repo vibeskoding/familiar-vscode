@@ -494,8 +494,8 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     // The CLI records a `/compact` Familiar typed as manual: the host says which boundaries were its own.
     const suffix = item.auto || ui.ownCompactions.has(item.boundary) ? '.auto' : '';
     let label;
-    if (win && stampOf) label = t(`trn.compact${suffix}`, { pct: Math.round((item.before / win) * 100), window: format.figure(win, t), time: stampOf.hm });
-    else if (stampOf) label = t(`trn.compact.time${suffix}`, { time: stampOf.hm });
+    if (win && stampOf) label = t(`trn.compact${suffix}`, { pct: Math.round((item.before / win) * 100), window: format.figure(win, t), time: clock(item.ts) });
+    else if (stampOf) label = t(`trn.compact.time${suffix}`, { time: clock(item.ts) });
     else label = t(`trn.compact.plain${suffix}`);
     const open = ui.openGroups.has(`c${item.i}`);
     const labelNode = h('span', { class: 'label', text: label });

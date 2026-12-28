@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - A message, command or name that ends in a backslash (`C:\Users\`) is sent. It stayed in the session's input box, where the next message was joined to it.
 - Two messages sent quickly while the session is slow to answer: the second is no longer shown as Not sent while it waits for the first, and a message shown as Not sent is never typed afterwards, so sending it again cannot enter it twice.
+- After Stop before the first word of a reply, the next message goes out alone. The CLI puts the stopped message back into its input box, and only its last line was cleared, or nothing when you typed on within 2 seconds.
 
 ## [2.3.0] - 2026-12-29
 

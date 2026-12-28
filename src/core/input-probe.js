@@ -126,6 +126,12 @@ function draftMayRemain(records, { nowMs, minAgeMs = 0 } = {}) {
   return false;
 }
 
+/** The text of the newest typed prompt, or undefined: what a stop before the first token puts back into the box. O(n), one backward scan. */
+function lastPrompt(records) {
+  const record = records.findLast((r) => inputKind(r) === 'prompt');
+  return record && userText(record);
+}
+
 /** The last value of `pick(record)` over the records that give one, scanning from the end. */
 function lastOf(records, pick) {
   for (let i = records.length - 1; i >= 0; i -= 1) {
@@ -230,4 +236,4 @@ function sessionInfo(records, set) {
   };
 }
 
-module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo, effortOnScreen, effortToldSince };
+module.exports = { matchKey, commandSays, queuedText, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, lastPrompt, sessionInfo, effortOnScreen, effortToldSince };

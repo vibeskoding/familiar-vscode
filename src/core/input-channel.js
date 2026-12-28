@@ -4,7 +4,7 @@
 //   1 wait SETTLE_MS (400 ms; see its comment) after the terminal exists, or, when the terminal gives a readiness signal, READY_FLOOR_MS and the signal; confirm the message in the transcript within 1.5 s, else Ctrl+U and send once more (a command is never written a second time);
 //   2 one write per message: bracketed paste, sanitised text, end of paste, CR;
 //   3 Stop is Esc, never Ctrl+C; confirm it, and send Esc once more after 1 s;
-//   4 Ctrl+U before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
+//   4 Ctrl+U, once for each row, before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
 //   5 never raw keys outside the frames (Left, Ctrl+Z, Ctrl+D, Ctrl+C: input-frames.js); /exit and /quit close the panel's tab instead of being typed; every other
 //     command is sent as typed (owner rule 2026-12-22: no artificial limits);
 //   6 the transcript is found again by session id on every read (`/clear` and `/cd` change it);
@@ -88,7 +88,7 @@ const isWaiting = (row) => Boolean(row) && (Boolean(row.waitingFor) || (Boolean(
 const turnRunning = (row) => Boolean(row) && (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' && row.row.status !== 'idle' : row.state === 'working');
 /** A key press that cannot be confirmed from outside gets this long to reach the CLI before its terminal is disposed (a paste takes 150 to 200 ms: spikes/io/REPORT.md). */
 const FLUSH_MS = 250;
-/** Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */
+/** Without a Stop from here, Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */
 const DRAFT_MIN_AGE_MS = 2000;
 /** Polls inside a step or a stop may use a listing this old. */
 const POLL_AGE_MS = 300;
@@ -129,9 +129,9 @@ class InputChannel {
     this.rewinding = new Set();
     // Records used per session, by the poll and by the page's transcript; `undrawn` holds the messages whose bubble the page still shows.
     this.claimed = new Map();
-    /** Sessions whose last send was a command, and those a Stop was then written to (cleared by the next send). */
-    this.commanded = new Set();
-    this.stopped = new Set();
+    /** The command a session was last sent, when its last send was one; and the sessions a Stop was written to, with that command (cleared by the next send). */
+    this.commanded = new Map();
+    this.stopped = new Map();
     this.shown = new Map();
     this.undrawn = new Map();
     this.limits = new Map();
@@ -498,17 +498,17 @@ class InputChannel {
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
       const put = (bytes) => {
         stillWanted();
-        if (bytes !== frames.KEYS.clearLine) wrote = true;
+        if (!frames.isClear(bytes)) wrote = true;
         this.write(got.entry, bytes);
       };
       // The transcript is read before the row, so nothing slow lies between the last look at the prompt and the write.
-      const draft = got.row.state !== 'working' && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS });
+      const left = got.row.state === 'working' && !this.stopped.has(sessionId) ? undefined : this.leftInBox(sessionId, await this.records(sessionId));
       // The row read before the settle may be old: read it again before anything is written.
       const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
       got.row = fresh || got.row;
       stillWanted();
-      const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, draft }, put);
+      const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, left }, put);
       if (result.status === 'refused') return result;
       const { dialogOpen, ...sent } = result;
       // Any command that was seen to open a dialog, and a dialog-class command (or /add-dir) whose dialog may still be coming.
@@ -559,20 +559,31 @@ class InputChannel {
     return isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
   }
 
-  /** Ctrl+U, then the row once more after the CLI took it: a prompt that opened meanwhile would take the paste's Enter as its answer. True when the paste may go. */
-  async clearBox(sessionId, put) {
-    put(frames.KEYS.clearLine);
+  /**
+   * The text the CLI may have put back into its box, or undefined: a stopped command, else the last prompt when it has no reply and no interrupt
+   * marker (a stop before the first token leaves neither, CLI 2.1.357). After a Stop from here the prompt's age does not matter. O(records).
+   */
+  leftInBox(sessionId, records) {
+    const stopped = this.stopped.get(sessionId);
+    if (stopped && stopped.command) return stopped.command;
+    const remains = probes.draftMayRemain(records, { nowMs: this.now(), minAgeMs: stopped ? 0 : DRAFT_MIN_AGE_MS });
+    return remains ? probes.lastPrompt(records) || '' : undefined;
+  }
+
+  /** Empty the box of `text`, then read the row once more after the CLI took it: a prompt that opened meanwhile would take the paste's Enter as its answer. True when the paste may go. */
+  async clearBox(sessionId, put, text) {
+    put(frames.clearFrame(text));
     await this.sleep(CLEAR_SETTLE_MS);
     return !isWaiting(await this.row(sessionId, BEFORE_WRITE));
   }
 
-  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, draft }, put) {
+  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, left }, put) {
     const queued = row.state === 'working';
     if (queued && clientId) this.delivery.queued(clientId);
-    const stopped = !queued && this.stopped.delete(sessionId);
-    if ((stopped || (!queued && draft)) && !await this.clearBox(sessionId, put)) return refused('waiting');
+    if (!queued) this.stopped.delete(sessionId);
+    if (!queued && left !== undefined && !await this.clearBox(sessionId, put, left)) return refused('waiting');
     let sentAt = this.now();
-    if (command) this.commanded.add(sessionId);
+    if (command) this.commanded.set(sessionId, text);
     else this.commanded.delete(sessionId);
     entry.command = undefined;
     entry.screen = command ? text.split(/\s/, 1)[0] : undefined;
@@ -631,7 +642,7 @@ class InputChannel {
           return { status: 'queued' };
         }
         if (command) break;
-        if (!await this.clearBox(sessionId, put)) break;
+        if (!await this.clearBox(sessionId, put, text)) break;
         // The first write may have been taken while the box was cleared.
         if (await this.arrived(sessionId, sentAt)) return sent();
         sentAt = this.now();
@@ -782,8 +793,10 @@ class InputChannel {
 
   /** Stop the turn: Esc, confirmed by an interrupt record or by the agent leaving `working`; Esc once more after 1 s. Resolves `stopped`, `unconfirmed` or `noLive`. */
   stop(sessionId) {
-    // A stopped command is put back into the CLI's input box (`/compact`, CLI 2.1.348): the next send clears the line first, or it would be glued to it.
-    if (this.commanded.delete(sessionId)) this.stopped.add(sessionId);
+    // A stopped command, and a message stopped before its first token, are put back into the CLI's input box: the next send clears it first, or it would be glued to them.
+    const command = this.commanded.get(sessionId);
+    if (command || !this.stopped.has(sessionId)) this.stopped.set(sessionId, { command });
+    this.commanded.delete(sessionId);
     return this.using(sessionId, () => this.stopHeld(sessionId).catch(() => 'unconfirmed'));
   }
 

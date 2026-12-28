@@ -1528,15 +1528,62 @@ test('the first send after stopping a command clears the input line: the CLI put
   channel.dispose();
 });
 
-test('a Stop of an ordinary turn adds no key to the next send', async () => {
-  const { channel, log, world } = setup();
-  world.onEsc = () => { world.row.state = 'done'; };
+test('a Stop after the reply began adds no key to the next send', async () => {
+  const { channel, log, world, clock } = setup();
+  world.onEsc = () => {
+    world.row.state = 'done';
+    world.records.push({ type: 'assistant', timestamp: iso(clock.t), message: { model: 'm' } }, { type: 'user', timestamp: iso(clock.t), message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } });
+  };
   await channel.send(SID, 'hello');
   world.row.state = 'working';
   await channel.stop(SID);
   log.writes.length = 0;
   await channel.send(SID, 'again');
   assert.deepEqual(log.writes, [paste('again')]);
+  channel.dispose();
+});
+
+test('a Stop before the first token puts the whole message back in the box (CLI 2.1.357): the next send clears all its lines, however soon it comes', async () => {
+  const { channel, log, world } = setup();
+  world.onEsc = () => { world.row.state = 'done'; };
+  await channel.send(SID, 'one\ntwo\nthree');
+  world.row.state = 'working';
+  await channel.stop(SID);
+  log.writes.length = 0;
+  assert.equal((await channel.send(SID, 'again')).status, 'sent');
+  assert.deepEqual(log.writes, [frames.clearFrame('one\ntwo\nthree'), paste('again')]);
+  log.writes.length = 0;
+  world.records.push({ type: 'assistant', timestamp: iso(T0 + 60000), message: { model: 'm' } });
+  await channel.send(SID, 'third');
+  assert.deepEqual(log.writes, [paste('third')], 'only the first one');
+  channel.dispose();
+});
+
+test('the restored message is cleared also when the listing still says working at the first look, and a stopped command after a message is remembered', async () => {
+  const { channel, log, world } = setup({ registry: new Set(['compact']) });
+  world.onEsc = () => { world.row.state = 'done'; };
+  await channel.send(SID, 'one\ntwo');
+  world.row.state = 'working';
+  await channel.stop(SID);
+  const real = channel.deps.agentRow;
+  let looks = 0;
+  channel.deps.agentRow = async (...args) => { looks += 1; return looks === 1 ? { ...(await real(...args)), state: 'working' } : real(...args); };
+  log.writes.length = 0;
+  await channel.send(SID, '/compact');
+  assert.deepEqual(log.writes, [frames.clearFrame('one\ntwo'), paste('/compact')]);
+  world.row.state = 'working';
+  await channel.stop(SID);
+  log.writes.length = 0;
+  await channel.send(SID, 'again');
+  assert.deepEqual(log.writes, [frames.KEYS.clearLine, paste('again')]);
+  channel.dispose();
+});
+
+test('a message of several lines that is not confirmed is cleared whole before it is written again', async () => {
+  const { channel, log, world } = setup();
+  world.accept = (_text, writeNumber) => writeNumber >= 3;
+  assert.equal((await channel.send(SID, 'one\ntwo', { clientId: 'm1' })).status, 'sent');
+  assert.deepEqual(log.writes, [paste('one\ntwo'), frames.clearFrame('one\ntwo'), paste('one\ntwo')]);
   channel.dispose();
 });
 

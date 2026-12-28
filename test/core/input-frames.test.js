@@ -67,3 +67,18 @@ test('a text that ends in a backslash gets a space after it: the CLI reads a bac
   assert.equal(body('done\\ '), 'done\\ ', 'it has its space already');
   assert.ok(frames.pasteParts(`${'x'.repeat(frames.CHUNK_CHARS)}\\`).at(-1).endsWith(`\\ ${frames.PASTE_END}${frames.CR}`), 'and at the end of a long one');
 });
+
+test('clearFrame is Ctrl+U once for a short line, and enough of them for several lines, a wrapped one, a wide one and a long text', () => {
+  const presses = (text) => frames.clearFrame(text).length;
+  for (const text of [undefined, '', 'hello', 'x'.repeat(20)]) assert.equal(frames.clearFrame(text), frames.KEYS.clearLine);
+  // Seen on CLI 2.1.357: a line, its line break, the next line, each one press; a wrapped line one press for each row.
+  assert.equal(presses('one\ntwo\nthree'), 5);
+  assert.equal(presses('one\n\nfour'), 5);
+  assert.ok(presses('word '.repeat(80)) >= Math.ceil(400 / 40) + 1, 'a box of 40 columns');
+  assert.ok(presses('\u6587'.repeat(80)) >= 160 / 40 + 1, 'wide characters take two columns');
+  assert.equal(presses('a\n'.repeat(900)), 1801);
+  assert.equal(presses('a\n'.repeat(300000)), 2000, 'a long paste stands in the box as one placeholder');
+  assert.ok(frames.isKnownFrame(frames.clearFrame('one\ntwo')) && frames.isClear(frames.clearFrame('one\ntwo')));
+  assert.equal(frames.isKnownFrame('\u0015\u0004'), false);
+  assert.equal(frames.isClear(frames.pasteFrame('x')) || frames.isClear(''), false);
+});

@@ -15,6 +15,28 @@ const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleM
 /** The CLI's rewind dialog opens on Esc twice at an empty prompt: two writes, not one pair of bytes (a single Alt+Esc), this far apart (rewind-screen.js). */
 const REWIND_GAP_MS = 150;
 
+/** Columns of the prompt box a row is taken to hold when the presses are counted: half of a narrow terminal, because words wrap and leave a row part empty. */
+const CLEAR_ROW_COLUMNS = 20;
+/** No more presses than this: the CLI shows a paste of more than a few lines as one placeholder, which one press takes. */
+const CLEAR_MAX = 2000;
+const CLEARS = /^\u0015+$/;
+
+/**
+ * Ctrl+U as often as it takes to empty a box that holds `text`: a press clears one row of the box, and one more takes each line break (CLI 2.1.357,
+ * 2026-12-29). The box's width is not known, so the count is generous; a press on an empty box does nothing. O(length).
+ */
+function clearFrame(text = '') {
+  let presses = 0;
+  for (const line of text.split('\n')) {
+    const wide = (line.match(/[^\u0000-\u00ff]/g) || []).length;
+    presses += Math.max(1, Math.ceil((line.length + wide) / CLEAR_ROW_COLUMNS)) + 1;
+  }
+  return KEYS.clearLine.repeat(Math.min(presses - 1, CLEAR_MAX));
+}
+
+/** True for a frame that only clears the box: it types nothing. */
+const isClear = (bytes) => CLEARS.test(bytes);
+
 /** Bytes a frame may start with, checked again by `InputChannel` before it writes. */
 const KNOWN_KEYS = new Set(Object.values(KEYS));
 
@@ -63,13 +85,13 @@ function pasteParts(text) {
   return parts;
 }
 
-/** True when `bytes` is a piece Familiar may write: a fixed key, a whole paste frame, or one piece of a chunked paste (no control character inside). */
+/** True when `bytes` is a piece Familiar may write: a fixed key, a run of Ctrl+U, a whole paste frame, or one piece of a chunked paste (no control character inside). */
 function isKnownFrame(bytes) {
-  if (KNOWN_KEYS.has(bytes)) return true;
+  if (KNOWN_KEYS.has(bytes) || isClear(bytes)) return true;
   let body = bytes;
   if (body.startsWith(PASTE_START)) body = body.slice(PASTE_START.length);
   if (body.endsWith(`${PASTE_END}${CR}`)) body = body.slice(0, body.length - PASTE_END.length - CR.length);
   return body.length > 0 && body === logic.sanitize(body) && !body.includes(ESC);
 }
 
-module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, REWIND_GAP_MS, CHUNK_CHARS, pasteFrame, pasteParts, isKnownFrame };
+module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, REWIND_GAP_MS, CHUNK_CHARS, clearFrame, isClear, pasteFrame, pasteParts, isKnownFrame };

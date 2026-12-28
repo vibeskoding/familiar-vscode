@@ -9,7 +9,7 @@ const { copy } = require('../../src/core/panel-copy');
 const render = createRenderer((key, vars) => copy(key, vars));
 
 const ALLOWED_TAGS = new Set(['p', 'br', 'wbr', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'figure', 'figcaption', 'span', 'button', 'svg', 'path', 'input', 'section', 'sup']);
-const ALLOWED_ATTRS = new Set(['dir', 'aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
+const ALLOWED_ATTRS = new Set(['dir', 'data-digits', 'aria-haspopup', 'class', 'href', 'role', 'data-url', 'data-lang', 'data-md', 'data-act', 'data-rows', 'type', 'aria-label', 'aria-hidden', 'aria-expanded', 'title', 'hidden', 'start', 'width', 'height', 'viewBox', 'fill', 'focusable', 'd', 'disabled', 'checked', 'tabindex', 'data-fn', 'data-fn-id', 'data-fn-back', 'data-code', 'data-long', 'aria-pressed', /* the outline icons of the header (panel-icons.js) */ 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-rule', 'clip-rule']);
 
 /** Every tag of `html` with its attributes; a `<` that does not start a well-formed tag fails the test. */
 function tags(html) {
@@ -310,6 +310,12 @@ test('character references: outside code each is its character, once; code, an u
   const started = Date.now();
   render(long);
   assert.ok(Date.now() - started < 3000, 'linear');
+});
+
+test('a numbered list says how many digits its longest number has, from three on', () => {
+  const digits = (source) => (/<ol[^>]*data-digits="(\d+)"/.exec(render(source)) || [])[1];
+  assert.deepEqual(['1. a', '99. a', '99. a\n100. b', '999. a', '999. a\n1000. b', '10000. a', '999999999. a\n1. b', '- a'].map(digits), [undefined, undefined, '3', '3', '4', '5', '10', undefined]);
+  assert.match(render('5. a'), /<ol start="5" dir="auto">/);
 });
 
 test('file links: without the seam the output is the same as before', () => {

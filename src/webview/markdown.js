@@ -32,6 +32,8 @@ const DIGEST_TAG = 'familiar-digest';
 const TABLE_ROWS = 50;
 /** A word of at most this many characters that holds a hyphen or slash between letters or digits (an id such as Q-D1, `fix/no-limits`) never breaks inside: Chrome would split it at the hyphen. Longer ones may break. */
 const NO_BREAK_MAX = 24;
+/** Digits from which the numbers of a list no longer fit its indent and the page margin beside it. */
+const WIDE_NUMBER_DIGITS = 3;
 const BREAKABLE_INSIDE = /[\p{L}\p{N}][-/][\p{L}\p{N}]/u;
 /** Escaped text with each short hyphenated or slashed word in a `nb` span (white-space: nowrap). The characters are untouched, so a selection, search and Copy as Markdown see the source text. O(length). */
 function protectShortWords(text) {
@@ -131,7 +133,10 @@ function createRenderer(t, { parse, files: fileLinks, breaks = false, nested = f
       list(token) {
         const tag = token.ordered ? 'ol' : 'ul';
         const start = token.ordered && token.start !== 1 ? ` start="${Number(token.start)}"` : '';
-        return `<${tag}${start} dir="auto">\n${token.items.map((item) => this.listitem(item)).join('')}</${tag}>\n`;
+        // Long numbers need more room than the indent of a list has: the stylesheet makes it from their count of digits.
+        const digits = token.ordered ? String(Number(token.start) + token.items.length - 1).length : 0;
+        const wide = digits >= WIDE_NUMBER_DIGITS ? ` data-digits="${digits}"` : '';
+        return `<${tag}${start}${wide} dir="auto">\n${token.items.map((item) => this.listitem(item)).join('')}</${tag}>\n`;
       },
       blockquote({ tokens }) {
         return `<blockquote dir="auto">\n${this.parser.parse(tokens)}</blockquote>\n`;

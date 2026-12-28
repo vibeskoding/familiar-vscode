@@ -220,3 +220,22 @@ test('every tool box is one box: the same fill, and the same room above its firs
     assert.equal(boxes[0].above, boxes[0].below);
   });
 });
+
+test('the numbers of a long list stay inside the reply, whatever their length; a short list keeps its indent', { skip }, async () => {
+  for (const [start, wide] of [[1, false], [98, false], [1000, true], [12345, true], [999999999, true]]) {
+    await on(reply(`${start}. first item`), { width: 320 }, async (page) => {
+      const m = await page.evaluate(`(() => {
+        const ol = document.querySelector('.md ol');
+        const probe = document.createElement('span');
+        probe.textContent = '${start}. ';
+        probe.style.whiteSpace = 'pre';
+        ol.firstElementChild.append(probe);
+        const number = probe.getBoundingClientRect().width;
+        probe.remove();
+        return { room: parseFloat(getComputedStyle(ol).paddingInlineStart), number };
+      })()`);
+      if (wide) assert.ok(m.room >= m.number, `${start}: ${m.room} px for a number of ${m.number}`);
+      else assert.equal(m.room, 20, `${start}: the indent of every list`);
+    });
+  }
+});

@@ -673,6 +673,43 @@ body.vscode-high-contrast .pinned-bar {
   padding-inline-start: var(--familiar-tx-list-indent);
 }
 
+/* A list with long numbers: room for the digits, the full stop and the space after it (markdown.js; Markdown takes nine digits, the count can add one). */
+.md ol[data-digits] {
+  padding-inline-start: calc((var(--list-digits) + 2) * 1ch);
+}
+
+.md ol[data-digits='3'] {
+  --list-digits: 3;
+}
+
+.md ol[data-digits='4'] {
+  --list-digits: 4;
+}
+
+.md ol[data-digits='5'] {
+  --list-digits: 5;
+}
+
+.md ol[data-digits='6'] {
+  --list-digits: 6;
+}
+
+.md ol[data-digits='7'] {
+  --list-digits: 7;
+}
+
+.md ol[data-digits='8'] {
+  --list-digits: 8;
+}
+
+.md ol[data-digits='9'] {
+  --list-digits: 9;
+}
+
+.md ol[data-digits='10'] {
+  --list-digits: 10;
+}
+
 .md ul {
   list-style: disc outside;
 }

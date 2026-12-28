@@ -598,7 +598,18 @@
     el.list.removeAttribute('data-flow');
     if (!(el.list.scrollHeight > el.list.clientHeight + 1)) return;
     el.list.setAttribute('data-flow', 'true');
+    for (const node of el.list.children) markTall(node);
     el.list.scrollTop = at;
+  }
+
+  /** What the pinned choices must leave of the list: one line of the request, so it can be read by scrolling under them. */
+  const READ_PX = 20;
+
+  /** Choices that would cover the request (a wrapped rule in a short or narrow panel) are not pinned: the card is laid out as one with a long rule. O(1) layout. */
+  function markTall(node) {
+    const press = node.querySelector('.crd-options, .crd-actions');
+    if (press && el.list.clientHeight - press.offsetHeight < READ_PX) node.setAttribute('data-tall', 'true');
+    else node.removeAttribute('data-tall');
   }
 
   let noticeWords = '';

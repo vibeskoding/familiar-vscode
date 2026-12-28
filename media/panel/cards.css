@@ -444,18 +444,22 @@
 }
 
 /* A rule too long for the card's room: the card grows and the list scrolls all of it. Its choices are not pinned, so the request keeps a limit and a
-   scroll of its own: a long command never pushes Allow and Deny out of reach. */
+   scroll of its own: a long command never pushes Allow and Deny out of reach. The same goes for choices that would cover the request in a list this low
+   (cards.js `markTall`). */
 .crd-card.crd-long {
   max-height: none;
 }
 
-.crd-card.crd-long > .crd-scroll {
+.crd-card.crd-long > .crd-scroll,
+.crd-list[data-flow] > .crd-card[data-tall] > .crd-scroll {
   max-height: calc(var(--familiar-crd-region-max-height) / 2);
   overflow-y: auto;
 }
 
 .crd-card.crd-long > .crd-options,
-.crd-card.crd-long > .crd-actions {
+.crd-card.crd-long > .crd-actions,
+.crd-list[data-flow] > .crd-card[data-tall] > .crd-options,
+.crd-list[data-flow] > .crd-card[data-tall] > .crd-actions {
   position: static;
 }
 

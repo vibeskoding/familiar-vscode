@@ -294,6 +294,26 @@ for (const height of [380, 700]) {
   }));
 }
 
+for (const [width, height, words, pinned] of [[600, 300, 0, true], [600, 300, 3, false], [320, 420, 3, false], [320, 420, 12, false], [320, 700, 3, true]]) {
+  test(`${width} x ${height}, a rule of ${words} parts: the choices never cover the request, and each of them can be reached`, { skip }, () => withPage([width, height], async (page) => {
+    const rule = { key: 'always', label: words ? `Always allow in this project: ${'Bash(npm run some-script:*) '.repeat(words)}` : 'Always allow ls' };
+    await page.post({ type: 'card.init', notice: 'none' });
+    await page.post({ type: 'card.upsert', card: card(1, { options: [{ key: 'once', label: 'Allow once' }, rule, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }] }) });
+    await page.frames();
+    const m = await page.evaluate(`(() => {
+      const list = document.getElementById('crd-list'); const text = document.querySelector('.crd-input'); const press = document.querySelector('.crd-options'); const request = document.querySelector('.crd-scroll');
+      const view = list.getBoundingClientRect(); const pinned = getComputedStyle(press).position === 'sticky';
+      const top = Math.max(view.top, request.getBoundingClientRect().top); const end = Math.min(view.bottom, request.getBoundingClientRect().bottom, press.getBoundingClientRect().top);
+      const reach = [...press.children].map((b) => { b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + 20, r.top + Math.min(r.height, view.height) / 2)); });
+      list.scrollTop = text.offsetTop - list.offsetTop; request.scrollTop = request.scrollHeight;
+      return { pinned, atRest: end - top, reach };
+    })()`);
+    assert.equal(m.pinned, pinned, JSON.stringify(m));
+    if (!pinned) assert.ok(m.atRest >= 40, `two lines of the request show before anything is scrolled: ${m.atRest}`);
+    assert.deepEqual(m.reach, [true, true, true, true]);
+  }));
+}
+
 test('an answered request opened in the approvals popup is whole: only the popup scrolls', { skip }, () => withPage([600, 700], async (page) => {
   await page.post({ type: 'card.init', notice: 'none' });
   await page.post({ type: 'card.upsert', card: card(1, { state: 'answered', outcome: 'Allowed once' }) });

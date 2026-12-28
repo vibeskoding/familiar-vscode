@@ -444,9 +444,9 @@
     el['agents-label'].textContent = agentsLabel();
     el.tasks.hidden = tasksCount() <= 0;
     el['tasks-label'].textContent = tasksLabel();
-    el.tasks.setAttribute('aria-label', t('cmp.tasks.aria', { n: tasksCount() }));
+    el.tasks.setAttribute('aria-label', tasksAria());
     el.tasks.title = el.tasks.getAttribute('aria-label');
-    el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
+    el.agents.setAttribute('aria-label', session.agents === 1 ? t('cmp.agents.aria.one') : t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = session.model || '';
     el['model-effort'].textContent = shownEffort() ? effortText(shownEffort()) : '';
     el.model.hidden = !session.model && !shownEffort();
@@ -491,6 +491,7 @@
   /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
   const tasksCount = () => (Number.isInteger(session.tasks) ? session.tasks : 0);
   const tasksLabel = () => (tasksCount() === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasksCount() }));
+  const tasksAria = () => (tasksCount() === 1 ? t('cmp.tasks.aria.one') : t('cmp.tasks.aria', { n: tasksCount() }));
 
   const agentsLabel = () => (session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents }));
 
@@ -1573,10 +1574,10 @@
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, el['model-effort'].textContent].filter(Boolean).join(' '), run: () => openModelMenu('') }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
-      tasks: () => row({ id: 'more-tasks', label: t('cmp.tasks.aria', { n: tasksCount() }), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
-      // The popup belongs to the card script; its button is pressed for it.
+      tasks: () => row({ id: 'more-tasks', label: tasksAria(), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
       agents: () => row({ id: 'more-agents', label: agentsLabel(), run: () => { closePop(false); post('composer.command', { id: 'agents' }); } }),
       mode: () => row({ id: 'more-mode', iconName: 'shield', label: t('cmp.mode.menu.aria'), value: el['mode-name'].textContent, run: () => openModeMenu() }),
+      // The popup belongs to the card script; its button is pressed for it.
       log: () => row({ id: 'more-log', iconName: 'pass', label: el.log.title, run: () => { closePop(false); el.log.click(); } }),
     };
     for (const name of moved) list.append(entries[name]());

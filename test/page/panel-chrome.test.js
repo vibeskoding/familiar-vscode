@@ -198,6 +198,17 @@ test('220 px: Mode and the agents open from the More options menu, and the contr
   for (const id of ['#cmp-mode', '#cmp-agents', '#cmp-tasks', '#cmp-clock']) assert.ok(await box(page, id), `${id} is back`);
 }));
 
+for (const [tasks, words] of [[1, '1 background task running. Open the list'], [2, '2 background tasks running. Open the list']]) {
+  test(`${tasks} running: the tasks chip and its row in the More options menu say "${words}"`, { skip }, () => withPage([240, 600, { session: { ...CROWDED, tasks, agents: tasks === 1 ? 1 : 12 } }], async (page) => {
+    await typeText(page, 'hello');
+    await page.frames();
+    assert.equal(await page.evaluate("document.getElementById('cmp-tasks').getAttribute('aria-label')"), words);
+    assert.equal(await page.evaluate("document.getElementById('cmp-agents').getAttribute('aria-label')"), tasks === 1 ? '1 agent running. Open the list' : '12 agents running. Open the list');
+    await press(page, '#cmp-more');
+    assert.equal(await page.evaluate("document.querySelector('#cmp-opt-more-tasks .cmp-row-label').textContent"), words);
+  }));
+}
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

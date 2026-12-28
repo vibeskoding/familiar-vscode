@@ -803,6 +803,12 @@ class TranscriptSession {
   }
 
   /** The newest user prompt's time (ms), whether the last record is one the CLI is still answering, and what it is doing; for the working line. */
+  /** Whether the last record leaves the turn open (a call, a result, a prompt): the end of a turn is a record too. O(1) beside `turnKind`. */
+  get turnOpen() {
+    const kind = this.index.turnKind();
+    return kind !== K.ASSISTANT && kind !== K.ERROR && kind !== K.SHELLOUT && kind !== K.SKIP && this.index.size > 0;
+  }
+
   turnState() {
     const ix = this.index;
     let lastUser = -1;
@@ -823,7 +829,7 @@ class TranscriptSession {
     }
     let tokens = 0;
     for (const n of perMessage.values()) tokens += n;
-    return { tokens, since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SHELLOUT && lastKind !== K.SKIP && ix.size > 0, phase };
+    return { tokens, since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: this.turnOpen, phase };
   }
 }
 

@@ -259,3 +259,9 @@ test('a preview that stops before a table being drawn says so, and its record re
   assert.equal(s.stream.held(e), false);
   s.stream.dispose();
 });
+
+test('the size of the session\'s terminal is read at most 12 times a minute: each read starts a process', () => {
+  const stream = new PanelStream({ post: () => undefined, entries: new Map(), claudePath: () => 'x', cliVersion: () => undefined, enabled: () => true, pidOf: () => 1 });
+  assert.ok(stream.sizeMs >= 5000);
+  stream.dispose();
+});

@@ -23,8 +23,8 @@ const MAX_READERS = 2;
 const HOLD_MS = 1500;
 /** A reader is replaced after this long. */
 const LIFE_MS = 600000;
-/** How often the session's terminal size is read again: a reader drawn for another size is replaced. */
-const SIZE_MS = 1000;
+/** How often the session's terminal size is read again (each read starts `stty`): a reader drawn for another size is replaced. */
+const SIZE_MS = 5000;
 /** After another Familiar attach of the job ended with this one, the size is read again only once those detaches have reached the session. */
 const DETACH_MS = 1000;
 /** A reader that ended on its own starts again after RETRY_MS, at most MAX_FAILURES times while the session keeps working. */

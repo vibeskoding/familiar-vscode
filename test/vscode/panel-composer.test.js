@@ -1693,6 +1693,52 @@ test('growth: reads never overlap and a burst of growth costs a bounded number o
   }
 });
 
+test('growth in the middle of a turn: the CLI is asked at most once in 3 s, and the end of the turn at once', async () => {
+  const input = makeInput();
+  input.state.row.state = input.state.row.row.state = 'working';
+  const { t, panel, entry } = await open({ input });
+  try {
+    assert.equal(entry.composer.facts.working, true);
+    let fresh = 0;
+    const original = input.agentRow;
+    input.agentRow = async (id, options = {}) => {
+      if (!options.maxAgeMs) fresh += 1;
+      return original(id, options);
+    };
+    entry.tx = { inited: true, session: { turnOpen: true, turnState: () => ({ open: true, phase: 'run', since: 1, tokens: 0 }) } };
+    for (let i = 0; i < 40; i += 1) {
+      t.panels.composer.onGrow(entry);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.ok(fresh <= 1, `a second of growth made ${fresh} listings`);
+    entry.tx.session.turnOpen = false;
+    input.state.row.state = input.state.row.row.state = 'done';
+    const at = Date.now();
+    t.panels.composer.onGrow(entry);
+    await waitFor(() => panel.got('composer.session').at(-1).working === false, 'the footer says idle');
+    assert.ok(Date.now() - at < 1000, 'not at the next look');
+  } finally {
+    entry.tx = undefined;
+    t.cleanup();
+  }
+});
+
+test('a redraw of the views gives the open tabs the listing it was made from: none asks for another', async () => {
+  const { t, input, entry } = await open();
+  try {
+    const ages = [];
+    const original = input.agentRow;
+    input.agentRow = async (id, options = {}) => { ages.push(options.maxAgeMs || 0); return original(id, options); };
+    input.holder = async (id, options = {}) => { ages.push(options.maxAgeMs || 0); return null; };
+    t.data.sessions = [{ ...input.state.row.row, name: 'Session 1' }];
+    t.panels.sync();
+    await waitFor(() => ages.length >= 2 && !entry.composer.live, 'the footer read');
+    assert.ok(ages.every((age) => age > 0), `ages asked for: ${ages}`);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('auto-compact window: saved under the model in the user settings by the hardened writer only on the page\'s choice; the footer says what applies and why; apply types /autocompact', async () => {
   const input = makeInput();
   input.state.records = [reply()];

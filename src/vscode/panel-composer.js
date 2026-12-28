@@ -53,6 +53,8 @@ const REFRESH_MS = 20000;
 const TRACK_MS = 1000;
 /** After a live read caused by transcript growth, the next one waits this long: a tool-heavy turn grows the file many times a second, one listing is a process spawn. */
 const LIVE_GAP_MS = 200;
+/** While the session is known to work and its turn goes on, growth says nothing new: the listing is asked again at most this often (a wait for the user shows in it). */
+const LIVE_KNOWN_MS = 3000;
 /** A holder listing (a full one, with the process snapshot) up to this old is good enough for a footer read caused by growth. */
 const HOLDER_LIVE_AGE_MS = 5000;
 /** The footer read that follows a live read reuses its listing: one made this moment ago is not made again. */
@@ -496,6 +498,7 @@ class PanelComposer {
     const composer = this.state(entry);
     this.stopTimer(entry);
     clearTimeout(composer.growTimer);
+    clearTimeout(composer.liveTimer);
     if (this.status) this.status.drop(entry);
     composer.attachments.clear();
     composer.pending.clear();
@@ -790,6 +793,33 @@ class PanelComposer {
       composer.liveAgain = true;
       return;
     }
+    const wait = this.midTurn(entry) ? (composer.liveAt || 0) + LIVE_KNOWN_MS - this.clock() : 0;
+    if (wait > 0) {
+      this.readLater(entry, composer, wait);
+      return;
+    }
+    this.readLive(entry, composer);
+  }
+
+  /** The session is known to work and its transcript shows the turn going on: what the listing would say is known. O(1). */
+  midTurn(entry) {
+    const { facts } = this.state(entry);
+    return Boolean(facts && facts.working && entry.tx && entry.tx.inited && entry.tx.session.turnOpen);
+  }
+
+  /** One more look after `wait` ms, so that the last growth of a burst is never the one that was skipped. */
+  readLater(entry, composer, wait) {
+    if (composer.liveTimer !== undefined) return;
+    composer.liveTimer = setTimeout(() => {
+      composer.liveTimer = undefined;
+      if (!this.disposed && !entry.disposed && entry.ready && !composer.live) this.readLive(entry, composer);
+    }, wait);
+    if (typeof composer.liveTimer.unref === 'function') composer.liveTimer.unref();
+  }
+
+  readLive(entry, composer) {
+    clearTimeout(composer.liveTimer);
+    composer.liveTimer = undefined;
     composer.live = true;
     this.liveReads(entry, composer).catch(NOOP).finally(() => { composer.live = false; });
   }
@@ -799,7 +829,7 @@ class PanelComposer {
     if (composer.growTimer !== undefined) return;
     composer.growTimer = setTimeout(() => {
       composer.growTimer = undefined;
-      this.refresh(entry, { maxAgeMs: LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS }).catch(NOOP);
+      this.refresh(entry, { maxAgeMs: this.midTurn(entry) ? LIVE_KNOWN_MS : LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS }).catch(NOOP);
     }, GROW_REFRESH_MS);
     if (typeof composer.growTimer.unref === 'function') composer.growTimer.unref();
   }
@@ -807,11 +837,16 @@ class PanelComposer {
   async liveReads(entry, composer) {
     do {
       composer.liveAgain = false;
+      composer.liveAt = this.clock();
       const row = await this.input.agentRow(entry.state.sessionId, { maxAgeMs: 0 }).catch(() => undefined);
       if (this.disposed || entry.disposed || !entry.ready) return;
       const working = Boolean(row) && row.state === 'working';
       this.setWorking(entry, working);
       if (!composer.facts || composer.facts.working !== working) await this.refresh(entry, { maxAgeMs: LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS });
+      if (composer.liveAgain && this.midTurn(entry)) {
+        this.readLater(entry, composer, LIVE_KNOWN_MS);
+        return;
+      }
       if (composer.liveAgain) await new Promise((resolve) => nodeTimers.setTimeout(resolve, LIVE_GAP_MS).unref());
     } while (composer.liveAgain && !this.disposed && !entry.disposed);
   }

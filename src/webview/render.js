@@ -430,10 +430,10 @@ function createItemRenderer({ t, ui, renderMarkdown, renderPlan = renderMarkdown
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const thinkOnly = rows.length > 0 && rows.every((r) => r.kind === 'think');
     const head = h('button', { type: 'button', class: `group-head ui-hit${thinkOnly ? ' think-only' : ''}`, 'data-act': 'group', 'aria-expanded': String(open) },
-      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': state, 'aria-hidden': 'true' }),
+      h('span', { class: `mark${sum.blocked ? ' warn' : sum.failed ? ' fail' : ''}`, 'data-state': state, 'aria-hidden': 'true' }),
       h('span', { class: 'sentence', text: sentence }),
       sum.added || sum.removed ? h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined) : undefined,
-      h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
+      h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.failed ? dotted('failed-count', t('tool.failed', { n: sum.failed })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
         isRunning ? dotted('running-count', t('tool.running.n', { n: live })) : undefined, held && sum.count ? dotted('running-count', t('tool.waiting.n', { n: held })) : undefined),
       glyph(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
     const wrap = h('div', { class: 'tx-item group', 'data-state': state }, head);

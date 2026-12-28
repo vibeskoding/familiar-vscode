@@ -1,0 +1,81 @@
+'use strict';
+// Regression tests of transcript faults a reader met before 2.4.0, one test per fault, in the real page. Skipped, with the reason, when no browser is found.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { Transcript } = require('../core/transcript-fixture');
+const { tempDir, cleanup } = require('../core/helpers');
+const browser = require('./browser');
+const { StandIn } = require('./stand-in');
+const { DARK } = require('./dark-theme');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+const SHOTS = process.env.FAMILIAR_SHOT_DIR ? path.resolve(process.env.FAMILIAR_SHOT_DIR) : undefined;
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await browser.startServer({ composer: true });
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+  cleanup();
+});
+
+/** The page on `transcript`, with the stand-in host; `use(page, { t, stand, file })` runs on it and the page is closed after it. */
+async function on(transcript, { width = 600, height = 800, working = null, name }, use) {
+  const file = path.join(tempDir('test-transcript-bugs-'), 's.jsonl');
+  fs.writeFileSync(file, transcript.text_());
+  const stand = new StandIn({ file, live: true, working });
+  const page = await browser.openPage(chrome, server, { width, height, theme: 'vscode-dark' });
+  page.onMessage = stand.attach(page);
+  try {
+    await browser.load(page);
+    await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the first items' });
+    await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
+    await page.frames();
+    await use(page, { stand, grow: async () => { fs.writeFileSync(file, transcript.text_()); await stand.grew(); await page.frames(); } });
+    if (SHOTS && name) {
+      fs.mkdirSync(SHOTS, { recursive: true });
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+const reply = (markdown) => {
+  const t = new Transcript();
+  t.user('go');
+  t.text(markdown);
+  return t;
+};
+const press = (page, selector, index = 0) => page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)})[${index}].click(), true`);
+const texts = (page, selector) => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent.trim())`);
+
+test('failed file calls: the closed group says so in red, each row opens on its reason, and no figure or change shows', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.result(t.tool('Edit', { file_path: '/w/repo/a.js', old_string: 'a', new_string: 'b' }).id, '<tool_use_error>String to replace not found in file.</tool_use_error>', { isError: true });
+  t.result(t.tool('Write', { file_path: '/w/repo/b.js', content: 'x' }).id, 'EACCES: permission denied', { isError: true });
+  t.result(t.tool('Read', { file_path: '/w/repo/no.js' }).id, 'File does not exist.', { isError: true });
+  t.text('All three failed.');
+  await on(t, { name: 'failed-calls' }, async (page) => {
+    const head = await page.evaluate(`(() => { const probe = document.createElement('i'); probe.style.color = 'var(--familiar-error)'; document.body.append(probe); const error = getComputedStyle(probe).color; probe.remove();
+      const h = document.querySelector('.group-head'); return { text: h.textContent, red: getComputedStyle(h.querySelector('.mark')).backgroundColor === error, count: getComputedStyle(h.querySelector('.failed-count')).color === error, figs: Boolean(h.querySelector('.figs')) }; })()`);
+    assert.deepEqual(head, { text: 'Read a file, created a file, edited a file · 3 failed', red: true, count: true, figs: false });
+    await press(page, '.group-head');
+    await page.frames();
+    assert.deepEqual(await texts(page, '.row .block .out'), ['String to replace not found in file.', 'EACCES: permission denied', 'File does not exist.']);
+    assert.equal(await page.evaluate("document.querySelectorAll('.block.diff, .row .figs > *').length"), 0);
+  });
+});

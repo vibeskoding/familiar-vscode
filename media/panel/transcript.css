@@ -1466,6 +1466,10 @@ button[data-act$='copy'][data-state='fade'] svg {
   background: var(--familiar-blocked);
 }
 
+.mark.fail {
+  background: var(--familiar-error);
+}
+
 /* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
 .mark[data-state="running"],
 .mark[data-state="waiting"] {
@@ -1518,6 +1522,10 @@ span.del {
 
 .blocked-count {
   color: var(--familiar-blocked);
+}
+
+.failed-count {
+  color: var(--familiar-error);
 }
 
 .group-chev {

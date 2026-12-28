@@ -37,6 +37,15 @@ test('stopped calls are counted for the suffix', () => {
   assert.equal(summarize([{ kind: 'run', state: 'stopped' }, { kind: 'run', state: 'done' }], t).stopped, 1);
 });
 
+test('a failed call is counted for the suffix; a declined one never reads as done, alone or beside others', () => {
+  const s = summarize([{ kind: 'edit', state: 'failed', file: file('a') }, { kind: 'run', state: 'failed' }, { kind: 'run', state: 'done' }], t);
+  assert.deepEqual([s.sentence, s.failed, s.stopped], ['Ran 2 commands, edited a file', 2, 0]);
+  const declined = { kind: 'run', state: 'stopped', rejected: true };
+  assert.deepEqual([summarize([declined], t).sentence, summarize([declined], t).stopped], ['You declined a call', 0]);
+  assert.equal(summarize([{ kind: 'run', state: 'done' }, declined, declined], t).sentence, 'Ran a command, you declined 2 calls');
+  assert.equal(summarize([{ kind: 'run', state: 'done' }], t).failed, 0);
+});
+
 test('phrase: a, an, the number; templates without the noun marker keep the number', () => {
   assert.equal(phrase('Ran {n} agent(s)', 1), 'Ran an agent');
   assert.equal(phrase('Ran {n} command(s)', 1), 'Ran a command');

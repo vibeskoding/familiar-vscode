@@ -1249,8 +1249,9 @@ const WINDOW_ITEMS = 60;
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
   };
 
-  // A line that opens and closes (tool row, notice, compaction line) takes the click anywhere on it, but not the end of a drag, a selection, the later clicks
-  // of a double click, or a click on a link or button inside it (those match their own data-act first).
+  // A line that opens and closes (tool row, notice, compaction line) takes the click from its text to its chevron (`.ui-hit`), never on the empty rest of
+  // the line, and not at the end of a drag, a selection, the later clicks of a double click, or on a link or button inside it (those match their own
+  // data-act first).
   const CLICK_SLOP = 4;
   const TOGGLES = new Set(['row', 'notice', 'sysnote', 'compact']);
   let pointerDown;
@@ -1285,7 +1286,7 @@ const WINDOW_ITEMS = 60;
     }
     const target = event.target.closest('[data-act]');
     if (!target || !el.scroller.contains(target)) return;
-    if (TOGGLES.has(target.dataset.act) && endsSelection(event, target.closest('.row-line, .notice-line, .divider') || target)) return;
+    if (TOGGLES.has(target.dataset.act) && endsSelection(event, target.closest('.ui-hit') || target)) return;
     const act = actions[target.dataset.act];
     if (act) act(target);
     // A click of the mouse must not leave the focus on a reply's action button: the row shows on focus, and would stay shown after the pointer left.

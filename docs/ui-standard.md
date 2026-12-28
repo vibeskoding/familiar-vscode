@@ -76,6 +76,8 @@ tooltip or the docs. Never two helper paragraphs in one surface.
 - Timeline (rewind, history): number column right-aligned, Small, tabular figures; 1 px rail; **8 from number to rail and 8 from rail to
   text**; the current-point dot centred on the rail.
 - Transcript tool rows keep their 24 target on the Quiet line, dot to text 8.
+- **Click area of a row that opens and closes** (owner, 2026-12-29): from its icon or text to its chevron. Pointer cursor, hover effect, tooltip,
+  click and focus ring cover that area only; the empty rest of the line does nothing. A figure or badge at the row end stands beside the area.
 
 ## 6. Section headings
 Section role (12 / 16, 600, `descriptionForeground`), 12 above (16 after a divider), 4 below to the first row. A count follows in the same
@@ -152,8 +154,9 @@ Each rule above is declared once; a view adds the shared class and keeps only wh
 | Footer (section 3) | `.ui-foot` | panel.css |
 | Section heading (section 6) | `.ui-section` | panel.css |
 | One-line row (section 5) | `.ui-row` | panel.css |
+| Click area of a row that opens and closes (section 5) | `.ui-hit`; `hitArea(act, ...children)` | panel.css; `src/webview/dom.js`. Page gate: `test/page/hit-area.test.js` |
 | Numbers | `--familiar-ui-*` tokens; a surface token that means the same value names its `ui-*` token | `src/core/panel-tokens.js` and the other `*-tokens.js` |
 
 Guard: `test/core/ui-reuse.test.js` (part of `npm run test:unit`) fails when a view declares its own scrollbar, Title role, close button,
-glyph helper, mono size or line, a private copy of a `ui-*` number, its own button colour or a new segmented control.
+glyph helper, mono size or line, a private copy of a `ui-*` number, its own button colour, a new segmented control or a row that opens and closes without `.ui-hit`.
 `test/core/ui-reuse-baseline.json` lists what is left, each with its reason; a count may only go down.

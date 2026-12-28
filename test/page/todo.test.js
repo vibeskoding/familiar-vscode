@@ -264,7 +264,7 @@ test('each TodoWrite leaves a row in the transcript with its list and count', { 
     assert.deepEqual(await text(page, '.row[data-kind=todo] .kind'), ['Task list']);
     assert.deepEqual(await text(page, '.row[data-kind=todo] .desc'), ['Fix the bug']);
     assert.deepEqual(await text(page, '.row[data-kind=todo] .meta'), ['1 of 3']);
-    await page.evaluate('document.querySelector(".row[data-kind=todo] .row-line").click(), true');
+    await page.evaluate('document.querySelector(".row[data-kind=todo] .row-line > .ui-hit").click(), true');
     await page.waitFor('document.querySelectorAll(".todo-block .todo-item").length === 3', { what: 'the opened list' });
   } finally {
     await done();

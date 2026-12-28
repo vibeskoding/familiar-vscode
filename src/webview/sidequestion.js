@@ -151,7 +151,7 @@ function mountSideQuestion({ panel, t: lookup, copier, renderMarkdown, decorate 
 
   function earlierNode(item) {
     const open = ui.expanded === item.id;
-    const button = h('button', { type: 'button', class: 'sq-earlier', 'data-act': 'earlier', 'data-id': String(item.id), 'aria-expanded': String(open), 'aria-label': t('sq.earlier.aria', { q: item.q }), text: item.q });
+    const button = h('button', { type: 'button', class: 'sq-earlier ui-hit', 'data-act': 'earlier', 'data-id': String(item.id), 'aria-expanded': String(open), 'aria-label': t('sq.earlier.aria', { q: item.q }), text: item.q });
     const wrap = h('div', { class: 'sq-earlier-item' }, button);
     if (open) wrap.append(h('div', { class: 'sq-earlier-answer' }, item.err !== null ? errorRow(item) : answerNode(item, `sq-${item.id}`)));
     return wrap;

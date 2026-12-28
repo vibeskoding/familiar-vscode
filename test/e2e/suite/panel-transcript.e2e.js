@@ -135,7 +135,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
       page = await PanelPage.open(LOGIN);
       await waitFor('the group', () => groupOf(page));
       await page.click('.group-head');
-      const rowSelector = '.group-rows .row:nth-child(3) .row-line';
+      const rowSelector = '.group-rows .row:nth-child(3) .row-line > .ui-hit';
       await waitFor('the third row', () => page.inner((d, w, sel) => Boolean(d.querySelector(sel)), rowSelector));
       assert.equal(await page.inner((d) => d.querySelectorAll('.block.cmd').length), 0, 'no command body while the rows are closed');
       await page.click(rowSelector);
@@ -163,7 +163,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
     await waitFor('the group', () => page.inner((d) => d.querySelector('.group-head')));
     await page.click('.group-head');
     await page.wait('the command row', (d) => d.querySelector('.group-rows .row:nth-child(1) .row-line'));
-    await page.click('.group-rows .row:nth-child(1) .row-line');
+    await page.click('.group-rows .row:nth-child(1) .row-line > .ui-hit');
     await page.wait('the command body and the diff', (d) => d.querySelector('.block.cmd') && d.querySelectorAll('.diff-row').length >= 3 && d.querySelector('.md pre code, .md pre'));
     const measured = await page.inner((d, w) => {
       const canvas = d.createElement('canvas').getContext('2d');

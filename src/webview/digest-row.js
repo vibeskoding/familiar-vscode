@@ -304,11 +304,10 @@ function createRowKit(env) {
     entry.sig = sig;
     entry.item.replaceChildren();
     if (collapsed) {
-      const line = h('button', { type: 'button', class: 'dgs-summary', 'data-fid': 'summary', 'aria-expanded': String(expanded), 'data-act': 'expand' },
+      const line = h('button', { type: 'button', class: 'dgs-summary ui-hit', 'data-fid': 'summary', 'aria-expanded': String(expanded), 'data-act': 'expand' },
         h('span', { class: 'dgs-mark', 'aria-hidden': 'true' }), h('span', { class: 'dgs-id' }, fill(h('span'), idOf(row))), textEl('span', 'dgs-summary-text', summaryText(row)));
       entry.age = ageEl(row, now);
-      line.append(entry.age);
-      entry.item.append(line);
+      entry.item.append(h('div', { class: 'dgs-summary-row' }, line, entry.age));
       if (expanded) entry.item.append(h('div', { class: 'dgs-expanded' }, ...full(row, entry, now), ...answerBlock(row)));
       entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(summaryText(row)) }));
     } else {

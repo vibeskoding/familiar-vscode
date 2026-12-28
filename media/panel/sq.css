@@ -131,7 +131,6 @@
 .sq-earlier {
   display: block;
   box-sizing: border-box;
-  width: 100%;
   height: var(--familiar-sq-earlier-height);
   padding: 0 var(--familiar-sq-body-pad);
   overflow: hidden;

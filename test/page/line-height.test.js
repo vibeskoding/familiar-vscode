@@ -71,8 +71,8 @@ async function open() {
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 4", { what: 'the items' });
   // The command output: open the group, then its row.
   await page.evaluate("document.querySelector('.group-head').click(), true");
-  await page.waitFor("document.querySelector('.row-line[data-act=row]')", { what: 'the command row' });
-  await page.evaluate("document.querySelector('.row-line[data-act=row]').click(), true");
+  await page.waitFor("document.querySelector('.row-line > .ui-hit[data-act=row]')", { what: 'the command row' });
+  await page.evaluate("document.querySelector('.row-line > .ui-hit[data-act=row]').click(), true");
   await page.waitFor("document.querySelector('pre.out.clipped')", { what: 'the clipped output' });
   return page;
 }

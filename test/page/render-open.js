@@ -73,7 +73,7 @@ function harness(test) {
     })()`);
     await page.frames();
     await page.evaluate(`(() => {
-      for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); }
+      for (const r of document.querySelectorAll('.row-line')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); }
       return true;
     })()`);
     await page.frames();

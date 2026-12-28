@@ -610,12 +610,21 @@
 }
 
 /* Collapsed card (FC-CRD-09): icon, outcome, subject in muted text, time at the right. */
+.crd-done-row {
+  display: flex;
+  align-items: center;
+  padding-inline-end: var(--familiar-crd-gap);
+}
+
+.crd-done-row > .crd-time {
+  margin-inline-start: auto;
+}
+
 .crd-line {
   display: flex;
   align-items: center;
   gap: var(--familiar-crd-gap);
   box-sizing: border-box;
-  width: 100%;
   min-height: var(--familiar-crd-line-height);
   padding: 0 var(--familiar-crd-gap);
   border: 0;
@@ -638,7 +647,7 @@
 }
 
 .crd-subject {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

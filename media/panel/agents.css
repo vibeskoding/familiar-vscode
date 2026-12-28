@@ -1206,12 +1206,21 @@ body.vscode-high-contrast .agt-prompt {
   line-height: var(--familiar-tx-code-line);
 }
 
+.dgs-summary-row {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dgs-button-gap);
+}
+
+.dgs-summary-row > .dgs-age {
+  margin-inline-start: auto;
+}
+
 .dgs-summary {
   display: flex;
   align-items: center;
   gap: var(--familiar-dgs-button-gap);
   box-sizing: border-box;
-  width: 100%;
   min-height: var(--familiar-target-min);
   padding: 0;
   border: 0;
@@ -1223,7 +1232,7 @@ body.vscode-high-contrast .agt-prompt {
 }
 
 .dgs-summary-text {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

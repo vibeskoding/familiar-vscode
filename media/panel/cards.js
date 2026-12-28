@@ -471,21 +471,20 @@
     return node;
   }
 
-  /** FC-CRD-09: one line, an icon, the outcome, the subject in muted text and the time; a click shows the original card, read-only. */
+  /** FC-CRD-09: one line, an icon, the outcome, the subject in muted text and, at the row end, the time; a click on the line shows the original card, read-only. */
   function collapsed(entry) {
     const { card } = entry;
     const wrap = h('div', { cls: 'crd-done', attrs: { 'data-id': card.id, 'data-state': card.state } });
-    const line = h('button', { cls: 'crd-line', attrs: { type: 'button', 'aria-expanded': String(entry.open), title: t('card.state.show') } }, [
+    const line = h('button', { cls: 'crd-line ui-hit', attrs: { type: 'button', 'aria-expanded': String(entry.open), title: t('card.state.show') } }, [
       glyph(STATE_GLYPHS[card.state] || 'info', 'crd-state'),
       h('span', { cls: 'crd-outcome', text: text(card.outcome) }),
       h('span', { cls: 'crd-subject', text: text(card.subject) }),
-      h('span', { cls: 'crd-time', text: settledAt(card) }),
     ]);
     line.addEventListener('click', () => {
       entry.open = !entry.open;
       draw(entry);
     });
-    wrap.append(line);
+    wrap.append(h('div', { cls: 'crd-done-row' }, [line, h('span', { cls: 'crd-time', text: settledAt(card) })]));
     if (entry.open) wrap.append(readOnlyCard(card));
     return wrap;
   }

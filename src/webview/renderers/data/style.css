@@ -92,7 +92,12 @@
   min-width: max-content;
 }
 
-.data-line[aria-expanded] {
+/* The click area of a line is its text (ui-standard.md section 5); the preview tab has no panel.css, so the rule is whole here. */
+.data-line > .ui-hit {
+  display: inline-block;
+}
+
+.data-line[aria-expanded] > .ui-hit {
   cursor: pointer;
 }
 

@@ -38,6 +38,21 @@ html {
   background: var(--familiar-scrollbar-thumb-active);
 }
 
+/* Click area of a row that opens and closes (section 5): from its icon or text to its chevron, never the empty rest of the line. It is as wide as
+   what it holds and never wider than the line; what stands at the far end of the line is its sibling. On a button, or on the box around the text and its
+   chevron button (dom.js `hitArea`). */
+.ui-hit {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+}
+
+button.ui-hit,
+.ui-hit[data-act] {
+  cursor: pointer;
+}
+
 /* Title row (section 3): 8 above and below, 12 at the left, 8 at the right to the 24 px close; the title in the Title role. */
 .ui-head {
   flex: none;

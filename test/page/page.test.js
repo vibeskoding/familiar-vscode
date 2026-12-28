@@ -1547,7 +1547,7 @@ test('the compaction divider: a wavy rule on both sides, the label with the shar
     assert.match(second[1], /^Auto-compacted · 45% of 200k context · \d{2}:\d{2}$/);
     assert.equal(await count(page, '.compact .summary'), 0, 'the summary is folded, never a bubble');
     assert.equal(await count(page, '.tx-item.user'), 1, 'the summary record is not a user bubble');
-    assert.equal(await count(page, '.divider.wavy [data-act="compact"]'), 1, 'only the compaction with a summary has the chevron');
+    assert.equal(await count(page, '.divider.wavy button[data-act="compact"]'), 1, 'only the compaction with a summary has the chevron');
   } finally {
     await done();
     assert.ok(stand);

@@ -1423,7 +1423,6 @@ button[data-act$='copy'][data-state='fade'] svg {
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  width: 100%;
   min-height: var(--familiar-tx-group-height);
   padding: 0;
   border: 0;
@@ -1574,7 +1573,7 @@ span.del {
 .row[data-kind="agent"] .row-line,
 .row[data-state="running"][data-bg] .row-line {
   min-height: var(--familiar-tx-agent-pitch);
-  padding-block: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
+  --row-pad: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
 }
 
 .row[data-kind="agent"] .dot,
@@ -1594,11 +1593,28 @@ span.del {
   box-sizing: border-box;
   min-height: var(--familiar-tx-row-pitch);
   padding-inline-start: var(--familiar-tx-label-start);
-  padding-block: calc((var(--familiar-tx-row-pitch) - var(--familiar-tx-body-line)) / 2);
+  --row-pad: calc((var(--familiar-tx-row-pitch) - var(--familiar-tx-body-line)) / 2);
+  padding-block: var(--row-pad);
 }
 
-.row-line[data-act] {
-  cursor: pointer;
+/* From the text to the chevron, as tall as the row; the dot before it and what stands at the row end are beside it. */
+.row-line > .ui-hit {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--familiar-tx-desc-gap);
+  max-width: none;
+  margin-block: calc(-1 * var(--row-pad));
+  padding-block: var(--row-pad);
+}
+
+/* The chevron's glyph ends near the row end, its button reaches past it (LC-142). */
+.row-line > .ui-hit:has(> .chev:not(.ghost)) {
+  margin-inline-end: calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+}
+
+.row-line > .ui-hit:has(> .chev:not(.ghost)):has(+ .row-diff) {
+  margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
 }
 
 /* One line at every width: the text parts give way with an ellipsis, the trailing items (link, count, figures, chevron) keep their size and never wrap. */
@@ -1692,7 +1708,7 @@ span.del {
   font-size: var(--familiar-tx-small-size);
 }
 
-/* The chevron follows the last text (10 to the glyph after text, 6 after the meta, as in the group header, LC-140 and LC-200), the row stays the click target; a row with no meta draws none, and only the blocked badge keeps the column edge (LC-209). */
+/* The chevron follows the last text (10 to the glyph after text, 6 after the meta, as in the group header, LC-140 and LC-200) and ends the click area; a row with no meta draws none, and only the blocked badge keeps the column edge (LC-209). */
 .meta:empty {
   display: none;
 }
@@ -1714,7 +1730,7 @@ span.del {
 .chev {
   align-self: center;
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
-  margin-inline: calc(var(--familiar-tx-chevron-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+  margin-inline: calc(var(--familiar-tx-chevron-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap)) 0;
 }
 
 .badge {
@@ -1730,16 +1746,15 @@ span.del {
   line-height: var(--familiar-tx-badge-height);
 }
 
-/* The badge of a blocked call replaces the meta and the chevron (LC-209): the toggle stays for the keyboard, out of the line and unseen until focused. */
-.chev.ghost {
+/* The badge of a blocked call replaces the meta and the chevron (LC-209): the toggle stays for the keyboard, unseen and out of the line until focused,
+   then after the text as on every other row. */
+.chev.ghost:not(:focus-visible) {
   position: absolute;
   inset-inline-end: 0;
-  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-action-pitch) / 2);
+  top: calc(50% - var(--familiar-tx-action-pitch) / 2);
+  margin: 0;
   opacity: 0;
-}
-
-.chev.ghost:focus-visible {
-  opacity: 1;
+  pointer-events: none;
 }
 
 .collapse {
@@ -2077,21 +2092,22 @@ span.del {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-/* The line is the click target (the button in it is the one tab stop and the name); a line without a body is no target. */
-.notice-line[data-act],
-.divider[data-act] {
-  cursor: pointer;
+/* The label gives way before the wave does: 70% of the line for it, and the room of its chevron. */
+.divider > .ui-hit {
+  flex: none;
+  max-width: calc(70% + var(--familiar-tx-divider-gap) + var(--familiar-tx-action-pitch));
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-divider-gap);
 }
 
-/* Keyboard focus on the toggle rings the whole line, as a group header is ringed (LC-200). */
-.row-line:has(.chev:focus-visible),
-.notice-line:has(.notice-toggle:focus-visible) {
+/* Keyboard focus on the toggle rings its click area, as a group header is ringed (LC-200). */
+.ui-hit:has(> [aria-expanded]:focus-visible) {
   border-radius: var(--familiar-tx-block-radius);
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-.row-line:has(.chev:focus-visible) .chev:focus-visible,
-.notice-line:has(.notice-toggle:focus-visible) .notice-toggle:focus-visible {
+.ui-hit > [aria-expanded]:focus-visible {
   outline: 0;
 }
 
@@ -2226,14 +2242,12 @@ kbd {
 }
 
 .row-diff {
-  order: 1;
   align-self: center;
   margin-inline-end: calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
 }
 
-/* The open-in-editor button is drawn after the chevron (the chevron follows the text), the tab order is unchanged. */
 /* A blocked row keeps no room for it, so every pill ends on the column edge (LC-209); the button stays for the keyboard, left of the hidden toggle. */
 .row[data-state="blocked"] .row-diff {
   position: absolute;
@@ -2242,11 +2256,9 @@ kbd {
   margin: 0;
 }
 
-.row-diff + .chev {
-  margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
-}
-
-.row:hover .row-diff,
+/* It shows for the pointer on the row's click area, never for the empty rest of the line. */
+.row-line > .ui-hit:hover ~ .row-diff,
+.row-diff:hover,
 .row:focus-within .row-diff,
 .row-diff:focus-visible {
   opacity: 1;
@@ -2892,10 +2904,14 @@ body.link-mod .code-body .fpath[data-linked] {
   height: var(--familiar-tx-wave-height);
 }
 
-.divider.wavy .label,
 .compacting-row .label {
   flex: none;
   max-width: 70%;
+}
+
+.divider.wavy .label,
+.compacting-row .label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

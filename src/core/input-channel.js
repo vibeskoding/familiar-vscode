@@ -17,7 +17,8 @@
 // (one burst, one attach; the per-session chain keeps their order). Only a terminal the user asked to see (Open in terminal, rewind, a
 // dialog left open) is kept. A terminal that someone detached can never turn into agent view and start a new session on the next paste.
 // Non-blocking (owner rule 2026-12-22, audit B1 and B2): nothing here waits without a bound. The delivery state of a message starts when `send`
-// is called, so the panel shows Sending at once and its clock runs from then; every listing, probe and terminal open is raced against a
+// is called, so the panel shows Sending at once; its clock runs from the moment its own write may begin (the sends before it are bounded too), and
+// a message that was called Not sent, or is being sent again, is not typed any more by the try that was late. Every listing, probe and terminal open is raced against a
 // deadline (ROW_MS, OPEN_MS), the whole send against SEND_MAX_MS, and a send past its limit is Not sent with Retry and can no longer write
 // (its `job` is cancelled). A terminal that never opens cannot block the session's next send or Stop. Stop does not queue behind a send.
 // Every dependency is injected: `openTerminal`, `probe`, `agentRow`, `checkText`; every timer is disposed in `dispose`.
@@ -436,7 +437,8 @@ class InputChannel {
 
   /**
    * Send `text` to the session. Resolves `{ status }`: `sent`, `queued` (the agent was working: written once, never repeated),
-   * `failed` (not confirmed after one more try; `wrote` says whether any of it was typed, and nothing is typed after it), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
+   * `failed` (not confirmed after one more try; `wrote` says whether any of it was typed, and nothing is typed after it), `replaced` (the
+   * message is being sent again: that send reports), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
    * `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
    */
   async send(sessionId, rawText, { clientId, answer, retry = false } = {}) {
@@ -444,19 +446,21 @@ class InputChannel {
     const text = logic.sanitize(rawText).trim();
     const parts = frames.pasteParts(text);
     if (!parts) return refused('empty');
-    // The bubble is tracked from here: Sending shows at once and its clock runs, whatever the later steps do.
+    // The bubble is tracked from here: Sending shows at once, whatever the later steps do.
     const resend = retry && Boolean(clientId) && Boolean(this.delivery.get(clientId));
     if (clientId && !resend) this.track(clientId, { text, queued: false, sessionId });
+    const ticket = clientId && this.delivery.attempt(clientId);
     this.inflight.set(sessionId, (this.inflight.get(sessionId) || 0) + 1);
     let result;
     try {
-      result = await this.sendTracked(sessionId, { parts, text, clientId, answer, retry });
+      result = await this.sendTracked(sessionId, { parts, text, clientId, answer, ticket });
     } catch {
       result = { status: 'failed' };
     }
     const left = (this.inflight.get(sessionId) || 1) - 1;
     if (left > 0) this.inflight.set(sessionId, left);
     else this.inflight.delete(sessionId);
+    if (this.delivery.replaced(ticket)) return { status: 'replaced' };
     this.settle(clientId, result, resend);
     return result;
   }
@@ -474,7 +478,7 @@ class InputChannel {
     }
   }
 
-  async sendTracked(sessionId, { parts, text, clientId, answer, retry }) {
+  async sendTracked(sessionId, { parts, text, clientId, answer, ticket }) {
     const verdict = await this.within(Promise.resolve(this.deps.checkText(sessionId, text)), ROW_MS);
     // /exit and /quit mean "leave": the panel closes its tab and the session keeps running. They are never typed (typed, they would detach the hidden terminal).
     if (verdict.cls === 'detach') return { status: 'detach' };
@@ -485,11 +489,15 @@ class InputChannel {
     let terminal;
     let wrote = false;
     const run = () => this.bounded(async (job) => {
+      this.delivery.begin(ticket);
+      const stillWanted = () => {
+        if (job.cancelled || this.delivery.lapsed(ticket)) throw CANCELLED;
+      };
       const got = await this.ensure(sessionId, { refuseWaiting: true, maxAgeMs: ROW_AGE_MS });
       if (got.error === 'waiting') return refused('waiting');
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
       const put = (bytes) => {
-        if (job.cancelled) throw CANCELLED;
+        stillWanted();
         if (bytes !== frames.KEYS.clearLine) wrote = true;
         this.write(got.entry, bytes);
       };
@@ -499,6 +507,7 @@ class InputChannel {
       const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
       got.row = fresh || got.row;
+      stillWanted();
       const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, draft }, put);
       if (result.status === 'refused') return result;
       const { dialogOpen, ...sent } = result;

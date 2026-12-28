@@ -7,6 +7,7 @@ const path = require('path');
 const { InputChannel, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, STEP_MAX_MS } = require('../../src/core/input-channel');
 const frames = require('../../src/core/input-frames');
 const cmd = require('../../src/core/input-commands');
+const { SENDING_TIMEOUT_MS } = require('../../src/core/input-delivery');
 
 const SID = '00000000-0000-4000-8000-000000000001';
 const CWD = path.resolve('work-docs');
@@ -1851,4 +1852,47 @@ test('turnRunning: an idle process has no turn running, whatever the job state s
   assert.equal(of('working', 'busy'), true);
   assert.equal(of('working', undefined), true);
   assert.equal(of('done', 'busy'), false);
+});
+
+// ---------- the clock of a message that waits for another ----------
+
+/** Two sends of a session whose listing hangs until `release()`; `late` ms pass on the panel's clock meanwhile, then one poll. */
+async function behindSlow(late) {
+  const t = setup();
+  let release;
+  t.world.gate = new Promise((resolve) => { release = resolve; });
+  const sends = [t.channel.send(SID, 'first', { clientId: 'm1' }), t.channel.send(SID, 'second', { clientId: 'm2' })];
+  await new Promise((resolve) => setImmediate(resolve));
+  t.clock.t += late;
+  t.channel.delivery.tick();
+  return { ...t, sends, release: () => { t.world.gate = undefined; release(); } };
+}
+
+test('a message that waits behind a slow one is not called Not sent while it waits: it is typed once and is Sent', async () => {
+  const { channel, log, sends, release } = await behindSlow(SENDING_TIMEOUT_MS + 1000);
+  assert.ok(!log.deliveries.some(([id, state]) => id === 'm2' && state === 'failed'), 'its own turn has not come');
+  release();
+  const results = await Promise.all(sends);
+  assert.deepEqual(log.writes, [paste('second')], 'the first was called Not sent, so it is not typed after that');
+  assert.deepEqual(results, [{ status: 'failed', wrote: false }, { status: 'sent' }]);
+  assert.deepEqual(log.deliveries, [['m1', 'sending'], ['m2', 'sending'], ['m1', 'failed'], ['m2', 'sent']]);
+  channel.dispose();
+});
+
+test('control: a slow listing that answers in time costs nothing, both are typed in order', async () => {
+  const { channel, log, sends, release } = await behindSlow(SENDING_TIMEOUT_MS - 1);
+  release();
+  assert.deepEqual((await Promise.all(sends)).map((r) => r.status), ['sent', 'sent']);
+  assert.deepEqual(log.writes, [paste('first'), paste('second')]);
+  channel.dispose();
+});
+
+test('sending a message again while its first try still hangs types it once', async () => {
+  const { channel, log, sends, release } = await behindSlow(SENDING_TIMEOUT_MS + 1000);
+  const again = channel.send(SID, 'first', { clientId: 'm1' });
+  release();
+  assert.deepEqual((await Promise.all([...sends, again])).map((r) => r.status), ['replaced', 'sent', 'sent']);
+  assert.equal(log.writes.filter((w) => w === paste('first')).length, 1);
+  assert.deepEqual(log.deliveries.filter(([id]) => id === 'm1').map(([, state]) => state), ['sending', 'failed', 'sending', 'sent'], 'the late try does not mark the new one');
+  channel.dispose();
 });

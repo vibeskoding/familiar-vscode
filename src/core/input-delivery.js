@@ -5,7 +5,7 @@
 // that arrives after the message showed up cannot send twice.
 
 const STATES = Object.freeze({ SENDING: 'sending', QUEUED: 'queued', SENT: 'sent', UNRECORDED: 'unrecorded', FAILED: 'failed' });
-/** A message still Sending after this long without showing in the transcript becomes Not sent. */
+/** A message still Sending this long after its own turn to be written began, without showing in the transcript, becomes Not sent. */
 const SENDING_TIMEOUT_MS = 15000;
 /**
  * Visual Studio Code 1.94, the oldest supported, hands a terminal's input to the process in pieces of 50 characters, 5 ms apart, so a long
@@ -33,10 +33,39 @@ class DeliveryTracker {
 
   /** A message is on its way: Sending, or Queued when the agent is working and the CLI will take it after the turn. */
   start(clientId, { text, queued = false, sessionId, sentAt = this.now() }) {
-    const item = { clientId, text, sessionId, sentAt, queued, state: undefined };
+    const before = this.items.get(clientId);
+    if (before) before.attempt += 1;
+    const item = { clientId, text, sessionId, sentAt, runsFrom: sentAt, attempt: 0, queued, state: undefined };
     this.items.set(clientId, item);
     this.set(item, queued ? STATES.QUEUED : STATES.SENDING);
     return item;
+  }
+
+  /**
+   * One try to write the message is waiting for its turn (the session writes one message at a time), so its clock stands still. Returns the ticket
+   * of the try: `begin` starts the clock, and once `lapsed` says so nothing more may be typed for it.
+   */
+  attempt(clientId) {
+    const item = this.items.get(clientId);
+    if (!item) return undefined;
+    item.attempt += 1;
+    item.runsFrom = undefined;
+    return { item, attempt: item.attempt };
+  }
+
+  /** The turn of the try came: its clock runs from now. */
+  begin(ticket) {
+    if (ticket && !this.replaced(ticket)) ticket.item.runsFrom = this.now();
+  }
+
+  /** True when a later try has the message, so this one's result says nothing about it. */
+  replaced(ticket) {
+    return Boolean(ticket) && ticket.item.attempt !== ticket.attempt;
+  }
+
+  /** True when the user was told Not sent, or a later try has the message: typing it now would enter it unasked, or twice. */
+  lapsed(ticket) {
+    return Boolean(ticket) && (this.replaced(ticket) || ticket.item.state === STATES.FAILED);
   }
 
   /** The agent was working when the message went in: the CLI queues it, so it is Queued instead of Sending. */
@@ -81,15 +110,16 @@ class DeliveryTracker {
     const item = this.items.get(clientId);
     if (!item || item.state !== STATES.FAILED) return undefined;
     item.sentAt = this.now();
+    item.runsFrom = item.sentAt;
     this.set(item, STATES.SENDING);
     return item.text;
   }
 
-  /** Apply the clock: a Sending message older than the timeout becomes Not sent; a Queued one older than the limit is forgotten. O(tracked). */
+  /** Apply the clock: a Sending message whose turn began longer ago than the timeout becomes Not sent. O(tracked). */
   tick() {
     const now = this.now();
     for (const item of this.items.values()) {
-      if (item.state === STATES.SENDING && now - item.sentAt >= SENDING_TIMEOUT_MS + 2 * drainMs(item.text || '')) this.set(item, STATES.FAILED);
+      if (item.state === STATES.SENDING && item.runsFrom !== undefined && now - item.runsFrom >= SENDING_TIMEOUT_MS + 2 * drainMs(item.text || '')) this.set(item, STATES.FAILED);
     }
   }
 

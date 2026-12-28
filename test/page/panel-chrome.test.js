@@ -98,3 +98,44 @@ test('a panel with room keeps the popover on top of the box at its own height', 
   assert.ok(Math.abs(pop.height - 447) <= 1, `the menu is ${pop.height} high`);
   assert.ok(pop.bottom <= (await box(page, '#cmp-box')).top, 'above the box');
 }));
+
+// ---------- the narrow header ----------
+
+const DIR = { parent: '~/Developer/vibeskoding/', name: 'familiar-vscode', full: '/home/u/Developer/vibeskoding/familiar-vscode' };
+const GIT = { branch: { name: 'feature/some-long-branch-name', detached: false }, tree: 'wt', pr: { number: 123, state: 'open' } };
+const DIFF = { added: '+1.2k', removed: '−337', aria: 'a', tip: 't' };
+
+/** The header with its folder, tags, figures and approvals button. */
+async function fillHeader(page) {
+  await page.post({ type: 'init', state: { title: 'A title' }, diff: DIFF, controls: { newChat: 'enabled' } });
+  await say(page, 'header.dir', { dir: DIR });
+  await say(page, 'header.git', GIT);
+  await page.post({ type: 'card.approvals', state: 'watching', route: 'hook', keys: true });
+  await page.frames();
+}
+
+/** The task list and Decisions buttons, which other scripts show when there is something to list. */
+const showButtons = (page) => page.evaluate("(async () => { for (const id of ['todo', 'decisions']) { document.getElementById(id).hidden = false; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); } return true; })()");
+
+for (const width of [280, 320, 400]) {
+  test(`${width} px: a button that appears in the header lays the row out again, with no size-observer loop`, { skip }, () => withPage([width, 500], async (page) => {
+    await fillHeader(page);
+    await showButtons(page);
+    const row = await page.evaluate("({ last: document.getElementById('session-menu-button').getBoundingClientRect().right, width: innerWidth, noPr: document.getElementById('header').hasAttribute('data-nopr') })");
+    assert.ok(row.last <= row.width, `every button is in the panel: ${JSON.stringify(row)}`);
+    assert.equal(row.noPr, true, 'the pull request gave way');
+  }));
+}
+
+test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
+  const faults = [];
+  page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };
+  await say(page, 'report.enabled', { on: true });
+  const raise = (init) => page.evaluate(`window.dispatchEvent(new ErrorEvent('error', ${init})), window.__errors.splice(0), true`);
+  await raise("{ message: 'ResizeObserver loop completed with undelivered notifications.' }");
+  await page.frames();
+  assert.deepEqual(faults, []);
+  await raise("{ message: 'Uncaught Error: x', error: new Error('x') }");
+  await page.frames();
+  assert.deepEqual(faults, ['page.error']);
+}));

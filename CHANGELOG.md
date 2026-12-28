@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - Chat panel: the model picker, the command menu and the other popovers over the message box shrink and scroll in a short panel; their first rows ran off its top.
+- Report Issue no longer lists "An unexpected error was thrown in the page" on a narrow chat panel where nothing was thrown.
 
 ## [2.3.0] - 2026-12-29
 

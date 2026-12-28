@@ -40,7 +40,9 @@ function mountReport({ root, post, protocol, standalone = false }) {
     faults += 1;
     post('report.fault', { kind, stack: String(stack || '').slice(0, 8000), root: base });
   }
-  window.addEventListener('error', (e) => fault('page.error', e.error && e.error.stack));
+  // The browser's notice that a size observer goes on in the next frame comes as an error event with no error: nothing was thrown.
+  const isThrown = (e) => Boolean(e.error) || !/^ResizeObserver loop/.test(e.message || '');
+  window.addEventListener('error', (e) => { if (isThrown(e)) fault('page.error', e.error && e.error.stack); });
   window.addEventListener('unhandledrejection', (e) => fault('page.rejection', e.reason && e.reason.stack));
   window.addEventListener('familiar:fault', (e) => fault(e.detail.kind, ''));
 

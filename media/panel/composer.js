@@ -2411,9 +2411,11 @@
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
   if (head.dir && typeof ResizeObserver === 'function') {
-    // The other header items (the pill, the buttons that appear) change the room the left group has.
-    const relayout = new ResizeObserver(() => layoutHeader());
-    for (const node of ['header', 'pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) relayout.observe(node);
+    // The row's own size, and what changes the room of its left group: the figures of the pill, a button that appears. Those are watched by what the page
+    // writes, not by size: the narrow steps resize them too, and an observer that changes what it observes is a loop the browser reports as an error.
+    new ResizeObserver(() => layoutHeader()).observe(byId('header'));
+    const items = new MutationObserver(() => layoutHeader());
+    for (const node of ['pill', 'todo', 'decisions', 'approvals'].map(byId)) if (node) items.observe(node, { attributes: true, attributeFilter: ['hidden', 'data-state', 'data-reserve'], childList: true, characterData: true, subtree: true });
   }
   if (head.dir) {
     head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));

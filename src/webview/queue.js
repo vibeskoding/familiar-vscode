@@ -88,11 +88,11 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     const node = h('div', { class: 'qi', role: 'listitem', 'data-id': entry.id, tabindex: '0', 'aria-label': mark ? `${text}, ${t(mark)}` : text, title: mark ? `${t(`${mark}.tip`)}\n${entry.text}` : entry.text });
     const state = h('span', { class: `qi-state${mark ? ' qi-warn' : ''}`, text: t(mark || 'queue.state') });
     const group = h('div', { class: 'qi-actions', role: 'group', 'aria-label': t('queue.actions') }, state,
-      ACTIONS.map(({ act: name, icon, label }) => {
+      h('div', { class: 'qi-tools' }, ACTIONS.map(({ act: name, icon, label }) => {
         const button = h('button', { type: 'button', class: `qi-btn qi-${name}`, 'data-act': name, tabindex: '-1', 'aria-label': t(label), title: t(label) });
         markup(button, svg(icon));
         return button;
-      }));
+      })));
     node.append(h('span', { class: 'qi-text', text }), group);
     node.addEventListener('keydown', onKey);
     return node;
@@ -156,8 +156,8 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     const files = h('div', { class: 'qi-files', role: 'list', 'aria-label': t('queue.edit.files'), hidden: true });
     const save = h('button', { type: 'button', class: 'dgs-btn dgs-rec qi-save', text: t('queue.edit.save') });
     const cancel = h('button', { type: 'button', class: 'dgs-btn qi-cancel', text: t('queue.edit.cancel') });
-    const body = h('div', { class: 'agt-scroll qi-body' }, label, field, files, h('div', { class: 'qi-buttons' }, cancel, save));
-    const box = h('div', { class: 'ui-dialog agt-dialog qi-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qi-title', tabindex: '-1' }, h('div', { class: 'agt-head' }, title, close), body);
+    const body = h('div', { class: 'agt-scroll qi-body' }, label, field, files);
+    const box = h('div', { class: 'ui-dialog agt-dialog qi-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qi-title', tabindex: '-1' }, h('div', { class: 'agt-head' }, title, close), body, h('div', { class: 'ui-foot' }, cancel, save));
     const layer = h('div', { class: 'agt-layer qi-layer', hidden: true }, box);
     root.append(layer);
     const modal = createModal({ root, layer, dialog: box, fallback: () => document.getElementById('cmp-text'), onHide: () => { editing = undefined; keepEdit(undefined); } });

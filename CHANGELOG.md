@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel, high contrast themes: your messages and an agent's prompt have the theme's edge; in High Contrast Light they could not be told from the page.
 - Chat panel: opening the command menu, the More options menu or History with the mouse no longer highlights the first row; the arrow keys and typed words still do.
 - Chat panel: every dialog has the same width and side margins, and the main button is the last one in /permissions and /plugin as well.
+- Chat panel: every queued message has the same gap between its text and its state, and Cancel and Save of its editor stay in view in a short panel.
 
 ## [2.3.0] - 2026-12-29
 

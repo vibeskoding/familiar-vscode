@@ -1638,6 +1638,7 @@ body.vscode-high-contrast .cmp-box {
 }
 
 .qi {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -1664,33 +1665,38 @@ body.vscode-high-contrast .cmp-box {
   padding-inline-end: var(--familiar-qi-text-gap);
 }
 
-/* The word and the three buttons share one fixed area, so the box keeps its width on hover and on focus. */
+/* The word decides the width, so every state stands the same gap after the text. */
 .qi-actions {
-  position: relative;
   display: flex;
   flex: none;
   align-items: center;
-  width: calc(3 * var(--familiar-qi-btn));
   height: 100%;
 }
 
-/* The word lies over the three buttons and fades on hover: it must never take the pointer (a positioned box paints above the buttons once they are opaque). */
-.qi-state {
+/* The three buttons come over the word and the end of the text, which fades under them: the box keeps its width on hover and on focus. */
+.qi-tools {
   position: absolute;
-  inset: 0;
-  pointer-events: none;
+  inset-block: 0;
+  inset-inline-end: var(--familiar-qi-pad-right);
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+}
+
+.qi:hover .qi-tools,
+.qi:focus-within .qi-tools {
+  padding-inline-start: var(--familiar-qi-text-gap);
+  background: linear-gradient(to right, transparent, var(--familiar-bg) var(--familiar-qi-text-gap));
+}
+
+.qi-state {
+  pointer-events: none;
   padding-inline-end: var(--familiar-qi-pad-right);
   color: var(--familiar-muted);
   font-size: var(--familiar-qi-state-size);
   white-space: nowrap;
 }
 
-/* "Not confirmed" may run to the left of the buttons' area, over the box's own padding. */
 .qi-warn {
-  left: auto;
   color: var(--familiar-cmp-warning);
 }
 
@@ -1776,7 +1782,12 @@ body.vscode-high-contrast .cmp-box {
   flex-direction: column;
   gap: var(--familiar-ui-space-m);
   /* The body is the dialog's scroller (agt-scroll keeps the gutter on both edges): the padding is the inset less that gutter. */
-  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width)) var(--familiar-ui-space-l);
+  padding: var(--familiar-ui-space-s) calc(var(--familiar-ui-space-l) - var(--familiar-scrollbar-width));
+}
+
+.qi-label,
+.qi-files {
+  flex: none;
 }
 
 .qi-label {
@@ -1785,10 +1796,12 @@ body.vscode-high-contrast .cmp-box {
   line-height: var(--familiar-ui-small-line);
 }
 
+/* Six lines, fewer in a short panel (the text scrolls inside), so Cancel and Save never leave the dialog. */
 .qi-field {
+  flex: 0 1 auto;
   box-sizing: border-box;
   width: 100%;
-  min-height: calc(6 * var(--familiar-cmp-line));
+  min-height: calc(2 * var(--familiar-cmp-line));
   max-height: 50vh;
   padding: var(--familiar-ui-input-pad-y) var(--familiar-ui-input-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
@@ -1817,12 +1830,6 @@ body.vscode-high-contrast .cmp-box {
   background: color-mix(in srgb, var(--familiar-fg) var(--familiar-ui-chip-tint), transparent);
   font-size: var(--familiar-cmp-small-size);
   line-height: var(--familiar-ui-small-line);
-}
-
-.qi-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--familiar-cmp-footer-gap);
 }
 
 .qi-save[disabled] {

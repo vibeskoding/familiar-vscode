@@ -430,6 +430,52 @@ test('a command view puts its primary button last, in the row and in the tab ord
   assert.deepEqual(sent.filter((m) => m.type === 'command.act').map((m) => m.id), [90]);
 }));
 
+// ---------- the queued messages ----------
+
+const LONG = 'A long message that has to be cut '.repeat(6);
+const QUEUE = [['Run it', {}], ['Run it', { unconfirmed: true }], ['Run it', { unsent: true }], [LONG, {}], [LONG, { unconfirmed: true }]].map(([text, state], i) => ({ id: `q${i}`, text, files: [], ...state }));
+
+for (const width of [280, 600]) {
+  test(`${width} px: every queued message keeps 12 between its text and its state, and its three buttons on hover without changing its width`, { skip }, () => withPage([width, 600], async (page) => {
+    await sayStrings(page);
+    await page.post({ type: 'queue.items', items: QUEUE });
+    await page.waitFor("document.querySelectorAll('.qi').length === 5", { what: 'the queued messages' });
+    const read = () => page.evaluate(`[...document.querySelectorAll('.qi')].map((q) => {
+      const range = document.createRange(); const words = (sel) => { range.selectNodeContents(q.querySelector(sel)); return range.getBoundingClientRect(); };
+      const cell = q.querySelector('.qi-text'); const end = Math.min(words('.qi-text').right, cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight));
+      const b = q.getBoundingClientRect(); const tools = [...q.querySelectorAll('.qi-btn')].map((n) => n.getBoundingClientRect());
+      return { gap: Math.round(words('.qi-state').left - end), left: Math.round(words('.qi-text').left - b.left), right: Math.round(b.right - words('.qi-state').right), width: b.width, tools: tools.every((t) => t.width === 24 && t.left >= b.left && t.right <= b.right) };
+    })`);
+    const rest = await read();
+    for (const row of rest) assert.deepEqual([row.gap, row.left, row.right, row.tools], [12, 13, 13, true], JSON.stringify(rest));
+    for (let i = 1; i <= QUEUE.length; i += 1) {
+      const at = await box(page, `.qi:nth-child(${i})`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.left + 20, y: at.top + at.height / 2, button: 'none' });
+      await settled(page);
+      const seen = await page.evaluate(`(() => { const q = document.querySelector('.qi:nth-child(${i})'); return { width: q.getBoundingClientRect().width, state: getComputedStyle(q.querySelector('.qi-state')).opacity, hit: [...q.querySelectorAll('.qi-btn')].every((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }) }; })()`);
+      assert.deepEqual(seen, { width: rest[i - 1].width, state: '0', hit: true }, `message ${i}`);
+    }
+  }));
+}
+
+for (const height of [280, 200, 700]) {
+  test(`${height} px high: Cancel and Save of the queue editor are in view under the text, which scrolls by itself`, { skip }, () => withPage([600, height], async (page) => {
+    await sayStrings(page);
+    await page.post({ type: 'queue.items', items: [{ id: 'a', text: LINES(20), files: [{ kind: 'file', name: 'notes.md' }] }] });
+    await page.waitFor("document.querySelector('.qi-edit')", { what: 'the queued message' });
+    await page.evaluate("document.querySelector('.qi-edit').click(), true");
+    await settled(page);
+    const dialog = await box(page, '.qi-dialog');
+    for (const name of ['.qi-cancel', '.qi-save']) {
+      const button = await box(page, name);
+      assert.ok(button.bottom <= dialog.bottom && button.top >= dialog.top && dialog.bottom <= height, `${name}: ${JSON.stringify({ button, dialog })}`);
+      assert.equal(await page.evaluate(`document.querySelector('${name}').contains(document.elementFromPoint(${button.left + button.width / 2}, ${button.top + button.height / 2}))`), true, `${name} can be pressed`);
+    }
+    if (height >= 280) assert.deepEqual(await scrollers(page, '.qi-dialog'), ['qi-field'], 'one thing scrolls');
+    if (height === 700) assert.ok((await box(page, '#qi-field')).height >= 6 * 20, 'six lines where there is room');
+  }));
+}
+
 test('Report Issue lists an error the page threw, and not the notice of a size observer', { skip }, () => withPage([600, 500], async (page) => {
   const faults = [];
   page.onMessage = (m) => { if (m.type === 'report.fault') faults.push(m.kind); };

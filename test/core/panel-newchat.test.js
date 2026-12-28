@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { startSession, findStarted, isJobRow, FAILURES, LIST_ATTEMPTS } = require('../../src/core/panel-newchat');
+const { startSession, waitForJob, findStarted, isJobRow, FAILURES, LIST_ATTEMPTS } = require('../../src/core/panel-newchat');
 
 const CWD = path.resolve('/work/docs');
 const SID = '68083128-8504-4a83-9b7d-db374148b8a5';
@@ -86,6 +86,23 @@ test('cancelling (the draft tab was closed) stops the wait before the next read'
   const result = await startSession({ ...w.deps, isCancelled: () => (reads += 1) > 2 });
   assert.deepEqual([result.ok, result.reason, result.jobId], [false, FAILURES.cancelled, '68083128']);
   assert.equal(w.calls.list, 2);
+});
+
+test('the wait names the job the CLI printed each time it asks whether to go on', async () => {
+  const w = world({ listings: [[], [job()]] });
+  const asked = [];
+  const result = await startSession({ ...w.deps, isCancelled: (jobId) => { asked.push(jobId); return false; } });
+  assert.equal(result.ok, true);
+  assert.deepEqual(asked, ['68083128', '68083128']);
+});
+
+test('waitForJob: finds a job that was started before, starts nothing, and gives up after the attempts or a cancel', async () => {
+  const w = world({ listings: [[], [job()]] });
+  const { list, sleep } = w.deps;
+  const found = await waitForJob({ jobId: '68083128', list, sleep });
+  assert.deepEqual([found.ok, found.jobId, found.sessionId, w.calls.run.length], [true, '68083128', SID, 0]);
+  assert.deepEqual(await waitForJob({ jobId: 'bbbbbbbb', list, sleep, attempts: 2 }), { ok: false, reason: FAILURES.unlisted, jobId: 'bbbbbbbb' });
+  assert.deepEqual(await waitForJob({ jobId: 'bbbbbbbb', list, sleep, isCancelled: () => true }), { ok: false, reason: FAILURES.cancelled, jobId: 'bbbbbbbb' });
 });
 
 test('findStarted: the printed job id wins; without one the newest background row of the folder that started after the launch is taken', () => {

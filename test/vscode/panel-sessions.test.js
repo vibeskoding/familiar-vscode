@@ -9,6 +9,7 @@ const { waitFor } = require('./harness');
 const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const { setup, sid, DOCS, OTHER, NOW, MIN } = require('./panel-fixture');
 const { Transcript } = require('../core/transcript-fixture');
+const { LIST_ATTEMPTS } = require('../../src/core/panel-newchat');
 
 /** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
 const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
@@ -221,7 +222,7 @@ test('new session: with no folder to offer the folder picker opens at once; a se
 test('new session: a failed start keeps the draft tab with one sentence and no notice (folder, CLI, not listed); Retry starts again', async () => {
   const cases = [
     [{ ok: false, reason: 'folder' }, 'That folder is not available, so no session was started'],
-    [{ ok: false, reason: 'unlisted', jobId: 'aa000001' }, 'The session started but is not listed yet. Find it under Background'],
+    [{ ok: false, reason: 'unlisted' }, 'The session started but is not listed yet. Find it under Background'],
     [{ ok: false, reason: 'cli', error: Object.assign(new Error('Workspace not trusted\nsecond line'), { code: 1 }) }, 'The session could not start: Workspace not trusted'],
     [{ ok: false, reason: 'cli', error: Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }) }, 'The session could not start: Claude Code CLI not found. Install Claude Code or set familiar.claudePath.'],
   ];
@@ -247,6 +248,113 @@ test('new session: a failed start keeps the draft tab with one sentence and no n
     } finally {
       t.cleanup();
     }
+  }
+});
+
+const UNLISTED = { ok: false, reason: 'unlisted', jobId: 'aa000777' };
+const lateJob = () => job(777, { name: undefined });
+
+/** Press New session in a first tab and wait until the start of the draft failed. Resolves the draft's panel. */
+async function failedDraft(t) {
+  t.life.sleep = async () => undefined;
+  t.fake.state.quickPick = (items) => items[0];
+  const panel = await t.open(1);
+  panel.send({ v: 1, type: 'chat.new' });
+  await waitFor(() => t.all.length === 2, 'the draft tab');
+  const draft = t.all[1];
+  draft.send({ v: 1, type: 'ready' });
+  await waitFor(() => draft.got('transcript.status').some((m) => m.status === 'startFailed'), 'the failure in the tab');
+  return draft;
+}
+
+test('new session: Retry after "not listed yet" takes the session that was started, not a second one', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    let reads = 0;
+    t.panels.sessions.refreshList = () => { reads += 1; if (reads === 3) t.data.sessions = [lateJob()]; };
+    draft.send({ v: 1, type: 'transcript.retry' });
+    await waitFor(() => t.panels.entries.has(sid(777)), 'the tab of the session that was started');
+    assert.equal(t.panels.entries.get(sid(777)).panel, draft);
+    assert.equal(t.calls.start.length, 1, 'nothing is started twice');
+    assert.equal(reads, 3, 'a fresh listing is asked for each look');
+    assert.deepEqual(t.context.workspaceState.keys(), [], 'the note of the job is gone');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: a session that is listed after its tab gave up takes the tab by itself', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    t.data.sessions = [job(776), lateJob()];
+    t.panels.sync();
+    assert.equal(t.panels.entries.get(sid(777)).panel, draft);
+    assert.equal(t.panels.entries.get(sid(777)).startError, '', 'Retry of this tab is the transcript\'s again');
+    assert.equal(t.calls.start.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: Retry starts a new session only when the one it started is not listed after the wait', async () => {
+  let first = true;
+  const t = setup({ start: () => { const result = first ? UNLISTED : { ok: true, jobId: 'aa000778', sessionId: sid(778), row: job(778) }; first = false; return result; } });
+  try {
+    const draft = await failedDraft(t);
+    let reads = 0;
+    t.panels.sessions.refreshList = () => { reads += 1; };
+    draft.send({ v: 1, type: 'transcript.retry' });
+    await waitFor(() => t.panels.entries.has(sid(778)), 'the new session');
+    assert.equal(reads, LIST_ATTEMPTS);
+    assert.equal(t.calls.start.length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: a window reload while the session starts: the restored tab finds the session, and Retry starts no second one', async () => {
+  let release;
+  const t = setup({ start: async (cwd, isCancelled) => { isCancelled('aa000777'); await new Promise((resolve) => { release = resolve; }); return UNLISTED; } });
+  let saved;
+  try {
+    t.fake.state.quickPick = (items) => items[0];
+    const panel = await t.open(1);
+    panel.send({ v: 1, type: 'chat.new' });
+    await waitFor(() => release, 'the start');
+    saved = { state: [...t.panels.entries.values()].find((e) => e.state.draftId).state, store: t.context.workspaceState };
+  } finally {
+    t.cleanup();
+    release();
+  }
+  const u = setup();
+  try {
+    u.panels.sessions.memento = saved.store;
+    const restored = await u.fake.restorePanel('familiar.panel', saved.state);
+    assert.match([...u.panels.entries.values()][0].startError, /./, 'the start was interrupted');
+    u.data.sessions = [lateJob()];
+    u.panels.sync();
+    assert.equal(u.panels.entries.get(sid(777)).panel, restored);
+    assert.deepEqual(u.calls.start, []);
+    assert.deepEqual(saved.store.keys(), []);
+  } finally {
+    u.cleanup();
+  }
+});
+
+test('new session: closing the tab of a failed start forgets its job; a stored value that is no job id is not used', async () => {
+  const t = setup({ start: UNLISTED });
+  try {
+    const draft = await failedDraft(t);
+    assert.equal(t.context.workspaceState.keys().length, 1);
+    const [key] = t.context.workspaceState.keys();
+    await t.context.workspaceState.update(key, '../x');
+    assert.equal(t.panels.sessions.startedJob([...t.panels.entries.values()].find((e) => e.state.draftId)), undefined);
+    draft.dispose();
+    assert.deepEqual(t.context.workspaceState.keys(), []);
+  } finally {
+    t.cleanup();
   }
 });
 

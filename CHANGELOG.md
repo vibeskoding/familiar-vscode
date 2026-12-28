@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Approval cards: a plan longer than 64 KiB, or a question that long, can be approved or answered from its card. Before, the card said Not sent, and Retry said the same.
 - Approval cards on a Mac whose `date` command knows no nanoseconds: a card closes when you answered the request in the terminal; before it stayed open.
 - Approval cards: after `/clear` in an open chat tab, a card that was open can still be answered, and the approvals button no longer says that the session is not watched.
+- New session: a session that takes more than 5 seconds to be listed, or whose window is reloaded while it starts, gets its tab as soon as it is listed, and Retry looks for it first. Before, Retry started a second session.
 
 ## [2.3.0] - 2026-12-29
 

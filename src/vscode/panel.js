@@ -140,7 +140,7 @@ class ChatPanels {
     /** The opens that wait for the editor to revive a restored tab (`nextRevive`). */
     this.reviveWaiters = new Set();
     this.counter = 0;
-    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
+    this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, memento: context.workspaceState, refreshList: () => { if (jobs && jobs.refresh) jobs.refresh(); }, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.badge = new PanelBadge({ icons: this.tabIcons() });
     this.needWatch = new NeedWatch({
       configDir,
@@ -913,6 +913,7 @@ class ChatPanels {
   }
 
   drop(entry) {
+    this.sessions.forgetStarted(entry);
     this.composer.drop(entry);
     this.digest.drop(entry);
     this.chat.drop(entry);

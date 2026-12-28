@@ -245,6 +245,27 @@ test('a job removed outside is a dismiss; not when Familiar removed it, when it 
   }
 });
 
+test('a job another window removed after a hand-off is no dismiss while a process has the session; without one its held messages are kept', async () => {
+  const chat = { sessionId: panelSid(1), kind: 'interactive', pid: DEAD_PID };
+  const cases = [
+    ['handed to a chat panel', [chat], true, []],
+    ['a process of another session', [{ ...chat, sessionId: panelSid(2) }], true, [[REASONS.dismissed, false]]],
+    ['dismissed, the conversation is on disk', [], true, [[REASONS.dismissed, false]]],
+    ['dismissed, no conversation', [], false, [[REASONS.dismissed, true]]],
+  ];
+  for (const [name, rows, onDisk, expected] of cases) {
+    const w = watching(rows);
+    try {
+      if (onDisk) fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
+      w.jobs.deleted.fire(w.uri('jobs', 'abcd0001'));
+      await w.settled();
+      assert.deepEqual(w.seen.filter((e) => e.type === 'gone').map((e) => [e.reason, e.purge]), expected, name);
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
 test('a job state write is a change only when its name, state, session or folder differ', async () => {
   const w = watching();
   try {
@@ -273,6 +294,8 @@ test('goneReason: deleted, dismissed, present, and unknown when the listing fail
     fs.writeFileSync(path.join(w.configDir, 'projects', 'p', `${panelSid(1)}.jsonl`), '{}\n');
     assert.equal(await gone({ sessionId: panelSid(1) }), undefined, 'a saved session');
     assert.equal(await gone({ sessionId: panelSid(1), jobId: 'abcd0001' }), REASONS.dismissed);
+    w.watch.list = async () => [{ sessionId: panelSid(1), kind: 'interactive', pid: DEAD_PID }];
+    assert.equal(await gone({ sessionId: panelSid(1), jobId: 'abcd0001' }), undefined, 'a chat panel has it now');
     w.watch.list = async () => { throw new Error('no CLI'); };
     assert.equal(await gone({ sessionId: panelSid(2) }), undefined);
   } finally {

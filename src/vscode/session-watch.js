@@ -8,10 +8,11 @@
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
-const { ids, sources } = require('../core');
+const { ids, model, sources } = require('../core');
 const { REASONS, TYPES } = require('../core/session-events');
 const panelFollow = require('../core/panel-follow');
 const { isJobRow } = require('../core/panel-newchat');
+const { findTranscript } = require('../core/transcript-file');
 const { NOOP } = require('./lifecycle');
 
 /** At most one `changed` per this long (the first of a burst goes out at once). */
@@ -20,6 +21,8 @@ const COALESCE_MS = 500;
 const SETTLE_MS = 400;
 
 const signatureOf = (job) => JSON.stringify([job.name, job.state, job.sessionId, job.cwd]);
+/** True when a listed row of the session still has it: another job, or a process (a hand-off removed the job because a chat panel or a terminal runs it now). */
+const isHeld = (row) => isJobRow(row) || model.hasPid(row);
 const exists = (file) => fs.promises.lstat(file).then(() => true, () => false);
 
 class SessionWatch {
@@ -86,6 +89,7 @@ class SessionWatch {
     this.poke();
   }
 
+  /** A job folder went away. Familiar's own removals and a session that something else runs now are no dismiss; what was held for a conversation that is still on disk is kept. */
   async jobGone(file) {
     const at = this.jobPath(file);
     if (!at || at.stateFile) return;
@@ -96,8 +100,10 @@ class SessionWatch {
     await this.life.sleep(this.settleMs);
     if (this.life.disposed || this.ownRemovals.delete(at.id) || await exists(path.join(this.configDir, 'jobs', at.id))) return;
     const rows = await this.list();
-    if (rows.some((r) => r.sessionId === sessionId && isJobRow(r) && r.id !== at.id)) return;
-    this.events.gone(sessionId, REASONS.dismissed, { purge: true });
+    if (rows.some((r) => r.sessionId === sessionId && r.id !== at.id && isHeld(r))) return;
+    // Another window may have tidied the job up after a move: only a conversation known to be gone loses its unsent messages.
+    const purge = await findTranscript(sessionId, { configDir: this.configDir }).then((kept) => !kept, () => false);
+    this.events.gone(sessionId, REASONS.dismissed, { purge });
   }
 
   async transcriptGone(file) {
@@ -111,14 +117,14 @@ class SessionWatch {
 
   /**
    * Why the session a restored tab shows is no longer there, or undefined when it is (or cannot be told: a listing that fails keeps the tab).
-   * Deleted: no transcript and no listing row. Dismissed: its job is gone and no other job of it is listed.
+   * Deleted: no transcript and no listing row. Dismissed: its job is gone and nothing listed has the session (`isHeld`).
    */
   async goneReason({ sessionId, jobId }) {
     const rows = await this.list().catch(() => undefined);
     if (!rows) return undefined;
     const mine = rows.filter((r) => r.sessionId === sessionId);
     if (!mine.length && !await panelFollow.locateTranscript(sessionId, { configDir: this.configDir })) return REASONS.deleted;
-    if (!ids.isJobId(jobId) || mine.some(isJobRow) || await exists(path.join(this.configDir, 'jobs', jobId))) return undefined;
+    if (!ids.isJobId(jobId) || mine.some(isHeld) || await exists(path.join(this.configDir, 'jobs', jobId))) return undefined;
     return REASONS.dismissed;
   }
 }

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-29
+
+The sidebar shows which session you are in, and a session can be renamed in any state. 73 commands and 27 settings in total (no change).
+
 ### Added
 
 - The sidebar highlights the session you are in on every row it has (Projects, Background, Archived, Search): its text takes the theme's list highlight colour and a small arrow stands at the end of the row. It follows the active editor tab (a Familiar chat, a Claude Code chat, a terminal that runs a session), leaves when another kind of editor is active, and never scrolls the list, selects a row or takes the focus.
@@ -557,7 +561,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v2.1.0...v2.1.1

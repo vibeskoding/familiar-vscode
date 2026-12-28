@@ -88,16 +88,18 @@ describe('The active session is the selected row of every section', needs('e2', 
     assert.equal(vscode.window.activeTextEditor.document.getText(), 'notes');
   });
 
-  it('opens no folder: the row is selected when the user opens it', async () => {
+  it('selects the closed folder the row is in without opening it, and the row once the user opens the folder; closed again, the folder', async () => {
     await openPanel(NESTED);
+    await selected(['Projects: docs'], ['Projects']);
     await session.settle();
-    assert.deepEqual((await drawn()).open, []);
+    assert.deepEqual((await selected(['Projects: docs'], ['Projects'])).open, []);
     await session.expand('Projects', 'docs');
     await selected([`Projects: ${NESTED.title}`], ['Projects']);
+    await session.clickRow('Projects', 'docs', { twistie: true });
+    await selected(['Projects: docs'], ['Projects']);
     await openPanel(NOTES);
-    await session.settle();
-    assert.deepEqual((await drawn()).open, ['Projects: docs']);
-    await session.expand('Background', 'beta');
+    assert.deepEqual((await selected(['Background: beta'], ['Background'])).open, []);
+    await session.clickRow('Background', 'beta');
     await selected([`Background: ${NOTES.name}`], ['Background']);
   });
 

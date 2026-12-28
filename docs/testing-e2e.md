@@ -108,7 +108,7 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | | Leaving it until the toast hides by itself does nothing | open-flow | Same checks |
 | | Open in Terminal opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
 | `active-session.e2e.js` | The active session is the selected row in Projects and Background and follows a tab switch | e2, e8 | The sidebar takes no focus; a text editor changes nothing |
-| | A closed folder, a closed section and another view container are not opened; the row is selected when the user opens them | e2, e8 | The folder and the section stay closed over the polls |
+| | A closed folder is selected in place of the row in it, and the row when the user opens the folder; a closed section and another view container are not opened either | e2, e8 | The folder and the section stay closed over the polls |
 | | A row or several rows the user selects stay until another session is active | e2, e8 | Checked over the polls |
 | | A row that goes away and comes back is selected again | e2, e8 | |
 | | A terminal tab selects the session attached in it | e2, e8 | A terminal of the panel area that becomes the active one does not move the selection |

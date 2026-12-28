@@ -140,9 +140,10 @@ function allSessions(node) {
 /**
  * A collapsible group or folder. `childrenGen` is a generator function that builds its rows (and yields where it may pause, see slices.js):
  * `children()` builds them at once, `childrenAsync()` in time slices, once per row object (VS Code and the redraw check share the build).
+ * `sessions` are all sessions below it: while it is closed it stands for the active one (active-session-mark.js).
  */
 class NodeItem extends vscode.TreeItem {
-  constructor(id, label, description, childrenGen, context, icon, expanded = DEFAULT_EXPANDED) {
+  constructor(id, label, description, childrenGen, context, icon, expanded, sessions) {
     super(label, expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
     this.id = id;
     this.description = description;
@@ -153,6 +154,7 @@ class NodeItem extends vscode.TreeItem {
       return built;
     };
     this.contextValue = context;
+    this.sessionIds = sessions.map((s) => s.sessionId).filter(Boolean);
     if (icon) this.iconPath = icon;
   }
 }
@@ -410,7 +412,7 @@ class BaseProvider {
       }
       const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, countText(g.count),
         () => this.groupRowsGen(g, section),
-        folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr());
+        folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(), g.items.map((i) => i.session));
       const states = section === 'archived' ? [[model.STATUSES.archived.label.toLowerCase(), g.count]] : g.states;
       item.tooltip = tooltips.folder({ label: g.label, path: g.path, states });
       item.accessibilityInformation = { label: folderGroupLabel({ ...g, states }), role: 'treeitem' };
@@ -508,7 +510,7 @@ class ProjectsProvider extends BaseProvider {
     if (!open.length) return undefined;
     const item = new NodeItem(this.nodeId('group:open'), 'Chat Panel', countText(open.length),
       () => mapSliced(open, (s) => this.sessionItem(s, 'active')), 'projects.openGroup',
-      this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr());
+      this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr(), open);
     item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
     item.accessibilityInformation = { label: `Chat Panel, group, ${open.length} session${open.length === 1 ? '' : 's'} open in a chat panel`, role: 'treeitem' };
     return item;
@@ -542,7 +544,7 @@ class ProjectsProvider extends BaseProvider {
     const sessions = allSessions(node);
     const running = sessions.some((s) => model.isRunningJob(s)) ? '.running' : '';
     const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, countText(model.countSessions(node)), () => this.childrenGen(node),
-      `projects.folder${alias ? '.aliased' : ''}${running}`, this.folderIcon(sessions), this.expandedOr());
+      `projects.folder${alias ? '.aliased' : ''}${running}`, this.folderIcon(sessions), this.expandedOr(), sessions);
     const states = model.stateCounts(sessions);
     item.tooltip = tooltips.folder({ label, path: node.path, states });
     item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), inside: model.isInside(node.path, this.data.folders), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };
@@ -574,7 +576,7 @@ class BackgroundProvider extends BaseProvider {
       const item = new NodeItem(
         this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
         () => mapSliced(g.sessions, (s) => this.sessionItem(s, 'background', { retry: this.retryOf(s), grouped: g.name !== model.UNGROUPED }, store)),
-        customGroupContext(g.name, jobs), undefined, this.expandedOr());
+        customGroupContext(g.name, jobs), undefined, this.expandedOr(), g.sessions);
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
       item.folder = { section: 'background', path: undefined, key: undefined, label: g.name, unknown: false, sessions: jobs };
       return item;

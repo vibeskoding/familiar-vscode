@@ -3,9 +3,10 @@
 // address of a row opens as an editor (session-editor.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('path');
 const { createFake, installFake, FakeEmitter, FakeTabInputTerminal, FakeTabInputWebview } = require('./fake-vscode');
 const { waitFor } = require('./harness');
-const { window, job, sid, FOLDER } = require('./folders-fixture');
+const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 
 const CHAT_TAB = 'mainThreadWebview-claudeVSCodePanel';
 const [A, B] = [sid(1), sid(2)];
@@ -172,7 +173,7 @@ async function sessionRows(t, view) {
 
 const SETTLE_MS = 50;
 const row = (id, sessionId) => ({ id, session: { sessionId } });
-const folder = (id) => ({ id, children: () => [] });
+const folder = (id, ...sessionIds) => ({ id, sessionIds, children: () => [] });
 
 /** One section over a fake view: `draw(parent, rows)` is VS Code fetching a list, `redraw()` the view asking for it, `wait()` the settling time. */
 function section(ctx, { active, visible = true } = {}) {
@@ -241,28 +242,49 @@ test('mark: a section that is collapsed or hidden is not opened: its row is sele
   assert.deepEqual(t.revealed(), ['a']);
 });
 
-test('mark: a closed folder is not opened, whether it never was open, was closed again, or was closed before a redraw; opened, its row is selected', (ctx) => {
+test('mark: the closed folder that holds the session is selected in its place, the innermost one on screen, and the row when the folder is open', (ctx) => {
   const t = section(ctx, { active: A });
-  const [outer, inner] = [folder('outer'), folder('inner')];
-  t.draw(undefined, [outer, row('b', B)]);
+  const [outer, inner, other] = [folder('outer', A, B), folder('inner', A), folder('other', B)];
+  t.draw(undefined, [other, outer]);
   t.wait();
-  t.draw(outer, [inner]);
-  t.draw(inner, [row('a', A)]);
-  t.view.collapse.fire({ element: outer });
-  t.wait();
-  assert.deepEqual(t.revealed(), [], 'the outer folder is closed');
-  t.redraw();
-  t.draw(undefined, [outer, row('b', B)]);
-  t.wait();
-  assert.deepEqual(t.revealed(), []);
+  assert.deepEqual(t.view.revealed.map((r) => [r.row.id, r.options]), [['outer', { select: true, focus: false }]], 'selected, not expanded');
   t.view.expand.fire({ element: outer });
   t.draw(outer, [inner]);
   t.wait();
-  assert.deepEqual(t.revealed(), [], 'the inner folder has not been fetched since the redraw');
+  assert.deepEqual(t.selected(), ['inner']);
+  t.view.expand.fire({ element: inner });
   t.draw(inner, [row('a', A)]);
   t.wait();
-  assert.deepEqual(t.revealed(), ['a']);
+  assert.deepEqual(t.selected(), ['a']);
   assert.deepEqual([t.rows.parentOf(t.view.selection[0]), t.rows.parentOf(inner), t.rows.parentOf(outer)], [inner, outer, undefined]);
+  t.view.collapse.fire({ element: outer });
+  t.wait();
+  assert.deepEqual(t.selected(), ['outer'], 'closed again');
+  t.redraw();
+  t.draw(undefined, [other, outer]);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['outer', 'inner', 'a', 'outer']);
+  t.activate(sid(3));
+  t.wait();
+  assert.deepEqual(t.selected(), ['outer'], 'no folder holds the session');
+});
+
+test('mark: an open folder whose list a redraw has not brought yet is not taken for a closed one', (ctx) => {
+  const t = section(ctx, { active: A });
+  const f = folder('f', A);
+  t.draw(undefined, [f]);
+  t.view.expand.fire({ element: f });
+  t.draw(f, [row('a', A)]);
+  t.wait();
+  t.redraw();
+  t.draw(undefined, [f]);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a']);
+  const expanded = { ...folder('g', B), collapsibleState: 2 };
+  t.activate(B);
+  t.draw(undefined, [expanded]);
+  t.wait();
+  assert.deepEqual(t.revealed(), ['a'], 'one that Expand All drew open');
 });
 
 test('mark: what the user selects stays, one row or several, over redraws and a list that brings the session; the next active session is marked again', (ctx) => {
@@ -282,19 +304,22 @@ test('mark: what the user selects stays, one row or several, over redraws and a 
   assert.deepEqual(t.revealed(), ['a', 'b']);
 });
 
-test('mark: a click on a folder that opens it keeps the folder selected; opened by its arrow, the session in it is selected', (ctx) => {
-  for (const [click, expected] of [[true, []], [false, ['a']]]) {
-    const t = section(ctx, { active: A });
-    const f = folder('f');
-    t.draw(undefined, [f]);
-    t.wait();
-    t.view.expand.fire({ element: f });
-    if (click) t.view.select(f);
-    t.draw(f, [row('a', A)]);
-    t.wait();
-    assert.deepEqual(t.revealed(), expected);
-    ctx.mock.timers.reset();
-  }
+test('mark: another folder the user selects stays, also when the one that holds the session opens; a click on that one follows again', (ctx) => {
+  const t = section(ctx, { active: A });
+  const [f, other] = [folder('f', A), folder('other', B)];
+  t.draw(undefined, [f, other]);
+  t.wait();
+  t.view.select(other);
+  t.view.expand.fire({ element: f });
+  t.draw(f, [row('a', A)]);
+  t.wait();
+  assert.deepEqual(t.selected(), ['other']);
+  t.view.collapse.fire({ element: f });
+  t.view.select(f);
+  t.wait();
+  t.view.expand.fire({ element: f });
+  t.wait();
+  assert.deepEqual(t.selected(), ['a']);
 });
 
 test('mark: the click that opened the session is its mark: no second selection, no scroll', (ctx) => {
@@ -401,6 +426,43 @@ test('in the extension: the active session is selected in every section on scree
     assert.deepEqual(archived.revealed, []);
   } finally {
     t.cleanup();
+  }
+});
+
+test('in the extension: every folder and group names exactly the sessions below it, by folder and in custom groups; another session below it is a redraw', async () => {
+  const { listSignature } = require('../../src/vscode/render-signature');
+  const node = (...sessionIds) => ({ id: 'g', label: 'Chat Panel', sessionIds });
+  assert.notEqual(listSignature([node(A)]), listSignature([node(B)]));
+  assert.equal(listSignature([node(A, B)]), listSignature([node(B, A)]), 'a new order alone is none');
+  for (const groupBy of ['folder', 'custom']) {
+    const t = window({ settings: { 'familiar.background.groupBy': groupBy }, globalState: { 'familiar.groups': ['mine'], [`familiar.assign.${B}`]: 'mine', [`familiar.archived.${sid(3)}`]: Date.now() } });
+    try {
+      const [sub, other] = [path.join(FOLDER, 'sub-a'), t.dir('other-project')];
+      for (const [cwd, id] of [[sub, A], [other, B], [other, sid(3)]]) t.write(cwd, id);
+      t.rows.push(job(1, { cwd: sub }), job(2, { cwd: other }), job(3, { cwd: other }),
+        { kind: 'interactive', sessionId: sid(4), cwd: other, name: 'Panel chat', pid: DEAD_PID, inPanel: true });
+      t.view('projects').visible = true;
+      await t.command('familiar.refresh');
+      const found = new Set();
+      const idsBelow = async (provider, item) => {
+        if (item.session) return [item.session.sessionId];
+        const below = (await Promise.all((await provider.getChildren(item)).map((row) => idsBelow(provider, row)))).flat();
+        assert.deepEqual([...item.sessionIds].sort(), [...below].sort(), item.label);
+        found.add(item.label);
+        return below;
+      };
+      const labels = groupBy === 'folder' ? ['Chat Panel', 'other-project', 'sub-a'] : ['Chat Panel', 'Ungrouped', 'mine', 'sub-a'];
+      await waitFor(async () => {
+        found.clear();
+        for (const name of ['projects', 'background', 'archived']) {
+          const provider = t.view(name).options.treeDataProvider;
+          for (const item of await provider.getChildren()) if (item.children || item.session) await idsBelow(provider, item);
+        }
+        return JSON.stringify([...found].sort()) === JSON.stringify(labels);
+      }, `the folders ${labels}`);
+    } finally {
+      t.cleanup();
+    }
   }
 });
 

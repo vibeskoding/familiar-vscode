@@ -64,6 +64,19 @@ class DrawnRows {
     return undefined;
   }
 
+  /** True for a folder the user sees closed. One that is open and waits for its list after a redraw is not. O(1). */
+  isClosed(row) {
+    return this.closed.has(row.id) || (!this.lists.has(row.id) && row.collapsibleState !== vscode.TreeItemCollapsibleState.Expanded);
+  }
+
+  /** What stands for session `sessionId` on screen: its row, else the closed folder it is in (`sessionIds`). O(rows drawn + sessions). */
+  markOf(sessionId) {
+    const shown = this.rowOf(sessionId);
+    if (shown || !this.fresh.has(ROOTS)) return shown;
+    for (const row of this.walk((id) => this.fresh.has(id) && !this.closed.has(id))) if (row.sessionIds && row.sessionIds.includes(sessionId) && this.isClosed(row)) return row;
+    return undefined;
+  }
+
   /** True while the tree has a row with one of `ids`, also below a closed folder; until a redraw brought the new rows, the old ones count. O(rows drawn). */
   hasAny(ids) {
     const wanted = new Set(ids);

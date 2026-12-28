@@ -1834,13 +1834,18 @@ span.del {
   white-space: pre-wrap;
 }
 
-.cmd .out {
+:is(.cmd, .kvbox) .out {
   margin: var(--familiar-tx-chip-pad-x) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.cmd .out.clipped {
+/* The room above an output parts it from what it follows: the first thing in a box has the box's own padding only. */
+:is(.cmd, .kvbox) > .out:first-child {
+  margin-top: 0;
+}
+
+:is(.cmd, .kvbox) .out.clipped {
   max-height: calc(12 * var(--familiar-tx-code-line));
   overflow: hidden;
 }
@@ -1894,11 +1899,6 @@ span.del {
   font-size: var(--familiar-tx-small-size);
 }
 
-.block.result,
-.block.kvbox {
-  background: var(--familiar-widget-bg);
-}
-
 .kv {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -1910,17 +1910,6 @@ span.del {
   margin: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-
-.kvbox .out {
-  margin: var(--familiar-tx-chip-pad-x) 0 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.kvbox .out.clipped {
-  max-height: calc(12 * var(--familiar-tx-code-line));
-  overflow: hidden;
 }
 
 .diff-row {

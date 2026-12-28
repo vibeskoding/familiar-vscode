@@ -199,3 +199,24 @@ test('right-to-left text reads from the right, paragraph by paragraph, in replie
     assert.deepEqual(m, { ar: [true, true], en: [false, true], bubble: true, quote: true, ul: [true, 'rtl'], ol: 'ltr', code: 'ltr', page: true });
   });
 });
+
+test('every tool box is one box: the same fill, and the same room above its first line and below its last', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.result(t.tool('Bash', { command: 'ls' }).id, 'a');
+  t.result(t.tool('Grep', { pattern: 'x' }).id, 'one\ntwo');
+  t.result(t.tool('WebFetch', { url: 'https://example.test' }).id, 'page');
+  t.result(t.tool('mcp__db__query', { sql: 'select 1' }).id, 'rows: 1');
+  t.result(t.tool('mcp__db__ping', {}).id, 'pong');
+  t.text('Done.');
+  await on(t, { name: 'tool-boxes' }, async (page) => {
+    await press(page, '.group-head');
+    await page.frames();
+    await page.evaluate("[...document.querySelectorAll('.row .chev[aria-expanded=false]')].map((e) => e.dataset.row).forEach((row) => document.querySelector(`.row .chev[data-row='${row}']`).click()), true");
+    await page.frames();
+    const boxes = await page.evaluate("[...document.querySelectorAll('.row > .block')].map((b) => { const r = b.getBoundingClientRect(); const first = b.firstElementChild.getBoundingClientRect(); const last = b.lastElementChild.getBoundingClientRect(); return { fill: getComputedStyle(b).backgroundColor, above: Math.round(first.top - r.top), below: Math.round(r.bottom - last.bottom) }; })");
+    assert.equal(boxes.length, 5);
+    for (const box of boxes) assert.deepEqual(box, boxes[0]);
+    assert.equal(boxes[0].above, boxes[0].below);
+  });
+});

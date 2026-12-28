@@ -173,6 +173,7 @@ function activate(context) {
     changed: () => refreshEverything(),
     applied: (name) => status(`renamed to "${name}"`),
     failed: (e) => notify.error(`Rename failed: ${cliMessage(e)}`),
+    tabTitles: () => chatTabs().map((t) => t.label),
     sleep: (ms) => life.sleep(ms),
     stopped: () => life.disposed,
   });

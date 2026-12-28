@@ -50,7 +50,7 @@ const titleRecords = (file) => lines(file).filter((r) => r.type === 'custom-titl
  * A SessionRenames over a fake CLI: `rows` (mutable) is the listing, `typed` what was typed, `woken` the wakes. By default a typed or woken name shows at
  * once on the job and in the transcript, as the CLI does; `cli.send` and `cli.wake` replace that. A new object over the same `store` is a reload.
  */
-function harness({ rows = [], store = new Map(), dir = scratch(), title = 'Old', ready = true } = {}) {
+function harness({ rows = [], store = new Map(), dir = scratch(), title = 'Old', ready = true, tabs = [] } = {}) {
   const file = path.join(dir, `${SID}.jsonl`);
   if (title !== null && !fs.existsSync(file)) fs.writeFileSync(file, `${JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: SID })}\n`);
   const seen = { typed: [], woken: [], applied: [], failed: [] };
@@ -68,6 +68,7 @@ function harness({ rows = [], store = new Map(), dir = scratch(), title = 'Old',
     wake: async (request) => { seen.woken.push(request.name); return cli.wake(request.name); },
     lock: async () => (cli.held ? undefined : () => undefined),
     ready: () => ready,
+    tabTitles: () => tabs,
     applied: (name) => seen.applied.push(name),
     failed: (e) => seen.failed.push(e.message),
     sleep: async (ms) => { time += ms; },
@@ -284,6 +285,120 @@ test('a session that is gone, with no file and no row, is forgotten and said to 
     assert.equal(fs.existsSync(t.file), false);
   } finally {
     t.cleanup();
+  }
+});
+
+test('an idle job with a live terminal on the same session is not woken when typing fails; the listing is read again for it', async () => {
+  for (const [name, arrives] of [['there from the start', false], ['opened while typing', true]]) {
+    const rows = [job()];
+    if (!arrives) rows.push(terminal());
+    const t = harness({ rows });
+    try {
+      t.cli.send = async () => { if (arrives) rows.push(terminal()); return { status: 'failed', wrote: false }; };
+      assert.equal(await t.renames.request(session, 'New name'), 'defer', name);
+      assert.deepEqual(t.seen.woken, [], name);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('a second rename saved while the first one is checked or written is neither dropped nor overwritten', async () => {
+  // The second lands inside the first one's work: while its /rename is typed, and before its `written` mark is saved.
+  for (const [name, row] of [['typed', job()], ['held', terminal()]]) {
+    const rows = [row];
+    const t = harness({ rows });
+    let second;
+    const ask = () => { second = second || t.renames.request({ ...session, name: 'First' }, 'Second'); return second; };
+    try {
+      if (name === 'typed') {
+        t.cli.send = async (line) => {
+          if (line === '/rename First') await ask();
+          rows[0].name = line.slice('/rename '.length);
+          return { status: 'sent' };
+        };
+        await t.renames.request(session, 'First');
+        assert.deepEqual(t.seen.typed, ['/rename First', '/rename Second'], name);
+      } else {
+        const write = t.renames.write.bind(t.renames);
+        t.renames.write = async (...args) => {
+          const written = await write(...args);
+          if (args[2].name === 'First') await ask();
+          return written;
+        };
+        await t.renames.request(session, 'First');
+        assert.equal(t.renames.get(SID).name, 'Second', name);
+        assert.equal(await currentTitle(t.file), 'Second', name);
+      }
+      await second;
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('a rename made elsewhere back to an earlier name, or too far back to be read, wins because the listing shows it', async () => {
+  const bulk = `${JSON.stringify({ type: 'user', text: 'x'.repeat(300000) })}\n`;
+  for (const [name, theirs, after] of [['back to an earlier name', 'Older', ''], ['further back than the title is read', 'Theirs', bulk]]) {
+    const rows = [job(card)];
+    const t = harness({ rows, title: 'Older' });
+    try {
+      fs.appendFileSync(t.file, `${JSON.stringify({ type: 'custom-title', customTitle: 'Old', sessionId: SID })}\n`);
+      await t.renames.request({ ...session, name: 'Older' }, 'New name');
+      fs.appendFileSync(t.file, `${JSON.stringify({ type: 'custom-title', customTitle: theirs, sessionId: SID })}\n${after}`);
+      Object.assign(rows[0], { name: theirs, status: 'idle', waitingFor: undefined });
+      await t.poll();
+      assert.deepEqual(t.seen.typed, [], name);
+      assert.deepEqual(t.renames.pending(), [], name);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('while a live process is in the middle of a line nothing is appended; it is appended once the line is closed', async () => {
+  const t = harness({ rows: [terminal()] });
+  try {
+    fs.appendFileSync(t.file, '{"type":"assist');
+    const before = fs.readFileSync(t.file, 'utf8');
+    assert.equal(await t.renames.request(session, 'New name'), 'hold');
+    await t.poll();
+    assert.equal(fs.readFileSync(t.file, 'utf8'), before);
+    fs.appendFileSync(t.file, 'ant"}\n');
+    await t.poll();
+    assert.equal(lines(t.file).at(-3).type, 'assistant', 'the record is whole');
+    assert.equal(await currentTitle(t.file), 'New name');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a session a chat tab is titled after keeps its listed name, so the tab is still found', async () => {
+  const tabs = ['Old'];
+  const t = harness({ rows: [job(card)], tabs });
+  try {
+    await t.renames.request(session, 'New name');
+    assert.equal(t.renames.overlay(t.listing())[0].name, 'Old');
+    tabs.length = 0;
+    assert.equal(t.renames.overlay(t.listing())[0].name, 'New name');
+  } finally {
+    t.cleanup();
+  }
+});
+
+// A read-only file does not stop root.
+test('a name that cannot be written is reported and no longer shown', { skip: process.getuid?.() === 0 }, async () => {
+  for (const rows of [[], [terminal()]]) {
+    const t = harness({ rows });
+    try {
+      fs.chmodSync(t.file, 0o444);
+      await assert.rejects(t.renames.request(session, 'New name'), /EACCES|EPERM/);
+      assert.deepEqual(t.renames.pending(), []);
+      assert.equal(t.renames.overlay([job()])[0].name, 'Old');
+    } finally {
+      fs.chmodSync(t.file, 0o644);
+      t.cleanup();
+    }
   }
 });
 
